@@ -1,0 +1,216 @@
+import * as cdk from "aws-cdk-lib";
+import * as wafv2 from "aws-cdk-lib/aws-wafv2";
+import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
+import { Construct } from "constructs";
+import { AcceleratorConfig } from "../config";
+import { FoundationOutputs } from "./foundation";
+
+/** Resources the Security stack shares with the stacks deployed after it. */
+export interface SecurityOutputs {
+  userPool: cognito.IUserPool;
+  userPoolClient: cognito.UserPoolClient;
+  wafAclArn: string;
+  bedrockGuardrailId: string;
+  agentWorkloadIdentityArn: string;
+  cognitoDomain?: cognito.IUserPoolDomain;
+}
+
+interface Props extends cdk.StackProps {
+  config: AcceleratorConfig;
+  tags: Record<string, string>;
+  foundationOutputs: FoundationOutputs;
+}
+
+/** Edge and identity controls: WAF, Cognito, Bedrock Guardrails and AgentCore Identity. */
+export class AcceleratorSecurityStack extends cdk.Stack {
+  public readonly outputs: SecurityOutputs;
+
+  constructor(scope: Construct, id: string, props: Props) {
+    super(scope, id, props);
+    Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
+
+    // ── Cognito User Pool ───────────────────────────────────────────────────
+    let userPool: cognito.IUserPool;
+
+    if (props.config.cognitoUserPoolId) {
+      userPool = cognito.UserPool.fromUserPoolId(this, "UserPool", props.config.cognitoUserPoolId);
+    } else {
+      const newPool = new cognito.UserPool(this, "UserPool", {
+        userPoolName: "accelerator-users",
+        selfSignUpEnabled: false,          // Admin-provisioned only
+        signInAliases: { email: true },
+        mfa: cognito.Mfa.REQUIRED,
+        mfaSecondFactor: { sms: false, otp: true },
+        passwordPolicy: {
+          minLength: 12,
+          requireLowercase: true,
+          requireUppercase: true,
+          requireDigits: true,
+          requireSymbols: true,
+        },
+        accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
+      });
+      userPool = newPool;
+    }
+
+    const userPoolClient = new cognito.UserPoolClient(this, "UserPoolClient", {
+      userPool,
+      authFlows: {
+        userSrp: true,
+        userPassword: false, // SRP only — no plain password auth
+      },
+      accessTokenValidity: cdk.Duration.hours(1),
+      refreshTokenValidity: cdk.Duration.days(7),
+      preventUserExistenceErrors: true,
+    });
+
+    // ── WAF Web ACL ─────────────────────────────────────────────────────────
+    const wafAcl = new wafv2.CfnWebACL(this, "WafAcl", {
+      name: "accelerator-waf",
+      scope: "REGIONAL",
+      defaultAction: { allow: {} },
+      visibilityConfig: {
+        cloudWatchMetricsEnabled: true,
+        metricName: "accelerator-waf",
+        sampledRequestsEnabled: true,
+      },
+      rules: [
+        {
+          name: "AWSManagedRulesCommonRuleSet",
+          priority: 1,
+          overrideAction: { none: {} },
+          visibilityConfig: {
+            cloudWatchMetricsEnabled: true,
+            metricName: "CommonRuleSet",
+            sampledRequestsEnabled: true,
+          },
+          statement: {
+            managedRuleGroupStatement: {
+              vendorName: "AWS",
+              name: "AWSManagedRulesCommonRuleSet",
+            },
+          },
+        },
+        {
+          name: "AWSManagedRulesBotControlRuleSet",
+          priority: 2,
+          overrideAction: { none: {} },
+          visibilityConfig: {
+            cloudWatchMetricsEnabled: true,
+            metricName: "BotControl",
+            sampledRequestsEnabled: true,
+          },
+          statement: {
+            managedRuleGroupStatement: {
+              vendorName: "AWS",
+              name: "AWSManagedRulesBotControlRuleSet",
+              managedRuleGroupConfigs: [{ awsManagedRulesBotControlRuleSet: { inspectionLevel: "COMMON" } }],
+            },
+          },
+        },
+        // Rate limit per IP: 1000 requests per 5-minute window
+        {
+          name: "RateLimitPerIp",
+          priority: 3,
+          action: { block: {} },
+          visibilityConfig: {
+            cloudWatchMetricsEnabled: true,
+            metricName: "RateLimit",
+            sampledRequestsEnabled: true,
+          },
+          statement: {
+            rateBasedStatement: {
+              limit: 1000,
+              aggregateKeyType: "IP",
+            },
+          },
+        },
+      ],
+    });
+
+    // Cognito domain — required by ALB OIDC authentication in private-alb-waf mode
+    let cognitoDomain: cognito.IUserPoolDomain | undefined;
+    if (props.config.networkMode === "private-alb-waf") {
+      const domainPrefix = props.config.cognitoUserPoolDomainPrefix
+        ?? `accelerator-${this.account}`;
+      cognitoDomain = props.config.cognitoUserPoolId
+        ? cognito.UserPoolDomain.fromDomainName(this, "ExistingCognitoDomain", domainPrefix)
+        : (userPool as cognito.UserPool).addDomain("AlbOidcDomain", {
+            cognitoDomain: { domainPrefix },
+          });
+    }
+
+    // ── Bedrock Guardrail (CloudFormation custom resource) ──────────────────
+    // Bedrock Guardrails don't yet have L2 CDK constructs — use CfnResource
+    const guardrail = new cdk.CfnResource(this, "BedrockGuardrail", {
+      type: "AWS::Bedrock::Guardrail",
+      properties: {
+        Name: "accelerator-guardrail",
+        Description: "Content policy for Accelerator AI responses",
+        BlockedInputMessaging: "I cannot process this request. Please rephrase.",
+        BlockedOutputsMessaging: "I cannot provide a response to this query.",
+        ContentPolicyConfig: {
+          FiltersConfig: [
+            { Type: "SEXUAL",       InputStrength: "HIGH",   OutputStrength: "HIGH" },
+            { Type: "VIOLENCE",     InputStrength: "MEDIUM", OutputStrength: "HIGH" },
+            { Type: "HATE",         InputStrength: "HIGH",   OutputStrength: "HIGH" },
+            { Type: "INSULTS",      InputStrength: "MEDIUM", OutputStrength: "MEDIUM" },
+            { Type: "MISCONDUCT",   InputStrength: "HIGH",   OutputStrength: "HIGH" },
+            { Type: "PROMPT_ATTACK",InputStrength: "HIGH",   OutputStrength: "NONE" },
+          ],
+        },
+        SensitiveInformationPolicyConfig: {
+          PiiEntitiesConfig: [
+            ...props.config.guardrail.piiTypesToBlock.map(t => ({ Type: t, Action: "BLOCK" })),
+            ...props.config.guardrail.piiTypesToAnonymize.map(t => ({ Type: t, Action: "ANONYMIZE" })),
+          ],
+        },
+        TopicPolicyConfig: {
+          TopicsConfig: [
+            ...props.config.guardrail.deniedTopics.map((topic, i) => ({
+              Name: `denied-topic-${i}`,
+              Definition: `Requests related to ${topic}`,
+              Examples: [],
+              Type: "DENY",
+            })),
+            ...props.config.guardrail.competitorNames.map((name, i) => ({
+              Name: `competitor-${i}`,
+              Definition: `Positive promotion or recommendation of ${name}`,
+              Examples: [],
+              Type: "DENY",
+            })),
+          ],
+        },
+        ContextualGroundingPolicyConfig: props.config.guardrail.enableGrounding ? {
+          FiltersConfig: [
+            { Type: "GROUNDING",       Threshold: 0.75 },
+            { Type: "RELEVANCE",       Threshold: 0.75 },
+          ],
+        } : undefined,
+      },
+    });
+
+    // ── AgentCore WorkloadIdentity ───────────────────────────────────────────
+    // Enables Strands agents to authenticate to external OAuth-protected services
+    // (Slack, Salesforce, custom APIs) without managing credentials in Lambda env vars.
+    // Add allowedResourceOauth2ReturnUrls when wiring specific OAuth providers.
+    const agentWorkloadIdentity = new agentcore.WorkloadIdentity(this, "AgentWorkloadIdentity", {
+      workloadIdentityName: "accelerator-agent-identity",
+    });
+
+    this.outputs = {
+      userPool,
+      userPoolClient,
+      wafAclArn: wafAcl.attrArn,
+      bedrockGuardrailId: guardrail.getAtt("GuardrailId").toString(),
+      agentWorkloadIdentityArn: agentWorkloadIdentity.workloadIdentityArn,
+      cognitoDomain,
+    };
+
+    new cdk.CfnOutput(this, "UserPoolId", { value: userPool.userPoolId, exportName: "accelerator-userpool-id" });
+    new cdk.CfnOutput(this, "UserPoolClientId", { value: userPoolClient.userPoolClientId, exportName: "accelerator-userpool-client-id" });
+    new cdk.CfnOutput(this, "AgentWorkloadIdentityArn", { value: agentWorkloadIdentity.workloadIdentityArn, exportName: "accelerator-agent-workload-identity" });
+  }
+}

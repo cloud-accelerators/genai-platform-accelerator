@@ -1,0 +1,151 @@
+"""
+HITL Review API Lambda — REST endpoints for human reviewers.
+
+  GET  /hitl              — list PENDING items
+  GET  /hitl/{reviewId}   — get a single item
+  PUT  /hitl/{reviewId}   — approve or reject
+"""
+
+import json
+import os
+import sys
+from datetime import UTC, datetime
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from boto3.dynamodb.conditions import Attr
+from botocore.exceptions import ClientError
+from utils import error, get_dynamodb_resource, get_s3_client, get_sfn_client, logger, metrics, success, tracer
+
+
+@tracer.capture_method
+def list_pending(table) -> dict:
+    response = table.query(
+        IndexName="byStatus",
+        KeyConditionExpression="#s = :pending",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":pending": "PENDING"},
+        ScanIndexForward=False,
+        Limit=50,
+    )
+    return success({"items": response.get("Items", []), "count": response.get("Count", 0)})
+
+
+@tracer.capture_method
+def get_item(table, review_id: str) -> dict:
+    item = table.get_item(Key={"reviewId": review_id}).get("Item")
+    return success(item) if item else error("Review item not found", 404)
+
+
+@tracer.capture_method
+def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> dict:
+    action = body.get("action")
+    if action not in ("approve", "reject"):
+        return error("action must be 'approve' or 'reject'", 400)
+    if action == "approve" and not body.get("correctedAnswer"):
+        return error("correctedAnswer is required for approve action", 400)
+
+    now        = datetime.now(UTC).isoformat()
+    new_status = "APPROVED" if action == "approve" else "REJECTED"
+
+    table.update_item(
+        Key={"reviewId": review_id},
+        UpdateExpression=(
+            "SET #s = :status, reviewedBy = :reviewer, reviewedAt = :now, "
+            "reviewerNotes = :notes, correctedAnswer = :answer, updatedAt = :now"
+        ),
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={
+            ":status":   new_status,
+            ":reviewer": reviewer_id,
+            ":now":      now,
+            ":notes":    body.get("reviewerNotes", ""),
+            ":answer":   body.get("correctedAnswer", ""),
+        },
+        ConditionExpression=Attr("status").eq("PENDING"),
+    )
+
+    item = table.get_item(Key={"reviewId": review_id}).get("Item", {})
+
+    if action == "approve":
+        correction = {
+            "reviewId":        review_id,
+            "useCaseId":       item.get("useCaseId", ""),
+            "originalQuery":   item.get("query", ""),
+            "correctedAnswer": body["correctedAnswer"],
+            "sources":         item.get("sources", []),
+            "reviewerNotes":   body.get("reviewerNotes", ""),
+            "reviewedBy":      reviewer_id,
+            "reviewedAt":      now,
+        }
+        get_s3_client().put_object(
+            Bucket=os.environ["FEEDBACK_BUCKET"],
+            Key=f"corrections/{review_id}.json",
+            Body=json.dumps(correction),
+            ContentType="application/json",
+        )
+        logger.info("correction_written_to_s3", extra=dict(review_id=review_id))
+        metrics.add_metric("HITLApprovals", MetricUnit.Count, 1)
+    else:
+        metrics.add_metric("HITLRejections", MetricUnit.Count, 1)
+
+    # Resume the HITL SFN via the task token stored by the notifier step
+    task_token = item.get("taskToken")
+    if task_token:
+        sfn = get_sfn_client()
+        sfn.send_task_success(
+            taskToken=task_token,
+            output=json.dumps({
+                "action":          "approved" if action == "approve" else "rejected",
+                "correctedAnswer": body.get("correctedAnswer", ""),
+                "sources":         item.get("sources", []),
+                "reviewerNotes":   body.get("reviewerNotes", ""),
+            }),
+        )
+        logger.info("sfn_task_token_sent",
+                    extra=dict(review_id=review_id, action=action))
+    else:
+        logger.warning("no_task_token_found",
+                       extra=dict(review_id=review_id,
+                                  hint="HITL SFN may not have been started for this item"))
+
+    logger.info("hitl_review_submitted",
+                extra=dict(review_id=review_id, action=action, reviewer=reviewer_id))
+    return success({"reviewId": review_id, "status": new_status})
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    dynamodb    = get_dynamodb_resource()
+    table       = dynamodb.Table(os.environ["HITL_TABLE"])
+    http_method = event.get("httpMethod", "GET")
+    path_params = event.get("pathParameters") or {}
+    review_id   = path_params.get("reviewId")
+    reviewer_id = (event.get("requestContext", {})
+                       .get("authorizer", {})
+                       .get("claims", {})
+                       .get("sub", "unknown"))
+
+    try:
+        if http_method == "GET" and not review_id:
+            return list_pending(table)
+        if http_method == "GET" and review_id:
+            return get_item(table, review_id)
+        if http_method == "PUT" and review_id:
+            return submit_correction(
+                table, review_id,
+                json.loads(event.get("body") or "{}"),
+                reviewer_id,
+            )
+        return error("Not found", 404)
+
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return error("This review item has already been processed.", 409)
+        raise
+    except Exception:
+        logger.exception("hitl_api_unhandled_error")
+        return error("Internal server error", 500)

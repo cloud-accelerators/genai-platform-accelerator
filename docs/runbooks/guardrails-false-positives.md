@@ -1,0 +1,106 @@
+# Runbook: Guardrails False Positives
+
+## What this is
+
+Bedrock Guardrails sit between the platform and the Bedrock model. They can block a request before it reaches the model (input filtering) or block the response before it reaches the user (output filtering). When a guardrail blocks a legitimate query, the user receives a generic refusal with no explanation of why.
+
+Four guardrail mechanisms are configured in `AcceleratorConfig.guardrail`:
+- **Topic denial** — blocks queries on denied topics (e.g. "legal advice", "medical diagnosis")
+- **PII blocking** — blocks requests containing certain PII types (e.g. credit card numbers)
+- **PII anonymisation** — redacts PII in responses (e.g. names, email addresses)
+- **Grounding checks** — blocks responses not grounded in the retrieved context
+
+---
+
+## Identifying which guardrail triggered
+
+Guardrail block events are logged by `invoke_model` in `utils.py`. Check runtime logs:
+
+```bash
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --filter-pattern "guardrail" \
+  --start-time $(date -u -d '2 hours ago' +%s000) \
+  | jq '.events[].message | fromjson | select(.level == "WARNING")'
+```
+
+The log entry includes `stopReason`, which will be one of:
+- `guardrail_intervened` — a content policy was triggered
+- `content_filtered` — grounding check failed
+
+To see the specific action taken, check the Bedrock Guardrails CloudWatch metrics in the AWS console under **Amazon Bedrock → Guardrails → {your guardrail} → Metrics**.
+
+---
+
+## Topic denial false positives
+
+A legitimate query is being matched to a denied topic.
+
+**Diagnosis:** check `guardrail.deniedTopics` in your config. Topics use semantic matching — a query about "employment contracts" may match a "legal advice" denial unintentionally.
+
+**Fix options:**
+
+1. **Narrow the topic definition** — update the topic description in Bedrock Guardrails console to be more specific. Topic descriptions guide the semantic matching.
+
+2. **Remove the topic** — if the denied topic is not relevant to this deployment:
+   ```json
+   "guardrail": {
+     "deniedTopics": ["medical diagnosis", "financial advice"]
+   }
+   ```
+   Then redeploy: `cd infra && cdk deploy AcceleratorSecurity-dev --context env=dev`
+
+3. **Use a per-use-case guardrail override** — register a different guardrail ID for the affected use case, with the topic removed:
+   ```bash
+   curl -X PATCH https://{api}/registry/{useCaseId} \
+     -H "Authorization: Bearer {token}" \
+     -d '{"guardrailId": "alternative-guardrail-id"}'
+   ```
+
+---
+
+## PII false positives
+
+A query containing a legitimate reference is being treated as PII.
+
+**Diagnosis:** check `guardrail.piiTypesToBlock`. Common over-blocking scenarios:
+- A query mentioning an internal reference number matching `INTERNATIONAL_BANK_ACCOUNT_NUMBER`
+- A policy example containing a sample name or age matching `NAME` or `AGE`
+
+Type names must be Bedrock Guardrails PII types (e.g. `US_SOCIAL_SECURITY_NUMBER`, not `SSN`). CloudFormation rejects the guardrail if any name is invalid.
+
+**Fix:** move the PII type from `piiTypesToBlock` to `piiTypesToAnonymize` (redact but don't block), or remove it entirely if not relevant:
+
+```json
+"guardrail": {
+  "piiTypesToBlock": ["CREDIT_DEBIT_CARD_NUMBER", "US_SOCIAL_SECURITY_NUMBER"],
+  "piiTypesToAnonymize": ["EMAIL", "PHONE", "NAME"]
+}
+```
+
+Redeploy the security stack after any guardrail config change.
+
+---
+
+## Grounding check false positives
+
+The response is being blocked because the grounding check determined it wasn't sufficiently grounded in the retrieved context — but the response is actually correct.
+
+**Diagnosis:** grounding checks compare the response against the retrieved chunks. If retrieval quality is low (wrong chunks fetched), the response may be correct but appear ungrounded.
+
+**Fix sequence:**
+1. Check context precision for the affected use case — see [ragas-evaluation.md](ragas-evaluation.md). Low precision means noisy retrieval.
+2. If retrieval quality is genuinely low, fix it first (chunk size, `ragTopK`, index quality).
+3. If retrieval is fine but grounding is still over-triggering, the grounding threshold (currently 0.75) can be adjusted in the Bedrock Guardrails console.
+4. As a last resort, disable grounding for a specific use case via a guardrail override with grounding disabled.
+
+---
+
+## Testing a guardrail change before deploying
+
+Use the Bedrock console's guardrail test panel to test queries against the updated guardrail before redeploying CDK. This avoids a deploy cycle for each tuning iteration.
+
+Always test:
+- The query that was incorrectly blocked (should now pass)
+- A clearly policy-violating query (should still be blocked)
+- A borderline case relevant to the use case

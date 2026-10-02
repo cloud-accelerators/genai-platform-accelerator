@@ -1,0 +1,141 @@
+"""
+Research Assistant — Strands agent example.
+
+Demonstrates the pattern for a Strands use case that:
+  - Uses Accelerator's inbound-rag Lambda as a retrieval tool
+  - Returns the standard RuntimeResult shape including chunks
+  - Passes chunks back so LLM-as-Judge can verify grounding
+
+To add more tools, define additional @tool functions and register them
+in the tools list passed to Agent().
+
+Copy this file to services/use-cases/{your-use-case}/src/handler.py
+and adapt the system prompt and tools for your domain.
+"""
+
+import json
+import os
+import sys
+
+sys.path.insert(0, "/opt/python")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
+
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from strands import Agent, tool
+from strands.models import BedrockModel
+from utils import get_lambda_client, logger, metrics, tracer
+
+INBOUND_RAG_FN  = os.environ.get("INBOUND_RAG_FUNCTION_NAME", "accelerator-inbound-rag")
+BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
+INDEX_NAME      = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
+RAG_TOP_K       = int(os.environ.get("RAG_TOP_K", "5"))
+
+SYSTEM_PROMPT = """You are a research assistant with access to a knowledge base.
+
+When answering questions:
+1. ALWAYS search the knowledge base first using the search_knowledge_base tool.
+2. Base your answer ONLY on what the knowledge base returns.
+3. If the knowledge base does not contain relevant information, say so clearly.
+4. Cite the source for every claim you make.
+
+Do not use your general training knowledge to supplement answers."""
+
+# Retrieved chunks are accumulated here during the agent run so they can be
+# returned in RuntimeResult.chunks for LLM-as-Judge grounding verification.
+_retrieved_chunks: list[dict] = []
+
+
+@tool
+def search_knowledge_base(query: str, top_k: int = RAG_TOP_K) -> str:
+    """Search the knowledge base for information relevant to the query.
+
+    Args:
+        query: The search query
+        top_k: Number of results to return (default 5)
+
+    Returns:
+        Retrieved document passages as formatted text
+    """
+    global _retrieved_chunks
+    client = get_lambda_client()
+
+    try:
+        resp = client.invoke(
+            FunctionName=INBOUND_RAG_FN,
+            Payload=json.dumps({
+                "query":     query,
+                "topK":      top_k,
+                "indexName": INDEX_NAME,
+            }).encode(),
+        )
+        result = json.loads(resp["Payload"].read())
+        chunks = result.get("chunks", [])
+        _retrieved_chunks.extend(chunks)
+
+        if not chunks:
+            return "No relevant information found in the knowledge base."
+
+        # Format for the agent's context window
+        passages = []
+        for i, chunk in enumerate(chunks, 1):
+            passages.append(
+                f"[{i}] Source: {chunk.get('source', 'unknown')}\n{chunk.get('text', '')}"
+            )
+        return "\n\n".join(passages)
+
+    except Exception as exc:
+        logger.warning("rag_tool_error", extra=dict(error=str(exc)))
+        return f"Knowledge base search failed: {exc}"
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context(log_event=False)
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    global _retrieved_chunks
+    _retrieved_chunks = []
+
+    request_id  = event.get("requestId", "")
+    query       = event.get("query", "")
+    use_case_id = event.get("useCaseId", "research-assistant")
+
+    logger.append_keys(request_id=request_id, use_case_id=use_case_id)
+    logger.info("strands_agent_start")
+
+    try:
+        model = BedrockModel(model_id=BEDROCK_MODEL)
+        agent = Agent(
+            model=model,
+            system_prompt=SYSTEM_PROMPT,
+            tools=[search_knowledge_base],
+        )
+
+        response = agent(query)
+        answer   = str(response)
+
+        sources = list({c.get("source", "") for c in _retrieved_chunks if c.get("source")})
+
+        logger.info("strands_agent_complete",
+                    extra=dict(answer_len=len(answer), chunks=len(_retrieved_chunks)))
+        metrics.add_metric("StrandsAgentInvocations", MetricUnit.Count, 1)
+
+        return {
+            "answer":       answer,
+            "sources":      sources,
+            "chunks":       _retrieved_chunks,  # required for LLM-as-Judge grounding
+            "inputTokens":  0,
+            "outputTokens": 0,
+        }
+
+    except Exception:
+        logger.exception("strands_agent_error")
+        metrics.add_metric("StrandsAgentErrors", MetricUnit.Count, 1)
+        return {
+            "error":        "Strands agent failed",
+            "answer":       "",
+            "sources":      [],
+            "chunks":       [],
+            "inputTokens":  0,
+            "outputTokens": 0,
+        }

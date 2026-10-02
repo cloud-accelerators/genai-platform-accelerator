@@ -1,0 +1,286 @@
+# AWS GenAI Accelerator — Claude Code Context
+
+## Ways of working
+
+### What this project adds
+
+**Claude Code owns additionally:**
+- Runtime strategy pattern changes — `simple-rag`, `bedrock-agent`, `strands`, `pipeline` runtimes and the router that selects between them
+- Semantic cache namespace design and embedding model changes
+- AgentCore Memory / Identity integration (Strands runtime)
+
+**Files owned by this context:**
+- `CLAUDE.md` — this file
+- `docs/architecture/adr/` — architecture decision records
+
+## What this project is
+
+An AWS enterprise GenAI platform built with CDK (TypeScript) and Python Lambdas.
+It provides a governed, multi-use-case AI framework that sits on top of an
+existing AWS Landing Zone. Think of it as the "managed layer" between raw
+Bedrock models and enterprise users.
+
+## Stack at a glance
+
+| Layer | Technology |
+|---|---|
+| Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks |
+| Lambda runtime | Python 3.12 + AWS Lambda Powertools |
+| Agent runtime | Amazon Bedrock AgentCore Runtime (Strands agents) |
+| Long-term memory | Amazon Bedrock AgentCore Memory |
+| Agent identity | Amazon Bedrock AgentCore Identity (WorkloadIdentity) |
+| LLM | Amazon Bedrock (Converse API — model-agnostic) |
+| Vector store | OpenSearch Serverless |
+| Cache | DynamoDB (embedding cosine similarity) |
+| Auth | Amazon Cognito + AWS WAF |
+| Observability | CloudWatch EMF + X-Ray |
+
+## Directory map
+
+All source code lives under `src/`. Docs, config, and tooling remain at the project root.
+
+```
+src/
+  infra/lib/stacks/       CDK stacks — read these to understand infrastructure
+    foundation.ts         S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch, IAM role
+    security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
+    knowledge.ts          RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
+    orchestration.ts      REST API + routes, runtime router, 4 runtimes, registry, ingestion, eval
+    observability.ts      CloudWatch dashboards, alarms, nightly eval schedule
+    use-cases.ts          Example use cases — one per runtime; skip or customise for prod
+
+  services/shared/src/utils.py     THE most important file — read this first
+                                  Contains: Logger/Tracer/Metrics, invoke_model,
+                                  invoke_model_stream, get_embedding,
+                                  ConversationStore, CostEnforcer, success/error
+
+  services/runtime-router/         Master controller — entry point for all queries
+  services/runtimes/simple-rag/    RAG + streaming + conversation history
+  services/runtimes/bedrock-agent/ Delegates to a Bedrock Agent
+  services/runtimes/strands/       Delegates to a Strands agent Lambda
+  services/pipeline-executor/      Sequential multi-agent chaining (pipeline runtime)
+  services/use-case-registry/      CRUD for registered use cases
+  services/ingestion/              S3-triggered chunking + embedding + indexing
+  services/inbound-rag/            OpenSearch kNN retrieval
+  services/llm-judge/              LLM-as-Judge validation (Claude Haiku)
+  services/semantic-cache/         Namespace-aware embedding cache
+  services/circuit-breaker/        AppConfig feature flags
+  services/pre-validation/         Rekognition + Comprehend quality gates
+  services/quality-exception/      HITL escalation writer (pure DDB write — first SFN state)
+  services/hitl-review-api/        Human reviewer REST API (sends SFN task token on decision)
+  services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
+  services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors)
+  services/evaluation/             RAGAS-style nightly quality scoring
+  services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution
+  services/async-postprocessor/    SFN PostProcess task — writes result to accelerator-async-results
+  services/query-status/           GET /query/{requestId} — polls accelerator-async-results for async responses
+
+  frontend/hitl-review/            Human reviewer UI (React/Vite)
+  frontend/cfo-dashboard/          CFO cost dashboard (React/Vite)
+  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py)
+  eval/                            Golden dataset for RAGAS evaluation
+
+src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
+docs/architecture/adr/             ADRs 001–017 (see docs/architecture/adr/)
+docs/architecture/                 Architecture diagrams (Mermaid) — overview, request flows, data flows
+```
+
+## How a request flows
+
+```
+POST /query?useCaseId=hr-assistant
+  → runtime-router
+      → circuit-breaker (AppConfig flags — promotes fallback model if failure count exceeded)
+      → cost-enforcer (DynamoDB per-use-case daily token budgets)
+      → pre-validation (Rekognition + Comprehend)
+      → use-case registry lookup (DynamoDB)
+      → semantic-cache lookup (skip if multi-turn)
+      → simple-rag runtime (SYNC)
+          → inbound-rag (OpenSearch kNN)
+          → Bedrock invoke_model (sync or streaming, fallback_model_id supported)
+          → llm-judge (Claude Haiku validates response)
+          → quality-exception → accelerator-hitl-workflow SFN (if judge score < threshold)
+          → semantic-cache store
+          → audit log (DynamoDB metrics table)
+          → return {requestId, answer, sources, judgeScore, sessionId}
+      → bedrock-agent / strands / pipeline runtime (ASYNC — returns 202 immediately)
+          → accelerator-agent-execution SFN: agent-dispatcher → async-postprocessor
+          → result written to accelerator-async-results (TTL 24h)
+          → WebSocket push (if connectionId in request) OR client polls GET /query/{requestId} until result ready
+
+accelerator-hitl-workflow SFN:
+  WriteHitlRecord → NotifyExpertAndWait (WAIT_FOR_TASK_TOKEN, 24h timeout)
+    → ReviewOutcome choice → NotifyUser → Done
+  hitl-review-api sends task token to SFN when reviewer submits decision
+```
+
+## Key design decisions (see docs/architecture/adr/ for full rationale)
+
+- **CDK TypeScript for infra, Python for Lambdas** — type-safe cross-stack refs, Bedrock SDK is Python-first
+- **Bedrock Converse API** — model-agnostic, works with Claude/Titan/Llama/Mistral without code changes
+- **Runtime strategy pattern** — simple-rag / bedrock-agent / strands / pipeline are pluggable, router doesn't care which runs
+- **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
+- **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
+- **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count
+- **Automatic model failover (ADR-010)** — `invoke_model` / `invoke_model_stream` accept `fallback_model_id`; circuit-breaker promotes fallback when DDB failure counter exceeds `modelFailoverThreshold`; per-use-case daily token budgets enforced via `CostEnforcer.check_use_case_budget()`
+- **Step Functions for async + HITL (ADR-011)** — agent runtimes return 202 async to bypass 29s API GW timeout; HITL uses WAIT_FOR_TASK_TOKEN pattern so reviewers have 24h without holding a Lambda
+
+## Conventions to follow when editing
+
+### Python Lambdas
+- Always import `logger`, `tracer`, `metrics` from `utils` (never create new instances)
+- Use `@tracer.capture_lambda_handler` + `@logger.inject_lambda_context` + `@metrics.log_metrics` on every handler
+- Use `@tracer.capture_method` on significant helper functions
+- Log with `logger.info/warning/error/exception` — never `print()`
+- Metrics via `metrics.add_metric("Name", MetricUnit.Count, value)` — these flow to CloudWatch automatically
+- Use `logger.append_keys(request_id=..., use_case_id=...)` at the top of each handler for correlation
+- Return `success(body)` or `error(message, status_code)` from API handlers — never raw dicts
+- All boto3 clients initialised at module level (reused across warm invocations)
+- Never hardcode model IDs — always read from `os.environ["BEDROCK_MODEL_ID"]`
+
+### CDK TypeScript
+- All stacks receive typed `Props` and expose typed `outputs` — never pass raw strings between stacks
+- `sharedEnv` dict defined once per stack, spread into each Lambda `environment`
+- Powertools layer referenced by ARN — defined once in `lib/powertools-layer.ts`; bump `POWERTOOLS_LAYER_VERSION` there when upgrading
+- Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:` (from `lib/partition.ts`) so stacks also deploy to GovCloud and China
+- Tag every stack via `Object.entries(props.tags).forEach(...)` pattern
+- Lambda defaults in `LAMBDA_DEFAULTS` const — override per function only where needed
+- Bedrock invoke permissions use `bedrockModelResources(this)` from `lib/bedrock-iam.ts` — never a Region-scoped `foundation-model/*` ARN. Default models are called through cross-Region inference profiles (`eu.*`), which need the profile ARN plus the model in every destination Region
+- Any Lambda that calls `get_vector_store()` needs `s3VectorsAccessStatement(fo.s3VectorBucketArn)` from `lib/s3vectors-iam.ts` when the bucket exists (s3vectors backend), plus `aoss:APIAccessAll` on the collection for the opensearch backend, and the `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
+- Model IDs are retired by Bedrock over time — when changing defaults, follow the checklist in `docs/runbooks/bedrock-model-access.md` (Model lifecycle) so config, construct defaults and handler fallbacks stay in step
+
+### Comments and docstrings
+- Follow "Comments and docstrings" in `CONTRIBUTING.md`: Google-style docstrings in Python, TSDoc (`/** */`) in TypeScript
+- Every Python module starts with a docstring; for a Lambda the first line is `<Name> Lambda — <one-line role>.`
+- Every exported TypeScript item gets a `/** */`; every `AcceleratorConfig` field too, worded to match `docs/configuration.md`
+- Function docstrings only where the name and type hints don't say enough; no version history in comments
+- `ruff check` enforces the Python rules; ESLint (`jsdoc/require-jsdoc`) enforces the TypeScript ones in `src/infra`
+
+### Tests
+- Lambda tests are **co-located** — each Lambda has a `tests/test_handler.py` alongside its `src/`
+- Shared utils tests (`ConversationStore`, `CostEnforcer`) live in `src/services/shared/tests/`
+- CDK infrastructure tests live in `src/infra/test/`
+- Frontend component tests live in `src/frontend/{app}/src/test/`
+- No AWS credentials needed — mock with `monkeypatch.setattr` or `unittest.mock.patch`
+- Install dev dependencies (once): `pip install -r requirements-dev.txt`
+- Run all Lambda tests: `cd src/services && pytest .`
+- Run a single Lambda's tests: `cd src/services && pytest runtime-router/tests/`
+
+### README.md
+- Keep `README.md` in sync with any changes that affect the product name, description, project structure, API surface, or Getting Started steps
+- Product display name is **AWS GenAI Accelerator** — use this exact string in the README title and any user-facing copy
+- If you add a Lambda, update the directory map in the README
+- If you add an API endpoint, update the API reference table in the README
+- If you change a Getting Started step (install, deploy order, config field), update the relevant README section
+- If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update the **Configuration reference** table in the README — include the field name, type, default, and a one-line description
+- If you add a new option to an enum config field (`authMode`, `networkMode`, `vectorStoreBackend`), update the relevant comparison table in the README
+- If you add an ADR, add a row to the ADR table in the README and update the project structure's ADR file list
+- Never leave a config field undocumented — the README Configuration reference is the single source of truth for deployers
+
+## Environment config (src/infra/config/env.dev.json)
+
+**Never committed.** Copy from `env.example.json`. This file is **infrastructure config only** — networking, model IDs, and runtime thresholds. Use cases are not defined here; they are registered at runtime via `POST /registry` (no CDK deploy needed).
+
+Key values:
+
+| Key | What it controls |
+|---|---|
+| `bedrockModelId` | Primary LLM for inference |
+| `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku) |
+| `similarityThreshold` | Cache hit threshold 0–1 (default: 0.92) |
+| `judgeConfidenceThreshold` | Min score 1–5 before HITL (default: 3) |
+| `fallbackModelId` | Secondary model promoted by circuit-breaker on failures |
+| `modelFailoverThreshold` | Failure count before circuit-breaker promotes fallback model |
+| `guardrail` | Topic deny, PII handling, competitor blocking |
+
+## DynamoDB tables
+
+| Table | Purpose | Key |
+|---|---|---|
+| `accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
+| `accelerator-metrics` | Immutable audit log per request | `pk=REQUEST#{id}`, `sk=timestamp` |
+| `accelerator-hitl-queue` | Pending human reviews | `reviewId` |
+| `accelerator-use-case-registry` | Registered use cases + runtime config | `useCaseId` |
+| `accelerator-conversations` | Multi-turn session history | `sessionId` + `turnIndex` |
+| `accelerator-cost-budgets` | Daily token usage counters | `budgetKey` (date-scoped) |
+| `accelerator-ingestion` | Document ingestion status | `documentId` |
+| `accelerator-async-results` | Async agent execution results (TTL 24h) | `requestId` |
+| `accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |
+
+## Adding a new Lambda
+
+1. `mkdir -p src/services/my-lambda/src`
+2. Create `src/services/my-lambda/src/handler.py` — import from `utils`, add Powertools decorators
+3. Only create `src/services/my-lambda/requirements.txt` if the Lambda needs packages **beyond** what the layer and runtime already provide:
+   - `aws-lambda-powertools` → provided by the Powertools Lambda layer — do NOT add
+   - `boto3` / `botocore` → provided by the Lambda runtime — do NOT add
+   - Anything else (e.g. `pypdf`, `strands-agents`) → add to `requirements.txt` and enable CDK bundling (see below)
+4. Add to relevant CDK stack in `src/infra/lib/stacks/` with `layers: [powertoolsLayer, fo.sharedUtilsLayer]`
+   - If the Lambda has a `requirements.txt`, use `fromAsset` with bundling:
+     ```typescript
+     code: lambda.Code.fromAsset("../services/my-lambda", {
+       bundling: {
+         image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+         command: ["bash", "-c",
+           "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
+         ],
+       },
+     }),
+     ```
+   - If no `requirements.txt`, use plain `lambda.Code.fromAsset("../services/my-lambda")`
+5. Add env vars to `sharedEnv` or function-specific env block
+6. Write tests in `src/services/my-lambda/tests/test_handler.py`
+
+## Adding a new use case
+
+Register at runtime (no CDK deploy needed):
+```bash
+curl -X POST https://{api}/registry \
+  -H "Authorization: Bearer {token}" \
+  -d '{
+    "useCaseId": "my-use-case",
+    "runtime": "simple-rag",
+    "knowledgeIndexName": "my-index",
+    "systemPrompt": "You are...",
+    "chunkStrategy": "semantic"
+  }'
+```
+
+Upload documents — ingestion is automatic:
+```bash
+aws s3 cp ./docs/ s3://accelerator-knowledge-{account}-{region}/documents/my-use-case/ --recursive
+```
+
+## Common tasks
+
+**Run tests:**
+```bash
+pip install -r requirements-dev.txt
+cd src/services && pytest .
+```
+
+**Deploy a single stack:**
+```bash
+cd src/infra && cdk deploy AcceleratorOrchestration-dev --context env=dev
+```
+
+**Check what CDK will change:**
+```bash
+cd src/infra && cdk diff --all --context env=dev
+```
+
+**Seed knowledge base manually:**
+```bash
+python src/scripts/seed_knowledge_base.py \
+  --source-dir ./my-docs \
+  --endpoint {opensearch-endpoint} \
+  --region eu-west-1
+```
+
+**Test a query locally (with real AWS credentials):**
+```bash
+aws lambda invoke \
+  --function-name accelerator-runtime-router \
+  --payload '{"body":"{\"query\":\"test\",\"useCaseId\":\"hr-assistant\"}","requestContext":{"authorizer":{"claims":{"sub":"test-user"}}}}' \
+  response.json && cat response.json
+```

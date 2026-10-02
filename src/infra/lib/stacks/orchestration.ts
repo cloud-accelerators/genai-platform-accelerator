@@ -1,0 +1,1238 @@
+import * as cdk from "aws-cdk-lib";
+import { partitionOf } from "../partition";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as apigateway from "aws-cdk-lib/aws-apigateway";
+import * as appconfig from "aws-cdk-lib/aws-appconfig";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as sfn from "aws-cdk-lib/aws-stepfunctions";
+import * as sfnTasks from "aws-cdk-lib/aws-stepfunctions-tasks";
+import * as elbv2 from "aws-cdk-lib/aws-elasticloadbalancingv2";
+import * as elbv2Targets from "aws-cdk-lib/aws-elasticloadbalancingv2-targets";
+import * as elbv2Actions from "aws-cdk-lib/aws-elasticloadbalancingv2-actions";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
+import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as wafv2 from "aws-cdk-lib/aws-wafv2";
+import * as sns from "aws-cdk-lib/aws-sns";
+import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
+import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
+import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
+import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import { Construct } from "constructs";
+import { AcceleratorConfig } from "../config";
+import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { bedrockModelResources } from "../bedrock-iam";
+import { s3VectorsAccessStatement } from "../s3vectors-iam";
+import { FoundationOutputs } from "./foundation";
+import { SecurityOutputs } from "./security";
+import { KnowledgeOutputs } from "./knowledge";
+import { AcceleratorApi } from "../constructs/accelerator-api";
+
+/** Resources the Orchestration stack shares with the stacks deployed after it. */
+export interface OrchestrationOutputs {
+  runtimeRouterFn: lambda.Function;
+  semanticCacheFn: lambda.Function;
+  preValidationFn: lambda.Function;
+  circuitBreakerFn: lambda.Function;
+  hitlReviewApiFn: lambda.Function;
+  useCaseRegistryFn: lambda.Function;
+  appConfigAppId: string;
+  appConfigEnvId: string;
+  albDnsName?: string;
+  wsApiUrl: string;
+  /** The async agent execution Step Functions state machine — used for failure alarms. */
+  agentExecutionSfn: sfn.StateMachine;
+  /** Shared environment variables — pass to StrandsUseCase constructs. */
+  sharedEnv: Record<string, string>;
+}
+
+interface Props extends cdk.StackProps {
+  config: AcceleratorConfig;
+  tags: Record<string, string>;
+  foundationOutputs: FoundationOutputs;
+  securityOutputs: SecurityOutputs;
+  knowledgeOutputs: KnowledgeOutputs;
+}
+
+const LAMBDA_DEFAULTS = {
+  runtime: lambda.Runtime.PYTHON_3_12,
+  timeout: cdk.Duration.seconds(30),
+  memorySize: 512,
+  architecture: lambda.Architecture.ARM_64,
+  logRetention: logs.RetentionDays.ONE_YEAR,
+};
+
+/** Request path: the REST API and its routes, the runtime router, the four runtimes, the registry, ingestion and evaluation. */
+export class AcceleratorOrchestrationStack extends cdk.Stack {
+  public readonly outputs: OrchestrationOutputs;
+
+  constructor(scope: Construct, id: string, props: Props) {
+    super(scope, id, props);
+    Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
+
+    const { foundationOutputs: fo, securityOutputs: so, knowledgeOutputs: ko, config } = props;
+
+    const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this, "PowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
+    );
+
+    // All Lambda functions run inside the Landing Zone VPC in private subnets.
+    // VPC endpoints (Bedrock, S3, DynamoDB, execute-api, aoss) are provisioned in
+    // the Foundation stack so Lambdas never traverse the public internet.
+    const vpcLambdaDefaults = {
+      ...LAMBDA_DEFAULTS,
+      vpc: fo.vpc,
+      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [fo.lambdaSg],
+    };
+
+    // ── REST API ─────────────────────────────────────────────────────────────
+    // Created here (not in Security) because its routes integrate with this stack's
+    // Lambdas — see AcceleratorApi for why. Routes are added further down.
+    const acceleratorApi = new AcceleratorApi(this, "Api", {
+      config,
+      userPool:                so.userPool,
+      wafAclArn:               so.wafAclArn,
+      executeApiVpcEndpointId: fo.executeApiVpcEndpointId,
+    });
+    const api = acceleratorApi.api;
+
+    // ── DynamoDB: Async Results (async agent execution polling) ──────────────
+    // Stores in-progress and completed results for bedrock-agent / strands
+    // executions that bypass the 29-second API GW integration timeout.
+    const asyncResultsTable = new dynamodb.Table(this, "AsyncResultsTable", {
+      tableName: "accelerator-async-results",
+      partitionKey: { name: "requestId", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: "ttl",
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // ── Shared env vars ──────────────────────────────────────────────────────
+    const sharedEnv: Record<string, string> = {
+      POWERTOOLS_SERVICE_NAME:            "accelerator",
+      POWERTOOLS_LOG_LEVEL:               "INFO",
+      LOG_LEVEL:                          "INFO",
+      POWERTOOLS_LOGGER_LOG_EVENT:        "false",
+      POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
+      POWERTOOLS_METRICS_NAMESPACE:       "GenAIAccelerator",
+
+      BEDROCK_MODEL_ID:           config.bedrockModelId,
+      FALLBACK_MODEL_ID:          config.fallbackModelId ?? config.judgeModelId,
+      JUDGE_MODEL_ID:             config.judgeModelId,
+      EMBEDDING_MODEL_ID:         config.embeddingModelId,
+      MODEL_FAILOVER_THRESHOLD:   String(config.modelFailoverThreshold ?? 5),
+      KNOWLEDGE_BUCKET:           fo.knowledgeBucket.bucketName,
+      FEEDBACK_BUCKET:            fo.feedbackBucket.bucketName,
+      AUDIT_BUCKET:               fo.auditBucket.bucketName,
+      OPENSEARCH_ENDPOINT:        fo.openSearchCollectionEndpoint ?? "",
+      CACHE_TABLE:                fo.cacheTable.tableName,
+      METRICS_TABLE:              fo.metricsTable.tableName,
+      HITL_TABLE:                 fo.hitlTable.tableName,
+      USE_CASE_REGISTRY_TABLE:    fo.useCaseRegistryTable.tableName,
+      HITL_QUEUE_URL:             ko.hitlQueue.queueUrl,
+      SIMILARITY_THRESHOLD:       String(config.similarityThreshold),
+      JUDGE_CONFIDENCE_THRESHOLD: String(config.judgeConfidenceThreshold),
+      RAG_TOP_K:                  String(config.ragTopK),
+      MAX_TOKENS:                 String(config.maxTokens),
+      GUARDRAIL_ID:               so.bedrockGuardrailId,
+      DEFAULT_INDEX:              "accelerator-knowledge",
+      CONVERSATION_TABLE:         fo.conversationTable.tableName,
+      COST_BUDGET_TABLE:          fo.costBudgetTable.tableName,
+      INGESTION_TABLE:            fo.ingestionTable.tableName,
+      GLOBAL_DAILY_TOKEN_BUDGET:  String(config.globalDailyTokenBudget),
+      PER_USER_DAILY_TOKEN_BUDGET: String(config.perUserDailyTokenBudget),
+      MAX_CONVERSATION_TURNS:     String(config.maxConversationTurns),
+      CHUNK_SIZE:                 String(config.chunkSize),
+      CHUNK_OVERLAP:              String(config.chunkOverlap),
+      DEFAULT_CHUNK_STRATEGY:     config.defaultChunkStrategy,
+      EVAL_DATASET_S3_KEY:        config.goldenDatasetS3Key,
+      ENVIRONMENT:                props.tags.Environment ?? "dev",
+      VECTOR_STORE_BACKEND:       config.vectorStoreBackend ?? "s3vectors",
+      ENABLE_PRE_VALIDATION:      String(config.enablePreValidation ?? true),
+      BEDROCK_KB_ID:              config.bedrockKnowledgeBaseId ?? "",
+      BEDROCK_KB_DATA_SOURCE_ID:  config.bedrockKnowledgeBaseDataSourceId ?? "",
+      JUDGE_GROUNDING_SOURCE:     config.judgeGroundingSource ?? "retrieved-chunks",
+      JUDGE_KB_ID:                config.judgeKnowledgeBaseId ?? "",
+      S3_VECTOR_BUCKET_NAME:      fo.s3VectorBucketName,
+      ASYNC_RESULTS_TABLE:        asyncResultsTable.tableName,
+      WS_CONNECTIONS_TABLE:       fo.wsConnectionsTable.tableName,
+      ENABLE_PII_SCRUBBING:       String(config.enablePiiScrubbing ?? false),
+    };
+
+    // ── AppConfig — Circuit Breakers ─────────────────────────────────────────
+    const appConfigApp = new appconfig.CfnApplication(this, "AppConfigApp", {
+      name: "accelerator",
+      description: "GenAI Accelerator runtime configuration and circuit breakers",
+    });
+
+    const appConfigEnv = new appconfig.CfnEnvironment(this, "AppConfigEnv", {
+      applicationId: appConfigApp.ref,
+      name: props.tags.Environment ?? "dev",
+    });
+
+    const circuitBreakerProfile = new appconfig.CfnConfigurationProfile(this, "CircuitBreakerProfile", {
+      applicationId: appConfigApp.ref,
+      name: "circuit-breakers",
+      locationUri: "hosted",
+      type: "AWS.Freeform",
+    });
+
+    new appconfig.CfnHostedConfigurationVersion(this, "CircuitBreakerConfig", {
+      applicationId: appConfigApp.ref,
+      configurationProfileId: circuitBreakerProfile.ref,
+      contentType: "application/json",
+      content: JSON.stringify({
+        enableAI:             true,
+        enableSemanticCache:  config.enableSemanticCache,
+        enableLlmJudge:       config.enableLlmJudge,
+        enableHitlEscalation: config.enableHitlEscalation,
+        enablePreValidation:  config.enablePreValidation ?? true,
+        activeModel:          config.bedrockModelId,
+        fallbackModel:        config.fallbackModelId ?? config.judgeModelId,
+        maintenanceMode:      false,
+      }),
+    });
+
+    // ── Lambda: Circuit Breaker ──────────────────────────────────────────────
+    const circuitBreakerFn = new lambda.Function(this, "CircuitBreakerFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-circuit-breaker",
+      timeout: cdk.Duration.seconds(5),
+      code: lambda.Code.fromAsset("../services/circuit-breaker"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        APPCONFIG_APP_ID:     appConfigApp.ref,
+        APPCONFIG_ENV_ID:     appConfigEnv.ref,
+        APPCONFIG_PROFILE_ID: circuitBreakerProfile.ref,
+      },
+      description: "Reads AppConfig flags — active model, feature toggles, kill switch",
+    });
+    fo.metricsTable.grantReadWriteData(circuitBreakerFn);
+    circuitBreakerFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AppConfigAccess",
+      actions: [
+        "appconfig:GetConfiguration",
+        "appconfig:GetLatestConfiguration",
+        "appconfig:StartConfigurationSession",
+      ],
+      resources: ["*"],
+    }));
+
+    // ── Lambda: Pre-Validation ───────────────────────────────────────────────
+    const preValidationFn = new lambda.Function(this, "PreValidationFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-pre-validation",
+      code: lambda.Code.fromAsset("../services/pre-validation"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "Rekognition + Comprehend quality gates before any LLM spend",
+    });
+    fo.metricsTable.grantReadWriteData(preValidationFn);
+    preValidationFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "PreValidation",
+      actions: [
+        "textract:DetectDocumentText",
+        "textract:AnalyzeDocument",
+        "rekognition:DetectModerationLabels",
+        "rekognition:DetectText",
+        "comprehend:DetectDominantLanguage",
+        "comprehend:DetectPiiEntities",
+        "comprehend:DetectSentiment",
+      ],
+      resources: ["*"],
+    }));
+
+    // ── Lambda: Semantic Cache ───────────────────────────────────────────────
+    const semanticCacheFn = new lambda.Function(this, "SemanticCacheFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-semantic-cache",
+      code: lambda.Code.fromAsset("../services/semantic-cache"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: { ...sharedEnv, CACHE_TTL_SECONDS: String(config.semanticCacheTtlSeconds ?? 86400) },
+      description: "Namespace-aware embedding cache — scoped per use case",
+    });
+    fo.cacheTable.grantReadWriteData(semanticCacheFn);
+    fo.metricsTable.grantReadWriteData(semanticCacheFn);
+    semanticCacheFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockEmbed",
+      actions: ["bedrock:InvokeModel"],
+      resources: bedrockModelResources(this),
+    }));
+
+    // ── Lambda: Use-Case Registry ────────────────────────────────────────────
+    const useCaseRegistryFn = new lambda.Function(this, "UseCaseRegistryFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-use-case-registry",
+      code: lambda.Code.fromAsset("../services/use-case-registry"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "CRUD API for registered use cases and their runtime config",
+    });
+    fo.useCaseRegistryTable.grantReadWriteData(useCaseRegistryFn);
+    fo.metricsTable.grantReadWriteData(useCaseRegistryFn);
+
+    // ── Lambda: Runtime — Simple RAG ─────────────────────────────────────────
+    const runtimeSimpleRagFn = new lambda.Function(this, "RuntimeSimpleRagFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-runtime-simple-rag",
+      timeout: cdk.Duration.seconds(60),
+      memorySize: 1024,
+      code: lambda.Code.fromAsset("../services/runtimes/simple-rag"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        INBOUND_RAG_FN: "accelerator-inbound-rag",
+      },
+      description: "Simple RAG runtime — retrieve, ground, generate",
+    });
+    fo.metricsTable.grantReadWriteData(runtimeSimpleRagFn);
+    fo.conversationTable.grantReadWriteData(runtimeSimpleRagFn);
+    fo.costBudgetTable.grantReadWriteData(runtimeSimpleRagFn);
+    fo.useCaseRegistryTable.grantReadData(runtimeSimpleRagFn);
+    fo.auditBucket.grantWrite(runtimeSimpleRagFn);
+    runtimeSimpleRagFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockInvoke",
+      actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:GetPrompt"],
+      resources: [
+        ...bedrockModelResources(this),
+        `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:prompt/*`,
+      ],
+    }));
+    runtimeSimpleRagFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "InvokeAcceleratorLambdas",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+    }));
+
+    // ── Lambda: Runtime — Bedrock Agent ──────────────────────────────────────
+    const runtimeBedrockAgentFn = new lambda.Function(this, "RuntimeBedrockAgentFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-runtime-bedrock-agent",
+      timeout: cdk.Duration.minutes(10),
+      memorySize: 1024,
+      code: lambda.Code.fromAsset("../services/runtimes/bedrock-agent"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "Bedrock Agent runtime — delegates to a pre-configured agent",
+    });
+    fo.metricsTable.grantReadWriteData(runtimeBedrockAgentFn);
+    asyncResultsTable.grantReadWriteData(runtimeBedrockAgentFn);
+    runtimeBedrockAgentFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockAgentInvoke",
+      actions: ["bedrock:InvokeAgent"],
+      resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:agent-alias/*/*`],
+    }));
+
+    // ── Lambda: Runtime — Strands (Lambda fallback) ───────────────────────────
+    // Used when no AgentCore Runtime image has been pushed yet, or for use cases
+    // that set strandsAgentFunctionName to a specific Lambda ARN.
+    const runtimeStrandsFn = new lambda.Function(this, "RuntimeStrandsFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-runtime-strands",
+      timeout: cdk.Duration.minutes(10),
+      memorySize: 1024,
+      code: lambda.Code.fromAsset("../services/runtimes/strands", {
+        bundling: {
+          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+          command: ["bash", "-c",
+            "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
+          ],
+        },
+      }),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "Strands Lambda adapter — fallback when AgentCore Runtime image not yet deployed",
+    });
+    fo.metricsTable.grantReadWriteData(runtimeStrandsFn);
+    asyncResultsTable.grantReadWriteData(runtimeStrandsFn);
+    runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockInvoke",
+      actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      resources: bedrockModelResources(this),
+    }));
+    runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreMemory",
+      actions: [
+        "bedrock-agentcore:CreateEvent",
+        "bedrock-agentcore:RetrieveMemoryRecords",
+        "bedrock-agentcore:ListMemoryRecords",
+        "bedrock-agentcore:GetMemoryRecord",
+      ],
+      resources: [fo.agentcoreMemoryArn],
+    }));
+    runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "InvokeAcceleratorLambdas",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+    }));
+
+    // ── AgentCore Execution Role ─────────────────────────────────────────────
+    // Dedicated role assumed by the AgentCore Runtime container (not a Lambda role).
+    const agentcoreExecutionRole = new iam.Role(this, "AgentCoreExecutionRole", {
+      roleName: "accelerator-agentcore-execution",
+      assumedBy: new iam.ServicePrincipal("bedrock-agentcore.amazonaws.com"),
+    });
+    agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
+      sid: "BedrockInvoke",
+      actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      resources: bedrockModelResources(this),
+    }));
+    agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
+      sid: "AgentCoreMemory",
+      actions: [
+        "bedrock-agentcore:CreateEvent",
+        "bedrock-agentcore:RetrieveMemoryRecords",
+        "bedrock-agentcore:ListMemoryRecords",
+        "bedrock-agentcore:GetMemoryRecord",
+      ],
+      resources: [fo.agentcoreMemoryArn],
+    }));
+    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
+      agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
+        sid: "OpenSearch",
+        actions: ["aoss:APIAccessAll"],
+        resources: [fo.openSearchCollectionArn],
+      }));
+    }
+    agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
+      sid: "InvokeLambdaTools",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+    }));
+    fo.strandsEcrRepo.grantPull(agentcoreExecutionRole);
+
+    // ── AgentCore Runtime: Strands agent (preferred path) ────────────────────
+    // Container image must be built and pushed to fo.strandsEcrRepo before this
+    // runtime is usable. The router checks RUNTIME_STRANDS_RUNTIME_ID first.
+    // Build: docker build -t accelerator-strands-runtime ./src/services/runtimes/strands
+    //        docker push {account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime:latest
+    const strandsAgentcoreRuntime = new agentcore.Runtime(this, "StrandsAgentCoreRuntime", {
+      runtimeName: "accelerator_strands_agent",
+      agentRuntimeArtifact: agentcore.AgentRuntimeArtifact.fromEcrRepository(
+        fo.strandsEcrRepo, "latest"
+      ),
+      executionRole: agentcoreExecutionRole,
+      environmentVariables: {
+        ...sharedEnv,
+        INBOUND_RAG_FN: "accelerator-inbound-rag",
+        // Tool source: set AGENTCORE_GATEWAY_ID to use managed Gateway tool registry,
+        // or leave blank to use MCP_SERVERS direct connections.
+        // Both can coexist during migration — Gateway takes precedence when set.
+        AGENTCORE_GATEWAY_ID: config.agentcoreGatewayId ?? "",
+        // JSON-encoded list of MCP server configs; empty array disables direct MCP.
+        // Ignored by the container when AGENTCORE_GATEWAY_ID is set.
+        MCP_SERVERS: JSON.stringify(config.mcpServers ?? []),
+      },
+      tracingEnabled: true,
+      description: "Strands agent on AgentCore Runtime — multi-step reasoning, tool-heavy workflows",
+    });
+
+    // AgentCore Gateway IAM — grant when gateway ID is provided so the Runtime
+    // container can invoke tools registered in Gateway.
+    if (config.agentcoreGatewayId) {
+      agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
+        sid: "AgentCoreGatewayInvoke",
+        effect: iam.Effect.ALLOW,
+        actions: [
+          "bedrock-agentcore:InvokeGateway",
+          "bedrock-agentcore:InvokeGatewayTool",
+        ],
+        resources: [
+          `arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${config.agentcoreGatewayId}`,
+          `arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${config.agentcoreGatewayId}/*`,
+        ],
+      }));
+    }
+
+    // ── Lambda: Runtime Router (replaces old orchestrator) ───────────────────
+    const runtimeRouterFn = new lambda.Function(this, "RuntimeRouterFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-runtime-router",
+      timeout: cdk.Duration.seconds(60),
+      memorySize: 1024,
+      code: lambda.Code.fromAsset("../services/runtime-router"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        CIRCUIT_BREAKER_FN:        circuitBreakerFn.functionName,
+        PRE_VALIDATION_FN:         preValidationFn.functionName,
+        SEMANTIC_CACHE_FN:         semanticCacheFn.functionName,
+        RUNTIME_SIMPLE_RAG_FN:        runtimeSimpleRagFn.functionName,
+        RUNTIME_BEDROCK_AGENT_FN:     runtimeBedrockAgentFn.functionName,
+        RUNTIME_STRANDS_FN:           runtimeStrandsFn.functionName,
+        RUNTIME_STRANDS_RUNTIME_ID:   strandsAgentcoreRuntime.agentRuntimeId,
+        AGENTCORE_MEMORY_ID:          fo.agentcoreMemoryId,
+        LLM_JUDGE_FN:                 "accelerator-llm-judge",
+        QUALITY_EXCEPTION_FN:         "accelerator-quality-exception",
+      },
+      description: "Runtime router — resolves use case and dispatches to correct runtime",
+    });
+    fo.metricsTable.grantReadWriteData(runtimeRouterFn);
+    fo.useCaseRegistryTable.grantReadData(runtimeRouterFn);
+    fo.conversationTable.grantReadWriteData(runtimeRouterFn);
+    fo.costBudgetTable.grantReadWriteData(runtimeRouterFn);
+    fo.cacheTable.grantReadWriteData(runtimeRouterFn);
+    asyncResultsTable.grantReadWriteData(runtimeRouterFn);
+    runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "InvokeAcceleratorLambdas",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+    }));
+    runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreRuntimeInvoke",
+      actions: [
+        "bedrock-agentcore:InvokeAgentRuntime",
+        "bedrock-agentcore:InvokeAgentRuntimeForUser",
+      ],
+      resources: [`arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:runtime/*`],
+    }));
+    strandsAgentcoreRuntime.grantInvoke(runtimeRouterFn);
+
+    // ── Lambda: HITL Review API ───────────────────────────────────────────────
+    const hitlReviewApiFn = new lambda.Function(this, "HitlReviewApiFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-hitl-review-api",
+      code: lambda.Code.fromAsset("../services/hitl-review-api"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "REST API for human reviewers — list, approve, reject",
+    });
+    fo.hitlTable.grantReadWriteData(hitlReviewApiFn);
+    fo.metricsTable.grantReadWriteData(hitlReviewApiFn);
+    hitlReviewApiFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "SfnTaskToken",
+      actions: ["states:SendTaskSuccess", "states:SendTaskFailure"],
+      resources: ["*"],  // task tokens don't carry a resource ARN
+    }));
+
+    // ── Lambda: Document Ingestion ────────────────────────────────────────────
+    const ingestionFn = new lambda.Function(this, "IngestionFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-ingestion",
+      timeout: cdk.Duration.minutes(10),
+      memorySize: 2048,
+      code: lambda.Code.fromAsset("../services/ingestion", {
+        bundling: {
+          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+          command: ["bash", "-c",
+            "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
+          ],
+        },
+      }),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "S3-triggered document ingestion — chunking, embedding, OpenSearch indexing",
+    });
+    fo.knowledgeBucket.grantRead(ingestionFn);
+    fo.ingestionTable.grantReadWriteData(ingestionFn);
+    fo.metricsTable.grantReadWriteData(ingestionFn);
+    fo.useCaseRegistryTable.grantReadData(ingestionFn);   // per-use-case index + chunk strategy
+    if (fo.s3VectorBucketArn) {
+      ingestionFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+    }
+    ingestionFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockEmbed",
+      actions: ["bedrock:InvokeModel"],
+      resources: bedrockModelResources(this),
+    }));
+    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
+      ingestionFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "OpenSearch",
+        actions: ["aoss:APIAccessAll"],
+        resources: [fo.openSearchCollectionArn],
+      }));
+    }
+    // S3 → SQS → Lambda (replaces direct S3→Lambda trigger). The queue and the
+    // bucket notification live in Foundation; this stack only attaches the consumer.
+    // SQS provides automatic retry (up to 3x) and a DLQ for permanently failed events,
+    // so ingestion failures are recoverable rather than silent.
+    // batchSize: 1 — ingestion Lambda runs up to 10 minutes per document; batching
+    // multiple documents into one invocation would routinely hit the Lambda timeout.
+    // maxBatchingWindow: 0 — no buffering delay so processing starts immediately.
+    ingestionFn.addEventSource(new SqsEventSource(fo.ingestionQueue, {
+      batchSize: 1,
+      maxBatchingWindow: cdk.Duration.seconds(0),
+    }));
+
+    // ── Lambda: Evaluation ────────────────────────────────────────────────────
+    const _evaluationFn = new lambda.Function(this, "EvaluationFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-evaluation",
+      timeout: cdk.Duration.minutes(15),
+      memorySize: 1024,
+      code: lambda.Code.fromAsset("../services/evaluation"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "RAGAS-style evaluation — faithfulness, relevancy, precision, recall",
+    });
+    fo.knowledgeBucket.grantRead(_evaluationFn);
+    fo.metricsTable.grantReadWriteData(_evaluationFn);
+    fo.cacheTable.grantReadData(_evaluationFn);
+    _evaluationFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockInvoke",
+      actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      resources: bedrockModelResources(this),
+    }));
+
+    // ── SNS: HITL notification topics ────────────────────────────────────────
+    // CDK creates the topics; subscribe reviewer/user emails post-deploy via the
+    // ExpertTopicArn / UserTopicArn CloudFormation outputs (see README).
+    const expertTopic = new sns.Topic(this, "ExpertNotificationTopic", {
+      topicName: "accelerator-hitl-expert",
+      displayName: "Accelerator HITL Expert Review Requests",
+    });
+    const userTopic = new sns.Topic(this, "UserNotificationTopic", {
+      topicName: "accelerator-hitl-user",
+      displayName: "Accelerator HITL User Notifications",
+    });
+
+    // ── Lambda: HITL Notifier ─────────────────────────────────────────────────
+    const hitlNotifierFn = new lambda.Function(this, "HitlNotifierFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-hitl-notifier",
+      code: lambda.Code.fromAsset("../services/hitl-notifier"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        HITL_REVIEW_URL:      config.hitlReviewUrl ?? "",
+        EXPERT_TOPIC_ARN:     expertTopic.topicArn,
+        USER_TOPIC_ARN:       userTopic.topicArn,
+      },
+      description: "Notifies experts of pending reviews; notifies users of resolved answers",
+    });
+    fo.hitlTable.grantReadWriteData(hitlNotifierFn);
+    fo.metricsTable.grantReadWriteData(hitlNotifierFn);
+    expertTopic.grantPublish(hitlNotifierFn);
+    userTopic.grantPublish(hitlNotifierFn);
+    // SQS trigger removed — hitlNotifierFn is now invoked directly by the
+    // HITL Step Functions state machine (WAIT_FOR_TASK_TOKEN pattern).
+
+    // ── Lambda: Agent Dispatcher (SFN task — dispatches to runtime Lambda/AgentCore) ──
+    const agentDispatcherFn = new lambda.Function(this, "AgentDispatcherFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-agent-dispatcher",
+      timeout: cdk.Duration.minutes(12),
+      memorySize: 1024,
+      code: lambda.Code.fromAsset("../services/agent-dispatcher"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        RUNTIME_BEDROCK_AGENT_FN:   runtimeBedrockAgentFn.functionName,
+        RUNTIME_STRANDS_FN:         runtimeStrandsFn.functionName,
+        RUNTIME_STRANDS_RUNTIME_ID: strandsAgentcoreRuntime.agentRuntimeId,
+      },
+      description: "SFN task: dispatches async agent executions to bedrock-agent/strands runtimes",
+    });
+    fo.metricsTable.grantReadWriteData(agentDispatcherFn);
+    asyncResultsTable.grantReadWriteData(agentDispatcherFn);
+    agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "InvokeAcceleratorLambdas",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+    }));
+    agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreRuntimeInvoke",
+      actions: [
+        "bedrock-agentcore:InvokeAgentRuntime",
+        "bedrock-agentcore:InvokeAgentRuntimeForUser",
+      ],
+      resources: [`arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:runtime/*`],
+    }));
+    strandsAgentcoreRuntime.grantInvoke(agentDispatcherFn);
+
+    // ── Lambda: Async Postprocessor (SFN task — judge, cache, audit, result) ─
+    const asyncPostprocessorFn = new lambda.Function(this, "AsyncPostprocessorFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-async-postprocessor",
+      timeout: cdk.Duration.minutes(3),
+      memorySize: 512,
+      code: lambda.Code.fromAsset("../services/async-postprocessor"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        LLM_JUDGE_FN:          "accelerator-llm-judge",
+        SEMANTIC_CACHE_FN:     "accelerator-semantic-cache",
+      },
+      description: "SFN task: LLM-judge, HITL escalation, cache write, audit after async agent run",
+    });
+    fo.metricsTable.grantReadWriteData(asyncPostprocessorFn);
+    fo.cacheTable.grantReadWriteData(asyncPostprocessorFn);
+    asyncResultsTable.grantReadWriteData(asyncPostprocessorFn);
+    asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "InvokeAcceleratorLambdas",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+    }));
+
+    // ── Lambda: WebSocket Handler ─────────────────────────────────────────────
+    const wsHandlerFn = new lambda.Function(this, "WsHandlerFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-ws-handler",
+      handler: "src/handler.handler",
+      code: lambda.Code.fromAsset("../services/ws-handler"),
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        POWERTOOLS_SERVICE_NAME: "accelerator-ws-handler",
+        WS_CONNECTIONS_TABLE: fo.wsConnectionsTable.tableName,
+      },
+      description: "WebSocket lifecycle handler — connect, disconnect, default routes",
+    });
+    fo.wsConnectionsTable.grantReadWriteData(wsHandlerFn);
+    fo.metricsTable.grantReadWriteData(wsHandlerFn);
+
+    // ── Lambda: Pipeline Executor ─────────────────────────────────────────────
+    const pipelineExecutorFn = new lambda.Function(this, "PipelineExecutorFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-pipeline-executor",
+      handler: "src/handler.handler",
+      timeout: cdk.Duration.minutes(14),
+      memorySize: 512,
+      code: lambda.Code.fromAsset("../services/pipeline-executor"),
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        ...sharedEnv,
+        POWERTOOLS_SERVICE_NAME: "accelerator-pipeline-executor",
+      },
+      description: "Executes multi-agent pipelines — sequential use case chaining",
+    });
+    fo.metricsTable.grantReadWriteData(pipelineExecutorFn);
+    fo.conversationTable.grantReadWriteData(pipelineExecutorFn);
+    pipelineExecutorFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "InvokeAcceleratorLambdas",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+    }));
+
+    // ── Lambda: Query Status (GET /query/{requestId} polling) ─────────────────
+    const queryStatusFn = new lambda.Function(this, "QueryStatusFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-query-status",
+      code: lambda.Code.fromAsset("../services/query-status"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "Polls DynamoDB for async agent execution result",
+    });
+    asyncResultsTable.grantReadData(queryStatusFn);
+    fo.metricsTable.grantReadWriteData(queryStatusFn);
+
+    // ── Lambda: Delete Session (GDPR Article 17 right-to-erasure) ────────────
+    const deleteSessionFn = new lambda.Function(this, "DeleteSessionFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-delete-session",
+      code: lambda.Code.fromAsset("../services/delete-session"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "GDPR Article 17 — deletes all conversation turns for a session",
+    });
+    fo.conversationTable.grantReadWriteData(deleteSessionFn);
+    fo.metricsTable.grantReadWriteData(deleteSessionFn);
+
+    // ── Lambda: Agent Failure Handler (SFN catch — writes FAILED to asyncResultsTable) ─
+    // Invoked by SFN catch blocks in the agent execution workflow. Ensures polling
+    // clients receive a FAILED status instead of hanging indefinitely on PENDING.
+    const agentFailureHandlerFn = new lambda.Function(this, "AgentFailureHandlerFn", {
+      ...vpcLambdaDefaults,
+      functionName: "accelerator-agent-failure-handler",
+      code: lambda.Code.fromAsset("../services/agent-failure-handler"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: sharedEnv,
+      description: "SFN catch: writes FAILED to asyncResultsTable and pushes WebSocket error",
+    });
+    asyncResultsTable.grantReadWriteData(agentFailureHandlerFn);
+    fo.metricsTable.grantReadWriteData(agentFailureHandlerFn);
+
+    // ── Step Functions: HITL Workflow ─────────────────────────────────────────
+    // Replaces the hand-rolled DynamoDB state machine (PENDING→APPROVED→RESOLVED).
+    // Standard Workflow — executions may pause 24 h waiting for expert review.
+    //
+    //   WriteHitlRecord  (quality-exception Lambda — writes DDB, returns reviewId)
+    //     → NotifyExpertAndWait  (hitl-notifier Lambda — stores taskToken in DDB,
+    //                             sends expert SNS, then PAUSES until send_task_success)
+    //     → ReviewOutcome  (Choice — approved? → NotifyUser → Done | rejected → NotifyUser)
+    //
+    const sfnHitlLogGroup = new logs.LogGroup(this, "HitlSfnLogGroup", {
+      logGroupName: `/aws/states/accelerator-hitl-workflow`,
+      retention: logs.RetentionDays.ONE_YEAR,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const writeHitlRecord = new sfnTasks.LambdaInvoke(this, "WriteHitlRecord", {
+      lambdaFunction: ko.qualityExceptionFn,
+      payloadResponseOnly: true,
+      resultPath: "$.hitlRecord",
+      comment: "Write HITL review item to DynamoDB and return reviewId",
+    });
+
+    const notifyExpertAndWait = new sfnTasks.LambdaInvoke(this, "NotifyExpertAndWait", {
+      lambdaFunction: hitlNotifierFn,
+      integrationPattern: sfn.IntegrationPattern.WAIT_FOR_TASK_TOKEN,
+      payload: sfn.TaskInput.fromObject({
+        "action":          "notify_expert",
+        "taskToken":       sfn.JsonPath.taskToken,
+        "reviewId.$":      "$.hitlRecord.reviewId",
+        "query.$":         "$.query",
+        "draftAnswer.$":   "$.draftAnswer",
+        "judgeScore.$":    "$.judgeScore",
+        "judgeReasoning.$":"$.judgeReasoning",
+        "useCaseId.$":     "$.useCaseId",
+        "userId.$":        "$.userId",
+      }),
+      heartbeat: cdk.Duration.hours(2),
+      taskTimeout: sfn.Timeout.duration(cdk.Duration.hours(config.hitlTimeoutHours ?? 24)),
+      resultPath: "$.reviewDecision",
+      comment: "Store task token in DDB, email expert, then pause until send_task_success",
+    });
+
+    // Two separate notify-user states — CDK states can only have one Next target
+    const notifyUserApproved = new sfnTasks.LambdaInvoke(this, "NotifyUserApproved", {
+      lambdaFunction: hitlNotifierFn,
+      payload: sfn.TaskInput.fromObject({
+        "action":     "notify_user",
+        "reviewId.$": "$.hitlRecord.reviewId",
+        "userId.$":   "$.userId",
+        "useCaseId.$":"$.useCaseId",
+        "decision.$": "$.reviewDecision",
+      }),
+      resultPath: sfn.JsonPath.DISCARD,
+      comment: "Email user with approved/corrected answer",
+    });
+
+    const notifyUserRejected = new sfnTasks.LambdaInvoke(this, "NotifyUserRejected", {
+      lambdaFunction: hitlNotifierFn,
+      payload: sfn.TaskInput.fromObject({
+        "action":     "notify_user",
+        "reviewId.$": "$.hitlRecord.reviewId",
+        "userId.$":   "$.userId",
+        "useCaseId.$":"$.useCaseId",
+        "decision.$": "$.reviewDecision",
+      }),
+      resultPath: sfn.JsonPath.DISCARD,
+      comment: "Email user that their question could not be answered",
+    });
+
+    const hitlApproved = new sfn.Succeed(this, "HitlReviewApproved");
+    const hitlRejected = new sfn.Succeed(this, "HitlReviewRejected");
+    const hitlTimeout  = new sfn.Fail(this, "HitlReviewTimeout", {
+      error: "ReviewTimeout",
+      cause: `No expert responded within the ${config.hitlTimeoutHours ?? 24}-hour review window`,
+    });
+
+    const reviewOutcome = new sfn.Choice(this, "ReviewOutcome")
+      .when(
+        sfn.Condition.stringEquals("$.reviewDecision.action", "approved"),
+        notifyUserApproved.next(hitlApproved),
+      )
+      .otherwise(notifyUserRejected.next(hitlRejected));
+
+    notifyExpertAndWait.addCatch(hitlTimeout, {
+      errors: ["States.HeartbeatTimeout", "States.TaskFailed"],
+      resultPath: "$.errorInfo",
+    });
+
+    const hitlStateMachine = new sfn.StateMachine(this, "HitlStateMachine", {
+      definitionBody: sfn.DefinitionBody.fromChainable(
+        writeHitlRecord
+          .next(notifyExpertAndWait)
+          .next(reviewOutcome),
+      ),
+      stateMachineName: "accelerator-hitl-workflow",
+      stateMachineType: sfn.StateMachineType.STANDARD,
+      logs: { destination: sfnHitlLogGroup, level: sfn.LogLevel.ERROR },
+      tracingEnabled: true,
+    });
+
+    // ── Step Functions: Agent Execution Workflow ──────────────────────────────
+    // Runs bedrock-agent / strands executions asynchronously, bypassing the
+    // 29-second API Gateway integration timeout. Router returns 202 + requestId;
+    // clients poll GET /query/{requestId} for the result.
+    //
+    //   DispatchAgent  (agent-dispatcher Lambda — calls runtime Lambda / AgentCore)
+    //     → PostProcess  (async-postprocessor Lambda — judge, HITL, cache, audit, store)
+    //
+    const sfnAgentLogGroup = new logs.LogGroup(this, "AgentExecSfnLogGroup", {
+      logGroupName: `/aws/states/accelerator-agent-execution`,
+      retention: logs.RetentionDays.ONE_YEAR,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const dispatchAgent = new sfnTasks.LambdaInvoke(this, "DispatchAgent", {
+      lambdaFunction: agentDispatcherFn,
+      payloadResponseOnly: true,
+      resultPath: "$.runtimeResult",
+      taskTimeout: sfn.Timeout.duration(cdk.Duration.minutes(12)),
+      comment: "Call the runtime Lambda (bedrock-agent or strands) and wait for result",
+    });
+
+    const postProcess = new sfnTasks.LambdaInvoke(this, "PostProcess", {
+      lambdaFunction: asyncPostprocessorFn,
+      payloadResponseOnly: true,
+      resultPath: sfn.JsonPath.DISCARD,
+      comment: "Run LLM judge, escalate to HITL if needed, write cache + audit, store result",
+    });
+
+    const agentExecComplete = new sfn.Succeed(this, "AgentExecComplete");
+    const agentExecFailed   = new sfn.Fail(this, "AgentExecFailed", {
+      error: "RuntimeError",
+      cause: "Agent dispatcher or postprocessor threw an unhandled error",
+    });
+
+    // WriteAgentFailure records the terminal FAILED status to asyncResultsTable
+    // and pushes a WebSocket notification before the SFN execution is marked failed.
+    // Without this, polling clients hang indefinitely on the initial PENDING status.
+    const writeAgentFailure = new sfnTasks.LambdaInvoke(this, "WriteAgentFailure", {
+      lambdaFunction: agentFailureHandlerFn,
+      resultPath: sfn.JsonPath.DISCARD,
+      comment: "Write FAILED to asyncResultsTable and push WebSocket error notification",
+    });
+    writeAgentFailure.next(agentExecFailed);
+
+    dispatchAgent.addCatch(writeAgentFailure, {
+      errors: ["States.ALL"],
+      resultPath: "$.dispatchError",
+    });
+    postProcess.addCatch(writeAgentFailure, {
+      errors: ["States.ALL"],
+      resultPath: "$.postProcessError",
+    });
+
+    const agentExecutionStateMachine = new sfn.StateMachine(this, "AgentExecutionStateMachine", {
+      definitionBody: sfn.DefinitionBody.fromChainable(
+        dispatchAgent
+          .next(postProcess)
+          .next(agentExecComplete),
+      ),
+      stateMachineName: "accelerator-agent-execution",
+      stateMachineType: sfn.StateMachineType.STANDARD,
+      logs: { destination: sfnAgentLogGroup, level: sfn.LogLevel.ERROR },
+      tracingEnabled: true,
+    });
+
+    // ── IAM: Step Functions start permissions (scoped per Lambda) ────────────
+    const sfnStartPolicy = new iam.PolicyStatement({
+      sid: "SfnStartExecution",
+      actions: ["states:StartExecution"],
+      resources: [
+        hitlStateMachine.stateMachineArn,
+        agentExecutionStateMachine.stateMachineArn,
+      ],
+    });
+    runtimeRouterFn.addToRolePolicy(sfnStartPolicy);
+    asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "SfnStartHitl",
+      actions: ["states:StartExecution"],
+      resources: [hitlStateMachine.stateMachineArn],
+    }));
+    asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "SfnTaskToken",
+      actions: ["states:SendTaskSuccess", "states:SendTaskFailure"],
+      resources: ["*"],
+    }));
+
+    // ── IAM: Bedrock Knowledge Bases (conditional) ───────────────────────────
+    if (config.vectorStoreBackend === "bedrock-kb" && config.bedrockKnowledgeBaseId) {
+      const kbPolicy = new iam.PolicyStatement({
+        sid: "BedrockKBRetrieve",
+        actions: ["bedrock:Retrieve"],
+        resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.bedrockKnowledgeBaseId}`],
+      });
+      runtimeSimpleRagFn.addToRolePolicy(kbPolicy);
+      ingestionFn.addToRolePolicy(kbPolicy);
+
+      if (config.bedrockKnowledgeBaseDataSourceId) {
+        const kbIngestPolicy = new iam.PolicyStatement({
+          sid: "BedrockKBStartIngestion",
+          actions: ["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],
+          resources: [
+            `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.bedrockKnowledgeBaseId}`,
+          ],
+        });
+        ingestionFn.addToRolePolicy(kbIngestPolicy);
+      }
+    }
+    if (config.judgeGroundingSource === "bedrock-kb" && config.judgeKnowledgeBaseId) {
+      ko.llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockJudgeKBRetrieve",
+        actions: ["bedrock:Retrieve"],
+        resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.judgeKnowledgeBaseId}`],
+      }));
+    }
+
+    // ── IAM: Comprehend PII detection (conditional on enablePiiScrubbing) ─────
+    // scrub_pii() in utils.py calls Comprehend on every write_audit_record call
+    // when ENABLE_PII_SCRUBBING=true. Grant only the Lambdas that write audit records.
+    if (config.enablePiiScrubbing) {
+      const comprehendPiiPolicy = new iam.PolicyStatement({
+        sid: "ComprehendDetectPii",
+        actions: ["comprehend:DetectPiiEntities"],
+        resources: ["*"],
+      });
+      runtimeRouterFn.addToRolePolicy(comprehendPiiPolicy);
+      asyncPostprocessorFn.addToRolePolicy(comprehendPiiPolicy);
+    }
+
+    // ── WebSocket API (API Gateway v2) ────────────────────────────────────────
+    const wsApi = new apigwv2.WebSocketApi(this, "WebSocketApi", {
+      apiName: "accelerator-ws",
+      connectRouteOptions: {
+        integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsConnect", wsHandlerFn),
+      },
+      disconnectRouteOptions: {
+        integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsDisconnect", wsHandlerFn),
+      },
+      defaultRouteOptions: {
+        integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsDefault", wsHandlerFn),
+      },
+    });
+
+    const wsStage = new apigwv2.WebSocketStage(this, "WebSocketStage", {
+      webSocketApi: wsApi,
+      stageName: "live",
+      autoDeploy: true,
+    });
+
+    const wsManagePolicy = new iam.PolicyStatement({
+      sid: "WebSocketManagement",
+      actions: ["execute-api:ManageConnections"],
+      resources: [`arn:${partitionOf(this)}:execute-api:${this.region}:${this.account}:${wsApi.apiId}/live/POST/@connections/*`],
+    });
+    wsHandlerFn.addToRolePolicy(wsManagePolicy);
+    runtimeRouterFn.addToRolePolicy(wsManagePolicy);
+    asyncPostprocessorFn.addToRolePolicy(wsManagePolicy);
+    agentFailureHandlerFn.addToRolePolicy(wsManagePolicy);
+
+    // Wire WebSocket callback URL into Lambdas that push results
+    runtimeRouterFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+    asyncPostprocessorFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+    agentFailureHandlerFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+    runtimeBedrockAgentFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+    runtimeSimpleRagFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+
+    // Wire pipeline-executor into agent-dispatcher
+    agentDispatcherFn.addEnvironment("PIPELINE_EXECUTOR_FN", pipelineExecutorFn.functionName);
+
+    new cdk.CfnOutput(this, "WsApiUrl", { value: wsStage.url, exportName: "accelerator-ws-url" });
+
+    // ── Wire SFN ARNs into Lambda environments ────────────────────────────────
+    // Done post-construction to break CDK circular-reference cycles.
+    runtimeRouterFn.addEnvironment("HITL_SFN_ARN", hitlStateMachine.stateMachineArn);
+    runtimeRouterFn.addEnvironment("AGENT_EXECUTION_SFN_ARN", agentExecutionStateMachine.stateMachineArn);
+    hitlReviewApiFn.addEnvironment("HITL_SFN_ARN", hitlStateMachine.stateMachineArn);
+    asyncPostprocessorFn.addEnvironment("HITL_SFN_ARN", hitlStateMachine.stateMachineArn);
+
+    // ── API Gateway routes ────────────────────────────────────────────────────
+    const li = (fn: lambda.Function) => new apigateway.LambdaIntegration(fn, { proxy: true });
+    const authOpts = acceleratorApi.methodOptions;
+
+    // POST /query?useCaseId=hr-assistant  — main inference endpoint
+    // GET  /query/{requestId}             — poll async agent execution result
+    const queryResource = api.root.addResource("query");
+    queryResource.addMethod("POST", li(runtimeRouterFn), authOpts);
+    const queryItemResource = queryResource.addResource("{requestId}");
+    queryItemResource.addMethod("GET", li(queryStatusFn), authOpts);
+
+    // /registry — use case management
+    const registryResource = api.root.addResource("registry");
+    registryResource.addMethod("GET",  li(useCaseRegistryFn), authOpts);
+    registryResource.addMethod("POST", li(useCaseRegistryFn), authOpts);
+    const registryItemResource = registryResource.addResource("{useCaseId}");
+    registryItemResource.addMethod("GET",    li(useCaseRegistryFn), authOpts);
+    registryItemResource.addMethod("PUT",    li(useCaseRegistryFn), authOpts);
+    registryItemResource.addMethod("DELETE", li(useCaseRegistryFn), authOpts);
+
+    // /hitl — human review
+    const hitlResource = api.root.addResource("hitl");
+    hitlResource.addMethod("GET", li(hitlReviewApiFn), authOpts);
+    const hitlItemResource = hitlResource.addResource("{reviewId}");
+    hitlItemResource.addMethod("GET", li(hitlReviewApiFn), authOpts);
+    hitlItemResource.addMethod("PUT", li(hitlReviewApiFn), authOpts);
+
+    // /sessions/{sessionId} — GDPR Article 17 right-to-erasure
+    const sessionsResource = api.root.addResource("sessions");
+    const sessionItemResource = sessionsResource.addResource("{sessionId}");
+    sessionItemResource.addMethod("DELETE", li(deleteSessionFn), authOpts);
+
+    // ── Internal ALB + WAF (private-alb-waf mode only) ───────────────────────
+    // An internal Application Load Balancer sits in front of the private API GW.
+    // WAF attaches to the ALB (WAF cannot attach to private API GW endpoints).
+    // Cognito OIDC auth is enforced at the ALB listener — tokens never reach Lambda.
+    let albDnsName: string | undefined;
+    if (config.networkMode === "private-alb-waf") {
+      if (!config.albCertificateArn) {
+        throw new Error(
+          "albCertificateArn must be set in config when networkMode is 'private-alb-waf'"
+        );
+      }
+      if (!so.cognitoDomain) {
+        throw new Error(
+          "Cognito domain is unavailable. Set cognitoUserPoolDomainPrefix in config " +
+          "when using an existing user pool with networkMode 'private-alb-waf'."
+        );
+      }
+
+      const albSg = new ec2.SecurityGroup(this, "AlbSg", {
+        vpc: fo.vpc,
+        securityGroupName: "accelerator-alb-sg",
+        description: "Accelerator internal ALB — WAF entry point",
+        allowAllOutbound: false,
+      });
+      albSg.addIngressRule(ec2.Peer.ipv4(fo.vpc.vpcCidrBlock), ec2.Port.tcp(443), "HTTPS from VPC");
+      albSg.addIngressRule(ec2.Peer.ipv4(fo.vpc.vpcCidrBlock), ec2.Port.tcp(80),  "HTTP redirect from VPC");
+      // Needs outbound 443 to reach Cognito OIDC endpoints (and API GW) via NAT/VPC endpoints
+      albSg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), "HTTPS outbound");
+
+      const alb = new elbv2.ApplicationLoadBalancer(this, "InternalAlb", {
+        vpc: fo.vpc,
+        internetFacing: false,
+        vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+        securityGroup: albSg,
+        loadBalancerName: "accelerator-internal-alb",
+      });
+
+      // Attach WAF to the ALB
+      new wafv2.CfnWebACLAssociation(this, "WafAlbAssociation", {
+        resourceArn: alb.loadBalancerArn,
+        webAclArn: so.wafAclArn,
+      });
+
+      // Cognito app client for ALB OIDC — callback URL uses the ALB DNS name
+      const albCognitoClient = new cognito.UserPoolClient(this, "AlbCognitoClient", {
+        userPool: so.userPool,
+        oAuth: {
+          flows: { authorizationCodeGrant: true },
+          scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.PROFILE, cognito.OAuthScope.EMAIL],
+          callbackUrls: [`https://${alb.loadBalancerDnsName}/oauth2/idpresponse`],
+        },
+        generateSecret: true,
+        supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.COGNITO],
+        accessTokenValidity: cdk.Duration.hours(1),
+        refreshTokenValidity: cdk.Duration.days(7),
+        preventUserExistenceErrors: true,
+      });
+
+      // Lambda target groups
+      const routerTg   = new elbv2.ApplicationTargetGroup(this, "RouterTg",   {
+        vpc: fo.vpc, targetType: elbv2.TargetType.LAMBDA,
+        targets: [new elbv2Targets.LambdaTarget(runtimeRouterFn)],
+      });
+      const registryTg = new elbv2.ApplicationTargetGroup(this, "RegistryTg", {
+        vpc: fo.vpc, targetType: elbv2.TargetType.LAMBDA,
+        targets: [new elbv2Targets.LambdaTarget(useCaseRegistryFn)],
+      });
+      const hitlTg     = new elbv2.ApplicationTargetGroup(this, "HitlTg",     {
+        vpc: fo.vpc, targetType: elbv2.TargetType.LAMBDA,
+        targets: [new elbv2Targets.LambdaTarget(hitlReviewApiFn)],
+      });
+
+      // HTTP → HTTPS redirect
+      alb.addListener("HttpRedirect", {
+        port: 80,
+        defaultAction: elbv2.ListenerAction.redirect({
+          port: "443",
+          protocol: "HTTPS",
+          permanent: true,
+        }),
+      });
+
+      // HTTPS listener with Cognito OIDC auth per route
+      const cert = acm.Certificate.fromCertificateArn(this, "AlbCert", config.albCertificateArn);
+      const listener = alb.addListener("HttpsListener", {
+        port: 443,
+        certificates: [cert],
+        defaultAction: elbv2.ListenerAction.fixedResponse(404, {
+          contentType: "application/json",
+          messageBody: '{"error":"not found"}',
+        }),
+      });
+
+      const cognitoAuthBase = {
+        userPool: so.userPool,
+        userPoolClient: albCognitoClient,
+        userPoolDomain: so.cognitoDomain,
+        onUnauthenticatedRequest: elbv2.UnauthenticatedAction.AUTHENTICATE,
+      };
+
+      listener.addAction("QueryRoute", {
+        priority: 10,
+        conditions: [elbv2.ListenerCondition.pathPatterns(["/query", "/query/*"])],
+        action: new elbv2Actions.AuthenticateCognitoAction({
+          ...cognitoAuthBase,
+          next: elbv2.ListenerAction.forward([routerTg]),
+        }),
+      });
+      listener.addAction("RegistryRoute", {
+        priority: 20,
+        conditions: [elbv2.ListenerCondition.pathPatterns(["/registry", "/registry/*"])],
+        action: new elbv2Actions.AuthenticateCognitoAction({
+          ...cognitoAuthBase,
+          next: elbv2.ListenerAction.forward([registryTg]),
+        }),
+      });
+      listener.addAction("HitlRoute", {
+        priority: 30,
+        conditions: [elbv2.ListenerCondition.pathPatterns(["/hitl", "/hitl/*"])],
+        action: new elbv2Actions.AuthenticateCognitoAction({
+          ...cognitoAuthBase,
+          next: elbv2.ListenerAction.forward([hitlTg]),
+        }),
+      });
+
+      albDnsName = alb.loadBalancerDnsName;
+      new cdk.CfnOutput(this, "AlbDnsName", {
+        value: alb.loadBalancerDnsName,
+        exportName: "accelerator-alb-dns",
+        description: "Internal ALB DNS — client entry point when networkMode=private-alb-waf",
+      });
+    }
+
+    this.outputs = {
+      runtimeRouterFn,
+      semanticCacheFn,
+      preValidationFn,
+      circuitBreakerFn,
+      hitlReviewApiFn,
+      useCaseRegistryFn,
+      appConfigAppId: appConfigApp.ref,
+      appConfigEnvId: appConfigEnv.ref,
+      albDnsName,
+      wsApiUrl: wsStage.url,
+      agentExecutionSfn: agentExecutionStateMachine,
+      sharedEnv,
+    };
+
+    new cdk.CfnOutput(this, "RouterFnArn",  { value: runtimeRouterFn.functionArn });
+    new cdk.CfnOutput(this, "ApiEndpoint",  { value: api.url, exportName: "accelerator-api-url" });
+    new cdk.CfnOutput(this, "ExpertTopicArn", {
+      value: expertTopic.topicArn,
+      exportName: "accelerator-hitl-expert-topic",
+      description: "Subscribe reviewer emails: aws sns subscribe --topic-arn <arn> --protocol email --notification-endpoint reviewer@yourorg.com",
+    });
+    new cdk.CfnOutput(this, "UserTopicArn", {
+      value: userTopic.topicArn,
+      exportName: "accelerator-hitl-user-topic",
+      description: "Subscribe user notification email addresses to this topic post-deploy",
+    });
+  }
+}
+

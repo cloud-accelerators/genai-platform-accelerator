@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pytest:*)",
+      "Bash(cd infra && cdk diff*)",
+      "Bash(cd infra && cdk synth*)",
+      "Bash(python scripts/*)",
+      "Bash(pip install*)",
+      "Bash(npm install*)",
+      "Bash(aws lambda invoke*)",
+      "Bash(aws s3 cp*)",
+      "Bash(find . -name *.py -not -path */.git/*)",
+      "Bash(grep -r * --include=*.py)",
+      "Bash(grep -r * --include=*.ts)",
+      "Bash(rm -rf *)",
+      "Bash(cp -r *)"
+    ],
+    "deny": [
+      "Bash(cdk deploy*)",
+      "Bash(cdk destroy*)",
+      "Bash(aws s3 rm*)",
+      "Bash(aws dynamodb delete*)"
+    ]
+  }
+}

@@ -1,0 +1,108 @@
+"""Semantic Cache Lambda — embedding-based lookup and store against DynamoDB."""
+
+import hashlib
+import math
+import os
+import sys
+import time
+from decimal import Decimal
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import get_dynamodb_resource, get_embedding, logger, metrics, tracer
+
+SIMILARITY_THRESHOLD = float(os.environ.get("SIMILARITY_THRESHOLD", "0.92"))
+CACHE_TTL_SECONDS    = int(os.environ.get("CACHE_TTL_SECONDS", "86400"))
+
+
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    dot   = sum(x * y for x, y in zip(a, b, strict=True))
+    mag_a = math.sqrt(sum(x ** 2 for x in a))
+    mag_b = math.sqrt(sum(x ** 2 for x in b))
+    return 0.0 if (mag_a == 0 or mag_b == 0) else dot / (mag_a * mag_b)
+
+
+def _cache_key(query: str, namespace: str = "default") -> str:
+    raw = f"{namespace}:{query.strip().lower()}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+@tracer.capture_method
+def lookup(query: str, namespace: str = "default",
+           similarity_threshold: float | None = None) -> dict:
+    threshold = similarity_threshold if similarity_threshold is not None else SIMILARITY_THRESHOLD
+    dynamodb  = get_dynamodb_resource()
+    table     = dynamodb.Table(os.environ["CACHE_TABLE"])
+    query_vec = get_embedding(query)
+
+    # DynamoDB Limit caps items *evaluated* before filtering, not items returned.
+    # Entries past position 500 are invisible to this lookup — acceptable below
+    # 5k total entries (see ADR-002); migrate to vector kNN beyond that.
+    response   = table.scan(
+        FilterExpression="attribute_exists(embedding)",
+        ProjectionExpression="cacheKey, embedding, answer, sources, judgeScore",
+        Limit=500,
+    )
+
+    best_score, best_item = 0.0, None
+    for item in response.get("Items", []):
+        stored = [float(v) for v in item.get("embedding", [])]
+        if not stored:
+            continue
+        score = _cosine_similarity(query_vec, stored)
+        if score > best_score:
+            best_score, best_item = score, item
+
+    if best_item and best_score >= threshold:
+        logger.info("cache_hit", extra=dict(similarity=round(best_score, 4),
+                                            threshold=round(threshold, 4)))
+        metrics.add_metric("CacheHitCount", MetricUnit.Count, 1)
+        return {"hit": True, "answer": best_item["answer"],
+                "sources": best_item.get("sources", []), "similarity": best_score}
+
+    logger.info("cache_miss", extra=dict(best_similarity=round(best_score, 4),
+                                         threshold=round(threshold, 4)))
+    metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
+    return {"hit": False}
+
+
+@tracer.capture_method
+def store(query: str, answer: str, sources: list, judge_score: int, namespace: str = "default") -> dict:
+    dynamodb  = get_dynamodb_resource()
+    table     = dynamodb.Table(os.environ["CACHE_TABLE"])
+    embedding = get_embedding(query)
+    key       = _cache_key(query, namespace)
+    ttl       = int(time.time()) + CACHE_TTL_SECONDS
+
+    table.put_item(Item={
+        "cacheKey":   key,
+        "query":      query,
+        "answer":     answer,
+        "sources":    sources,
+        "judgeScore": judge_score,
+        "embedding":  [Decimal(str(round(v, 6))) for v in embedding],
+        "ttl":        ttl,
+    })
+    logger.info("cache_stored", extra=dict(cache_key=key))
+    metrics.add_metric("CacheStoreCount", MetricUnit.Count, 1)
+    return {"stored": True, "cacheKey": key}
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    action = event.get("action", "lookup")
+    query  = event.get("query", "")
+
+    namespace = event.get("namespace", "default")
+    if action == "lookup":
+        threshold = event.get("similarityThreshold")
+        if threshold is not None:
+            threshold = float(threshold)
+        return lookup(query, namespace, threshold)
+    if action == "store":
+        return store(query, event.get("answer", ""),
+                     event.get("sources", []), event.get("judgeScore", 5), namespace)
+    return {"error": f"Unknown action: {action}"}

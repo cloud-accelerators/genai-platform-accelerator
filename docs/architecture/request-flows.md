@@ -1,0 +1,250 @@
+# Request Flows
+
+Four distinct execution paths depending on the runtime configured for a use case.
+
+| Runtime | Path | Response |
+|---|---|---|
+| `simple-rag` | Sync — runs inline within the Lambda invocation | 200 with answer |
+| `bedrock-agent` | Async — delegates to Step Functions | 202 + `requestId`; WebSocket push or client polls |
+| `strands` | Async — delegates to Step Functions | 202 + `requestId`; WebSocket push or client polls |
+| `pipeline` | Async — delegates to Step Functions; steps run sequentially | 202 + `requestId`; WebSocket push or client polls |
+
+---
+
+## 1. Synchronous Query (simple-rag)
+
+The synchronous path handles a query end-to-end within a single Lambda invocation and returns a complete answer in the HTTP response. The router runs a series of checks — circuit-breaker, cost budget, content pre-validation, use-case registry lookup, and semantic cache — before handing off to `simple-rag`, which retrieves relevant chunks from the vector store, calls Bedrock, and passes the answer to `llm-judge` for quality scoring. If the score is acceptable the answer is cached and returned; if it falls below the confidence threshold the request is escalated to the HITL workflow.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant GW as API Gateway
+    participant RR as runtime-router
+    participant CB as circuit-breaker
+    participant CE as cost-enforcer
+    participant PV as pre-validation
+    participant UCR as use-case-registry
+    participant SC as semantic-cache
+    participant SR as simple-rag
+    participant IR as inbound-rag
+    participant VS as Vector Store (OpenSearch Serverless · S3 Vectors)
+    participant BR as Bedrock
+    participant LJ as llm-judge
+    participant DDB as DynamoDB
+
+    C->>GW: POST /query {query, useCaseId, sessionId?}
+    GW->>RR: invoke
+    RR->>CB: get active model config
+    CB-->>RR: modelId (primary, or fallbackModelId if failure count exceeded)
+    RR->>CE: check_use_case_budget(useCaseId, date)
+    CE-->>RR: OK — or 429 if daily budget exhausted
+    RR->>PV: validate(query, imageUrl?)
+    PV-->>RR: safe (Rekognition + Comprehend checks passed)
+    RR->>UCR: get_use_case(useCaseId)
+    UCR-->>RR: {runtime, systemPrompt, knowledgeIndexName, ...}
+    RR->>SC: lookup(useCaseId:hash(query))
+    SC-->>RR: cache miss
+    RR->>SR: invoke(query, modelId, systemPrompt, sessionId?)
+    SR->>IR: search(query_embedding, knowledgeIndexName)
+    IR->>VS: kNN query (top-k chunks)
+    VS-->>IR: chunks + source metadata
+    IR-->>SR: sources
+    SR->>BR: invoke_model(messages, system_prompt, fallback_model_id?)
+    BR-->>SR: answer (streaming or sync)
+    SR-->>RR: {answer, sources, inputTokens, outputTokens}
+    RR->>LJ: validate(query, answer, sources)
+    LJ-->>RR: {score: 4, passed: true}
+    RR->>SC: store(useCaseId:hash(query), answer)
+    RR->>DDB: write audit record (accelerator-metrics)
+    RR-->>GW: {requestId, answer, sources, judgeScore, sessionId}
+    GW-->>C: 200 OK
+```
+
+**Cache hit:** if step 11 returns a hit (cosine similarity ≥ `similarityThreshold`), steps 12–21 are skipped and the cached answer is returned directly. Multi-turn sessions skip the cache entirely to preserve session continuity.
+
+**Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN before returning (see section 3 below).
+
+---
+
+## 2. Asynchronous Query (bedrock-agent / strands)
+
+The same circuit-breaker, cost-enforcer, pre-validation, and registry lookup steps run first. The router then hands off to Step Functions and returns 202 immediately, allowing long-running agent executions to bypass the 29-second API Gateway timeout.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant GW as API Gateway
+    participant RR as runtime-router
+    participant SFN as Agent Execution SFN
+    participant AD as agent-dispatcher
+    participant RT as bedrock-agent or strands
+    participant AP as async-postprocessor
+    participant LJ as llm-judge
+    participant DDB as DynamoDB (async-results)
+    participant QS as query-status
+
+    Note over RR: circuit-breaker · cost-enforcer · pre-validation · registry lookup (same as sync)
+    C->>GW: POST /query {query, useCaseId}
+    GW->>RR: invoke
+    RR->>SFN: StartExecution({requestId, query, useCaseId, modelId})
+    RR-->>GW: {requestId, status: "PENDING"}
+    GW-->>C: 202 Accepted
+
+    loop Poll until COMPLETE or FAILED
+        C->>GW: GET /query/{requestId}
+        GW->>QS: invoke
+        QS->>DDB: get(requestId)
+        DDB-->>QS: {status: PENDING}
+        QS-->>C: 200 {status: PENDING}
+    end
+
+    SFN->>AD: DispatchAgent task (12-min Lambda timeout)
+    AD->>RT: invoke runtime Lambda
+    RT-->>AD: {answer, sources, tokenUsage}
+    AD-->>SFN: task success
+
+    SFN->>AP: PostProcess task
+    AP->>LJ: validate(query, answer, sources)
+    LJ-->>AP: {score, passed}
+    AP->>DDB: write {requestId, status: COMPLETE, answer, sources, judgeScore}
+    AP-->>SFN: task success
+
+    C->>GW: GET /query/{requestId}
+    GW->>QS: invoke
+    QS->>DDB: get(requestId)
+    DDB-->>QS: {status: COMPLETE, answer, sources, judgeScore}
+    QS-->>C: 200 {status: COMPLETE, answer, sources, judgeScore}
+```
+
+Results are stored in `accelerator-async-results` with a 24-hour TTL. If the judge score is below threshold, `async-postprocessor` starts the HITL Workflow SFN before writing the final result.
+
+Results are written to `accelerator-async-results` regardless of delivery method, with a 24-hour TTL.
+
+---
+
+## Choosing a delivery method for async results
+
+Both delivery methods are supported simultaneously — the Accelerator decides which to use based on whether `connectionId` is present in the request.
+
+| | WebSocket push | Polling |
+|---|---|---|
+| **How to activate** | Include `"connectionId"` in `POST /query` body | Omit `connectionId` — poll `GET /query/{requestId}` |
+| **Best for** | Interactive UI — user is waiting at a screen | Server-side caller — batch job, cron, backend service |
+| **Latency** | Result delivered instantly on completion | Artificial delay equal to polling interval |
+| **Overhead** | None after connection is open | One Lambda invocation + DDB read per poll tick |
+| **Connection management** | Client must handle WebSocket reconnection | No persistent connection required |
+| **Fallback** | If connection drops, result is still in DDB | Always works |
+
+**Use WebSocket push** when a user is sitting at a screen waiting for an answer. Open a WebSocket connection before (or immediately after) submitting the query, pass the `connectionId` in the request body, and the result arrives the instant `async-postprocessor` finishes — no polling overhead, no artificial delay.
+
+**Use polling** when the caller is a server-side process with no UI to update — a Lambda, a batch job, a CI pipeline, a CLI script. Polling is simpler to implement from server code and there is no meaningful latency cost when no human is waiting.
+
+The DDB record is always written regardless of which delivery method is used, so a client that misses a WebSocket push (due to a dropped connection) can always fall back to `GET /query/{requestId}`.
+
+See [ADR-014](adr/ADR-014-websocket-push.md) for implementation details.
+
+---
+
+## 3. Asynchronous Query (pipeline)
+
+The same preamble checks run first. The router starts the same Agent Execution SFN used by `bedrock-agent` and `strands`, and returns 202. The `DispatchAgent` task (`agent-dispatcher`) sees `runtime = "pipeline"` and invokes `pipeline-executor`, which orchestrates all steps itself, invoking each step's runtime Lambda directly in sequence and passing the prior step's output as context to the next.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant GW as API Gateway
+    participant RR as runtime-router
+    participant SFN as Agent Execution SFN
+    participant AD as agent-dispatcher
+    participant PE as pipeline-executor
+    participant S1 as Step 1 runtime Lambda
+    participant SN as Step N runtime Lambda
+    participant AP as async-postprocessor
+    participant LJ as llm-judge
+    participant DDB as DynamoDB (async-results)
+    participant QS as query-status
+
+    Note over RR: circuit-breaker · cost-enforcer · pre-validation · registry lookup
+    C->>GW: POST /query {query, useCaseId}
+    GW->>RR: invoke
+    RR->>SFN: StartExecution({requestId, query, runtime: "pipeline", useCaseConfig})
+    RR-->>GW: {requestId, status: "PENDING"}
+    GW-->>C: 202 Accepted
+
+    SFN->>AD: DispatchAgent task
+    AD->>PE: invoke (runtime = "pipeline")
+    PE->>S1: invoke(query, context={})
+    S1-->>PE: {answer, sources, chunks}
+    Note over PE: prior step output becomes next step context
+    PE->>SN: invoke(query, context={priorOutput})
+    SN-->>PE: {answer, sources, chunks}
+    PE-->>AD: {finalAnswer, sources, chunks}
+    AD-->>SFN: task success
+
+    SFN->>AP: PostProcess task
+    AP->>LJ: validate(query, finalAnswer, chunks)
+    LJ-->>AP: {score, passed}
+    AP->>DDB: write {requestId, status: COMPLETE, answer, sources, judgeScore}
+    AP-->>SFN: task success
+
+    C->>GW: GET /query/{requestId}
+    GW->>QS: invoke
+    QS->>DDB: get(requestId)
+    DDB-->>QS: {status: COMPLETE, answer, sources, judgeScore}
+    QS-->>C: 200 {status: COMPLETE, answer, sources, judgeScore}
+```
+
+`llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Each step still reads its own conversation history from DynamoDB (keyed by `userId:useCaseId` for that step's use case), but no shared session is maintained across the chain. WebSocket push works identically to `bedrock-agent` and `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
+
+See [ADR-013](adr/ADR-013-pipeline-streaming-not-supported.md) for why the pipeline runtime does not support token streaming.
+
+---
+
+## 4. HITL Escalation
+
+Triggered when `llm-judge` returns `score < judgeConfidenceThreshold`. Initiated from either the sync router or the async post-processor.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant RR as runtime-router / async-postprocessor
+    participant SFN as HITL Workflow SFN
+    participant QE as quality-exception
+    participant DDB as DynamoDB (hitl-queue)
+    participant HN as hitl-notifier
+    participant Expert as Human Expert
+    participant HRU as HITL Review UI
+    participant HAPI as hitl-review-api
+    participant User as Original User
+
+    Note over RR: judgeScore < judgeConfidenceThreshold
+    RR->>SFN: StartExecution({requestId, query, answer, sources, reviewId})
+
+    SFN->>QE: WriteHitlRecord
+    QE->>DDB: write {reviewId, query, answer, status: PENDING}
+    QE-->>SFN: {reviewId}
+
+    SFN->>HN: NotifyExpertAndWait — stores task token, starts 24 h timeout
+    HN->>Expert: Email notification with review link
+
+    Note over SFN: ⏸ Paused — WAIT_FOR_TASK_TOKEN (heartbeat every 2 h)
+
+    Expert->>HRU: Open review interface
+    HRU->>HAPI: GET /hitl/{reviewId}
+    HAPI-->>HRU: {query, answer, sources, judgeScore}
+    Expert->>HRU: Submit decision (approve with the final answer, or reject)
+    HRU->>HAPI: PUT /hitl/{reviewId} {action, correctedAnswer, reviewerNotes?}
+    HAPI->>SFN: SendTaskSuccess(taskToken, {action, correctedAnswer, reviewerNotes})
+
+    Note over SFN: ▶ Resumed
+
+    SFN->>HN: NotifyUser (outcome)
+    HN->>User: Email — approved response or corrected answer
+
+    SFN-->>SFN: Done (HitlReviewApproved or HitlReviewRejected)
+```
+
+**Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). The 2-hour heartbeat detects Lambda hangs before the full timeout fires.

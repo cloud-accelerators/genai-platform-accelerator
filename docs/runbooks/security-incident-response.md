@@ -1,0 +1,154 @@
+# Runbook: Security Incident Response
+
+## Scope
+
+This runbook covers the most likely security events for this platform: API key or token compromise, unauthorized access detected via CloudTrail, and WAF abuse. It does not cover AWS account-level incidents — those follow your organisation's existing IR process.
+
+---
+
+## API key compromised (authMode: api-key)
+
+**Immediate actions — in this order:**
+
+**1. Revoke the key:**
+```bash
+# List usage plan keys to find the key ID
+aws apigateway get-usage-plan-keys \
+  --usage-plan-id {USAGE_PLAN_ID}
+
+# Delete the compromised key
+aws apigateway delete-api-key --api-key {KEY_ID}
+```
+
+**2. Check what the key was used for:**
+```bash
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --filter-pattern "{$.apiKeyId = \"KEY_ID\"}" \
+  --start-time $(date -u -d '7 days ago' +%s000) \
+  | jq '.events[].message | fromjson | {time: .timestamp, query: .query, userId: .userId}'
+```
+
+**3. Issue a new key to the legitimate holder:**
+```bash
+aws apigateway create-api-key \
+  --name "partner-key-replacement" \
+  --enabled
+
+aws apigateway create-usage-plan-key \
+  --usage-plan-id {USAGE_PLAN_ID} \
+  --key-id {NEW_KEY_ID} \
+  --key-type API_KEY
+```
+
+---
+
+## Cognito token / session compromise (authMode: cognito or oidc)
+
+**1. Invalidate all sessions for the affected user:**
+```bash
+aws cognito-idp admin-user-global-sign-out \
+  --user-pool-id {USER_POOL_ID} \
+  --username {USERNAME}
+```
+
+**2. Disable the account temporarily:**
+```bash
+aws cognito-idp admin-disable-user \
+  --user-pool-id {USER_POOL_ID} \
+  --username {USERNAME}
+```
+
+**3. Check audit log for requests made under the compromised session:**
+```bash
+aws dynamodb query \
+  --table-name accelerator-metrics \
+  --index-name userId-index \
+  --key-condition-expression "userId = :uid" \
+  --expression-attribute-values '{":uid": {"S": "AFFECTED_USER_ID"}}' \
+  --scan-index-forward false \
+  --limit 100
+```
+
+**4. Re-enable the account once the user confirms their credentials are secured:**
+```bash
+aws cognito-idp admin-enable-user \
+  --user-pool-id {USER_POOL_ID} \
+  --username {USERNAME}
+```
+
+---
+
+## Unusual query volume / suspected abuse
+
+**1. Check for anomalous users in the audit log:**
+```bash
+aws dynamodb scan \
+  --table-name accelerator-cost-budgets \
+  --filter-expression "begins_with(budgetKey, :prefix)" \
+  --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
+  | jq '.Items | sort_by(.tokenCount.N | tonumber) | reverse | .[0:10]'
+```
+
+**2. Temporarily block a specific user by exhausting their budget:**
+```bash
+# Set token count to exceed per-user budget — blocks immediately
+aws dynamodb update-item \
+  --table-name accelerator-cost-budgets \
+  --key "{\"budgetKey\":{\"S\":\"user:ABUSER_ID:$(date -u +%Y-%m-%d)\"}}" \
+  --update-expression "SET tokenCount = :max" \
+  --expression-attribute-values "{\":max\":{\"N\":\"999999999\"}}"
+```
+
+**3. For sustained abuse, add a WAF rule to block the source IP:**
+
+Go to **AWS WAF → Web ACLs → accelerator-waf → Rules → Add rule → IP set rule**.
+
+---
+
+## WAF alert — request rate spike
+
+The WAF rate-based rule blocks IPs exceeding the configured threshold. Check what's being blocked:
+
+```bash
+aws wafv2 get-sampled-requests \
+  --web-acl-arn {WAF_ACL_ARN} \
+  --rule-metric-name accelerator-rate-limit \
+  --scope REGIONAL \
+  --time-window Start=$(date -u -d '1 hour ago' +%s),End=$(date -u +%s) \
+  --max-items 100
+```
+
+If the blocked traffic is legitimate (e.g. a batch integration), temporarily raise the rate limit in WAF or whitelist the source IP.
+
+---
+
+## Suspected prompt injection
+
+**Signs:** responses contain instructions that appear to come from injected content rather than the knowledge base; guardrail `content_filtered` events spike.
+
+**1. Check guardrail logs for prompt injection blocks:**
+```bash
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --filter-pattern "prompt_attack" \
+  --start-time $(date -u -d '24 hours ago' +%s000)
+```
+
+**2. Review affected queries in the audit log** — look for queries containing unusual instruction patterns.
+
+**3. If a knowledge base document has been poisoned** (injected content in an uploaded document):
+- Remove the document from S3
+- Delete and re-create the OpenSearch index for the affected use case
+- Re-ingest clean documents
+
+**4. Tighten guardrails** if injection attempts are ongoing — ensure `enableGrounding: true` in guardrail config, which provides some protection against instruction injection via retrieved context.
+
+---
+
+## After any incident
+
+1. Document what happened, when it was detected, and what actions were taken
+2. Review CloudTrail for the same period — check for IAM or config changes that coincide with the incident
+3. Rotate any credentials that were or may have been exposed (Jira tokens, Slack webhooks, API keys)
+4. Review the `accelerator-metrics` audit log for the affected time window to understand the full scope

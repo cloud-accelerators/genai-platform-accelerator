@@ -1,0 +1,479 @@
+import * as cdk from "aws-cdk-lib";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as s3n from "aws-cdk-lib/aws-s3-notifications";
+import * as sqs from "aws-cdk-lib/aws-sqs";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as opensearch from "aws-cdk-lib/aws-opensearchserverless";
+import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as ecr from "aws-cdk-lib/aws-ecr";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
+import { Construct } from "constructs";
+import { AcceleratorConfig } from "../config";
+
+/** Resources the Foundation stack shares with the stacks deployed after it. */
+export interface FoundationOutputs {
+  knowledgeBucket: s3.Bucket;
+  auditBucket: s3.Bucket;
+  feedbackBucket: s3.Bucket;
+  cacheTable: dynamodb.Table;
+  metricsTable: dynamodb.Table;
+  hitlTable: dynamodb.Table;
+  // OpenSearch Serverless (only set when vectorStoreBackend === "opensearch")
+  openSearchCollectionArn?: string;
+  openSearchCollectionEndpoint?: string;
+  lambdaSg: ec2.SecurityGroup;
+  executeApiVpcEndpointId: string;
+  vpc: ec2.IVpc;
+  useCaseRegistryTable: dynamodb.Table;
+  conversationTable: dynamodb.Table;
+  wsConnectionsTable: dynamodb.Table;
+  costBudgetTable: dynamodb.Table;
+  ingestionTable: dynamodb.Table;
+  ingestionQueue: sqs.Queue;
+  feedbackQueue: sqs.Queue;
+  // AgentCore
+  strandsEcrRepo: ecr.Repository;
+  agentcoreMemoryId: string;
+  agentcoreMemoryArn: string;
+  // S3 Vectors (only set when vectorStoreBackend === "s3vectors")
+  s3VectorBucketName: string;
+  s3VectorBucketArn?: string;
+  // Shared utilities layer — contains utils.py, available at /opt/python in every Lambda
+  sharedUtilsLayer: lambda.LayerVersion;
+}
+
+interface Props extends cdk.StackProps {
+  config: AcceleratorConfig;
+  tags: Record<string, string>;
+}
+
+/** Shared data layer: S3 buckets and SQS queues, DynamoDB tables, the vector store and the shared Lambda role. */
+export class AcceleratorFoundationStack extends cdk.Stack {
+  public readonly outputs: FoundationOutputs;
+
+  constructor(scope: Construct, id: string, props: Props) {
+    super(scope, id, props);
+
+    Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
+
+    // ── VPC lookup ──────────────────────────────────────────────────────────
+    const vpc = ec2.Vpc.fromLookup(this, "Vpc", { vpcId: props.config.vpcId });
+
+    // ── S3 Buckets ──────────────────────────────────────────────────────────
+    const knowledgeBucket = new s3.Bucket(this, "KnowledgeBucket", {
+      bucketName: `accelerator-knowledge-${this.account}-${this.region}`,
+      versioned: true,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      lifecycleRules: [
+        { id: "archive-old-versions", noncurrentVersionExpiration: cdk.Duration.days(90) },
+      ],
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+
+    const auditBucket = new s3.Bucket(this, "AuditBucket", {
+      bucketName: `accelerator-audit-${this.account}-${this.region}`,
+      versioned: true,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      // Audit logs retained for 7 years
+      lifecycleRules: [
+        { id: "glacier-after-1yr", transitions: [{ storageClass: s3.StorageClass.GLACIER, transitionAfter: cdk.Duration.days(365) }] },
+      ],
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+
+    const feedbackBucket = new s3.Bucket(this, "FeedbackBucket", {
+      bucketName: `accelerator-feedback-${this.account}-${this.region}`,
+      versioned: true,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+
+    // ── DynamoDB Tables ─────────────────────────────────────────────────────
+    // Semantic cache: stores embedding vectors + validated responses
+    const cacheTable = new dynamodb.Table(this, "SemanticCacheTable", {
+      tableName: "accelerator-semantic-cache",
+      partitionKey: { name: "cacheKey", type: dynamodb.AttributeType.STRING },
+      timeToLiveAttribute: "ttl",
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecovery: true,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+
+    // Metrics table: per-request cost + quality tracking
+    // TTL of 90 days — prevents unbounded accumulation at DynamoDB Standard pricing.
+    // Export to S3 via DynamoDB Streams for long-term retention (roadmap item 23).
+    const metricsTable = new dynamodb.Table(this, "MetricsTable", {
+      tableName: "accelerator-metrics",
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      timeToLiveAttribute: "ttl",
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecovery: true,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    metricsTable.addGlobalSecondaryIndex({
+      indexName: "byDate",
+      partitionKey: { name: "date", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "timestamp", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
+    // HITL table: pending human review items
+    const hitlTable = new dynamodb.Table(this, "HitlTable", {
+      tableName: "accelerator-hitl-queue",
+      partitionKey: { name: "reviewId", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    hitlTable.addGlobalSecondaryIndex({
+      indexName: "byStatus",
+      partitionKey: { name: "status", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "createdAt", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
+    // ── Lambda security group ────────────────────────────────────────────────
+    // All Lambda functions share this SG. Unrestricted egress — private subnets
+    // restrict the blast radius; fine-grained egress rules can be added later.
+    const lambdaSg = new ec2.SecurityGroup(this, "LambdaSecurityGroup", {
+      vpc,
+      securityGroupName: "accelerator-lambda-sg",
+      description: "Accelerator Lambda functions - private subnet, unrestricted egress",
+      allowAllOutbound: true,
+    });
+
+    // ── VPC endpoints ────────────────────────────────────────────────────────
+    // Gateway endpoints (no hourly cost)
+    new ec2.GatewayVpcEndpoint(this, "S3VpcEndpoint", {
+      vpc,
+      service: ec2.GatewayVpcEndpointAwsService.S3,
+    });
+    new ec2.GatewayVpcEndpoint(this, "DynamoDbVpcEndpoint", {
+      vpc,
+      service: ec2.GatewayVpcEndpointAwsService.DYNAMODB,
+    });
+
+    // Bedrock — Lambdas call this for inference and embeddings
+    new ec2.InterfaceVpcEndpoint(this, "BedrockRuntimeVpcEndpoint", {
+      vpc,
+      service: new ec2.InterfaceVpcEndpointService(
+        `com.amazonaws.${this.region}.bedrock-runtime`, 443
+      ),
+      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [lambdaSg],
+      privateDnsEnabled: true,
+    });
+
+    // execute-api — required for private API Gateway; also used by internal callers
+    const executeApiEndpoint = new ec2.InterfaceVpcEndpoint(this, "ExecuteApiVpcEndpoint", {
+      vpc,
+      service: new ec2.InterfaceVpcEndpointService(
+        `com.amazonaws.${this.region}.execute-api`, 443
+      ),
+      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [lambdaSg],
+      privateDnsEnabled: true,
+    });
+
+    // Pre-validation services — Rekognition, Comprehend, Textract.
+    // Without these endpoints, pre-validation traffic exits via NAT Gateway and
+    // document content (potentially PII) traverses the public internet path.
+    new ec2.InterfaceVpcEndpoint(this, "RekognitionVpcEndpoint", {
+      vpc,
+      service: new ec2.InterfaceVpcEndpointService(
+        `com.amazonaws.${this.region}.rekognition`, 443
+      ),
+      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [lambdaSg],
+      privateDnsEnabled: true,
+    });
+    new ec2.InterfaceVpcEndpoint(this, "ComprehendVpcEndpoint", {
+      vpc,
+      service: new ec2.InterfaceVpcEndpointService(
+        `com.amazonaws.${this.region}.comprehend`, 443
+      ),
+      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [lambdaSg],
+      privateDnsEnabled: true,
+    });
+    new ec2.InterfaceVpcEndpoint(this, "TextractVpcEndpoint", {
+      vpc,
+      service: new ec2.InterfaceVpcEndpointService(
+        `com.amazonaws.${this.region}.textract`, 443
+      ),
+      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [lambdaSg],
+      privateDnsEnabled: true,
+    });
+
+    // ── OpenSearch Serverless (optional vector store for RAG) ───────────────
+    // Created only when vectorStoreBackend === "opensearch". A collection bills a
+    // minimum of 2 OCUs (~$350/month) from the moment it exists, even when empty,
+    // so the default s3vectors deployment doesn't create one.
+    let openSearchCollectionArn: string | undefined;
+    let openSearchCollectionEndpoint: string | undefined;
+    if (props.config.vectorStoreBackend === "opensearch") {
+      // Interface endpoint for OpenSearch Serverless — required by the
+      // network policy below (AllowFromPublic: false + SourceVPCEs).
+      const aossEndpoint = new ec2.InterfaceVpcEndpoint(this, "AossVpcEndpoint", {
+        vpc,
+        service: new ec2.InterfaceVpcEndpointService(
+          `com.amazonaws.${this.region}.aoss`, 443
+        ),
+        subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+        securityGroups: [lambdaSg],
+        privateDnsEnabled: true,
+      });
+
+      const encPolicy = new opensearch.CfnSecurityPolicy(this, "OsEncryptionPolicy", {
+        name: "accelerator-enc-policy",
+        type: "encryption",
+        policy: JSON.stringify({
+          Rules: [{ ResourceType: "collection", Resource: ["collection/accelerator-kb"] }],
+          AWSOwnedKey: true,
+        }),
+      });
+
+      // Fn.sub injects the VPC endpoint ID at CloudFormation deploy time.
+      // AllowFromPublic:false + SourceVPCEs restricts access to Lambda-in-VPC only.
+      const netPolicy = new opensearch.CfnSecurityPolicy(this, "OsNetworkPolicy", {
+        name: "accelerator-net-policy",
+        type: "network",
+        policy: cdk.Fn.sub(
+          '[{"Rules":[{"ResourceType":"collection","Resource":["collection/accelerator-kb"]},{"ResourceType":"dashboard","Resource":["collection/accelerator-kb"]}],"AllowFromPublic":false,"SourceVPCEs":["${AossVpceId}"]}]',
+          { AossVpceId: aossEndpoint.vpcEndpointId }
+        ),
+      });
+
+      const collection = new opensearch.CfnCollection(this, "KnowledgeCollection", {
+        name: "accelerator-kb",
+        type: "VECTORSEARCH",
+        description: "GenAI Accelerator knowledge base vector index",
+      });
+      collection.addDependency(encPolicy);
+      collection.addDependency(netPolicy);
+
+      openSearchCollectionArn      = collection.attrArn;
+      openSearchCollectionEndpoint = collection.attrCollectionEndpoint;
+      new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: collection.attrCollectionEndpoint, exportName: "accelerator-opensearch-endpoint" });
+    }
+
+    // ── ECR: Strands AgentCore Runtime container image ───────────────────────
+    // Build and push the container from services/runtimes/strands/ before first deploy.
+    // Run: docker build -t accelerator-strands-runtime ./src/services/runtimes/strands
+    //      docker push {account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime:latest
+    const strandsEcrRepo = new ecr.Repository(this, "StrandsRuntimeRepo", {
+      repositoryName: "accelerator-strands-runtime",
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+      imageScanOnPush: true,
+      lifecycleRules: [{ maxImageCount: 5, description: "Keep last 5 images" }],
+    });
+
+    // ── AgentCore Memory: long-term conversation extraction ──────────────────
+    // Extracts user preferences, session summaries, and factual knowledge across
+    // sessions. Complements ConversationStore (DynamoDB) which handles raw
+    // short-term turn history for Bedrock Converse API context injection.
+    const agentcoreMemory = new agentcore.Memory(this, "ConversationMemory", {
+      memoryName: "accelerator_conversation_memory",
+      description: "Long-term memory extraction — user preferences and session summaries",
+      expirationDuration: cdk.Duration.days(90),
+      memoryStrategies: [
+        new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SUMMARIZATION, {
+          strategyName: "accelerator_summarization",
+          namespaces: ["/accelerator/summaries/{sessionId}"],
+        }),
+        new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.USER_PREFERENCE, {
+          strategyName: "accelerator_user_preference",
+          namespaces: ["/accelerator/preferences/{sessionId}"],
+        }),
+        new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SEMANTIC, {
+          strategyName: "accelerator_semantic",
+          namespaces: ["/accelerator/knowledge/{sessionId}"],
+        }),
+      ],
+    });
+
+    // Use-case registry: stores runtime config for each registered use case
+    const useCaseRegistryTable = new dynamodb.Table(this, "UseCaseRegistryTable", {
+      tableName: "accelerator-use-case-registry",
+      partitionKey: { name: "useCaseId", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecovery: true,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+
+    // Conversation history: multi-turn memory per user+useCase session
+    const conversationTable = new dynamodb.Table(this, "ConversationTable", {
+      tableName: "accelerator-conversations",
+      partitionKey: { name: "sessionId", type: dynamodb.AttributeType.STRING },
+      sortKey:      { name: "turnIndex", type: dynamodb.AttributeType.NUMBER },
+      timeToLiveAttribute: "ttl",
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecovery: true,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+
+    // Cost budget: daily token usage per user and global
+    const costBudgetTable = new dynamodb.Table(this, "CostBudgetTable", {
+      tableName: "accelerator-cost-budgets",
+      partitionKey: { name: "budgetKey", type: dynamodb.AttributeType.STRING },
+      timeToLiveAttribute: "ttl",
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+
+    // Ingestion tracking: document processing status and chunk counts
+    const ingestionTable = new dynamodb.Table(this, "IngestionTable", {
+      tableName: "accelerator-ingestion",
+      partitionKey: { name: "documentId", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    ingestionTable.addGlobalSecondaryIndex({
+      indexName: "byStatus",
+      partitionKey: { name: "status", type: dynamodb.AttributeType.STRING },
+      sortKey:      { name: "ingestedAt", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+
+    // ── SQS: Ingestion queue + DLQ ───────────────────────────────────────────
+    // Decouples S3 PutObject events from the ingestion Lambda. Without this,
+    // a Lambda failure permanently loses the event (no retry). SQS retries up to
+    // maxReceiveCount times before routing to the DLQ — documents are never silently lost.
+    // Lives here (not in Orchestration) so the S3 → SQS notification stays inside one
+    // stack; wiring it from Orchestration makes Foundation depend on Orchestration,
+    // which is a cycle. Orchestration attaches the ingestion Lambda as the consumer.
+    const ingestionDlq = new sqs.Queue(this, "IngestionDlq", {
+      queueName: "accelerator-ingestion-dlq",
+      retentionPeriod: cdk.Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+    });
+    const ingestionQueue = new sqs.Queue(this, "IngestionQueue", {
+      queueName: "accelerator-ingestion-queue",
+      // Visibility timeout must exceed the ingestion Lambda timeout (10 min) so the
+      // message stays hidden while being processed and isn't re-queued mid-flight.
+      visibilityTimeout: cdk.Duration.minutes(11),
+      deadLetterQueue: { queue: ingestionDlq, maxReceiveCount: 3 },
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+    });
+    knowledgeBucket.addEventNotification(
+      s3.EventType.OBJECT_CREATED,
+      new s3n.SqsDestination(ingestionQueue),
+      { prefix: "documents/" }
+    );
+    new cdk.CfnOutput(this, "IngestionDlqUrl", {
+      value: ingestionDlq.queueUrl,
+      exportName: "accelerator-ingestion-dlq-url",
+      description: "Check this queue for permanently failed document ingestion events",
+    });
+
+    // ── SQS: Feedback (HITL corrections) queue + DLQ ─────────────────────────
+    // Same pattern as ingestion: corrections/ writes on the feedback bucket go to SQS
+    // here, and the feedback-loop Lambda in the Knowledge stack consumes them.
+    const feedbackDlq = new sqs.Queue(this, "FeedbackDlq", {
+      queueName: "accelerator-feedback-dlq",
+      retentionPeriod: cdk.Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+    });
+    const feedbackQueue = new sqs.Queue(this, "FeedbackQueue", {
+      queueName: "accelerator-feedback-queue",
+      // Must exceed the feedback-loop Lambda timeout (30 s).
+      visibilityTimeout: cdk.Duration.seconds(60),
+      deadLetterQueue: { queue: feedbackDlq, maxReceiveCount: 3 },
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+    });
+    feedbackBucket.addEventNotification(
+      s3.EventType.OBJECT_CREATED,
+      new s3n.SqsDestination(feedbackQueue),
+      { prefix: "corrections/" }
+    );
+    new cdk.CfnOutput(this, "FeedbackDlqUrl", {
+      value: feedbackDlq.queueUrl,
+      exportName: "accelerator-feedback-dlq-url",
+      description: "Check this queue for HITL corrections that failed to index",
+    });
+
+    // WebSocket connections: tracks active connectionIds with 24-hour TTL
+    const wsConnectionsTable = new dynamodb.Table(this, "WsConnectionsTable", {
+      tableName: "accelerator-ws-connections",
+      partitionKey: { name: "connectionId", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: "ttl",
+      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    // ── S3 Vectors (optional backend for RAG) ───────────────────────────────
+    // Provisioned only when vectorStoreBackend === "s3vectors".
+    let s3VectorBucketName = "";
+    let s3VectorBucketArn: string | undefined;
+    if (props.config.vectorStoreBackend === "s3vectors") {
+      const vectorBucketLogicalName = `accelerator-vectors-${this.account}-${this.region}`;
+      const vectorBucket = new s3vectors.CfnVectorBucket(this, "S3VectorBucket", {
+        vectorBucketName: vectorBucketLogicalName,
+      });
+      s3VectorBucketName = vectorBucketLogicalName;
+      s3VectorBucketArn  = vectorBucket.attrVectorBucketArn;
+
+      new cdk.CfnOutput(this, "S3VectorBucketName", {
+        value: vectorBucketLogicalName,
+        exportName: "accelerator-s3-vector-bucket",
+      });
+    }
+
+    // ── Shared utilities layer ───────────────────────────────────────────────
+    // Packages utils.py into /python/ so Lambda extracts it to /opt/python/utils.py.
+    // Every handler already has sys.path.insert(0, "/opt/python") for this.
+    const sharedUtilsLayer = new lambda.LayerVersion(this, "SharedUtilsLayer", {
+      layerVersionName: "accelerator-shared-utils",
+      code: lambda.Code.fromAsset("../services/shared", {
+        bundling: {
+          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+          command: ["bash", "-c",
+            "mkdir -p /asset-output/python && cp src/*.py /asset-output/python/",
+          ],
+        },
+      }),
+      compatibleRuntimes: [lambda.Runtime.PYTHON_3_12],
+      compatibleArchitectures: [lambda.Architecture.ARM_64],
+      description: "Accelerator shared utilities — Logger, Tracer, invoke_model, ConversationStore, CostEnforcer",
+    });
+
+    // ── Outputs ─────────────────────────────────────────────────────────────
+    this.outputs = {
+      knowledgeBucket,
+      auditBucket,
+      feedbackBucket,
+      cacheTable,
+      metricsTable,
+      hitlTable,
+      openSearchCollectionArn,
+      openSearchCollectionEndpoint,
+      lambdaSg,
+      executeApiVpcEndpointId: executeApiEndpoint.vpcEndpointId,
+      vpc,
+      useCaseRegistryTable,
+      conversationTable,
+      costBudgetTable,
+      ingestionTable,
+      ingestionQueue,
+      feedbackQueue,
+      wsConnectionsTable,
+      strandsEcrRepo,
+      agentcoreMemoryId: agentcoreMemory.memoryId,
+      agentcoreMemoryArn: agentcoreMemory.memoryArn,
+      s3VectorBucketName,
+      s3VectorBucketArn,
+      sharedUtilsLayer,
+    };
+
+    // CloudFormation exports
+    new cdk.CfnOutput(this, "KnowledgeBucketName", { value: knowledgeBucket.bucketName, exportName: "accelerator-knowledge-bucket" });
+    new cdk.CfnOutput(this, "FeedbackBucketName", { value: feedbackBucket.bucketName, exportName: "accelerator-feedback-bucket" });
+    new cdk.CfnOutput(this, "StrandsEcrRepoUri", { value: strandsEcrRepo.repositoryUri, exportName: "accelerator-strands-ecr-uri" });
+    new cdk.CfnOutput(this, "AgentCoreMemoryId", { value: agentcoreMemory.memoryId, exportName: "accelerator-agentcore-memory-id" });
+  }
+}

@@ -1,0 +1,340 @@
+# Configuration reference
+
+The Accelerator's configuration is split across two layers. Infrastructure configuration — networking, model IDs, thresholds, and feature flags — lives in `infra/config/env.dev.json` and is read at CDK deploy time. Use-case configuration — runtime selection, knowledge index, system prompt, and per-use-case overrides — is registered at runtime via `POST /registry` and never requires a redeploy. This document covers the infrastructure layer only. For use-case registration fields see the [API reference](../README.md#api-reference).
+
+All fields live in `src/infra/config/env.dev.json` (copy from `env.example.json`). TypeScript types are in [infra/lib/config.ts](../src/infra/lib/config.ts).
+
+**Scope legend:**
+- **Global** — deploy-time only, all use cases share the value
+- **Global → per-use-case** — global default with per-use-case override in `UseCaseDefinition`
+- **Global only (infra)** — cannot be per-use-case (infrastructure or auth wiring)
+
+---
+
+## Infrastructure
+
+VPC, subnet, and region configuration required by all stacks — these fields must match your Landing Zone before deploying.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `region` | string | Yes | AWS region to deploy into (e.g. `eu-west-1`) |
+| `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Application`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Environment` is added automatically. See the Tags section below for `Backup` setup requirements. |
+| `vpcId` | string | Yes | VPC ID from your Landing Zone |
+| `privateSubnetIds` | string[] | Yes | Two private subnet IDs for Lambda and ALB placement |
+| `availabilityZones` | string[] | Yes | AZs matching the subnets (e.g. `["eu-west-1a","eu-west-1b"]`) |
+
+### Activating cost allocation tags
+
+Tags are applied at deploy time but don't appear in Cost Explorer until activated in AWS Billing.
+
+1. Deploy the stack first — a tag must exist on at least one resource before AWS will offer it for activation
+2. Open **AWS Billing → Cost allocation tags → User-defined** in the target account
+3. Select and activate: `Project`, `Application`, `CostCentre`, `CriticalityLevel`, `DataClassification`, `Environment`, `Owner`, `Team`
+4. Allow up to 24 hours for tags to appear in Cost Explorer
+
+> `ManagedBy` is informational; there is no cost-analysis value in activating it. Activation is forward-only — historical spend before activation is not retroactively attributed.
+
+### Enabling backup protection (`Backup` tag)
+
+The `Backup=enabled` tag is a **convention, not a trigger**. CDK applies the tag to every resource in every stack, but nothing backs those resources up until you create an AWS Backup Plan that targets it.
+
+To wire up backup protection after deploying:
+
+1. Open **AWS Backup → Backup plans → Create backup plan**
+2. Choose **Build a new plan**, name it (e.g. `accelerator-daily`)
+3. Add a rule: daily schedule, 35-day retention (adjust to your RPO/RTO requirements)
+4. Under **Resource assignment**, choose **Tag-based** and add: key `Backup`, value `enabled`
+5. Save — AWS Backup will discover and protect all matching DynamoDB tables, S3 buckets, and other supported resources automatically
+
+AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (replayed from the table). The DynamoDB tables (`accelerator-conversations`, `accelerator-semantic-cache`, `accelerator-use-case-registry`, etc.) and the knowledge S3 bucket are the resources worth protecting.
+
+---
+
+## Models
+
+Which Bedrock models the platform uses for inference, judgment, embedding, and failover, plus the circuit-breaker threshold controlling automatic model switching.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `bedrockModelId` | string | `eu.anthropic.claude-sonnet-4-6` | Global → per-use-case (`modelId`) | Primary LLM for inference. May be a model ID, a cross-Region inference profile ID (current Claude models require one — `eu.*` keeps inference in EU Regions, `global.*` can route worldwide), or a Bedrock Intelligent Prompt Routing profile ARN — when a routing profile is used, Bedrock selects the most appropriate model per prompt and the resolved model is recorded in `modelUsed`. Applies to `simple-rag` and `pipeline` runtimes only; `bedrock-agent` and `strands` manage their own model selection. See [guides/intelligent-prompt-routing.md](guides/intelligent-prompt-routing.md) and [ADR-016](architecture/adr/ADR-016-intelligent-prompt-routing.md). |
+| `judgeModelId` | string | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Global | Model used by LLM-as-Judge |
+| `embeddingModelId` | string | `amazon.titan-embed-text-v2:0` | Global only | Must be the same across all indexes; changing it invalidates the vector store |
+| `fallbackModelId` | string | `judgeModelId` | Global → per-use-case | Model retried automatically when the primary is throttled or unavailable. Must be a model or inference profile ID — not a routing profile ARN — so that if the routing service itself fails, the fallback bypasses routing entirely. |
+| `modelFailoverThreshold` | number | `5` | Global | Same-day failure count before the circuit breaker promotes `fallbackModelId` for all requests. Resets at UTC midnight. |
+
+> **Model lifecycle:** these defaults were current on 2026-09-30, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId` and `fallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
+
+---
+
+## Network mode
+
+How the API Gateway is exposed — regional with WAF, fully private, or private behind an internal ALB — determined by your Landing Zone's network topology.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `networkMode` | enum | `regional-waf` | Global only (infra) | API Gateway topology |
+| `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
+| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix. Required for `private-alb-waf` when `cognitoUserPoolId` is set |
+
+| `networkMode` value | API Gateway type | WAF | When to use |
+|---|---|---|---|
+| `regional-waf` | REGIONAL | On API GW stage | Default — lowest friction, good for dev/staging |
+| `private` | PRIVATE | None (LZ handles it) | Fully private, WAF handled at network layer |
+| `private-alb-waf` | PRIVATE | On internal ALB | Fully private + WAF required |
+
+See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale.
+
+---
+
+## Auth mode
+
+Which mechanism the API Gateway uses to authenticate callers — Cognito for new deployments, OIDC for existing enterprise IdPs, IAM for AWS-to-AWS calls, or API keys for partner integrations.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `authMode` | enum | `cognito` | Global only (infra) | API Gateway authorizer |
+| `cognitoUserPoolId` | string | — | Global only (infra) | Import an existing Cognito User Pool instead of creating one |
+| `oidcIssuerUrl` | string | — | Global only (infra) | OIDC issuer URL. Required when `authMode=oidc` |
+| `oidcAudience` | string | — | Global only (infra) | Expected `aud` claim. Required when `authMode=oidc` |
+| `oidcJwksCacheTtlSeconds` | number | `300` | Global only (infra) | Seconds to cache JWKS keys and the API GW authorizer result |
+
+| `authMode` value | Mechanism | When to use |
+|---|---|---|
+| `cognito` | Cognito JWT — `CognitoUserPoolsAuthorizer` | New deployments with no existing IdP |
+| `oidc` | Lambda Authorizer validating any OIDC JWT via JWKS | Existing IdP: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
+| `iam` | SigV4-signed requests | AWS-native M2M — other Lambdas, ECS, CI pipelines |
+| `api-key` | API Gateway usage plans + API keys | Partner integrations, simple M2M without AWS credentials |
+
+**SAML enterprises:** SAML is not used directly for API authentication — use `authMode=oidc` instead. Every major SAML IdP (Okta, Entra ID, Ping, Keycloak) also exposes an OIDC endpoint; the OIDC authorizer validates those tokens without any SAML assertions reaching the Accelerator.
+
+See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
+
+---
+
+## Vector store (retrieval backend)
+
+Both ingestion and retrieval use the same backend — switch the setting once and both Lambdas (`ingestion` and `inbound-rag`) pick it up automatically.
+
+| Backend | Cost model | Query latency | Chunking control | Best for |
+|---|---|---|---|---|
+| `s3vectors` (default) | Per-request + per-GB stored, no cluster | ~50–200ms | Full (fixed/semantic/hierarchical) | Most deployments — no minimum cost, scales to zero |
+| `opensearch` | Always-on OCU pricing (~$350/month minimum) | ~10–50ms | Full (fixed/semantic/hierarchical) | High query volume, large document sets, sub-50ms p99 required |
+| `bedrock-kb` | Per-request retrieval + managed storage | ~100–300ms | Managed by BKB (configured in KB console) | Fully managed pipeline — BKB handles chunking, embedding, indexing from S3 |
+
+**Bedrock Knowledge Bases (`bedrock-kb`) trade-offs:**
+- Ingestion is fully managed: the Lambda calls `StartIngestionJob` and BKB handles the rest
+- Custom chunk strategies (`fixed`, `semantic`, `hierarchical`) are not available
+- No local embedding call at query time — BKB's own kNN search is used
+- **When to use:** zero infrastructure to manage, need BKB native integrations (Confluence, SharePoint, web crawl)
+- **When to stick with s3vectors/opensearch:** custom chunking, per-use-case embedding model control, custom document-level invalidation on re-upload
+
+**Required fields when `vectorStoreBackend = "bedrock-kb"`** — create the Knowledge Base and data source in the Bedrock console first:
+
+```json
+{
+  "vectorStoreBackend": "bedrock-kb",
+  "bedrockKnowledgeBaseId": "kb-XXXXXXXXXX",
+  "bedrockKnowledgeBaseDataSourceId": "ds-XXXXXXXXXX"
+}
+```
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global only (infra) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`; the S3 vector bucket only for `s3vectors`. `BedrockAgentUseCase` knowledge bases use whichever exists — with `bedrock-kb` the IT Service Desk example isn't deployed. |
+| `bedrockKnowledgeBaseId` | string | — | Global | Required when `vectorStoreBackend = "bedrock-kb"` |
+| `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required when `vectorStoreBackend = "bedrock-kb"`. Data source pointing at the accelerator-knowledge S3 bucket. |
+
+---
+
+## Judge grounding source
+
+By default the LLM-as-Judge verifies the answer against the same chunks returned by the retrieval pipeline. This is a circular dependency: if retrieval was poor, both the answer and the verification use bad context.
+
+Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge independently retrieve from a separate authoritative Knowledge Base.
+
+| Mode | How it works | Circular dependency | Best for |
+|---|---|---|---|
+| `retrieved-chunks` (default) | Judge uses the chunks already fetched during generation | Yes | Most deployments; sufficient when retrieval quality is high |
+| `bedrock-kb` | Judge independently calls BKB `Retrieve` | No | High-stakes use cases (legal, compliance) where independent fact-checking matters |
+
+**Required fields when `judgeGroundingSource = "bedrock-kb"`:**
+
+```json
+{
+  "judgeGroundingSource": "bedrock-kb",
+  "judgeKnowledgeBaseId": "kb-XXXXXXXXXX"
+}
+```
+
+`judgeKnowledgeBaseId` can be the same as `bedrockKnowledgeBaseId` or a separate authoritative KB.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `judgeGroundingSource` | `retrieved-chunks` \| `bedrock-kb` | `retrieved-chunks` | Global | Where the judge retrieves grounding context |
+| `judgeKnowledgeBaseId` | string | — | Global | KB ID for judge grounding. Required when `judgeGroundingSource = "bedrock-kb"`. |
+
+---
+
+## RAG and chunking
+
+Controls how documents are split at ingestion time and how many chunks are retrieved at query time — directly affecting answer quality, cost, and latency.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `similarityThreshold` | number | `0.92` | Global → per-use-case | Minimum cosine similarity for a semantic cache hit. Legal/contract use cases should set `0.97`+ |
+| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query |
+| `chunkSize` | number | `500` | Global | Target words per chunk during ingestion |
+| `chunkOverlap` | number | `50` | Global | Word overlap between adjacent chunks |
+| `defaultChunkStrategy` | `semantic` \| `hierarchical` \| `fixed` | `semantic` | Global → per-use-case (`chunkStrategy`) | Chunking strategy at ingestion time. Not applicable when `vectorStoreBackend = "bedrock-kb"`. |
+| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens. Set higher for summarisation (e.g. `8192`), lower for Q&A (`512`) to reduce cost. |
+
+---
+
+## Quality and HITL
+
+Pre-validation gates, the LLM-as-Judge confidence threshold, and when to escalate a low-confidence response to a human reviewer.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. |
+| `enableLlmJudge` | boolean | `true` | Global → per-use-case | Run LLM-as-Judge validation on every response |
+| `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | Minimum judge score (1–5) before HITL escalation is triggered |
+| `enableHitlEscalation` | boolean | `true` | Global → per-use-case | Escalate low-confidence responses to human review queue |
+| `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |
+| `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
+
+---
+
+## Semantic cache
+
+Caches validated answers by embedding similarity within each use case namespace, so semantically equivalent repeat queries skip Bedrock entirely.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enableSemanticCache` | boolean | `true` | Global → per-use-case | Cache validated answers by embedding similarity, scoped per use case namespace |
+| `semanticCacheTtlSeconds` | number | `86400` | Global | How long cache entries are retained (seconds). Lower for fast-changing data (news, market data). `86400` = 24 h. |
+
+---
+
+## Conversation memory
+
+Whether the platform maintains per-user multi-turn session history in DynamoDB and how many turns to retain per session.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enableConversationMemory` | boolean | `true` | Global → per-use-case | Maintain multi-turn session history in DynamoDB |
+| `maxConversationTurns` | number | `20` | Global → per-use-case | Maximum turns retained per session before oldest are pruned |
+
+---
+
+## Streaming
+
+Whether Bedrock tokens are pushed to the client via WebSocket as they are generated — applies to the `simple-rag` runtime only.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enableStreaming` | boolean | `true` | Global → per-use-case | Stream Bedrock tokens via WebSocket as they are generated (`simple-rag` only) |
+
+---
+
+## Cost controls
+
+Daily token budgets at global, per-user, and per-use-case level, with a CloudWatch alarm that fires when estimated spend crosses a USD threshold.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day |
+| `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day |
+| `costAlertThresholdUsd` | number | `50` | Global | CloudWatch alarm threshold for estimated daily spend (USD) |
+| *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
+
+---
+
+## Guardrails
+
+Topic restrictions, competitor blocking, and PII handling applied to every Bedrock inference call via a managed Bedrock Guardrail resource provisioned by CDK.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `guardrail.deniedTopics` | string[] | `[]` | Global | Topics the model will refuse to discuss |
+| `guardrail.competitorNames` | string[] | `[]` | Global | Competitor names the model will not promote |
+| `guardrail.enableGrounding` | boolean | `true` | Global | Enable grounding and relevance checks (threshold 0.75) |
+| `guardrail.piiTypesToBlock` | string[] | see `env.example.json` | Global | Bedrock Guardrails PII types that block the request entirely (e.g. `US_SOCIAL_SECURITY_NUMBER`, `CREDIT_DEBIT_CARD_NUMBER`) |
+| `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types redacted before the response is returned (e.g. `EMAIL`, `NAME`) |
+| *(use case field)* `guardrailId` | string | — | Per-use-case | Override the global Bedrock guardrail for this use case |
+
+---
+
+## Evaluation
+
+Nightly quality evaluation schedule, golden dataset location, and which strategy to run — custom RAGAS metrics, Bedrock Model Evaluation, both, or disabled.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for nightly evaluation |
+| `goldenDatasetS3Key` | string | `eval/golden-dataset.jsonl` | Global | S3 key of the golden dataset (JSONL: `question`, `ground_truth`, `contexts`) |
+| `evaluationMode` | `"ragas"` \| `"bedrock"` \| `"both"` \| `"disabled"` | `"ragas"` | Global | Which evaluation strategy to run nightly |
+| `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
+| `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Adds ~100–300 ms per audit write. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas. |
+
+### RAGAS vs Bedrock Model Evaluation
+
+| | Custom RAGAS (`"ragas"`) | Bedrock Model Evaluation (`"bedrock"`) |
+|---|---|---|
+| **Runs** | Synchronously inside Lambda, nightly | Asynchronously — job submits and Bedrock completes it in minutes; Lambda does not wait |
+| **Metrics** | faithfulness, answer relevancy, context precision, context recall | `Builtin.Correctness`, `Builtin.Completeness`, `Builtin.Helpfulness`, `Builtin.NotHarmful`, `Builtin.NotRefused` |
+| **Best for** | RAG-specific quality trending, custom thresholds, understanding retrieval gaps | Model comparisons, compliance sign-off, lower operational overhead |
+| **Requires** | Nothing extra — uses existing Judge model | `EVALUATION_ROLE_ARN` (IAM role Bedrock assumes for S3 access, provisioned by CDK) |
+| **Input dataset** | Golden dataset read from `eval/golden-dataset.jsonl` at job time | Transformed from the same golden dataset; uploaded to `s3://{bucket}/bedrock-eval-input/{useCaseId}/{timestamp}/dataset.jsonl` each run |
+| **Results location** | CloudWatch namespace `GenAIAccelerator/Evaluation` + SNS alert on threshold breach | `s3://{bucket}/bedrock-eval-results/{useCaseId}/{timestamp}/` |
+| **Job name** | N/A | `accelerator-eval-{useCaseId}-{timestamp}` (timestamp format: `YYYYMMDDHHmm`) |
+| **CloudWatch metrics** | Four score metrics per use case + alarms | `BedrockEvalJobsSubmitted` (count only) — Bedrock writes scores to S3, not CloudWatch; no alarms fire on Bedrock eval results |
+
+Use `"ragas"` when you want per-use-case RAG quality metrics flowing into CloudWatch dashboards. Use `"bedrock"` when you need managed evaluation for compliance or model comparison. Use `"both"` to get RAG-level diagnostics alongside managed benchmark scores.
+
+> **Note:** Bedrock Model Evaluation results are written to S3 only — they do not flow back into CloudWatch. To view scores after a job completes, browse to `s3://{bucket}/bedrock-eval-results/` in the console or use `aws s3 ls`. If you need threshold-based alerting on evaluation quality, use `"ragas"` or `"both"`.
+
+---
+
+## Alerting
+
+Email addresses for CloudWatch alarm notifications and HITL review requests — both are required for the platform to function correctly in production.
+
+| Field | Type | Required | Scope | Description |
+|---|---|---|---|---|
+| `alarmEmailAddress` | string | Yes | Global | Email address for CloudWatch alarm notifications |
+| `hitlNotificationEmail` | string | Yes | Global | Email for HITL review requests |
+
+---
+
+## MCP servers
+
+Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool loop; `bedrock-agent` uses Action Groups instead.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers to connect at container startup. Ignored when `agentcoreGatewayId` is set. |
+| `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | AgentCore Gateway ID. If set, the container uses Gateway for tool discovery instead of `mcpServers[]`. |
+
+Each `McpServerConfig` entry:
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | Yes | Display name used in logs and metrics |
+| `url` | string | Yes | SSE endpoint URL — must be reachable from within the VPC subnets |
+| `headers` | object | No | HTTP headers sent on every request. Values of the form `${ENV_VAR}` are expanded from the container environment at startup — use this to keep secrets out of config files |
+
+Example:
+```json
+"mcpServers": [
+  {
+    "name": "internal-data-api",
+    "url": "https://data-api.internal.example.com/sse",
+    "headers": { "Authorization": "${DATA_API_KEY}" }
+  }
+]
+```
+
+Add `DATA_API_KEY` as an `environmentVariables` entry in the `strandsAgentcoreRuntime` CDK construct in `infra/lib/stacks/orchestration.ts`. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for rationale.
+
+For the Gateway switching guide, see [docs/architecture/agentcore.md](architecture/agentcore.md).

@@ -1,0 +1,512 @@
+# AWS GenAI Accelerator
+
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+A structured starting point for enterprise GenAI on AWS — deploy it, learn from it, adapt what fits, replace what doesn't.
+
+---
+
+## 🎯 What it is
+
+> **This is an accelerator.** It compresses the first few weeks of an enterprise GenAI project into a working foundation. You will adapt the runtimes, tune the security patterns to your compliance posture, and build the actual use cases yourself. The architecture is opinionated because that is what makes it useful — but no starting point is the right answer for every engagement. Treat it as a reference, not a prescription — swap, remove, or extend any layer to fit your compliance posture, scale requirements, and organisational constraints.
+
+Most enterprise GenAI projects follow the same early path: a raw Bedrock call wrapped in a Lambda, no security, no validation, no audit trail. It works in a demo and falls apart in production. This Accelerator solves the infrastructure and governance layer so your effort goes into what actually differentiates the engagement: the use cases, the knowledge bases, and the evaluation criteria.
+
+**What it gives you out of the box:**
+
+- **Four runtimes** — simple RAG (document Q&A), Bedrock Agents (multi-step workflows), Strands (flexible agentic reasoning with MCP support), and Pipeline (prompt chaining — sequential use cases where each step's output feeds the next) — switchable per use case without redeployment
+- **Enterprise security** — AWS WAF, Cognito MFA, Bedrock Guardrails (topic deny, PII handling, prompt injection protection, grounding checks)
+- **Cost controls** — per-user and global daily token budgets enforced before any LLM spend
+- **Quality assurance** — LLM-as-Judge validates every response before delivery; low-confidence answers escalate to human review (HITL)
+- **Conversation memory** — multi-turn sessions scoped per user × use case
+- **Streaming responses** — tokens streamed via WebSocket as they're generated
+- **Smart document ingestion** — S3-triggered pipeline with semantic chunking, PDF/DOCX extraction, and automatic vector store indexing (S3 Vectors, OpenSearch Serverless, or Amazon Bedrock Knowledge Bases)
+- **Nightly quality evaluation** — [RAGAS](https://github.com/explodinggradients/ragas)-style metrics (the open-source framework for scoring RAG quality) or Bedrock Model Evaluation, with CloudWatch alerts on score degradation
+- **Full observability** — X-Ray tracing, CloudWatch EMF metrics per use case, immutable audit log for every request
+
+**What you still need to build:**
+
+- Your UI — the platform is a pure REST API; the `src/frontend/` examples show how to call it but are not production systems
+- The actual use cases — system prompts, knowledge bases, evaluation datasets
+- Any client-specific integrations (data sources, auth providers, downstream systems)
+- Production hardening for your specific scale and compliance requirements
+
+**Who it is for:**
+
+| Audience | How to use it |
+|---|---|
+| Delivery teams | Deploy the foundation, register use cases via the API, extend the runtimes that fit the engagement — skip the ones that don't |
+| Engineers learning AWS GenAI | Work through the stacks and ADRs, deploy to a dev account, break things — the patterns here are real, not toy examples |
+| Pre-sales / architecture conversations | Use the ADRs and architecture diagrams to structure client discussions around governance, cost, and runtime choice before committing to a design |
+
+---
+
+## 🤖 Claude in this project
+
+Claude appears in two distinct roles — development tooling and runtime model. Both are optional.
+
+**Claude Code (development accelerator — entirely optional)**
+
+This project includes a worked example of how Claude Code can accelerate development on a CDK/Lambda codebase. The `.claude/commands/` directory contains slash commands (`/add-use-case`, `/add-lambda`, `/add-runtime`, `/deploy`, and others) that give Claude Code enough architectural context to perform common extension tasks without you explaining the codebase each time.
+
+**Claude via Amazon Bedrock (runtime model — default, but swappable)**
+
+At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. Claude Sonnet 4.6 is the default `bedrockModelId` and Claude Haiku 4.5 the default `judgeModelId`, both called through EU cross-Region inference profiles (`eu.*`) so inference stays in EU Regions — both are config values. Bedrock retires models over time, and a retired model makes every call fail, so check the defaults are still Active before deploying and at least quarterly — see [Model lifecycle](docs/runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time). Point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy — no code changes needed.
+
+---
+
+## 💰 Running costs
+
+These are rough estimates for AWS service charges only.
+
+### Dev / learning (S3 Vectors, low traffic)
+
+| Service | Est. monthly cost | Notes |
+|---|---|---|
+| Amazon Bedrock (Claude Sonnet) | $5–30 | ~500–3,000 queries/month at ~2K tokens each |
+| Amazon Bedrock (Titan Embeddings) | <$1 | Ingestion + cache lookups |
+| Amazon Bedrock (Claude Haiku — judge) | $1–5 | One judge call per query |
+| S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
+| DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
+| AWS WAF | ~$18 | $5 WebACL + $3 rules + $10 Bot Control subscription |
+| VPC interface endpoints | ~$73 | 5 endpoints (Bedrock, execute-api, Rekognition, Comprehend, Textract) × 2 AZs — fixed, whatever the traffic |
+| Bedrock Guardrails + Comprehend pre-validation | $2–10 | Per query — a few tenths of a cent each |
+| API Gateway + Lambda | <$1 | Per-request pricing at low volume |
+| CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
+| **Total** | **~$105–150/month** | |
+
+### Small production (S3 Vectors, ~5,000 queries/day)
+
+| Service | Est. monthly cost | Notes |
+|---|---|---|
+| Amazon Bedrock (Claude Sonnet) | $100–400 | Highly dependent on query length and max tokens |
+| Amazon Bedrock (Titan Embeddings) | $2–5 | |
+| Amazon Bedrock (Claude Haiku — judge) | $10–30 | |
+| S3 Vectors | $2–10 | |
+| DynamoDB + WAF + API Gateway + Lambda | ~$30 | |
+| VPC interface endpoints | ~$73 | Fixed |
+| Bedrock Guardrails + Comprehend pre-validation | $300–550 | Guardrails ~$0.002–0.003 per query (content, topic, PII and grounding checks on input and output) + Comprehend ~$0.0006 per query |
+| CloudWatch | $5–15 | |
+| **Total** | **~$540–1,100/month** | |
+
+Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
+
+### Cost controls built in
+
+Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenBudget` per use case) are enforced before any Bedrock call — a 429 is returned when the budget is exhausted. See the [configuration reference](docs/configuration.md#cost-controls) for all budget fields.
+
+---
+
+## ✅ Prerequisites
+
+- AWS account with an existing Landing Zone (VPC, IAM Identity Center, CloudTrail)
+- Node.js 20+ and Python 3.12+
+- AWS CDK v2: `npm install -g aws-cdk`
+- AWS CLI configured with credentials for your target account
+- Bedrock models enabled once in the target account: Claude needs Anthropic's one-time use-case form and an admin with AWS Marketplace permissions to make the first call — see [Bedrock Model Access](docs/runbooks/bedrock-model-access.md#first-time-model-access)
+- VS Code with the **Claude Code** extension installed
+
+---
+
+## 🚀 Getting started
+
+### 1. Clone and open
+
+```bash
+git clone https://github.com/YOUR_ORG/aws-genai-accelerator.git
+cd aws-genai-accelerator
+code .
+```
+
+Claude Code loads `CLAUDE.md` automatically — it contains the full architecture context, conventions, and common tasks. You do not need to read every source file before starting.
+
+### 2. Configure your environment
+
+```bash
+cp src/infra/config/env.example.json src/infra/config/env.dev.json
+```
+
+Open `env.dev.json` and fill in the infrastructure config:
+
+| Field | What to put |
+|---|---|
+| `vpcId` | VPC ID from your Landing Zone |
+| `privateSubnetIds` | Two private subnet IDs |
+| `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
+| `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
+| `alarmEmailAddress` | Where platform alerts go |
+| `hitlNotificationEmail` | Where human review requests go |
+| `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
+
+`env.dev.json` is infrastructure config only — VPC, model IDs, thresholds. Use cases are not defined here; they are registered at runtime via the `/registry` API (see step 6).
+
+For auth and network mode options, see [docs/configuration.md](docs/configuration.md). Do not commit `env.dev.json` — it is in `.gitignore`.
+
+### 3. Install dependencies
+
+```bash
+npm install
+cd src/infra && npm install
+```
+
+### 4. Bootstrap CDK (first time only)
+
+```bash
+cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
+```
+
+### 5. Deploy
+
+Stacks must be deployed in order — each depends on the one before it:
+
+```bash
+cd src/infra
+cdk deploy AcceleratorFoundation-dev     --context env=dev
+cdk deploy AcceleratorSecurity-dev       --context env=dev
+cdk deploy AcceleratorKnowledge-dev      --context env=dev
+cdk deploy AcceleratorOrchestration-dev  --context env=dev
+cdk deploy AcceleratorObservability-dev  --context env=dev
+```
+
+The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR / IT / research examples (one per runtime) for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6).
+
+Or use the `/deploy` slash command in Claude Code for a guided walkthrough with pre-flight checks.
+
+### 6. Register your first use case
+
+Use cases are registered at runtime — no redeployment needed:
+
+```bash
+curl -X POST https://{API_ENDPOINT}/registry \
+  -H "Authorization: Bearer {COGNITO_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "useCaseId": "hr-assistant",
+    "name": "HR Assistant",
+    "runtime": "simple-rag",
+    "knowledgeIndexName": "hr-knowledge",
+    "systemPrompt": "You are a helpful HR assistant. Answer only from the provided HR policy documents.",
+    "judgeConfidenceThreshold": 4
+  }'
+```
+
+### 7. Upload documents
+
+Upload to S3 under `documents/{useCaseId}/`. For `s3vectors` and `opensearch` backends the ingestion Lambda chunks, embeds, and indexes automatically. For `bedrock-kb`, it triggers a BKB `StartIngestionJob` and BKB handles the rest.
+
+```bash
+aws s3 cp ./your-docs/ \
+  s3://accelerator-knowledge-{ACCOUNT}-{REGION}/documents/hr-assistant/ \
+  --recursive
+```
+
+### 8. Send your first query
+
+```bash
+curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
+  -H "Authorization: Bearer {COGNITO_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the annual leave policy?"}'
+```
+
+---
+
+## 📁 Project structure
+
+```
+AWS-genai-accelerator/
+│
+├── CLAUDE.md                        ← Claude Code reads this automatically
+├── CONTRIBUTING.md                  ← Branching, commits, verification gate, PR process, comment standard
+├── .claude/commands/                ← Slash commands (see below)
+│
+├── src/                             ← All source code lives here
+│   ├── infra/                       ← CDK TypeScript — 6 stacks
+│   │   ├── bin/app.ts               ← Stack wiring and deploy order
+│   │   ├── config/env.example.json  ← Copy to env.dev.json, never commit
+│   │   └── lib/
+│   │       ├── config.ts            ← TypeScript types for all config
+│   │       ├── constructs/          ← SimpleRagUseCase, BedrockAgentUseCase, StrandsUseCase, MultiAgentPipeline
+│   │       └── stacks/
+│   │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch/S3 Vectors, IAM
+│   │           ├── security.ts      ← WAF rules, Cognito, Guardrails
+│   │           ├── knowledge.ts     ← RAG pipeline, judge, HITL, feedback loop
+│   │           ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
+│   │           ├── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
+│   │           └── observability.ts ← CloudWatch dashboards, alarms, eval schedule
+│   │
+│   ├── services/
+│   │   ├── shared/src/utils.py      ← THE key file — Logger, Tracer, Metrics,
+│   │   │                               invoke_model, ConversationStore, CostEnforcer
+│   │   ├── runtime-router/          ← Master controller — entry point for all queries
+│   │   ├── runtimes/
+│   │   │   ├── simple-rag/          ← Document Q&A with streaming + conversation
+│   │   │   ├── bedrock-agent/       ← Delegates to a Bedrock Agent
+│   │   │   └── strands/             ← Delegates to a Strands agent Lambda or AgentCore Runtime
+│   │   ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
+│   │   ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research Lambda)
+│   │   ├── use-case-registry/       ← CRUD API for registered use cases
+│   │   ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or BKB StartIngestionJob)
+│   │   ├── inbound-rag/             ← kNN retrieval (OpenSearch, S3 Vectors, or Bedrock KB)
+│   │   ├── llm-judge/               ← Response validation (Claude Haiku); optional BKB independent grounding
+│   │   ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
+│   │   ├── semantic-cache/          ← Namespace-aware embedding cache
+│   │   ├── circuit-breaker/         ← AppConfig feature flags + kill switch
+│   │   ├── pre-validation/          ← Rekognition + Comprehend quality gates
+│   │   ├── quality-exception/       ← HITL SFN first step — writes DDB review record
+│   │   ├── agent-dispatcher/        ← SFN task: dispatches to bedrock-agent / strands / pipeline runtime
+│   │   ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
+│   │   ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
+│   │   ├── ws-handler/              ← WebSocket $connect / $disconnect
+│   │   ├── query-status/            ← GET /query/{requestId} polling endpoint
+│   │   ├── hitl-review-api/         ← Human reviewer REST API
+│   │   ├── hitl-notifier/           ← Expert + user email notifications
+│   │   ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 right-to-erasure
+│   │   ├── feedback-loop/           ← Correction indexer → vector store
+│   │   ├── oidc-authorizer/         ← Lambda TokenAuthorizer for OIDC JWTs
+│   │   └── conftest.py / pytest.ini
+│   │
+│   ├── frontend/
+│   │   ├── cfo-dashboard/           ← Example React chat UI (not production — shows how to call /query)
+│   │   └── hitl-review/             ← Example React reviewer UI (not production — shows how to call /hitl endpoints)
+│   │
+│   └── scripts/
+│       ├── seed_knowledge_base.py   ← Manual KB seeding CLI
+│       └── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
+│
+└── docs/
+    ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
+    ├── configuration.md             ← Full configuration reference
+    ├── architecture/                ← Overview, request flows, data flows, AgentCore features
+    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-017)
+    └── runbooks/                    ← Operational runbooks (12 topics)
+```
+
+---
+
+## 📡 API reference
+
+All endpoints require a Cognito JWT in `Authorization: Bearer {token}`.
+
+Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `cfo-dashboard` (end-user chat) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI against the API.
+
+### Inference
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/query?useCaseId={id}` | Submit a query — returns answer, sources, judgeScore |
+
+### Use case registry (admin/platform)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/registry` | List all active use cases |
+| `POST` | `/registry` | Register a new use case |
+| `GET` | `/registry/{useCaseId}` | Get use case configuration |
+| `PUT` | `/registry/{useCaseId}` | Update use case configuration |
+| `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) |
+
+### Async results and human review
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/query/{requestId}` | Poll async agent execution result (bedrock-agent / strands / pipeline) |
+| `GET` | `/hitl` | List pending human review items |
+| `GET` | `/hitl/{reviewId}` | Get a specific review item |
+| `PUT` | `/hitl/{reviewId}` | Approve or reject a review item |
+| `DELETE` | `/sessions/{sessionId}` | GDPR Article 17 — delete all conversation turns for a session |
+
+**Query response:**
+```json
+{
+  "requestId": "uuid",
+  "useCaseId": "hr-assistant",
+  "sessionId": "uuid",
+  "runtime": "simple-rag",
+  "answer": "Full-time employees receive 25 days...",
+  "sources": ["s3://accelerator-knowledge-.../hr-policy.pdf"],
+  "judgeScore": 4,
+  "cached": false
+}
+```
+
+**Async runtimes** (`bedrock-agent`, `strands`, `pipeline`) return HTTP 202. Poll `GET /query/{requestId}` until `status` is `COMPLETE` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
+
+**Idempotency:** send `X-Idempotency-Key: <uuid>` on `POST /query` for sync runtimes. If the same key is received within 5 minutes from the same user, the original response is returned without re-running inference. Use this to safely retry on network timeouts.
+
+**GET /query/{requestId} — failed async response:**
+```json
+{ "requestId": "uuid", "status": "FAILED", "error": "Agent execution failed. Please retry your request." }
+```
+
+---
+
+## 🧪 Running tests
+
+Each Lambda has a `tests/test_handler.py` co-located alongside its `src/` directory. Shared utility tests (`ConversationStore`, `CostEnforcer`, etc.) live in `src/services/shared/tests/`. CDK infrastructure tests live in `src/infra/test/`.
+
+```bash
+# Lambda tests
+source .venv/bin/activate                        # activate virtualenv (once per shell)
+pip install -r requirements-dev.txt              # install test deps (once)
+cd src/services && pytest .                      # all Lambda tests
+cd src/services && pytest runtime-router/tests/  # single Lambda
+
+# CDK infrastructure tests
+cd src/infra && npm test
+
+# Frontend component tests (run npm install once in each app directory)
+cd src/frontend/hitl-review && npm install && npx vitest run
+cd src/frontend/cfo-dashboard && npm install && npx vitest run
+```
+
+No AWS credentials required — all AWS services are mocked with `unittest.mock`.
+
+### Debugging locally
+
+A VS Code `launch.json` is included with three debug configurations (Ctrl+Shift+D):
+
+| Configuration | Description |
+|---|---|
+| **Debug pytest (all tests)** | Full test suite with debugger attached |
+| **Debug pytest (current file)** | Debug whichever test file is open |
+| **Debug Lambda (direct)** | Invoke a handler directly — edit `SERVICE` and `EVENT` in `src/scripts/debug_lambda.py` then F5 |
+
+---
+
+## ⚡ Claude Code slash commands
+
+With the project open in VS Code and Claude Code active, type `/` to see all available commands:
+
+| Command | What it does |
+|---|---|
+| `/add-use-case` | Guides you through registering a new use case — determines the right runtime, generates registry JSON, `curl` command, and S3 upload command |
+| `/add-lambda` | Scaffolds a new Lambda following all Accelerator conventions — Powertools decorators, correct imports, module-level boto3 clients, test file |
+| `/add-runtime` | Scaffolds a new runtime adapter. Use when integrating a new AI framework (LangGraph, CrewAI) alongside the existing three |
+| `/deploy` | Pre-flight checklist (tests pass? CDK diff reviewed?) then provides `cdk deploy` commands in stack order with post-deploy smoke tests |
+| `/write-test` | Reads a Lambda handler and writes comprehensive unit tests covering happy paths, error branches, and metric emissions |
+| `/explain` | Explains any part of the codebase — a file path, a concept, or a flow |
+| `/debug-request` | Given a `requestId`, generates CloudWatch Insights queries, DynamoDB lookups, and X-Ray console URLs to trace exactly what happened |
+| `/troubleshoot-ingestion` | Diagnoses why a document isn't appearing in RAG results. Checks the ingestion DDB table, CloudWatch logs, S3 trigger config, and vector store chunk count (OpenSearch, S3 Vectors, or BKB) |
+| `/test-prompt` | Tests a Bedrock Prompt Management prompt version through the full pipeline before promoting it to a live use case |
+| `/golden-dataset` | Guides you through creating a golden evaluation dataset — format, what makes a good test question, how to run evaluation immediately |
+
+---
+
+## 🏗️ Architecture and further reading
+
+Is this accelerator right for your team? Read the [Design Envelope](docs/design-envelope.md) — scale limits, latency targets, security posture, pre-requisites, and what the platform explicitly does not own.
+
+Full architecture documentation and Mermaid diagrams: [docs/architecture/](docs/architecture/)
+
+- [Overview](docs/architecture/README.md) — system context diagram, CDK stack dependencies, component map, DynamoDB tables
+- [Request Flows](docs/architecture/request-flows.md) — sync query, async query, and HITL escalation sequence diagrams
+- [Data Flows](docs/architecture/data-flows.md) — document ingestion pipeline, RAG retrieval path, nightly evaluation pipeline
+- [AgentCore features](docs/architecture/agentcore.md) — Runtime, Memory, Identity, Gateway switching guide, Code Interpreter, Browser
+
+Example use cases: [docs/examples/getting-started.md](docs/examples/getting-started.md)
+- One minimal deployable example per runtime (`simple-rag`, `bedrock-agent`, `strands`, `pipeline`)
+- Sample HR policy document included — upload and query immediately after deploy
+
+Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md)
+- CDK constructs (`SimpleRagUseCase`, `BedrockAgentUseCase`, `StrandsUseCase`, `MultiAgentPipeline`)
+- Runtime selection guide, WebSocket push, LLM-as-Judge, prompt management, versioning
+
+Configuration reference: [docs/configuration.md](docs/configuration.md)
+- All `env.dev.json` fields with types, defaults, and descriptions
+
+Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-017)
+
+Operational runbooks: [docs/runbooks/](docs/runbooks/)
+
+| Runbook | When to use |
+|---|---|
+| [RAGAS Evaluation Alerts](docs/runbooks/ragas-evaluation.md) | Faithfulness, relevancy, precision, or recall scores drop in nightly evaluation |
+| [Circuit Breaker & Model Failover](docs/runbooks/circuit-breaker-failover.md) | Primary model failing; circuit breaker has promoted fallback |
+| [Cost Budget Exhaustion](docs/runbooks/cost-budget-exhaustion.md) | Users hitting 429 token-budget errors |
+| [HITL Queue Management](docs/runbooks/hitl-queue-management.md) | Human review queue backed up; reviewer decisions not completing |
+| [Document Ingestion Failures](docs/runbooks/document-ingestion-failures.md) | Uploaded documents not appearing in knowledge base |
+| [Guardrails False Positives](docs/runbooks/guardrails-false-positives.md) | Legitimate queries blocked by topic denial, PII, or grounding checks |
+| [Security Incident Response](docs/runbooks/security-incident-response.md) | API key or Cognito token compromised; suspected prompt injection |
+| [Pre-Validation False Positives](docs/runbooks/pre-validation-false-positives.md) | Comprehend or Rekognition blocking legitimate queries |
+| [AgentCore Container Deployment](docs/runbooks/agentcore-container-deployment.md) | Deploying a new Strands/AgentCore container image; rollback |
+| [Semantic Cache Invalidation](docs/runbooks/semantic-cache-invalidation.md) | Stale cached answers after knowledge base update |
+| [Feedback Loop Failures](docs/runbooks/feedback-loop-failures.md) | HITL corrections not being indexed back into the vector store |
+| [Bedrock Model Access](docs/runbooks/bedrock-model-access.md) | Enabling model access; model not available in region; model retirement and lifecycle checks |
+
+---
+
+## 🔒 Security and secrets
+
+The platform is designed to avoid application-level secrets wherever possible by using IAM roles throughout. Every AWS service call — Bedrock, DynamoDB, OpenSearch (SigV4), S3, SQS, SNS, AppConfig, AgentCore — is authenticated via the Lambda execution role.
+
+The three places where sensitive values do exist:
+
+| What | Storage | Notes |
+|---|---|---|
+| Deployment config (`env.dev.json`) | Local disk only | Never committed. Contains infra IDs and email addresses — not credentials, but sensitive enough to keep out of source control. |
+| API Gateway API key (`authMode=api-key`) | AWS-managed | Only the key ID is emitted as a CloudFormation output. The key value is retrieved post-deploy: `aws apigateway get-api-key --api-key-id {id} --include-value`. Never stored in code or config files. |
+| OIDC issuer URL and audience (`authMode=oidc`) | `env.dev.json` → Lambda env var | Not truly secret (both are public OIDC metadata), but appear as plaintext Lambda environment variables. |
+
+The platform has **no pattern for external credentials** — credentials needed to call systems outside AWS (CRMs, ticketing, third-party APIs). See roadmap item 9.
+
+All data at rest (DynamoDB, S3, OpenSearch Serverless) uses AWS-managed encryption keys by default. For regulated workloads requiring customer-managed KMS keys, see roadmap item 29.
+
+---
+
+## 🗺️ Roadmap / known gaps
+
+Numbered by priority band (P1, then P2, then P3). Within each band, completed items come first, then open items ordered by priority, simpler first where priorities are similar.
+
+**Security and reliability hardening (P1):**
+
+| # | Item | Description |
+|---|---|---|
+| 1 | ~~HITL notification wiring~~ | ✅ Done — `expertTopic` and `userTopic` SNS topics created in CDK; ARNs wired into `hitlNotifierFn`. Subscribe reviewer/user emails post-deploy via the `ExpertTopicArn` / `UserTopicArn` CloudFormation outputs. |
+| 2 | ~~Per-Lambda IAM roles~~ | ✅ Done — each of the 22 Lambdas now has its own auto-created role with scoped grants; `accelerator-lambda-role` removed |
+| 3 | ~~SFN failure handling for async agents~~ | ✅ Done — `accelerator-agent-failure-handler` Lambda added; SFN `addCatch` blocks route through it before the Fail state, writing `FAILED` to `asyncResultsTable` and pushing a WebSocket notification so polling clients get an error rather than hanging indefinitely. |
+| 4 | ~~PII scrubbing before audit log write~~ | ✅ Done — `scrub_pii()` added to `utils.py`; `write_audit_record()` scrubs `query` and `answer` through Comprehend `DetectPiiEntities` when `ENABLE_PII_SCRUBBING=true`. Enable via `enablePiiScrubbing: true` in config. |
+| 5 | ~~Idempotency key on POST /query~~ | ✅ Done — `X-Idempotency-Key` header checked against `asyncResultsTable` (5-minute TTL, keyed on `sha256(userId+key)`). Duplicate sync requests within the window return the cached response; cost and SFN executions are not duplicated. |
+| 6 | **Model lifecycle monitoring** | Bedrock retires models over time — Claude 3 Haiku reached end-of-life on 2026-09-10 and broke the default judge. The [model access runbook](docs/runbooks/bedrock-model-access.md) has a manual check, but nothing alerts anyone. Add an EventBridge rule for AWS Health notifications about Bedrock model retirements, routed to the alarm SNS topic, so the Legacy notice (at least 6 months before end-of-life) reaches operators. |
+
+**Architecture improvements (P2):**
+
+| # | Item | Description |
+|---|---|---|
+| 7 | ~~S3 Vectors as the default vector store~~ | ✅ Done |
+| 8 | ~~Stale chunk cleanup on document update~~ | ✅ `ingest_document` calls `delete_by_document` before re-indexing |
+| 9 | **External credentials pattern** | No established pattern for external systems (CRM, ticketing, APIs). Add `get_secret(name)` in `utils.py` backed by Secrets Manager; establish a CLAUDE.md convention for all external credentials. |
+| 10 | **Per-user API rate limiting** | `CostEnforcer` enforces daily token budgets but not per-user request rate. Add a WAF rate-based rule aggregating by JWT `sub` claim. |
+| 11 | **Evaluation model comparison** | Both RAGAS and Bedrock evaluation modes use `bedrockModelId` (the live inference model). Add an optional `evaluationModelId` config key; when set, the evaluation Lambda uses it instead of `bedrockModelId` so a candidate model can be scored against the golden dataset before being promoted. Enables gated model upgrades: run eval on the candidate, confirm scores meet thresholds, then swap `bedrockModelId`. |
+| 12 | **Per-use-case chunk settings** | `chunkSize` and `chunkOverlap` are global environment settings. The ingestion Lambda already reads each use case's registry entry at S3-trigger time (for `chunkStrategy`), so this only needs it to read two more fields from the same entry, plus registry validation. |
+| 13 | **Conditional VPC endpoints** | Five interface endpoints (~$73/month) are created whatever the config — the largest fixed cost of a dev deployment. Create the Rekognition endpoint only when pre-validation is enabled, and the Comprehend endpoint only when pre-validation or PII scrubbing is enabled. |
+| 14 | **Build the Strands container in CDK** | The AgentCore Runtime needs the Strands image in ECR before the Orchestration stack deploys, so a first deploy has a manual `docker build` and push between stacks. A CDK `DockerImageAsset` would build and push it as part of `cdk deploy` (Docker is needed on the deploying machine). |
+| 15 | **CI pipeline** | There is no CI yet. A pipeline running the Python and CDK tests, lint and `cdk synth` on every pull request is needed before accepting contributions, and is the base for prompt regression testing (item 30). |
+| 16 | **Cost dashboard** | Token budget data is in DynamoDB but no CloudWatch widget shows dollar estimates. Add one to `observability.ts` alongside an AWS Budgets dollar-threshold alarm. |
+| 17 | **Per-use-case HITL routing** | `hitlNotificationEmail` is global — HR, legal, finance escalations all go to the same address. Requires SNS subscriptions with `useCaseId` MessageAttribute filter policies. |
+| 18 | **Multi-guardrail CDK management** | CDK creates one Bedrock Guardrail from the global config block. A `guardrails: GuardrailDefinition[]` array would manage one guardrail per domain (HR, legal, finance). It would also allow cost tiering — lighter guardrails for internal or developer traffic — since Guardrails are one of the largest per-query costs at production volume. |
+| 19 | **Hybrid search and reranking** | `inbound-rag` uses kNN only. BM25 alongside kNN improves recall 10–20% for exact entity names; Bedrock Rerank re-scores chunks against the query before they reach the LLM. |
+| 20 | **SAML 2.0 identity provider support** | `authMode` has no direct SAML path. `orchestration.ts` hardcodes `supportedIdentityProviders: [COGNITO]` — add federation broker support for pure SAML-only IdPs. |
+| 21 | **Bedrock multi-agent collaboration** | `BedrockAgentUseCase` creates a single agent. A `collaborators` array prop would emit `CfnAgentCollaborator` resources and set `agentCollaboration: "SUPERVISOR"`. |
+| 22 | **Per-use-case vector store** | `vectorStoreBackend` is global, so every use case shares one store. Mixed workloads (mostly low-traffic document Q&A on S3 Vectors, plus one high-volume or latency-sensitive use case needing OpenSearch Serverless), gradual migration between stores, or hot/cold tiering need a per-use-case override. Requires Foundation to create both stores when any use case asks for OpenSearch Serverless, and ingestion and `inbound-rag` to pick the store from the registry entry — the store is already pluggable in `utils.py`. |
+| 23 | **Bedrock Prompt Flows runtime** | Not adopted — see [ADR-015](docs/architecture/adr/ADR-015-prompt-flows-not-adopted.md). Prompt Flows lacks step-level hooks required for LLM-as-Judge, HITL escalation, and per-step cost tracking. Revisit if AWS adds step-level callbacks. |
+
+> **Golden datasets — adopter-provided data, not a code gap.** The evaluation Lambda is fully wired. Eval metrics show `INSUFFICIENT_DATA` until you upload at least 50 curated query/answer pairs per use case to `s3://accelerator-knowledge-{account}-{region}/eval/{useCaseId}/golden-dataset.jsonl`. Use the `/golden-dataset` slash command for format guidance. This is domain-specific — no accelerator-supplied content can substitute for it.
+
+**Completeness and polish (P3):**
+
+| # | Item | Description |
+|---|---|---|
+| 24 | **Data residency controls** | Model inference already stays in EU Regions through the default `eu.` inference profiles (ADR-017). Still needed for EU deployments: document the single-region constraint, and add S3 Object Lock in compliance mode on the audit and knowledge buckets. |
+| 25 | **CloudWatch Synthetics canary** | No scheduled probe on the full `POST /query` path. A canary running every 5 minutes against a `canary` use case catches availability regressions before real users do. |
+| 26 | **WebSocket connectionId UX** | Clients must pass `connectionId` in the `POST /query` body but have no way to retrieve it. A `GET /ws/connection` endpoint would make the WebSocket push flow self-contained. |
+| 27 | **HITL notification channels** | `hitl-notifier` publishes to SNS topics, so reviewers and users get email only. Production deployments need Slack Incoming Webhooks, Teams Adaptive Cards, or ServiceNow/Jira tickets. |
+| 28 | **SLO/SLI definitions** | Alarm thresholds were set by instinct. Define business-driven SLOs, wire them in `observability.ts`, and document what each alarm means for operators. |
+| 29 | **Customer-managed KMS keys** | All stores use AWS-managed encryption. For HIPAA, FedRAMP, or regulated workloads, add a `kmsKeyArn` option to `AcceleratorConfig`. |
+| 30 | **Prompt regression testing in CI/CD** | `/test-prompt` is a manual workflow. Add a CI step that runs the golden dataset against the new prompt and blocks deployment if average scores drop beyond a configured threshold. |
+| 31 | **Agent tool-call observability** | Surface AgentCore Runtime tool invocation traces as a dashboard widget: tool calls per execution, tool error rate, tool latency breakdown. |
+| 32 | **Additional Strands agent examples** | `src/services/use-cases/research-assistant/` is one working example. Build additional use-case Lambdas alongside it. |
+| 33 | **Bedrock Data Automation pre-processing** | Complex documents (scanned PDFs, tables, diagrams) degrade chunking quality. BDA can extract structured content before ingestion — best as an optional upstream Lambda on a separate S3 prefix. Not needed when `vectorStoreBackend: "bedrock-kb"` is used. |
+| 34 | **Claim-level provenance** | For regulated use cases, the audit log should record which specific chunk IDs supported each factual claim in the answer. |
+| 35 | **Strands runtime token streaming** | `bedrock-agent` gained WebSocket token streaming in July 2026. `strands` does not yet support it — the agent's reasoning loop makes multiple Bedrock calls and the boundary between intermediate reasoning tokens and final answer tokens is not clearly defined. Implement once real usage establishes which tokens clients actually want to receive (final answer only vs. full reasoning trace). See ADR-004 and ADR-013 for context. |
+| 36 | **Cross-region DR** | The platform is single-region; a regional outage of Bedrock or the vector store stops query processing. Model failover (ADR-010) handles model-level failures within a region only. Full DR would require DynamoDB Global Tables, S3 cross-region replication, a vector store in the secondary Region (S3 Vectors or OpenSearch Serverless), and Route 53 failover routing. Model-level regional unavailability is already mitigated: the default models are called through `eu.` cross-Region inference profiles (ADR-017), which route to other EU Regions. |

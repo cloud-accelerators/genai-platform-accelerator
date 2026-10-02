@@ -1,0 +1,59 @@
+Explain a specific part of the Accelerator codebase concisely.
+
+## How to use this command
+
+Provide either:
+- A file path: `/explain services/runtime-router/src/handler.py`
+- A concept: `/explain how conversation memory works`
+- A flow: `/explain what happens when a judge score is low`
+
+## Key concepts quick reference (use these to avoid re-reading files)
+
+### Request lifecycle (13 steps in runtime-router)
+1. Parse query + user_id + use_case_id from API Gateway event
+2. Circuit breaker — AppConfig flags (enableAI, activeModel, feature toggles)
+3. Cost check — DynamoDB atomic counter vs per-user + global daily budgets
+4. Pre-validation — Comprehend (language, PII) + Rekognition (image moderation)
+5. Use-case registry lookup — DynamoDB → runtime type + overrides
+6. Conversation history load — DynamoDB ConversationStore (skipped if no sessionId)
+7. Semantic cache lookup — embedding cosine similarity (skipped for multi-turn)
+8. Runtime dispatch → simple-rag | bedrock-agent | strands
+9. Cost usage recording — atomic ADD to DynamoDB counters
+10. Conversation turn save — append user + assistant turn to DynamoDB
+11. LLM-as-Judge — Claude Haiku validates response against source chunks (scores 1–5)
+12. Quality exception — if score < threshold: SQS → HITL → expert email → user email
+13. Cache write + audit log → return response
+
+### RuntimeResult contract
+Every runtime returns: `{answer, sources, chunks, inputTokens, outputTokens, error?}`
+The router handles everything else — runtimes only retrieve + generate.
+
+### ConversationStore
+- Key: SHA256(userId:useCaseId)[:32]
+- Stores turns as {role, content} in DynamoDB with turnIndex sort key
+- TTL: 7 days by default
+- Pruning: removes oldest 2 items (1 turn pair) when at max_turns
+- History injected as prior messages in Bedrock Converse API format
+
+### CostEnforcer
+- Tracks: `user:{userId}:{date}` and `global:{date}` in DynamoDB
+- Uses atomic ADD — safe for concurrent Lambda invocations
+- Check happens BEFORE Bedrock is called — 429 if exceeded
+- Record happens AFTER successful inference
+
+### Chunking strategies
+- semantic (default): split on sentence boundaries using regex; max_chunk_words limit
+- hierarchical: split on ## headings, index parent sections + child paragraphs separately
+- fixed: word windows with overlap — fastest, least coherent
+
+### LLM-as-Judge
+- Uses judgeModelId (Claude Haiku by default — cheaper)
+- Structured JSON prompt: returns {score:1-5, reasoning, unsupportedClaims:[]}
+- score < judgeConfidenceThreshold (default 3) → HITL escalation
+- Runs in parallel conceptually but currently sequential (optimisation opportunity)
+
+### Semantic cache namespace
+- Cache key: SHA256(namespace:query.lower())[:32]
+- namespace = useCaseId — HR answers never pollute contract-review cache
+- Skipped for multi-turn conversations (history makes cached answers wrong)
+- Currently: DynamoDB scan + client-side cosine similarity (ADR-002: migrate to OpenSearch kNN at >5k entries)

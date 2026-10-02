@@ -1,0 +1,100 @@
+"""
+Inbound RAG Lambda — kNN semantic search via the configured vector store backend.
+
+Supports: s3vectors (default) | opensearch | bedrock-kb — selected by VECTOR_STORE_BACKEND.
+
+bedrock-kb mode delegates retrieval entirely to Amazon Bedrock Knowledge Bases via
+the bedrock-agent-runtime:Retrieve API. BKB handles its own embedding and kNN search;
+no local embedding call is made.
+"""
+
+import os
+import sys
+
+import boto3
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import get_embedding, get_vector_store, logger, metrics, tracer
+
+INDEX_NAME   = os.environ.get("INDEX_NAME", "accelerator-knowledge")
+BEDROCK_KB_ID = os.environ.get("BEDROCK_KB_ID", "")
+
+_bedrock_agent_runtime = None
+
+
+def _get_bedrock_agent_runtime():
+    global _bedrock_agent_runtime
+    if _bedrock_agent_runtime is None:
+        _bedrock_agent_runtime = boto3.client("bedrock-agent-runtime")
+    return _bedrock_agent_runtime
+
+
+@tracer.capture_method
+def _retrieve_from_bkb(query: str, top_k: int, kb_id: str) -> tuple[list[dict], list[str]]:
+    client = _get_bedrock_agent_runtime()
+    resp   = client.retrieve(
+        knowledgeBaseId=kb_id,
+        retrievalQuery={"text": query},
+        retrievalConfiguration={
+            "vectorSearchConfiguration": {"numberOfResults": top_k}
+        },
+    )
+    chunks, sources = [], []
+    for result in resp.get("retrievalResults", []):
+        text   = result.get("content", {}).get("text", "")
+        loc    = result.get("location", {})
+        source = (loc.get("s3Location", {}).get("uri", "")
+                  or loc.get("webLocation", {}).get("url", "")
+                  or "bedrock-kb")
+        score  = result.get("score", 0.0)
+        chunks.append({"text": text, "source": source, "score": score})
+        if source not in sources:
+            sources.append(source)
+
+    logger.info("bkb_retrieval_complete",
+                extra=dict(chunks_found=len(chunks), top_k=top_k, kb_id=kb_id))
+    metrics.add_metric("RAGChunksRetrieved", MetricUnit.Count, len(chunks))
+    return chunks, sources
+
+
+@tracer.capture_method
+def retrieve_chunks(query: str, top_k: int,
+                    index_name: str = INDEX_NAME) -> tuple[list[dict], list[str]]:
+    backend = os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
+
+    if backend == "bedrock-kb":
+        kb_id = BEDROCK_KB_ID
+        if not kb_id:
+            raise ValueError("BEDROCK_KB_ID env var is required when VECTOR_STORE_BACKEND=bedrock-kb")
+        return _retrieve_from_bkb(query, top_k, kb_id)
+
+    query_vector    = get_embedding(query)
+    store           = get_vector_store()
+    chunks, sources = store.query(index_name, query_vector, top_k)
+
+    logger.info("rag_retrieval_complete",
+                extra=dict(chunks_found=len(chunks), top_k=top_k, backend=backend))
+    metrics.add_metric("RAGChunksRetrieved", MetricUnit.Count, len(chunks))
+    return chunks, sources
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    query      = event.get("query", "")
+    top_k      = int(event.get("topK", os.environ.get("RAG_TOP_K", "5")))
+    index_name = event.get("indexName", INDEX_NAME)
+
+    if not query:
+        return {"chunks": [], "sources": []}
+
+    try:
+        chunks, sources = retrieve_chunks(query, top_k, index_name)
+        return {"chunks": chunks, "sources": sources}
+    except Exception:
+        logger.exception("rag_retrieval_error")
+        metrics.add_metric("RAGErrors", MetricUnit.Count, 1)
+        return {"chunks": [], "sources": [], "error": "Retrieval failed"}

@@ -1,0 +1,148 @@
+# ADR-007: S3 Vectors as a Pluggable Alternative Vector Store
+
+**Status:** Accepted  
+**Date:** 2026-06-15
+
+---
+
+## Context
+
+The Accelerator uses Amazon OpenSearch Serverless as its vector store for RAG
+(ingestion + kNN retrieval). OpenSearch Serverless has a minimum cost of ~$700/month
+(two OCUs per collection) regardless of query volume. For teams exploring the
+Accelerator or running low-traffic use cases, this is a significant operational cost.
+
+Amazon S3 Vectors reached general availability on 2025-07-15. It is a
+purpose-built vector store with no minimum compute cost — you pay only for
+storage (per GB) and query throughput (per query). The boto3 client is
+`s3vectors`; the resource type is `AWS::S3Vectors::VectorBucket`.
+
+S3 Vectors limitations relevant to the Accelerator:
+- Distance metrics: `cosine` and `euclidean` only (no dot product)
+- Max top-K: 100 per query
+- Max vector dimensions: 4,096 (Titan Embed Text v2 produces 1,536)
+- No L2 CDK constructs (L1 only via `CfnResource`; requires CDK ≥ 2.259.0)
+- No delete-by-query — stale chunk deletion requires tracking chunk keys externally
+
+---
+
+## Decision
+
+Introduce a `VectorStore` abstraction (strategy pattern) in `services/shared/src/utils.py`
+with two implementations:
+
+| Implementation | Class | When to use |
+|---|---|---|
+| OpenSearch Serverless | `OpenSearchVectorStore` | Production, high-volume, strict SLAs |
+| Amazon S3 Vectors | `S3VectorStore` | Dev/test, low-volume, cost-sensitive |
+
+The active backend is selected via the `VECTOR_STORE_BACKEND` environment variable:
+- `"opensearch"` (default) — no behaviour change from before this ADR
+- `"s3vectors"` — routes all indexing and retrieval through S3 Vectors
+
+### RAG retrieval and ingestion paths
+
+```mermaid
+flowchart TB
+    subgraph ingest ["Document Ingestion (ingestion Lambda)"]
+        S3Ev["S3 PutObject\n/documents/{useCaseId}/file"]
+        Chunk["extract · chunk · embed\nBedrock Titan Embed"]
+        S3Ev -->|"S3 ObjectCreated"| Chunk
+    end
+
+    subgraph retrieval ["RAG Retrieval (inbound-rag Lambda)"]
+        Backend{VECTOR_STORE_BACKEND}
+        OS["OpenSearchVectorStore\nAOSS kNN query\nany top-K · all distance metrics\n~$700/month minimum"]
+        S3V["S3VectorStore\nS3 Vectors query_vectors\ntop-K ≤ 100 · cosine only\nno minimum cost"]
+        Backend -->|"opensearch (default)"| OS
+        Backend -->|"s3vectors"| S3V
+    end
+
+    Chunk -->|"put_vectors\nactive backend only"| Backend
+    Result(["top-k chunks + sources\nto simple-rag or agent-dispatcher"])
+    OS --> Result
+    S3V --> Result
+```
+
+### Configuration
+
+Set `"vectorStoreBackend": "opensearch"` or `"s3vectors"` in `env.dev.json`.
+The CDK Foundation stack conditionally provisions the S3 vector bucket (via `CfnResource`)
+only when `"s3vectors"` is selected. OpenSearch Serverless is always provisioned.
+
+*Update 2026-09-30:* OpenSearch Serverless is now provisioned only when `"opensearch"`
+is selected, together with its VPC endpoint. An empty collection still bills the 2-OCU
+minimum (about $350/month at $0.24/OCU-hour — the ~$700 figure above was the older
+4-OCU minimum), which defeated the purpose of choosing S3 Vectors. `BedrockAgentUseCase`
+knowledge bases (such as the IT Service Desk example) now store their vectors in
+an S3 Vectors index created in the Accelerator's vector bucket, or in the
+collection when the backend is `opensearch`.
+
+### Index lifecycle
+
+One S3 vector bucket is shared across all use cases. Individual indexes (one per
+`knowledgeIndexName`) are created lazily on the first `put_vectors` call
+(`_ensure_index` in `S3VectorStore`). This avoids deploy-time provisioning for
+indexes whose use cases may never be activated.
+
+### Stale chunk deletion
+
+S3 Vectors has no equivalent of OpenSearch's `_delete_by_query`. Two strategies:
+
+1. **Direct key deletion (preferred):** On each successful ingestion, the ingestion
+   Lambda stores the list of `chunk_id`s in the DynamoDB `accelerator-ingestion` table
+   (`chunkKeys` attribute). On re-upload of the same document, those stored keys are
+   retrieved and passed directly to `delete_vectors`. This works for any document size.
+
+2. **Query-filter fallback:** If `chunkKeys` are missing (e.g., for documents ingested
+   before this ADR), `delete_by_document` falls back to querying with a zero vector
+   and a `documentId` filter. This path is capped at 100 results and is only suitable
+   for small documents. A warning is logged when this path is taken.
+
+### Metadata layout
+
+Each vector is stored with filterable and non-filterable metadata:
+
+| Category | Keys |
+|---|---|
+| Filterable (≤2 KB/vector) | `documentId`, `useCaseId`, `source` |
+| Non-filterable (10 keys/index) | `text`, `title`, `chunkType`, `parentId`, `sectionIdx`, `childIdx`, `chunkIndex`, `ingestedAt` |
+
+Filterable fields enable the stale-chunk fallback filter. Non-filterable fields
+hold large text content that would otherwise consume the 2 KB filterable budget.
+
+---
+
+## Consequences
+
+**Positive:**
+- Teams can use the Accelerator with near-zero storage cost during exploration.
+  S3 Vectors is priced per GB and per query — no baseline compute cost.
+- Switching between backends requires only a config change and re-deployment.
+  No code changes, no data migration tooling provided (out of scope).
+- The `VectorStore` abstraction makes it straightforward to add a third backend
+  (e.g., Pinecone, pgvector) by implementing the three-method interface.
+
+**Negative / risks:**
+- S3 Vectors top-K is capped at 100. Use cases with `ragTopK > 100` must use
+  OpenSearch. The router does not enforce this — configure responsibly.
+- The stale-chunk direct-delete path depends on `chunkKeys` being stored in
+  DynamoDB. If the ingestion table record is deleted manually, the next re-upload
+  will fall back to the 100-result query path and may leave orphaned vectors.
+- S3 Vectors CDK support is L1 only. The `CfnResource` call will fail if the
+  CloudFormation resource type is not yet available in the target region.
+- Cosine similarity only — not an issue for Titan embeddings (normalised by default)
+  but worth noting if the embedding model is changed.
+
+---
+
+## What was NOT changed
+
+- OpenSearch Serverless is still provisioned regardless of the selected backend.
+  It can be left with no indexes if `s3vectors` is chosen, but it incurs cost.
+  Teams that exclusively use S3 Vectors should remove the OpenSearch collection
+  from `foundation.ts` manually — that optimisation is out of scope for this ADR.
+- The `inbound-rag` Lambda's event contract is unchanged. Callers always send
+  `{"query": ..., "topK": ..., "indexName": ...}` and receive `{"chunks": [], "sources": []}`.
+- The `ingestion` Lambda's S3 trigger and DynamoDB status tracking are unchanged.
+  Only the vector indexing path is routed through the abstraction.

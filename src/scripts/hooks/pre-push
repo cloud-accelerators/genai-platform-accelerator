@@ -1,0 +1,23 @@
+#!/bin/bash
+set -e
+echo "▶ Running pre-push verification gate..."
+
+# Use the project virtualenv if one exists (avoids PEP 668 "externally
+# managed environment" pip errors on Homebrew/system Python).
+if [ -f ".venv/bin/activate" ]; then
+  source .venv/bin/activate
+fi
+
+(cd src/infra && npx tsc --noEmit)
+(cd src/infra && npm run lint --silent)
+ruff check src/
+pip install -q -r requirements-dev.txt
+(cd src/services && pytest . -q --tb=short)
+(cd src/infra && npm test --silent)
+(cd src/frontend/hitl-review && npm test --silent && npm run build --silent)
+(cd src/frontend/cfo-dashboard && npm test --silent && npm run build --silent)
+bandit -r src/services/ -ll --quiet
+pip-audit -r requirements-dev.txt --skip-editable
+(cd src/infra && npm run security:audit)
+
+echo "✓ All gates passed."

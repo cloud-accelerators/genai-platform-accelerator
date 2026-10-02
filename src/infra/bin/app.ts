@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+import "source-map-support/register";
+import * as cdk from "aws-cdk-lib";
+import { AcceleratorFoundationStack } from "../lib/stacks/foundation";
+import { AcceleratorSecurityStack } from "../lib/stacks/security";
+import { AcceleratorKnowledgeStack } from "../lib/stacks/knowledge";
+import { AcceleratorOrchestrationStack } from "../lib/stacks/orchestration";
+import { AcceleratorObservabilityStack } from "../lib/stacks/observability";
+import { AcceleratorUseCasesStack } from "../lib/stacks/use-cases";
+import { loadConfig } from "../lib/config";
+
+const app = new cdk.App();
+
+const env = app.node.tryGetContext("env") ?? "dev";
+const config = loadConfig(env);
+
+const awsEnv: cdk.Environment = {
+  account: process.env.CDK_DEFAULT_ACCOUNT,
+  region: config.region ?? process.env.CDK_DEFAULT_REGION ?? "eu-west-1",
+};
+
+const tags = {
+  ...config.tags,
+  Environment: env,   // always accurate — derived from --context env=dev/prod
+};
+
+// ── Stack 1: Foundation ──────────────────────────────────────────────────────
+const foundation = new AcceleratorFoundationStack(app, `AcceleratorFoundation-${env}`, {
+  env: awsEnv,
+  config,
+  tags,
+});
+
+// ── Stack 2: Security ────────────────────────────────────────────────────────
+const security = new AcceleratorSecurityStack(app, `AcceleratorSecurity-${env}`, {
+  env: awsEnv,
+  config,
+  tags,
+  foundationOutputs: foundation.outputs,
+});
+security.addDependency(foundation);
+
+// ── Stack 3: Knowledge (RAG pipeline) ───────────────────────────────────────
+const knowledge = new AcceleratorKnowledgeStack(app, `AcceleratorKnowledge-${env}`, {
+  env: awsEnv,
+  config,
+  tags,
+  foundationOutputs: foundation.outputs,
+  securityOutputs: security.outputs,
+});
+knowledge.addDependency(security);
+
+// ── Stack 4: Orchestration ───────────────────────────────────────────────────
+const orchestration = new AcceleratorOrchestrationStack(app, `AcceleratorOrchestration-${env}`, {
+  env: awsEnv,
+  config,
+  tags,
+  foundationOutputs: foundation.outputs,
+  securityOutputs: security.outputs,
+  knowledgeOutputs: knowledge.outputs,
+});
+orchestration.addDependency(knowledge);
+
+// ── Stack 5: Observability ───────────────────────────────────────────────────
+const observability = new AcceleratorObservabilityStack(app, `AcceleratorObservability-${env}`, {
+  env: awsEnv,
+  config,
+  tags,
+  foundationOutputs: foundation.outputs,
+  orchestrationOutputs: orchestration.outputs,
+});
+observability.addDependency(orchestration);
+
+// ── Stack 6: Use Cases ───────────────────────────────────────────────────────
+// Example use cases — one per runtime (simple-rag, bedrock-agent, strands, pipeline).
+// Deploys the agent Lambdas and registers all use cases in DynamoDB via CDK constructs.
+// Skip this stack for production deployments; register your own use cases via the
+// REST API (POST /registry) or add your own constructs alongside these examples.
+const useCases = new AcceleratorUseCasesStack(app, `AcceleratorUseCases-${env}`, {
+  env: awsEnv,
+  config,
+  tags,
+  foundationOutputs: foundation.outputs,
+  orchestrationOutputs: orchestration.outputs,
+});
+useCases.addDependency(orchestration);
+
+app.synth();

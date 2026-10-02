@@ -1,0 +1,157 @@
+# ADR-010 — Automatic Model Failover
+
+**Status:** Accepted  
+**Date:** 2026-06-16  
+**Authors:** Platform Team
+
+---
+
+## Context
+
+The platform routes all inference through a primary Bedrock model (`bedrockModelId`).
+Bedrock models can become transiently unavailable due to throttling, capacity events,
+or model-specific outages.  Previously, a failure caused the request to error out and
+required a human operator to notice the CloudWatch alarm and manually update the
+AppConfig flag.  The mean time to recovery was 10–30 minutes.
+
+Two automatic responses are needed:
+
+1. **Within a single invocation** — if the primary model fails, retry once immediately
+   with a designated fallback model so the user gets an answer rather than a 500.
+2. **Across invocations** — if the primary model is consistently failing, all subsequent
+   requests should route directly to the fallback without wasting an attempt on the
+   broken model.
+
+---
+
+## Decision
+
+### Within-invocation retry (`invoke_model` / `invoke_model_stream`)
+
+Retries operate at two layers:
+
+**Layer 1 — boto3 standard retry mode (SDK-level, before our code sees the error)**
+
+All Bedrock clients (`bedrock-runtime`, `bedrock-agent-runtime`, `bedrock-agent`) are
+configured with `Config(retries={"mode": "standard", "max_attempts": 3})`.  In standard
+mode, boto3 retries up to 3 total attempts using exponential backoff with **full jitter**
+(random delay in `[0, cap]`), which prevents concurrent Lambda invocations from
+retrying in lockstep and compounding a throttle.  The error surfaces to our code only
+if all 3 SDK attempts fail.
+
+**Layer 2 — Accelerator failover with jitter (after SDK retries are exhausted)**
+
+`utils.invoke_model` and `utils.invoke_model_stream` catch the following Bedrock error
+codes once the SDK has given up, and switch to the model named in `FALLBACK_MODEL_ID`:
+
+| Error code | Meaning |
+|---|---|
+| `ThrottlingException` | Account quota or model capacity limit hit |
+| `ModelNotReadyException` | Model is loading / not yet warm |
+| `ModelErrorException` | Model returned an error response |
+| `ServiceUnavailableException` | Bedrock service degradation |
+| `ModelTimeoutException` | Model took too long to respond |
+
+Before calling the fallback, a random sleep in `[0, 1.0]` seconds is applied (full
+jitter).  This additional spread reduces collision between Lambda instances that all
+failed over at the same moment and are now racing to call the fallback model.
+
+```mermaid
+flowchart TB
+    Call["invoke_model / invoke_model_stream\ncalled with primary modelId"]
+    SDK["boto3 standard retry\n≤3 attempts · exponential backoff + jitter"]
+    OK{Success?}
+    Return(["Return response\nmodelUsed: primary"])
+    Retryable{"Retryable error?"}
+    Counter["Increment failure counter\naccelerator-cost-budgets\nmodel-failure:{modelId}:{date} · 2-day TTL"]
+    Sleep["Sleep 0–1 s (full jitter)\navoids thundering herd on fallback"]
+    Retry["Retry with FALLBACK_MODEL_ID"]
+    ReturnFallback(["Return response\nmodelUsed: fallback"])
+    Fatal(["Raise exception\nno retry"])
+
+    Call --> SDK --> OK
+    OK -->|"yes"| Return
+    OK -->|"no"| Retryable
+    Retryable -->|"yes — see error codes above"| Counter --> Sleep --> Retry --> ReturnFallback
+    Retryable -->|"no"| Fatal
+```
+
+On failover, a DynamoDB counter is incremented in the `accelerator-cost-budgets` table
+(key: `model-failure:{modelId}:{date}`) with a 2-day TTL.  The counter resets
+automatically each day.
+
+The returned dict from `invoke_model` includes a `modelUsed` key so callers and logs
+can see which model actually responded.  The same value is available as the `modelUsed`
+key in the `StopIteration.value` returned by the `invoke_model_stream` generator.
+
+### Cross-invocation promotion (circuit breaker)
+
+```mermaid
+flowchart TB
+    Request["Incoming request"]
+    CB["circuit-breaker Lambda\nreads failure counter for activeModel on today's date"]
+    Check{"failure count ≥\nmodelFailoverThreshold\ndefault: 5?"}
+    Primary["Route with primary model\nbedrockModelId"]
+    Fallback["Route with fallback model\nfallbackModelId\nEmit ModelCircuitBreakerActivated metric"]
+    Reset(["Counter resets at UTC midnight\nor manual DDB item deletion"])
+
+    Request --> CB --> Check
+    Check -->|"no"| Primary
+    Check -->|"yes"| Fallback
+    Fallback -.->|"next calendar day"| Reset
+```
+
+On every request the circuit breaker Lambda reads the failure counter for
+`flags.activeModel`.  If it equals or exceeds `MODEL_FAILOVER_THRESHOLD` (default 5),
+the returned flags replace `activeModel` with `fallbackModel`.  The router then routes
+the request directly to the fallback — no wasted retry.
+
+The `ModelCircuitBreakerActivated` CloudWatch metric is emitted each time this happens.
+Operators can set an alarm on this metric to investigate root cause while the platform
+continues serving traffic.
+
+### Configuration
+
+| Config field | Default | Purpose |
+|---|---|---|
+| `fallbackModelId` | `judgeModelId` | Model to use when primary is unavailable |
+| `modelFailoverThreshold` | `5` | Same-day failure count before circuit trips |
+
+Both values are also seeded into AppConfig as `fallbackModel`; operators can change them
+at runtime without a CDK redeploy.
+
+---
+
+## Alternatives Considered
+
+### Update AppConfig on failure (rejected)
+
+Having `invoke_model` call `appconfig:CreateHostedConfigurationVersion` +
+`appconfig:StartDeployment` on each failure would propagate the override to all
+replicas automatically.  Rejected because:
+
+- AppConfig deployments require a deployment strategy (bake time); they are not instant.
+- The Lambda role would need broad AppConfig write permissions.
+- The circuit breaker's DynamoDB counter approach achieves the same result with simpler
+  IAM and no deployment latency.
+
+### Separate health-check Lambda on a schedule (rejected)
+
+A scheduled Lambda that pings each model and updates AppConfig was considered.
+Rejected because it adds operational complexity and has a minimum detection latency of
+the schedule period (e.g. 1 minute).  The counter-based approach detects failures
+within the very next request.
+
+---
+
+## Consequences
+
+- **No code changes required in runtimes** — failover is entirely inside `utils.py`.
+- **Failure counter reuses `accelerator-cost-budgets` table** — no new DynamoDB table needed.
+- **Fallback model quality may differ** — callers receive a `modelUsed` field and the
+  audit log records which model served the request; dashboards can track degraded mode.
+- **Counter is date-scoped** — if the primary model recovers, the next day's requests
+  automatically retry it (threshold resets at UTC midnight).  Operators can also manually
+  reset the counter by deleting the DynamoDB item.
+- **`ModelFailover` and `ModelCircuitBreakerActivated` metrics** should be added to the
+  observability dashboard (ADR-005) and alerted on.

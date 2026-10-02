@@ -1,0 +1,247 @@
+"""
+Async Postprocessor Lambda — Step Functions task.
+
+Called by the Agent Execution SFN PostProcess state after the agent runtime
+has returned a result. Handles all steps that were previously in the router's
+synchronous post-processing path (steps 8–13):
+
+  1. Record token usage
+  2. Save conversation turn
+  3. LLM-as-Judge validation
+  4. HITL escalation (start HITL SFN if judge score < threshold)
+  5. Semantic cache write (on pass)
+  6. Audit log
+  7. Write final result to accelerator-async-results DynamoDB table
+
+The SFN input carries the full runtime_request payload plus $.runtimeResult
+appended by the DispatchAgent state.
+"""
+
+import json
+import os
+import sys
+import time
+from datetime import UTC, datetime
+
+import boto3
+
+sys.path.insert(0, "/opt/python")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
+
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import (
+    AgentCoreMemoryStore,
+    ConversationStore,
+    CostEnforcer,
+    get_dynamodb_resource,
+    get_lambda_client,
+    get_sfn_client,
+    logger,
+    metrics,
+    tracer,
+    write_audit_record,
+)
+
+_lambda_client = get_lambda_client()
+_cost_enforcer = CostEnforcer()
+
+
+def _invoke(fn_name: str, payload: dict) -> dict:
+    resp = _lambda_client.invoke(
+        FunctionName=fn_name,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(payload).encode(),
+    )
+    return json.loads(resp["Payload"].read())
+
+
+@tracer.capture_method
+def _push_ws_result(connection_id: str, ws_callback_url: str, payload: dict) -> None:
+    """Push a result payload to a WebSocket client via API Gateway Management API."""
+    client = boto3.client("apigatewaymanagementapi", endpoint_url=ws_callback_url)
+    try:
+        client.post_to_connection(
+            ConnectionId=connection_id,
+            Data=json.dumps(payload).encode(),
+        )
+    except Exception as exc:
+        if hasattr(exc, "response") and exc.response.get("Error", {}).get("Code") == "GoneException":
+            logger.info("ws_connection_gone", extra=dict(connection_id=connection_id))
+        else:
+            logger.warning("ws_push_failed", extra=dict(error=str(exc)))
+
+
+@tracer.capture_method
+def _write_result(request_id: str, status: str, **fields) -> None:
+    table = get_dynamodb_resource().Table(os.environ["ASYNC_RESULTS_TABLE"])
+    item = {
+        "requestId":   request_id,
+        "status":      status,
+        "completedAt": datetime.now(UTC).isoformat(),
+        "ttl":         int(time.time()) + 86400,
+        **fields,
+    }
+    table.put_item(Item=item)
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context(log_event=False)
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    request_id  = event["requestId"]
+    query       = event["query"]
+    user_id     = event["userId"]
+    use_case_id = event["useCaseId"]
+    runtime     = event.get("runtime", "")
+    session_id     = event.get("sessionId")
+    connection_id  = event.get("connectionId")
+    ws_callback_url = os.environ.get("WS_CALLBACK_URL", "")
+    use_case    = event.get("useCaseConfig", {})
+    started_at  = event.get("startedAt", "")
+
+    flags = {
+        "activeModel":              event.get("activeModel", ""),
+        "judgeConfidenceThreshold": int(event.get("judgeConfidenceThreshold", 3)),
+        "enableLlmJudge":           event.get("enableLlmJudge", True),
+        "enableHitlEscalation":     event.get("enableHitlEscalation", True),
+        "enableSemanticCache":      event.get("enableSemanticCache", True),
+        "enableConversationMemory": event.get("enableConversationMemory", True),
+        "similarityThreshold":      float(event.get("similarityThreshold", 0.92)),
+        "useCache":                 event.get("useCache", False),
+    }
+
+    runtime_result = event.get("runtimeResult", {})
+    answer  = runtime_result.get("answer", "")
+    sources = runtime_result.get("sources", [])
+    chunks  = runtime_result.get("chunks", [])
+    total_tokens = (runtime_result.get("inputTokens", 0) +
+                    runtime_result.get("outputTokens", 0))
+
+    logger.append_keys(request_id=request_id, use_case_id=use_case_id, runtime=runtime)
+
+    if runtime_result.get("error"):
+        _write_result(request_id, "FAILED",
+                      error=runtime_result["error"],
+                      useCaseId=use_case_id, sessionId=session_id or "")
+        metrics.add_metric("AsyncAgentFailed", MetricUnit.Count, 1)
+        if connection_id and ws_callback_url:
+            _push_ws_result(connection_id, ws_callback_url,
+                            {"requestId": request_id, "status": "FAILED",
+                             "error": runtime_result["error"]})
+        return {"requestId": request_id, "status": "FAILED"}
+
+    # ── 1. Record token usage ────────────────────────────────────────────────
+    _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
+
+    # ── 2. Store conversation turn ───────────────────────────────────────────
+    if flags["enableConversationMemory"] and session_id and answer:
+        conv_store = ConversationStore(
+            session_id=session_id,
+            max_turns=int(os.environ.get("MAX_CONVERSATION_TURNS", "20")),
+        )
+        with tracer.provider.in_subsegment("save-conversation"):
+            conv_store.append("user",      query)
+            conv_store.append("assistant", answer)
+        memory_store = AgentCoreMemoryStore()
+        if memory_store.is_enabled():
+            memory_store.store_event(session_id, user_id, query, answer)
+
+    # ── 3. LLM-as-Judge ─────────────────────────────────────────────────────
+    judge_score     = 5
+    judge_reasoning = "Judge disabled"
+
+    if flags["enableLlmJudge"]:
+        with tracer.provider.in_subsegment("llm-judge"):
+            judge_result = _invoke(os.environ["LLM_JUDGE_FN"], {
+                "requestId":          request_id,
+                "query":              query,
+                "answer":             answer,
+                "contextChunks":      chunks,
+                "useCaseId":          use_case_id,
+                "judgePromptId":      use_case.get("judgePromptId"),
+                "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
+                "judgeGroundingMode": use_case.get("judgeGroundingMode", "rag"),
+            })
+        judge_score     = judge_result.get("score", 0)
+        judge_reasoning = judge_result.get("reasoning", "")
+        metrics.add_metric("JudgeScore", MetricUnit.Count, judge_score)
+
+    # ── 4. HITL escalation ───────────────────────────────────────────────────
+    threshold = flags["judgeConfidenceThreshold"]
+    if flags["enableHitlEscalation"] and judge_score < threshold:
+        logger.warning("async_hitl_escalated",
+                       extra=dict(judge_score=judge_score, use_case_id=use_case_id))
+        metrics.add_metric("HitlEscalationCount", MetricUnit.Count, 1)
+
+        hitl_sfn_arn = os.environ.get("HITL_SFN_ARN", "")
+        if hitl_sfn_arn:
+            sfn = get_sfn_client()
+            sfn.start_execution(
+                stateMachineArn=hitl_sfn_arn,
+                input=json.dumps({
+                    "requestId":      request_id,
+                    "userId":         user_id,
+                    "useCaseId":      use_case_id,
+                    "runtime":        runtime,
+                    "query":          query,
+                    "draftAnswer":    answer,
+                    "judgeScore":     judge_score,
+                    "judgeReasoning": judge_reasoning,
+                    "sources":        sources,
+                }),
+            )
+
+        escalated_answer = ("Your question has been escalated for expert review. "
+                            "You will receive a verified answer shortly.")
+        _write_result(request_id, "ESCALATED",
+                      useCaseId=use_case_id, sessionId=session_id or "",
+                      answer=escalated_answer,
+                      escalated=True)
+        if connection_id and ws_callback_url:
+            _push_ws_result(connection_id, ws_callback_url, {
+                "requestId": request_id, "status": "ESCALATED",
+                "answer": escalated_answer, "escalated": True,
+            })
+        return {"requestId": request_id, "status": "ESCALATED"}
+
+    # ── 5. Cache write ───────────────────────────────────────────────────────
+    if flags["useCache"] and judge_score >= threshold:
+        _invoke(os.environ["SEMANTIC_CACHE_FN"], {
+            "action": "store", "query": query, "answer": answer,
+            "sources": sources, "judgeScore": judge_score,
+            "namespace": use_case_id,
+        })
+
+    # ── 6. Audit log ─────────────────────────────────────────────────────────
+    metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)
+    write_audit_record({
+        "requestId":  request_id, "userId": user_id,
+        "useCaseId":  use_case_id, "runtime": runtime,
+        "sessionId":  session_id,
+        "query":      query, "answer": answer, "sources": sources,
+        "judgeScore": judge_score, "cacheHit": False,
+        "modelId":    flags["activeModel"],
+        "inputTokens":  runtime_result.get("inputTokens", 0),
+        "outputTokens": runtime_result.get("outputTokens", 0),
+        "startedAt":  started_at,
+    })
+
+    # ── 7. Write result for polling ──────────────────────────────────────────
+    completed_payload = {
+        "requestId": request_id, "status": "COMPLETED",
+        "useCaseId": use_case_id, "sessionId": session_id or "",
+        "answer": answer, "sources": sources, "judgeScore": judge_score,
+    }
+    _write_result(
+        request_id, "COMPLETED",
+        useCaseId=use_case_id, sessionId=session_id or "",
+        answer=answer, sources=sources, judgeScore=judge_score,
+    )
+
+    # ── 8. WebSocket push ────────────────────────────────────────────────────
+    if connection_id and ws_callback_url:
+        _push_ws_result(connection_id, ws_callback_url, completed_payload)
+
+    metrics.add_metric("AsyncAgentCompleted", MetricUnit.Count, 1)
+    return {"requestId": request_id, "status": "COMPLETED"}

@@ -1,0 +1,120 @@
+"""Unit tests for Simple RAG Runtime Lambda."""
+
+import os
+from unittest.mock import MagicMock, patch
+
+
+def _ctx():
+    return MagicMock()
+
+os.environ.update({
+    "BEDROCK_MODEL_ID":            "anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "INBOUND_RAG_FN":              "accelerator-inbound-rag",
+    "RAG_TOP_K":                   "5",
+    "MAX_TOKENS":                  "2048",
+    "METRICS_TABLE":               "accelerator-metrics",
+    "POWERTOOLS_SERVICE_NAME":     "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE":"GenAIAccelerator",
+})
+
+RAG_CHUNKS   = [{"source": "hr-policy-v4.pdf", "text": "Employees get 25 days leave.", "chunkType": "standard"}]
+RAG_RESPONSE = {"chunks": RAG_CHUNKS, "sources": ["hr-policy-v4.pdf"]}
+MODEL_RESPONSE = {
+    "content":    "Employees receive 25 days of annual leave per year.",
+    "usage":      {"inputTokens": 100, "outputTokens": 50},
+    "modelUsed":  os.environ["BEDROCK_MODEL_ID"],
+    "stopReason": "end_turn",
+}
+
+def _event(query="What is the policy?", history=None, streaming=False, conn_id=None):
+    return {
+        "requestId":           "req-abc",
+        "query":               query,
+        "useCaseConfig":       {"knowledgeIndexName": "hr-knowledge", "systemPrompt": "You are an HR assistant."},
+        "activeModel":         os.environ["BEDROCK_MODEL_ID"],
+        "guardrailId":         "",
+        "conversationHistory": history or [],
+        "enableStreaming":      streaming,
+        "connectionId":        conn_id,
+    }
+
+def test_handler_returns_answer_and_sources(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)
+    with patch("handler.invoke_model", return_value=MODEL_RESPONSE):
+        result = handler.handler(_event(), _ctx())
+    assert result["answer"] == MODEL_RESPONSE["content"]
+    assert result["sources"] == ["hr-policy-v4.pdf"]
+    assert result["inputTokens"] == 100
+
+def test_handler_returns_error_dict_on_exception(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", MagicMock(side_effect=Exception("RAG failed")))
+    result = handler.handler(_event(), _ctx())
+    assert "error" in result
+    assert result["answer"] == ""
+
+def test_build_context_joins_standard_chunks():
+    import handler
+    chunks = [
+        {"source": "doc-a.pdf", "text": "First paragraph.",  "chunkType": "standard"},
+        {"source": "doc-b.pdf", "text": "Second paragraph.", "chunkType": "standard"},
+    ]
+    context = handler._build_context(chunks)
+    assert "First paragraph." in context
+    assert "[Source: doc-a.pdf]" in context
+
+def test_build_context_groups_hierarchical_chunks():
+    import handler
+    chunks = [
+        {"source": "doc.pdf", "text": "Parent intro.",   "chunkType": "parent", "parentId": "p-1"},
+        {"source": "doc.pdf", "text": "Child detail A.", "chunkType": "child",  "parentId": "p-1"},
+        {"source": "doc.pdf", "text": "Child detail B.", "chunkType": "child",  "parentId": "p-1"},
+    ]
+    context = handler._build_context(chunks)
+    assert "Child detail A." in context
+    assert "Child detail B." in context
+
+def test_build_context_returns_placeholder_for_empty_chunks():
+    import handler
+    assert "No relevant documents" in handler._build_context([])
+
+def test_build_messages_appends_query_at_end():
+    import handler
+    history = [
+        {"role": "user",      "content": [{"text": "Previous question"}]},
+        {"role": "assistant", "content": [{"text": "Previous answer"}]},
+    ]
+    messages = handler._build_messages("New question?", "Context text", history)
+    assert len(messages) == 3
+    assert messages[-1]["role"] == "user"
+    assert "New question?" in messages[-1]["content"][0]["text"]
+
+def test_build_messages_with_no_history():
+    import handler
+    messages = handler._build_messages("Single question?", "Context", [])
+    assert len(messages) == 1
+
+def test_handler_passes_conversation_history_to_model(monkeypatch):
+    import handler
+    history = [
+        {"role": "user",      "content": [{"text": "Prior question"}]},
+        {"role": "assistant", "content": [{"text": "Prior answer"}]},
+    ]
+    captured = {}
+    def fake_invoke(**kwargs):
+        captured["messages"] = kwargs["messages"]
+        return MODEL_RESPONSE
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)
+    with patch("handler.invoke_model", side_effect=fake_invoke):
+        handler.handler(_event(history=history), _ctx())
+    assert len(captured["messages"]) == 3
+
+def test_handler_uses_sync_path_when_streaming_disabled(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)
+    with patch("handler.invoke_model", return_value=MODEL_RESPONSE) as mock_sync, \
+         patch("handler._stream_response") as mock_stream:
+        handler.handler(_event(streaming=False), _ctx())
+    mock_sync.assert_called_once()
+    mock_stream.assert_not_called()

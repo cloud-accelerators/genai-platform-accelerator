@@ -1,0 +1,147 @@
+import * as cdk from 'aws-cdk-lib';
+import { Template, Match } from 'aws-cdk-lib/assertions';
+import { AcceleratorSecurityStack } from '../lib/stacks/security';
+import { FoundationOutputs } from '../lib/stacks/foundation';
+import { mockConfig } from './fixtures/mock-config';
+
+function buildStack(): Template {
+  const app = new cdk.App();
+  const stack = new AcceleratorSecurityStack(app, 'TestSecurity', {
+    config: mockConfig,
+    tags: { Environment: 'test', Owner: 'test' },
+    foundationOutputs: {} as unknown as FoundationOutputs,
+  });
+  return Template.fromStack(stack);
+}
+
+describe('AcceleratorSecurityStack', () => {
+  let template: Template;
+
+  beforeAll(() => {
+    template = buildStack();
+  });
+
+  describe('Cognito User Pool', () => {
+    it('creates a user pool with MFA required', () => {
+      template.hasResourceProperties('AWS::Cognito::UserPool', {
+        UserPoolName: 'accelerator-users',
+        MfaConfiguration: 'ON',
+        AdminCreateUserConfig: { AllowAdminCreateUserOnly: true },
+      });
+    });
+
+    it('enforces a strong password policy', () => {
+      template.hasResourceProperties('AWS::Cognito::UserPool', {
+        Policies: {
+          PasswordPolicy: Match.objectLike({
+            MinimumLength: 12,
+            RequireLowercase: true,
+            RequireUppercase: true,
+            RequireNumbers: true,
+            RequireSymbols: true,
+          }),
+        },
+      });
+    });
+
+    it('creates a user pool client with SRP auth only', () => {
+      template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+        ExplicitAuthFlows: Match.arrayWith(['ALLOW_USER_SRP_AUTH']),
+        PreventUserExistenceErrors: 'ENABLED',
+      });
+    });
+
+    it('user pool client does not enable plain password auth', () => {
+      const clients = template.findResources('AWS::Cognito::UserPoolClient');
+      for (const [, resource] of Object.entries(clients)) {
+        const flows: string[] = (resource as any).Properties?.ExplicitAuthFlows ?? [];
+        expect(flows).not.toContain('ALLOW_USER_PASSWORD_AUTH');
+      }
+    });
+  });
+
+  describe('WAF Web ACL', () => {
+    it('creates a regional WAF ACL with default allow', () => {
+      template.hasResourceProperties('AWS::WAFv2::WebACL', {
+        Name: 'accelerator-waf',
+        Scope: 'REGIONAL',
+        DefaultAction: { Allow: {} },
+      });
+    });
+
+    it('includes common rule set and bot control managed rules', () => {
+      template.hasResourceProperties('AWS::WAFv2::WebACL', {
+        Rules: Match.arrayWith([
+          Match.objectLike({
+            Name: 'AWSManagedRulesCommonRuleSet',
+            Statement: {
+              ManagedRuleGroupStatement: {
+                VendorName: 'AWS',
+                Name: 'AWSManagedRulesCommonRuleSet',
+              },
+            },
+          }),
+          Match.objectLike({ Name: 'AWSManagedRulesBotControlRuleSet' }),
+        ]),
+      });
+    });
+
+    it('includes a rate-limit rule set to block at 1000 requests per IP', () => {
+      template.hasResourceProperties('AWS::WAFv2::WebACL', {
+        Rules: Match.arrayWith([
+          Match.objectLike({
+            Name: 'RateLimitPerIp',
+            Action: { Block: {} },
+            Statement: {
+              RateBasedStatement: {
+                Limit: 1000,
+                AggregateKeyType: 'IP',
+              },
+            },
+          }),
+        ]),
+      });
+    });
+  });
+
+  describe('API Gateway', () => {
+    it('does not own the REST API (it lives in Orchestration — see accelerator-api.test.ts)', () => {
+      template.resourceCountIs('AWS::ApiGateway::RestApi', 0);
+    });
+  });
+
+  describe('Bedrock Guardrail', () => {
+    it('creates a Bedrock guardrail with content policy', () => {
+      template.hasResourceProperties('AWS::Bedrock::Guardrail', {
+        Name: 'accelerator-guardrail',
+        ContentPolicyConfig: Match.objectLike({
+          FiltersConfig: Match.arrayWith([
+            Match.objectLike({ Type: 'SEXUAL',  OutputStrength: 'HIGH' }),
+            Match.objectLike({ Type: 'HATE',    OutputStrength: 'HIGH' }),
+          ]),
+        }),
+      });
+    });
+
+    it('PII block config reflects mock config settings', () => {
+      template.hasResourceProperties('AWS::Bedrock::Guardrail', {
+        SensitiveInformationPolicyConfig: Match.objectLike({
+          PiiEntitiesConfig: Match.arrayWith([
+            Match.objectLike({ Type: 'US_SOCIAL_SECURITY_NUMBER', Action: 'BLOCK' }),
+          ]),
+        }),
+      });
+    });
+
+    it('grounding checks use the CloudFormation ContextualGroundingPolicyConfig property', () => {
+      template.hasResourceProperties('AWS::Bedrock::Guardrail', {
+        ContextualGroundingPolicyConfig: {
+          FiltersConfig: Match.arrayWith([
+            Match.objectLike({ Type: 'GROUNDING' }),
+            Match.objectLike({ Type: 'RELEVANCE' }),
+          ]),
+        },
+      });
+    });
+  });
+});

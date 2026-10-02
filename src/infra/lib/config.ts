@@ -1,0 +1,344 @@
+import * as fs from "fs";
+import * as path from "path";
+
+/** Runtime that serves a use case. */
+export type RuntimeType = "simple-rag" | "bedrock-agent" | "strands";
+/** How ingestion splits documents into chunks. */
+export type ChunkStrategy = "fixed" | "semantic" | "hierarchical";
+
+/** An MCP server the Strands AgentCore Runtime connects to at container startup. */
+export interface McpServerConfig {
+  /** Display name used in logs. */
+  name: string;
+  /** SSE endpoint URL, e.g. "https://mcp.internal/sse". */
+  url: string;
+  /**
+   * HTTP headers sent on every request.  Values of the form "${ENV_VAR}" are
+   * expanded from the container environment at startup — use this pattern to
+   * keep secrets out of config files.
+   */
+  headers?: Record<string, string>;
+}
+
+/**
+ * A use case defined in config. Legacy: only used by the deprecated
+ * {@link AcceleratorConfig.useCases} field. Use cases are now registered at
+ * runtime via `POST /registry` or defined with CDK constructs.
+ */
+export interface UseCaseDefinition {
+  /** URL-safe use case ID, e.g. "hr-assistant". */
+  id: string;
+  /** Human-readable name. */
+  name: string;
+  /** What the use case is for. */
+  description: string;
+  /** Runtime that serves the use case. */
+  runtime: RuntimeType;
+  /** Vector index the use case retrieves from. */
+  knowledgeIndexName?: string;
+  /** Overrides the global ragTopK. */
+  ragTopK?: number;
+  /** System prompt for the model. */
+  systemPrompt?: string;
+  /** Overrides the global defaultChunkStrategy. */
+  chunkStrategy?: ChunkStrategy;
+  /** Bedrock Agent ID (bedrock-agent runtime). */
+  bedrockAgentId?: string;
+  /** Bedrock Agent alias ID (bedrock-agent runtime). */
+  bedrockAgentAliasId?: string;
+  /** Name of the Strands agent Lambda (strands runtime). */
+  strandsAgentFunctionName?: string;
+  /** Overrides the global bedrockModelId. */
+  modelId?: string;
+  /**
+   * Overrides the global fallbackModelId for this use case.
+   * High-stakes use cases (legal, medical) can specify a stronger fallback.
+   */
+  fallbackModelId?: string;
+  /** Overrides the global judgeConfidenceThreshold. */
+  judgeConfidenceThreshold?: number;
+  /**
+   * Overrides the global maxTokens for this use case.
+   * Set higher for summarisation (8192), lower for Q&A (512) to reduce cost.
+   */
+  maxTokens?: number;
+  /**
+   * Overrides the global similarityThreshold for semantic cache lookups.
+   * Legal/contract use cases should use a higher value (0.97+) to avoid
+   * serving subtly-different cached answers.
+   */
+  similarityThreshold?: number;
+  /** Overrides the global enableSemanticCache. */
+  enableSemanticCache?: boolean;
+  /** Overrides the global enableLlmJudge. */
+  enableLlmJudge?: boolean;
+  /** Overrides the global enableHitlEscalation. */
+  enableHitlEscalation?: boolean;
+  /** Overrides the global enableStreaming. */
+  enableStreaming?: boolean;
+  /** Overrides the global enableConversationMemory. */
+  enableConversationMemory?: boolean;
+  /** Overrides the global maxConversationTurns. */
+  maxConversationTurns?: number;
+  /** Bedrock Guardrail to apply instead of the platform guardrail. */
+  guardrailId?: string;
+  /**
+   * Daily token budget for this use case across all users.
+   * Enforced independently of perUserDailyTokenBudget.
+   */
+  dailyTokenBudget?: number;
+}
+
+/** Settings for the platform Bedrock Guardrail. */
+export interface GuardrailConfig {
+  /** Topics the model will refuse to discuss. */
+  deniedTopics: string[];
+  /** Competitor names the model will not promote. */
+  competitorNames: string[];
+  /** Enable grounding and relevance checks (threshold 0.75). */
+  enableGrounding: boolean;
+  /** PII types that block the request entirely, e.g. "CREDIT_DEBIT_CARD_NUMBER". */
+  piiTypesToBlock: string[];
+  /** PII types redacted before the response is returned, e.g. "EMAIL". */
+  piiTypesToAnonymize: string[];
+}
+
+/**
+ * Infrastructure config, loaded from `config/env.{env}.json`.
+ * Every field is described in docs/configuration.md — keep the two in step.
+ */
+export interface AcceleratorConfig {
+  /** AWS Region to deploy into, e.g. "eu-west-1". */
+  region: string;
+  /** Resource tags applied to all stacks. `Environment` is added automatically. */
+  tags: Record<string, string>;
+  /** VPC ID from your Landing Zone. */
+  vpcId: string;
+  /** Two private subnet IDs for Lambda and ALB placement. */
+  privateSubnetIds: string[];
+  /** AZs matching the subnets, e.g. ["eu-west-1a", "eu-west-1b"]. */
+  availabilityZones: string[];
+
+  // Models
+  /**
+   * Primary LLM for inference: a model ID or cross-Region inference profile ID.
+   * Current Claude models need an inference profile (`eu.*` keeps inference in EU Regions).
+   */
+  bedrockModelId: string;
+  /** Model used by LLM-as-Judge. */
+  judgeModelId: string;
+  /** Embedding model. Must be the same across all indexes; changing it invalidates the vector store. */
+  embeddingModelId: string;
+  /**
+   * Fallback model used when bedrockModelId is throttled or unavailable.
+   * Defaults to judgeModelId if omitted.  Must be a model already enabled in your account.
+   */
+  fallbackModelId?: string;
+  /**
+   * Number of same-day invocation failures before the circuit breaker promotes fallbackModelId
+   * to activeModel for all subsequent requests that day.  Default: 5.
+   */
+  modelFailoverThreshold?: number;
+
+  // Cognito
+  /** Import an existing Cognito user pool instead of creating one. */
+  cognitoUserPoolId?: string;
+  /**
+   * Domain prefix for Cognito hosted UI — required for private-alb-waf with an existing user pool
+   * e.g. "accelerator-123456789012". Omit when creating a new pool (auto-generated).
+   */
+  cognitoUserPoolDomainPrefix?: string;
+
+  // Global defaults
+  /** Minimum cosine similarity for a semantic cache hit, 0–1 (e.g. 0.92). */
+  similarityThreshold: number;
+  /** Minimum judge score (1–5) before HITL escalation is triggered. */
+  judgeConfidenceThreshold: number;
+  /** Number of chunks retrieved from the vector store per query. */
+  ragTopK: number;
+  /** Maximum output tokens per response. */
+  maxTokens: number;
+  /** Target words per chunk during ingestion. */
+  chunkSize: number;
+  /** Word overlap between adjacent chunks. */
+  chunkOverlap: number;
+  /** Chunking strategy at ingestion time. Not used with the bedrock-kb backend. */
+  defaultChunkStrategy: ChunkStrategy;
+
+  // Feature flags
+  /** Cache validated answers by embedding similarity, scoped per use case. */
+  enableSemanticCache: boolean;
+  /** Run LLM-as-Judge validation on every response. */
+  enableLlmJudge: boolean;
+  /** Escalate low-confidence responses to the human review queue. */
+  enableHitlEscalation: boolean;
+  /** Stream Bedrock tokens over WebSocket as they are generated (simple-rag only). */
+  enableStreaming: boolean;
+  /** Keep multi-turn session history in DynamoDB. */
+  enableConversationMemory: boolean;
+  /** Maximum turns kept per session before the oldest are pruned. */
+  maxConversationTurns: number;
+  /**
+   * Run Rekognition + Comprehend content gates on every request.
+   * Set false for internal-only deployments where users are authenticated employees —
+   * saves 200–500 ms and pre-validation API cost per request.
+   */
+  enablePreValidation?: boolean;
+
+  /**
+   * Semantic cache TTL in seconds (default: 86400 = 24 h).
+   * Lower for fast-changing use cases (news, market data).
+   * Higher for stable use cases (policy docs, product catalogues).
+   */
+  semanticCacheTtlSeconds?: number;
+
+  /**
+   * How long the HITL Step Functions state machine waits for a reviewer decision
+   * before timing out (default: 24 h). Aligns with your support SLA.
+   */
+  hitlTimeoutHours?: number;
+
+  /**
+   * URL of your reviewer UI (e.g. a hosted copy of src/frontend/hitl-review).
+   * Expert notification emails link to `${hitlReviewUrl}?reviewId=<id>`. When unset,
+   * emails include the review ID only — the platform does not host a reviewer UI.
+   */
+  hitlReviewUrl?: string;
+
+  // Cost controls
+  /** Maximum tokens across all users and use cases per calendar day. */
+  globalDailyTokenBudget: number;
+  /** Maximum tokens per individual user per calendar day. */
+  perUserDailyTokenBudget: number;
+  /** CloudWatch alarm threshold for estimated daily spend, in USD. */
+  costAlertThresholdUsd: number;
+
+  // Guardrails
+  /** Platform Bedrock Guardrail settings. */
+  guardrail: GuardrailConfig;
+
+  /**
+   * Use cases — legacy field, no longer used by orchestration.
+   * Use AcceleratorUseCasesStack (src/infra/lib/stacks/use-cases.ts) to define use cases via CDK constructs.
+   */
+  useCases?: UseCaseDefinition[];
+
+  // Evaluation
+  /** Schedule expression for the nightly evaluation, e.g. "cron(0 2 * * ? *)". */
+  evaluationSchedule: string;
+  /** S3 key of the golden dataset (JSONL with question, ground_truth, contexts). */
+  goldenDatasetS3Key: string;
+  /**
+   * Which evaluation strategy to run nightly:
+   *   ragas    — custom RAGAS-style metrics inline (faithfulness, relevancy, precision, recall)
+   *   bedrock  — submit an async Bedrock Model Evaluation job (managed, lower ops overhead)
+   *   both     — run RAGAS inline + submit Bedrock job
+   *   disabled — skip evaluation entirely
+   */
+  evaluationMode?: "ragas" | "bedrock" | "both" | "disabled";
+
+  // Observability
+  /**
+   * Log every Bedrock request and response body to CloudWatch Logs.
+   * Creates /aws/bedrock/model-invocations log group + Bedrock logging role.
+   * Useful for compliance audit trails and prompt debugging. Adds ~$0.75/GB CWL cost.
+   */
+  enableInvocationLogging?: boolean;
+
+  /**
+   * PII scrubbing — runs Comprehend DetectPiiEntities on every query and answer
+   * before writing to the audit log (METRICS_TABLE). Adds ~100–300 ms per audit
+   * write. Recommended for regulated industries (GDPR, HIPAA) where audit logs
+   * must not contain identifiable personal data.
+   */
+  enablePiiScrubbing?: boolean;
+
+  /**
+   * Vector store backend:
+   *   opensearch  — Amazon OpenSearch Serverless (managed kNN, highest query throughput)
+   *   s3vectors   — Amazon S3 Vectors (lowest cost, no minimum; default)
+   *   bedrock-kb  — Amazon Bedrock Knowledge Bases (fully managed ingestion + retrieval;
+   *                 BKB handles chunking, embedding, and indexing from a configured S3
+   *                 data source. Set bedrockKnowledgeBaseId and bedrockKnowledgeBaseDataSourceId.)
+   */
+  vectorStoreBackend: "opensearch" | "s3vectors" | "bedrock-kb";
+  /** Required when vectorStoreBackend = "bedrock-kb". */
+  bedrockKnowledgeBaseId?: string;
+  /**
+   * Required when vectorStoreBackend = "bedrock-kb" — the data source ID within the KB
+   * that points at the accelerator-knowledge S3 bucket.
+   */
+  bedrockKnowledgeBaseDataSourceId?: string;
+
+  /**
+   * Judge grounding source — where the LLM-as-Judge obtains context to fact-check against:
+   *   retrieved-chunks — use the same chunks returned by the retrieval pipeline (default)
+   *   bedrock-kb       — independently retrieve from a Bedrock Knowledge Base for grounding,
+   *                      breaking the circular dependency between retrieval and verification.
+   *                      Set judgeKnowledgeBaseId to the authoritative fact-checking KB.
+   */
+  judgeGroundingSource?: "retrieved-chunks" | "bedrock-kb";
+  /**
+   * KB ID the judge uses for independent grounding (bedrock-kb mode only).
+   * Can be the same as bedrockKnowledgeBaseId or a separate authoritative KB.
+   */
+  judgeKnowledgeBaseId?: string;
+
+  /**
+   * Network / WAF mode:
+   *   regional-waf    — REGIONAL API GW + WAF on API GW + sourceVpce resource policy
+   *   private         — PRIVATE API GW + no WAF (WAF handled at LZ network layer)
+   *   private-alb-waf — PRIVATE API GW + internal ALB with WAF + Cognito OIDC at ALB
+   */
+  networkMode: "regional-waf" | "private" | "private-alb-waf";
+  /** ACM certificate ARN for the internal ALB HTTPS listener (required when networkMode=private-alb-waf). */
+  albCertificateArn?: string;
+
+  /**
+   * Auth mode — controls the API Gateway authorizer:
+   *   cognito  — Cognito JWT (default)
+   *   oidc     — Any OIDC-compliant JWT: Okta, Entra ID, Auth0, Ping, Keycloak
+   *   iam      — AWS SigV4-signed requests (Lambda, ECS, CI pipelines)
+   *   api-key  — API Gateway usage plans + API keys (partner/M2M integrations)
+   */
+  authMode: "cognito" | "oidc" | "iam" | "api-key";
+  /** OIDC issuer URL, e.g. "https://login.microsoftonline.com/{tenant}/v2.0". Required when authMode=oidc. */
+  oidcIssuerUrl?: string;
+  /** Expected `aud` claim — usually the API's app registration client ID. Required when authMode=oidc. */
+  oidcAudience?: string;
+  /** Seconds to cache JWKS keys and the API GW authorizer result (default 300). */
+  oidcJwksCacheTtlSeconds?: number;
+
+  /**
+   * MCP servers available to the Strands AgentCore Runtime.
+   * Each entry is connected once at container startup; its tools are injected
+   * into every agent invocation alongside search_knowledge_base.
+   * Omit or set to [] to run with no external MCP servers.
+   * Ignored when agentcoreGatewayId is set — Gateway supersedes direct connections.
+   */
+  mcpServers?: McpServerConfig[];
+
+  /**
+   * AgentCore Gateway ID — if set, the Strands AgentCore Runtime uses Gateway for
+   * tool discovery instead of direct mcpServers[] connections.
+   * Gateway registers tools centrally; agents discover them at runtime without a
+   * CDK redeploy. Both fields can coexist during migration.
+   * Create the Gateway in the AWS Console or via the Bedrock API, then paste the ID here.
+   */
+  agentcoreGatewayId?: string;
+
+  // Alerting
+  /** Email address for CloudWatch alarm notifications. */
+  alarmEmailAddress: string;
+  /** Email address for HITL review requests. */
+  hitlNotificationEmail: string;
+}
+
+/** Load and parse `config/env.{env}.json`; throws if the file doesn't exist. */
+export function loadConfig(env: string): AcceleratorConfig {
+  const configPath = path.join(__dirname, `../config/env.${env}.json`);
+  if (!fs.existsSync(configPath)) {
+    throw new Error(`Config file not found: ${configPath}\nCopy env.example.json to env.${env}.json`);
+  }
+  return JSON.parse(fs.readFileSync(configPath, "utf-8")) as AcceleratorConfig;
+}

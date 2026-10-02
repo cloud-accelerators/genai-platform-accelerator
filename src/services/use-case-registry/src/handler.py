@@ -1,0 +1,237 @@
+"""
+Use-Case Registry Lambda — CRUD API for registered use cases.
+
+Manages the catalogue of registered GenAI use cases. Each use case
+defines which runtime to use (simple-rag / bedrock-agent / strands)
+and its specific configuration overrides.
+
+Routes:
+  GET  /registry                  — list all use cases
+  GET  /registry/{useCaseId}      — get one use case
+  POST /registry                  — register a new use case
+  PUT  /registry/{useCaseId}      — update a use case
+  DELETE /registry/{useCaseId}    — deregister
+
+Use-case schema stored in DynamoDB:
+  {
+    "useCaseId":                "hr-assistant",          # URL-safe slug, immutable key
+    "displayName":              "HR Policy Assistant",   # human-readable name shown in UIs
+    "description":              "Answers questions about HR policies and annual leave",
+    "category":                 "HR",                    # grouping tag e.g. HR/Finance/Legal
+    "tags":                     ["hr", "policies"],      # optional free-form tags
+    "runtime":                  "simple-rag" | "bedrock-agent" | "strands" | "pipeline",
+    "knowledgeIndexName":       "hr-knowledge",          # simple-rag
+    "promptId":                 "XXXXXXXXXX",            # Bedrock Prompt Management ID
+    "promptVersion":            "1",                     # Bedrock prompt version (default "1")
+    "systemPrompt":             "You are...",            # fallback if no promptId
+    "judgePromptId":            "XXXXXXXXXX",            # Bedrock Prompt Management ID for judge
+    "judgePromptVersion":       "1",                     # judge prompt version
+    "ragTopK":                  5,                       # simple-rag
+    "bedrockAgentId":           "XXXXXXXXXX",            # bedrock-agent
+    "bedrockAgentAliasId":      "XXXXXXXXXX",            # bedrock-agent
+    "strandsAgentFunctionName": "accelerator-strands-...", # strands
+    "pipeline": [                                        # pipeline — ordered execution steps
+      {"stepId": "retrieve", "useCaseId": "hr-assistant", "description": "..."}
+    ],
+    "modelId":                  "anthropic.claude...",   # optional override
+    "judgeConfidenceThreshold": 3,
+    "judgeGroundingMode":       "rag",   # "rag" = verify against chunks (default, enforces RAG-only)
+                                         # "coherence" = no chunks needed (for model-knowledge use cases)
+    "enableSemanticCache":      true,
+    "enableLlmJudge":           true,
+    "enableHitlEscalation":     true,
+    "guardrailId":              "...",
+    "active":                   true,
+    "createdAt":                "...",
+    "updatedAt":                "..."
+  }
+"""
+
+import json
+import os
+import sys
+from datetime import UTC, datetime
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import error, get_dynamodb_resource, logger, metrics, success, tracer
+
+VALID_RUNTIMES = {"simple-rag", "bedrock-agent", "strands", "pipeline"}
+
+
+def _table():
+    return get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+
+
+def _validate(body: dict) -> str | None:
+    """Return an error string if body is invalid, else None."""
+    if not body.get("useCaseId"):
+        return "useCaseId is required"
+    if not body.get("runtime") or body["runtime"] not in VALID_RUNTIMES:
+        return f"runtime must be one of: {', '.join(VALID_RUNTIMES)}"
+    if body["runtime"] == "bedrock-agent":
+        if not body.get("bedrockAgentId") or not body.get("bedrockAgentAliasId"):
+            return "bedrockAgentId and bedrockAgentAliasId are required for bedrock-agent runtime"
+    if body["runtime"] == "strands":
+        if not body.get("strandsAgentFunctionName"):
+            return "strandsAgentFunctionName is required for strands runtime"
+    if body["runtime"] == "pipeline":
+        # Field name must match what pipeline-executor reads (useCaseConfig["pipeline"])
+        # and what the MultiAgentPipeline CDK construct writes.
+        steps = body.get("pipeline")
+        if not steps or not isinstance(steps, list) or len(steps) == 0:
+            return "pipeline (non-empty list of {stepId, useCaseId, description}) is required for pipeline runtime"
+    return None
+
+
+@tracer.capture_method
+def list_use_cases() -> dict:
+    table = _table()
+    resp  = table.scan(FilterExpression="active = :t",
+                       ExpressionAttributeValues={":t": True})
+    items = sorted(resp.get("Items", []), key=lambda x: x.get("name", ""))
+    return success({"useCases": items, "count": len(items)})
+
+
+@tracer.capture_method
+def get_use_case(use_case_id: str) -> dict:
+    item = _table().get_item(Key={"useCaseId": use_case_id}).get("Item")
+    return success(item) if item else error("Use case not found", 404)
+
+
+@tracer.capture_method
+def create_use_case(body: dict) -> dict:
+    err = _validate(body)
+    if err:
+        return error(err, 400)
+
+    now  = datetime.now(UTC).isoformat()
+    item = {
+        "useCaseId":                body["useCaseId"],
+        "displayName":              body.get("displayName", body["useCaseId"]),
+        "description":              body.get("description", ""),
+        "category":                 body.get("category", ""),
+        "tags":                     body.get("tags", []),
+        "runtime":                  body["runtime"],
+        "knowledgeIndexName":       body.get("knowledgeIndexName", "accelerator-knowledge"),
+        "promptId":                 body.get("promptId"),
+        "promptVersion":            body.get("promptVersion", "1"),
+        "systemPrompt":             body.get("systemPrompt"),
+        "judgePromptId":            body.get("judgePromptId"),
+        "judgePromptVersion":       body.get("judgePromptVersion", "1"),
+        "ragTopK":                  body.get("ragTopK"),
+        "bedrockAgentId":           body.get("bedrockAgentId"),
+        "bedrockAgentAliasId":      body.get("bedrockAgentAliasId"),
+        "strandsAgentFunctionName": body.get("strandsAgentFunctionName"),
+        "pipeline":                 body.get("pipeline"),
+        "modelId":                  body.get("modelId"),
+        "judgeConfidenceThreshold": body.get("judgeConfidenceThreshold"),
+        "judgeGroundingMode":       body.get("judgeGroundingMode", "rag"),
+        "enableSemanticCache":      body.get("enableSemanticCache", True),
+        "enableLlmJudge":           body.get("enableLlmJudge", True),
+        "enableHitlEscalation":     body.get("enableHitlEscalation", True),
+        "guardrailId":              body.get("guardrailId"),
+        "active":                   True,
+        "createdAt":                now,
+        "updatedAt":                now,
+    }
+    # Remove None values to keep DynamoDB clean
+    item = {k: v for k, v in item.items() if v is not None}
+
+    _table().put_item(Item=item,
+                      ConditionExpression="attribute_not_exists(useCaseId)")
+
+    logger.info("use_case_created", extra=dict(use_case_id=body["useCaseId"],
+                                               runtime=body["runtime"]))
+    metrics.add_metric("UseCaseRegistered", MetricUnit.Count, 1)
+    return success(item, 201)
+
+
+@tracer.capture_method
+def update_use_case(use_case_id: str, body: dict) -> dict:
+    now   = datetime.now(UTC).isoformat()
+    table = _table()
+
+    # Build update expression dynamically from provided fields
+    updatable = ["displayName", "description", "category", "tags",
+                 "runtime", "knowledgeIndexName",
+                 "promptId", "promptVersion", "systemPrompt",
+                 "judgePromptId", "judgePromptVersion",
+                 "ragTopK", "bedrockAgentId", "bedrockAgentAliasId",
+                 "strandsAgentFunctionName", "pipeline", "modelId", "judgeConfidenceThreshold",
+                 "judgeGroundingMode",
+                 "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation",
+                 "guardrailId", "active"]
+
+    expr_parts, names, values = [], {}, {":now": now}
+    for field in updatable:
+        if field in body:
+            safe = f"#{field}"
+            val  = f":{field}"
+            expr_parts.append(f"{safe} = {val}")
+            names[safe] = field
+            values[val] = body[field]
+
+    if not expr_parts:
+        return error("No updatable fields provided", 400)
+
+    expr_parts.append("#updatedAt = :now")
+    names["#updatedAt"] = "updatedAt"
+
+    table.update_item(
+        Key={"useCaseId": use_case_id},
+        UpdateExpression="SET " + ", ".join(expr_parts),
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+        ConditionExpression="attribute_exists(useCaseId)",
+    )
+
+    logger.info("use_case_updated", extra=dict(use_case_id=use_case_id))
+    return success({"useCaseId": use_case_id, "updatedAt": now})
+
+
+@tracer.capture_method
+def deregister_use_case(use_case_id: str) -> dict:
+    """Soft-delete — sets active=false rather than deleting the item."""
+    now = datetime.now(UTC).isoformat()
+    _table().update_item(
+        Key={"useCaseId": use_case_id},
+        UpdateExpression="SET active = :f, updatedAt = :now",
+        ExpressionAttributeValues={":f": False, ":now": now},
+        ConditionExpression="attribute_exists(useCaseId)",
+    )
+    logger.info("use_case_deregistered", extra=dict(use_case_id=use_case_id))
+    metrics.add_metric("UseCaseDeregistered", MetricUnit.Count, 1)
+    return success({"useCaseId": use_case_id, "active": False})
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    method      = event.get("httpMethod", "GET")
+    path_params = event.get("pathParameters") or {}
+    use_case_id = path_params.get("useCaseId")
+
+    try:
+        body = json.loads(event.get("body") or "{}") if method in ("POST", "PUT") else {}
+
+        if method == "GET" and not use_case_id:
+            return list_use_cases()
+        if method == "GET" and use_case_id:
+            return get_use_case(use_case_id)
+        if method == "POST":
+            return create_use_case(body)
+        if method == "PUT" and use_case_id:
+            return update_use_case(use_case_id, body)
+        if method == "DELETE" and use_case_id:
+            return deregister_use_case(use_case_id)
+
+        return error("Not found", 404)
+
+    except _table().meta.client.exceptions.ConditionalCheckFailedException:
+        return error("Use case already exists or not found", 409)
+    except Exception:
+        logger.exception("registry_unhandled_error")
+        return error("Internal server error", 500)

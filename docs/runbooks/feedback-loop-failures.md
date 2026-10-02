@@ -1,0 +1,180 @@
+# Runbook: Feedback Loop Failures
+
+## What this is
+
+The feedback loop indexes human-reviewed corrections into the vector store (OpenSearch Serverless or S3 Vectors, per `vectorStoreBackend`), so future queries benefit from the corrected answer. The flow is:
+
+1. A HITL reviewer approves a review with a corrected answer via `PUT /hitl/{reviewId}` (`hitl-review-api`). The HITL record is set to `APPROVED`
+2. `hitl-review-api` writes the correction, including its `useCaseId`, to `s3://accelerator-feedback-{account}-{region}/corrections/{reviewId}.json`
+3. S3 sends an event to the `accelerator-feedback-queue` SQS queue (Foundation stack), which triggers the `accelerator-feedback-loop` Lambda (Knowledge stack). Failed messages are retried 3 times, then moved to `accelerator-feedback-dlq`
+4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to `accelerator-knowledge`), and sets the HITL record to `RESOLVED`
+
+If this pipeline breaks, corrections accumulate without being indexed — the model keeps giving wrong answers even after a human reviewed the query.
+
+---
+
+## Checking for failed corrections
+
+**Approved corrections not yet processed:**
+
+```bash
+aws dynamodb scan \
+  --table-name accelerator-hitl-queue \
+  --filter-expression "#s = :approved" \
+  --expression-attribute-names '{"#s": "status"}' \
+  --expression-attribute-values '{":approved": {"S": "APPROVED"}}' \
+  | jq '.Items[] | {reviewId: .reviewId.S, useCaseId: .useCaseId.S, reviewedAt: .reviewedAt.S}'
+```
+
+The Lambda moves each record from `APPROVED` to `RESOLVED`, so an `APPROVED` record with a `reviewedAt` more than a few minutes old is stuck. A `RESOLVED` record can still have failed indexing: check the `CorrectionIndexErrors` metric and the `correction_index_error` log event.
+
+**Lambda error rate:**
+
+```bash
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/accelerator-feedback-loop \
+  --filter-pattern "ERROR" \
+  --start-time $(date -u -d '24 hours ago' +%s000) \
+  | jq '.events[].message | fromjson | {time: .timestamp, error: .message}'
+```
+
+---
+
+## Common failure causes
+
+### Corrections stuck in the dead-letter queue
+
+If the Lambda fails the same correction 3 times (for example it can't read the S3 object, the embedding call fails, or the HITL table update fails), SQS moves the message to `accelerator-feedback-dlq`. Vector store write errors are logged (`correction_index_error`) and counted (`CorrectionIndexErrors`) but do not fail the message.
+
+**Check:**
+
+```bash
+DLQ_URL=$(aws cloudformation list-exports \
+  --query "Exports[?Name=='accelerator-feedback-dlq-url'].Value" --output text)
+aws sqs get-queue-attributes --queue-url "$DLQ_URL" \
+  --attribute-names ApproximateNumberOfMessages
+```
+
+**Fix:** once the cause is fixed, move the messages back to `accelerator-feedback-queue` with `aws sqs start-message-move-task --source-arn <dlq-arn>`, which redrives them to the original queue.
+
+### S3 trigger not firing
+
+If the `hitl-review-api` writes a correction record to DynamoDB but no S3 file is created, the Lambda is never triggered.
+
+**Check:** inspect `hitl-review-api` logs for S3 put errors:
+
+```bash
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/accelerator-hitl-review-api \
+  --filter-pattern "s3" \
+  --start-time $(date -u -d '24 hours ago' +%s000)
+```
+
+**Fix:** if the S3 put is failing due to an IAM issue, check the `hitl-review-api` Lambda execution role has `s3:PutObject` on `accelerator-feedback-{account}-{region}/corrections/*`.
+
+### Vector store write failure
+
+The Lambda read and embedded the correction but failed to write it to the vector store (`correction_index_error` in the logs).
+
+**Common causes:**
+
+| Backend | Error | Cause | Fix |
+|---|---|---|---|
+| S3 Vectors | `AccessDeniedException` | Lambda role missing the `S3Vectors` statement | Redeploy the Knowledge stack; the statement is added when `vectorStoreBackend` is `s3vectors` |
+| S3 Vectors | `ValidationException` on dimension | The index was created with a different embedding model | Recreate the index, or set `embeddingModelId` back to the model that created it |
+| OpenSearch Serverless | `ConnectionError` / `TransportError` | Collection unreachable | Check VPC security groups allow Lambda → AOSS endpoint |
+| OpenSearch Serverless | `AuthorizationException` | Lambda role missing from the data access policy | Add the Lambda role ARN to the AOSS data access policy for the affected index |
+
+**Re-run the Lambda against a correction file:**
+
+```bash
+aws lambda invoke \
+  --function-name accelerator-feedback-loop \
+  --payload '{
+    "Records": [{
+      "s3": {
+        "bucket": {"name": "accelerator-feedback-{account}-{region}"},
+        "object": {"key": "corrections/test-correction.json"}
+      }
+    }]
+  }' \
+  /tmp/feedback-result.json && cat /tmp/feedback-result.json
+```
+
+(First create a test correction file in S3.)
+
+### Embedding model failure
+
+`get_embedding` calls the embedding model (`embeddingModelId`) for the corrected answer. If the model is throttled or unavailable, the Lambda fails the message, SQS retries it, and after 3 failures it lands in `accelerator-feedback-dlq`. The HITL record stays `APPROVED`.
+
+**Check logs for Bedrock errors:**
+
+```bash
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/accelerator-feedback-loop \
+  --filter-pattern "ThrottlingException" \
+  --start-time $(date -u -d '24 hours ago' +%s000)
+```
+
+**Fix:** once the model is available, redrive the DLQ (see above) or re-trigger the correction manually (see below).
+
+---
+
+## Manually re-triggering a stuck correction
+
+If a correction is stuck and the root cause is fixed, re-trigger it by re-uploading the correction file to S3:
+
+```bash
+REVIEW_ID="review-abc123"
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+REGION=$(aws configure get region)
+BUCKET="accelerator-feedback-${ACCOUNT}-${REGION}"
+
+# Get the correction from DynamoDB
+aws dynamodb get-item \
+  --table-name accelerator-hitl-queue \
+  --key "{\"reviewId\":{\"S\":\"${REVIEW_ID}\"}}" \
+  | jq '.Item | {
+      reviewId: .reviewId.S,
+      useCaseId: .useCaseId.S,
+      originalQuery: .query.S,
+      correctedAnswer: .correctedAnswer.S
+    }' > /tmp/correction.json
+
+# Re-upload to trigger Lambda
+aws s3 cp /tmp/correction.json \
+  s3://${BUCKET}/corrections/${REVIEW_ID}.json
+```
+
+---
+
+## Verifying a correction was indexed
+
+After the Lambda runs, the HITL record should be `RESOLVED` and the log should show `correction_indexed`. Each correction is stored with the key `correction-{reviewId}` and `source: human-correction/{reviewId}`, in the use case's `knowledgeIndexName`.
+
+**S3 Vectors:**
+
+```bash
+aws s3vectors get-vectors \
+  --vector-bucket-name "accelerator-vectors-${ACCOUNT}-${REGION}" \
+  --index-name hr-policies \
+  --keys "correction-${REVIEW_ID}" \
+  --return-metadata
+```
+
+**OpenSearch Serverless:**
+
+```bash
+awscurl --service aoss -XGET \
+  "https://{opensearch-endpoint}/hr-policies/_doc/correction-${REVIEW_ID}"
+```
+
+---
+
+## Correction quality issues
+
+If corrections are being indexed but future queries still return incorrect answers, possible causes:
+
+- **Low retrieval score** — the correction chunk isn't being retrieved for the relevant query. Check `ragTopK` and whether the correction's embedding similarity is above the retrieval threshold.
+- **Cache not invalidated** — the old (incorrect) answer is still in the semantic cache for that query. See [semantic-cache-invalidation.md](semantic-cache-invalidation.md).
+- **System prompt overrides correction** — the system prompt is steering the model to a different answer regardless of context. Review the use case system prompt.

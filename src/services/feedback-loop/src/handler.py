@@ -1,0 +1,122 @@
+"""
+Feedback Loop Lambda — indexes approved human corrections into the use case's vector index.
+
+Triggered via SQS (accelerator-feedback-queue) by S3 PutObject on the feedback
+bucket prefix corrections/. Each correction is embedded and written through the
+configured vector store (S3 Vectors or OpenSearch Serverless) into the index the
+use case retrieves from, so later queries can find the verified answer. The HITL
+record is then marked RESOLVED.
+"""
+
+import json
+import os
+import sys
+from datetime import UTC, datetime
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import (
+    get_dynamodb_resource,
+    get_embedding,
+    get_s3_client,
+    get_vector_store,
+    logger,
+    metrics,
+    tracer,
+)
+
+# Same fallback as ingestion and simple-rag, so corrections land where queries look
+DEFAULT_INDEX = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
+
+
+def _s3_records(event: dict) -> list[dict]:
+    """Flatten S3 event records, unwrapping SQS messages whose body is an S3 notification.
+
+    Direct S3 records (tests/manual invocations) pass through unchanged; the
+    s3:TestEvent S3 sends when a notification is first configured is skipped.
+    """
+    records = []
+    for record in event.get("Records", []):
+        if "body" in record:
+            records.extend(json.loads(record["body"]).get("Records", []))
+        else:
+            records.append(record)
+    return [r for r in records if r.get("Event") != "s3:TestEvent"]
+
+
+def _index_name_for(use_case_id: str | None) -> str:
+    """Return the use case's knowledgeIndexName from the registry, or the default index."""
+    if not use_case_id:
+        return DEFAULT_INDEX
+    try:
+        table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+        item  = table.get_item(Key={"useCaseId": use_case_id}).get("Item", {})
+        return item.get("knowledgeIndexName", DEFAULT_INDEX)
+    except Exception:
+        logger.exception("registry_lookup_failed")
+        return DEFAULT_INDEX
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    s3       = get_s3_client()
+    dynamodb = get_dynamodb_resource()
+    processed = 0
+
+    for record in _s3_records(event):
+        bucket = record["s3"]["bucket"]["name"]
+        key    = record["s3"]["object"]["key"]
+
+        obj         = s3.get_object(Bucket=bucket, Key=key)
+        correction  = json.loads(obj["Body"].read())
+        review_id   = correction.get("reviewId")
+        use_case_id = correction.get("useCaseId")
+        index_name  = _index_name_for(use_case_id)
+
+        logger.append_keys(review_id=review_id, use_case_id=use_case_id)
+        logger.info("feedback_loop_processing", extra={"index": index_name})
+
+        original_query   = correction.get("originalQuery", "")
+        corrected_answer = correction.get("correctedAnswer", "")
+        combined_text    = f"Q: {original_query}\nA: {corrected_answer}"
+        doc_id           = f"correction-{review_id}"
+
+        # Outside the try: a Bedrock failure fails the message so SQS retries it
+        embedding = get_embedding(combined_text)
+
+        try:
+            get_vector_store().index_chunk(index_name, doc_id, {
+                "documentId":      doc_id,
+                "useCaseId":       use_case_id or "",
+                "text":            combined_text,
+                "correctedAnswer": corrected_answer,
+                "originalQuery":   original_query,
+                "source":          f"human-correction/{review_id}",
+                "title":           "Human-verified correction",
+                "embedding":       embedding,
+                "isCorrected":     True,
+                "sources":         correction.get("sources", []),
+                "ingestedAt":      datetime.now(UTC).isoformat(),
+            })
+            logger.info("correction_indexed")
+            metrics.add_metric("CorrectionsIndexed", MetricUnit.Count, 1)
+        except Exception:
+            logger.exception("correction_index_error")
+            metrics.add_metric("CorrectionIndexErrors", MetricUnit.Count, 1)
+
+        hitl_table = dynamodb.Table(os.environ["HITL_TABLE"])
+        hitl_table.update_item(
+            Key={"reviewId": review_id},
+            UpdateExpression="SET #s = :resolved, updatedAt = :now",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={
+                ":resolved": "RESOLVED",
+                ":now":      datetime.now(UTC).isoformat(),
+            },
+        )
+        processed += 1
+
+    return {"processed": processed}

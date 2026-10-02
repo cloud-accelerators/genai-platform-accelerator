@@ -1,0 +1,268 @@
+import * as cdk from 'aws-cdk-lib';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import { Template, Match } from 'aws-cdk-lib/assertions';
+import { AcceleratorKnowledgeStack } from '../lib/stacks/knowledge';
+import { FoundationOutputs } from '../lib/stacks/foundation';
+import { SecurityOutputs } from '../lib/stacks/security';
+import { mockConfig } from './fixtures/mock-config';
+import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
+
+// The knowledge stack only uses a subset of FoundationOutputs:
+//   knowledgeBucket, auditBucket, feedbackBucket  (S3)
+//   metricsTable, hitlTable, cacheTable           (DynamoDB)
+//   openSearchCollectionArn, openSearchCollectionEndpoint (strings)
+//   sharedUtilsLayer                              (Layer)
+//
+// Strategy: use imported (fromXxx) resources with env: TEST_ENV on the helper
+// stack so all ARNs resolve to literal strings at synthesis time. This means
+// the knowledge stack's IAM policies contain literal ARN strings — no CFN
+// token cross-references from TestKnowledge → KnowledgeHelper. The feedback
+// bucket → SQS notification lives in Foundation, so nothing in KnowledgeHelper
+// references TestKnowledge either.
+
+const VECTOR_BUCKET     = `accelerator-vectors-${ACCOUNT}-${REGION}`;
+const VECTOR_BUCKET_ARN = `arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/${VECTOR_BUCKET}`;
+
+// withOpenSearch=false mimics the default s3vectors backend (vector bucket, no collection).
+function build(withOpenSearch = true): { knowledgeTemplate: Template; helperTemplate: Template } {
+  const app = new cdk.App();
+
+  // Helper stack — env: TEST_ENV gives explicit account/region so that
+  // imported-resource ARNs are literal strings, not pseudo-parameter tokens.
+  const helperStack = new cdk.Stack(app, 'KnowledgeHelper', { env: TEST_ENV });
+
+  const fo: FoundationOutputs = {
+    knowledgeBucket: s3.Bucket.fromBucketName(
+      helperStack, 'KB', 'accelerator-knowledge-test',
+    ) as unknown as s3.Bucket,
+    auditBucket: s3.Bucket.fromBucketName(
+      helperStack, 'AB', 'accelerator-audit-test',
+    ) as unknown as s3.Bucket,
+    feedbackBucket: s3.Bucket.fromBucketName(
+      helperStack, 'FB', 'accelerator-feedback-test',
+    ) as unknown as s3.Bucket,
+    metricsTable: dynamodb.Table.fromTableName(
+      helperStack, 'MetricsTable', 'accelerator-metrics',
+    ) as unknown as dynamodb.Table,
+    hitlTable: dynamodb.Table.fromTableName(
+      helperStack, 'HitlTable', 'accelerator-hitl-queue',
+    ) as unknown as dynamodb.Table,
+    cacheTable: dynamodb.Table.fromTableName(
+      helperStack, 'CacheTable', 'accelerator-semantic-cache',
+    ) as unknown as dynamodb.Table,
+    sharedUtilsLayer: lambda.LayerVersion.fromLayerVersionArn(
+      helperStack, 'SharedUtils',
+      `arn:aws:lambda:${REGION}:${ACCOUNT}:layer:accelerator-shared-utils:1`,
+    ) as unknown as lambda.LayerVersion,
+    useCaseRegistryTable: dynamodb.Table.fromTableName(
+      helperStack, 'RegistryTable', 'accelerator-use-case-registry',
+    ) as unknown as dynamodb.Table,
+    ...(withOpenSearch ? {
+      openSearchCollectionArn:      `arn:aws:aoss:${REGION}:${ACCOUNT}:collection/mock`,
+      openSearchCollectionEndpoint: 'https://mock.aoss.amazonaws.com',
+      s3VectorBucketName:           '',
+    } : {
+      s3VectorBucketName: VECTOR_BUCKET,
+      s3VectorBucketArn:  VECTOR_BUCKET_ARN,
+    }),
+    // Unused by AcceleratorKnowledgeStack:
+    lambdaSg:             {} as any,
+    executeApiVpcEndpointId: 'vpce-mock',
+    vpc:                  {} as any,
+    conversationTable:    {} as any,
+    costBudgetTable:      {} as any,
+    ingestionTable:       {} as any,
+    ingestionQueue:       {} as any,
+    feedbackQueue: sqs.Queue.fromQueueArn(
+      helperStack, 'FeedbackQueue',
+      `arn:aws:sqs:${REGION}:${ACCOUNT}:accelerator-feedback-queue`,
+    ) as unknown as sqs.Queue,
+    wsConnectionsTable:   {} as any,
+    strandsEcrRepo:       {} as any,
+    agentcoreMemoryId:    'mock-memory-id',
+    agentcoreMemoryArn:   `arn:aws:bedrock-agentcore:${REGION}:${ACCOUNT}:memory/mock`,
+  };
+
+  const knowledgeStack = new AcceleratorKnowledgeStack(app, 'TestKnowledge', {
+    config:            mockConfig,
+    tags:              TEST_TAGS,
+    env:               TEST_ENV,
+    foundationOutputs: fo,
+    securityOutputs:   {} as unknown as SecurityOutputs,
+  });
+
+  return {
+    knowledgeTemplate: Template.fromStack(knowledgeStack),
+    helperTemplate:    Template.fromStack(helperStack),
+  };
+}
+
+describe('AcceleratorKnowledgeStack', () => {
+  let knowledgeTemplate: Template;
+  let helperTemplate: Template;
+
+  beforeAll(() => {
+    ({ knowledgeTemplate, helperTemplate } = build());
+  });
+
+  describe('SQS queues', () => {
+    it('creates accelerator-dlq dead-letter queue', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::SQS::Queue', {
+        QueueName: 'accelerator-dlq',
+        MessageRetentionPeriod: 14 * 24 * 3600,
+      });
+    });
+
+    it('creates accelerator-hitl queue with DLQ configured', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::SQS::Queue', {
+        QueueName: 'accelerator-hitl',
+        RedrivePolicy: Match.objectLike({ maxReceiveCount: 3 }),
+      });
+    });
+  });
+
+  describe('Lambda function names', () => {
+    it('creates accelerator-inbound-rag', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-inbound-rag',
+      });
+    });
+
+    it('creates accelerator-llm-judge', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-llm-judge',
+      });
+    });
+
+    it('creates accelerator-quality-exception', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-quality-exception',
+      });
+    });
+
+    it('creates accelerator-feedback-loop', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-feedback-loop',
+      });
+    });
+
+    it('attaches feedback-loop to the Foundation feedback queue', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+        EventSourceArn: `arn:aws:sqs:${REGION}:${ACCOUNT}:accelerator-feedback-queue`,
+        BatchSize: 1,
+      });
+    });
+  });
+
+  describe('IAM policies', () => {
+    it('inbound-rag has aoss:APIAccessAll permission', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid:    'OpenSearch',
+              Action: 'aoss:APIAccessAll',
+              Effect: 'Allow',
+            }),
+          ]),
+        },
+      });
+    });
+
+    it('grants no aoss permission and leaves OPENSEARCH_ENDPOINT empty without a collection', () => {
+      const { knowledgeTemplate: noOs } = build(false);
+      const json = JSON.stringify(noOs.toJSON());
+      expect(json).not.toContain('aoss:APIAccessAll');
+      expect(json).not.toContain('mock.aoss.amazonaws.com');
+    });
+
+    it('inbound-rag and feedback-loop can use the S3 Vectors bucket and its indexes', () => {
+      const { knowledgeTemplate: s3v } = build(false);
+      const statement = Match.objectLike({
+        Sid:      'S3Vectors',
+        Action:   Match.arrayWith(['s3vectors:CreateIndex', 's3vectors:PutVectors', 's3vectors:QueryVectors']),
+        Resource: [VECTOR_BUCKET_ARN, `${VECTOR_BUCKET_ARN}/index/*`],
+      });
+      const policies = s3v.findResources('AWS::IAM::Policy', {
+        Properties: { PolicyDocument: { Statement: Match.arrayWith([statement]) } },
+      });
+      expect(Object.keys(policies)).toHaveLength(2);   // inbound-rag + feedback-loop
+    });
+
+    it('grants no S3 Vectors permission on the opensearch backend', () => {
+      expect(JSON.stringify(knowledgeTemplate.toJSON())).not.toContain('s3vectors:');
+    });
+
+    it('feedback-loop can mark reviews resolved and read the use case registry', () => {
+      const policies = Object.values(knowledgeTemplate.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('FeedbackLoopFn'));
+      const statements = JSON.stringify(policies.map(p => p.Properties.PolicyDocument.Statement));
+      expect(statements).toContain('dynamodb:UpdateItem');
+      expect(statements).toContain('accelerator-hitl-queue');
+      expect(statements).toContain('dynamodb:GetItem');
+      expect(statements).toContain('accelerator-use-case-registry');
+    });
+
+    it('llm-judge has Bedrock InvokeModel and InvokeModelWithResponseStream', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid:    'BedrockInvoke',
+              Action: Match.arrayWith([
+                'bedrock:InvokeModel',
+                'bedrock:InvokeModelWithResponseStream',
+              ]),
+              Effect: 'Allow',
+            }),
+          ]),
+        },
+      });
+    });
+  });
+
+  describe('Environment variables', () => {
+    it('llm-judge has HITL_QUEUE_URL environment variable', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-llm-judge',
+        Environment: {
+          Variables: Match.objectLike({ HITL_QUEUE_URL: Match.anyValue() }),
+        },
+      });
+    });
+
+    it('Lambdas get the vector store backend, bucket and registry table', () => {
+      const { knowledgeTemplate: s3v } = build(false);
+      s3v.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-feedback-loop',
+        Environment: {
+          Variables: Match.objectLike({
+            VECTOR_STORE_BACKEND:    's3vectors',
+            S3_VECTOR_BUCKET_NAME:   VECTOR_BUCKET,
+            USE_CASE_REGISTRY_TABLE: 'accelerator-use-case-registry',
+          }),
+        },
+      });
+    });
+
+    it('inbound-rag has INDEX_NAME set to accelerator-knowledge', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-inbound-rag',
+        Environment: {
+          Variables: Match.objectLike({ INDEX_NAME: 'accelerator-knowledge' }),
+        },
+      });
+    });
+  });
+
+  describe('S3 event notification', () => {
+    // The feedback bucket → SQS notification lives in Foundation (see
+    // foundation.test.ts); the helper stack must not carry one pointing back here.
+    it('helper (foundation) stack has no notification targeting the knowledge stack', () => {
+      helperTemplate.resourceCountIs('Custom::S3BucketNotifications', 0);
+    });
+  });
+});

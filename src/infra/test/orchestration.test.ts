@@ -1,0 +1,413 @@
+import * as cdk from 'aws-cdk-lib';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as ecr from 'aws-cdk-lib/aws-ecr';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
+import { Template, Match } from 'aws-cdk-lib/assertions';
+import { AcceleratorOrchestrationStack } from '../lib/stacks/orchestration';
+import { FoundationOutputs } from '../lib/stacks/foundation';
+import { SecurityOutputs } from '../lib/stacks/security';
+import { KnowledgeOutputs } from '../lib/stacks/knowledge';
+import { mockConfig } from './fixtures/mock-config';
+import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
+
+// Build the orchestration stack using:
+//   - foundationHelper: imported (fromXxx) resources — all ARNs resolve to literal
+//     strings at synthesis time, so NO CFN token cross-references are created from
+//     orchStack → foundationHelper.  The S3 → SQS ingestion notification lives
+//     in Foundation, so nothing points from foundationHelper back to orchStack.
+//   - so: a plain-object mock; the user pool is imported into foundationHelper so the
+//     Cognito authorizer gets a literal ARN. The REST API and its routes are real
+//     (the stack creates them itself via AcceleratorApi).
+//   - knowledgeHelper: real CDK constructs (Lambda + SQS) used in SFN definition.
+//     The grants add IAM policies inside orchStack; no reverse dependency.
+function build(): Template {
+  const app = new cdk.App();
+
+  // Foundation helper — all resources imported from explicit names/attributes.
+  // With env: TEST_ENV the account/region are known values, so formatArn()
+  // produces literal strings rather than token references.
+  const foundationHelper = new cdk.Stack(app, 'FoundationHelper', { env: TEST_ENV });
+
+  const fo: FoundationOutputs = {
+    vpc: ec2.Vpc.fromVpcAttributes(foundationHelper, 'VPC', {
+      vpcId:             mockConfig.vpcId,
+      availabilityZones: mockConfig.availabilityZones,
+      privateSubnetIds:  mockConfig.privateSubnetIds,
+    }),
+    lambdaSg: ec2.SecurityGroup.fromSecurityGroupId(
+      foundationHelper, 'LambdaSg', 'sg-mocksg123456',
+    ) as unknown as ec2.SecurityGroup,
+    knowledgeBucket: s3.Bucket.fromBucketName(
+      foundationHelper, 'KB', 'accelerator-knowledge-test',
+    ) as unknown as s3.Bucket,
+    auditBucket: s3.Bucket.fromBucketName(
+      foundationHelper, 'AB', 'accelerator-audit-test',
+    ) as unknown as s3.Bucket,
+    feedbackBucket: s3.Bucket.fromBucketName(
+      foundationHelper, 'FB', 'accelerator-feedback-test',
+    ) as unknown as s3.Bucket,
+    cacheTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'CacheTable', 'accelerator-semantic-cache',
+    ) as unknown as dynamodb.Table,
+    metricsTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'MetricsTable', 'accelerator-metrics',
+    ) as unknown as dynamodb.Table,
+    hitlTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'HitlTable', 'accelerator-hitl-queue',
+    ) as unknown as dynamodb.Table,
+    useCaseRegistryTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'RegistryTable', 'accelerator-use-case-registry',
+    ) as unknown as dynamodb.Table,
+    conversationTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'ConvTable', 'accelerator-conversations',
+    ) as unknown as dynamodb.Table,
+    costBudgetTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'CostTable', 'accelerator-cost-budgets',
+    ) as unknown as dynamodb.Table,
+    ingestionTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'IngestionTable', 'accelerator-ingestion',
+    ) as unknown as dynamodb.Table,
+    ingestionQueue: sqs.Queue.fromQueueArn(
+      foundationHelper, 'IngestionQueue',
+      `arn:aws:sqs:${REGION}:${ACCOUNT}:accelerator-ingestion-queue`,
+    ) as unknown as sqs.Queue,
+    feedbackQueue: sqs.Queue.fromQueueArn(
+      foundationHelper, 'FeedbackQueue',
+      `arn:aws:sqs:${REGION}:${ACCOUNT}:accelerator-feedback-queue`,
+    ) as unknown as sqs.Queue,
+    wsConnectionsTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'WsTable', 'accelerator-ws-connections',
+    ) as unknown as dynamodb.Table,
+    strandsEcrRepo: ecr.Repository.fromRepositoryName(
+      foundationHelper, 'StrandsEcr', 'accelerator-strands-runtime',
+    ) as unknown as ecr.Repository,
+    sharedUtilsLayer: lambda.LayerVersion.fromLayerVersionArn(
+      foundationHelper, 'SharedUtils',
+      `arn:aws:lambda:${REGION}:${ACCOUNT}:layer:accelerator-shared-utils:1`,
+    ) as unknown as lambda.LayerVersion,
+    openSearchCollectionArn:      `arn:aws:aoss:${REGION}:${ACCOUNT}:collection/mock`,
+    openSearchCollectionEndpoint: 'https://mock.aoss.amazonaws.com',
+    executeApiVpcEndpointId:      'vpce-mock',
+    agentcoreMemoryId:            'mock-memory-id',
+    agentcoreMemoryArn:           `arn:aws:bedrock-agentcore:${REGION}:${ACCOUNT}:memory/mock`,
+    s3VectorBucketName:           `accelerator-vectors-${ACCOUNT}-${REGION}`,
+    s3VectorBucketArn:            `arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/accelerator-vectors-${ACCOUNT}-${REGION}`,
+  };
+
+  const so: SecurityOutputs = {
+    bedrockGuardrailId:      'mock-guardrail-id',
+    userPool: cognito.UserPool.fromUserPoolId(
+      foundationHelper, 'UserPool', 'eu-west-1_mockpool',
+    ),
+    wafAclArn:               '',
+    cognitoDomain:           undefined,
+    userPoolClient:          {} as any,
+    agentWorkloadIdentityArn: `arn:aws:iam::${ACCOUNT}:role/mock-workload-identity`,
+  };
+
+  // Knowledge helper — real CDK Lambda + Queue used in SFN definition.
+  const knowledgeHelperStack = new cdk.Stack(app, 'KnowledgeHelper', { env: TEST_ENV });
+  const mockQualityFn = new lambda.Function(knowledgeHelperStack, 'QualityFn', {
+    runtime: lambda.Runtime.PYTHON_3_12,
+    handler: 'index.handler',
+    code:    lambda.Code.fromInline('def handler(e, c): pass'),
+  });
+  const mockHitlQueue = new sqs.Queue(knowledgeHelperStack, 'HitlQueue');
+  const ko: KnowledgeOutputs = {
+    qualityExceptionFn: mockQualityFn,
+    hitlQueue:          mockHitlQueue,
+    inboundRagFn:       {} as any,
+    llmJudgeFn:         {} as any,
+    feedbackLoopFn:     {} as any,
+    deadLetterQueue:    {} as any,
+  };
+
+  const orchStack = new AcceleratorOrchestrationStack(app, 'TestOrchestration', {
+    config: mockConfig,
+    tags:   TEST_TAGS,
+    env:    TEST_ENV,
+    foundationOutputs:  fo,
+    securityOutputs:    so,
+    knowledgeOutputs:   ko,
+  });
+
+  return Template.fromStack(orchStack);
+}
+
+describe('AcceleratorOrchestrationStack', () => {
+  let template: Template;
+
+  beforeAll(() => { template = build(); });
+
+  describe('API Gateway', () => {
+    // CORS preflight (OPTIONS) methods are unauthenticated by design.
+    const routes = () => Object.values(template.findResources('AWS::ApiGateway::Method'))
+      .filter(m => m.Properties.HttpMethod !== 'OPTIONS');
+
+    it('owns the REST API (moved from Security to avoid a stack cycle)', () => {
+      template.resourceCountIs('AWS::ApiGateway::RestApi', 1);
+      template.hasResourceProperties('AWS::ApiGateway::Authorizer', { Type: 'COGNITO_USER_POOLS' });
+    });
+
+    it('registers all 11 routes', () => {
+      expect(routes()).toHaveLength(11);
+    });
+
+    it('every route uses the Cognito authorizer', () => {
+      const unauthenticated = routes().filter(m =>
+        m.Properties.AuthorizationType !== 'COGNITO_USER_POOLS' || !m.Properties.AuthorizerId);
+      expect(unauthenticated).toEqual([]);
+    });
+  });
+
+  describe('DynamoDB', () => {
+    it('creates accelerator-async-results table with TTL enabled', () => {
+      template.hasResourceProperties('AWS::DynamoDB::Table', {
+        TableName: 'accelerator-async-results',
+        TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+        BillingMode: 'PAY_PER_REQUEST',
+      });
+    });
+  });
+
+  describe('Ingestion consumer', () => {
+    it('attaches the ingestion Lambda to the Foundation queue with batch size 1', () => {
+      template.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+        EventSourceArn: `arn:aws:sqs:${REGION}:${ACCOUNT}:accelerator-ingestion-queue`,
+        BatchSize: 1,
+      });
+    });
+
+    it('can read the use case registry and write to the S3 Vectors bucket', () => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('IngestionFn'));
+      const statements = JSON.stringify(policies.map(p => p.Properties.PolicyDocument.Statement));
+      expect(statements).toContain('dynamodb:GetItem');
+      expect(statements).toContain('accelerator-use-case-registry');
+      expect(statements).toContain('s3vectors:PutVectors');
+      expect(statements).toContain('s3vectors:CreateIndex');
+    });
+
+    it('does not own the ingestion queues (they live in Foundation)', () => {
+      template.resourcePropertiesCountIs('AWS::SQS::Queue', {
+        QueueName: Match.stringLikeRegexp('accelerator-ingestion'),
+      }, 0);
+    });
+  });
+
+  describe('Lambda function names', () => {
+    it('creates accelerator-runtime-router', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-runtime-router',
+      });
+    });
+
+    it('creates accelerator-pipeline-executor', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-pipeline-executor',
+      });
+    });
+
+    it('creates accelerator-circuit-breaker', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-circuit-breaker',
+      });
+    });
+
+    it('creates accelerator-semantic-cache', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-semantic-cache',
+      });
+    });
+
+    it('creates accelerator-ingestion', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-ingestion',
+      });
+    });
+  });
+
+  describe('Runtime router environment variables', () => {
+    // These env vars reference same-stack Lambdas via CFN Ref tokens at
+    // synthesis time; the test verifies the key is present, not the resolved name.
+    it('runtime-router has CIRCUIT_BREAKER_FN env var', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-runtime-router',
+        Environment: {
+          Variables: Match.objectLike({
+            CIRCUIT_BREAKER_FN: Match.anyValue(),
+          }),
+        },
+      });
+    });
+
+    it('runtime-router has RUNTIME_SIMPLE_RAG_FN env var', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-runtime-router',
+        Environment: {
+          Variables: Match.objectLike({
+            RUNTIME_SIMPLE_RAG_FN: Match.anyValue(),
+          }),
+        },
+      });
+    });
+  });
+
+  describe('IAM policies', () => {
+    it('runtime-router can invoke accelerator-* Lambda functions', () => {
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid:    'InvokeAcceleratorLambdas',
+              Action: 'lambda:InvokeFunction',
+              Effect: 'Allow',
+              Resource: Match.stringLikeRegexp('accelerator-\\*'),
+            }),
+          ]),
+        },
+      });
+    });
+
+    it('runtime-router can invoke AgentCore runtimes', () => {
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid:    'AgentCoreRuntimeInvoke',
+              Action: Match.arrayWith([
+                'bedrock-agentcore:InvokeAgentRuntime',
+                'bedrock-agentcore:InvokeAgentRuntimeForUser',
+              ]),
+              Effect: 'Allow',
+            }),
+          ]),
+        },
+      });
+    });
+
+    // Current Claude models are only callable through cross-Region inference
+    // profiles (e.g. eu.anthropic.claude-sonnet-4-6). Those need the profile ARN
+    // and the model ARN in every destination Region — see lib/bedrock-iam.ts.
+    it('Bedrock invoke permissions cover inference profiles and prompt routers', () => {
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Action: Match.arrayWith(['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']),
+              Effect: 'Allow',
+              Resource: Match.arrayWith([
+                'arn:aws:bedrock:*::foundation-model/*',
+                'arn:aws:bedrock:::foundation-model/*',
+                `arn:aws:bedrock:${REGION}:${ACCOUNT}:inference-profile/*`,
+                `arn:aws:bedrock:${REGION}:${ACCOUNT}:prompt-router/*`,
+                `arn:aws:bedrock:${REGION}:${ACCOUNT}:default-prompt-router/*`,
+              ]),
+            }),
+          ]),
+        },
+      });
+    });
+
+    it('no Bedrock permission is limited to in-Region foundation models', () => {
+      expect(JSON.stringify(template.toJSON()))
+        .not.toContain(`arn:aws:bedrock:${REGION}::foundation-model/*`);
+    });
+
+    it('hitl-review-api can send SFN task tokens', () => {
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid:    'SfnTaskToken',
+              Action: Match.arrayWith([
+                'states:SendTaskSuccess',
+                'states:SendTaskFailure',
+              ]),
+              Effect: 'Allow',
+            }),
+          ]),
+        },
+      });
+    });
+
+    it('circuit-breaker has AppConfig read permissions', () => {
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid:    'AppConfigAccess',
+              Action: Match.arrayWith([
+                'appconfig:StartConfigurationSession',
+              ]),
+              Effect: 'Allow',
+            }),
+          ]),
+        },
+      });
+    });
+  });
+
+  describe('Step Functions', () => {
+    it('creates accelerator-hitl-workflow as a Standard state machine', () => {
+      template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+        StateMachineName: 'accelerator-hitl-workflow',
+        StateMachineType: 'STANDARD',
+      });
+    });
+
+    it('creates accelerator-agent-execution as a Standard state machine', () => {
+      template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+        StateMachineName: 'accelerator-agent-execution',
+        StateMachineType: 'STANDARD',
+      });
+    });
+
+    it('HITL workflow uses WAIT_FOR_TASK_TOKEN integration', () => {
+      // DefinitionString is an Fn::Join object at synthesis time (Lambda ARNs
+      // are tokens); match inside the join parts array for the pattern.
+      template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
+        StateMachineName: 'accelerator-hitl-workflow',
+        DefinitionString: {
+          'Fn::Join': Match.arrayWith([
+            Match.arrayWith([Match.stringLikeRegexp('waitForTaskToken')]),
+          ]),
+        },
+      });
+    });
+  });
+
+  describe('AppConfig', () => {
+    it('creates AppConfig application named accelerator', () => {
+      template.hasResourceProperties('AWS::AppConfig::Application', {
+        Name: 'accelerator',
+      });
+    });
+
+    it('creates circuit-breaker configuration profile', () => {
+      template.hasResourceProperties('AWS::AppConfig::ConfigurationProfile', {
+        Name: 'circuit-breakers',
+      });
+    });
+  });
+
+  describe('WebSocket API', () => {
+    it('creates accelerator-ws WebSocket API', () => {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
+        Name: 'accelerator-ws',
+        ProtocolType: 'WEBSOCKET',
+      });
+    });
+
+    it('deploys the WebSocket API to a live stage', () => {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+        StageName: 'live',
+        AutoDeploy: true,
+      });
+    });
+  });
+});

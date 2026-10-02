@@ -1,0 +1,252 @@
+"""Unit tests for runtime router dispatch logic."""
+
+import json
+import os
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+os.environ.update({
+    "BEDROCK_MODEL_ID":           "anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "JUDGE_MODEL_ID":             "anthropic.claude-3-haiku-20240307-v1:0",
+    "EMBEDDING_MODEL_ID":         "amazon.titan-embed-text-v2:0",
+    "METRICS_TABLE":              "accelerator-metrics",
+    "COST_BUDGET_TABLE":          "accelerator-cost-budgets",
+    "CONVERSATION_TABLE":         "accelerator-conversations",
+    "USE_CASE_REGISTRY_TABLE":    "accelerator-use-case-registry",
+    "ASYNC_RESULTS_TABLE":        "accelerator-async-results",
+    "JUDGE_CONFIDENCE_THRESHOLD": "3",
+    "RAG_TOP_K":                  "5",
+    "MAX_TOKENS":                 "2048",
+    "CIRCUIT_BREAKER_FN":         "accelerator-circuit-breaker",
+    "PRE_VALIDATION_FN":          "accelerator-pre-validation",
+    "SEMANTIC_CACHE_FN":          "accelerator-semantic-cache",
+    "RUNTIME_SIMPLE_RAG_FN":      "accelerator-runtime-simple-rag",
+    "RUNTIME_BEDROCK_AGENT_FN":   "accelerator-runtime-bedrock-agent",
+    "RUNTIME_STRANDS_FN":         "accelerator-runtime-strands",
+    "LLM_JUDGE_FN":               "accelerator-llm-judge",
+    "QUALITY_EXCEPTION_FN":       "accelerator-quality-exception",
+    "GLOBAL_DAILY_TOKEN_BUDGET":  "999999",
+    "PER_USER_DAILY_TOKEN_BUDGET":"999999",
+    "MAX_CONVERSATION_TURNS":     "20",
+    "POWERTOOLS_SERVICE_NAME":    "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE":"GenAIAccelerator",
+    "GUARDRAIL_ID":               "",
+})
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-runtime-router"
+    ctx.function_memory_size = 512
+    ctx.aws_request_id = "test-request-id"
+    ctx.invoked_function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:test"
+    return ctx
+
+def _api_event(query: str, use_case_id: str = "default", session_id: str = None) -> dict:
+    body = {"query": query, "useCaseId": use_case_id}
+    if session_id:
+        body["sessionId"] = session_id
+    return {
+        "body": json.dumps(body),
+        "requestContext": {
+            "authorizer": {"claims": {"sub": "test-user-123"}}
+        },
+        "queryStringParameters": {},
+        "headers": {},
+    }
+
+def _circuit_ok():
+    return {
+        "enableAI": True, "enableSemanticCache": False,
+        "enableLlmJudge": False, "enableHitlEscalation": False,
+        "activeModel": os.environ["BEDROCK_MODEL_ID"],
+    }
+
+def test_returns_400_when_query_missing():
+    import handler
+    event  = {"body": json.dumps({}),
+               "requestContext": {"authorizer": {"claims": {"sub": "u"}}},
+               "queryStringParameters": {}, "headers": {}}
+    result = handler.handler(event, _ctx())
+    assert result["statusCode"] == 400
+
+def test_returns_503_when_circuit_open(monkeypatch):
+    import handler
+    def mock_invoke(fn, payload):
+        if fn == os.environ["CIRCUIT_BREAKER_FN"]:
+            return {"enableAI": False}
+        return {}
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (True, "")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    result = handler.handler(_api_event("hello"), _ctx())
+    assert result["statusCode"] == 503
+
+def test_returns_404_for_unknown_use_case(monkeypatch):
+    import handler
+    def mock_invoke(fn, payload):
+        if fn == os.environ["CIRCUIT_BREAKER_FN"]:
+            return _circuit_ok()
+        if fn == os.environ["PRE_VALIDATION_FN"]:
+            return {"valid": True}
+        return {}
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (True, "")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value.get_item.return_value = {}
+        result = handler.handler(_api_event("q", "nonexistent-case"), _ctx())
+    assert result["statusCode"] == 404
+
+def test_returns_429_when_budget_exceeded(monkeypatch):
+    import handler
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (False, "user daily token budget reached")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    def mock_invoke(fn, payload):
+        return _circuit_ok() if fn == os.environ["CIRCUIT_BREAKER_FN"] else {}
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+    result = handler.handler(_api_event("q"), _ctx())
+    assert result["statusCode"] == 429
+
+# ── Idempotency key ───────────────────────────────────────────────────────────
+
+def _api_event_with_idem_key(query: str, key: str, use_case_id: str = "default") -> dict:
+    event = _api_event(query, use_case_id)
+    event["headers"] = {"X-Idempotency-Key": key}
+    return event
+
+def test_idempotent_request_returns_cached_response(monkeypatch):
+    import handler
+    cached_body = json.dumps({"statusCode": 200, "body": json.dumps({"answer": "cached"})})
+    mock_table = MagicMock()
+    mock_table.get_item.return_value = {
+        "Item": {"status": "IDEMPOTENT", "cachedResponse": cached_body}
+    }
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = mock_table
+        result = handler.handler(_api_event_with_idem_key("hello", "key-abc"), _ctx())
+    assert result == json.loads(cached_body)
+
+def test_no_idempotency_check_without_header(monkeypatch):
+    import handler
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (False, "blocked")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    def mock_invoke(fn, payload):
+        return _circuit_ok() if fn == os.environ["CIRCUIT_BREAKER_FN"] else {}
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+    # No X-Idempotency-Key → DynamoDB table should NOT be queried for idem check
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        handler.handler(_api_event("q"), _ctx())
+        # Table may be called for other reasons (cost enforcer etc) but
+        # idem-specific get_item path should not run at all — check no
+        # idem: prefixed key was looked up
+        for call in mock_db.return_value.Table.return_value.get_item.call_args_list:
+            key = call[1].get("Key", {}).get("requestId", "")
+            assert not key.startswith("idem:")
+
+def test_idem_key_cache_miss_falls_through_to_normal_processing(monkeypatch):
+    import handler
+    # DDB returns no Item — cache miss; processing continues normally.
+    # Circuit breaker is open so the request returns 503, proving we fell through.
+    mock_table = MagicMock()
+    mock_table.get_item.return_value = {}  # no Item key = cache miss
+
+    def mock_invoke(fn, payload):
+        if fn == os.environ["CIRCUIT_BREAKER_FN"]:
+            return {"enableAI": False}
+        return {}
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (True, "")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = mock_table
+        result = handler.handler(_api_event_with_idem_key("q", "key-xyz"), _ctx())
+
+    assert result["statusCode"] == 503  # circuit breaker fired, not idem cache
+
+def test_different_users_same_key_get_different_idem_records():
+    import hashlib
+    key = "shared-key"
+    user1_hash = hashlib.sha256(f"user-1:{key}".encode()).hexdigest()
+    user2_hash = hashlib.sha256(f"user-2:{key}".encode()).hexdigest()
+    assert user1_hash != user2_hash, "Per-user key isolation must produce different hashes"
+
+# ── Async dispatch (Agent Execution SFN) ──────────────────────────────────────
+
+AGENT_SFN_ARN = "arn:aws:states:eu-west-1:123456789012:stateMachine:accelerator-agent-execution"
+
+def _setup_dispatch(monkeypatch, runtime: str) -> dict:
+    """Stub everything before step 7 so the request reaches runtime dispatch.
+
+    Returns a dict that records _start_sfn / _write_async_pending calls.
+    """
+    calls = {"start_sfn": [], "write_pending": []}
+
+    def mock_invoke(fn, payload):
+        if fn == os.environ["CIRCUIT_BREAKER_FN"]:
+            return _circuit_ok()
+        if fn == os.environ["PRE_VALIDATION_FN"]:
+            return {"valid": True}
+        return {}
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (True, "")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    monkeypatch.setattr("handler.AgentCoreMemoryStore", MagicMock())
+    monkeypatch.setattr("handler._resolve_use_case", lambda uc_id: {
+        "useCaseId": uc_id, "runtime": runtime, "active": True,
+        "enableConversationMemory": False, "enableSemanticCache": False,
+    })
+    monkeypatch.setattr("handler._start_sfn",
+                        lambda arn, data: calls["start_sfn"].append((arn, data)) or "exec-arn")
+    monkeypatch.setattr("handler._write_async_pending",
+                        lambda *args: calls["write_pending"].append(args))
+    return calls
+
+@pytest.mark.parametrize("runtime", ["bedrock-agent", "strands", "pipeline"])
+def test_async_runtime_starts_agent_sfn_and_returns_202(monkeypatch, runtime):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, runtime)
+
+    result = handler.handler(_api_event("q", f"{runtime}-case"), _ctx())
+
+    assert result["statusCode"] == 202
+    assert json.loads(result["body"])["status"] == "running"
+    assert len(calls["write_pending"]) == 1
+    assert len(calls["start_sfn"]) == 1
+    arn, sfn_input = calls["start_sfn"][0]
+    assert arn == AGENT_SFN_ARN
+    # agent-dispatcher routes on runtime; pipeline-executor reads useCaseConfig
+    assert sfn_input["runtime"] == runtime
+    assert sfn_input["useCaseConfig"]["runtime"] == runtime
+
+def test_pipeline_without_agent_sfn_returns_500_not_unknown_runtime(monkeypatch):
+    # pipeline has no sync fallback — without the SFN it must fail clearly,
+    # not be reported as an unknown runtime.
+    import handler
+    monkeypatch.delenv("AGENT_EXECUTION_SFN_ARN", raising=False)
+    calls = _setup_dispatch(monkeypatch, "pipeline")
+
+    result = handler.handler(_api_event("q", "pipeline-case"), _ctx())
+
+    assert result["statusCode"] == 500
+    assert json.loads(result["body"])["error"] == "No deployment configured for runtime: pipeline"
+    assert calls["start_sfn"] == []
+
+def test_unknown_runtime_returns_500(monkeypatch):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, "not-a-runtime")
+
+    result = handler.handler(_api_event("q", "bad-case"), _ctx())
+
+    assert result["statusCode"] == 500
+    assert json.loads(result["body"])["error"] == "Unknown runtime: not-a-runtime"
+    assert calls["start_sfn"] == []

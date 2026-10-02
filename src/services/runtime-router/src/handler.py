@@ -1,0 +1,565 @@
+"""
+Runtime Router Lambda — entry point for every POST /query request.
+
+Runs the shared request pipeline, then dispatches to the use case's runtime:
+  - Guards: idempotency, circuit breaker, cost and per-use-case token budgets,
+    pre-validation
+  - Context: use-case registry lookup, conversation memory (ConversationStore),
+    semantic cache lookup
+  - Dispatch: simple-rag runs synchronously; bedrock-agent, strands and pipeline
+    start the agent execution Step Functions workflow and return 202
+  - After a sync answer: LLM-as-Judge, HITL escalation below the confidence
+    threshold, cache write, audit log
+
+Per-use-case X-Ray annotations are added for observability, and the streaming
+flag is passed through to runtimes.
+"""
+
+import hashlib
+import json
+import os
+import sys
+import time
+import uuid
+from datetime import UTC, datetime
+
+import boto3
+
+sys.path.insert(0, "/opt/python")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import (
+    AgentCoreMemoryStore,
+    ConversationStore,
+    CostEnforcer,
+    error,
+    get_agentcore_client,
+    get_dynamodb_resource,
+    get_lambda_client,
+    get_sfn_client,
+    logger,
+    metrics,
+    success,
+    tracer,
+    write_audit_record,
+)
+
+_lambda_client = get_lambda_client()
+_cost_enforcer = CostEnforcer()
+
+# Lambda-backed runtimes (simple-rag and bedrock-agent always use Lambda)
+RUNTIME_FN_MAP = {
+    "simple-rag":    lambda: os.environ["RUNTIME_SIMPLE_RAG_FN"],
+    "bedrock-agent": lambda: os.environ["RUNTIME_BEDROCK_AGENT_FN"],
+    "strands":       lambda: os.environ.get("RUNTIME_STRANDS_FN"),  # Lambda fallback
+}
+
+# AgentCore Runtime-backed runtimes (preferred when RUNTIME_ID env var is set)
+RUNTIME_AGENTCORE_MAP = {
+    "strands": lambda: os.environ.get("RUNTIME_STRANDS_RUNTIME_ID"),
+}
+
+# Runtimes that exceed the 29-second API GW timeout — executed asynchronously
+# via the Agent Execution SFN. Client polls GET /query/{requestId} for the result.
+# pipeline is async-only: agent-dispatcher invokes pipeline-executor inside the SFN,
+# so it has no Lambda in RUNTIME_FN_MAP and no sync fallback.
+ASYNC_RUNTIMES = {"bedrock-agent", "strands", "pipeline"}
+
+
+def _invoke(fn_name: str, payload: dict) -> dict:
+    resp = _lambda_client.invoke(
+        FunctionName=fn_name,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(payload).encode(),
+    )
+    return json.loads(resp["Payload"].read())
+
+
+def _invoke_agentcore_runtime(runtime_id: str, payload: dict, session_id: str) -> dict:
+    """Invoke a Strands agent deployed on AgentCore Runtime via HTTP container protocol."""
+    client = get_agentcore_client()
+    response = client.invoke_agent_runtime(
+        agentRuntimeId=runtime_id,
+        sessionId=session_id,
+        payload=json.dumps(payload),
+    )
+    # AgentCore returns the container's HTTP response body as a streamed EventStream
+    body_parts = []
+    for event in response.get("response", response.get("body", [])):
+        chunk = event.get("chunk", event)
+        if isinstance(chunk, dict):
+            body_parts.append(chunk.get("bytes", b""))
+        elif isinstance(chunk, bytes):
+            body_parts.append(chunk)
+    body = b"".join(body_parts)
+    return json.loads(body.decode()) if body else {"error": "Empty response from AgentCore Runtime"}
+
+
+@tracer.capture_method
+def _write_async_pending(request_id: str, use_case_id: str,
+                          session_id: str | None, started_at: str) -> None:
+    """Write a RUNNING record so the polling endpoint responds immediately with 202."""
+    import time
+    table = get_dynamodb_resource().Table(os.environ["ASYNC_RESULTS_TABLE"])
+    table.put_item(Item={
+        "requestId":  request_id,
+        "useCaseId":  use_case_id,
+        "sessionId":  session_id or "",
+        "status":     "RUNNING",
+        "startedAt":  started_at,
+        "ttl":        int(time.time()) + 86400,
+    })
+
+
+@tracer.capture_method
+def _start_sfn(state_machine_arn: str, input_data: dict) -> str:
+    """Start a Step Functions execution (fire-and-forget). Returns the execution ARN."""
+    sfn = get_sfn_client()
+    response = sfn.start_execution(
+        stateMachineArn=state_machine_arn,
+        input=json.dumps(input_data),
+    )
+    return response["executionArn"]
+
+
+@tracer.capture_method
+def _push_ws_result(connection_id: str, ws_callback_url: str, payload: dict) -> None:
+    """Push a result payload to a WebSocket client via API Gateway Management API."""
+    client = boto3.client("apigatewaymanagementapi", endpoint_url=ws_callback_url)
+    try:
+        client.post_to_connection(
+            ConnectionId=connection_id,
+            Data=json.dumps(payload).encode(),
+        )
+    except Exception as exc:
+        if hasattr(exc, "response") and exc.response.get("Error", {}).get("Code") == "GoneException":
+            logger.info("ws_connection_gone", extra=dict(connection_id=connection_id))
+        else:
+            logger.warning("ws_push_failed", extra=dict(error=str(exc)))
+
+
+@tracer.capture_method
+def _resolve_use_case(use_case_id: str) -> dict:
+    if not use_case_id or use_case_id == "default":
+        return {
+            "useCaseId": "default", "runtime": "simple-rag",
+            "knowledgeIndexName": os.environ.get("DEFAULT_INDEX", "accelerator-knowledge"),
+            "active": True,
+        }
+    table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+    item  = table.get_item(Key={"useCaseId": use_case_id}).get("Item")
+    if not item or not item.get("active", False):
+        raise ValueError(f"Use case '{use_case_id}' not found or inactive")
+    return item
+
+
+def _effective_flags(use_case: dict, global_flags: dict) -> dict:
+    return {
+        "enableSemanticCache":      use_case.get("enableSemanticCache",
+                                    global_flags.get("enableSemanticCache", True)),
+        "enableLlmJudge":           use_case.get("enableLlmJudge",
+                                    global_flags.get("enableLlmJudge", True)),
+        "enableHitlEscalation":     use_case.get("enableHitlEscalation",
+                                    global_flags.get("enableHitlEscalation", True)),
+        "enableStreaming":           use_case.get("enableStreaming",
+                                    global_flags.get("enableStreaming", False)),
+        "enableConversationMemory": use_case.get("enableConversationMemory",
+                                    global_flags.get("enableConversationMemory", True)),
+        "maxConversationTurns":     int(use_case.get("maxConversationTurns",
+                                    os.environ.get("MAX_CONVERSATION_TURNS", "20"))),
+        "activeModel":              (use_case.get("modelId") or
+                                    global_flags.get("activeModel", os.environ["BEDROCK_MODEL_ID"])),
+        # Per-use-case fallback: use-case value > AppConfig global > env var
+        "fallbackModel":            (use_case.get("fallbackModelId") or
+                                    global_flags.get("fallbackModel",
+                                    os.environ.get("FALLBACK_MODEL_ID", ""))),
+        "judgeConfidenceThreshold": int(use_case.get("judgeConfidenceThreshold") or
+                                    os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3")),
+        "guardrailId":              (use_case.get("guardrailId") or
+                                    os.environ.get("GUARDRAIL_ID", "")),
+        # Per-use-case output length — higher for summarisation, lower for Q&A
+        "maxTokens":                int(use_case.get("maxTokens") or
+                                    os.environ.get("MAX_TOKENS", "2048")),
+        # Per-use-case cache strictness — legal/contract should be ≥0.97
+        "similarityThreshold":      float(use_case.get("similarityThreshold") or
+                                    os.environ.get("SIMILARITY_THRESHOLD", "0.92")),
+    }
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context(log_event=False)
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    request_id = str(uuid.uuid4())
+    started_at = datetime.now(UTC).isoformat()
+    logger.append_keys(request_id=request_id)
+
+    try:
+        body    = json.loads(event.get("body") or "{}")
+        query   = body.get("query", "").strip()
+        user_id = (event.get("requestContext", {})
+                       .get("authorizer", {}).get("claims", {})
+                       .get("sub", "anonymous"))
+
+        use_case_id = (
+            (event.get("queryStringParameters") or {}).get("useCaseId") or
+            (event.get("headers") or {}).get("X-Use-Case-Id") or
+            body.get("useCaseId") or "default"
+        )
+        session_id    = body.get("sessionId")  # client-provided session for multi-turn
+        connection_id = body.get("connectionId")  # optional WebSocket connection ID
+
+        if not query:
+            return error("query is required", 400)
+
+        logger.append_keys(use_case_id=use_case_id, user_id=user_id)
+
+        # ── 0. Idempotency check ─────────────────────────────────────────────
+        # Prevents duplicate processing when a client retries after a network
+        # timeout. The client sends X-Idempotency-Key: <uuid>; we return the
+        # same response for any repeat within 5 minutes.
+        idem_key_raw = (event.get("headers") or {}).get("X-Idempotency-Key", "")
+        idem_store_key = ""
+        if idem_key_raw:
+            safe_hash = hashlib.sha256(
+                f"{user_id}:{idem_key_raw}".encode()
+            ).hexdigest()
+            idem_store_key = f"idem:{safe_hash}"
+            _idem_table = get_dynamodb_resource().Table(
+                os.environ["ASYNC_RESULTS_TABLE"]
+            )
+            existing = _idem_table.get_item(
+                Key={"requestId": idem_store_key}
+            ).get("Item")
+            if existing and existing.get("status") == "IDEMPOTENT":
+                metrics.add_metric("IdempotentRequestReturned", MetricUnit.Count, 1)
+                logger.info("idempotent_request_returned")
+                return json.loads(existing["cachedResponse"])
+
+        # ── 1. Circuit Breaker ───────────────────────────────────────────────
+        with tracer.provider.in_subsegment("circuit-breaker"):
+            global_flags = _invoke(os.environ["CIRCUIT_BREAKER_FN"], {})
+
+        if not global_flags.get("enableAI", True):
+            metrics.add_metric("CircuitBreakerTriggered", MetricUnit.Count, 1)
+            return error("AI service is temporarily unavailable.", 503)
+
+        # ── 2. Cost Enforcement ──────────────────────────────────────────────
+        with tracer.provider.in_subsegment("cost-check"):
+            allowed, reason = _cost_enforcer.check_budget(user_id)
+        if not allowed:
+            metrics.add_metric("BudgetBlocked", MetricUnit.Count, 1)
+            return error(reason, 429)
+
+        # ── 3. Pre-Validation ────────────────────────────────────────────────
+        # Checked against circuit-breaker flags first (runtime toggle), then
+        # the deploy-time env var. False = skip Rekognition + Comprehend gates.
+        pre_validation_enabled = global_flags.get(
+            "enablePreValidation",
+            os.environ.get("ENABLE_PRE_VALIDATION", "true").lower() != "false",
+        )
+        if pre_validation_enabled:
+            with tracer.provider.in_subsegment("pre-validation"):
+                validation = _invoke(os.environ["PRE_VALIDATION_FN"],
+                                     {"query": query, "userId": user_id})
+            if not validation.get("valid", True):
+                metrics.add_metric("PreValidationRejected", MetricUnit.Count, 1)
+                return error(validation.get("message", "Request rejected."), 400)
+        else:
+            metrics.add_metric("PreValidationSkipped", MetricUnit.Count, 1)
+
+        # ── 4. Resolve use case ──────────────────────────────────────────────
+        try:
+            use_case = _resolve_use_case(use_case_id)
+        except ValueError as exc:
+            return error(str(exc), 404)
+
+        runtime = use_case.get("runtime", "simple-rag")
+        flags   = _effective_flags(use_case, global_flags)
+
+        # ── 4.5. Per-use-case token budget ──────────────────────────────────
+        uc_budget = int(use_case.get("dailyTokenBudget") or 0)
+        if uc_budget > 0:
+            with tracer.provider.in_subsegment("use-case-budget-check"):
+                uc_allowed, uc_reason = _cost_enforcer.check_use_case_budget(
+                    use_case_id, uc_budget
+                )
+            if not uc_allowed:
+                metrics.add_metric("UseCaseBudgetBlocked", MetricUnit.Count, 1)
+                return error(uc_reason, 429)
+
+        # Annotate X-Ray segment with use-case context
+        tracer.put_annotation(key="UseCaseId", value=use_case_id)
+        tracer.put_annotation(key="Runtime",   value=runtime)
+        tracer.put_metadata(key="flags",       value=flags)
+
+        metrics.add_metric(f"RuntimeDispatched_{runtime.replace('-','_')}",
+                           MetricUnit.Count, 1)
+        metrics.add_dimension(name="UseCaseId", value=use_case_id)
+
+        # ── 5. Conversation Memory ───────────────────────────────────────────
+        conversation_history = []
+        long_term_memories: list[str] = []
+        conv_store = None
+        memory_store = AgentCoreMemoryStore()
+
+        if flags["enableConversationMemory"]:
+            if not session_id:
+                session_id = ConversationStore.session_id_for(user_id, use_case_id)
+            conv_store = ConversationStore(
+                session_id=session_id,
+                max_turns=flags["maxConversationTurns"],
+            )
+            with tracer.provider.in_subsegment("load-conversation"):
+                conversation_history = conv_store.get_history()
+            logger.info("conversation_loaded",
+                        extra=dict(turns=len(conversation_history),
+                                   session_id=session_id))
+
+            # AgentCore Memory: retrieve long-term extracted memories on first turn
+            # of a new session (conversation_history empty = no prior DynamoDB turns).
+            if not conversation_history and memory_store.is_enabled():
+                with tracer.provider.in_subsegment("agentcore-memory-retrieve"):
+                    long_term_memories = memory_store.retrieve_memories(user_id, query)
+                if long_term_memories:
+                    metrics.add_metric("AgentCoreMemoriesInjected", MetricUnit.Count,
+                                       len(long_term_memories))
+                    logger.info("agentcore_memories_retrieved",
+                                extra=dict(count=len(long_term_memories)))
+
+        # ── 6. Semantic Cache lookup ─────────────────────────────────────────
+        # Skip cache for multi-turn — context matters, cached answer may be wrong
+        use_cache = flags["enableSemanticCache"] and not conversation_history
+        if use_cache:
+            with tracer.provider.in_subsegment("semantic-cache-lookup"):
+                cache_result = _invoke(os.environ["SEMANTIC_CACHE_FN"],
+                                       {"action": "lookup", "query": query,
+                                        "namespace": use_case_id,
+                                        "similarityThreshold": flags["similarityThreshold"]})
+            if cache_result.get("hit"):
+                metrics.add_metric("CacheHitCount", MetricUnit.Count, 1)
+                write_audit_record({
+                    "requestId": request_id, "userId": user_id,
+                    "useCaseId": use_case_id, "runtime": runtime,
+                    "query": query, "cacheHit": True, "startedAt": started_at,
+                })
+                return success({
+                    "requestId": request_id, "useCaseId": use_case_id,
+                    "sessionId": session_id,
+                    "answer":    cache_result["answer"],
+                    "sources":   cache_result.get("sources", []),
+                    "cached":    True,
+                })
+            metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
+
+        # ── 7. Dispatch runtime ──────────────────────────────────────────────
+        all_runtimes = set(RUNTIME_FN_MAP) | set(RUNTIME_AGENTCORE_MAP) | ASYNC_RUNTIMES
+        if runtime not in all_runtimes:
+            return error(f"Unknown runtime: {runtime}", 500)
+
+        runtime_request = {
+            "requestId":              request_id,
+            "query":                  query,
+            "userId":                 user_id,
+            "useCaseId":              use_case_id,
+            "runtime":                runtime,
+            "useCaseConfig":          use_case,
+            "activeModel":            flags["activeModel"],
+            "fallbackModel":          flags["fallbackModel"],
+            "guardrailId":            flags["guardrailId"],
+            "ragTopK":                use_case.get("ragTopK") or int(os.environ.get("RAG_TOP_K","5")),
+            "maxTokens":              flags["maxTokens"],
+            "conversationHistory":    conversation_history,
+            "longTermMemories":       long_term_memories,
+            "enableStreaming":        flags["enableStreaming"],
+            "sessionId":              session_id,
+            "connectionId":           connection_id,
+            # Post-processing controls (used by async-postprocessor)
+            "judgeConfidenceThreshold": flags["judgeConfidenceThreshold"],
+            "enableLlmJudge":         flags["enableLlmJudge"],
+            "enableHitlEscalation":   flags["enableHitlEscalation"],
+            "enableSemanticCache":    flags["enableSemanticCache"],
+            "enableConversationMemory": flags["enableConversationMemory"],
+            "useCache":               use_cache,
+            "similarityThreshold":    flags["similarityThreshold"],
+            "startedAt":              started_at,
+        }
+
+        # ── 7a. Async path — agent runtimes ──────────────────────────────────
+        # bedrock-agent, strands and pipeline can take longer than the 29-second
+        # API GW integration timeout. Start the Agent Execution SFN and return 202.
+        # The async-postprocessor SFN task handles judge/cache/audit/result.
+        if runtime in ASYNC_RUNTIMES:
+            agent_sfn_arn = os.environ.get("AGENT_EXECUTION_SFN_ARN", "")
+            if not agent_sfn_arn:
+                # Fallback: synchronous dispatch if SFN ARN not configured
+                logger.warning("agent_sfn_arn_not_configured_falling_back_to_sync")
+            else:
+                # Write a pending record so the polling endpoint can respond immediately
+                _write_async_pending(request_id, use_case_id, session_id, started_at)
+                with tracer.provider.in_subsegment("start-agent-sfn"):
+                    _start_sfn(agent_sfn_arn, runtime_request)
+                metrics.add_metric("AsyncAgentDispatched", MetricUnit.Count, 1)
+                logger.info("async_agent_started",
+                            extra=dict(runtime=runtime, sfn_arn=agent_sfn_arn))
+                return success(
+                    {
+                        "requestId":  request_id,
+                        "useCaseId":  use_case_id,
+                        "sessionId":  session_id,
+                        "status":     "running",
+                        "message":    "Your request is being processed. Poll GET /query/{requestId} for the result.",
+                    },
+                    status_code=202,
+                )
+
+        # ── 7b. Sync path — simple-rag (and agent fallback if SFN not configured;
+        #        pipeline has no sync fallback and returns "No deployment configured")
+        agentcore_runtime_id = RUNTIME_AGENTCORE_MAP.get(runtime, lambda: None)()
+        if agentcore_runtime_id:
+            metrics.add_metric("AgentCoreRuntimeDispatched", MetricUnit.Count, 1)
+            with tracer.provider.in_subsegment(f"agentcore-{runtime}"):
+                runtime_result = _invoke_agentcore_runtime(
+                    agentcore_runtime_id, runtime_request, session_id or request_id
+                )
+        else:
+            fn_name = RUNTIME_FN_MAP.get(runtime, lambda: None)()
+            if not fn_name:
+                return error(f"No deployment configured for runtime: {runtime}", 500)
+            with tracer.provider.in_subsegment(f"runtime-{runtime}"):
+                runtime_result = _invoke(fn_name, runtime_request)
+
+        if runtime_result.get("error"):
+            metrics.add_metric("RuntimeErrors", MetricUnit.Count, 1)
+            return error(runtime_result["error"], 500)
+
+        answer  = runtime_result.get("answer", "")
+        sources = runtime_result.get("sources", [])
+        chunks  = runtime_result.get("chunks", [])
+        total_tokens = (runtime_result.get("inputTokens", 0) +
+                        runtime_result.get("outputTokens", 0))
+
+        # ── 8. Record token usage ────────────────────────────────────────────
+        _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
+
+        # ── 9. Store conversation turn ───────────────────────────────────────
+        if conv_store and answer:
+            with tracer.provider.in_subsegment("save-conversation"):
+                conv_store.append("user",      query)
+                conv_store.append("assistant", answer)
+            if memory_store.is_enabled() and session_id:
+                memory_store.store_event(session_id, user_id, query, answer)
+
+        # ── 10. LLM-as-Judge ─────────────────────────────────────────────────
+        judge_score     = 5
+        judge_reasoning = "Judge disabled"
+
+        if flags["enableLlmJudge"]:
+            with tracer.provider.in_subsegment("llm-judge"):
+                judge_result = _invoke(os.environ["LLM_JUDGE_FN"], {
+                    "requestId":          request_id,
+                    "query":              query,
+                    "answer":             answer,
+                    "contextChunks":      chunks,
+                    "useCaseId":          use_case_id,
+                    "judgePromptId":      use_case.get("judgePromptId"),
+                    "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
+                    "judgeGroundingMode": use_case.get("judgeGroundingMode", "rag"),
+                })
+            judge_score     = judge_result.get("score", 0)
+            judge_reasoning = judge_result.get("reasoning", "")
+            metrics.add_metric("JudgeScore", MetricUnit.Count, judge_score)
+
+        # ── 11. Quality Exception → HITL SFN ─────────────────────────────────
+        threshold = flags["judgeConfidenceThreshold"]
+        if flags["enableHitlEscalation"] and judge_score < threshold:
+            logger.warning("hitl_escalated",
+                           extra=dict(judge_score=judge_score, use_case_id=use_case_id))
+            metrics.add_metric("HitlEscalationCount", MetricUnit.Count, 1)
+            hitl_sfn_arn = os.environ.get("HITL_SFN_ARN", "")
+            if hitl_sfn_arn:
+                with tracer.provider.in_subsegment("start-hitl-sfn"):
+                    _start_sfn(hitl_sfn_arn, {
+                        "requestId":      request_id,
+                        "userId":         user_id,
+                        "useCaseId":      use_case_id,
+                        "runtime":        runtime,
+                        "query":          query,
+                        "draftAnswer":    answer,
+                        "judgeScore":     judge_score,
+                        "judgeReasoning": judge_reasoning,
+                        "sources":        sources,
+                    })
+            else:
+                # Fallback: direct Lambda call if SFN not yet deployed
+                _invoke(os.environ["QUALITY_EXCEPTION_FN"], {
+                    "requestId": request_id, "userId": user_id,
+                    "useCaseId": use_case_id, "runtime": runtime,
+                    "query": query, "draftAnswer": answer,
+                    "judgeScore": judge_score, "judgeReasoning": judge_reasoning,
+                    "sources": sources,
+                })
+            return success({
+                "requestId": request_id, "useCaseId": use_case_id,
+                "sessionId": session_id,
+                "answer": ("Your question has been escalated for expert review. "
+                           "You will receive a verified answer shortly."),
+                "escalated": True, "estimatedResponseTime": "15 minutes",
+            })
+
+        # ── 12. Cache write ───────────────────────────────────────────────────
+        if use_cache and judge_score >= threshold:
+            _invoke(os.environ["SEMANTIC_CACHE_FN"], {
+                "action": "store", "query": query, "answer": answer,
+                "sources": sources, "judgeScore": judge_score,
+                "namespace": use_case_id,
+            })
+
+        # ── 13. Audit log ─────────────────────────────────────────────────────
+        metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)
+        write_audit_record({
+            "requestId":  request_id, "userId": user_id,
+            "useCaseId":  use_case_id, "runtime": runtime,
+            "sessionId":  session_id,
+            "query":      query, "answer": answer, "sources": sources,
+            "judgeScore": judge_score, "cacheHit": False,
+            "modelId":    runtime_result.get("modelUsed", flags["activeModel"]),
+            "inputTokens":  runtime_result.get("inputTokens", 0),
+            "outputTokens": runtime_result.get("outputTokens", 0),
+            "startedAt":  started_at,
+        })
+
+        sync_payload = {
+            "requestId":  request_id,
+            "useCaseId":  use_case_id,
+            "sessionId":  session_id,
+            "runtime":    runtime,
+            "answer":     answer,
+            "sources":    sources,
+            "judgeScore": judge_score,
+            "cached":     False,
+        }
+
+        # WS push on sync path (simple-rag)
+        if connection_id and os.environ.get("WS_CALLBACK_URL"):
+            _push_ws_result(connection_id, os.environ["WS_CALLBACK_URL"], sync_payload)
+
+        # Store idempotency result for 5 minutes (client retry window)
+        if idem_store_key:
+            final_response = success(sync_payload)
+            _idem_table.put_item(Item={
+                "requestId":      idem_store_key,
+                "status":         "IDEMPOTENT",
+                "cachedResponse": json.dumps(final_response),
+                "ttl":            int(time.time()) + 300,
+            })
+            return final_response
+
+        return success(sync_payload)
+
+    except Exception:
+        logger.exception("router_unhandled_error")
+        metrics.add_metric("UnhandledErrors", MetricUnit.Count, 1)
+        return error("An internal error occurred.", 500)

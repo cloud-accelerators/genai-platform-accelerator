@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# CDK
+src/infra/cdk.out/
+src/infra/*.js
+src/infra/*.d.ts
+!src/infra/bin/*.js
+
+# Build outputs
+dist/
+build/
+*.zip
+
+# Environment / secrets — NEVER commit these
+src/infra/config/env.dev.json
+src/infra/config/env.prod.json
+src/infra/config/env.staging.json
+src/infra/config/env.ci.json
+.env
+.env.*
+!.env.example
+
+# AWS
+.aws-sam/
+samconfig.toml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Claude Code — commands/ and settings.json are intentionally checked in;
+# only the local overrides file is machine-specific
+.claude/settings.local.json
+docs/memory-export.md
+
+# Test coverage
+coverage/
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Lambda build artefacts
+services/**/dist/
+services/**/.build/

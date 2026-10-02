@@ -1,0 +1,162 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import ChatScreen from '../components/ChatScreen';
+
+vi.mock('../api', () => ({
+  listUseCases: vi.fn(),
+  sendQuery: vi.fn(),
+}));
+
+vi.mock('../config', () => ({
+  default: {
+    apiBase: 'https://api.example.com',
+    cognitoDomain: 'https://auth.example.com',
+    cognitoClientId: 'test-client',
+    redirectUri: 'http://localhost:3000',
+    defaultUseCaseId: 'cfo-assistant',
+  },
+}));
+
+import { listUseCases, sendQuery } from '../api';
+
+describe('ChatScreen', () => {
+  const email = 'reviewer@example.com';
+  const showToast = vi.fn();
+  const onSignOut = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCases).mockResolvedValue([]);
+  });
+
+  it('renders welcome screen with suggested queries', async () => {
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    expect(screen.getByText(/How can I help/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Summarise the key financial highlights/i),
+    ).toBeInTheDocument();
+  });
+
+  it('shows user email and sign-out button in sidebar', () => {
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    expect(screen.getByTitle(email)).toBeInTheDocument();
+  });
+
+  it('calls onSignOut when sign-out button is clicked', () => {
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    fireEvent.click(screen.getByTitle(/sign out/i));
+    expect(onSignOut).toHaveBeenCalled();
+  });
+
+  it('disables send button when input is empty', () => {
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    expect(screen.getByLabelText(/send/i)).toBeDisabled();
+  });
+
+  it('enables send button when input has text', async () => {
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    const input = screen.getByLabelText(/query input/i);
+    await userEvent.type(input, 'What is the Q3 margin?');
+    expect(screen.getByLabelText(/send/i)).not.toBeDisabled();
+  });
+
+  it('appends user and assistant messages after a successful query', async () => {
+    vi.mocked(sendQuery).mockResolvedValue({
+      requestId: 'req-001',
+      useCaseId: 'cfo-assistant',
+      runtime: 'simple-rag',
+      sessionId: 'sess-abc',
+      answer: 'Gross margin was 65.1%.',
+      sources: ['q3-financials.pdf'],
+      judgeScore: 4,
+      cached: false,
+      escalated: false,
+    });
+
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    const input = screen.getByLabelText(/query input/i);
+    await userEvent.type(input, 'What is the Q3 gross margin?');
+    fireEvent.click(screen.getByLabelText(/send/i));
+
+    await waitFor(() => {
+      expect(screen.getByText(/What is the Q3 gross margin/i)).toBeInTheDocument();
+      expect(screen.getByText(/Gross margin was 65.1%/i)).toBeInTheDocument();
+    });
+  });
+
+  it('shows an escalated toast when response is escalated', async () => {
+    vi.mocked(sendQuery).mockResolvedValue({
+      requestId: 'req-002',
+      useCaseId: 'cfo-assistant',
+      runtime: 'simple-rag',
+      sessionId: 'sess-xyz',
+      answer: 'Low confidence answer.',
+      sources: [],
+      judgeScore: 2,
+      cached: false,
+      escalated: true,
+    });
+
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    const input = screen.getByLabelText(/query input/i);
+    await userEvent.type(input, 'Escalated question');
+    fireEvent.click(screen.getByLabelText(/send/i));
+
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith(
+        expect.stringContaining('escalated for human review'),
+        'info',
+      );
+    });
+  });
+
+  it('shows error toast and error message when sendQuery fails', async () => {
+    vi.mocked(sendQuery).mockRejectedValue(new Error('Timeout'));
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    const input = screen.getByLabelText(/query input/i);
+    await userEvent.type(input, 'Failing question');
+    fireEvent.click(screen.getByLabelText(/send/i));
+
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith(
+        expect.stringContaining('Timeout'),
+        'error',
+      );
+      expect(screen.getByText(/Something went wrong/i)).toBeInTheDocument();
+    });
+  });
+
+  it('clears messages and session ID on new conversation', async () => {
+    vi.mocked(sendQuery).mockResolvedValue({
+      requestId: 'req-003',
+      useCaseId: 'cfo-assistant',
+      runtime: 'simple-rag',
+      sessionId: 'sess-old',
+      answer: 'An answer.',
+      sources: [],
+      judgeScore: 4,
+      cached: false,
+      escalated: false,
+    });
+
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    const input = screen.getByLabelText(/query input/i);
+    await userEvent.type(input, 'First question');
+    fireEvent.click(screen.getByLabelText(/send/i));
+    await waitFor(() => screen.getByText(/An answer/i));
+
+    fireEvent.click(screen.getByText(/\+ New conversation/i));
+    expect(screen.getByText(/How can I help/i)).toBeInTheDocument();
+  });
+
+  it('populates input from a suggestion click', async () => {
+    vi.mocked(sendQuery).mockReturnValue(new Promise(() => {}));
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    const suggestion = screen.getByText(/Summarise the key financial highlights/i);
+    fireEvent.click(suggestion);
+    await waitFor(() => {
+      expect(sendQuery).toHaveBeenCalled();
+    });
+  });
+});

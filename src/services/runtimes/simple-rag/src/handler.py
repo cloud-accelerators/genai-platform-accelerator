@@ -1,0 +1,219 @@
+"""
+Simple RAG Runtime — retrieval-augmented answer for a single query.
+
+Retrieves chunks from the use case's index through the inbound-rag Lambda, adds
+them and the conversation history to the prompt, and calls Bedrock. When the
+request carries a WebSocket connection ID, the answer is streamed to it as it
+is generated. The system prompt comes from Bedrock Prompt Management, the use
+case's registry entry or a built-in default, in that order.
+"""
+
+import json
+import os
+import sys
+
+import boto3
+
+sys.path.insert(0, "/opt/python")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
+
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import (
+    get_lambda_client,
+    invoke_model,
+    invoke_model_stream,
+    logger,
+    metrics,
+    resolve_prompt,
+    tracer,
+)
+
+_lambda_client = get_lambda_client()
+
+DEFAULT_SYSTEM_PROMPT = (
+    "You are a trusted enterprise AI assistant. "
+    "Answer ONLY based on the provided source documents. "
+    "If the answer is not in the documents, say so clearly. "
+    "Always cite the source document for every claim you make."
+)
+
+
+def _invoke(fn_name: str, payload: dict) -> dict:
+    resp = _lambda_client.invoke(
+        FunctionName=fn_name,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(payload).encode(),
+    )
+    return json.loads(resp["Payload"].read())
+
+
+def _build_messages(query: str, context_text: str,
+                    history: list[dict]) -> list[dict]:
+    """
+    Build Bedrock Converse message array with conversation history.
+
+    History is injected as prior turns; current query appends at end.
+    """
+    messages = list(history)  # prior turns: [{role, content: [{text}]}, ...]
+    messages.append({
+        "role": "user",
+        "content": [{"text": f"Context documents:\n{context_text}\n\nQuestion: {query}"}]
+    })
+    return messages
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context(log_event=False)
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    request_id       = event.get("requestId", "")
+    query            = event.get("query", "")
+    use_case_cfg     = event.get("useCaseConfig", {})
+    active_model     = event.get("activeModel", os.environ["BEDROCK_MODEL_ID"])
+    fallback_model   = event.get("fallbackModel", os.environ.get("FALLBACK_MODEL_ID", ""))
+    guardrail_id     = event.get("guardrailId", "")
+    top_k            = int(event.get("ragTopK", os.environ.get("RAG_TOP_K","5")))
+    max_tokens       = int(event.get("maxTokens", os.environ.get("MAX_TOKENS","2048")))
+    history          = event.get("conversationHistory", [])
+    enable_streaming = event.get("enableStreaming", False)
+    connection_id    = event.get("connectionId")  # WebSocket connection
+
+    index_name  = use_case_cfg.get("knowledgeIndexName", "accelerator-knowledge")
+    user_id     = event.get("userId", "")
+    use_case_id = event.get("useCaseId", "")
+
+    # Resolve system prompt: Bedrock Prompt Management > DDB string > hardcoded default
+    prompt_id      = use_case_cfg.get("promptId")
+    prompt_version = use_case_cfg.get("promptVersion", "1")
+    if prompt_id:
+        system_prompt = resolve_prompt(
+            prompt_id, prompt_version,
+            variables={"useCaseId": use_case_id, "userName": user_id},
+        ) or use_case_cfg.get("systemPrompt") or DEFAULT_SYSTEM_PROMPT
+    else:
+        system_prompt = use_case_cfg.get("systemPrompt") or DEFAULT_SYSTEM_PROMPT
+
+    logger.append_keys(request_id=request_id, runtime="simple-rag",
+                       index=index_name, history_turns=len(history)//2)
+
+    try:
+        # RAG retrieval
+        with tracer.provider.in_subsegment("inbound-rag"):
+            rag_result = _invoke(os.environ["INBOUND_RAG_FN"],
+                                 {"query": query, "topK": top_k,
+                                  "indexName": index_name})
+
+        chunks  = rag_result.get("chunks", [])
+        sources = rag_result.get("sources", [])
+        metrics.add_metric("RAGChunksRetrieved", MetricUnit.Count, len(chunks))
+
+        # For hierarchical chunks, prefer parent context when available
+        context_text = _build_context(chunks)
+        messages     = _build_messages(query, context_text, history)
+
+        # Inference — streaming or sync
+        if enable_streaming and connection_id:
+            answer, usage, model_used = _stream_response(
+                messages, system_prompt, active_model,
+                max_tokens, guardrail_id, connection_id, fallback_model
+            )
+        else:
+            result = invoke_model(
+                model_id=active_model,
+                messages=messages,
+                system_prompt=system_prompt,
+                max_tokens=max_tokens,
+                guardrail_id=guardrail_id,
+                fallback_model_id=fallback_model,
+            )
+            answer     = result["content"]
+            usage      = result["usage"]
+            model_used = result["modelUsed"]
+
+        return {
+            "answer":       answer,
+            "sources":      sources,
+            "chunks":       chunks,
+            "inputTokens":  usage.get("inputTokens", 0),
+            "outputTokens": usage.get("outputTokens", 0),
+            "modelUsed":    model_used,
+        }
+
+    except Exception:
+        logger.exception("simple_rag_error")
+        return {"error": "Simple RAG runtime failed", "answer": "",
+                "sources": [], "chunks": []}
+
+
+def _build_context(chunks: list[dict]) -> str:
+    """
+    For hierarchical chunks, group children under their parent.
+
+    For standard chunks, join sequentially.
+    """
+    if not chunks:
+        return "No relevant documents found."
+
+    if any(c.get("chunkType") == "child" for c in chunks):
+        # Group by parent section
+        parents: dict[str, list] = {}
+        for c in chunks:
+            pid = c.get("parentId", "ungrouped")
+            parents.setdefault(pid, []).append(c["text"])
+        return "\n\n".join(
+            f"[Source: {chunks[0].get('source','?')}]\n" + "\n".join(texts)
+            for texts in parents.values()
+        )
+
+    return "\n\n".join(
+        f"[Source: {c['source']}]\n{c['text']}" for c in chunks
+    )
+
+
+def _stream_response(messages, system_prompt, model_id,
+                     max_tokens, guardrail_id, connection_id,
+                     fallback_model_id: str = "") -> tuple[str, dict]:
+    """
+    Stream tokens to a WebSocket connection via API Gateway Management API.
+
+    Returns (full_answer, usage) for audit logging.
+    """
+    endpoint = os.environ.get("WS_CALLBACK_URL", "")
+    apigw    = boto3.client("apigatewaymanagementapi", endpoint_url=endpoint)
+
+    full_answer   = []
+    input_tokens  = 0
+    output_tokens = 0
+
+    gen = invoke_model_stream(
+        model_id=model_id,
+        messages=messages,
+        system_prompt=system_prompt,
+        max_tokens=max_tokens,
+        guardrail_id=guardrail_id,
+        fallback_model_id=fallback_model_id,
+    )
+
+    try:
+        while True:
+            chunk = next(gen)
+            full_answer.append(chunk)
+            apigw.post_to_connection(
+                ConnectionId=connection_id,
+                Data=json.dumps({"type": "chunk", "text": chunk}).encode(),
+            )
+    except StopIteration as e:
+        usage = e.value or {}
+        input_tokens  = usage.get("inputTokens", 0)
+        output_tokens = usage.get("outputTokens", 0)
+        model_used    = usage.get("modelUsed", model_id)
+
+    # Send completion signal
+    apigw.post_to_connection(
+        ConnectionId=connection_id,
+        Data=json.dumps({"type": "done", "inputTokens": input_tokens,
+                         "outputTokens": output_tokens}).encode(),
+    )
+
+    return "".join(full_answer), {"inputTokens": input_tokens, "outputTokens": output_tokens}, model_used

@@ -1,0 +1,178 @@
+"""Unit tests for strands runtime adapter (handler.py)."""
+
+import json
+import os
+from unittest.mock import MagicMock
+
+os.environ.update({
+    "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
+    "BEDROCK_MODEL_ID":             "us.amazon.nova-pro-v1:0",
+})
+
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-runtime-strands"
+    ctx.aws_request_id = "test-request-id"
+    ctx.invoked_function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:test"
+    return ctx
+
+
+def _event(**overrides):
+    event = {
+        "requestId":  "req-001",
+        "query":      "Summarise the Q3 financials",
+        "userId":     "user-123",
+        "useCaseId":  "research-assistant",
+        "useCaseConfig": {
+            "strandsAgentFunctionName": "accelerator-research-agent",
+        },
+    }
+    event.update(overrides)
+    return event
+
+
+def _mock_lambda_response(answer="Agent answer", steps=1, sources=None):
+    payload = json.dumps({
+        "answer":       answer,
+        "sources":      sources or ["s3://bucket/report.pdf"],
+        "chunks":       [{"text": "chunk", "source": "s3://bucket/report.pdf"}],
+        "steps":        [{"tool": "search", "input": "q", "output": "r"}] * steps,
+        "inputTokens":  400,
+        "outputTokens": 100,
+    }).encode()
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = payload
+    return {"Payload": mock_resp, "FunctionError": None}
+
+
+# ── Missing config ────────────────────────────────────────────────────────────
+
+def test_missing_strands_fn_returns_error():
+    import handler
+    result = handler.handler(_event(useCaseConfig={}), _ctx())
+    assert result["error"] != ""
+    assert result["answer"] == ""
+
+
+# ── Happy path ────────────────────────────────────────────────────────────────
+
+def test_delegates_to_strands_lambda_and_maps_response(monkeypatch):
+    import handler
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+
+    result = handler.handler(_event(), _ctx())
+
+    assert result["answer"] == "Agent answer"
+    assert result["sources"] == ["s3://bucket/report.pdf"]
+    assert result["inputTokens"] == 400
+    assert result["outputTokens"] == 100
+    assert len(result["steps"]) == 1
+
+
+def test_strands_function_name_forwarded_to_invoke(monkeypatch):
+    import handler
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+
+    handler.handler(
+        _event(useCaseConfig={"strandsAgentFunctionName": "my-custom-agent"}),
+        _ctx(),
+    )
+
+    assert mock_client.invoke.call_args[1]["FunctionName"] == "my-custom-agent"
+
+
+# ── Prompt Management ─────────────────────────────────────────────────────────
+
+def test_resolves_prompt_id_and_passes_resolved_prompt(monkeypatch):
+    """When promptId is set, adapter resolves the template and passes resolvedSystemPrompt."""
+    resolved = "You are a senior analyst. Today is 2026-01-17."
+
+    import handler
+    monkeypatch.setattr(handler, "resolve_prompt", lambda *a, **kw: resolved)
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+
+    event = _event(useCaseConfig={
+        "strandsAgentFunctionName": "accelerator-research-agent",
+        "promptId":      "prompt-abc123",
+        "promptVersion": "2",
+    })
+    handler.handler(event, _ctx())
+
+    forwarded = json.loads(mock_client.invoke.call_args[1]["Payload"])
+    assert forwarded["resolvedSystemPrompt"] == resolved
+
+
+def test_prompt_resolve_failure_passes_none_and_call_succeeds(monkeypatch):
+    """resolve_prompt returning None is forwarded; invocation still completes."""
+    import handler
+    monkeypatch.setattr(handler, "resolve_prompt", lambda *a, **kw: None)
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+
+    result = handler.handler(
+        _event(useCaseConfig={
+            "strandsAgentFunctionName": "accelerator-research-agent",
+            "promptId": "prompt-missing",
+        }),
+        _ctx(),
+    )
+
+    assert result["answer"] == "Agent answer"
+    forwarded = json.loads(mock_client.invoke.call_args[1]["Payload"])
+    assert forwarded["resolvedSystemPrompt"] is None
+
+
+def test_no_prompt_id_skips_resolve_and_passes_none(monkeypatch):
+    """Without promptId, resolve_prompt is never called and resolvedSystemPrompt is None."""
+    import handler
+    monkeypatch.setattr(
+        handler, "resolve_prompt",
+        MagicMock(side_effect=AssertionError("should not be called")),
+    )
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+
+    result = handler.handler(_event(), _ctx())
+
+    assert result["answer"] == "Agent answer"
+    forwarded = json.loads(mock_client.invoke.call_args[1]["Payload"])
+    assert forwarded["resolvedSystemPrompt"] is None
+
+
+# ── Error handling ────────────────────────────────────────────────────────────
+
+def test_strands_lambda_function_error_returns_error(monkeypatch):
+    import handler
+    mock_client = MagicMock()
+    error_payload = json.dumps({"error": "Agent timed out"}).encode()
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = error_payload
+    mock_client.invoke.return_value = {"Payload": mock_resp, "FunctionError": "Unhandled"}
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+
+    result = handler.handler(_event(), _ctx())
+
+    assert "error" in result
+    assert result["answer"] == ""
+
+
+def test_invoke_exception_returns_error(monkeypatch):
+    import handler
+    mock_client = MagicMock()
+    mock_client.invoke.side_effect = Exception("network failure")
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+
+    result = handler.handler(_event(), _ctx())
+
+    assert "error" in result
+    assert result["answer"] == ""

@@ -1,0 +1,125 @@
+# ADR-006: Amazon Bedrock AgentCore Integration
+
+**Status:** Accepted  
+**Date:** 2026-06-15
+
+---
+
+## Context
+
+Amazon Bedrock AgentCore reached GA in April 2026. It provides three managed
+platform capabilities that overlap with parts of the Accelerator:
+
+| AgentCore capability | Accelerator equivalent (before this ADR) |
+|---|---|
+| Runtime — serverless container for agents | Lambda functions per runtime |
+| Memory — managed long-term extraction | `ConversationStore` (DynamoDB, raw turns) |
+| Identity — OAuth for agent-to-service auth | None — credentials in env vars |
+| Managed Harness | runtime-router + strategy pattern |
+
+Two AgentCore capabilities are in **Preview** and excluded from this ADR:
+- Managed Harness (Preview)
+- Filesystem Persistence (Preview)
+
+---
+
+## Decision
+
+Integrate the three GA capabilities where they improve over the Accelerator's
+hand-built equivalents, and leave everything else unchanged.
+
+### 1. AgentCore Runtime → Strands agent
+
+**Before:** the `strands` runtime adapter delegated to a second Lambda
+(`strandsAgentFunctionName` from the registry). Each Strands agent Lambda ran
+inside a 15-minute Lambda timeout with no built-in session management.
+
+**After:** Strands agents run in a containerized AgentCore Runtime
+(`accelerator-strands-agent` in `orchestration.ts`). The runtime router prefers
+`RUNTIME_STRANDS_RUNTIME_ID` when the env var is set; it falls back to the
+Lambda adapter when the ECR image has not been pushed yet.
+
+`services/runtimes/strands/src/agentcore_handler.py` is the HTTP entry point
+for the container. `services/runtimes/strands/Dockerfile` builds it.
+
+**Why AgentCore Runtime for Strands specifically, not for simple-rag or bedrock-agent?**
+
+- simple-rag is a single retrieval + generation pass — Lambda is optimal.
+- bedrock-agent delegates directly to a managed Bedrock Agent — no custom compute needed.
+- Strands is iterative, tool-heavy, and can run many LLM hops — it benefits most from a managed long-running container with built-in session management and step-level tracing.
+
+### 2. AgentCore Memory → Long-term memory (new capability)
+
+**Before:** `ConversationStore` stored raw ordered turns in DynamoDB scoped to
+a session. This was adequate for injecting history into Bedrock Converse API
+but produced no cross-session learning.
+
+**After:** Two memory stores coexist — this is not a replacement:
+
+| Store | What it holds | Used for |
+|---|---|---|
+| `ConversationStore` (DynamoDB) | Raw ordered turns, 7-day TTL | Bedrock Converse API context injection (unchanged) |
+| `AgentCoreMemoryStore` (AgentCore) | Extracted user preferences, summaries, facts | System prompt personalisation across sessions |
+
+The router:
+- At session start, calls `retrieve_memories()` → injects extracted memories
+  into `longTermMemories` field of the runtime request.
+- After each answered turn, calls `store_event()` fire-and-forget to feed
+  AgentCore's background extraction pipeline.
+
+`accelerator-conversations` DynamoDB table and `ConversationStore` are retained
+unchanged. AgentCore Memory is additive.
+
+### 3. AgentCore Identity → WorkloadIdentity (foundational wiring)
+
+A `WorkloadIdentity` construct (`accelerator-agent-identity`) is deployed in the
+Security stack. This does not change runtime behaviour today but enables Strands
+agents to request OAuth tokens for external services (Slack, Salesforce, custom
+APIs) via `get_resource_oauth2_token()` without embedding credentials in Lambda
+environment variables.
+
+Cognito remains the user authentication layer — AgentCore Identity is for
+agent-to-service authentication, a different concern.
+
+---
+
+## Consequences
+
+**Positive:**
+- Strands agents can run longer, with session management and step tracing
+  provided by AgentCore rather than hand-rolled.
+- Long-term user context (preferences, past interaction summaries) enriches
+  responses without manually maintaining a separate extraction pipeline.
+- Agent OAuth is ready to wire up when Strands tools need external service
+  access — no credential management burden.
+
+**Negative / risks:**
+- The Strands AgentCore Runtime requires a container image to be built and
+  pushed to ECR before first use. The Lambda fallback (`RUNTIME_STRANDS_FN`)
+  handles the cold-start period.
+- AgentCore Memory extraction is asynchronous — memories are not available
+  immediately after the first session. New users see no long-term memories
+  until after their first session is processed.
+- The alpha CDK package (`@aws-cdk/aws-bedrock-agentcore-alpha`) may have
+  breaking changes. Pin to a specific version in production.
+  *Update 2026-09-30:* resolved — migrated to the stable
+  `aws-cdk-lib/aws-bedrockagentcore` module and removed the alpha dependency.
+  The only API change was `ManagedMemoryStrategy` `name` → `strategyName`.
+
+---
+
+## What was NOT changed
+
+The following Accelerator components have no AgentCore equivalent and are
+intentionally left unchanged:
+
+- OpenSearch Serverless vector store + RAG pipeline
+- Semantic cache (DynamoDB embedding similarity)
+- LLM-as-Judge validation
+- HITL escalation queue and notifier
+- Cost enforcement (DynamoDB token budgets)
+- Pre-validation (Rekognition + Comprehend)
+- Bedrock Guardrails
+- simple-rag runtime (Lambda)
+- bedrock-agent runtime (Lambda)
+- Cognito + WAF user authentication

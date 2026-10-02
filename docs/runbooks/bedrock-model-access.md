@@ -1,0 +1,186 @@
+# Runbook: Bedrock Model Access
+
+## What this is
+
+The Accelerator calls Amazon Bedrock models for inference, LLM-as-Judge scoring, and embeddings. This runbook covers four things that stop those calls working: first-time model access, cross-Region inference profiles, Region availability, and **model retirement**. Bedrock retires models over time, so a model that works today will eventually stop working.
+
+A failed model call surfaces as a 500 error to the user with no helpful explanation. The Lambda logs show the underlying `AccessDeniedException`, `ValidationException` or `ResourceNotFoundException`.
+
+---
+
+## Default models
+
+| Config field | Default | Purpose |
+|---|---|---|
+| `bedrockModelId` | `eu.anthropic.claude-sonnet-4-6` | Primary inference |
+| `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | LLM-as-Judge |
+| `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Promoted by the circuit breaker when the primary fails |
+| `embeddingModelId` | `amazon.titan-embed-text-v2:0` | Embeddings (cache + ingestion) |
+
+The defaults are set in `src/infra/config/env.example.json`. Your deployed values are in `src/infra/config/env.<env>.json`.
+
+These defaults were checked against the Bedrock model lifecycle on **2026-09-30**. They are a starting point, not a guarantee. See [Model lifecycle](#model-lifecycle--models-are-retired-over-time) below.
+
+---
+
+## First-time model access
+
+Access to Bedrock serverless models is enabled by default in commercial Regions — there is no longer a "Model access" page to request access from. The first time a third-party model (such as Claude) is invoked in an account, Bedrock subscribes the account to it through AWS Marketplace automatically. That only succeeds if:
+
+- **The caller has AWS Marketplace permissions:** `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe` and `aws-marketplace:ViewSubscriptions`. The accelerator's Lambda roles deliberately don't have these, so **enable each model once as an admin before the first deploy**: open it in the Bedrock console playground and send a prompt, or use the CLI steps in the AWS guide linked below.
+- **Anthropic's first-time use form has been submitted:** Anthropic needs a short use-case description, once per account or once at the AWS Organization's management account. Submit it by selecting any Anthropic model in the Bedrock console model catalog (or with `aws bedrock put-use-case-for-model-access`).
+- **The account has a valid payment method for AWS Marketplace.**
+
+Amazon models such as Titan Embeddings aren't sold through Marketplace and need none of these steps.
+
+Check that the account has access to a model (use the base model ID, not the `eu.` profile ID):
+
+```bash
+aws bedrock get-foundation-model-availability --model-id anthropic.claude-sonnet-4-6
+```
+
+`agreementAvailability.status` should be `AVAILABLE` and `authorizationStatus` should be `AUTHORIZED`.
+
+**Restricting which models can be used:** denying `aws-marketplace:Subscribe` does not block a first invocation, because Bedrock auto-subscribes in the background. To block a model, deny `bedrock:InvokeModel*` on its ARN with an SCP or IAM policy.
+
+See [Access Amazon Bedrock foundation models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) for the full AWS guidance.
+
+---
+
+## Cross-Region inference profiles
+
+Current Claude models can't be called by their bare model ID from most Regions, including eu-west-1. They must be called through an inference profile, which is what the `eu.` prefix on the default IDs is:
+
+| Profile prefix | Where requests are processed | Example |
+|---|---|---|
+| `eu.` | EU Regions only — keeps data in the EU | `eu.anthropic.claude-sonnet-4-6` |
+| `us.`, `au.`, `jp.` | Within that geography | `us.anthropic.claude-sonnet-4-6` |
+| `global.` | Any Region worldwide — no data residency | `global.anthropic.claude-sonnet-5-5` |
+
+Newer models sometimes launch with a `global.` profile only. At the time of writing, Claude Sonnet 5.5 has no `eu.` profile, so choosing it means accepting that prompts may be processed outside the EU.
+
+The CDK stacks already grant the IAM permissions profiles need: the profile ARN plus the foundation model in every destination Region. See `src/infra/lib/bedrock-iam.ts`. If you add a new Lambda that calls Bedrock, use `bedrockModelResources()` rather than a Region-scoped `foundation-model/*` ARN, or calls through a profile fail with `AccessDeniedException`.
+
+Each model's card lists its profile IDs and the Regions it runs in: [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html).
+
+---
+
+## Model lifecycle — models are retired over time
+
+Every Bedrock model moves through three states:
+
+| State | What it means for you |
+|---|---|
+| **Active** | Supported. |
+| **Legacy** | Scheduled for retirement, with an EOL date announced. Keeps working, but new accounts can't adopt it, and accounts that stop using it for 15 days may lose access. Part-way through, the model can enter *public extended access*, where **the provider may raise its price**. |
+| **End-of-life (EOL)** | Removed from all Regions. **Every request fails.** Nothing migrates automatically. |
+
+The legacy period is usually at least 6 months, so there is time to act, but only if someone is watching. When a default model is retired:
+
+- the judge fails, so answers can't be scored and HITL escalation can't be triggered;
+- the circuit breaker doesn't help if `fallbackModelId` has also been retired;
+- the defaults in `env.example.json` will break new deployments.
+
+### Check model status
+
+Before every deploy, and at least quarterly:
+
+```bash
+aws bedrock list-foundation-models --by-provider anthropic \
+  --query 'modelSummaries[].[modelId, modelLifecycle.status]' --output table
+
+aws bedrock get-inference-profile \
+  --inference-profile-identifier eu.anthropic.claude-sonnet-4-6 \
+  --query '{status: status, models: models[].modelArn}'
+```
+
+Then check the AWS lifecycle pages, which list Legacy models with their EOL and extended-access dates:
+
+- [Model lifecycle](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle.html) — models launched on or after 7 September 2026
+- [Model lifecycle (legacy)](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html) — models launched before that, including the current defaults
+
+AWS also emails account contacts when a model you use enters Legacy. Make sure that email reaches someone.
+
+### When a model is retiring
+
+1. Pick a replacement from [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html). Check it has a profile for your geography (`eu.` for EU data residency) and supports the Converse API and Guardrails.
+2. Update `bedrockModelId`, `judgeModelId` and `fallbackModelId` in each `env.<env>.json`, and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
+3. Update per-use-case overrides: any `modelId` or `fallbackModelId` set in the use-case registry, and any `foundationModelId` passed to `BedrockAgentUseCase`.
+4. Update the hard-coded fallbacks, used only when an environment variable is missing: `llm-judge` and `evaluation` handlers, the research-assistant use case, and the `BedrockAgentUseCase` and `AcceleratorPrompt` construct defaults. `grep -rn "anthropic\." src` finds them.
+5. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.
+
+Changing `embeddingModelId` is different: it invalidates every stored vector. See [Embedding model](#embedding-model).
+
+---
+
+## Diagnosing a model access error
+
+If a Lambda is failing with `AccessDeniedException`:
+
+```bash
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --filter-pattern "AccessDeniedException" \
+  --start-time $(date -u -d '1 hour ago' +%s000) \
+  | jq '.events[].message | fromjson | {modelId: .modelId, error: .message}'
+```
+
+The error log includes the `modelId` that was denied. Common causes, in order:
+
+1. **The model hasn't been enabled for the account yet.** The first call came from a Lambda role without Marketplace permissions. Enable it once as an admin (see [First-time model access](#first-time-model-access)); allow a few minutes for the subscription to complete.
+2. **Anthropic's first-time use form hasn't been submitted.**
+3. **The model ID is a profile ID but the IAM policy is Region-scoped.** The policy needs the resources from `bedrockModelResources()`.
+4. **The model has reached end-of-life.** Check its status (see [Check model status](#check-model-status)).
+
+---
+
+## Model not available in your Region
+
+If you receive `ValidationException` ("on-demand throughput isn't supported") or `ResourceNotFoundException`, the model probably can't be called by that ID from your Region. Options:
+
+1. **Use an inference profile ID** for your geography, e.g. `eu.anthropic.claude-sonnet-4-6` rather than `anthropic.claude-sonnet-4-6`. See [Cross-Region inference profiles](#cross-region-inference-profiles).
+2. **Use a `global.` profile** if the model has no profile for your geography and you have no data residency constraint.
+3. **Choose a different model** that is available in your Region and update `bedrockModelId` in config.
+
+---
+
+## Embedding model
+
+The Accelerator uses `amazon.titan-embed-text-v2:0` for semantic cache and ingestion embeddings. Amazon models are enabled by default and need no Marketplace subscription or use-case form.
+
+If the embedding model ID in config changes (e.g. because the model is being retired), **all existing cache entries and vector store embeddings become incompatible**. Clear the semantic cache and re-ingest all knowledge base documents before using the new model.
+
+---
+
+## Provisioned throughput
+
+If the account uses Bedrock Provisioned Throughput (PTUs) rather than on-demand pricing, the model ID in config must reference the provisioned model ARN, not the base model ID:
+
+```
+arn:aws:bedrock:us-east-1:123456789012:provisioned-model/abc123def456
+```
+
+If a PTU commitment expires or is deleted while still referenced in config, all inference calls fail immediately. Check PTU status:
+
+```bash
+aws bedrock list-provisioned-model-throughputs \
+  | jq '.provisionedModelSummaries[] | {name: .provisionedModelName, status: .status, model: .modelArn}'
+```
+
+Status `InService` is required for successful inference. If a PTU is `Failed` or deleted, update `bedrockModelId` in config to the on-demand model or profile ID and redeploy. New Provisioned Throughput can't be bought for a model once it is Legacy.
+
+---
+
+## Model failover
+
+The circuit breaker can promote a fallback model when the primary fails. Failover only helps if the fallback is healthy, so check both the primary (`bedrockModelId`) and fallback (`fallbackModelId`) profiles:
+
+```bash
+for profile in eu.anthropic.claude-sonnet-4-6 eu.anthropic.claude-haiku-4-5-20251001-v1:0; do
+  echo -n "${profile}: "
+  aws bedrock get-inference-profile --inference-profile-identifier ${profile} \
+    --query status --output text
+done
+```
+
+Both should return `ACTIVE`. Also confirm neither underlying model is Legacy (see [Check model status](#check-model-status)). Pick a fallback from a different model family or generation where you can, so one retirement doesn't take out both.

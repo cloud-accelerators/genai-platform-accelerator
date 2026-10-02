@@ -1,0 +1,33 @@
+target-version = "py312"
+# CDK build output holds bundled third-party packages. .gitignore covers it in a
+# git repo, but list it here so ruff skips it everywhere.
+extend-exclude = ["**/cdk.out"]
+line-length = 120
+
+[lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes (undefined names, unused imports)
+    "I",   # isort (import ordering)
+    "UP",  # pyupgrade (modernise to Python 3.12 syntax)
+    "B",   # flake8-bugbear (common bugs and design issues)
+    "D",   # pydocstyle (docstrings) — see CONTRIBUTING.md "Comments and docstrings"
+]
+ignore = [
+    "E501",   # line too long — formatter handles this; Lambda handlers have long env reads
+    "UP007",  # use X | Y for union types — existing code uses Optional[] in some places
+    "B008",   # do not perform function calls in default arguments
+    "B904",   # raise from within except — some intentional re-raises without chaining
+    # Docstrings are required on modules and classes only; functions document
+    # themselves through names and type hints unless they need more.
+    "D102", "D103", "D104", "D105", "D107",
+    "D212",   # house style puts the summary on the line after the opening quotes
+]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+"**/tests/**" = ["F811", "D"]   # allow fixture redefinition in tests; no docstring rules
+"**/conftest.py" = ["F811", "D"]

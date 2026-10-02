@@ -1,0 +1,212 @@
+"""Unit tests for async-postprocessor — judge, HITL, cache, WebSocket push."""
+
+import json
+import os
+from unittest.mock import MagicMock, patch
+
+os.environ.update({
+    "ASYNC_RESULTS_TABLE":        "accelerator-async-results",
+    "METRICS_TABLE":              "accelerator-metrics",
+    "COST_BUDGET_TABLE":          "accelerator-cost-budgets",
+    "CONVERSATION_TABLE":         "accelerator-conversations",
+    "LLM_JUDGE_FN":               "accelerator-llm-judge",
+    "SEMANTIC_CACHE_FN":          "accelerator-semantic-cache",
+    "HITL_SFN_ARN":               "arn:aws:states:eu-west-1:123456789012:stateMachine:hitl",
+    "WS_CALLBACK_URL":            "https://ws.execute-api.eu-west-1.amazonaws.com/prod",
+    "MAX_CONVERSATION_TURNS":     "20",
+    "POWERTOOLS_SERVICE_NAME":    "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
+})
+
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-async-postprocessor"
+    ctx.function_memory_size = 512
+    ctx.aws_request_id = "test-request-id"
+    ctx.invoked_function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:test"
+    return ctx
+
+
+def _base_event(**overrides):
+    event = {
+        "requestId":              "req-001",
+        "query":                  "What is the parental leave policy?",
+        "userId":                 "user-123",
+        "useCaseId":              "hr-assistant",
+        "runtime":                "strands",
+        "sessionId":              "session-abc",
+        "connectionId":           None,
+        "useCaseConfig":          {},
+        "startedAt":              "2026-07-15T10:00:00Z",
+        "judgeConfidenceThreshold": 3,
+        "enableLlmJudge":         True,
+        "enableHitlEscalation":   True,
+        "enableSemanticCache":    True,
+        "enableConversationMemory": True,
+        "similarityThreshold":    0.92,
+        "useCache":               False,
+        "activeModel":            "anthropic.claude-3-5-sonnet-20241022-v2:0",
+        "runtimeResult": {
+            "answer":       "You get 26 weeks.",
+            "sources":      ["s3://bucket/policy.pdf"],
+            "chunks":       [{"text": "26 weeks paid leave", "source": "s3://bucket/policy.pdf"}],
+            "inputTokens":  100,
+            "outputTokens": 50,
+        },
+    }
+    event.update(overrides)
+    return event
+
+
+def _judge_pass():
+    return {"score": 5, "reasoning": "Grounded and accurate."}
+
+
+def _judge_fail():
+    return {"score": 1, "reasoning": "Answer is not supported by the sources."}
+
+
+# ── Happy path ────────────────────────────────────────────────────────────────
+
+def test_successful_completion_writes_ddb_and_returns_completed(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_pass())
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        result = handler.handler(_base_event(), _ctx())
+
+    assert result["status"] == "COMPLETED"
+    assert result["requestId"] == "req-001"
+    mock_db.return_value.Table.return_value.put_item.assert_called_once()
+
+
+def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    event = _base_event(runtimeResult={"error": "Agent timed out", "answer": "",
+                                        "sources": [], "chunks": []})
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        result = handler.handler(event, _ctx())
+
+    assert result["status"] == "FAILED"
+    item = mock_db.return_value.Table.return_value.put_item.call_args[1]["Item"]
+    assert item["status"] == "FAILED"
+    assert "Agent timed out" in item["error"]
+
+
+# ── HITL escalation ───────────────────────────────────────────────────────────
+
+def test_low_judge_score_triggers_hitl_escalation(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_fail())
+    mock_sfn = MagicMock()
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.get_sfn_client", return_value=mock_sfn), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        result = handler.handler(_base_event(), _ctx())
+
+    assert result["status"] == "ESCALATED"
+    mock_sfn.start_execution.assert_called_once()
+    sfn_input = json.loads(mock_sfn.start_execution.call_args[1]["input"])
+    assert sfn_input["requestId"] == "req-001"
+    assert sfn_input["judgeScore"] == 1
+
+
+def test_hitl_not_triggered_when_disabled(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_fail())
+    mock_sfn = MagicMock()
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.get_sfn_client", return_value=mock_sfn), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        result = handler.handler(_base_event(enableHitlEscalation=False), _ctx())
+
+    mock_sfn.start_execution.assert_not_called()
+    assert result["status"] == "COMPLETED"
+
+
+# ── WebSocket push ────────────────────────────────────────────────────────────
+
+def test_websocket_push_fires_when_connection_id_present(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_pass())
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    push_calls = []
+    monkeypatch.setattr("handler._push_ws_result",
+                        lambda conn_id, url, payload: push_calls.append(payload))
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        result = handler.handler(_base_event(connectionId="conn-xyz"), _ctx())
+
+    assert result["status"] == "COMPLETED"
+    assert len(push_calls) == 1
+    assert push_calls[0]["requestId"] == "req-001"
+    assert push_calls[0]["status"] == "COMPLETED"
+
+
+def test_websocket_push_skipped_when_no_connection_id(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_pass())
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    push_calls = []
+    monkeypatch.setattr("handler._push_ws_result",
+                        lambda conn_id, url, payload: push_calls.append(payload))
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        result = handler.handler(_base_event(connectionId=None), _ctx())
+
+    assert len(push_calls) == 0
+    assert result["status"] == "COMPLETED"
+
+
+def test_gone_exception_inside_push_ws_result_does_not_propagate(monkeypatch):
+    # _push_ws_result catches GoneException internally so the SFN task succeeds.
+    # Test the function directly rather than through handler.handler().
+    import handler
+    gone_exc = Exception("GoneException")
+    gone_exc.response = {"Error": {"Code": "GoneException"}}
+    mock_client = MagicMock()
+    mock_client.post_to_connection.side_effect = gone_exc
+    with patch("handler.boto3") as mock_boto3:
+        mock_boto3.client.return_value = mock_client
+        # Must not raise
+        handler._push_ws_result("stale-conn", "https://ws.example.com/prod",
+                                {"requestId": "r1", "status": "COMPLETED"})
+
+
+# ── Judge disabled ────────────────────────────────────────────────────────────
+
+def test_judge_disabled_skips_validation_and_completes(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    invoke_calls = []
+    monkeypatch.setattr("handler._invoke", lambda fn, p: invoke_calls.append(fn) or {})
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        result = handler.handler(_base_event(enableLlmJudge=False), _ctx())
+
+    judge_calls = [c for c in invoke_calls if "judge" in c]
+    assert len(judge_calls) == 0
+    assert result["status"] == "COMPLETED"

@@ -1,0 +1,374 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { listUseCases, sendQuery } from '../api';
+import config from '../config';
+import type { UseCase, Message } from '../types';
+
+interface Props {
+  email: string;
+  showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  onSignOut: () => void;
+}
+
+const SUGGESTIONS = [
+  'Summarise the key financial highlights from last quarter.',
+  'What were the main drivers of operating cost variance this year?',
+  'What is our current capital allocation policy?',
+  'Give me a summary of the latest board-approved budget.',
+];
+
+let msgCounter = 0;
+function nextId() {
+  return String(++msgCounter);
+}
+
+function scoreClass(score: number | null | undefined): string {
+  if (score == null) return '';
+  if (score >= 4) return 'meta--score-high';
+  if (score >= 3) return 'meta--score-mid';
+  return 'meta--score-low';
+}
+
+function renderMarkdown(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/\n\n/g, '</p><p>')
+    .replace(/\n/g, '<br>');
+}
+
+/** Chat with a chosen use case, showing judge score, cache and escalation status for each answer. */
+export default function ChatScreen({ email, showToast, onSignOut }: Props) {
+  const [useCases, setUseCases] = useState<UseCase[]>([]);
+  const [selectedUseCaseId, setSelectedUseCaseId] = useState(config.defaultUseCaseId);
+  const [chatTitle, setChatTitle] = useState('CFO Assistant');
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [inputValue, setInputValue] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    listUseCases()
+      .then(items => {
+        if (items.length > 0) setUseCases(items);
+      })
+      .catch(() => {
+        // Keep default option — registry may not be seeded yet
+      });
+  }, []);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isThinking]);
+
+  const startNewChat = useCallback(() => {
+    setMessages([]);
+    setSessionId(null);
+    setInputValue('');
+    inputRef.current?.focus();
+  }, []);
+
+  function handleUseCaseChange(e: React.ChangeEvent<HTMLSelectElement>) {
+    const id = e.target.value;
+    const label = e.target.options[e.target.selectedIndex].text;
+    setSelectedUseCaseId(id);
+    setChatTitle(label);
+    startNewChat();
+  }
+
+  async function handleSend(overrideQuery?: string) {
+    const query = (overrideQuery ?? inputValue).trim();
+    if (!query || isLoading) return;
+
+    setInputValue('');
+    resetInputHeight();
+    setIsLoading(true);
+
+    setMessages(prev => [
+      ...prev,
+      { id: nextId(), role: 'user', content: query },
+    ]);
+    setIsThinking(true);
+
+    try {
+      const result = await sendQuery(selectedUseCaseId, query, sessionId);
+      setIsThinking(false);
+
+      if (result.sessionId) setSessionId(result.sessionId);
+
+      setMessages(prev => [
+        ...prev,
+        {
+          id: nextId(),
+          role: 'assistant',
+          content: result.answer ?? '(no answer returned)',
+          meta: {
+            judgeScore: result.judgeScore,
+            cached: result.cached,
+            escalated: result.escalated,
+            sources: result.sources ?? [],
+            requestId: result.requestId,
+          },
+        },
+      ]);
+
+      if (result.escalated) {
+        showToast(
+          'This response has low confidence and has been escalated for human review.',
+          'info',
+        );
+      }
+    } catch (err) {
+      setIsThinking(false);
+      setMessages(prev => [
+        ...prev,
+        {
+          id: nextId(),
+          role: 'assistant',
+          content: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`,
+        },
+      ]);
+      showToast(`Query failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setIsLoading(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  }
+
+  function handleInputChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
+    setInputValue(e.target.value);
+    const el = e.target;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }
+
+  function resetInputHeight() {
+    if (inputRef.current) inputRef.current.style.height = 'auto';
+  }
+
+  function handleSuggestion(q: string) {
+    setInputValue(q);
+    inputRef.current?.focus();
+    handleSend(q);
+  }
+
+  const showWelcome = messages.length === 0 && !isThinking;
+
+  return (
+    <div id="screen-chat" className="screen">
+      {/* Sidebar */}
+      <aside className="sidebar">
+        <div className="sidebar-header">
+          <div className="brand">
+            <span className="brand-icon">⚡</span>
+            <span className="brand-name">CFO Dashboard</span>
+          </div>
+        </div>
+
+        <div className="sidebar-section">
+          <div className="sidebar-label">Use Case</div>
+          <select
+            className="use-case-select"
+            value={selectedUseCaseId}
+            onChange={handleUseCaseChange}
+            title="Select an AI use case"
+          >
+            {useCases.length === 0 ? (
+              <option value={config.defaultUseCaseId}>CFO Assistant</option>
+            ) : (
+              useCases.map(uc => (
+                <option key={uc.useCaseId} value={uc.useCaseId}>
+                  {uc.name ?? uc.useCaseId}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+
+        <div className="sidebar-section">
+          <button className="btn-new-chat" onClick={startNewChat}>
+            + New conversation
+          </button>
+        </div>
+
+        <div className="sidebar-section">
+          <div className="sidebar-label">Session ID</div>
+          <div className="session-id" title="Multi-turn session identifier">
+            {sessionId
+              ? sessionId.length > 18
+                ? sessionId.slice(0, 18) + '…'
+                : sessionId
+              : '—'}
+          </div>
+        </div>
+
+        <div className="sidebar-footer">
+          <div className="user-row">
+            <span className="user-icon">👤</span>
+            <span className="user-email" title={email}>{email}</span>
+            <button className="btn-icon" onClick={onSignOut} title="Sign out">⏎</button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Chat area */}
+      <div className="chat-area">
+        <div className="chat-header">
+          <h1>{chatTitle}</h1>
+        </div>
+
+        {/* Welcome screen */}
+        {showWelcome && (
+          <div className="welcome-message">
+            <div className="welcome-icon">💬</div>
+            <h2>How can I help?</h2>
+            <p>
+              Ask me about financial reports, budget variances, policy documents, or any business
+              data in the knowledge base.
+            </p>
+            <div className="suggested-queries">
+              {SUGGESTIONS.map(q => (
+                <button key={q} className="suggestion" onClick={() => handleSuggestion(q)}>
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Message thread */}
+        {!showWelcome && (
+          <div className="messages">
+            {messages.map(msg => (
+              <div key={msg.id} className={`message message--${msg.role}`}>
+                {msg.role === 'user' ? (
+                  <div className="bubble bubble--user">
+                    <div className="message-text">{msg.content}</div>
+                  </div>
+                ) : (
+                  <div className="bubble bubble--assistant">
+                    <div
+                      className="message-text"
+                      dangerouslySetInnerHTML={{ __html: `<p>${renderMarkdown(msg.content)}</p>` }}
+                    />
+
+                    {msg.meta?.sources && msg.meta.sources.length > 0 && (
+                      <div className="sources">
+                        <div className="sources-label">Sources</div>
+                        <div className="sources-chips">
+                          {msg.meta.sources.map((s, i) => (
+                            <span key={i} className="source-chip" title={s}>{s}</span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(msg.meta?.judgeScore != null ||
+                      msg.meta?.cached ||
+                      msg.meta?.escalated ||
+                      msg.meta?.requestId) && (
+                      <div className="message-meta">
+                        {msg.meta.judgeScore != null && (
+                          <span
+                            className={`meta-chip ${scoreClass(msg.meta.judgeScore)}`}
+                            title="LLM Judge confidence score"
+                          >
+                            ⚖ {msg.meta.judgeScore}/5
+                          </span>
+                        )}
+                        {msg.meta.cached && (
+                          <span className="meta-chip meta--cache" title="Served from semantic cache">
+                            ⚡ cached
+                          </span>
+                        )}
+                        {msg.meta.escalated && (
+                          <span className="meta-chip meta--hitl" title="Escalated for human review">
+                            👤 in review
+                          </span>
+                        )}
+                        {msg.meta.requestId && (
+                          <span className="meta-chip meta--id" title="Request ID">
+                            # {msg.meta.requestId}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {isThinking && (
+              <div className="message message--assistant">
+                <div className="bubble bubble--assistant">
+                  <div className="thinking">
+                    <span /><span /><span />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+        )}
+
+        {/* Input area */}
+        <div className="chat-input-area">
+          <div className="input-row">
+            <textarea
+              ref={inputRef}
+              className="query-input"
+              rows={1}
+              placeholder="Ask a question…"
+              maxLength={4000}
+              value={inputValue}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              disabled={isLoading}
+              aria-label="Query input"
+            />
+            <button
+              className="btn-send"
+              disabled={!inputValue.trim() || isLoading}
+              onClick={() => handleSend()}
+              aria-label="Send"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            </button>
+          </div>
+          <div className="input-footer">
+            <span className="char-count">
+              {inputValue.length > 3500 ? `${inputValue.length} / 4000` : ''}
+            </span>
+            <span className="input-hint">Shift+Enter for new line · Enter to send</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

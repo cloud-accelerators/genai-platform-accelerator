@@ -1,0 +1,28 @@
+{
+  "name": "aws-genai-accelerator",
+  "version": "0.1.0",
+  "description": "AWS GenAI Accelerator — governed, secure, production-ready",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install",
+    "build": "cd src/infra && npm run build",
+    "test:infra": "cd src/infra && npm test",
+    "test:hitl-review": "cd src/frontend/hitl-review && npm test",
+    "test:cfo-dashboard": "cd src/frontend/cfo-dashboard && npm test",
+    "test": "npm run test:infra && npm run test:hitl-review && npm run test:cfo-dashboard",
+    "lint": "cd src/infra && npm run lint",
+    "dev:hitl-review": "cd src/frontend/hitl-review && npm run dev",
+    "dev:cfo-dashboard": "cd src/frontend/cfo-dashboard && npm run dev",
+    "build:frontend": "cd src/frontend/hitl-review && npm run build && cd ../cfo-dashboard && npm run build",
+    "deploy:dev": "cd src/infra && cdk deploy --all --context env=dev --require-approval never",
+    "deploy:prod": "cd src/infra && cdk deploy --all --context env=prod",
+    "diff": "cd src/infra && cdk diff --all --context env=dev",
+    "synth": "cd src/infra && cdk synth --context env=dev"
+  },
+  "workspaces": [
+    "src/infra",
+    "src/frontend/shared",
+    "src/frontend/hitl-review",
+    "src/frontend/cfo-dashboard"
+  ]
+}

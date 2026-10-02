@@ -1,0 +1,254 @@
+"""Unit tests for pipeline-executor — multi-step agent pipeline."""
+
+import json
+import os
+from unittest.mock import MagicMock, patch
+
+os.environ.update({
+    "USE_CASE_REGISTRY_TABLE":      "accelerator-use-case-registry",
+    "SIMPLE_RAG_FN":                "accelerator-runtime-simple-rag",
+    "BEDROCK_AGENT_FN":             "accelerator-runtime-bedrock-agent",
+    "STRANDS_FN":                   "accelerator-runtime-strands",
+    "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
+    "METRICS_TABLE":                "accelerator-metrics",
+})
+
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-pipeline-executor"
+    ctx.function_memory_size = 512
+    ctx.aws_request_id = "test-request-id"
+    ctx.invoked_function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:test"
+    return ctx
+
+
+def _base_event(**overrides):
+    event = {
+        "requestId":  "req-001",
+        "query":      "Summarise the HR policy and IT support options.",
+        "userId":     "user-123",
+        "useCaseId":  "multi-step",
+        "sessionId":  "session-abc",
+        "useCaseConfig": {
+            "pipeline": [
+                {"stepId": "hr",  "useCaseId": "hr-assistant",  "description": "Get HR info"},
+                {"stepId": "it",  "useCaseId": "it-service-desk", "description": "Get IT info"},
+            ],
+        },
+    }
+    event.update(overrides)
+    return event
+
+
+def _uc_item(uc_id, runtime="simple-rag"):
+    return {"useCaseId": uc_id, "runtime": runtime, "active": True}
+
+
+def _step_result(answer, sources=None, chunks=None, input_tokens=10, output_tokens=5):
+    return {
+        "answer":        answer,
+        "sources":       sources or [],
+        "chunks":        chunks or [],
+        "inputTokens":   input_tokens,
+        "outputTokens":  output_tokens,
+    }
+
+
+def _make_ddb_mock(uc_items_by_id: dict):
+    """Returns a mock get_dynamodb_resource that resolves use cases by id."""
+    def get_item(Key):
+        uc_id = Key["useCaseId"]
+        item = uc_items_by_id.get(uc_id)
+        return {"Item": item} if item else {}
+    table = MagicMock()
+    table.get_item.side_effect = get_item
+    mock_db = MagicMock()
+    mock_db.return_value.Table.return_value = table
+    return mock_db
+
+
+def _make_lambda_mock(answers_by_fn: dict):
+    """Returns a _lambda_client mock that returns preset answers per function name."""
+    def invoke(FunctionName, InvocationType, Payload):
+        result = answers_by_fn.get(FunctionName, {"answer": "", "sources": [], "chunks": []})
+        payload_bytes = json.dumps(result).encode()
+        return {"Payload": MagicMock(read=lambda: payload_bytes)}
+    client = MagicMock()
+    client.invoke.side_effect = invoke
+    return client
+
+
+# ── Empty / invalid pipeline ──────────────────────────────────────────────────
+
+def test_empty_pipeline_returns_error():
+    import handler
+    event = _base_event(useCaseConfig={"pipeline": []})
+    result = handler.handler(event, _ctx())
+    assert "error" in result
+    assert result["answer"] == ""
+
+
+def test_missing_pipeline_key_returns_error():
+    import handler
+    result = handler.handler(_base_event(useCaseConfig={}), _ctx())
+    assert "error" in result
+
+
+def test_nested_pipeline_step_is_rejected():
+    import handler
+    uc_items = {
+        "pipeline-uc": _uc_item("pipeline-uc", runtime="pipeline"),
+    }
+    event = _base_event(useCaseConfig={
+        "pipeline": [{"stepId": "s1", "useCaseId": "pipeline-uc", "description": "step"}],
+    })
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)):
+        result = handler.handler(event, _ctx())
+    assert "error" in result
+    assert "nested pipeline" in result["error"]
+
+
+def test_inactive_use_case_returns_error():
+    import handler
+    uc_items = {
+        "inactive-uc": {"useCaseId": "inactive-uc", "runtime": "simple-rag", "active": False},
+    }
+    event = _base_event(useCaseConfig={
+        "pipeline": [{"stepId": "s1", "useCaseId": "inactive-uc", "description": "step"}],
+    })
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)):
+        result = handler.handler(event, _ctx())
+    assert "error" in result
+
+
+# ── Successful execution ──────────────────────────────────────────────────────
+
+def test_final_answer_is_last_step_answer():
+    import handler
+    uc_items = {
+        "hr-assistant":   _uc_item("hr-assistant"),
+        "it-service-desk": _uc_item("it-service-desk"),
+    }
+    lambda_answers = {
+        "accelerator-runtime-simple-rag": _step_result("IT answer"),
+    }
+    mock_db = _make_ddb_mock(uc_items)
+    mock_lambda = _make_lambda_mock(lambda_answers)
+    with patch("handler.get_dynamodb_resource", mock_db), \
+         patch("handler._lambda_client", mock_lambda):
+        result = handler.handler(_base_event(), _ctx())
+    assert result["answer"] == "IT answer"
+
+
+def test_sources_and_chunks_accumulated_across_steps():
+    import handler
+    uc_items = {
+        "hr-assistant":    _uc_item("hr-assistant"),
+        "it-service-desk": _uc_item("it-service-desk"),
+    }
+    call_count = [0]
+    def invoke_side_effect(FunctionName, InvocationType, Payload):
+        call_count[0] += 1
+        n = call_count[0]
+        res = _step_result(
+            f"answer-{n}",
+            sources=[f"s3://bucket/doc-{n}.pdf"],
+            chunks=[{"text": f"chunk-{n}", "source": f"doc-{n}"}],
+        )
+        return {"Payload": MagicMock(read=lambda: json.dumps(res).encode())}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke_side_effect
+    mock_db = _make_ddb_mock(uc_items)
+    with patch("handler.get_dynamodb_resource", mock_db), \
+         patch("handler._lambda_client", mock_lambda):
+        result = handler.handler(_base_event(), _ctx())
+    assert len(result["sources"]) == 2
+    assert len(result["chunks"]) == 2
+
+
+def test_token_counts_summed_across_steps():
+    import handler
+    uc_items = {
+        "hr-assistant":    _uc_item("hr-assistant"),
+        "it-service-desk": _uc_item("it-service-desk"),
+    }
+    call_count = [0]
+    def invoke_side_effect(FunctionName, InvocationType, Payload):
+        call_count[0] += 1
+        res = _step_result("answer", input_tokens=100, output_tokens=50)
+        return {"Payload": MagicMock(read=lambda: json.dumps(res).encode())}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke_side_effect
+    mock_db = _make_ddb_mock(uc_items)
+    with patch("handler.get_dynamodb_resource", mock_db), \
+         patch("handler._lambda_client", mock_lambda):
+        result = handler.handler(_base_event(), _ctx())
+    assert result["inputTokens"] == 200
+    assert result["outputTokens"] == 100
+
+
+def test_step_error_aborts_pipeline():
+    import handler
+    uc_items = {
+        "hr-assistant":    _uc_item("hr-assistant"),
+        "it-service-desk": _uc_item("it-service-desk"),
+    }
+    call_count = [0]
+    def invoke_side_effect(FunctionName, InvocationType, Payload):
+        call_count[0] += 1
+        if call_count[0] == 1:
+            res = {"error": "Bedrock throttled", "answer": "", "sources": [], "chunks": []}
+        else:
+            res = _step_result("should not reach here")
+        return {"Payload": MagicMock(read=lambda: json.dumps(res).encode())}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke_side_effect
+    mock_db = _make_ddb_mock(uc_items)
+    with patch("handler.get_dynamodb_resource", mock_db), \
+         patch("handler._lambda_client", mock_lambda):
+        result = handler.handler(_base_event(), _ctx())
+    assert "error" in result
+    assert "Bedrock throttled" in result["error"]
+    assert call_count[0] == 1  # second step was never invoked
+
+
+def test_unsupported_step_runtime_returns_error():
+    import handler
+    uc_items = {
+        "custom-uc": {"useCaseId": "custom-uc", "runtime": "proprietary-llm", "active": True},
+    }
+    event = _base_event(useCaseConfig={
+        "pipeline": [{"stepId": "s1", "useCaseId": "custom-uc", "description": "step"}],
+    })
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)):
+        result = handler.handler(event, _ctx())
+    assert "error" in result
+    assert "proprietary-llm" in result["error"]
+
+
+def test_second_step_query_includes_first_step_answer():
+    import handler
+    uc_items = {
+        "hr-assistant":    _uc_item("hr-assistant"),
+        "it-service-desk": _uc_item("it-service-desk"),
+    }
+    received_queries = []
+    call_count = [0]
+    def invoke_side_effect(FunctionName, InvocationType, Payload):
+        call_count[0] += 1
+        body = json.loads(Payload)
+        received_queries.append(body.get("query", ""))
+        res = _step_result(f"answer-step-{call_count[0]}")
+        return {"Payload": MagicMock(read=lambda: json.dumps(res).encode())}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke_side_effect
+    mock_db = _make_ddb_mock(uc_items)
+    with patch("handler.get_dynamodb_resource", mock_db), \
+         patch("handler._lambda_client", mock_lambda):
+        handler.handler(_base_event(), _ctx())
+    # First step gets the original query unchanged
+    assert received_queries[0] == "Summarise the HR policy and IT support options."
+    # Second step query embeds the first step's answer
+    assert "answer-step-1" in received_queries[1]

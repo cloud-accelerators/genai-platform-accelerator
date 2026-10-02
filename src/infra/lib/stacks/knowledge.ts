@@ -1,0 +1,213 @@
+import * as cdk from "aws-cdk-lib";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as sqs from "aws-cdk-lib/aws-sqs";
+import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
+import * as logs from "aws-cdk-lib/aws-logs";
+import { Construct } from "constructs";
+import { AcceleratorConfig } from "../config";
+import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { bedrockModelResources } from "../bedrock-iam";
+import { s3VectorsAccessStatement } from "../s3vectors-iam";
+import { FoundationOutputs } from "./foundation";
+import { SecurityOutputs } from "./security";
+
+/** Resources the Knowledge stack shares with the stacks deployed after it. */
+export interface KnowledgeOutputs {
+  inboundRagFn: lambda.Function;
+  llmJudgeFn: lambda.Function;
+  qualityExceptionFn: lambda.Function;
+  feedbackLoopFn: lambda.Function;
+  hitlQueue: sqs.Queue;
+  deadLetterQueue: sqs.Queue;
+}
+
+interface Props extends cdk.StackProps {
+  config: AcceleratorConfig;
+  tags: Record<string, string>;
+  foundationOutputs: FoundationOutputs;
+  securityOutputs: SecurityOutputs;
+}
+
+const LAMBDA_DEFAULTS = {
+  runtime: lambda.Runtime.PYTHON_3_12,
+  timeout: cdk.Duration.seconds(30),
+  memorySize: 512,
+  architecture: lambda.Architecture.ARM_64,
+  logRetention: logs.RetentionDays.ONE_YEAR,
+};
+
+function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Record<string, string> {
+  return {
+    BEDROCK_MODEL_ID: config.bedrockModelId,
+    JUDGE_MODEL_ID: config.judgeModelId,
+    EMBEDDING_MODEL_ID: config.embeddingModelId,
+    KNOWLEDGE_BUCKET: outputs.knowledgeBucket.bucketName,
+    FEEDBACK_BUCKET: outputs.feedbackBucket.bucketName,
+    AUDIT_BUCKET: outputs.auditBucket.bucketName,
+    OPENSEARCH_ENDPOINT: outputs.openSearchCollectionEndpoint ?? "",
+    CACHE_TABLE: outputs.cacheTable.tableName,
+    METRICS_TABLE: outputs.metricsTable.tableName,
+    HITL_TABLE: outputs.hitlTable.tableName,
+    USE_CASE_REGISTRY_TABLE: outputs.useCaseRegistryTable.tableName,
+    VECTOR_STORE_BACKEND: config.vectorStoreBackend ?? "s3vectors",
+    S3_VECTOR_BUCKET_NAME: outputs.s3VectorBucketName,
+    DEFAULT_INDEX: "accelerator-knowledge",
+    SIMILARITY_THRESHOLD: String(config.similarityThreshold),
+    JUDGE_CONFIDENCE_THRESHOLD: String(config.judgeConfidenceThreshold),
+    RAG_TOP_K: String(config.ragTopK),
+    MAX_TOKENS: String(config.maxTokens),
+    LOG_LEVEL: "INFO",
+    POWERTOOLS_SERVICE_NAME: "accelerator",
+  };
+}
+
+/** Quality pipeline: retrieval, LLM-as-Judge, the HITL workflow and the feedback loop. */
+export class AcceleratorKnowledgeStack extends cdk.Stack {
+  public readonly outputs: KnowledgeOutputs;
+
+  constructor(scope: Construct, id: string, props: Props) {
+    super(scope, id, props);
+    Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
+
+    const { foundationOutputs: fo, config } = props;
+    const env = {
+      POWERTOOLS_SERVICE_NAME:            "accelerator",
+      POWERTOOLS_LOG_LEVEL:               "INFO",
+      LOG_LEVEL:                          "INFO",
+      POWERTOOLS_LOGGER_LOG_EVENT:        "false",
+      POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
+      POWERTOOLS_METRICS_NAMESPACE:       "GenAIAccelerator",
+      ...sharedEnv(config, fo),
+    };
+
+    const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this, "PowertoolsLayer",
+      POWERTOOLS_LAYER_ARN(this)
+    );
+
+    // ── Dead-letter queue ───────────────────────────────────────────────────
+    const deadLetterQueue = new sqs.Queue(this, "DeadLetterQueue", {
+      queueName: "accelerator-dlq",
+      retentionPeriod: cdk.Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+    });
+
+    // ── HITL escalation queue ───────────────────────────────────────────────
+    const hitlQueue = new sqs.Queue(this, "HitlQueue", {
+      queueName: "accelerator-hitl",
+      visibilityTimeout: cdk.Duration.seconds(300),
+      retentionPeriod: cdk.Duration.days(7),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      deadLetterQueue: { queue: deadLetterQueue, maxReceiveCount: 3 },
+    });
+
+    // ── Lambda: Inbound RAG ─────────────────────────────────────────────────
+    const inboundRagFn = new lambda.Function(this, "InboundRagFn", {
+      ...LAMBDA_DEFAULTS,
+      functionName: "accelerator-inbound-rag",
+      code: lambda.Code.fromAsset("../services/inbound-rag"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: { ...env, INDEX_NAME: "accelerator-knowledge" },
+      description: "Retrieves relevant document chunks from the vector store for RAG grounding",
+    });
+    fo.metricsTable.grantReadWriteData(inboundRagFn);
+    inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockEmbed",
+      actions: ["bedrock:InvokeModel"],
+      resources: bedrockModelResources(this),
+    }));
+    if (fo.s3VectorBucketArn) {         // only when vectorStoreBackend === "s3vectors"
+      inboundRagFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+    }
+    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
+      inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "OpenSearch",
+        actions: ["aoss:APIAccessAll"],
+        resources: [fo.openSearchCollectionArn],
+      }));
+    }
+
+    // ── Lambda: LLM-as-Judge ────────────────────────────────────────────────
+    const llmJudgeFn = new lambda.Function(this, "LlmJudgeFn", {
+      ...LAMBDA_DEFAULTS,
+      functionName: "accelerator-llm-judge",
+      timeout: cdk.Duration.seconds(45),
+      code: lambda.Code.fromAsset("../services/llm-judge"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: { ...env, HITL_QUEUE_URL: hitlQueue.queueUrl },
+      description: "Validates AI response against source documents using a second model",
+    });
+    fo.metricsTable.grantReadWriteData(llmJudgeFn);
+    hitlQueue.grantSendMessages(llmJudgeFn);
+    llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockInvoke",
+      actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      resources: bedrockModelResources(this),
+    }));
+
+    // ── Lambda: Quality Exception ───────────────────────────────────────────
+    const qualityExceptionFn = new lambda.Function(this, "QualityExceptionFn", {
+      ...LAMBDA_DEFAULTS,
+      functionName: "accelerator-quality-exception",
+      code: lambda.Code.fromAsset("../services/quality-exception"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: env,
+      description: "First state of the HITL SFN — writes review item to DynamoDB",
+    });
+    fo.hitlTable.grantReadWriteData(qualityExceptionFn);
+    fo.metricsTable.grantReadWriteData(qualityExceptionFn);
+    // Note: quality-exception is invoked directly by the HITL Step Functions
+    // state machine as its WriteHitlRecord step, NOT triggered by SQS.
+
+    // ── Lambda: Feedback Loop ───────────────────────────────────────────────
+    const feedbackLoopFn = new lambda.Function(this, "FeedbackLoopFn", {
+      ...LAMBDA_DEFAULTS,
+      functionName: "accelerator-feedback-loop",
+      code: lambda.Code.fromAsset("../services/feedback-loop"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: env,
+      description: "Processes human corrections and updates the knowledge base",
+    });
+    fo.feedbackBucket.grantRead(feedbackLoopFn);
+    fo.knowledgeBucket.grantReadWrite(feedbackLoopFn);
+    fo.metricsTable.grantReadWriteData(feedbackLoopFn);
+    fo.hitlTable.grantWriteData(feedbackLoopFn);              // marks the review RESOLVED
+    fo.useCaseRegistryTable.grantReadData(feedbackLoopFn);    // resolves the use case's index
+    if (fo.s3VectorBucketArn) {
+      feedbackLoopFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+    }
+    feedbackLoopFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockEmbed",
+      actions: ["bedrock:InvokeModel"],
+      resources: bedrockModelResources(this),
+    }));
+    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
+      feedbackLoopFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "OpenSearch",
+        actions: ["aoss:APIAccessAll"],
+        resources: [fo.openSearchCollectionArn],
+      }));
+    }
+
+    // Trigger feedback loop when a correction is written to S3. The bucket → SQS
+    // notification lives in Foundation (a cross-stack S3 → Lambda notification would
+    // make Foundation depend on this stack — a cycle); this stack consumes the queue.
+    feedbackLoopFn.addEventSource(new SqsEventSource(fo.feedbackQueue, { batchSize: 1 }));
+
+    this.outputs = {
+      inboundRagFn,
+      llmJudgeFn,
+      qualityExceptionFn,
+      feedbackLoopFn,
+      hitlQueue,
+      deadLetterQueue,
+    };
+
+    new cdk.CfnOutput(this, "HitlQueueUrl", { value: hitlQueue.queueUrl, exportName: "accelerator-hitl-queue" });
+  }
+}

@@ -1,0 +1,426 @@
+import * as cdk from "aws-cdk-lib";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cloudwatch_actions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as sns_subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as iam from "aws-cdk-lib/aws-iam";
+import { Construct } from "constructs";
+import { AcceleratorConfig } from "../config";
+import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { bedrockModelResources } from "../bedrock-iam";
+import { FoundationOutputs } from "./foundation";
+import { OrchestrationOutputs } from "./orchestration";
+
+interface Props extends cdk.StackProps {
+  config: AcceleratorConfig;
+  tags: Record<string, string>;
+  foundationOutputs: FoundationOutputs;
+  orchestrationOutputs: OrchestrationOutputs;
+}
+
+/** CloudWatch dashboards and alarms, plus the nightly evaluation schedule. */
+export class AcceleratorObservabilityStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: Props) {
+    super(scope, id, props);
+    Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
+
+    const { orchestrationOutputs: oo, foundationOutputs: fo, config } = props;
+
+    // ── SNS alert topic ─────────────────────────────────────────────────────
+    const alertTopic = new sns.Topic(this, "AlertTopic", {
+      topicName: "accelerator-alerts",
+      displayName: "GenAI Accelerator Platform Alerts",
+    });
+    alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
+
+    // ── CloudWatch metrics (custom namespace) ───────────────────────────────
+    const ns = "GenAIAccelerator";
+
+    const hitlEscalationRate = new cloudwatch.Metric({
+      namespace: ns, metricName: "HitlEscalationCount",
+      statistic: "Sum", period: cdk.Duration.minutes(5),
+    });
+    const cacheHitRate = new cloudwatch.Metric({
+      namespace: ns, metricName: "CacheHitCount",
+      statistic: "Sum", period: cdk.Duration.minutes(5),
+    });
+    const judgeFailRate = new cloudwatch.Metric({
+      namespace: ns, metricName: "JudgeFailCount",
+      statistic: "Sum", period: cdk.Duration.minutes(5),
+    });
+    const inputTokens = new cloudwatch.Metric({
+      namespace: ns, metricName: "InputTokens",
+      statistic: "Sum", period: cdk.Duration.hours(1),
+    });
+    const outputTokens = new cloudwatch.Metric({
+      namespace: ns, metricName: "OutputTokens",
+      statistic: "Sum", period: cdk.Duration.hours(1),
+    });
+
+    // ── Alarms ──────────────────────────────────────────────────────────────
+    const hitlAlarm = new cloudwatch.Alarm(this, "HighHitlEscalation", {
+      metric: hitlEscalationRate,
+      threshold: 10,
+      evaluationPeriods: 3,
+      alarmName: "accelerator-high-hitl-rate",
+      alarmDescription: "HITL escalation rate is high — judge may be under-confident or KB needs updating",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    hitlAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // Judge fail rate alarm — triggers when judge scores drop below threshold
+    // JudgeFailCount is dimensionless so this aggregates across all use cases.
+    const judgeFailAlarm = new cloudwatch.Alarm(this, "HighJudgeFailRate", {
+      metric: judgeFailRate,
+      threshold: 5,
+      evaluationPeriods: 2,
+      alarmName: "accelerator-high-judge-fail-rate",
+      alarmDescription: "Judge failure rate is elevated — responses are failing grounding checks. Check KB freshness and prompt quality.",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    judgeFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // Prompt resolve failure alarm — Bedrock Prompt Management unavailable or throttled.
+    // Falls back to hardcoded defaults silently; this alarm makes the degradation visible.
+    const promptResolveFailAlarm = new cloudwatch.Alarm(this, "PromptResolveFailed", {
+      metric: new cloudwatch.Metric({
+        namespace: ns, metricName: "PromptResolveFailed",
+        statistic: "Sum", period: cdk.Duration.minutes(5),
+      }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      alarmName: "accelerator-prompt-resolve-failed",
+      alarmDescription: "Bedrock Prompt Management fetch failed — use cases have fallen back to hardcoded prompts",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    promptResolveFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // Agent execution Step Functions failure alarm.
+    // Fires when an async bedrock-agent / strands / pipeline SFN execution fails
+    // (not HITL escalation — that is a successful execution). Until a DLQ is in
+    // place (roadmap item 16) this is the only signal that requests are being lost.
+    const sfnFailAlarm = new cloudwatch.Alarm(this, "AgentSfnFailed", {
+      metric: oo.agentExecutionSfn.metricFailed({ period: cdk.Duration.minutes(5) }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      alarmName: "accelerator-agent-sfn-failed",
+      alarmDescription: "Async agent Step Functions execution failed — requests may be silently lost until a DLQ is in place",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    sfnFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    const routerErrors = new cloudwatch.Alarm(this, "RuntimeRouterErrors", {
+      metric: oo.runtimeRouterFn.metricErrors({ period: cdk.Duration.minutes(5) }),
+      threshold: 5,
+      evaluationPeriods: 2,
+      alarmName: "accelerator-runtime-router-errors",
+      alarmDescription: "Runtime router Lambda is throwing errors",
+    });
+    routerErrors.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    const p99Latency = new cloudwatch.Alarm(this, "HighLatency", {
+      metric: oo.runtimeRouterFn.metricDuration({ statistic: "p99", period: cdk.Duration.minutes(5) }),
+      threshold: 30000, // 30 seconds
+      evaluationPeriods: 3,
+      alarmName: "accelerator-high-p99-latency",
+      alarmDescription: "P99 end-to-end latency is above 30 seconds",
+    });
+    p99Latency.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // ── CFO Dashboard ───────────────────────────────────────────────────────
+    const dashboard = new cloudwatch.Dashboard(this, "CfoDashboard", {
+      dashboardName: "accelerator-cfo-overview",
+    });
+
+    dashboard.addWidgets(
+      new cloudwatch.TextWidget({
+        markdown: "# GenAI Accelerator — Platform Health",
+        width: 24, height: 1,
+      })
+    );
+
+    dashboard.addWidgets(
+      new cloudwatch.SingleValueWidget({
+        title: "Cache hit rate (5m)",
+        metrics: [cacheHitRate],
+        width: 6, height: 4,
+      }),
+      new cloudwatch.SingleValueWidget({
+        title: "HITL escalations (5m)",
+        metrics: [hitlEscalationRate],
+        width: 6, height: 4,
+      }),
+      new cloudwatch.SingleValueWidget({
+        title: "Judge failures (5m)",
+        metrics: [judgeFailRate],
+        width: 6, height: 4,
+      }),
+      new cloudwatch.SingleValueWidget({
+        title: "Runtime router P99 latency",
+        metrics: [oo.runtimeRouterFn.metricDuration({ statistic: "p99" })],
+        width: 6, height: 4,
+      }),
+    );
+
+    dashboard.addWidgets(
+      new cloudwatch.GraphWidget({
+        title: "LLM Token Usage (hourly)",
+        left: [inputTokens, outputTokens],
+        width: 12, height: 6,
+      }),
+      new cloudwatch.GraphWidget({
+        title: "Runtime router invocations vs errors",
+        left: [oo.runtimeRouterFn.metricInvocations()],
+        right: [oo.runtimeRouterFn.metricErrors()],
+        width: 12, height: 6,
+      }),
+    );
+
+    // ── Scheduled evaluation (nightly) ──────────────────────────────────────
+    const evalMode = config.evaluationMode ?? "ragas";
+    const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
+      this, "EvalPowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
+    );
+
+    // Bedrock evaluation role — Bedrock assumes this to read S3 inputs and write results.
+    // Only provisioned when evaluationMode includes the "bedrock" path.
+    let bedrockEvalRoleArn = "";
+    if (evalMode === "bedrock" || evalMode === "both") {
+      const bedrockEvalRole = new iam.Role(this, "BedrockEvalRole", {
+        roleName: "accelerator-bedrock-eval-role",
+        assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com"),
+        inlinePolicies: {
+          S3Access: new iam.PolicyDocument({
+            statements: [new iam.PolicyStatement({
+              actions: ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
+              resources: [
+                fo.knowledgeBucket.bucketArn,
+                `${fo.knowledgeBucket.bucketArn}/*`,
+              ],
+            })],
+          }),
+          BedrockInvoke: new iam.PolicyDocument({
+            statements: [new iam.PolicyStatement({
+              actions: ["bedrock:InvokeModel"],
+              resources: bedrockModelResources(this),
+            })],
+          }),
+        },
+      });
+      bedrockEvalRoleArn = bedrockEvalRole.roleArn;
+    }
+
+    const modelEvalFn = new lambda.Function(this, "ModelEvalFn", {
+      functionName: "accelerator-model-eval",
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: "src/handler.handler",
+      code: lambda.Code.fromAsset("../services/evaluation"),
+      timeout: cdk.Duration.minutes(15),
+      memorySize: 512,
+      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      environment: {
+        BEDROCK_MODEL_ID:    config.bedrockModelId,
+        JUDGE_MODEL_ID:      config.judgeModelId,
+        KNOWLEDGE_BUCKET:    fo.knowledgeBucket.bucketName,
+        METRICS_TABLE:       fo.metricsTable.tableName,
+        EVAL_DATASET_S3_KEY: config.goldenDatasetS3Key,
+        ALERT_TOPIC_ARN:     alertTopic.topicArn,
+        EVALUATION_MODE:     evalMode,
+        EVALUATION_ROLE_ARN: bedrockEvalRoleArn,
+        ENVIRONMENT:         props.tags.Environment ?? "dev",
+        POWERTOOLS_SERVICE_NAME:       "accelerator",
+        POWERTOOLS_METRICS_NAMESPACE:  "GenAIAccelerator",
+        POWERTOOLS_LOG_LEVEL:          "INFO",
+      },
+      logRetention: logs.RetentionDays.THREE_MONTHS,
+      description: `Nightly evaluation (mode: ${evalMode}) — RAGAS metrics and/or Bedrock Model Evaluation`,
+    });
+    fo.knowledgeBucket.grantRead(modelEvalFn);
+    fo.metricsTable.grantReadWriteData(modelEvalFn);
+    alertTopic.grantPublish(modelEvalFn);
+    modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockInvoke",
+      actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      resources: bedrockModelResources(this),
+    }));
+
+    // Bedrock Model Evaluation permissions — only needed for bedrock/both modes
+    if (evalMode === "bedrock" || evalMode === "both") {
+      modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockEvaluationCreate",
+        actions: ["bedrock:CreateEvaluationJob", "bedrock:GetEvaluationJob"],
+        resources: ["*"],
+      }));
+      modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockEvalPassRole",
+        actions: ["iam:PassRole"],
+        resources: [bedrockEvalRoleArn],
+        conditions: {
+          StringEquals: { "iam:PassedToService": "bedrock.amazonaws.com" },
+        },
+      }));
+    }
+
+    new events.Rule(this, "NightlyEvalRule", {
+      schedule: events.Schedule.expression(config.evaluationSchedule),
+      targets: [new targets.LambdaFunction(modelEvalFn)],
+      ruleName: "accelerator-nightly-model-eval",
+      description: `Triggers nightly evaluation (mode: ${evalMode})`,
+    });
+
+    // ── Bedrock Model Invocation Logging ─────────────────────────────────────
+    // Logs every Bedrock request and response body to CloudWatch Logs.
+    // Account-level resource — applies to all Bedrock calls in this region.
+    // Set enableInvocationLogging: true in config to enable.
+    if (config.enableInvocationLogging) {
+      const invocationLogGroup = new logs.LogGroup(this, "BedrockInvocationLogs", {
+        logGroupName: "/aws/bedrock/model-invocations",
+        retention: logs.RetentionDays.THREE_MONTHS,
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
+      });
+
+      const invocationLoggingRole = new iam.Role(this, "BedrockInvocationLoggingRole", {
+        roleName: "accelerator-bedrock-invocation-logging",
+        assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com"),
+        inlinePolicies: {
+          CloudWatchLogs: new iam.PolicyDocument({
+            statements: [new iam.PolicyStatement({
+              actions: ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
+              resources: [`${invocationLogGroup.logGroupArn}:*`],
+            })],
+          }),
+        },
+      });
+
+      new cdk.CfnResource(this, "BedrockInvocationLogging", {
+        type: "AWS::Bedrock::LoggingConfiguration",
+        properties: {
+          LoggingConfig: {
+            CloudWatchConfig: {
+              LogGroupName: invocationLogGroup.logGroupName,
+              RoleArn:      invocationLoggingRole.roleArn,
+            },
+            TextDataDeliveryEnabled:      true,
+            ImageDataDeliveryEnabled:     false,
+            EmbeddingDataDeliveryEnabled: false,
+          },
+        },
+      });
+
+      new cdk.CfnOutput(this, "BedrockInvocationLogGroupName", {
+        value: invocationLogGroup.logGroupName,
+        exportName: "accelerator-bedrock-invocation-logs",
+        description: "CloudWatch log group — every Bedrock request and response body",
+      });
+    }
+
+
+    // ── Evaluation quality alarms ────────────────────────────────────────────
+    const evalNs = "GenAIAccelerator/Evaluation";
+    const evalMetrics = ["Faithfulness","AnswerRelevancy","ContextPrecision","ContextRecall"];
+    const evalThresholds: Record<string, number> = {
+      Faithfulness: 75, AnswerRelevancy: 70, ContextPrecision: 65, ContextRecall: 65,
+    };
+
+    evalMetrics.forEach(metricName => {
+      const alarm = new cloudwatch.Alarm(this, `EvalAlarm${metricName}`, {
+        metric: new cloudwatch.Metric({
+          namespace: evalNs,
+          metricName,
+          statistic: "Average",
+          period: cdk.Duration.hours(24),
+        }),
+        threshold: evalThresholds[metricName],
+        comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        evaluationPeriods: 1,
+        alarmName: `accelerator-eval-${metricName.toLowerCase()}-degraded`,
+        alarmDescription: `RAG evaluation metric ${metricName} dropped below threshold`,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      alarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+    });
+
+    // ── Budget blocked alarm ─────────────────────────────────────────────────
+    const budgetBlocked = new cloudwatch.Metric({
+      namespace: ns,
+      metricName: "BudgetBlocked",
+      statistic: "Sum",
+      period: cdk.Duration.hours(1),
+    });
+
+    const budgetBlockedAlarm = new cloudwatch.Alarm(this, "BudgetBlockedHigh", {
+      metric: budgetBlocked,
+      threshold: 10,
+      evaluationPeriods: 1,
+      alarmName: "accelerator-budget-blocked-high",
+      alarmDescription: "Many requests being blocked by token budget — consider raising per-user or global daily limits",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    budgetBlockedAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // ── Dashboard row 3: cost + budget ──────────────────────────────────────
+    dashboard.addWidgets(
+      new cloudwatch.GraphWidget({
+        title: "Token Budget — Blocked Requests (hourly)",
+        left: [budgetBlocked],
+        leftAnnotations: [{ value: 10, label: "Alarm threshold", color: "#ff0000" }],
+        width: 12, height: 6,
+      }),
+      new cloudwatch.GraphWidget({
+        title: "Agent SFN Executions — Started vs Failed",
+        left: [
+          oo.agentExecutionSfn.metricStarted({ period: cdk.Duration.minutes(5) }),
+        ],
+        right: [
+          oo.agentExecutionSfn.metricFailed({ period: cdk.Duration.minutes(5) }),
+        ],
+        width: 12, height: 6,
+      }),
+    );
+
+    // ── Dashboard row 4: per-use-case quality ────────────────────────────────
+    // JudgeScore is emitted with a UseCaseId dimension — use SEARCH to aggregate
+    // all use cases into a single graph for quality trend monitoring.
+    dashboard.addWidgets(
+      new cloudwatch.TextWidget({
+        markdown: "## Per-Use-Case Quality (JudgeScore avg — higher is better)",
+        width: 24, height: 1,
+      }),
+    );
+    dashboard.addWidgets(
+      new cloudwatch.GraphWidget({
+        title: "Judge Score by Use Case (avg, 1h)",
+        left: [
+          new cloudwatch.MathExpression({
+            expression: `SEARCH('{${ns},UseCaseId} MetricName="JudgeScore"', 'Average', 3600)`,
+            label: "JudgeScore",
+            period: cdk.Duration.hours(1),
+          }),
+        ],
+        leftYAxis: { min: 1, max: 5 },
+        leftAnnotations: [{ value: 3, label: "Default HITL threshold", color: "#ff9900" }],
+        width: 12, height: 6,
+      }),
+      new cloudwatch.GraphWidget({
+        title: "Document Ingestion by Use Case (chunks indexed, 1h)",
+        left: [
+          new cloudwatch.MathExpression({
+            expression: `SEARCH('{${ns},UseCaseId} MetricName="ChunksIndexed"', 'Sum', 3600)`,
+            label: "ChunksIndexed",
+            period: cdk.Duration.hours(1),
+          }),
+        ],
+        width: 12, height: 6,
+      }),
+    );
+
+    new cdk.CfnOutput(this, "DashboardUrl", {
+      value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home#dashboards:name=accelerator-cfo-overview`,
+      exportName: "accelerator-cfo-dashboard-url",
+    });
+  }
+}

@@ -1,0 +1,105 @@
+# ADR-008 — Configurable Network Topology (`networkMode`)
+
+**Status:** Accepted  
+**Date:** 2026-06-16  
+**Deciders:** Platform team
+
+---
+
+## Context
+
+The Accelerator deploys an API Gateway endpoint that must be reachable only from within the corporate network (Landing Zone VPC). Enterprise deployments vary in how they enforce this:
+
+- Some allow a REGIONAL API Gateway (publicly resolvable, but restricted by resource policy and WAF).
+- Some require a fully PRIVATE endpoint (no public DNS entry; only reachable inside the VPC via a VPC endpoint).
+- Some require WAF coverage on private endpoints — which AWS does not support directly on private API Gateway.
+
+A single hardcoded topology cannot satisfy all three patterns.
+
+---
+
+## Decision
+
+Introduce a `networkMode` configuration parameter with three values:
+
+| Value | Topology |
+|---|---|
+| `regional-waf` | REGIONAL API Gateway + WAF WebACL on the API stage + `sourceVpce` resource policy |
+| `private` | PRIVATE API Gateway + no WAF + `sourceVpce` resource policy |
+| `private-alb-waf` | PRIVATE API Gateway + internal ALB + WAF on ALB + Cognito OIDC at ALB listener |
+
+All three modes enforce a `StringNotEquals aws:sourceVpce` DENY on the API Gateway resource policy, so the API is never directly reachable from outside the VPC regardless of mode.
+
+```mermaid
+flowchart LR
+    subgraph rw ["regional-waf (default)"]
+        direction TB
+        C1["Client (VPC)"]
+        W1["AWS WAF\nWebACL on API stage"]
+        A1["REGIONAL API Gateway\nsourceVpce resource policy"]
+        L1["Lambda"]
+        C1 --> W1 --> A1 --> L1
+    end
+
+    subgraph pv ["private"]
+        direction TB
+        C2["Client (VPC)"]
+        V2["execute-api VPC Endpoint"]
+        A2["PRIVATE API Gateway\nsourceVpce resource policy"]
+        L2["Lambda"]
+        C2 --> V2 --> A2 --> L2
+    end
+
+    subgraph pw ["private-alb-waf"]
+        direction TB
+        C3["Client (VPC)"]
+        W3["AWS WAF\non ALB"]
+        B3["Internal ALB\nCognito OIDC auth"]
+        V3["execute-api VPC Endpoint"]
+        A3["PRIVATE API Gateway"]
+        L3["Lambda"]
+        C3 --> W3 --> B3 --> V3 --> A3 --> L3
+    end
+```
+
+### Why a three-way enum rather than separate boolean flags
+
+Booleans like `enableWaf: true` and `privateEndpoint: true` produce four combinations, one of which (PRIVATE + WAF directly on API GW) is impossible on AWS. An enum prevents that invalid state from being expressed.
+
+### `private-alb-waf` architecture
+
+AWS does not allow WAF to be associated with private API Gateway endpoints. To achieve WAF coverage on a fully private deployment, an internal Application Load Balancer is placed in front of the API:
+
+```
+Client (in VPC)
+  → Internal ALB  [WAF enforced here]
+      → Cognito OIDC authentication (AuthenticateCognitoAction)
+          → Lambda target groups (router / registry / hitl)
+              → Private API Gateway (via VPC endpoint)
+```
+
+Benefits of this pattern over attaching WAF to API GW directly:
+- WAF is supported on ALB in all endpoint types.
+- Cognito authentication is offloaded to the ALB listener — tokens are validated before Lambda is invoked.
+- A single WAF WebACL protects all three API paths without per-resource configuration.
+
+Costs:
+- Additional ALB hourly charge (~$16–25/month depending on region and traffic).
+- ACM certificate required (`albCertificateArn` in config).
+- Cognito hosted domain required (auto-created for new pools; supply `cognitoUserPoolDomainPrefix` for existing pools).
+- ALB DNS name is the client entry point, not the API Gateway URL.
+
+### `regional-waf` as the default
+
+`regional-waf` is the default because it requires no ALB and no certificate, making it the lowest-friction starting point. Landing Zone security teams that require a fully private endpoint can switch to `private` or `private-alb-waf` by changing one line in `env.dev.json`.
+
+---
+
+## Consequences
+
+- `security.ts` conditionally sets `EndpointType.REGIONAL` or `EndpointType.PRIVATE` and conditionally creates a `CfnWebACLAssociation` only for `regional-waf`.
+- **Update (2026-09-30):** the REST API, its WAF association and the authorizer moved from `security.ts` into the `AcceleratorApi` construct (`src/infra/lib/constructs/accelerator-api.ts`), which `orchestration.ts` creates. API routes integrate with Orchestration's Lambdas, so keeping the API in Security made the two stacks depend on each other and `cdk synth` failed. Security still owns Cognito, the WAF ACL and the Cognito domain. The endpoint-type and WAF-association logic described above is unchanged.
+- `security.ts` conditionally creates a Cognito hosted domain (or references an existing one via `cognitoUserPoolDomainPrefix`) for `private-alb-waf`, and exports it as `cognitoDomain` on `SecurityOutputs`.
+- `orchestration.ts` conditionally creates the internal ALB, WAF association, ALB Cognito client, Lambda target groups, and HTTPS listener only when `networkMode === "private-alb-waf"`.
+- The API Gateway resource policy (DENY non-VPC + ALLOW all) is identical across all modes — ensuring VPC-only access regardless of which topology is chosen.
+- Switching `networkMode` is a destructive CDK change (API Gateway endpoint type cannot be updated in-place). Plan for stack replacement or blue/green if changing mode on a live deployment.

@@ -1,0 +1,993 @@
+"""
+Shared utilities — Accelerator Lambda functions.
+
+Provides:
+  logger / tracer / metrics  — Powertools singletons
+  invoke_model               — Bedrock Converse API (sync); auto-fails over to FALLBACK_MODEL_ID
+  invoke_model_stream        — Bedrock streaming (yields chunks); same failover behaviour
+  get_embedding              — Titan embedding
+  get_model_failure_count    — read today's failure counter (used by circuit breaker)
+  write_audit_record         — immutable audit log
+  ConversationStore          — DynamoDB short-term session memory (raw turns)
+  AgentCoreMemoryStore       — AgentCore long-term memory (extracted facts/prefs)
+  VectorStore                — abstract backend (OpenSearch or S3 Vectors)
+  get_vector_store()         — factory: reads VECTOR_STORE_BACKEND env var
+  CostEnforcer               — per-user + global token budgets
+  success / error            — API Gateway response helpers
+"""
+
+import json
+import os
+import random
+import time as _time
+from collections.abc import Generator
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+from urllib.parse import urljoin
+from urllib.request import Request, urlopen
+
+import boto3
+from aws_lambda_powertools import Logger, Metrics, Tracer
+from aws_lambda_powertools.metrics import MetricUnit
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+# ── Powertools singletons ────────────────────────────────────────────────────
+logger  = Logger()
+tracer  = Tracer()
+metrics = Metrics(namespace="GenAIAccelerator")
+
+# ── Retry / backoff ───────────────────────────────────────────────────────────
+# Standard mode adds full jitter to exponential backoff, preventing concurrent
+# Lambda invocations from retrying in lockstep after a throttle.
+_BEDROCK_RETRY_CONFIG = Config(retries={"mode": "standard", "max_attempts": 3})
+# Upper bound on the random sleep inserted before switching to the fallback model.
+# Applied after boto3 has already exhausted its retries on the primary model.
+_FAILOVER_JITTER_SECS = 1.0
+
+
+# ── AWS clients ───────────────────────────────────────────────────────────────
+def get_bedrock_client():
+    return boto3.client(
+        "bedrock-runtime",
+        region_name=os.environ.get("AWS_REGION", "eu-west-1"),
+        config=_BEDROCK_RETRY_CONFIG,
+    )
+
+def get_bedrock_agent_client():
+    return boto3.client(
+        "bedrock-agent-runtime",
+        region_name=os.environ.get("AWS_REGION", "eu-west-1"),
+        config=_BEDROCK_RETRY_CONFIG,
+    )
+
+def get_bedrock_prompt_mgmt_client():
+    # bedrock-agent (control plane) — distinct from bedrock-agent-runtime (invocation plane)
+    return boto3.client(
+        "bedrock-agent",
+        region_name=os.environ.get("AWS_REGION", "eu-west-1"),
+        config=_BEDROCK_RETRY_CONFIG,
+    )
+
+def get_s3_client():              return boto3.client("s3")
+def get_dynamodb_resource():      return boto3.resource("dynamodb")
+def get_lambda_client():          return boto3.client("lambda")
+def get_sns_client():             return boto3.client("sns")
+def get_agentcore_client():       return boto3.client("bedrock-agentcore",         region_name=os.environ.get("AWS_REGION", "eu-west-1"))
+def get_agentcore_control_client(): return boto3.client("bedrock-agentcore-control", region_name=os.environ.get("AWS_REGION", "eu-west-1"))
+def get_s3vectors_client():       return boto3.client("s3vectors",                  region_name=os.environ.get("AWS_REGION", "eu-west-1"))
+def get_sfn_client():             return boto3.client("stepfunctions")
+def get_comprehend_client():      return boto3.client("comprehend")
+
+
+# ── Bedrock Prompt Management ─────────────────────────────────────────────────
+_PROMPT_CACHE: dict[str, tuple[str, float]] = {}  # key → (text, expiry)
+_PROMPT_CACHE_TTL = 300  # 5 minutes — balance freshness vs API cost
+
+
+def resolve_prompt(
+    prompt_id: str,
+    prompt_version: str = "1",
+    variables: dict | None = None,
+) -> str | None:
+    """Fetch a prompt from Bedrock Prompt Management, substitute variables, cache result.
+
+    Variables in the Bedrock template use {{varName}} syntax.
+    Built-in variables always injected: date, promptId, promptVersion.
+
+    Returns None on any error so callers can fall back to their hardcoded default.
+    """
+    cache_key = f"{prompt_id}:{prompt_version}"
+    cached_text, expiry = _PROMPT_CACHE.get(cache_key, (None, 0.0))
+    if cached_text and _time.time() < expiry:
+        template = cached_text
+    else:
+        try:
+            client   = get_bedrock_prompt_mgmt_client()
+            response = client.get_prompt(
+                promptIdentifier=prompt_id,
+                promptVersion=prompt_version,
+            )
+            variant  = response.get("variants", [{}])[0]
+            template = variant.get("templateConfiguration", {}).get("text", {}).get("text")
+            if not template:
+                logger.warning("bedrock_prompt_empty", extra=dict(prompt_id=prompt_id))
+                return None
+            _PROMPT_CACHE[cache_key] = (template, _time.time() + _PROMPT_CACHE_TTL)
+        except Exception:
+            logger.exception("bedrock_prompt_resolve_error",
+                             extra=dict(prompt_id=prompt_id, version=prompt_version))
+            metrics.add_metric("PromptResolveFailed", MetricUnit.Count, 1)
+            return None
+
+    # Substitute variables — built-ins plus caller-supplied
+    all_vars = {
+        "date": datetime.now(UTC).strftime("%Y-%m-%d"),
+        "promptId": prompt_id,
+        "promptVersion": prompt_version,
+        **(variables or {}),
+    }
+    for name, value in all_vars.items():
+        template = template.replace(f"{{{{{name}}}}}", str(value))
+
+    return template
+
+
+def build_prompt_variables(
+    user_id: str = "",
+    use_case_id: str = "",
+    session_id: str = "",
+    language: str = "en",
+    **extra: str,
+) -> dict:
+    """Build the standard variable dict to pass into resolve_prompt().
+
+    Covers all variables declared as standard in AcceleratorPrompt:
+      {{userName}}   — authenticated user sub / IAM principal
+      {{useCaseId}}  — use case slug (e.g. "hr-assistant")
+      {{sessionId}}  — conversation session ID (empty for single-turn)
+      {{language}}   — BCP-47 language code from Comprehend pre-validation
+
+    resolve_prompt() adds {{date}}, {{promptId}}, {{promptVersion}} automatically,
+    so those do not need to be included here.
+
+    Pass extra keyword arguments for use-case-specific variables declared in
+    the prompt template (e.g. build_prompt_variables(..., department="Finance")).
+
+    Usage:
+        system_prompt = resolve_prompt(
+            prompt_id,
+            prompt_version,
+            build_prompt_variables(
+                user_id=user_id,
+                use_case_id=use_case_id,
+                session_id=session_id or "",
+                language=detected_language,
+            ),
+        )
+    """
+    return {
+        "userName":  user_id,
+        "useCaseId": use_case_id,
+        "sessionId": session_id or "",
+        "language":  language,
+        **extra,
+    }
+
+
+# ── Model failover helpers ────────────────────────────────────────────────────
+# Errors where Bedrock is unavailable or overloaded — safe to retry on another model.
+_RETRYABLE_BEDROCK_ERRORS = frozenset({
+    "ThrottlingException",
+    "ModelNotReadyException",
+    "ModelErrorException",
+    "ServiceUnavailableException",
+    "ModelTimeoutException",
+})
+
+
+def _is_model_failover_error(exc: ClientError) -> bool:
+    return exc.response["Error"]["Code"] in _RETRYABLE_BEDROCK_ERRORS
+
+
+def _record_model_failure(model_id: str) -> None:
+    """Increment today's invocation-failure counter for a model.
+
+    Stored in COST_BUDGET_TABLE with key model-failure:{modelId}:{date}.
+    The circuit breaker reads these counters to decide when to promote the fallback.
+    """
+    try:
+        import time
+        table = get_dynamodb_resource().Table(
+            os.environ.get("COST_BUDGET_TABLE", "accelerator-cost-budgets")
+        )
+        key = f"model-failure:{model_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
+        table.update_item(
+            Key={"budgetKey": key},
+            UpdateExpression="ADD failureCount :one SET #ttl = :ttl",
+            ExpressionAttributeNames={"#ttl": "ttl"},
+            ExpressionAttributeValues={":one": 1, ":ttl": int(time.time()) + 172800},
+        )
+    except Exception:
+        logger.exception("model_failure_record_error")
+
+
+def get_model_failure_count(model_id: str) -> int:
+    """Return today's invocation-failure count for a model.
+
+    Called by the circuit breaker Lambda to decide whether to promote the fallback model.
+    """
+    try:
+        table = get_dynamodb_resource().Table(
+            os.environ.get("COST_BUDGET_TABLE", "accelerator-cost-budgets")
+        )
+        key = f"model-failure:{model_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
+        resp = table.get_item(Key={"budgetKey": key})
+        return int(resp.get("Item", {}).get("failureCount", 0))
+    except Exception:
+        logger.exception("model_failure_read_error")
+        return 0
+
+
+# ── Bedrock: synchronous invoke ───────────────────────────────────────────────
+@tracer.capture_method
+def invoke_model(
+    model_id: str,
+    messages: list[dict],
+    system_prompt: str | None = None,
+    max_tokens: int = 2048,
+    temperature: float = 0.0,
+    guardrail_id: str | None = None,
+    fallback_model_id: str | None = None,
+) -> dict:
+    """Invoke a Bedrock model via the Converse API. Returns content + usage + modelUsed.
+
+    On ThrottlingException / ModelNotReadyException / ModelErrorException /
+    ServiceUnavailableException / ModelTimeoutException the call is retried once on
+    fallback_model_id (if provided) or the FALLBACK_MODEL_ID env var.  Callers that
+    hold a per-use-case fallback should pass it explicitly; the env var is the
+    platform-level default.
+    """
+    client = get_bedrock_client()
+    kwargs: dict[str, Any] = {
+        "modelId": model_id,
+        "messages": messages,
+        "inferenceConfig": {"maxTokens": max_tokens, "temperature": temperature},
+    }
+    if system_prompt:
+        kwargs["system"] = [{"text": system_prompt}]
+
+    gid = guardrail_id or os.environ.get("GUARDRAIL_ID", "")
+    if gid:
+        kwargs["guardrailConfig"] = {
+            "guardrailIdentifier": gid,
+            "guardrailVersion": "DRAFT",
+            "trace": "enabled",
+        }
+
+    effective_model = model_id
+    try:
+        response = client.converse(**kwargs)
+    except ClientError as exc:
+        fallback = fallback_model_id or os.environ.get("FALLBACK_MODEL_ID", "")
+        if _is_model_failover_error(exc) and fallback and fallback != model_id:
+            logger.warning("model_failover_triggered", extra=dict(
+                primary=model_id, fallback=fallback,
+                error_code=exc.response["Error"]["Code"],
+            ))
+            metrics.add_metric("ModelFailover", MetricUnit.Count, 1)
+            _record_model_failure(model_id)
+            _time.sleep(random.uniform(0, _FAILOVER_JITTER_SECS))
+            effective_model = fallback
+            kwargs["modelId"] = fallback
+            response = client.converse(**kwargs)
+        else:
+            raise
+
+    # When model_id is a routing profile ARN, Bedrock resolves it to a specific
+    # foundation model. The actual invoked model is returned in the response header.
+    invoked_model_id = (
+        response.get("ResponseMetadata", {})
+        .get("HTTPHeaders", {})
+        .get("x-amzn-bedrock-invoked-model-id", effective_model)
+    )
+    if invoked_model_id != model_id:
+        logger.info("prompt_routing_resolved", extra=dict(
+            requested=model_id, invoked=invoked_model_id,
+        ))
+        metrics.add_metric("PromptRoutingResolved", MetricUnit.Count, 1)
+
+    input_tokens  = response["usage"]["inputTokens"]
+    output_tokens = response["usage"]["outputTokens"]
+
+    metrics.add_metric("InputTokens",  MetricUnit.Count, input_tokens)
+    metrics.add_metric("OutputTokens", MetricUnit.Count, output_tokens)
+    logger.debug("bedrock_invoke", extra=dict(
+        model_id=invoked_model_id, input_tokens=input_tokens,
+        output_tokens=output_tokens, stop_reason=response["stopReason"],
+    ))
+    return {
+        "content":    response["output"]["message"]["content"][0]["text"],
+        "usage":      response["usage"],
+        "stopReason": response["stopReason"],
+        "modelUsed":  invoked_model_id,
+    }
+
+
+# ── Bedrock: streaming invoke ─────────────────────────────────────────────────
+def invoke_model_stream(
+    model_id: str,
+    messages: list[dict],
+    system_prompt: str | None = None,
+    max_tokens: int = 2048,
+    guardrail_id: str | None = None,
+    fallback_model_id: str | None = None,
+) -> Generator[str, None, dict]:
+    """
+    Stream tokens from Bedrock. Yields text chunks as they arrive.
+
+    Retries with fallback_model_id (or FALLBACK_MODEL_ID env var) if the initial
+    converse_stream call fails before any chunks are yielded.  Same failure-counter
+    logic as invoke_model.
+
+    Usage:
+        for chunk in invoke_model_stream(...):
+            send_to_websocket(chunk)
+    """
+    client = get_bedrock_client()
+    kwargs: dict[str, Any] = {
+        "modelId": model_id,
+        "messages": messages,
+        "inferenceConfig": {"maxTokens": max_tokens, "temperature": 0.0},
+    }
+    if system_prompt:
+        kwargs["system"] = [{"text": system_prompt}]
+
+    gid = guardrail_id or os.environ.get("GUARDRAIL_ID", "")
+    if gid:
+        kwargs["guardrailConfig"] = {
+            "guardrailIdentifier": gid,
+            "guardrailVersion": "DRAFT",
+            "trace": "enabled",
+        }
+
+    effective_model = model_id
+    try:
+        response = client.converse_stream(**kwargs)
+    except ClientError as exc:
+        fallback = fallback_model_id or os.environ.get("FALLBACK_MODEL_ID", "")
+        if _is_model_failover_error(exc) and fallback and fallback != model_id:
+            logger.warning("model_failover_triggered_stream", extra=dict(
+                primary=model_id, fallback=fallback,
+                error_code=exc.response["Error"]["Code"],
+            ))
+            metrics.add_metric("ModelFailover", MetricUnit.Count, 1)
+            _record_model_failure(model_id)
+            _time.sleep(random.uniform(0, _FAILOVER_JITTER_SECS))
+            effective_model = fallback
+            kwargs["modelId"] = fallback
+            response = client.converse_stream(**kwargs)
+        else:
+            raise
+
+    # When model_id is a routing profile ARN, Bedrock resolves it to a specific
+    # foundation model. The actual invoked model is returned in the response header.
+    invoked_model_id = (
+        response.get("ResponseMetadata", {})
+        .get("HTTPHeaders", {})
+        .get("x-amzn-bedrock-invoked-model-id", effective_model)
+    )
+    if invoked_model_id != model_id:
+        logger.info("prompt_routing_resolved", extra=dict(
+            requested=model_id, invoked=invoked_model_id,
+        ))
+        metrics.add_metric("PromptRoutingResolved", MetricUnit.Count, 1)
+
+    input_tokens = output_tokens = 0
+
+    for event in response["stream"]:
+        if "contentBlockDelta" in event:
+            delta = event["contentBlockDelta"].get("delta", {})
+            if "text" in delta:
+                yield delta["text"]
+        elif "metadata" in event:
+            usage = event["metadata"].get("usage", {})
+            input_tokens  = usage.get("inputTokens", 0)
+            output_tokens = usage.get("outputTokens", 0)
+
+    metrics.add_metric("InputTokens",  MetricUnit.Count, input_tokens)
+    metrics.add_metric("OutputTokens", MetricUnit.Count, output_tokens)
+    return {"inputTokens": input_tokens, "outputTokens": output_tokens,
+            "modelUsed": invoked_model_id}
+
+
+# ── Embeddings ────────────────────────────────────────────────────────────────
+@tracer.capture_method
+def get_embedding(text: str) -> list[float]:
+    client   = get_bedrock_client()
+    model_id = os.environ["EMBEDDING_MODEL_ID"]
+    response = client.invoke_model(
+        modelId=model_id,
+        # Titan Embed Text v2 limit is 8192 tokens; 8000 chars is a conservative
+        # proxy (tokens can't be counted cheaply without the tokeniser).
+        body=json.dumps({"inputText": text[:8000]}),
+        contentType="application/json",
+        accept="application/json",
+    )
+    return json.loads(response["body"].read())["embedding"]
+
+
+# ── Conversation Store ────────────────────────────────────────────────────────
+class ConversationStore:
+    """
+    Manages multi-turn conversation history in DynamoDB.
+
+    Schema:
+      PK: sessionId  (userId:useCaseId)
+      SK: turnIndex  (integer, ascending)
+      role:          "user" | "assistant"
+      content:       str
+      ttl:           epoch seconds (7-day TTL by default)
+    """
+    def __init__(self, session_id: str, max_turns: int = 20, ttl_days: int = 7):
+        self.session_id = session_id
+        self.max_turns  = max_turns
+        self._ttl_secs  = ttl_days * 86400
+        self._table     = get_dynamodb_resource().Table(
+            os.environ.get("CONVERSATION_TABLE", "accelerator-conversations")
+        )
+
+    @classmethod
+    def session_id_for(cls, user_id: str, use_case_id: str) -> str:
+        import hashlib
+        return hashlib.sha256(f"{user_id}:{use_case_id}".encode()).hexdigest()[:32]
+
+    def get_history(self) -> list[dict]:
+        """Return messages in Bedrock Converse format (role + content array)."""
+        import boto3.dynamodb.conditions as C
+        # Each turn is stored as two DynamoDB items (user row + assistant row),
+        # so the Limit is doubled.
+        resp = self._table.query(
+            KeyConditionExpression=C.Key("sessionId").eq(self.session_id),
+            ScanIndexForward=True,
+            Limit=self.max_turns * 2,
+        )
+        return [
+            {"role": item["role"], "content": [{"text": item["content"]}]}
+            for item in resp.get("Items", [])
+        ]
+
+    def append(self, role: str, content: str) -> None:
+        """Append a turn. Prunes oldest turns if over max_turns."""
+        import time
+
+        import boto3.dynamodb.conditions as C
+
+        # Get current turn count
+        resp  = self._table.query(
+            KeyConditionExpression=C.Key("sessionId").eq(self.session_id),
+            Select="COUNT",
+        )
+        count = resp.get("Count", 0)
+
+        # Must prune a user+assistant pair (2 items) together: Bedrock Converse API
+        # requires history to start with a "user" message and alternate roles.
+        # Deleting a single item would leave an assistant message at the head.
+        if count >= self.max_turns * 2:
+            old = self._table.query(
+                KeyConditionExpression=C.Key("sessionId").eq(self.session_id),
+                ScanIndexForward=True,
+                Limit=2,
+            )
+            for item in old.get("Items", []):
+                self._table.delete_item(
+                    Key={"sessionId": self.session_id, "turnIndex": item["turnIndex"]}
+                )
+            count -= 2
+
+        ttl = int(time.time()) + self._ttl_secs
+        self._table.put_item(Item={
+            "sessionId":  self.session_id,
+            "turnIndex":  count,
+            "role":       role,
+            "content":    content,
+            "createdAt":  datetime.now(UTC).isoformat(),
+            "ttl":        ttl,
+        })
+
+    def clear(self) -> None:
+        """Clear all turns for this session."""
+        import boto3.dynamodb.conditions as C
+        resp = self._table.query(
+            KeyConditionExpression=C.Key("sessionId").eq(self.session_id)
+        )
+        with self._table.batch_writer() as batch:
+            for item in resp.get("Items", []):
+                batch.delete_item(
+                    Key={"sessionId": self.session_id, "turnIndex": item["turnIndex"]}
+                )
+
+
+# ── AgentCore Memory Store ───────────────────────────────────────────────────
+class AgentCoreMemoryStore:
+    """
+    Long-term memory backed by Amazon Bedrock AgentCore Memory (GA).
+
+    Complements ConversationStore: ConversationStore holds raw ordered turns for
+    Bedrock Converse API injection (short-term, session-scoped). This class feeds
+    AgentCore's background extraction pipeline so it can build user-preference and
+    summary records that persist across sessions.
+
+    Usage in the router:
+      - retrieve_memories() at session start → inject into system prompt
+      - store_event()  after each turn      → feeds extraction (fire-and-forget)
+
+    Requires env var: AGENTCORE_MEMORY_ID
+    """
+
+    def __init__(self, memory_id: str | None = None):
+        self._memory_id = memory_id or os.environ.get("AGENTCORE_MEMORY_ID", "")
+
+    def is_enabled(self) -> bool:
+        return bool(self._memory_id)
+
+    @tracer.capture_method
+    def store_event(self, session_id: str, user_id: str,
+                    user_msg: str, assistant_msg: str) -> None:
+        """Feed a conversation turn into the AgentCore extraction pipeline.
+
+        Fire-and-forget — errors are logged but never raised to the caller.
+        """
+        if not self.is_enabled():
+            return
+        try:
+            get_agentcore_client().create_event(
+                memoryId=self._memory_id,
+                actorId=user_id,
+                sessionId=session_id,
+                eventTimestamp=datetime.now(UTC),
+                payload=[
+                    {"conversational": {"content": {"text": user_msg},      "role": "USER"}},
+                    {"conversational": {"content": {"text": assistant_msg},  "role": "ASSISTANT"}},
+                ],
+            )
+            logger.debug("agentcore_event_stored",
+                         extra=dict(session_id=session_id, user_id=user_id))
+        except Exception:
+            logger.exception("agentcore_store_event_error")
+
+    @tracer.capture_method
+    def retrieve_memories(self, user_id: str, query: str, top_k: int = 5) -> list[str]:
+        """Retrieve extracted long-term memories relevant to this query.
+
+        Returns plain-text strings ready for system-prompt injection.
+        """
+        if not self.is_enabled():
+            return []
+        try:
+            response = get_agentcore_client().retrieve_memory_records(
+                memoryId=self._memory_id,
+                namespace=f"/users/{user_id}/",
+                searchCriteria={"searchQuery": query, "topK": top_k},
+            )
+            return [
+                r.get("content", {}).get("text", "")
+                for r in response.get("memoryRecords", [])
+                if r.get("content", {}).get("text")
+            ]
+        except Exception:
+            logger.exception("agentcore_retrieve_memories_error")
+            return []
+
+
+# ── Vector Store abstraction ──────────────────────────────────────────────────
+class VectorStore:
+    """
+    Abstract vector store. Use get_vector_store() to get the right implementation.
+
+    Implementations must provide:
+      index_chunk(index_name, chunk_id, doc)         → None
+      delete_by_document(index_name, doc_id, keys?)  → int (count deleted)
+      query(index_name, query_vector, top_k)         → (chunks, sources)
+
+    Select backend via VECTOR_STORE_BACKEND env var:
+      "s3vectors"   (default) → S3VectorStore
+      "opensearch"            → OpenSearchVectorStore
+    """
+
+    def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
+        raise NotImplementedError
+
+    def delete_by_document(self, index_name: str, doc_id: str,
+                           chunk_keys: list[str] | None = None) -> int:
+        raise NotImplementedError
+
+    def query(self, index_name: str, query_vector: list[float],
+              top_k: int) -> tuple[list[dict], list[str]]:
+        raise NotImplementedError
+
+
+class OpenSearchVectorStore(VectorStore):
+    """Amazon OpenSearch Serverless vector store."""
+
+    def __init__(self) -> None:
+        self._endpoint = os.environ.get("OPENSEARCH_ENDPOINT", "")
+        self._region   = os.environ.get("AWS_REGION", "eu-west-1")
+
+    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+        session     = boto3.Session()
+        credentials = session.get_credentials().get_frozen_credentials()
+        url         = urljoin(f"https://{self._endpoint}", path)
+        payload     = json.dumps(body).encode() if body else b""
+        aws_req = AWSRequest(method=method, url=url, data=payload,
+                             headers={"Content-Type": "application/json"})
+        SigV4Auth(credentials, "aoss", self._region).add_auth(aws_req)
+        req = Request(url, data=payload, headers=dict(aws_req.headers), method=method)
+        # url is hardcoded to https:// above
+        with urlopen(req, timeout=30) as resp:  # nosec B310
+            return json.loads(resp.read())
+
+    def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
+        self._request("PUT", f"/{index_name}/_doc/{chunk_id}", doc)
+
+    def delete_by_document(self, index_name: str, doc_id: str,
+                           chunk_keys: list[str] | None = None) -> int:
+        try:
+            resp = self._request("POST", f"/{index_name}/_delete_by_query", {
+                "query": {"term": {"documentId": doc_id}}
+            })
+            return resp.get("deleted", 0)
+        except Exception as exc:
+            logger.warning("opensearch_delete_error", extra=dict(error=str(exc)))
+            return 0
+
+    def query(self, index_name: str, query_vector: list[float],
+              top_k: int) -> tuple[list[dict], list[str]]:
+        response = self._request("POST", f"/{index_name}/_search", {
+            "size": top_k,
+            "query": {"knn": {"embedding": {"vector": query_vector, "k": top_k}}},
+            "_source": ["text", "source", "title", "page"],
+        })
+        chunks, sources = [], []
+        for hit in response.get("hits", {}).get("hits", []):
+            src = hit["_source"]
+            chunks.append({
+                "text":   src.get("text", ""),
+                "source": src.get("source", "unknown"),
+                "title":  src.get("title", ""),
+                "page":   src.get("page"),
+                "score":  hit.get("_score", 0),
+            })
+            ref = src.get("source", "")
+            if ref and ref not in sources:
+                sources.append(ref)
+        return chunks, sources
+
+
+class S3VectorStore(VectorStore):
+    """
+    Amazon S3 Vectors vector store (GA as of 2025-07-15).
+
+    One S3 vector bucket is shared across all indexes. Each knowledge index maps
+    to a named S3 Vectors index inside that bucket, created lazily on first write.
+
+    Metadata layout:
+      Filterable (≤2 KB/vector):  documentId, useCaseId, source
+      Non-filterable (10 keys):   text, title, chunkType, parentId, sectionIdx,
+                                  childIdx, chunkIndex, ingestedAt
+
+    Stale chunk deletion: pass chunk_keys (list of chunk IDs stored in DynamoDB)
+    to delete_by_document() for direct deletion. Omitting chunk_keys causes a
+    query-based fallback limited to topK=100 — suitable only for small documents.
+    See ADR-007 for the tradeoff discussion.
+
+    Requires env var: S3_VECTOR_BUCKET_NAME
+    """
+
+    _NON_FILTERABLE_KEYS = [
+        "text", "title", "chunkType", "parentId",
+        "sectionIdx", "childIdx", "chunkIndex", "ingestedAt",
+    ]
+
+    def __init__(self) -> None:
+        self._client = get_s3vectors_client()
+        self._bucket = os.environ.get("S3_VECTOR_BUCKET_NAME", "")
+
+    def _ensure_index(self, index_name: str, dimension: int) -> None:
+        """Create the S3 Vectors index on first use, sized to the embedding model's output.
+
+        The dimension comes from the vector being written, so the index always matches
+        EMBEDDING_MODEL_ID (Titan Embed Text v2 returns 1024 by default).
+        """
+        try:
+            self._client.get_index(
+                vectorBucketName=self._bucket,
+                indexName=index_name,
+            )
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            if code in ("ResourceNotFoundException", "NoSuchVectorIndex", "404"):
+                self._client.create_index(
+                    vectorBucketName=self._bucket,
+                    indexName=index_name,
+                    dimension=dimension,
+                    distanceMetric="cosine",
+                    dataType="float32",
+                    metadataConfiguration={
+                        "nonFilterableMetadataKeys": self._NON_FILTERABLE_KEYS,
+                    },
+                )
+                logger.info("s3vectors_index_created",
+                            extra=dict(bucket=self._bucket, index=index_name))
+            else:
+                raise
+
+    def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
+        embedding = doc.get("embedding", [])
+        self._ensure_index(index_name, len(embedding))
+        filterable = {
+            "documentId": doc.get("documentId", ""),
+            "useCaseId":  doc.get("useCaseId", ""),
+            "source":     str(doc.get("source", ""))[:200],
+        }
+        non_filterable = {
+            k: doc[k] for k in self._NON_FILTERABLE_KEYS if k in doc
+        }
+        metadata = {**filterable, **non_filterable}
+        self._client.put_vectors(
+            vectorBucketName=self._bucket,
+            indexName=index_name,
+            vectors=[{
+                "key":      chunk_id,
+                "data":     {"float32": embedding},
+                "metadata": metadata,
+            }],
+        )
+
+    def delete_by_document(self, index_name: str, doc_id: str,
+                           chunk_keys: list[str] | None = None) -> int:
+        if chunk_keys:
+            # Direct delete by tracked keys (preferred path)
+            deleted = 0
+            for i in range(0, len(chunk_keys), 500):  # API max: 500/call
+                self._client.delete_vectors(
+                    vectorBucketName=self._bucket,
+                    indexName=index_name,
+                    keys=chunk_keys[i:i + 500],
+                )
+                deleted += len(chunk_keys[i:i + 500])
+            return deleted
+
+        # Fallback: query-based deletion capped at topK=100
+        try:
+            index = self._client.get_index(vectorBucketName=self._bucket, indexName=index_name)
+            zero_vector = [0.0] * index["index"]["dimension"]
+            response = self._client.query_vectors(
+                vectorBucketName=self._bucket,
+                indexName=index_name,
+                queryVector={"float32": zero_vector},
+                topK=100,
+                returnMetadata=True,
+                filter={"documentId": {"$eq": doc_id}},
+            )
+            keys = [v["key"] for v in response.get("vectors", [])]
+            if not keys:
+                return 0
+            self._client.delete_vectors(
+                vectorBucketName=self._bucket,
+                indexName=index_name,
+                keys=keys,
+            )
+            logger.warning("s3vectors_delete_fallback",
+                           extra=dict(doc_id=doc_id, deleted=len(keys),
+                                      note="capped at 100 — pass chunk_keys for large docs"))
+            return len(keys)
+        except Exception as exc:
+            logger.warning("s3vectors_delete_error", extra=dict(error=str(exc)))
+            return 0
+
+    def query(self, index_name: str, query_vector: list[float],
+              top_k: int) -> tuple[list[dict], list[str]]:
+        try:
+            response = self._client.query_vectors(
+                vectorBucketName=self._bucket,
+                indexName=index_name,
+                queryVector={"float32": query_vector},
+                topK=min(top_k, 100),  # S3 Vectors hard limit
+                returnMetadata=True,
+                returnDistance=True,
+            )
+        except Exception as exc:
+            logger.warning("s3vectors_query_error", extra=dict(error=str(exc)))
+            return [], []
+
+        chunks, sources = [], []
+        for v in response.get("vectors", []):
+            meta = v.get("metadata", {})
+            distance = v.get("distance", 1.0)
+            chunks.append({
+                "text":   meta.get("text", ""),
+                "source": meta.get("source", "unknown"),
+                "title":  meta.get("title", ""),
+                "page":   meta.get("page"),
+                "score":  round(1.0 - distance, 6),  # cosine distance → similarity
+            })
+            ref = meta.get("source", "")
+            if ref and ref not in sources:
+                sources.append(ref)
+        return chunks, sources
+
+
+def get_vector_store() -> VectorStore:
+    """Factory: returns the configured vector store backend."""
+    backend = os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
+    if backend == "opensearch":
+        return OpenSearchVectorStore()
+    return S3VectorStore()
+
+
+# ── Cost Enforcer ─────────────────────────────────────────────────────────────
+class CostEnforcer:
+    """
+    Tracks daily token usage and enforces per-user and global budgets.
+
+    Uses DynamoDB atomic counters — safe for concurrent Lambda invocations.
+    """
+    def __init__(self):
+        self._table = get_dynamodb_resource().Table(
+            os.environ.get("COST_BUDGET_TABLE", "accelerator-cost-budgets")
+        )
+        self._global_budget  = int(os.environ.get("GLOBAL_DAILY_TOKEN_BUDGET", "5000000"))
+        self._per_user_budget = int(os.environ.get("PER_USER_DAILY_TOKEN_BUDGET", "100000"))
+
+    def _today_key(self, prefix: str) -> str:
+        return f"{prefix}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
+
+    def _ttl(self) -> int:
+        import time
+        return int(time.time()) + 90000  # 25 hours
+
+    def check_budget(self, user_id: str) -> tuple[bool, str]:
+        """
+        Returns (allowed: bool, reason: str).
+
+        Call BEFORE invoking any LLM.
+        """
+        for key, budget, label in [
+            (self._today_key(f"user:{user_id}"), self._per_user_budget, "user daily"),
+            (self._today_key("global"),          self._global_budget,   "global daily"),
+        ]:
+            try:
+                resp  = self._table.get_item(Key={"budgetKey": key})
+                used  = int(resp.get("Item", {}).get("tokensUsed", 0))
+                if used >= budget:
+                    logger.warning("budget_exceeded",
+                                   extra=dict(key=key, used=used, budget=budget))
+                    metrics.add_metric("BudgetExceeded", MetricUnit.Count, 1)
+                    return False, f"Your {label} token budget has been reached. Try again tomorrow."
+            except Exception:
+                logger.exception("cost_enforcer_check_error")
+        return True, ""
+
+    def check_use_case_budget(self, use_case_id: str, budget: int) -> tuple[bool, str]:
+        """Check whether this use case has hit its own daily token ceiling.
+
+        Called AFTER the use case is resolved, so separate from check_budget.
+        """
+        if budget <= 0:
+            return True, ""
+        key = self._today_key(f"usecase:{use_case_id}")
+        try:
+            resp = self._table.get_item(Key={"budgetKey": key})
+            used = int(resp.get("Item", {}).get("tokensUsed", 0))
+            if used >= budget:
+                logger.warning("use_case_budget_exceeded",
+                               extra=dict(use_case_id=use_case_id, used=used, budget=budget))
+                metrics.add_metric("BudgetExceeded", MetricUnit.Count, 1)
+                return False, (f"The '{use_case_id}' daily token budget has been reached. "
+                               "Try again tomorrow.")
+        except Exception:
+            logger.exception("cost_enforcer_use_case_check_error")
+        return True, ""
+
+    def record_usage(self, user_id: str, tokens: int, use_case_id: str = "") -> None:
+        """Atomically increment usage counters after a successful inference."""
+        ttl  = self._ttl()
+        keys = [
+            self._today_key(f"user:{user_id}"),
+            self._today_key("global"),
+        ]
+        if use_case_id:
+            keys.append(self._today_key(f"usecase:{use_case_id}"))
+
+        for key in keys:
+            try:
+                self._table.update_item(
+                    Key={"budgetKey": key},
+                    UpdateExpression="ADD tokensUsed :t SET #ttl = :ttl",
+                    ExpressionAttributeNames={"#ttl": "ttl"},
+                    ExpressionAttributeValues={":t": tokens, ":ttl": ttl},
+                )
+            except Exception:
+                logger.exception("cost_enforcer_record_error", extra=dict(key=key))
+
+
+# ── PII scrubbing ─────────────────────────────────────────────────────────────
+def scrub_pii(text: str) -> str:
+    """Replace Comprehend-detected PII entities with [REDACTED:<TYPE>] tokens.
+
+    Enabled when ENABLE_PII_SCRUBBING=true. Fails open — returns original text
+    on any Comprehend error so audit writes are never blocked.
+    """
+    if os.environ.get("ENABLE_PII_SCRUBBING", "false").lower() != "true":
+        return text
+    if not text:
+        return text
+    try:
+        response = get_comprehend_client().detect_pii_entities(
+            Text=text[:100_000],  # Comprehend 100 KB hard limit
+            LanguageCode="en",
+        )
+        entities = sorted(
+            response.get("Entities", []),
+            key=lambda e: e["BeginOffset"],
+            reverse=True,  # replace from end → start so offsets stay valid
+        )
+        chars = list(text)
+        for entity in entities:
+            chars[entity["BeginOffset"]:entity["EndOffset"]] = list(
+                f"[REDACTED:{entity['Type']}]"
+            )
+        return "".join(chars)
+    except Exception:
+        logger.exception("pii_scrub_error")
+        return text  # fail open — don't block the audit write
+
+
+# ── DynamoDB helpers ──────────────────────────────────────────────────────────
+def write_audit_record(record: dict) -> None:
+    import time as _t
+    if os.environ.get("ENABLE_PII_SCRUBBING", "false").lower() == "true":
+        record = {
+            **record,
+            **({"query": scrub_pii(record["query"])} if "query" in record else {}),
+            **({"answer": scrub_pii(record["answer"])} if "answer" in record else {}),
+        }
+    dynamodb = get_dynamodb_resource()
+    table    = dynamodb.Table(os.environ["METRICS_TABLE"])
+    now      = datetime.now(UTC)
+    table.put_item(Item={
+        "pk":        f"REQUEST#{record.get('requestId','unknown')}",
+        "sk":        now.isoformat(),
+        "date":      now.strftime("%Y-%m-%d"),
+        "timestamp": now.isoformat(),
+        "ttl":       int(_t.time()) + (90 * 86400),  # 90-day expiry
+        **{k: (Decimal(str(v)) if isinstance(v, float) else v)
+           for k, v in record.items()},
+    })
+
+
+# ── API Gateway response helpers ──────────────────────────────────────────────
+def success(body: Any, status_code: int = 200) -> dict:
+    return {
+        "statusCode": status_code,
+        "headers": {
+            "Content-Type": "application/json",
+            "X-Accelerator-Version": "2.0",
+            "Access-Control-Allow-Origin": "*",
+        },
+        "body": json.dumps(body, default=str),
+    }
+
+def error(message: str, status_code: int = 500, details: Any = None) -> dict:
+    body: dict[str, Any] = {"error": message}
+    if details:
+        body["details"] = details
+    return {
+        "statusCode": status_code,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(body),
+    }

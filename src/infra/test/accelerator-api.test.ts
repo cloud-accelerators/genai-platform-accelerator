@@ -1,0 +1,76 @@
+import * as cdk from 'aws-cdk-lib';
+import * as apigateway from 'aws-cdk-lib/aws-apigateway';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
+import { Template, Match } from 'aws-cdk-lib/assertions';
+import { AcceleratorApi } from '../lib/constructs/accelerator-api';
+import { AcceleratorConfig } from '../lib/config';
+import { mockConfig } from './fixtures/mock-config';
+import { TEST_ENV } from './fixtures/stack-builder';
+
+function build(overrides: Partial<AcceleratorConfig> = {}): { template: Template; construct: AcceleratorApi } {
+  const app = new cdk.App();
+  const stack = new cdk.Stack(app, 'TestApi', { env: TEST_ENV });
+  const userPool = new cognito.UserPool(stack, 'Pool');
+  const construct = new AcceleratorApi(stack, 'Api', {
+    config: { ...mockConfig, ...overrides },
+    userPool,
+    wafAclArn: 'arn:aws:wafv2:eu-west-1:123456789012:regional/webacl/accelerator-waf/abc',
+    executeApiVpcEndpointId: 'vpce-mock',
+  });
+  // Orchestration normally adds the routes; one route satisfies CDK's
+  // "authorizer must be attached" and "API must have a method" checks.
+  construct.api.root.addMethod('GET', new apigateway.MockIntegration(), construct.methodOptions);
+  return { template: Template.fromStack(stack), construct };
+}
+
+describe('AcceleratorApi', () => {
+  describe('cognito + regional-waf (default)', () => {
+    const { template, construct } = build();
+
+    it('creates a REST API with access logging enabled', () => {
+      template.hasResourceProperties('AWS::ApiGateway::Stage', {
+        StageName: 'v1',
+        AccessLogSetting: Match.objectLike({ DestinationArn: Match.anyValue() }),
+      });
+    });
+
+    it('API access log group has one-year retention', () => {
+      template.hasResourceProperties('AWS::Logs::LogGroup', {
+        LogGroupName: '/accelerator/api-access',
+        RetentionInDays: 365,
+      });
+    });
+
+    it('associates the WAF ACL with the API stage', () => {
+      template.resourceCountIs('AWS::WAFv2::WebACLAssociation', 1);
+    });
+
+    it('creates a Cognito authorizer and exposes it via methodOptions', () => {
+      template.hasResourceProperties('AWS::ApiGateway::Authorizer', {
+        Type: 'COGNITO_USER_POOLS',
+        Name: 'accelerator-cognito-auth',
+      });
+      expect(construct.methodOptions.authorizationType).toBe(apigateway.AuthorizationType.COGNITO);
+      expect(construct.methodOptions.authorizer).toBeDefined();
+    });
+  });
+
+  it('private mode skips the WAF association', () => {
+    const { template } = build({ networkMode: 'private' });
+    template.resourceCountIs('AWS::WAFv2::WebACLAssociation', 0);
+  });
+
+  it('iam mode uses SigV4 with no authorizer', () => {
+    const { template, construct } = build({ authMode: 'iam' });
+    expect(construct.methodOptions.authorizationType).toBe(apigateway.AuthorizationType.IAM);
+    expect(construct.methodOptions.authorizer).toBeUndefined();
+    template.resourceCountIs('AWS::ApiGateway::Authorizer', 0);
+  });
+
+  it('api-key mode requires an API key and creates a usage plan', () => {
+    const { template, construct } = build({ authMode: 'api-key' });
+    expect(construct.methodOptions.apiKeyRequired).toBe(true);
+    template.resourceCountIs('AWS::ApiGateway::UsagePlan', 1);
+    template.hasOutput('ApiKeyId', { Export: { Name: 'accelerator-api-key-id' } });
+  });
+});

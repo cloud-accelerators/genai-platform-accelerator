@@ -1,0 +1,403 @@
+"""
+Document Ingestion Lambda — chunks, embeds and indexes documents uploaded to S3.
+
+Triggered by S3 PutObject on the knowledge bucket under prefix: documents/
+
+Supports three chunking strategies per use case:
+  fixed        — word-count windows (simple, fast)
+  semantic     — sentence-boundary splits with embedding similarity
+  hierarchical — parent/child chunks (full section + sub-paragraphs)
+
+Also handles:
+  - PDF extraction via Amazon Textract (scanned) or pypdf2 (digital)
+  - DOCX extraction via python-docx
+  - Stale chunk invalidation when a document is re-uploaded
+  - Ingestion status tracking in DynamoDB
+  - Pluggable vector store: opensearch | s3vectors | bedrock-kb
+
+bedrock-kb mode: skips custom chunking/embedding/indexing entirely.
+BKB handles these steps internally. The Lambda simply triggers
+bedrock-agent:StartIngestionJob and records the job ID in DynamoDB.
+The trade-off is that custom chunk strategies (fixed/semantic/hierarchical)
+are unavailable — BKB uses its own managed chunking configuration.
+"""
+
+import hashlib
+import json
+import os
+import re
+import sys
+from datetime import UTC, datetime
+
+sys.path.insert(0, "/opt/python")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+
+import boto3
+from aws_lambda_powertools.metrics import MetricUnit, single_metric
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import (
+    get_dynamodb_resource,
+    get_embedding,
+    get_s3_client,
+    get_vector_store,
+    logger,
+    metrics,
+    tracer,
+)
+
+DEFAULT_INDEX             = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
+CHUNK_SIZE                = int(os.environ.get("CHUNK_SIZE", "500"))
+CHUNK_OVERLAP             = int(os.environ.get("CHUNK_OVERLAP", "50"))
+BEDROCK_KB_ID             = os.environ.get("BEDROCK_KB_ID", "")
+BEDROCK_KB_DATA_SOURCE_ID = os.environ.get("BEDROCK_KB_DATA_SOURCE_ID", "")
+
+_bedrock_agent = None
+
+
+def _get_bedrock_agent_client():
+    global _bedrock_agent
+    if _bedrock_agent is None:
+        _bedrock_agent = boto3.client("bedrock-agent")
+    return _bedrock_agent
+
+
+# ── Text extraction ───────────────────────────────────────────────────────────
+def extract_text(s3_key: str, bucket: str) -> str:
+    s3  = get_s3_client()
+    obj = s3.get_object(Bucket=bucket, Key=s3_key)
+    ext = s3_key.lower().rsplit(".", 1)[-1]
+
+    if ext in ("txt", "md"):
+        return obj["Body"].read().decode("utf-8", errors="ignore")
+
+    if ext == "pdf":
+        return _extract_pdf(obj["Body"].read(), s3_key, bucket)
+
+    if ext in ("docx",):
+        return _extract_docx(obj["Body"].read())
+
+    raise ValueError(f"Unsupported file type: .{ext}")
+
+
+def _extract_pdf(pdf_bytes: bytes, s3_key: str, bucket: str) -> str:
+    """Try digital extraction first; fall back to Textract for scanned PDFs."""
+    try:
+        import io
+
+        import pypdf
+        reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+        text   = "\n\n".join(p.extract_text() or "" for p in reader.pages)
+        # pypdf returns near-empty text for scanned/image PDFs (no embedded text layer);
+        # under 100 chars means extraction failed — fall through to Textract OCR.
+        if len(text.strip()) > 100:
+            return text
+    except Exception:
+        pass
+
+    textract = boto3.client("textract")
+    resp     = textract.detect_document_text(
+        Document={"S3Object": {"Bucket": bucket, "Name": s3_key}}
+    )
+    lines = [b["Text"] for b in resp.get("Blocks", [])
+             if b["BlockType"] == "LINE"]
+    return "\n".join(lines)
+
+
+def _extract_docx(docx_bytes: bytes) -> str:
+    try:
+        import io
+
+        import docx
+        doc = docx.Document(io.BytesIO(docx_bytes))
+        return "\n\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    except Exception as exc:
+        raise ValueError(f"DOCX extraction failed: {exc}")
+
+
+# ── Chunking strategies ───────────────────────────────────────────────────────
+def chunk_fixed(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+    words  = text.split()
+    chunks = []
+    i = 0
+    while i < len(words):
+        chunks.append(" ".join(words[i:i + size]))
+        i += size - overlap
+    return [c for c in chunks if len(c.strip()) > 50]
+
+
+def chunk_semantic(text: str, max_chunk_words: int = CHUNK_SIZE) -> list[str]:
+    """
+    Split text into chunks at sentence boundaries.
+
+    Groups sentences until the chunk would exceed
+    max_chunk_words, then starts a new chunk. Preserves semantic coherence
+    by never splitting mid-sentence. Sentences longer than max_chunk_words
+    are force-split at word boundaries as a fallback.
+    """
+    sentences = re.split(r'(?<=[.!?])\s+', text.strip())
+    chunks, current, current_words = [], [], 0
+
+    for sent in sentences:
+        sent_words = len(sent.split())
+
+        if sent_words > max_chunk_words:
+            if current:
+                chunks.append(" ".join(current))
+                current, current_words = [], 0
+            words = sent.split()
+            for i in range(0, len(words), max_chunk_words):
+                chunks.append(" ".join(words[i:i + max_chunk_words]))
+            continue
+
+        if current_words + sent_words > max_chunk_words and current:
+            chunks.append(" ".join(current))
+            # Seed the next chunk with the previous chunk's last sentence for a
+            # one-sentence overlap, preserving semantic context at the boundary.
+            current      = [current[-1]] if current else []
+            current_words = len(current[0].split()) if current else 0
+
+        current.append(sent)
+        current_words += sent_words
+
+    if current:
+        chunks.append(" ".join(current))
+
+    return [c for c in chunks if len(c.strip()) > 50]
+
+
+def chunk_hierarchical(text: str, max_chunk_words: int = CHUNK_SIZE) -> list[dict]:
+    """
+    Returns both parent (section) and child (paragraph) chunks.
+
+    Each child carries a reference to its parent for retrieval.
+    Index both; at query time retrieve children but pass parent as context.
+    """
+    sections = re.split(r'\n#{1,3}\s+|\n\n+', text.strip())
+    results  = []
+
+    for s_idx, section in enumerate(sections):
+        section = section.strip()
+        if not section:
+            continue
+
+        parent_id = hashlib.sha256(f"parent:{s_idx}:{section[:50]}".encode()).hexdigest()[:16]
+
+        results.append({
+            "text":       section,
+            "chunkType":  "parent",
+            "parentId":   parent_id,
+            "sectionIdx": s_idx,
+        })
+
+        for c_idx, child in enumerate(chunk_semantic(section, max_chunk_words // 2)):
+            results.append({
+                "text":       child,
+                "chunkType":  "child",
+                "parentId":   parent_id,
+                "sectionIdx": s_idx,
+                "childIdx":   c_idx,
+            })
+
+    return results
+
+
+# ── BKB ingestion trigger ─────────────────────────────────────────────────────
+@tracer.capture_method
+def _trigger_bkb_ingestion(doc_id: str, key: str, bucket: str,   # noqa: PLR0913
+                            use_case_id: str, ing_table) -> dict:
+    """
+    Trigger a BKB sync job instead of custom chunking/embedding.
+
+    BKB pulls directly from the S3 data source configured in the Knowledge Base —
+    no local text extraction or embedding call is made.
+    """
+    kb_id = BEDROCK_KB_ID
+    ds_id = BEDROCK_KB_DATA_SOURCE_ID
+    if not kb_id or not ds_id:
+        raise ValueError(
+            "BEDROCK_KB_ID and BEDROCK_KB_DATA_SOURCE_ID are required "
+            "when VECTOR_STORE_BACKEND=bedrock-kb"
+        )
+
+    client = _get_bedrock_agent_client()
+    resp   = client.start_ingestion_job(
+        knowledgeBaseId=kb_id,
+        dataSourceId=ds_id,
+    )
+    job_id = resp["ingestionJob"]["ingestionJobId"]
+
+    ing_table.update_item(
+        Key={"documentId": doc_id},
+        UpdateExpression="SET #s = :triggered, bkbJobId = :jid, updatedAt = :at",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={
+            ":triggered": "TRIGGERED",
+            ":jid": job_id,
+            ":at": datetime.now(UTC).isoformat(),
+        },
+    )
+    logger.info("bkb_ingestion_triggered",
+                extra=dict(doc_id=doc_id, kb_id=kb_id, ds_id=ds_id, job_id=job_id))
+    metrics.add_metric("BKBIngestionTriggered", MetricUnit.Count, 1)
+    return {"documentId": doc_id, "bkbJobId": job_id, "strategy": "bedrock-kb"}
+
+
+# ── Main ingestion flow ───────────────────────────────────────────────────────
+@tracer.capture_method
+def ingest_document(bucket: str, key: str) -> dict:
+    parts         = key.replace("documents/", "").split("/", 1)
+    use_case_id   = parts[0] if len(parts) > 1 else "default"
+    filename      = parts[-1]
+    doc_id        = hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
+
+    try:
+        reg_table   = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+        uc_item     = reg_table.get_item(Key={"useCaseId": use_case_id}).get("Item", {})
+        index_name  = uc_item.get("knowledgeIndexName", DEFAULT_INDEX)
+        strategy    = uc_item.get("chunkStrategy", os.environ.get("DEFAULT_CHUNK_STRATEGY", "semantic"))
+    except Exception:
+        index_name  = DEFAULT_INDEX
+        strategy    = "semantic"
+
+    backend = os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
+    logger.info("ingestion_start", extra=dict(
+        doc_id=doc_id, key=key, index=index_name,
+        strategy=strategy, backend=backend))
+
+    ing_table = get_dynamodb_resource().Table(os.environ["INGESTION_TABLE"])
+    now       = datetime.now(UTC).isoformat()
+    ing_table.put_item(Item={
+        "documentId": doc_id, "s3Key": key, "bucket": bucket,
+        "status": "PROCESSING", "ingestedAt": now,
+        "indexName": index_name, "strategy": strategy,
+        "vectorBackend": backend,
+    })
+
+    try:
+        # BKB mode: delegate chunking/embedding/indexing to Bedrock Knowledge Bases
+        if backend == "bedrock-kb":
+            return _trigger_bkb_ingestion(doc_id, key, bucket, use_case_id, ing_table)
+
+        # Extract text
+        with tracer.provider.in_subsegment("text-extraction"):
+            text = extract_text(key, bucket)
+        logger.info("text_extracted", extra=dict(chars=len(text)))
+
+        # Delete stale chunks from previous ingestion of same document
+        vector_store = get_vector_store()
+        # For S3 Vectors, retrieve previously stored chunk keys from DynamoDB
+        existing_chunk_keys: list[str] | None = None
+        if backend == "s3vectors":
+            try:
+                prev = ing_table.get_item(Key={"documentId": doc_id}).get("Item", {})
+                existing_chunk_keys = prev.get("chunkKeys") or None
+            except Exception:
+                pass
+        deleted = vector_store.delete_by_document(index_name, doc_id,
+                                                  chunk_keys=existing_chunk_keys)
+        if deleted:
+            logger.info("stale_chunks_deleted", extra=dict(count=deleted))
+
+        # Chunk
+        with tracer.provider.in_subsegment("chunking"):
+            if strategy == "hierarchical":
+                raw_chunks = chunk_hierarchical(text)
+                chunks     = [{"text": c["text"], **c} for c in raw_chunks]
+            elif strategy == "semantic":
+                chunks = [{"text": c, "chunkType": "standard"} for c in chunk_semantic(text)]
+            else:
+                chunks = [{"text": c, "chunkType": "standard"} for c in chunk_fixed(text)]
+
+        logger.info("chunks_created", extra=dict(count=len(chunks), strategy=strategy))
+
+        # Embed and index
+        indexed    = 0
+        chunk_ids: list[str] = []
+        for i, chunk in enumerate(chunks):
+            chunk_text = chunk["text"].strip()
+            if not chunk_text:
+                continue
+
+            embedding = get_embedding(chunk_text)
+            chunk_id  = f"{doc_id}-{i}"
+            doc       = {
+                "text":         chunk_text,
+                "embedding":    embedding,
+                "source":       key,
+                "title":        filename,
+                "documentId":   doc_id,
+                "useCaseId":    use_case_id,
+                "chunkIndex":   i,
+                "ingestedAt":   now,
+                **{k: v for k, v in chunk.items() if k != "text"},
+            }
+            vector_store.index_chunk(index_name, chunk_id, doc)
+            chunk_ids.append(chunk_id)
+            indexed += 1
+
+            if indexed % 20 == 0:
+                logger.info("ingestion_progress", extra=dict(indexed=indexed, total=len(chunks)))
+
+        # Persist completion record.
+        # For S3 Vectors, also store chunk_ids so delete_by_document can use
+        # direct-key deletion on the next re-upload (see ADR-007).
+        update_expr  = "SET #s = :done, chunksIndexed = :n, completedAt = :at"
+        attr_values: dict = {":done": "COMPLETE", ":n": indexed,
+                             ":at": datetime.now(UTC).isoformat()}
+        if backend == "s3vectors":
+            update_expr += ", chunkKeys = :keys"
+            attr_values[":keys"] = chunk_ids
+
+        ing_table.update_item(
+            Key={"documentId": doc_id},
+            UpdateExpression=update_expr,
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues=attr_values,
+        )
+
+        # Dimensioned — per-use-case ingestion tracking for dashboard drilldown
+        with single_metric("DocumentsIngested", MetricUnit.Count, 1,
+                           namespace="GenAIAccelerator") as m:
+            m.add_dimension("UseCaseId", use_case_id)
+        with single_metric("ChunksIndexed", MetricUnit.Count, indexed,
+                           namespace="GenAIAccelerator") as m:
+            m.add_dimension("UseCaseId", use_case_id)
+        logger.info("ingestion_complete", extra=dict(doc_id=doc_id, chunks=indexed))
+        return {"documentId": doc_id, "chunksIndexed": indexed, "strategy": strategy}
+
+    except Exception as exc:
+        ing_table.update_item(
+            Key={"documentId": doc_id},
+            UpdateExpression="SET #s = :err, errorMessage = :msg",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":err": "FAILED", ":msg": str(exc)},
+        )
+        metrics.add_metric("IngestionErrors", MetricUnit.Count, 1)
+        raise
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    results = []
+    for record in event.get("Records", []):
+        # SQS-wrapped path: body is the JSON-encoded S3 event notification.
+        # Direct S3 trigger (tests/manual invocations) falls through to the else branch.
+        if "body" in record:
+            s3_records = json.loads(record["body"]).get("Records", [])
+        else:
+            s3_records = [record]
+
+        for s3_record in s3_records:
+            if s3_record.get("Event") == "s3:TestEvent":
+                continue
+            bucket = s3_record["s3"]["bucket"]["name"]
+            key    = s3_record["s3"]["object"]["key"]
+            # Re-raise on failure — SQS will retry up to maxReceiveCount times,
+            # then route to the DLQ. The FAILED status is written to DynamoDB
+            # inside ingest_document before the exception is re-raised.
+            result = ingest_document(bucket, key)
+            results.append(result)
+
+    return {"processed": len(results), "results": results}
