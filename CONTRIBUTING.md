@@ -22,9 +22,19 @@ chmod +x .git/hooks/pre-push
 
 ## Branching strategy
 
-- **Never commit directly to `main`** — all work goes through branches and PRs
-- `main` is always deployable to production
-- `develop` is the integration branch — deploys automatically to dev environment via CI
+- `main` is the only long-lived branch. It always passes the verification gate and is always deployable
+- **Never commit directly to `main`** — work happens on a short-lived branch off `main` and merges back through a PR
+- Keep branches small and merge them within days, not weeks. Delete each branch once it's merged
+- Releases are version tags on `main` (see [Version bumping](#version-bumping)), not a separate branch
+
+```bash
+git switch main && git pull
+git switch -c feat/hitl-slack-notifications
+# ...commit, run the verification gate...
+git push -u origin feat/hitl-slack-notifications   # then open a PR into main
+```
+
+**Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. CI runs on fork PRs without access to deploy secrets, so nothing from a fork is deployed until a maintainer merges it.
 
 **Branch naming:** `<type>/<kebab-summary>`
 
@@ -94,6 +104,14 @@ cd src/infra && npm version major   # breaking config changes, stack renames, AP
 ```
 
 Include the version bump in the same commit as the change, not as a separate commit.
+
+To release, tag the merged commit on `main` with the new version and push the tag. Production deploys run from version tags, so merging to `main` on its own never deploys to production:
+
+```bash
+git switch main && git pull
+git tag v1.4.0            # the version now in src/infra/package.json
+git push origin v1.4.0
+```
 
 Python Lambdas have no version field of their own, and the frontend apps
 (`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/cfo-dashboard`) don't
@@ -178,7 +196,7 @@ echo "✓ All gates passed."
 
 ## Pull request process
 
-1. **Open a PR** from your branch into `develop` (for dev testing) or `main` (for direct release)
+1. **Open a PR** from your branch (or your fork's branch) into `main`. To test against AWS first, run the `deploy-dev` job on your branch
 2. **PR title** must match the commit subject format: `type(scope): subject`
 3. **PR description** must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
@@ -186,7 +204,7 @@ echo "✓ All gates passed."
    - `## Validation` — exact commands run and their actual results (e.g. test counts, pass/fail), not just "tests pass"
    - `## Risks / manual checks` — new dependencies, anything deliberately not wired up yet, manual verification steps
 4. **Self-review** the diff before requesting merge — check for hardcoded values, missing env vars, incomplete TODOs
-5. No force-push to `main` or `develop`
+5. No force-push to `main`
 
 **PR description template:**
 ```
@@ -207,20 +225,22 @@ echo "✓ All gates passed."
 
 ## CI/CD pipeline
 
-Defined in `.github/workflows/ci-cd.yml`. Jobs run in this order:
+Planned for `.github/workflows/ci-cd.yml`, which isn't in the repository yet — until it is, the verification gate and pre-push hook are the only checks. Jobs run in this order:
 
 | Job | Trigger | What it does |
 |---|---|---|
-| `lint` | All PRs + pushes to `main`/`develop` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` |
+| `lint` | All PRs + pushes to `main` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` |
 | `test` | After `lint` passes | `pytest src/services/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
 | `security` | After `test` passes | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit` |
 | `synth` | After `security` passes | `cdk synth --context env=ci` against example config |
-| `deploy-dev` | Push to `develop` only | `cdk deploy --all --context env=dev` (AWS dev account) |
-| `deploy-prod` | Push to `main` only | `cdk deploy --all --context env=prod` — requires GitHub environment approval |
+| `deploy-dev` | Manual run (`workflow_dispatch`) on any branch | `cdk deploy --all --context env=dev` (AWS dev account) — test a branch before merging |
+| `deploy-prod` | Push of a `v*` tag on `main` | `cdk deploy --all --context env=prod` — requires GitHub environment approval |
 
 **Secrets required** (set in GitHub repository settings):
 - `AWS_DEPLOY_ROLE_ARN_DEV` — IAM role ARN in the dev account (assumed via OIDC)
 - `AWS_DEPLOY_ROLE_ARN_PROD` — IAM role ARN in the prod account
+
+GitHub doesn't pass these secrets to workflows triggered by fork PRs, so only maintainers can run the deploy jobs.
 
 ---
 
