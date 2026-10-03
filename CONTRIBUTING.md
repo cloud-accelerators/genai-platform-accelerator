@@ -192,6 +192,8 @@ pip-audit -r requirements-dev.txt --skip-editable
 echo "✓ All gates passed."
 ```
 
+The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update when `src/scripts/hooks/pre-push` changes. After pulling a change to that file, run the `cp` command from one-time setup again.
+
 ---
 
 ## Pull request process
@@ -205,6 +207,8 @@ echo "✓ All gates passed."
    - `## Risks / manual checks` — new dependencies, anything deliberately not wired up yet, manual verification steps
 4. **Self-review** the diff before requesting merge — check for hardcoded values, missing env vars, incomplete TODOs
 5. No force-push to `main`
+6. **Merge** with **Squash and merge**, so each PR lands on `main` as a single commit titled after the PR. GitHub deletes the branch automatically
+7. **Tidy up locally** — `git switch main && git pull`, then `git branch -D <branch>`. Use `-D`: after a squash merge git doesn't recognise the branch as merged
 
 **PR description template:**
 ```
