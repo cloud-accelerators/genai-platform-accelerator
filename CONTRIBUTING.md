@@ -34,7 +34,7 @@ git switch -c feat/hitl-slack-notifications
 git push -u origin feat/hitl-slack-notifications   # then open a PR into main
 ```
 
-**Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. CI runs on fork PRs without access to deploy secrets, so nothing from a fork is deployed until a maintainer merges it.
+**Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. CI runs on fork PRs like any other. Deploys are manual and done by maintainers (see [Deploying](#deploying)), so code from a fork never reaches AWS on its own.
 
 **Branch naming:** `<type>/<kebab-summary>`
 
@@ -116,7 +116,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 **Where the version lives:** one version for the whole platform, kept in the root `package.json` and `package-lock.json`, `src/infra/package.json`, and the three frontend apps (`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/cfo-dashboard`). The frontends are private and ship in the same deploy as everything else, so they don't version independently. Python Lambdas have no version field. The list of files is in `release-please-config.json`; add any new `package.json` there.
 
-release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't let anything created with that token start other workflows. So CI doesn't run on the release PR (it only changes versions and the changelog), and a release tag can't trigger a separate deploy workflow — the production deploy has to run inside `release-please.yml` (see [CI/CD pipeline](#cicd-pipeline)).
+release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't let anything created with that token start other workflows. So CI doesn't run on the release PR, which only changes versions and the changelog. A release doesn't deploy anything — production deploys are manual (see [Deploying](#deploying)).
 
 ---
 
@@ -196,7 +196,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 
 ## Pull request process
 
-1. **Open a PR** from your branch (or your fork's branch) into `main`. To test against AWS first, run the `deploy-dev` job on your branch
+1. **Open a PR** from your branch (or your fork's branch) into `main`. To test against AWS first, deploy your branch to the dev account (see [Deploying](#deploying))
 2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](#releases)); the `pr-title` check enforces the format. If it fails, edit the title on the PR page and the check re-runs by itself, with no new commit needed. While the repository is private, a failed check doesn't disable the merge button, so don't merge until it passes
 3. **PR description** must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
@@ -234,22 +234,48 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 | `pr-title` | PR opened, title edited, or reopened | Fails if the title isn't `type(scope): subject` with an allowed type and a lowercase subject |
 | `release-please` | Every push to `main`, or a manual run | Opens or updates the release PR; tags and publishes a GitHub Release when it's merged (see [Releases](#releases)) |
 
-**Planned** for `.github/workflows/ci-cd.yml`, which isn't in the repository yet — until it is, the verification gate and pre-push hook are the only code checks. Jobs run in this order:
+**Planned: `.github/workflows/ci-cd.yml`**, which isn't in the repository yet — until it is, the verification gate and pre-push hook are the only code checks. It runs on every PR and every push to `main`, on GitHub's Linux runners, and needs no AWS access or secrets. Jobs run in this order:
 
-| Job | Trigger | What it does |
-|---|---|---|
-| `lint` | All PRs + pushes to `main` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` |
-| `test` | After `lint` passes | `pytest src/services/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
-| `security` | After `test` passes | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit` |
-| `synth` | After `security` passes | `cdk synth --context env=ci` against example config |
-| `deploy-dev` | Manual run (`workflow_dispatch`) on any branch | `cdk deploy --all --context env=dev` (AWS dev account) — test a branch before merging |
-| `deploy-prod` | release-please publishes a release | `cdk deploy --all --context env=prod` — requires GitHub environment approval. Runs as a job in `release-please.yml`, because release tags created with `GITHUB_TOKEN` can't trigger a separate workflow |
+| Job | What it does |
+|---|---|
+| `lint` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` |
+| `test` | `pytest src/services/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
+| `security` | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit`, plus [Semgrep](https://semgrep.dev) (static analysis of the TypeScript and Python) and [gitleaks](https://github.com/gitleaks/gitleaks) (secrets committed by mistake) |
+| `synth` | `cdk synth --context env=ci` against the example config, with [cdk-nag](https://github.com/cdklabs/cdk-nag) `AwsSolutionsChecks` applied — any unsuppressed finding fails the job |
 
-**Secrets required** (set in GitHub repository settings):
-- `AWS_DEPLOY_ROLE_ARN_DEV` — IAM role ARN in the dev account (assumed via OIDC)
-- `AWS_DEPLOY_ROLE_ARN_PROD` — IAM role ARN in the prod account
+- **Docs-only changes:** a PR that only touches `docs/**` or `*.md` files skips these jobs, but the workflow still reports a passing result, so the check never sits waiting
+- **cdk-nag suppressions:** a finding that's intentional is suppressed in code with `NagSuppressions`, next to the resource, with a written reason. The suppressions double as a record of the platform's deliberate security trade-offs
+- **Local and CI stay identical:** when `ci-cd.yml` lands, the verification gate and pre-push hook gain the same Semgrep, gitleaks and cdk-nag checks
 
-GitHub doesn't pass these secrets to workflows triggered by fork PRs, so only maintainers can run the deploy jobs.
+**Planned: Dependabot** (`.github/dependabot.yml`) checks the npm, pip and GitHub Actions dependencies and opens upgrade PRs. Upgrades to dependencies that ship are titled `fix(deps): …`, so release-please includes them in the next release; GitHub Actions upgrades are tooling and use `chore(deps): …`.
+
+Once the repository is public, GitHub's own code scanning (CodeQL) and secret scanning are switched on as an extra layer; they need a paid add-on on private repositories.
+
+---
+
+## Deploying
+
+Deploys are manual: a maintainer runs them from their own machine, with AWS credentials for the target account. There are no deploy jobs in CI. For a first deploy into an account, follow **Getting started** in `README.md`, which covers bootstrapping, stack order and one-off steps.
+
+**Dev** — to try a branch in real AWS before merging it:
+
+```bash
+cd src/infra
+cdk diff --all --context env=dev      # review what will change
+cdk deploy --all --context env=dev
+```
+
+**Production** — deploy only released versions, from the release tag, so production always matches a tagged release:
+
+```bash
+git switch --detach v0.2.0            # the release to deploy
+cd src/infra
+cdk diff --all --context env=prod     # review what will change
+cdk deploy --all --context env=prod
+cd ../.. && git switch main
+```
+
+If deploys are automated later, the production deploy has to run as a job inside `release-please.yml`: release tags are created with the built-in `GITHUB_TOKEN`, and GitHub doesn't let those start a separate workflow.
 
 ---
 
