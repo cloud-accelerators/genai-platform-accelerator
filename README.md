@@ -280,7 +280,7 @@ AWS-genai-accelerator/
     ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
     ├── configuration.md             ← Full configuration reference
     ├── architecture/                ← Overview, request flows, data flows, AgentCore features
-    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-017)
+    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-018)
     └── runbooks/                    ← Operational runbooks (12 topics)
 ```
 
@@ -417,7 +417,7 @@ Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use
 Configuration reference: [docs/configuration.md](docs/configuration.md)
 - All `env.dev.json` fields with types, defaults, and descriptions
 
-Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-017)
+Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-018)
 
 Operational runbooks: [docs/runbooks/](docs/runbooks/)
 
@@ -512,3 +512,4 @@ Numbered by priority band (P1, then P2, then P3). Within each band, completed it
 | 34 | **Claim-level provenance** | For regulated use cases, the audit log should record which specific chunk IDs supported each factual claim in the answer. |
 | 35 | **Strands runtime token streaming** | `bedrock-agent` gained WebSocket token streaming in July 2026. `strands` does not yet support it — the agent's reasoning loop makes multiple Bedrock calls and the boundary between intermediate reasoning tokens and final answer tokens is not clearly defined. Implement once real usage establishes which tokens clients actually want to receive (final answer only vs. full reasoning trace). See ADR-004 and ADR-013 for context. |
 | 36 | **Cross-region DR** | The platform is single-region; a regional outage of Bedrock or the vector store stops query processing. Model failover (ADR-010) handles model-level failures within a region only. Full DR would require DynamoDB Global Tables, S3 cross-region replication, a vector store in the secondary Region (S3 Vectors or OpenSearch Serverless), and Route 53 failover routing. Model-level regional unavailability is already mitigated: the default models are called through `eu.` cross-Region inference profiles (ADR-017), which route to other EU Regions. |
+| 37 | **Agent Skills for Strands use cases** | Proposed in [ADR-018](docs/architecture/adr/ADR-018-agent-skills.md). Strands agents can't load procedures on demand — they have to go in the system prompt or the knowledge base. Add the Strands `AgentSkills` plugin to the AgentCore container, ship skills in the image, and let each use case opt in through a `skills` registry field. |
