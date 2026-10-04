@@ -9,8 +9,7 @@
     "lint": "eslint . --ext .ts",
     "cdk": "cdk",
     "security:audit": "audit-ci --config audit-ci.jsonc",
-    "security:checks": "npm run lint && npm run security:audit",
-    "postversion": "node ../scripts/sync-frontend-versions.js"
+    "security:checks": "npm run lint && npm run security:audit"
   },
   "devDependencies": {
     "@types/jest": "^29.5.0",
