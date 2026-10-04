@@ -197,7 +197,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 ## Pull request process
 
 1. **Open a PR** from your branch (or your fork's branch) into `main`. To test against AWS first, run the `deploy-dev` job on your branch
-2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](#releases)); the `pr-title` check enforces the format
+2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](#releases)); the `pr-title` check enforces the format. If it fails, edit the title on the PR page and the check re-runs by itself, with no new commit needed. While the repository is private, a failed check doesn't disable the merge button, so don't merge until it passes
 3. **PR description** must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
    - `## Why` — motivation, tied to an ADR or architecture decision where applicable
