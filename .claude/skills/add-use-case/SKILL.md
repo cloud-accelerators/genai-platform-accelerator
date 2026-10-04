@@ -1,3 +1,8 @@
+---
+name: add-use-case
+description: Register a new use case in the Accelerator registry — picks the runtime, builds the POST /registry JSON, curl and S3 upload commands. Use when adding or onboarding a use case.
+---
+
 Add a new use case to the Accelerator registry.
 
 ## What to do
@@ -11,13 +16,15 @@ Add a new use case to the Accelerator registry.
 3. Generate the registry entry JSON
 4. Generate the curl command to register it
 5. If runtime is simple-rag, suggest an appropriate systemPrompt
-6. If a new OpenSearch index is needed (knowledgeIndexName different from existing ones), note that the index will be auto-created on first document ingestion
+6. If a new index is needed (knowledgeIndexName different from existing ones), note that it is created automatically in the vector store (OpenSearch Serverless or S3 Vectors) on first document ingestion
 
 ## Key files to reference
 
-- `services/use-case-registry/src/handler.py` — validation rules and schema
-- `infra/config/env.example.json` — example use case definitions
-- `services/runtimes/` — runtime-specific requirements
+- `src/services/use-case-registry/src/handler.py` — validation rules and schema
+- `src/infra/lib/stacks/use-cases.ts` and `docs/examples/getting-started.md` — one example use case per runtime
+- `src/services/runtimes/` — runtime-specific requirements
+
+Use cases are registered at runtime — they are **not** defined in `src/infra/config/env.*.json`.
 
 ## Runtime-specific requirements to flag
 

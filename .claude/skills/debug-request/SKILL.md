@@ -1,3 +1,8 @@
+---
+name: debug-request
+description: Trace a failed or unexpected Accelerator request by requestId — CloudWatch Insights queries, X-Ray link, audit-table and async-result lookups. Use when a query returned an error, a wrong answer or never finished.
+---
+
 Debug a failed or unexpected Accelerator request using requestId.
 
 ## What to do
@@ -32,6 +37,7 @@ fields @timestamp, @message
 | filter @message like /"{REQUEST_ID}"/
 | filter @message like /hitl/
 ```
+Escalations start the `accelerator-hitl-workflow` Step Functions state machine — check its executions in the console for the review state.
 
 ### Find cost recorded
 ```
@@ -56,7 +62,7 @@ aws dynamodb get-item \
   --region {region}
 ```
 
-Or scan by requestId:
+Or query by requestId:
 ```bash
 aws dynamodb query \
   --table-name accelerator-metrics \
@@ -64,6 +70,17 @@ aws dynamodb query \
   --expression-attribute-values '{":pk":{"S":"REQUEST#{REQUEST_ID}"}}' \
   --region {region}
 ```
+
+## Async runtimes (bedrock-agent / strands / pipeline)
+
+These return 202 and run in the `accelerator-agent-execution` state machine. Check the result record:
+```bash
+aws dynamodb get-item \
+  --table-name accelerator-async-results \
+  --key '{"requestId":{"S":"{REQUEST_ID}"}}' \
+  --region {region}
+```
+If its status is stuck at `RUNNING`, find the SFN execution for the requestId and check which task failed (agent-dispatcher or async-postprocessor). Records expire after 24 hours.
 
 ## Common failure patterns
 
@@ -73,6 +90,7 @@ aws dynamodb query \
 | 429 | Token budget exceeded | `accelerator-cost-budgets` DynamoDB table |
 | 400 with pii_detected | Comprehend flagged PII | pre-validation Lambda logs |
 | judgeScore=1 | Judge model error or hallucination | llm-judge Lambda logs |
-| answer="escalated" | Judge score below threshold | quality-exception logs, hitl-queue |
+| `escalated: true` in the response | Judge score below threshold | quality-exception logs, `accelerator-hitl-queue`, `accelerator-hitl-workflow` executions |
 | cached=true but wrong answer | Cache namespace collision | Check useCaseId in request |
-| Empty sources | No docs in OpenSearch index | Check ingestion table status |
+| Empty sources | No docs in the use case's index | Check ingestion table status — use the `troubleshoot-ingestion` skill |
+| 202 but polling never completes | Async SFN execution failed | `accelerator-agent-execution` executions, agent-dispatcher logs |

@@ -47,7 +47,7 @@ Claude appears in two distinct roles — development tooling and runtime model. 
 
 **Claude Code (development accelerator — entirely optional)**
 
-This project includes a worked example of how Claude Code can accelerate development on a CDK/Lambda codebase. The `.claude/commands/` directory contains slash commands (`/add-use-case`, `/add-lambda`, `/add-runtime`, `/deploy`, and others) that give Claude Code enough architectural context to perform common extension tasks without you explaining the codebase each time.
+This project includes a worked example of how Claude Code can accelerate development on a CDK/Lambda codebase. The `.claude/skills/` directory contains [skills](https://code.claude.com/docs/en/skills) (`/add-use-case`, `/add-lambda`, `/add-runtime`, `/deploy`, and others) that give Claude Code enough architectural context to perform common extension tasks without you explaining the codebase each time. Run one with `/<name>`, or let Claude Code pick the right one from what you ask.
 
 **Claude via Amazon Bedrock (runtime model — default, but swappable)**
 
@@ -170,7 +170,7 @@ cdk deploy AcceleratorObservability-dev  --context env=dev
 
 The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR / IT / research examples (one per runtime) for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6).
 
-Or use the `/deploy` slash command in Claude Code for a guided walkthrough with pre-flight checks.
+Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flight checks.
 
 ### 6. Register your first use case
 
@@ -218,7 +218,7 @@ AWS-genai-accelerator/
 │
 ├── CLAUDE.md                        ← Claude Code reads this automatically
 ├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
-├── .claude/commands/                ← Slash commands (see below)
+├── .claude/skills/                  ← Claude Code skills (see below)
 ├── .github/workflows/               ← PR title check + release-please (automated releases)
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
@@ -376,20 +376,20 @@ A VS Code `launch.json` is included with three debug configurations (Ctrl+Shift+
 
 ---
 
-## ⚡ Claude Code slash commands
+## ⚡ Claude Code skills
 
-With the project open in VS Code and Claude Code active, type `/` to see all available commands:
+Each skill is a folder in `.claude/skills/` with a `SKILL.md`. With the project open in VS Code and Claude Code active, type `/` to see them, or describe the task and Claude Code loads the matching skill itself:
 
-| Command | What it does |
+| Skill | What it does |
 |---|---|
 | `/add-use-case` | Guides you through registering a new use case — determines the right runtime, generates registry JSON, `curl` command, and S3 upload command |
 | `/add-lambda` | Scaffolds a new Lambda following all Accelerator conventions — Powertools decorators, correct imports, module-level boto3 clients, test file |
-| `/add-runtime` | Scaffolds a new runtime adapter. Use when integrating a new AI framework (LangGraph, CrewAI) alongside the existing three |
+| `/add-runtime` | Scaffolds a new runtime adapter. Use when integrating a new AI framework (LangGraph, CrewAI) alongside the existing four |
 | `/deploy` | Pre-flight checklist (tests pass? CDK diff reviewed?) then provides `cdk deploy` commands in stack order with post-deploy smoke tests |
 | `/write-test` | Reads a Lambda handler and writes comprehensive unit tests covering happy paths, error branches, and metric emissions |
 | `/explain` | Explains any part of the codebase — a file path, a concept, or a flow |
 | `/debug-request` | Given a `requestId`, generates CloudWatch Insights queries, DynamoDB lookups, and X-Ray console URLs to trace exactly what happened |
-| `/troubleshoot-ingestion` | Diagnoses why a document isn't appearing in RAG results. Checks the ingestion DDB table, CloudWatch logs, S3 trigger config, and vector store chunk count (OpenSearch, S3 Vectors, or BKB) |
+| `/troubleshoot-ingestion` | Diagnoses why a document isn't appearing in RAG results. Checks the ingestion DDB table, CloudWatch logs, S3 → SQS trigger and DLQ, and vector store chunk count (OpenSearch, S3 Vectors, or BKB) |
 | `/test-prompt` | Tests a Bedrock Prompt Management prompt version through the full pipeline before promoting it to a live use case |
 | `/golden-dataset` | Guides you through creating a golden evaluation dataset — format, what makes a good test question, how to run evaluation immediately |
 
@@ -493,7 +493,7 @@ Numbered by priority band (P1, then P2, then P3). Within each band, completed it
 | 22 | **Per-use-case vector store** | `vectorStoreBackend` is global, so every use case shares one store. Mixed workloads (mostly low-traffic document Q&A on S3 Vectors, plus one high-volume or latency-sensitive use case needing OpenSearch Serverless), gradual migration between stores, or hot/cold tiering need a per-use-case override. Requires Foundation to create both stores when any use case asks for OpenSearch Serverless, and ingestion and `inbound-rag` to pick the store from the registry entry — the store is already pluggable in `utils.py`. |
 | 23 | **Bedrock Prompt Flows runtime** | Not adopted — see [ADR-015](docs/architecture/adr/ADR-015-prompt-flows-not-adopted.md). Prompt Flows lacks step-level hooks required for LLM-as-Judge, HITL escalation, and per-step cost tracking. Revisit if AWS adds step-level callbacks. |
 
-> **Golden datasets — adopter-provided data, not a code gap.** The evaluation Lambda is fully wired. Eval metrics show `INSUFFICIENT_DATA` until you upload at least 50 curated query/answer pairs per use case to `s3://accelerator-knowledge-{account}-{region}/eval/{useCaseId}/golden-dataset.jsonl`. Use the `/golden-dataset` slash command for format guidance. This is domain-specific — no accelerator-supplied content can substitute for it.
+> **Golden datasets — adopter-provided data, not a code gap.** The evaluation Lambda is fully wired. Eval metrics show `INSUFFICIENT_DATA` until you upload at least 50 curated query/answer pairs per use case to `s3://accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl` (the `goldenDatasetS3Key` config field). Use the `/golden-dataset` skill for format guidance. This is domain-specific — no accelerator-supplied content can substitute for it.
 
 **Completeness and polish (P3):**
 
