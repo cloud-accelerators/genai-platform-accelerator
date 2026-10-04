@@ -25,7 +25,7 @@ chmod +x .git/hooks/pre-push
 - `main` is the only long-lived branch. It always passes the verification gate and is always deployable
 - **Never commit directly to `main`** — work happens on a short-lived branch off `main` and merges back through a PR
 - Keep branches small and merge them within days, not weeks. Delete each branch once it's merged
-- Releases are version tags on `main` (see [Version bumping](#version-bumping)), not a separate branch
+- Releases are version tags on `main`, created automatically (see [Releases](#releases)), not a separate branch
 
 ```bash
 git switch main && git pull
@@ -45,7 +45,7 @@ git push -u origin feat/hitl-slack-notifications   # then open a PR into main
 | `docs` | ADRs, README, architecture diagrams only |
 | `refactor` | Code change with no external behaviour change |
 | `test` | Adding or fixing tests with no production code change |
-| `chore` | Dependency updates, version bumps, tooling changes |
+| `chore` | Tooling that doesn't ship (`.claude/`, `.github/`, lint config). Dependency upgrades that change what's deployed use `fix(deps)` |
 | `perf` | Performance improvement (caching, concurrency, memory) |
 
 Examples: `feat/hitl-slack-notifications`, `fix/cache-ttl-write-path`, `docs/adr-012-websocket-push`
@@ -59,6 +59,7 @@ Examples: `feat/hitl-slack-notifications`, `fix/cache-ttl-write-path`, `docs/adr
 - Subject: imperative mood, lowercase, ≤72 characters — "add" not "added", "fix" not "fixes"
 - Body (optional): explain *why*, not *what* — the diff shows what
 - Co-authored lines go in the trailer
+- The PR title becomes the squash commit on `main`, and its type decides the next release (see [Releases](#releases)). The `pr-title` check fails any PR whose title doesn't follow this format
 
 **Scopes for this project:**
 
@@ -88,37 +89,34 @@ fix(cache): write TTL field on every cache put to prevent unbounded growth
 docs(adr): add ADR-012 for WebSocket connectionId UX approach
 refactor(inbound-rag): extract chunk scorer into separate helper function
 test(simple-rag): add streaming response unit tests
-chore(deps): upgrade aws-cdk to 2.170.0
+fix(deps): upgrade aws-cdk to 2.170.0
 ```
 
 ---
 
-## Version bumping
+## Releases
 
-`src/infra/package.json` is the platform release version. Bump it with every commit that ships to production:
+Releases are automated with [release-please](https://github.com/googleapis/release-please), Google's open-source release tool, run by `.github/workflows/release-please.yml`. **Never bump a version or edit `CHANGELOG.md` by hand.**
 
-```bash
-cd src/infra && npm version patch   # bug fixes, docs, chores
-cd src/infra && npm version minor   # new features, new Lambdas, new runtimes
-cd src/infra && npm version major   # breaking config changes, stack renames, API removals
-```
+1. Every merge to `main` runs release-please. It reads the commit titles since the last release and keeps a single **release PR** open, titled `chore: release vX.Y.Z`, which bumps every version field and adds the changes to `CHANGELOG.md`
+2. Each further merge updates that same PR. Nothing is released while it stays open, and it can stay open as long as you like
+3. Merge the release PR when you want to release. release-please then tags the merge commit `vX.Y.Z` and publishes a GitHub Release
 
-Include the version bump in the same commit as the change, not as a separate commit.
+**Which bump:** the type of each PR title decides it, and the biggest change since the last release wins.
 
-To release, tag the merged commit on `main` with the new version and push the tag. Production deploys run from version tags, so merging to `main` on its own never deploys to production:
+| PR title type | Bump before 1.0 | Bump from 1.0 |
+|---|---|---|
+| `feat` | minor (0.1.2 → 0.2.0) | minor |
+| `fix`, `fix(deps)`, `perf` | patch (0.1.2 → 0.1.3) | patch |
+| Breaking change: `!` after the type, e.g. `feat!:` | minor | major |
+| `docs`, `chore`, `refactor`, `test` | none on their own — included in the next release | none |
 
-```bash
-git switch main && git pull
-git tag v1.4.0            # the version now in src/infra/package.json
-git push origin v1.4.0
-```
+- Use `fix(deps)` for dependency upgrades that change what's deployed, so they get released. `chore` is only for tooling that doesn't ship
+- To choose the version yourself (e.g. moving to `1.0.0`), put `Release-As: 1.0.0` on its own line in a PR's description. It becomes part of the squash commit, and release-please uses it instead of working one out. Don't edit the version inside the release PR — it's regenerated on every merge
 
-Python Lambdas have no version field of their own, and the frontend apps
-(`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/cfo-dashboard`) don't
-bump independently — they're private, never published, and ship in the same deploy as
-everything else. `src/infra/package.json`'s `postversion` script
-(`src/scripts/sync-frontend-versions.js`) stamps its new version onto all three
-automatically. Don't hand-edit their `version` fields.
+**Where the version lives:** one version for the whole platform, kept in the root `package.json` and `package-lock.json`, `src/infra/package.json`, and the three frontend apps (`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/cfo-dashboard`). The frontends are private and ship in the same deploy as everything else, so they don't version independently. Python Lambdas have no version field. The list of files is in `release-please-config.json`; add any new `package.json` there.
+
+release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't let anything created with that token start other workflows. So CI doesn't run on the release PR (it only changes versions and the changelog), and a release tag can't trigger a separate deploy workflow — the production deploy has to run inside `release-please.yml` (see [CI/CD pipeline](#cicd-pipeline)).
 
 ---
 
@@ -199,7 +197,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 ## Pull request process
 
 1. **Open a PR** from your branch (or your fork's branch) into `main`. To test against AWS first, run the `deploy-dev` job on your branch
-2. **PR title** must match the commit subject format: `type(scope): subject`
+2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](#releases)); the `pr-title` check enforces the format
 3. **PR description** must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
    - `## Why` — motivation, tied to an ADR or architecture decision where applicable
@@ -229,7 +227,14 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 
 ## CI/CD pipeline
 
-Planned for `.github/workflows/ci-cd.yml`, which isn't in the repository yet — until it is, the verification gate and pre-push hook are the only checks. Jobs run in this order:
+**In place now** (`.github/workflows/`):
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `pr-title` | PR opened, title edited, or reopened | Fails if the title isn't `type(scope): subject` with an allowed type and a lowercase subject |
+| `release-please` | Every push to `main`, or a manual run | Opens or updates the release PR; tags and publishes a GitHub Release when it's merged (see [Releases](#releases)) |
+
+**Planned** for `.github/workflows/ci-cd.yml`, which isn't in the repository yet — until it is, the verification gate and pre-push hook are the only code checks. Jobs run in this order:
 
 | Job | Trigger | What it does |
 |---|---|---|
@@ -238,7 +243,7 @@ Planned for `.github/workflows/ci-cd.yml`, which isn't in the repository yet —
 | `security` | After `test` passes | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit` |
 | `synth` | After `security` passes | `cdk synth --context env=ci` against example config |
 | `deploy-dev` | Manual run (`workflow_dispatch`) on any branch | `cdk deploy --all --context env=dev` (AWS dev account) — test a branch before merging |
-| `deploy-prod` | Push of a `v*` tag on `main` | `cdk deploy --all --context env=prod` — requires GitHub environment approval |
+| `deploy-prod` | release-please publishes a release | `cdk deploy --all --context env=prod` — requires GitHub environment approval. Runs as a job in `release-please.yml`, because release tags created with `GITHUB_TOKEN` can't trigger a separate workflow |
 
 **Secrets required** (set in GitHub repository settings):
 - `AWS_DEPLOY_ROLE_ARN_DEV` — IAM role ARN in the dev account (assumed via OIDC)
@@ -323,3 +328,4 @@ These must happen in the **same commit** as the code change, never after:
 - Leave `# TODO` comments without a matching roadmap item in `README.md`
 - Push without running the verification gate
 - Merge a PR that has failing CI jobs
+- Bump a `version` field or edit `CHANGELOG.md` by hand — merge the release PR instead

@@ -217,8 +217,10 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
 AWS-genai-accelerator/
 │
 ├── CLAUDE.md                        ← Claude Code reads this automatically
-├── CONTRIBUTING.md                  ← Branching, commits, verification gate, PR process, comment standard
+├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
 ├── .claude/commands/                ← Slash commands (see below)
+├── .github/workflows/               ← PR title check + release-please (automated releases)
+├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
 ├── src/                             ← All source code lives here
 │   ├── infra/                       ← CDK TypeScript — 6 stacks

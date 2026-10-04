@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "b82068172dc250d5446b01561d321c8363439897",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "pull-request-title-pattern": "chore: release v${version}",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "extra-files": [
+        { "type": "json", "path": "src/infra/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "src/frontend/shared/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "src/frontend/hitl-review/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "src/frontend/cfo-dashboard/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/infra'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/frontend/shared'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/frontend/hitl-review'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/frontend/cfo-dashboard'].version" }
+      ]
+    }
+  }
+}
