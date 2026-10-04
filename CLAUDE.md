@@ -81,7 +81,7 @@ src/
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
-docs/architecture/adr/             ADRs 001–017 (see docs/architecture/adr/)
+docs/architecture/adr/             ADRs 001–018 (see docs/architecture/adr/)
 docs/architecture/                 Architecture diagrams (Mermaid) — overview, request flows, data flows
 ```
 
