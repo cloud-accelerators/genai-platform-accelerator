@@ -29,7 +29,7 @@ chmod +x .git/hooks/pre-push
 
 ```bash
 git switch main && git pull
-git switch -c feat/hitl-slack-notifications
+git switch -c feat/hitl-slack-notifications   # same as git checkout -b; switch only changes branches
 # ...commit, run the verification gate...
 git push -u origin feat/hitl-slack-notifications   # then open a PR into main
 ```
