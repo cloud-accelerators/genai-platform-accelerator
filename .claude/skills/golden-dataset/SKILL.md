@@ -1,12 +1,18 @@
+---
+name: golden-dataset
+description: Build a golden dataset (JSONL) for the nightly RAGAS evaluation of a use case — format, question quality rules, capturing contexts, upload and an immediate eval run. Use when setting up or refreshing evaluation data.
+---
+
 Generate a golden dataset for RAGAS evaluation of a use case.
 
 ## What this is for
 
-The evaluation Lambda (`services/evaluation/src/handler.py`) runs nightly and
+The evaluation Lambda (`src/services/evaluation/src/handler.py`) runs nightly and
 scores RAG quality across four metrics. It is useless without a golden dataset.
 
-Golden dataset location: `s3://accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl`
-Or per-use-case: `s3://.../eval/{USE_CASE_ID}/golden-dataset.jsonl`
+Golden dataset location: `s3://accelerator-knowledge-{account}-{region}/{goldenDatasetS3Key}` — the key is the
+`goldenDatasetS3Key` config field (default `eval/golden-dataset.jsonl`). The Lambda reads that one key; the
+`useCaseId` in its payload only labels the metrics and alerts.
 
 ## JSONL format (one JSON object per line)
 
@@ -19,7 +25,7 @@ Fields:
 - `question` — a realistic question a user would ask (REQUIRED)
 - `ground_truth` — the correct, complete answer (REQUIRED for context_recall)
 - `contexts` — the document chunks that should be retrieved (REQUIRED for faithfulness + precision)
-- `answer` — a pre-generated answer to evaluate (OPTIONAL — evaluation generates one if absent)
+- `answer` — a pre-generated answer to evaluate (OPTIONAL — if absent, evaluation generates one from `contexts` with the judge model, not through the use case's runtime or prompt. To score what the use case really says, capture its answers and put them here)
 
 ## How to generate a good dataset
 
@@ -57,9 +63,10 @@ chunks it retrieves:
 # Query your system and capture chunks (requires deployed stack)
 aws lambda invoke \
   --function-name accelerator-inbound-rag \
+  --cli-binary-format raw-in-base64-out \
   --payload "{\"query\": \"YOUR QUESTION HERE\", \"topK\": 5, \"indexName\": \"YOUR_INDEX\"}" \
-  /tmp/rag_result.json && \
-  cat /tmp/rag_result.json | python3 -c "
+  rag_result.json && \
+  cat rag_result.json | python3 -c "
 import json,sys
 data = json.load(sys.stdin)
 for c in data.get('chunks',[]):
@@ -73,37 +80,36 @@ Copy the relevant chunk text into the `contexts` array.
 ### Step 4 — Upload to S3
 
 ```bash
-# Single file for all use cases
 aws s3 cp golden-dataset.jsonl \
   s3://accelerator-knowledge-{ACCOUNT}-{REGION}/eval/golden-dataset.jsonl
-
-# Per use case (recommended for multi-use-case deployments)
-aws s3 cp golden-dataset.jsonl \
-  s3://accelerator-knowledge-{ACCOUNT}-{REGION}/eval/{USE_CASE_ID}/golden-dataset.jsonl
 ```
+
+If you changed `goldenDatasetS3Key`, upload to that key instead.
 
 ### Step 5 — Run evaluation immediately (don't wait for nightly)
 
 ```bash
 aws lambda invoke \
   --function-name accelerator-evaluation \
+  --cli-binary-format raw-in-base64-out \
   --payload "{\"useCaseId\": \"{USE_CASE_ID}\"}" \
-  /tmp/eval_result.json && cat /tmp/eval_result.json
+  eval_result.json && cat eval_result.json
 ```
 
-Expected output:
+Expected output (with `evaluationMode` = `ragas`):
 ```json
 {
   "useCaseId": "hr-assistant",
-  "evaluatedAt": "2026-06-15T...",
+  "evalMode": "ragas",
   "datasetSize": 20,
-  "scores": {
+  "ragasScores": {
     "faithfulness": 0.87,
     "answer_relevancy": 0.82,
     "context_precision": 0.79,
     "context_recall": 0.74
   },
-  "alerts": []
+  "ragasAlerts": [],
+  "ragasEvaluatedAt": "2026-06-15T..."
 }
 ```
 
@@ -124,4 +130,4 @@ Expected output:
 | context_precision | 0.65 | Retrieving too much irrelevant content |
 | context_recall | 0.65 | Missing key context at retrieval time |
 
-To adjust thresholds, edit `THRESHOLDS` dict in `services/evaluation/src/handler.py`.
+To adjust thresholds, edit the `THRESHOLDS` dict in `src/services/evaluation/src/handler.py`.

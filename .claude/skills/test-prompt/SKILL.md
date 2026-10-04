@@ -1,4 +1,7 @@
-# /test-prompt
+---
+name: test-prompt
+description: Test a Bedrock Prompt Management prompt version through the full pipeline via a staging use case before promoting it to a live use case. Use when changing or rolling out a use case's prompt.
+---
 
 Test a Bedrock Prompt Management prompt version before promoting it to a live use case.
 
@@ -56,19 +59,8 @@ curl -X DELETE https://{API_ENDPOINT}/registry/hr-assistant-staging \
   -H "Authorization: Bearer {TOKEN}"
 ```
 
-**Option C — Golden dataset evaluation against a specific version:**
-```bash
-# Override the prompt version for a single evaluation run
-aws lambda invoke \
-  --function-name accelerator-evaluation \
-  --payload '{
-    "useCaseId": "hr-assistant",
-    "promptId": "{PROMPT_ID}",
-    "promptVersion": "2",
-    "goldenDatasetKey": "eval/hr-assistant/golden-dataset.jsonl"
-  }' \
-  evaluation-result.json && cat evaluation-result.json
-```
+**Option C — Golden dataset scoring of the new version:**
+The evaluation Lambda can't switch prompt versions, and if a dataset row has no `answer` it generates one without the use case's prompt. So run the golden questions against `hr-assistant-staging` (Option B), put each response in the row's `answer` field, upload the file to the `goldenDatasetS3Key` location and invoke `accelerator-evaluation` — see the `golden-dataset` skill. Restore the original dataset afterwards so the nightly run isn't scoring staging answers.
 
 ## Interpreting results
 

@@ -1,27 +1,32 @@
+---
+name: explain
+description: Explain a file, concept or request flow in the Accelerator codebase concisely, using a quick reference of the core mechanisms. Use when asked how part of the platform works.
+---
+
 Explain a specific part of the Accelerator codebase concisely.
 
 ## How to use this command
 
 Provide either:
-- A file path: `/explain services/runtime-router/src/handler.py`
+- A file path: `/explain src/services/runtime-router/src/handler.py`
 - A concept: `/explain how conversation memory works`
 - A flow: `/explain what happens when a judge score is low`
 
-## Key concepts quick reference (use these to avoid re-reading files)
+## Key concepts quick reference (use these to avoid re-reading files — check the code if a detail matters)
 
-### Request lifecycle (13 steps in runtime-router)
+### Request lifecycle (runtime-router)
 1. Parse query + user_id + use_case_id from API Gateway event
 2. Circuit breaker — AppConfig flags (enableAI, activeModel, feature toggles)
-3. Cost check — DynamoDB atomic counter vs per-user + global daily budgets
+3. Cost check — DynamoDB atomic counters vs per-user and per-use-case daily token budgets
 4. Pre-validation — Comprehend (language, PII) + Rekognition (image moderation)
 5. Use-case registry lookup — DynamoDB → runtime type + overrides
-6. Conversation history load — DynamoDB ConversationStore (skipped if no sessionId)
+6. Conversation history load — DynamoDB ConversationStore (skipped if no sessionId); long-term memories from AgentCore Memory when enabled
 7. Semantic cache lookup — embedding cosine similarity (skipped for multi-turn)
-8. Runtime dispatch → simple-rag | bedrock-agent | strands
+8. Runtime dispatch → simple-rag runs sync; bedrock-agent | strands | pipeline return 202 and run in the `accelerator-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `accelerator-async-results`
 9. Cost usage recording — atomic ADD to DynamoDB counters
 10. Conversation turn save — append user + assistant turn to DynamoDB
 11. LLM-as-Judge — Claude Haiku validates response against source chunks (scores 1–5)
-12. Quality exception — if score < threshold: SQS → HITL → expert email → user email
+12. Quality exception — if score < threshold: `accelerator-hitl-workflow` SFN → expert email → wait for task token (24h) → user email
 13. Cache write + audit log → return response
 
 ### RuntimeResult contract
@@ -36,7 +41,7 @@ The router handles everything else — runtimes only retrieve + generate.
 - History injected as prior messages in Bedrock Converse API format
 
 ### CostEnforcer
-- Tracks: `user:{userId}:{date}` and `global:{date}` in DynamoDB
+- Tracks: `user:{userId}` and `usecase:{useCaseId}` keys, date-scoped, in `accelerator-cost-budgets`
 - Uses atomic ADD — safe for concurrent Lambda invocations
 - Check happens BEFORE Bedrock is called — 429 if exceeded
 - Record happens AFTER successful inference
@@ -51,6 +56,10 @@ The router handles everything else — runtimes only retrieve + generate.
 - Structured JSON prompt: returns {score:1-5, reasoning, unsupportedClaims:[]}
 - score < judgeConfidenceThreshold (default 3) → HITL escalation
 - Runs in parallel conceptually but currently sequential (optimisation opportunity)
+
+### Vector store
+- Pluggable via `vectorStoreBackend`: OpenSearch Serverless, S3 Vectors or Bedrock Knowledge Base (ADR-007)
+- Code goes through `get_vector_store()` in `utils.py` — never call a backend directly
 
 ### Semantic cache namespace
 - Cache key: SHA256(namespace:query.lower())[:32]

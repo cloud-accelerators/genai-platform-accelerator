@@ -1,0 +1,122 @@
+---
+name: add-lambda
+description: Scaffold a new Python Lambda following Accelerator conventions — handler, co-located tests, CDK wiring and README directory map. Use when adding a new Lambda function to src/services.
+---
+
+Scaffold a new Lambda function following Accelerator conventions.
+
+## What to do
+
+1. Ask for: function name (kebab-case), purpose in one sentence, trigger type (API / S3 / SQS / EventBridge / direct invoke / Step Functions task)
+2. Create the following files:
+   - `src/services/{name}/src/handler.py`
+   - `src/services/{name}/tests/conftest.py` (copy from any existing Lambda, e.g. `src/services/semantic-cache/tests/conftest.py`)
+   - `src/services/{name}/tests/test_handler.py`
+   - `src/services/{name}/requirements.txt` — **only** if the Lambda needs packages beyond the Powertools layer and the Lambda runtime (`aws-lambda-powertools`, `boto3` and `botocore` are already provided — never list them)
+3. Add the Lambda to the appropriate CDK stack in `src/infra/lib/stacks/`
+4. Add the Lambda to the directory map in `README.md` (and in `CLAUDE.md`)
+
+## handler.py template to follow
+
+```python
+"""
+{FunctionName} Lambda — {one-line role}.
+
+{Short paragraph: what triggers it and why it exists.}
+"""
+
+import os
+import sys
+
+sys.path.insert(0, "/opt/python")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+
+from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.utilities.typing import LambdaContext
+from utils import error, logger, metrics, success, tracer
+
+# import other utils as needed: get_dynamodb_resource, get_s3_client, etc.
+# Initialise boto3 clients here, at module level, so warm invocations reuse them.
+
+
+@tracer.capture_lambda_handler
+@logger.inject_lambda_context(log_event=False)
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event: dict, context: LambdaContext) -> dict:
+    logger.append_keys(request_id=event.get("requestId", ""),
+                       use_case_id=event.get("useCaseId", ""))
+    logger.info("{function_name}_start")
+
+    try:
+        # implementation
+
+        metrics.add_metric("{FunctionName}Invocations", MetricUnit.Count, 1)
+        return success({"result": "ok"})
+
+    except Exception:
+        logger.exception("{function_name}_error")
+        metrics.add_metric("{FunctionName}Errors", MetricUnit.Count, 1)
+        return error("Internal server error", 500)
+```
+
+`success` / `error` are for API Gateway handlers. Lambdas invoked directly or as a Step Functions task return a plain dict instead.
+
+Never hardcode model IDs — read `os.environ["BEDROCK_MODEL_ID"]`.
+
+## CDK addition
+
+Add to the appropriate stack in `src/infra/lib/stacks/`:
+
+```typescript
+const myFn = new lambda.Function(this, "MyFn", {
+  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS + VPC settings for this stack
+  functionName: "accelerator-{name}",
+  code: lambda.Code.fromAsset("../services/{name}"),
+  handler: "src/handler.handler",
+  layers: [powertoolsLayer, fo.sharedUtilsLayer],
+  environment: { ...sharedEnv /*, FUNCTION_SPECIFIC_VAR: ... */ },
+  description: "{one-line role}",
+});
+fo.someTable.grantReadWriteData(myFn);  // grant only what it needs
+```
+
+- Override `timeout` / `memorySize` only where the workload needs it
+- If the Lambda has a `requirements.txt`, use `fromAsset` with bundling (see "Adding a new Lambda" in `CLAUDE.md`)
+- Bedrock invoke permissions: `bedrockModelResources(this)` from `lib/bedrock-iam.ts`
+- Vector store access: `s3VectorsAccessStatement(...)` from `lib/s3vectors-iam.ts` and/or `aoss:APIAccessAll`, plus `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
+- Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:`
+
+## Test template
+
+`tests/conftest.py` puts `../src` and `../../shared/src` on `sys.path` and clears the cached `handler` module between tests, so `import handler` inside a test gets this Lambda's handler.
+
+```python
+"""Unit tests for {name} — {what's covered}."""
+
+import os
+from unittest.mock import MagicMock
+
+os.environ.update({
+    "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
+    # plus any table/queue names the handler reads from os.environ
+})
+
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-{name}"
+    return ctx
+
+
+def test_handler_success(monkeypatch):
+    import handler
+    ...
+
+
+def test_handler_error(monkeypatch):
+    import handler
+    ...
+```
+
+Run with `cd src/services && pytest {name}/tests/`.

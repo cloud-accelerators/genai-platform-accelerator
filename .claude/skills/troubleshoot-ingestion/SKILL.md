@@ -1,8 +1,15 @@
+---
+name: troubleshoot-ingestion
+description: Diagnose a document that failed to ingest or never shows up in RAG results — ingestion table, logs, S3 → SQS trigger, DLQ and vector store chunk count. Use when uploaded documents aren't being retrieved.
+---
+
 Troubleshoot a document ingestion failure or stuck ingestion.
 
 ## What to do
 
-1. Ask: which document (S3 key or filename), which use case, which environment
+1. Ask: which document (S3 key or filename), which use case, which environment, and which `vectorStoreBackend` (opensearch / s3vectors / bedrock-kb)
+
+The flow is: S3 PutObject under `documents/` → `accelerator-ingestion-queue` (SQS) → ingestion Lambda → vector store. Failed messages retry 3 times, then land in `accelerator-ingestion-dlq`.
 2. Generate the queries below — provide as copy-pasteable blocks
 3. When the user pastes results back, diagnose and suggest the fix
 
@@ -53,20 +60,40 @@ fields @timestamp, @message
 | limit 20
 ```
 
-## Step 3 — Verify S3 trigger is configured
+## Step 3 — Verify the S3 → SQS trigger and the DLQ
 
 ```bash
 aws s3api get-bucket-notification-configuration \
   --bucket accelerator-knowledge-{ACCOUNT}-{REGION} \
   --region {REGION} \
-  --query 'LambdaFunctionConfigurations'
+  --query 'QueueConfigurations'
 ```
 
-**Expected:** should show a rule for prefix `documents/` pointing to `accelerator-ingestion`.
-**If empty:** the CDK stack needs redeploying — `cdk deploy AcceleratorOrchestration-{env}`
+**Expected:** a rule for prefix `documents/` pointing to `accelerator-ingestion-queue`.
+**If empty:** the notification lives in the Foundation stack — redeploy `AcceleratorFoundation-{env}`. The queue → Lambda event source mapping lives in `AcceleratorOrchestration-{env}`.
 
-## Step 4 — Check OpenSearch has the chunks
+```bash
+# Messages that failed 3 times
+aws sqs get-queue-attributes \
+  --queue-url $(aws sqs get-queue-url --queue-name accelerator-ingestion-dlq --query QueueUrl --output text --region {REGION}) \
+  --attribute-names ApproximateNumberOfMessages \
+  --region {REGION}
+```
 
+## Step 4 — Check the vector store has the chunks
+
+**S3 Vectors** (`s3vectors`):
+```bash
+# Look for chunks with this documentId (replace {DOC_ID} with documentId from ingestion table)
+aws s3vectors list-vectors \
+  --vector-bucket-name {S3_VECTOR_BUCKET_NAME} \
+  --index-name {INDEX_NAME} \
+  --return-metadata \
+  --region {REGION} \
+  --output json | grep -c '"documentId": "{DOC_ID}"'
+```
+
+**OpenSearch Serverless** (`opensearch`):
 ```bash
 # Count chunks for this document (replace {DOC_ID} with documentId from ingestion table)
 curl -X GET "https://{OPENSEARCH_ENDPOINT}/{INDEX_NAME}/_count" \
@@ -76,9 +103,11 @@ curl -X GET "https://{OPENSEARCH_ENDPOINT}/{INDEX_NAME}/_count" \
   -d '{"query":{"term":{"documentId":"{DOC_ID}"}}}'
 ```
 
-Or via the seed script:
+**Bedrock Knowledge Base** (`bedrock-kb`): check the data source's latest ingestion job in the Bedrock console.
+
+To re-index a test document directly into OpenSearch, use the seed script:
 ```bash
-python3 scripts/seed_knowledge_base.py \
+python3 src/scripts/seed_knowledge_base.py \
   --source-dir /tmp/test-single-doc \
   --endpoint {OPENSEARCH_ENDPOINT} \
   --region {REGION}
@@ -100,17 +129,18 @@ The document must be uploaded to `documents/{USE_CASE_ID}/` — the prefix deter
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Status=FAILED, errorMessage contains "pypdf" | PDF has no extractable text (scanned) | Textract fallback should handle it — check if Textract IAM permission is on lambdaRole |
+| Status=FAILED, errorMessage contains "pypdf" | PDF has no extractable text (scanned) | Textract fallback should handle it — check the ingestion Lambda's role has the Textract permission |
 | Status=FAILED, errorMessage contains "Unsupported file type" | File extension not .pdf/.txt/.md/.docx | Convert or rename the file |
 | Status=COMPLETE but chunksIndexed=0 | File was empty or all chunks < 50 chars | Check source document content |
-| Status=COMPLETE but queries return no results | Wrong index name | Check use-case registry knowledgeIndexName matches OpenSearch index |
+| Status=COMPLETE but queries return no results | Wrong index name | Check use-case registry knowledgeIndexName matches the vector store index |
 | No ingestion record at all | S3 prefix wrong — not under `documents/` | Re-upload to `s3://.../documents/{USE_CASE_ID}/filename` |
 | Status stuck at PROCESSING | Lambda timeout (>10 min for large PDF) | Check file size — split large PDFs or increase Lambda timeout in CDK |
 | OpenSearch connection timeout | VPC routing issue | Check Lambda security group has outbound to OpenSearch collection endpoint |
+| Messages in `accelerator-ingestion-dlq` | Same document failed 3 times | Fix the cause from the FAILED record, then re-trigger below |
 
 ## Re-trigger ingestion manually
 
-If the S3 event was missed, re-trigger by copying the file in place:
+If the S3 event was missed or the message went to the DLQ, re-trigger by copying the file in place:
 
 ```bash
 # Re-trigger by copying object to itself (generates new PutObject event)
