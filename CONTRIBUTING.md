@@ -162,11 +162,33 @@ All eight gates must pass. Do not use `--no-verify` unless you understand exactl
 
 ## Pre-push hook
 
-Install once per clone (see one-time setup above). The hook runs the full verification gate before any push is allowed. Contents of `src/scripts/hooks/pre-push`:
+Install once per clone (see one-time setup above). The hook runs the full verification gate before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI. Contents of `src/scripts/hooks/pre-push`:
 
 ```bash
 #!/bin/bash
 set -e
+
+# Skip the gate when every file this push changes is documentation
+# (docs/** or *.md), matching the docs-only rule for CI in CONTRIBUTING.md.
+# Git passes one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
+# Anything that can't be worked out runs the full gate.
+changed=""
+unknown=0
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [[ "$local_sha" =~ ^0+$ ]] && continue            # deleting a remote ref
+  if [[ "$remote_sha" =~ ^0+$ ]]; then              # new branch or tag
+    base=$(git merge-base origin/main "$local_sha" 2>/dev/null) || { unknown=1; break; }
+  else
+    base=$remote_sha
+  fi
+  files=$(git diff --name-only "$base" "$local_sha" 2>/dev/null) || { unknown=1; break; }
+  changed+="$files"$'\n'
+done
+if [ "$unknown" -eq 0 ] && ! printf '%s' "$changed" | grep -v -E '^$|^docs/|\.md$' >/dev/null; then
+  echo "▶ No code changes in this push — skipping the verification gate."
+  exit 0
+fi
+
 echo "▶ Running pre-push verification gate..."
 
 # Use the project virtualenv if one exists (avoids PEP 668 "externally
