@@ -10,7 +10,7 @@ import { partitionOf } from "./partition";
  * publish the layer from different accounts, so check the Powertools docs
  * before deploying there.
  */
-export const POWERTOOLS_LAYER_VERSION = 33;
+export const POWERTOOLS_LAYER_VERSION = 41;
 
 /** ARN of the Powertools layer at POWERTOOLS_LAYER_VERSION in the stack's Region and partition. */
 export const POWERTOOLS_LAYER_ARN = (stack: cdk.Stack): string =>
