@@ -357,8 +357,8 @@ To deploy as AgentCore Runtime, build the image and push it to ECR, then update 
 ```bash
 ECR_URI={ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/accelerator-strands-runtime
 aws ecr get-login-password --region {REGION} | docker login --username AWS --password-stdin $ECR_URI
-docker build -t $ECR_URI:latest ./src/services/runtimes/strands
-docker push $ECR_URI:latest
+docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands
+docker push ${ECR_URI}:latest
 ```
 
 **5. Register the use case**

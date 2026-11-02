@@ -171,8 +171,8 @@ cd ../..   # back to the repository root
 ECR_URI=YOUR_ACCOUNT_ID.dkr.ecr.YOUR_REGION.amazonaws.com/accelerator-strands-runtime
 aws ecr get-login-password --region YOUR_REGION \
   | docker login --username AWS --password-stdin $ECR_URI
-docker build -t $ECR_URI:latest ./src/services/runtimes/strands   # add --platform linux/arm64 on an x86 machine
-docker push $ECR_URI:latest
+docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands   # add --platform linux/arm64 on an x86 machine
+docker push ${ECR_URI}:latest
 ```
 
 [AgentCore Container Deployment](docs/runbooks/agentcore-container-deployment.md) covers testing the image and updating it later. Then deploy the remaining stacks:
