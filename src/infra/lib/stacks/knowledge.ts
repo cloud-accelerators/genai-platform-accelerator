@@ -5,6 +5,7 @@ import * as sqs from "aws-cdk-lib/aws-sqs";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
+import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { bedrockModelResources } from "../bedrock-iam";
@@ -34,7 +35,7 @@ const LAMBDA_DEFAULTS = {
   timeout: cdk.Duration.seconds(30),
   memorySize: 512,
   architecture: lambda.Architecture.ARM_64,
-  logRetention: logs.RetentionDays.ONE_YEAR,
+  logGroupRetention: logs.RetentionDays.ONE_YEAR,
 };
 
 function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Record<string, string> {
@@ -103,7 +104,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     });
 
     // ── Lambda: Inbound RAG ─────────────────────────────────────────────────
-    const inboundRagFn = new lambda.Function(this, "InboundRagFn", {
+    const inboundRagFn = new AcceleratorFunction(this, "InboundRagFn", {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-inbound-rag",
       code: lambda.Code.fromAsset("../services/inbound-rag"),
@@ -130,7 +131,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     }
 
     // ── Lambda: LLM-as-Judge ────────────────────────────────────────────────
-    const llmJudgeFn = new lambda.Function(this, "LlmJudgeFn", {
+    const llmJudgeFn = new AcceleratorFunction(this, "LlmJudgeFn", {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-llm-judge",
       timeout: cdk.Duration.seconds(45),
@@ -149,7 +150,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     }));
 
     // ── Lambda: Quality Exception ───────────────────────────────────────────
-    const qualityExceptionFn = new lambda.Function(this, "QualityExceptionFn", {
+    const qualityExceptionFn = new AcceleratorFunction(this, "QualityExceptionFn", {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-quality-exception",
       code: lambda.Code.fromAsset("../services/quality-exception"),
@@ -164,7 +165,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // state machine as its WriteHitlRecord step, NOT triggered by SQS.
 
     // ── Lambda: Feedback Loop ───────────────────────────────────────────────
-    const feedbackLoopFn = new lambda.Function(this, "FeedbackLoopFn", {
+    const feedbackLoopFn = new AcceleratorFunction(this, "FeedbackLoopFn", {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-feedback-loop",
       code: lambda.Code.fromAsset("../services/feedback-loop"),

@@ -347,7 +347,7 @@ export class BedrockAgentUseCase extends Construct {
       agentAliasName:   "PROD",
       description:      `Production alias for ${props.displayName}`,
     });
-    agentAlias.addDependency(agent);
+    agentAlias.addResourceDependency(agent);
 
     this.agentId      = agent.attrAgentId;
     this.agentAliasId = agentAlias.attrAgentAliasId;

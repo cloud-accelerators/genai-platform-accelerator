@@ -6,6 +6,7 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
+import { AcceleratorFunction } from "./accelerator-function";
 
 /** Props for {@link StrandsUseCase}. */
 export interface StrandsUseCaseProps {
@@ -126,7 +127,7 @@ export class StrandsUseCase extends Construct {
 
     const fnName = `accelerator-strands-${props.useCaseId}`;
 
-    this.lambdaFunction = new lambda.Function(this, "AgentFn", {
+    this.lambdaFunction = new AcceleratorFunction(this, "AgentFn", {
       functionName: fnName,
       runtime:      lambda.Runtime.PYTHON_3_12,
       handler:      props.handler ?? "src/handler.handler",
@@ -142,7 +143,7 @@ export class StrandsUseCase extends Construct {
       timeout:      cdk.Duration.minutes(15),
       memorySize:   1024,
       architecture: lambda.Architecture.ARM_64,
-      logRetention: logs.RetentionDays.ONE_YEAR,
+      logGroupRetention: logs.RetentionDays.ONE_YEAR,
       vpc:          props.vpc,
       vpcSubnets:   { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
       securityGroups: [props.securityGroup],

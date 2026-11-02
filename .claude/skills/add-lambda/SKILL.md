@@ -68,8 +68,8 @@ Never hardcode model IDs — read `os.environ["BEDROCK_MODEL_ID"]`.
 Add to the appropriate stack in `src/infra/lib/stacks/`:
 
 ```typescript
-const myFn = new lambda.Function(this, "MyFn", {
-  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS + VPC settings for this stack
+const myFn = new AcceleratorFunction(this, "MyFn", {
+  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS (incl. logGroupRetention) + VPC settings
   functionName: "accelerator-{name}",
   code: lambda.Code.fromAsset("../services/{name}"),
   handler: "src/handler.handler",
@@ -80,6 +80,7 @@ const myFn = new lambda.Function(this, "MyFn", {
 fo.someTable.grantReadWriteData(myFn);  // grant only what it needs
 ```
 
+- Use `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function`: it creates the `/aws/lambda/<functionName>` log group with `logGroupRetention`. `functionName` is required
 - Override `timeout` / `memorySize` only where the workload needs it
 - If the Lambda has a `requirements.txt`, use `fromAsset` with bundling (see "Adding a new Lambda" in `CLAUDE.md`)
 - Bedrock invoke permissions: `bedrockModelResources(this)` from `lib/bedrock-iam.ts`

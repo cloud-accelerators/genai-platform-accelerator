@@ -21,6 +21,7 @@ import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { Construct } from "constructs";
+import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { bedrockModelResources } from "../bedrock-iam";
@@ -61,7 +62,7 @@ const LAMBDA_DEFAULTS = {
   timeout: cdk.Duration.seconds(30),
   memorySize: 512,
   architecture: lambda.Architecture.ARM_64,
-  logRetention: logs.RetentionDays.ONE_YEAR,
+  logGroupRetention: logs.RetentionDays.ONE_YEAR,
 };
 
 /** Request path: the REST API and its routes, the runtime router, the four runtimes, the registry, ingestion and evaluation. */
@@ -197,7 +198,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
 
     // ── Lambda: Circuit Breaker ──────────────────────────────────────────────
-    const circuitBreakerFn = new lambda.Function(this, "CircuitBreakerFn", {
+    const circuitBreakerFn = new AcceleratorFunction(this, "CircuitBreakerFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-circuit-breaker",
       timeout: cdk.Duration.seconds(5),
@@ -224,7 +225,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Pre-Validation ───────────────────────────────────────────────
-    const preValidationFn = new lambda.Function(this, "PreValidationFn", {
+    const preValidationFn = new AcceleratorFunction(this, "PreValidationFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-pre-validation",
       code: lambda.Code.fromAsset("../services/pre-validation"),
@@ -249,7 +250,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Semantic Cache ───────────────────────────────────────────────
-    const semanticCacheFn = new lambda.Function(this, "SemanticCacheFn", {
+    const semanticCacheFn = new AcceleratorFunction(this, "SemanticCacheFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-semantic-cache",
       code: lambda.Code.fromAsset("../services/semantic-cache"),
@@ -267,7 +268,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Use-Case Registry ────────────────────────────────────────────
-    const useCaseRegistryFn = new lambda.Function(this, "UseCaseRegistryFn", {
+    const useCaseRegistryFn = new AcceleratorFunction(this, "UseCaseRegistryFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-use-case-registry",
       code: lambda.Code.fromAsset("../services/use-case-registry"),
@@ -280,7 +281,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.metricsTable.grantReadWriteData(useCaseRegistryFn);
 
     // ── Lambda: Runtime — Simple RAG ─────────────────────────────────────────
-    const runtimeSimpleRagFn = new lambda.Function(this, "RuntimeSimpleRagFn", {
+    const runtimeSimpleRagFn = new AcceleratorFunction(this, "RuntimeSimpleRagFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-runtime-simple-rag",
       timeout: cdk.Duration.seconds(60),
@@ -314,7 +315,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Runtime — Bedrock Agent ──────────────────────────────────────
-    const runtimeBedrockAgentFn = new lambda.Function(this, "RuntimeBedrockAgentFn", {
+    const runtimeBedrockAgentFn = new AcceleratorFunction(this, "RuntimeBedrockAgentFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-runtime-bedrock-agent",
       timeout: cdk.Duration.minutes(10),
@@ -336,7 +337,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Runtime — Strands (Lambda fallback) ───────────────────────────
     // Used when no AgentCore Runtime image has been pushed yet, or for use cases
     // that set strandsAgentFunctionName to a specific Lambda ARN.
-    const runtimeStrandsFn = new lambda.Function(this, "RuntimeStrandsFn", {
+    const runtimeStrandsFn = new AcceleratorFunction(this, "RuntimeStrandsFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-runtime-strands",
       timeout: cdk.Duration.minutes(10),
@@ -456,7 +457,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }
 
     // ── Lambda: Runtime Router (replaces old orchestrator) ───────────────────
-    const runtimeRouterFn = new lambda.Function(this, "RuntimeRouterFn", {
+    const runtimeRouterFn = new AcceleratorFunction(this, "RuntimeRouterFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-runtime-router",
       timeout: cdk.Duration.seconds(60),
@@ -501,7 +502,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     strandsAgentcoreRuntime.grantInvoke(runtimeRouterFn);
 
     // ── Lambda: HITL Review API ───────────────────────────────────────────────
-    const hitlReviewApiFn = new lambda.Function(this, "HitlReviewApiFn", {
+    const hitlReviewApiFn = new AcceleratorFunction(this, "HitlReviewApiFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-hitl-review-api",
       code: lambda.Code.fromAsset("../services/hitl-review-api"),
@@ -519,7 +520,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Document Ingestion ────────────────────────────────────────────
-    const ingestionFn = new lambda.Function(this, "IngestionFn", {
+    const ingestionFn = new AcceleratorFunction(this, "IngestionFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-ingestion",
       timeout: cdk.Duration.minutes(10),
@@ -569,7 +570,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Evaluation ────────────────────────────────────────────────────
-    const _evaluationFn = new lambda.Function(this, "EvaluationFn", {
+    const _evaluationFn = new AcceleratorFunction(this, "EvaluationFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-evaluation",
       timeout: cdk.Duration.minutes(15),
@@ -602,7 +603,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
 
     // ── Lambda: HITL Notifier ─────────────────────────────────────────────────
-    const hitlNotifierFn = new lambda.Function(this, "HitlNotifierFn", {
+    const hitlNotifierFn = new AcceleratorFunction(this, "HitlNotifierFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-hitl-notifier",
       code: lambda.Code.fromAsset("../services/hitl-notifier"),
@@ -624,7 +625,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // HITL Step Functions state machine (WAIT_FOR_TASK_TOKEN pattern).
 
     // ── Lambda: Agent Dispatcher (SFN task — dispatches to runtime Lambda/AgentCore) ──
-    const agentDispatcherFn = new lambda.Function(this, "AgentDispatcherFn", {
+    const agentDispatcherFn = new AcceleratorFunction(this, "AgentDispatcherFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-agent-dispatcher",
       timeout: cdk.Duration.minutes(12),
@@ -658,7 +659,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     strandsAgentcoreRuntime.grantInvoke(agentDispatcherFn);
 
     // ── Lambda: Async Postprocessor (SFN task — judge, cache, audit, result) ─
-    const asyncPostprocessorFn = new lambda.Function(this, "AsyncPostprocessorFn", {
+    const asyncPostprocessorFn = new AcceleratorFunction(this, "AsyncPostprocessorFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-async-postprocessor",
       timeout: cdk.Duration.minutes(3),
@@ -683,7 +684,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: WebSocket Handler ─────────────────────────────────────────────
-    const wsHandlerFn = new lambda.Function(this, "WsHandlerFn", {
+    const wsHandlerFn = new AcceleratorFunction(this, "WsHandlerFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-ws-handler",
       handler: "src/handler.handler",
@@ -700,7 +701,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.metricsTable.grantReadWriteData(wsHandlerFn);
 
     // ── Lambda: Pipeline Executor ─────────────────────────────────────────────
-    const pipelineExecutorFn = new lambda.Function(this, "PipelineExecutorFn", {
+    const pipelineExecutorFn = new AcceleratorFunction(this, "PipelineExecutorFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-pipeline-executor",
       handler: "src/handler.handler",
@@ -723,7 +724,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Query Status (GET /query/{requestId} polling) ─────────────────
-    const queryStatusFn = new lambda.Function(this, "QueryStatusFn", {
+    const queryStatusFn = new AcceleratorFunction(this, "QueryStatusFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-query-status",
       code: lambda.Code.fromAsset("../services/query-status"),
@@ -736,7 +737,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.metricsTable.grantReadWriteData(queryStatusFn);
 
     // ── Lambda: Delete Session (GDPR Article 17 right-to-erasure) ────────────
-    const deleteSessionFn = new lambda.Function(this, "DeleteSessionFn", {
+    const deleteSessionFn = new AcceleratorFunction(this, "DeleteSessionFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-delete-session",
       code: lambda.Code.fromAsset("../services/delete-session"),
@@ -751,7 +752,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Agent Failure Handler (SFN catch — writes FAILED to asyncResultsTable) ─
     // Invoked by SFN catch blocks in the agent execution workflow. Ensures polling
     // clients receive a FAILED status instead of hanging indefinitely on PENDING.
-    const agentFailureHandlerFn = new lambda.Function(this, "AgentFailureHandlerFn", {
+    const agentFailureHandlerFn = new AcceleratorFunction(this, "AgentFailureHandlerFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-agent-failure-handler",
       code: lambda.Code.fromAsset("../services/agent-failure-handler"),
@@ -799,7 +800,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         "useCaseId.$":     "$.useCaseId",
         "userId.$":        "$.userId",
       }),
-      heartbeat: cdk.Duration.hours(2),
+      heartbeatTimeout: sfn.Timeout.duration(cdk.Duration.hours(2)),
       taskTimeout: sfn.Timeout.duration(cdk.Duration.hours(config.hitlTimeoutHours ?? 24)),
       resultPath: "$.reviewDecision",
       comment: "Store task token in DDB, email expert, then pause until send_task_success",

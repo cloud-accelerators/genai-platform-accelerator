@@ -8,6 +8,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
+import { AcceleratorFunction } from "./accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 
@@ -130,13 +131,13 @@ export class AcceleratorApi extends Construct {
           );
         }
         const cacheTtl = config.oidcJwksCacheTtlSeconds ?? 300;
-        const oidcFn = new lambda.Function(this, "OidcAuthorizerFn", {
+        const oidcFn = new AcceleratorFunction(this, "OidcAuthorizerFn", {
           functionName: "accelerator-oidc-authorizer",
           runtime: lambda.Runtime.PYTHON_3_12,
           architecture: lambda.Architecture.ARM_64,
           timeout: cdk.Duration.seconds(10),
           memorySize: 256,
-          logRetention: logs.RetentionDays.ONE_YEAR,
+          logGroupRetention: logs.RetentionDays.ONE_YEAR,
           handler: "src/handler.handler",
           // PyJWT[crypto] is not in the base Lambda runtime — bundle via Docker
           code: lambda.Code.fromAsset("../services/oidc-authorizer", {
