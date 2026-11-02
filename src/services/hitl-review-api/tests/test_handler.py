@@ -115,6 +115,29 @@ def test_submit_approve_writes_to_s3():
     call_kwargs = mock_s3_client.put_object.call_args.kwargs
     assert "corrections/rev-001.json" in call_kwargs.get("Key", "")
 
+def test_failed_approval_puts_review_back_to_pending():
+    import handler
+    table = MagicMock()
+    table.update_item.return_value = {}
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.get_s3_client") as mock_s3, \
+         patch("handler.get_sfn_client") as mock_sfn:
+        mock_db.return_value.Table.return_value = table
+        mock_s3.return_value.put_object.side_effect = ClientError(
+            {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "PutObject")
+        result = handler.handler(
+            _event("PUT", review_id="rev-001",
+                   body={"action": "approve", "correctedAnswer": "Employees get 25 days."}),
+            _ctx(),
+        )
+    assert result["statusCode"] == 500
+    rollback = table.update_item.call_args_list[-1].kwargs
+    assert rollback["ExpressionAttributeValues"][":pending"] == "PENDING"
+    assert "REMOVE" in rollback["UpdateExpression"]
+    mock_sfn.return_value.send_task_success.assert_not_called()
+
+
 def test_submit_returns_409_for_already_processed():
     import handler
     table = MagicMock()

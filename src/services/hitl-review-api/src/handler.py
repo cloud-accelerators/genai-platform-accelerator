@@ -66,49 +66,68 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
         ConditionExpression=Attr("status").eq("PENDING"),
     )
 
-    item = table.get_item(Key={"reviewId": review_id}).get("Item", {})
+    # The conditional update above claims the review, so two reviewers can't both
+    # decide it. If anything after it fails, put the review back to PENDING so the
+    # decision can be retried, rather than leaving it APPROVED with no correction
+    # and the workflow waiting for a task token that never comes.
+    try:
+        item = table.get_item(Key={"reviewId": review_id}).get("Item", {})
 
-    if action == "approve":
-        correction = {
-            "reviewId":        review_id,
-            "useCaseId":       item.get("useCaseId", ""),
-            "originalQuery":   item.get("query", ""),
-            "correctedAnswer": body["correctedAnswer"],
-            "sources":         item.get("sources", []),
-            "reviewerNotes":   body.get("reviewerNotes", ""),
-            "reviewedBy":      reviewer_id,
-            "reviewedAt":      now,
-        }
-        get_s3_client().put_object(
-            Bucket=os.environ["FEEDBACK_BUCKET"],
-            Key=f"corrections/{review_id}.json",
-            Body=json.dumps(correction),
-            ContentType="application/json",
-        )
-        logger.info("correction_written_to_s3", extra=dict(review_id=review_id))
-        metrics.add_metric("HITLApprovals", MetricUnit.Count, 1)
-    else:
-        metrics.add_metric("HITLRejections", MetricUnit.Count, 1)
-
-    # Resume the HITL SFN via the task token stored by the notifier step
-    task_token = item.get("taskToken")
-    if task_token:
-        sfn = get_sfn_client()
-        sfn.send_task_success(
-            taskToken=task_token,
-            output=json.dumps({
-                "action":          "approved" if action == "approve" else "rejected",
-                "correctedAnswer": body.get("correctedAnswer", ""),
+        if action == "approve":
+            correction = {
+                "reviewId":        review_id,
+                "useCaseId":       item.get("useCaseId", ""),
+                "originalQuery":   item.get("query", ""),
+                "correctedAnswer": body["correctedAnswer"],
                 "sources":         item.get("sources", []),
                 "reviewerNotes":   body.get("reviewerNotes", ""),
-            }),
+                "reviewedBy":      reviewer_id,
+                "reviewedAt":      now,
+            }
+            get_s3_client().put_object(
+                Bucket=os.environ["FEEDBACK_BUCKET"],
+                Key=f"corrections/{review_id}.json",
+                Body=json.dumps(correction),
+                ContentType="application/json",
+            )
+            logger.info("correction_written_to_s3", extra=dict(review_id=review_id))
+            metrics.add_metric("HITLApprovals", MetricUnit.Count, 1)
+        else:
+            metrics.add_metric("HITLRejections", MetricUnit.Count, 1)
+
+        # Resume the HITL SFN via the task token stored by the notifier step
+        task_token = item.get("taskToken")
+        if task_token:
+            sfn = get_sfn_client()
+            sfn.send_task_success(
+                taskToken=task_token,
+                output=json.dumps({
+                    "action":          "approved" if action == "approve" else "rejected",
+                    "correctedAnswer": body.get("correctedAnswer", ""),
+                    "sources":         item.get("sources", []),
+                    "reviewerNotes":   body.get("reviewerNotes", ""),
+                }),
+            )
+            logger.info("sfn_task_token_sent",
+                        extra=dict(review_id=review_id, action=action))
+        else:
+            logger.warning("no_task_token_found",
+                           extra=dict(review_id=review_id,
+                                      hint="HITL SFN may not have been started for this item"))
+
+    except Exception:
+        logger.exception("hitl_review_not_applied", extra=dict(review_id=review_id, action=action))
+        table.update_item(
+            Key={"reviewId": review_id},
+            UpdateExpression=(
+                "SET #s = :pending, updatedAt = :now "
+                "REMOVE reviewedBy, reviewedAt, reviewerNotes, correctedAnswer"
+            ),
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":pending": "PENDING", ":now": datetime.now(UTC).isoformat()},
+            ConditionExpression=Attr("status").eq(new_status),
         )
-        logger.info("sfn_task_token_sent",
-                    extra=dict(review_id=review_id, action=action))
-    else:
-        logger.warning("no_task_token_found",
-                       extra=dict(review_id=review_id,
-                                  hint="HITL SFN may not have been started for this item"))
+        return error("The review could not be completed and nothing was applied. Try again.", 500)
 
     logger.info("hitl_review_submitted",
                 extra=dict(review_id=review_id, action=action, reviewer=reviewer_id))
