@@ -345,7 +345,7 @@ export interface AcceleratorConfig {
   // Alerting
   /** Email address for CloudWatch alarm notifications. */
   alarmEmailAddress: string;
-  /** Email address for HITL review requests. */
+  /** Email address subscribed to HITL review requests (the expert topic). Confirm the subscription email after deploying. */
   hitlNotificationEmail: string;
 }
 
