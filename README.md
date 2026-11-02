@@ -103,6 +103,7 @@ Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenB
 - Node.js 20+ and Python 3.12+
 - AWS CDK v2: `npm install -g aws-cdk`
 - AWS CLI configured with credentials for your target account
+- API Gateway's CloudWatch Logs role set in the target account and Region. Landing Zones often do this already; if not, see step 4
 - Bedrock models enabled once in the target account: Claude needs Anthropic's one-time use-case form and an admin with AWS Marketplace permissions to make the first call — see [Bedrock Model Access](docs/runbooks/bedrock-model-access.md#first-time-model-access)
 - VS Code with the **Claude Code** extension installed
 
@@ -149,11 +150,30 @@ npm install
 cd src/infra && npm install
 ```
 
-### 4. Bootstrap CDK (first time only)
+### 4. Bootstrap CDK and check account settings (first time only)
 
 ```bash
 cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
 ```
+
+The REST API writes access and execution logs, which API Gateway only allows once the account has a CloudWatch Logs role registered for the Region. It's an account-wide setting, so the stacks don't set it themselves (that's why `cdk.json` sets `@aws-cdk/aws-apigateway:disableCloudWatchRole`). Check it:
+
+```bash
+aws apigateway get-account --region YOUR_REGION --query cloudwatchRoleArn
+```
+
+If that prints `null`, set it once. Otherwise the Orchestration deploy fails with "CloudWatch Logs role ARN must be set in account settings to enable logging":
+
+```bash
+aws iam create-role --role-name APIGatewayCloudWatchLogsRole \
+  --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"apigateway.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+aws iam attach-role-policy --role-name APIGatewayCloudWatchLogsRole \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs
+aws apigateway update-account --region YOUR_REGION \
+  --patch-operations op=replace,path=/cloudwatchRoleArn,value=arn:aws:iam::YOUR_ACCOUNT_ID:role/APIGatewayCloudWatchLogsRole
+```
+
+The role is global, but the setting is per Region, so run `update-account` for each Region you deploy to.
 
 ### 5. Deploy
 
