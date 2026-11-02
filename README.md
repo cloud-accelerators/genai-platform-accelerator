@@ -228,7 +228,7 @@ Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flig
 
 ### 6. Register your first use case
 
-Use cases are registered at runtime — no redeployment needed:
+Use cases are registered at runtime — no redeployment needed. `{COGNITO_TOKEN}` is an ID token for a user in the Cognito user pool; sign-up is admin-only and MFA is required, so see [End-to-end smoke test](docs/guides/smoke-test.md) steps 1–2 to create a user and get a token with `src/scripts/get_test_token.py`:
 
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
@@ -236,7 +236,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
   -H "Content-Type: application/json" \
   -d '{
     "useCaseId": "hr-assistant",
-    "name": "HR Assistant",
+    "displayName": "HR Assistant",
     "runtime": "simple-rag",
     "knowledgeIndexName": "hr-knowledge",
     "systemPrompt": "You are a helpful HR assistant. Answer only from the provided HR policy documents.",
@@ -262,6 +262,8 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
   -H "Content-Type: application/json" \
   -d '{"query": "What is the annual leave policy?"}'
 ```
+
+To check the whole deployment, including human review, follow the [End-to-end smoke test](docs/guides/smoke-test.md).
 
 ---
 
@@ -328,10 +330,12 @@ AWS-genai-accelerator/
 │   │
 │   └── scripts/
 │       ├── seed_knowledge_base.py   ← Manual KB seeding CLI
-│       └── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
+│       ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
+│       └── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
 │
 └── docs/
     ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
+    ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
     ├── configuration.md             ← Full configuration reference
     ├── architecture/                ← Overview, request flows, data flows, AgentCore features
     │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-018)
