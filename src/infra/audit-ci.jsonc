@@ -6,16 +6,5 @@
   "package-manager": "npm",
   "high": true,
   "skip-dev": true,
-  // High-severity brace-expansion DoS advisories in the copy bundled inside aws-cdk-lib.
-  // Bundled packages can't be overridden, and the newest aws-cdk-lib (2.272.0)
-  // still ships brace-expansion 5.0.9; the fix is 5.0.12. CDK only runs it over
-  // our own asset glob patterns at synth time, never in a deployed Lambda.
-  // Allowlisted 2026-10-02 — remove these once an aws-cdk-lib release bundles
-  // brace-expansion 5.0.12 or later (check: npm ls brace-expansion).
-  // audit-ci reports a bundled package's path without its parent, hence
-  // "|brace-expansion". The project has no direct brace-expansion dependency.
-  "allowlist": [
-    "GHSA-qhr7-859c-m2p7|brace-expansion",
-    "GHSA-6j4f-fj2g-mc7p|brace-expansion"
-  ]
+  "allowlist": []
 }
