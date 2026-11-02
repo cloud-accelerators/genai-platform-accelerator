@@ -78,4 +78,45 @@ aws logs delete-log-group --region eu-west-2 --log-group-name <name>
 | `X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination` | `agentcoreTracingEnabled: true` in an account without CloudWatch Transaction Search | Enable Transaction Search ([Enabling AgentCore tracing](../configuration.md#enabling-agentcore-tracing)), or set the flag back to `false` |
 | `CloudWatch Logs role ARN must be set in account settings to enable logging` (on `Api/AcceleratorApi/DeploymentStage.v1`) | The account has no API Gateway CloudWatch Logs role for the Region | Set it once: [Getting Started step 4](../../README.md#4-bootstrap-cdk-and-check-account-settings-first-time-only), then retry |
 | `Resource of type 'AWS::Logs::LogGroup' with identifier '…' already exists` | A kept log group from an earlier failed attempt | Delete it if empty (Step 3) |
+| `Cannot delete export <stack>:ExportsOutput… as it is in use by <other stack>` | A code change removed a cross-stack reference. CDK deploys the exporting stack first and tries to drop the export while the deployed importing stack still uses it | Deploy the importing stack on its own first, which stops it importing the value: `cdk deploy <importing stack> --exclusively --context env=<env>`. Then deploy the exporting stack to drop the export |
 | `ExpiredToken` / `The SSO session associated with this profile has expired` | AWS SSO session expired mid-deploy | `aws sso login --profile <profile>` and deploy again; CloudFormation carries on or rolls back by itself |
+
+---
+
+## After the deploy
+
+### A setting removed from the code is still live
+
+When a change deletes a property from a resource (rather than changing its value), CloudFormation treats the property as "not managed" and leaves the live setting as it was. The deploy succeeds but nothing changes. Check the live resource after such a change, and clear the setting by hand if it's still there.
+
+Example: removing the `regional-waf` resource policy (#31) left the old policy on the REST API. Clearing it and redeploying the stage fixed it. A REST API's policy only takes effect after a stage deployment:
+
+```bash
+aws apigateway get-rest-api --rest-api-id <api-id> --query policy   # expect None
+aws apigateway update-rest-api --rest-api-id <api-id> --patch-operations op=replace,path=/policy,value=''
+aws apigateway create-deployment --rest-api-id <api-id> --stage-name v1
+```
+
+### The API returns `403 {"message":"Forbidden"}`
+
+A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A bad or expired token gives `401 Unauthorized` instead.
+
+1. Check the access log. No entry for the request means WAF blocked it before API Gateway logged it:
+
+   ```bash
+   aws logs filter-log-events --log-group-name /accelerator/api-access \
+     --start-time $(date -v-10M +%s000) --query "events[].message"   # macOS date; on Linux: $(date -d '10 minutes ago' +%s000)
+   ```
+
+2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, and `BotControl` when `enableBotControl` is on):
+
+   ```bash
+   aws wafv2 get-sampled-requests --scope REGIONAL --web-acl-arn <web ACL ARN> \
+     --rule-metric-name CommonRuleSet --max-items 20 \
+     --time-window StartTime=$(date -u -v-30M +%Y-%m-%dT%H:%M:%SZ),EndTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+     --query "SampledRequests[?Action=='BLOCK'].[Timestamp,RuleNameWithinRuleGroup,Request.URI]"
+   ```
+
+   `RuleNameWithinRuleGroup` names the rule, for example `AWS#AWSManagedRulesBotControlRuleSet#CategoryHttpLibrary`, which blocks `curl` and SDK clients (#32 made Bot Control opt-in and counts that rule instead of blocking).
+
+3. If the request is in the access log with status 403, it was API Gateway: check the API's resource policy (above) and that the route exists.

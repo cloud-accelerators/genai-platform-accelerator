@@ -489,7 +489,7 @@ Operational runbooks: [docs/runbooks/](docs/runbooks/)
 | [Semantic Cache Invalidation](docs/runbooks/semantic-cache-invalidation.md) | Stale cached answers after knowledge base update |
 | [Feedback Loop Failures](docs/runbooks/feedback-loop-failures.md) | HITL corrections not being indexed back into the vector store |
 | [Bedrock Model Access](docs/runbooks/bedrock-model-access.md) | Enabling model access; model not available in region; model retirement and lifecycle checks |
-| [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) | `cdk deploy` failed or rolled back; stack stuck in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS`; "already exists" on retry |
+| [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) | `cdk deploy` failed or rolled back; stack stuck in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS`; "already exists" or "Cannot delete export" on retry; API returns 403 after deploying |
 
 ---
 
