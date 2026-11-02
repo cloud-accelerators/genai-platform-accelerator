@@ -48,6 +48,7 @@ from utils import (
     invoke_model,
     logger,
     metrics,
+    parse_model_json,
     tracer,
 )
 
@@ -101,7 +102,7 @@ Respond with ONLY a JSON object:
             max_tokens=512,
             temperature=0.0,
         )
-        data = json.loads(result["content"])
+        data = parse_model_json(result["content"])
         total     = max(data.get("total_claims", 1), 1)
         supported = data.get("supported_claims", 0)
         return round(supported / total, 3)
@@ -131,7 +132,7 @@ Answer: {answer}"""
             max_tokens=256,
             temperature=0.0,
         )
-        generated = json.loads(result["content"])
+        generated = parse_model_json(result["content"])
         if not generated:
             return 0.0
 
@@ -210,7 +211,7 @@ Respond with ONLY a JSON object:
             max_tokens=256,
             temperature=0.0,
         )
-        data  = json.loads(result["content"])
+        data  = parse_model_json(result["content"])
         total = max(data.get("total_claims", 1), 1)
         found = data.get("claims_in_context", 0)
         return round(found / total, 3)
