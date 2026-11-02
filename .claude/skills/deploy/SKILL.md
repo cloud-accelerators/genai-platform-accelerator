@@ -33,8 +33,8 @@ cdk deploy AcceleratorFoundation-{env} --context env={env}
 cd ../..
 ECR_URI={account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime
 aws ecr get-login-password --region {region} | docker login --username AWS --password-stdin $ECR_URI
-docker build -t $ECR_URI:latest ./src/services/runtimes/strands
-docker push $ECR_URI:latest
+docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands
+docker push ${ECR_URI}:latest
 cd src/infra
 
 # 2. Security — WAF, Cognito, Guardrails, AgentCore Identity
