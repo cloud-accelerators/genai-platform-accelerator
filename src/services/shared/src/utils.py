@@ -232,6 +232,19 @@ def get_model_failure_count(model_id: str) -> int:
         return 0
 
 
+def _converse_messages(messages: list[dict]) -> list[dict]:
+    """Return messages in the Converse API's shape.
+
+    Converse needs each message's content as a list of blocks
+    (``[{"text": "..."}]``); a plain string is rejected by parameter validation.
+    Callers may pass either, so string content is wrapped here.
+    """
+    return [
+        {**m, "content": [{"text": m["content"]}]} if isinstance(m.get("content"), str) else m
+        for m in messages
+    ]
+
+
 # ── Bedrock: synchronous invoke ───────────────────────────────────────────────
 @tracer.capture_method
 def invoke_model(
@@ -254,7 +267,7 @@ def invoke_model(
     client = get_bedrock_client()
     kwargs: dict[str, Any] = {
         "modelId": model_id,
-        "messages": messages,
+        "messages": _converse_messages(messages),
         "inferenceConfig": {"maxTokens": max_tokens, "temperature": temperature},
     }
     if system_prompt:
@@ -340,7 +353,7 @@ def invoke_model_stream(
     client = get_bedrock_client()
     kwargs: dict[str, Any] = {
         "modelId": model_id,
-        "messages": messages,
+        "messages": _converse_messages(messages),
         "inferenceConfig": {"maxTokens": max_tokens, "temperature": 0.0},
     }
     if system_prompt:
