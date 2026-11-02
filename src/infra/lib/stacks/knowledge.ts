@@ -8,6 +8,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
 import { FoundationOutputs } from "./foundation";
@@ -109,7 +110,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       functionName: "accelerator-inbound-rag",
       code: lambda.Code.fromAsset("../services/inbound-rag"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: { ...env, INDEX_NAME: "accelerator-knowledge" },
       description: "Retrieves relevant document chunks from the vector store for RAG grounding",
     });
@@ -137,7 +138,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(45),
       code: lambda.Code.fromAsset("../services/llm-judge"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: { ...env, HITL_QUEUE_URL: hitlQueue.queueUrl },
       description: "Validates AI response against source documents using a second model",
     });
@@ -155,7 +156,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       functionName: "accelerator-quality-exception",
       code: lambda.Code.fromAsset("../services/quality-exception"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: env,
       description: "First state of the HITL SFN — writes review item to DynamoDB",
     });
@@ -170,7 +171,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       functionName: "accelerator-feedback-loop",
       code: lambda.Code.fromAsset("../services/feedback-loop"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: env,
       description: "Processes human corrections and updates the knowledge base",
     });

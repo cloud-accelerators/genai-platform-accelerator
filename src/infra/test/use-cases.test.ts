@@ -9,7 +9,7 @@ import {
 
 // The use-cases stack uses:
 //   fo.useCaseRegistryTable, fo.knowledgeBucket, fo.openSearchCollectionArn  (from foundation)
-//   fo.vpc, fo.lambdaSg, fo.sharedUtilsLayer                                 (for StrandsUseCase Lambda)
+//   fo.vpc, fo.lambdaSg                                                      (for StrandsUseCase Lambda)
 //   oo.sharedEnv                                                              (env vars injected into Strands Lambda)
 //
 // The rest of OrchestrationOutputs is not accessed by use-cases.ts.

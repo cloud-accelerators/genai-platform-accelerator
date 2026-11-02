@@ -142,6 +142,7 @@ accelerator-hitl-workflow SFN:
 - All stacks receive typed `Props` and expose typed `outputs` — never pass raw strings between stacks
 - `sharedEnv` dict defined once per stack, spread into each Lambda `environment`
 - Powertools layer referenced by ARN — defined once in `lib/powertools-layer.ts`; bump `POWERTOOLS_LAYER_VERSION` there when upgrading
+- Shared utils layer via `sharedUtilsLayer(this)` from `lib/shared-utils-layer.ts` — each stack builds its own copy. Never pass it (or anything that changes on every deploy) between stacks: the cross-stack export locks, and every `utils.py` change would fail to deploy
 - Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:` (from `lib/partition.ts`) so stacks also deploy to GovCloud and China
 - Tag every stack via `Object.entries(props.tags).forEach(...)` pattern
 - Lambda defaults in `LAMBDA_DEFAULTS` const — override per function only where needed
@@ -216,7 +217,7 @@ Key values:
    - `aws-lambda-powertools` → provided by the Powertools Lambda layer — do NOT add
    - `boto3` / `botocore` → provided by the Lambda runtime — do NOT add
    - Anything else (e.g. `pypdf`, `strands-agents`) → add to `requirements.txt` and enable CDK bundling (see below)
-4. Add to relevant CDK stack in `src/infra/lib/stacks/` with `layers: [powertoolsLayer, fo.sharedUtilsLayer]`
+4. Add to relevant CDK stack in `src/infra/lib/stacks/` with `layers: [powertoolsLayer, sharedUtilsLayer(this)]` (`lib/shared-utils-layer.ts`)
    - If the Lambda has a `requirements.txt`, use `fromAsset` with bundling:
      ```typescript
      code: lambda.Code.fromAsset("../services/my-lambda", {

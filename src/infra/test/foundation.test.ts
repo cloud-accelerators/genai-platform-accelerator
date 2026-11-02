@@ -45,6 +45,11 @@ describe('AcceleratorFoundationStack', () => {
     template = buildStack();
   });
 
+  it('does not build or export the shared utils layer', () => {
+    // Each consuming stack builds its own copy; an export would lock every utils.py change
+    template.resourceCountIs('AWS::Lambda::LayerVersion', 0);
+  });
+
   describe('S3 buckets', () => {
     it('creates KnowledgeBucket with versioning and blocked public access', () => {
       template.hasResourceProperties('AWS::S3::Bucket', {

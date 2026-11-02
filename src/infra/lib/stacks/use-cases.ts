@@ -3,6 +3,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { sharedUtilsLayer } from "../shared-utils-layer";
 import { FoundationOutputs } from "./foundation";
 import { OrchestrationOutputs } from "./orchestration";
 import {
@@ -170,7 +171,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
 
       registryTable:    fo.useCaseRegistryTable,
       powertoolsLayer,
-      sharedUtilsLayer: fo.sharedUtilsLayer,
+      sharedUtilsLayer: sharedUtilsLayer(this),
       vpc:              fo.vpc,
       securityGroup:    fo.lambdaSg,
       sharedEnv:        oo.sharedEnv,

@@ -12,6 +12,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { FoundationOutputs } from "./foundation";
 import { OrchestrationOutputs } from "./orchestration";
@@ -222,7 +223,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       code: lambda.Code.fromAsset("../services/evaluation"),
       timeout: cdk.Duration.minutes(15),
       memorySize: 512,
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         BEDROCK_MODEL_ID:    config.bedrockModelId,
         JUDGE_MODEL_ID:      config.judgeModelId,

@@ -25,6 +25,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
 import { FoundationOutputs } from "./foundation";
@@ -205,7 +206,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(5),
       code: lambda.Code.fromAsset("../services/circuit-breaker"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         APPCONFIG_APP_ID:     appConfigApp.ref,
@@ -231,7 +232,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-pre-validation",
       code: lambda.Code.fromAsset("../services/pre-validation"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "Rekognition + Comprehend quality gates before any LLM spend",
     });
@@ -256,7 +257,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-semantic-cache",
       code: lambda.Code.fromAsset("../services/semantic-cache"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: { ...sharedEnv, CACHE_TTL_SECONDS: String(config.semanticCacheTtlSeconds ?? 86400) },
       description: "Namespace-aware embedding cache — scoped per use case",
     });
@@ -274,7 +275,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-use-case-registry",
       code: lambda.Code.fromAsset("../services/use-case-registry"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "CRUD API for registered use cases and their runtime config",
     });
@@ -289,7 +290,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       memorySize: 1024,
       code: lambda.Code.fromAsset("../services/runtimes/simple-rag"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         INBOUND_RAG_FN: "accelerator-inbound-rag",
@@ -323,7 +324,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       memorySize: 1024,
       code: lambda.Code.fromAsset("../services/runtimes/bedrock-agent"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "Bedrock Agent runtime — delegates to a pre-configured agent",
     });
@@ -351,7 +352,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
                   "tests", "src/agentcore_handler.py", "**/__pycache__"],
       }),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "Strands Lambda adapter — fallback when AgentCore Runtime image not yet deployed",
     });
@@ -466,7 +467,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       memorySize: 1024,
       code: lambda.Code.fromAsset("../services/runtime-router"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         CIRCUIT_BREAKER_FN:        circuitBreakerFn.functionName,
@@ -509,7 +510,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-hitl-review-api",
       code: lambda.Code.fromAsset("../services/hitl-review-api"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "REST API for human reviewers — list, approve, reject",
     });
@@ -536,7 +537,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         },
       }),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "S3-triggered document ingestion — chunking, embedding, OpenSearch indexing",
     });
@@ -579,7 +580,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       memorySize: 1024,
       code: lambda.Code.fromAsset("../services/evaluation"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "RAGAS-style evaluation — faithfulness, relevancy, precision, recall",
     });
@@ -612,7 +613,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-hitl-notifier",
       code: lambda.Code.fromAsset("../services/hitl-notifier"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         HITL_REVIEW_URL:      config.hitlReviewUrl ?? "",
@@ -636,7 +637,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       memorySize: 1024,
       code: lambda.Code.fromAsset("../services/agent-dispatcher"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         RUNTIME_BEDROCK_AGENT_FN:   runtimeBedrockAgentFn.functionName,
@@ -670,7 +671,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       memorySize: 512,
       code: lambda.Code.fromAsset("../services/async-postprocessor"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         LLM_JUDGE_FN:          "accelerator-llm-judge",
@@ -693,7 +694,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-ws-handler",
       handler: "src/handler.handler",
       code: lambda.Code.fromAsset("../services/ws-handler"),
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         POWERTOOLS_SERVICE_NAME: "accelerator-ws-handler",
@@ -712,7 +713,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       timeout: cdk.Duration.minutes(14),
       memorySize: 512,
       code: lambda.Code.fromAsset("../services/pipeline-executor"),
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
         POWERTOOLS_SERVICE_NAME: "accelerator-pipeline-executor",
@@ -733,7 +734,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-query-status",
       code: lambda.Code.fromAsset("../services/query-status"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "Polls DynamoDB for async agent execution result",
     });
@@ -746,7 +747,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-delete-session",
       code: lambda.Code.fromAsset("../services/delete-session"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "GDPR Article 17 — deletes all conversation turns for a session",
     });
@@ -761,7 +762,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-agent-failure-handler",
       code: lambda.Code.fromAsset("../services/agent-failure-handler"),
       handler: "src/handler.handler",
-      layers: [powertoolsLayer, fo.sharedUtilsLayer],
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
       description: "SFN catch: writes FAILED to asyncResultsTable and pushes WebSocket error",
     });

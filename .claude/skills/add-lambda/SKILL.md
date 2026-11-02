@@ -73,7 +73,7 @@ const myFn = new AcceleratorFunction(this, "MyFn", {
   functionName: "accelerator-{name}",
   code: lambda.Code.fromAsset("../services/{name}"),
   handler: "src/handler.handler",
-  layers: [powertoolsLayer, fo.sharedUtilsLayer],
+  layers: [powertoolsLayer, sharedUtilsLayer(this)],   // lib/shared-utils-layer.ts
   environment: { ...sharedEnv /*, FUNCTION_SPECIFIC_VAR: ... */ },
   description: "{one-line role}",
 });

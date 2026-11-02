@@ -86,10 +86,6 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
     strandsEcrRepo: ecr.Repository.fromRepositoryName(
       foundationHelper, 'StrandsEcr', 'accelerator-strands-runtime',
     ) as unknown as ecr.Repository,
-    sharedUtilsLayer: lambda.LayerVersion.fromLayerVersionArn(
-      foundationHelper, 'SharedUtils',
-      `arn:aws:lambda:${REGION}:${ACCOUNT}:layer:accelerator-shared-utils:1`,
-    ) as unknown as lambda.LayerVersion,
     openSearchCollectionArn:      `arn:aws:aoss:${REGION}:${ACCOUNT}:collection/mock`,
     openSearchCollectionEndpoint: 'https://mock.aoss.amazonaws.com',
     executeApiVpcEndpointId:      'vpce-mock',
@@ -164,6 +160,17 @@ describe('AcceleratorOrchestrationStack', () => {
 
     test('the REST API stage has tracing on', () => {
       template.hasResourceProperties('AWS::ApiGateway::Stage', { TracingEnabled: true });
+    });
+  });
+
+  describe('Shared utils layer', () => {
+    test('is built in this stack, not imported from another', () => {
+      template.resourceCountIs('AWS::Lambda::LayerVersion', 1);
+      for (const fn of Object.values(template.findResources('AWS::Lambda::Function'))) {
+        for (const layer of fn.Properties.Layers ?? []) {
+          expect(JSON.stringify(layer)).not.toContain('Fn::ImportValue');
+        }
+      }
     });
   });
 

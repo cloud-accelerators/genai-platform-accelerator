@@ -113,7 +113,7 @@ export interface StrandsUseCaseProps {
  *     handlerPath: "../services/use-cases/research-assistant",
  *     judgeGroundingMode: "rag",
  *     registryTable: fo.useCaseRegistryTable,
- *     powertoolsLayer, sharedUtilsLayer: fo.sharedUtilsLayer,
+ *     powertoolsLayer, sharedUtilsLayer: sharedUtilsLayer(this),
  *     vpc: fo.vpc, securityGroup: fo.lambdaSg,
  *     sharedEnv: orchestrationOutputs.sharedEnv,
  *   });

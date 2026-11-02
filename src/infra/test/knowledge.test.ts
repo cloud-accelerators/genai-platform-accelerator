@@ -1,7 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
-import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorKnowledgeStack } from '../lib/stacks/knowledge';
@@ -14,7 +13,6 @@ import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
 //   knowledgeBucket, auditBucket, feedbackBucket  (S3)
 //   metricsTable, hitlTable, cacheTable           (DynamoDB)
 //   openSearchCollectionArn, openSearchCollectionEndpoint (strings)
-//   sharedUtilsLayer                              (Layer)
 //
 // Strategy: use imported (fromXxx) resources with env: TEST_ENV on the helper
 // stack so all ARNs resolve to literal strings at synthesis time. This means
@@ -53,10 +51,6 @@ function build(withOpenSearch = true): { knowledgeTemplate: Template; helperTemp
     cacheTable: dynamodb.Table.fromTableName(
       helperStack, 'CacheTable', 'accelerator-semantic-cache',
     ) as unknown as dynamodb.Table,
-    sharedUtilsLayer: lambda.LayerVersion.fromLayerVersionArn(
-      helperStack, 'SharedUtils',
-      `arn:aws:lambda:${REGION}:${ACCOUNT}:layer:accelerator-shared-utils:1`,
-    ) as unknown as lambda.LayerVersion,
     useCaseRegistryTable: dynamodb.Table.fromTableName(
       helperStack, 'RegistryTable', 'accelerator-use-case-registry',
     ) as unknown as dynamodb.Table,
