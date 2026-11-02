@@ -168,7 +168,14 @@ export class AcceleratorSecurityStack extends cdk.Stack {
         SensitiveInformationPolicyConfig: {
           PiiEntitiesConfig: [
             ...props.config.guardrail.piiTypesToBlock.map(t => ({ Type: t, Action: "BLOCK" })),
-            ...props.config.guardrail.piiTypesToAnonymize.map(t => ({ Type: t, Action: "ANONYMIZE" })),
+            // Anonymise in questions only. Answers are drawn from the knowledge base,
+            // and masking names or places there corrupts them ("UK time" became
+            // "{ADDRESS} time" in dev), which the judge then rightly marks down.
+            ...props.config.guardrail.piiTypesToAnonymize.map(t => ({
+              Type: t, Action: "ANONYMIZE",
+              InputAction: "ANONYMIZE", InputEnabled: true,
+              OutputAction: "NONE", OutputEnabled: false,
+            })),
           ],
         },
         TopicPolicyConfig: {

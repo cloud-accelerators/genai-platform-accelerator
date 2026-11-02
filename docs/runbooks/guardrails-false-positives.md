@@ -7,7 +7,7 @@ Bedrock Guardrails sit between the platform and the Bedrock model. They can bloc
 Four guardrail mechanisms are configured in `AcceleratorConfig.guardrail`:
 - **Topic denial** — blocks queries on denied topics (e.g. "legal advice", "medical diagnosis")
 - **PII blocking** — blocks requests containing certain PII types (e.g. credit card numbers)
-- **PII anonymisation** — redacts PII in responses (e.g. names, email addresses)
+- **PII anonymisation** — replaces PII in user questions with placeholders such as `{EMAIL}` before they reach the model. Answers aren't anonymised, because they come from your own documents
 - **Grounding checks** — blocks responses not grounded in the retrieved context
 
 ---
@@ -69,7 +69,7 @@ A query containing a legitimate reference is being treated as PII.
 
 Type names must be Bedrock Guardrails PII types (e.g. `US_SOCIAL_SECURITY_NUMBER`, not `SSN`). CloudFormation rejects the guardrail if any name is invalid.
 
-**Fix:** move the PII type from `piiTypesToBlock` to `piiTypesToAnonymize` (redact but don't block), or remove it entirely if not relevant:
+**Fix:** move the PII type from `piiTypesToBlock` to `piiTypesToAnonymize` (anonymise it in questions instead of blocking the request), or remove it entirely if not relevant:
 
 ```json
 "guardrail": {

@@ -152,6 +152,17 @@ describe('AcceleratorSecurityStack', () => {
       });
     });
 
+    it('anonymises PII in questions only, never in answers', () => {
+      template.hasResourceProperties('AWS::Bedrock::Guardrail', {
+        SensitiveInformationPolicyConfig: Match.objectLike({
+          PiiEntitiesConfig: Match.arrayWith([
+            Match.objectLike({ Action: 'ANONYMIZE', InputAction: 'ANONYMIZE', InputEnabled: true,
+                               OutputAction: 'NONE', OutputEnabled: false }),
+          ]),
+        }),
+      });
+    });
+
     it('grounding checks use the CloudFormation ContextualGroundingPolicyConfig property', () => {
       template.hasResourceProperties('AWS::Bedrock::Guardrail', {
         ContextualGroundingPolicyConfig: {
