@@ -10,6 +10,8 @@ src/infra/cdk.out/
 src/infra/*.js
 src/infra/*.d.ts
 !src/infra/bin/*.js
+# Lookup cache (VPC, subnets) for the deployer's own account — not shared
+src/infra/cdk.context.json
 
 # Build outputs
 dist/
