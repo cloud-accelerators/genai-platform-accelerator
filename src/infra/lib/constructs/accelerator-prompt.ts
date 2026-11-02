@@ -149,7 +149,7 @@ export class AcceleratorPrompt extends Construct {
       promptArn:   prompt.attrArn,
       description: "v1 — initial release",
     });
-    v1.addDependency(prompt);
+    v1.addResourceDependency(prompt);
 
     this.promptArn     = prompt.attrArn;
     this.promptId      = prompt.attrId;

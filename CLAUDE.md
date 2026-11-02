@@ -145,6 +145,7 @@ accelerator-hitl-workflow SFN:
 - Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:` (from `lib/partition.ts`) so stacks also deploy to GovCloud and China
 - Tag every stack via `Object.entries(props.tags).forEach(...)` pattern
 - Lambda defaults in `LAMBDA_DEFAULTS` const — override per function only where needed
+- Create Lambdas with `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function` — it owns the `/aws/lambda/<functionName>` log group and its retention (`logGroupRetention`); the deprecated `logRetention` prop is gone
 - Bedrock invoke permissions use `bedrockModelResources(this)` from `lib/bedrock-iam.ts` — never a Region-scoped `foundation-model/*` ARN. Default models are called through cross-Region inference profiles (`eu.*`), which need the profile ARN plus the model in every destination Region
 - Any Lambda that calls `get_vector_store()` needs `s3VectorsAccessStatement(fo.s3VectorBucketArn)` from `lib/s3vectors-iam.ts` when the bucket exists (s3vectors backend), plus `aoss:APIAccessAll` on the collection for the opensearch backend, and the `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
 - Model IDs are retired by Bedrock over time — when changing defaults, follow the checklist in `docs/runbooks/bedrock-model-access.md` (Model lifecycle) so config, construct defaults and handler fallbacks stay in step

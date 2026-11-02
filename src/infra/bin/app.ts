@@ -38,7 +38,7 @@ const security = new AcceleratorSecurityStack(app, `AcceleratorSecurity-${env}`,
   tags,
   foundationOutputs: foundation.outputs,
 });
-security.addDependency(foundation);
+security.addStackDependency(foundation);
 
 // ── Stack 3: Knowledge (RAG pipeline) ───────────────────────────────────────
 const knowledge = new AcceleratorKnowledgeStack(app, `AcceleratorKnowledge-${env}`, {
@@ -48,7 +48,7 @@ const knowledge = new AcceleratorKnowledgeStack(app, `AcceleratorKnowledge-${env
   foundationOutputs: foundation.outputs,
   securityOutputs: security.outputs,
 });
-knowledge.addDependency(security);
+knowledge.addStackDependency(security);
 
 // ── Stack 4: Orchestration ───────────────────────────────────────────────────
 const orchestration = new AcceleratorOrchestrationStack(app, `AcceleratorOrchestration-${env}`, {
@@ -59,7 +59,7 @@ const orchestration = new AcceleratorOrchestrationStack(app, `AcceleratorOrchest
   securityOutputs: security.outputs,
   knowledgeOutputs: knowledge.outputs,
 });
-orchestration.addDependency(knowledge);
+orchestration.addStackDependency(knowledge);
 
 // ── Stack 5: Observability ───────────────────────────────────────────────────
 const observability = new AcceleratorObservabilityStack(app, `AcceleratorObservability-${env}`, {
@@ -69,7 +69,7 @@ const observability = new AcceleratorObservabilityStack(app, `AcceleratorObserva
   foundationOutputs: foundation.outputs,
   orchestrationOutputs: orchestration.outputs,
 });
-observability.addDependency(orchestration);
+observability.addStackDependency(orchestration);
 
 // ── Stack 6: Use Cases ───────────────────────────────────────────────────────
 // Example use cases — one per runtime (simple-rag, bedrock-agent, strands, pipeline).
@@ -83,6 +83,6 @@ const useCases = new AcceleratorUseCasesStack(app, `AcceleratorUseCases-${env}`,
   foundationOutputs: foundation.outputs,
   orchestrationOutputs: orchestration.outputs,
 });
-useCases.addDependency(orchestration);
+useCases.addStackDependency(orchestration);
 
 app.synth();

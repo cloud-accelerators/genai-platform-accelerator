@@ -9,6 +9,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
+import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { bedrockModelResources } from "../bedrock-iam";
@@ -214,7 +215,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       bedrockEvalRoleArn = bedrockEvalRole.roleArn;
     }
 
-    const modelEvalFn = new lambda.Function(this, "ModelEvalFn", {
+    const modelEvalFn = new AcceleratorFunction(this, "ModelEvalFn", {
       functionName: "accelerator-model-eval",
       runtime: lambda.Runtime.PYTHON_3_12,
       handler: "src/handler.handler",
@@ -236,7 +237,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         POWERTOOLS_METRICS_NAMESPACE:  "GenAIAccelerator",
         POWERTOOLS_LOG_LEVEL:          "INFO",
       },
-      logRetention: logs.RetentionDays.THREE_MONTHS,
+      logGroupRetention: logs.RetentionDays.THREE_MONTHS,
       description: `Nightly evaluation (mode: ${evalMode}) — RAGAS metrics and/or Bedrock Model Evaluation`,
     });
     fo.knowledgeBucket.grantRead(modelEvalFn);

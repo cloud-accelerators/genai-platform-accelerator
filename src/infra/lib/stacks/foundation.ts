@@ -100,7 +100,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       partitionKey: { name: "cacheKey", type: dynamodb.AttributeType.STRING },
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      pointInTimeRecovery: true,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
 
@@ -113,7 +113,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      pointInTimeRecovery: true,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
     metricsTable.addGlobalSecondaryIndex({
@@ -255,8 +255,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         type: "VECTORSEARCH",
         description: "GenAI Accelerator knowledge base vector index",
       });
-      collection.addDependency(encPolicy);
-      collection.addDependency(netPolicy);
+      collection.addResourceDependency(encPolicy);
+      collection.addResourceDependency(netPolicy);
 
       openSearchCollectionArn      = collection.attrArn;
       openSearchCollectionEndpoint = collection.attrCollectionEndpoint;
@@ -303,7 +303,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       tableName: "accelerator-use-case-registry",
       partitionKey: { name: "useCaseId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      pointInTimeRecovery: true,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
 
@@ -314,7 +314,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       sortKey:      { name: "turnIndex", type: dynamodb.AttributeType.NUMBER },
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      pointInTimeRecovery: true,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
 
