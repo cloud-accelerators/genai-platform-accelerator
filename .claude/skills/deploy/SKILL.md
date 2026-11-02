@@ -58,6 +58,8 @@ For a change that only touches one stack, deploy only that stack and its depende
 
 ## Post-deploy verification
 
+The checks below only prove the Lambdas run. After a first deploy, or changes to the API, runtimes, shared utilities or permissions, also run `docs/guides/smoke-test.md`, which goes through sign-in, WAF, a real query and human review.
+
 ```bash
 # Confirm router Lambda is updated
 aws lambda get-function-configuration \

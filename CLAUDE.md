@@ -77,7 +77,7 @@ src/
 
   frontend/hitl-review/            Human reviewer UI (React/Vite)
   frontend/cfo-dashboard/          CFO cost dashboard (React/Vite)
-  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py)
+  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py)
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
