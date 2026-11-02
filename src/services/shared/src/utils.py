@@ -709,7 +709,8 @@ class S3VectorStore(VectorStore):
             )
         except ClientError as exc:
             code = exc.response["Error"]["Code"]
-            if code in ("ResourceNotFoundException", "NoSuchVectorIndex", "404"):
+            # S3 Vectors returns NotFoundException for a missing index
+            if code in ("NotFoundException", "ResourceNotFoundException", "NoSuchVectorIndex", "404"):
                 self._client.create_index(
                     vectorBucketName=self._bucket,
                     indexName=index_name,

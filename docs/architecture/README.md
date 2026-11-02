@@ -72,7 +72,7 @@ Six stacks deployed in dependency order. Each stack exposes typed outputs consum
 
 ```mermaid
 graph TD
-    FO["Foundation\nVPC lookup · VPC endpoints · S3 + ingestion/feedback SQS queues\nDynamoDB tables · OpenSearch Serverless or S3 Vectors\nECR repo (Strands) · AgentCore Memory · shared utils layer"]
+    FO["Foundation\nVPC lookup · VPC endpoints · S3 + ingestion/feedback SQS queues\nDynamoDB tables · OpenSearch Serverless or S3 Vectors\nECR repo (Strands) · AgentCore Memory"]
     SEC["Security\nCognito user pool · WAF ACL\nBedrock Guardrails · AgentCore Identity"]
     KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop · HITL queue"]
     ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion · Evaluation\nAppConfig circuit breakers"]

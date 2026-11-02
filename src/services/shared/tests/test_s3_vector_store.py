@@ -10,14 +10,15 @@ os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")
 os.environ.setdefault("S3_VECTOR_BUCKET_NAME",        "accelerator-vectors-test")
 
 
-def _store(index_exists: bool, dimension: int = 1024):
+def _store(index_exists: bool, dimension: int = 1024, error_code: str = "NotFoundException"):
     from utils import S3VectorStore
     client = MagicMock()
     if index_exists:
         client.get_index.return_value = {"index": {"dimension": dimension}}
     else:
+        # NotFoundException is what S3 Vectors returns for a missing index
         client.get_index.side_effect = ClientError(
-            {"Error": {"Code": "ResourceNotFoundException"}}, "GetIndex")
+            {"Error": {"Code": error_code}}, "GetIndex")
     with patch("utils.get_s3vectors_client", return_value=client):
         store = S3VectorStore()
     return store, client
@@ -29,6 +30,14 @@ def test_new_index_takes_dimension_from_embedding():
 
     assert client.create_index.call_args.kwargs["dimension"] == 1024
     client.put_vectors.assert_called_once()
+
+
+def test_other_get_index_errors_are_raised():
+    import pytest
+    store, client = _store(index_exists=False, error_code="AccessDeniedException")
+    with pytest.raises(ClientError):
+        store.index_chunk("hr-policies", "chunk-1", {"embedding": [0.1] * 1024})
+    client.create_index.assert_not_called()
 
 
 def test_existing_index_is_not_recreated():

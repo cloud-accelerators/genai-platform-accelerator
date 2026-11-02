@@ -7,7 +7,6 @@ import * as opensearch from "aws-cdk-lib/aws-opensearchserverless";
 import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
-import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
@@ -40,8 +39,6 @@ export interface FoundationOutputs {
   // S3 Vectors (only set when vectorStoreBackend === "s3vectors")
   s3VectorBucketName: string;
   s3VectorBucketArn?: string;
-  // Shared utilities layer — contains utils.py, available at /opt/python in every Lambda
-  sharedUtilsLayer: lambda.LayerVersion;
 }
 
 interface Props extends cdk.StackProps {
@@ -424,24 +421,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       });
     }
 
-    // ── Shared utilities layer ───────────────────────────────────────────────
-    // Packages utils.py into /python/ so Lambda extracts it to /opt/python/utils.py.
-    // Every handler already has sys.path.insert(0, "/opt/python") for this.
-    const sharedUtilsLayer = new lambda.LayerVersion(this, "SharedUtilsLayer", {
-      layerVersionName: "accelerator-shared-utils",
-      code: lambda.Code.fromAsset("../services/shared", {
-        bundling: {
-          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
-          command: ["bash", "-c",
-            "mkdir -p /asset-output/python && cp src/*.py /asset-output/python/",
-          ],
-        },
-      }),
-      compatibleRuntimes: [lambda.Runtime.PYTHON_3_12],
-      compatibleArchitectures: [lambda.Architecture.ARM_64],
-      description: "Accelerator shared utilities — Logger, Tracer, invoke_model, ConversationStore, CostEnforcer",
-    });
-
     // ── Outputs ─────────────────────────────────────────────────────────────
     this.outputs = {
       knowledgeBucket,
@@ -467,7 +446,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       agentcoreMemoryArn: agentcoreMemory.memoryArn,
       s3VectorBucketName,
       s3VectorBucketArn,
-      sharedUtilsLayer,
     };
 
     // CloudFormation exports
