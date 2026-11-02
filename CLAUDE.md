@@ -42,7 +42,7 @@ All source code lives under `src/`. Docs, config, and tooling remain at the proj
 ```
 src/
   infra/lib/stacks/       CDK stacks — read these to understand infrastructure
-    foundation.ts         S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch, IAM role
+    foundation.ts         S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors, ECR, AgentCore Memory
     security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
     knowledge.ts          RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
     orchestration.ts      REST API + routes, runtime router, 4 runtimes, registry, ingestion, eval
