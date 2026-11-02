@@ -347,7 +347,7 @@ For the Gateway switching guide, see [docs/architecture/agentcore.md](architectu
 
 To switch it on:
 
-1. Turn on CloudWatch Transaction Search in the account and Region. It's a one-time, account-wide setting: every X-Ray trace in that Region is then stored in CloudWatch Logs (billed as log ingestion), not just the accelerator's. Replace `REGION` and `ACCOUNT_ID`:
+1. Turn on CloudWatch Transaction Search in the account and Region. It's a one-time, account-wide setting: every X-Ray trace in that Region is then stored in CloudWatch Logs (the `aws/spans` log group, billed as log ingestion). That includes the accelerator's own Lambda, API Gateway and Step Functions traces as well as anything else in the account. Replace `REGION` and `ACCOUNT_ID`:
 
    ```bash
    aws logs put-resource-policy --region REGION --policy-name TransactionSearchXRayAccess \
@@ -364,4 +364,11 @@ To switch it on:
 3. Set `"agentcoreTracingEnabled": true` in `src/infra/config/env.<env>.json`.
 4. Redeploy the Orchestration stack: `cdk deploy AcceleratorOrchestration-<env> --context env=<env>`.
 
-To switch it off again, set the flag back to `false` and redeploy. You can also return the account to the default with `aws xray update-trace-segment-destination --region REGION --destination XRay`, if nothing else there uses Transaction Search.
+Traces then appear in the CloudWatch console under **Application Signals → Transaction Search** and the trace map, alongside the Lambda and API Gateway traces.
+
+To switch it off, do it in this order:
+
+1. Set the flag back to `false` and redeploy the Orchestration stack, which removes the Runtime's trace delivery.
+2. Optionally, return the account to the default with `aws xray update-trace-segment-destination --region REGION --destination XRay`, if nothing else there uses Transaction Search.
+
+The other way round, the next Orchestration deploy fails on the trace delivery again while the flag is still `true`.
