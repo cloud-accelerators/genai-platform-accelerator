@@ -8,11 +8,15 @@ import { AcceleratorOrchestrationStack } from "../lib/stacks/orchestration";
 import { AcceleratorObservabilityStack } from "../lib/stacks/observability";
 import { AcceleratorUseCasesStack } from "../lib/stacks/use-cases";
 import { loadConfig } from "../lib/config";
+import { LogGroupRemovalPolicy } from "../lib/log-group-removal";
 
 const app = new cdk.App();
 
 const env = app.node.tryGetContext("env") ?? "dev";
 const config = loadConfig(env);
+
+// Every log group in every stack is kept or deleted with its stack per config
+cdk.Aspects.of(app).add(new LogGroupRemovalPolicy(config.retainLogsOnDelete ?? false));
 
 const awsEnv: cdk.Environment = {
   account: process.env.CDK_DEFAULT_ACCOUNT,

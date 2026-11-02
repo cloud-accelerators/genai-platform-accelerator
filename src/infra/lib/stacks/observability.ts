@@ -281,7 +281,6 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       const invocationLogGroup = new logs.LogGroup(this, "BedrockInvocationLogs", {
         logGroupName: "/aws/bedrock/model-invocations",
         retention: logs.RetentionDays.THREE_MONTHS,
-        removalPolicy: cdk.RemovalPolicy.RETAIN,
       });
 
       const invocationLoggingRole = new iam.Role(this, "BedrockInvocationLoggingRole", {
