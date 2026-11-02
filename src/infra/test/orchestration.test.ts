@@ -11,6 +11,7 @@ import { AcceleratorOrchestrationStack } from '../lib/stacks/orchestration';
 import { FoundationOutputs } from '../lib/stacks/foundation';
 import { SecurityOutputs } from '../lib/stacks/security';
 import { KnowledgeOutputs } from '../lib/stacks/knowledge';
+import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
 import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
 
@@ -24,7 +25,7 @@ import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
 //     (the stack creates them itself via AcceleratorApi).
 //   - knowledgeHelper: real CDK constructs (Lambda + SQS) used in SFN definition.
 //     The grants add IAM policies inside orchStack; no reverse dependency.
-function build(): Template {
+function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
   const app = new cdk.App();
 
   // Foundation helper — all resources imported from explicit names/attributes.
@@ -127,7 +128,7 @@ function build(): Template {
   };
 
   const orchStack = new AcceleratorOrchestrationStack(app, 'TestOrchestration', {
-    config: mockConfig,
+    config: { ...mockConfig, ...configOverrides },
     tags:   TEST_TAGS,
     env:    TEST_ENV,
     foundationOutputs:  fo,
@@ -142,6 +143,20 @@ describe('AcceleratorOrchestrationStack', () => {
   let template: Template;
 
   beforeAll(() => { template = build(); });
+
+  describe('AgentCore tracing', () => {
+    test('is off by default, so no X-Ray trace delivery is created', () => {
+      template.resourceCountIs('AWS::BedrockAgentCore::Runtime', 1);
+      expect(Object.keys(template.findResources('AWS::Logs::Delivery'))
+        .filter(k => k.includes('TracesDelivery'))).toHaveLength(0);
+    });
+
+    test('agentcoreTracingEnabled creates the trace delivery', () => {
+      const traced = build({ agentcoreTracingEnabled: true });
+      expect(Object.keys(traced.findResources('AWS::Logs::Delivery'))
+        .filter(k => k.includes('TracesDelivery'))).toHaveLength(1);
+    });
+  });
 
   describe('API Gateway', () => {
     // CORS preflight (OPTIONS) methods are unauthenticated by design.
