@@ -51,6 +51,8 @@ aws cloudformation wait stack-delete-complete --region eu-west-2 --stack-name Ac
 
 ## Step 3 — Look for leftovers before retrying
 
+To start again from nothing instead, `python src/scripts/teardown_environment.py <env>` lists everything the accelerator left in the account, and `--delete` removes it (see "Removing a deployment" in the README).
+
 A rolled-back create deletes what it made, except resources set to be kept. Anything kept that has a fixed name makes the retry fail with "already exists".
 
 | Leftover | When | What to do |
