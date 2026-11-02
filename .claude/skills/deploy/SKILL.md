@@ -26,6 +26,17 @@ cd src/infra
 # 1. Foundation first — tables, buckets, queues, vector store
 cdk deploy AcceleratorFoundation-{env} --context env={env}
 
+# 1b. Strands container — Orchestration's AgentCore Runtime pulls it from the ECR
+#     repository Foundation creates. Needed on a first deploy, and after any change
+#     to src/services/runtimes/strands (then follow Step 3 of the runbook too).
+#     Steps: docs/runbooks/agentcore-container-deployment.md
+cd ../..
+ECR_URI={account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime
+aws ecr get-login-password --region {region} | docker login --username AWS --password-stdin $ECR_URI
+docker build -t $ECR_URI:latest ./src/services/runtimes/strands
+docker push $ECR_URI:latest
+cd src/infra
+
 # 2. Security — WAF, Cognito, Guardrails, AgentCore Identity
 cdk deploy AcceleratorSecurity-{env} --context env={env}
 

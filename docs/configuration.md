@@ -335,6 +335,6 @@ Example:
 ]
 ```
 
-Add `DATA_API_KEY` as an `environmentVariables` entry in the `strandsAgentcoreRuntime` CDK construct in `infra/lib/stacks/orchestration.ts`. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for rationale.
+Add `DATA_API_KEY` as an `environmentVariables` entry in the `strandsAgentcoreRuntime` CDK construct in `src/infra/lib/stacks/orchestration.ts`. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for rationale.
 
 For the Gateway switching guide, see [docs/architecture/agentcore.md](architecture/agentcore.md).
