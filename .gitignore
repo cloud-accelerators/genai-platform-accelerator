@@ -10,6 +10,7 @@ src/infra/cdk.out/
 src/infra/*.js
 src/infra/*.d.ts
 !src/infra/bin/*.js
+!src/infra/jest.config.js
 # Lookup cache (VPC, subnets) for the deployer's own account — not shared
 src/infra/cdk.context.json
 
