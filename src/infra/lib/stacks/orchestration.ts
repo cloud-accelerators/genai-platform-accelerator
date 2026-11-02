@@ -26,7 +26,7 @@ import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { sharedUtilsLayer } from "../shared-utils-layer";
-import { bedrockModelResources } from "../bedrock-iam";
+import { bedrockModelResources, guardrailAccessStatement } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
@@ -310,6 +310,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:prompt/*`,
       ],
     }));
+    runtimeSimpleRagFn.addToRolePolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
     runtimeSimpleRagFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
@@ -363,6 +364,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(this),
     }));
+    runtimeStrandsFn.addToRolePolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
     runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreMemory",
       actions: [
@@ -390,6 +392,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(this),
     }));
+    agentcoreExecutionRole.addToPolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
       sid: "AgentCoreMemory",
       actions: [
@@ -489,6 +492,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.costBudgetTable.grantReadWriteData(runtimeRouterFn);
     fo.cacheTable.grantReadWriteData(runtimeRouterFn);
     asyncResultsTable.grantReadWriteData(runtimeRouterFn);
+    // The router reads long-term memories at session start and stores each turn
+    // (AgentCoreMemoryStore in utils.py)
+    runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreMemory",
+      actions: ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:RetrieveMemoryRecords"],
+      resources: [fo.agentcoreMemoryArn],
+    }));
     runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
@@ -592,6 +602,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(this),
     }));
+    _evaluationFn.addToRolePolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
 
     // ── SNS: HITL notification topics ────────────────────────────────────────
     // Review requests go to hitlNotificationEmail. Outcomes go to the user who

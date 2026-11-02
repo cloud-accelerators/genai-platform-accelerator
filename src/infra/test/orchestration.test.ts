@@ -163,6 +163,29 @@ describe('AcceleratorOrchestrationStack', () => {
     });
   });
 
+  describe('Bedrock guardrail and memory permissions', () => {
+    // Statements of the policy attached to the role of the named function
+    const statementsFor = (functionName: string) => {
+      const fns = template.findResources('AWS::Lambda::Function', { Properties: { FunctionName: functionName } });
+      const roleId = (Object.values(fns)[0].Properties.Role as { 'Fn::GetAtt': string[] })['Fn::GetAtt'][0];
+      const policies = template.findResources('AWS::IAM::Policy');
+      return Object.values(policies)
+        .filter(p => JSON.stringify(p.Properties.Roles).includes(roleId))
+        .flatMap(p => p.Properties.PolicyDocument.Statement as { Action: string | string[] }[]);
+    };
+    const actions = (functionName: string) => statementsFor(functionName).flatMap(s => ([] as string[]).concat(s.Action));
+
+    test.each(['accelerator-runtime-simple-rag', 'accelerator-evaluation'])(
+      '%s can apply the guardrail its Bedrock calls carry', (fn) => {
+        expect(actions(fn)).toContain('bedrock:ApplyGuardrail');
+      });
+
+    test('the router can read and write AgentCore Memory', () => {
+      expect(actions('accelerator-runtime-router')).toEqual(
+        expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));
+    });
+  });
+
   describe('Shared utils layer', () => {
     test('is built in this stack, not imported from another', () => {
       template.resourceCountIs('AWS::Lambda::LayerVersion', 1);
