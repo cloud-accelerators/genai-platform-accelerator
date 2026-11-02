@@ -207,6 +207,21 @@ cdk deploy AcceleratorObservability-dev  --context env=dev
 
 If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
 
+After deploying, confirm the notification emails. Each subscription sends an "AWS Notification – Subscription Confirmation" email; click **Confirm subscription** within 3 days (check spam):
+
+- `alarmEmailAddress` is subscribed to CloudWatch alarms (Observability stack)
+- `hitlNotificationEmail` is subscribed to human review requests (Orchestration stack)
+
+Review outcomes go back to the user who asked, through the `UserTopicArn` output. Each message carries the requester's Cognito user ID as a `userId` attribute, so subscribe each user with a filter policy:
+
+```bash
+aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint user@example.com \
+  --topic-arn USER_TOPIC_ARN \
+  --attributes '{"FilterPolicy":"{\"userId\":[\"COGNITO_USER_SUB\"]}"}'
+```
+
+Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing.
+
 The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR / IT / research examples (one per runtime) for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6).
 
 Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flight checks.
@@ -504,7 +519,7 @@ Numbered by priority band (P1, then P2, then P3). Within each band, completed it
 
 | # | Item | Description |
 |---|---|---|
-| 1 | ~~HITL notification wiring~~ | ✅ Done — `expertTopic` and `userTopic` SNS topics created in CDK; ARNs wired into `hitlNotifierFn`. Subscribe reviewer/user emails post-deploy via the `ExpertTopicArn` / `UserTopicArn` CloudFormation outputs. |
+| 1 | ~~HITL notification wiring~~ | ✅ Done — `expertTopic` and `userTopic` SNS topics created in CDK; ARNs wired into `hitlNotifierFn`. `hitlNotificationEmail` is subscribed to the expert topic at deploy time; subscribe requesters to the `UserTopicArn` output with a `userId` filter policy (see Getting Started step 5). |
 | 2 | ~~Per-Lambda IAM roles~~ | ✅ Done — each of the 22 Lambdas now has its own auto-created role with scoped grants; `accelerator-lambda-role` removed |
 | 3 | ~~SFN failure handling for async agents~~ | ✅ Done — `accelerator-agent-failure-handler` Lambda added; SFN `addCatch` blocks route through it before the Fail state, writing `FAILED` to `asyncResultsTable` and pushing a WebSocket notification so polling clients get an error rather than hanging indefinitely. |
 | 4 | ~~PII scrubbing before audit log write~~ | ✅ Done — `scrub_pii()` added to `utils.py`; `write_audit_record()` scrubs `query` and `answer` through Comprehend `DetectPiiEntities` when `ENABLE_PII_SCRUBBING=true`. Enable via `enablePiiScrubbing: true` in config. |

@@ -144,6 +144,15 @@ describe('AcceleratorOrchestrationStack', () => {
 
   beforeAll(() => { template = build(); });
 
+  describe('HITL notifications', () => {
+    test('hitlNotificationEmail is subscribed to the expert topic only', () => {
+      const subs = Object.values(template.findResources('AWS::SNS::Subscription'));
+      expect(subs).toHaveLength(1);
+      expect(subs[0].Properties).toMatchObject({ Protocol: 'email', Endpoint: mockConfig.hitlNotificationEmail });
+      expect(JSON.stringify(subs[0].Properties.TopicArn)).toContain('ExpertNotificationTopic');
+    });
+  });
+
   describe('X-Ray tracing', () => {
     test('every Lambda has active tracing', () => {
       const fns = Object.values(template.findResources('AWS::Lambda::Function'));

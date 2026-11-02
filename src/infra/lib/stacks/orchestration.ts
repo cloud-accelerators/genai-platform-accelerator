@@ -16,6 +16,7 @@ import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import * as sns from "aws-cdk-lib/aws-sns";
+import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
@@ -592,12 +593,14 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── SNS: HITL notification topics ────────────────────────────────────────
-    // CDK creates the topics; subscribe reviewer/user emails post-deploy via the
-    // ExpertTopicArn / UserTopicArn CloudFormation outputs (see README).
+    // Review requests go to hitlNotificationEmail. Outcomes go to the user who
+    // asked: each message carries a userId attribute, so subscribe requesters
+    // post-deploy with a filter policy (UserTopicArn output, see README).
     const expertTopic = new sns.Topic(this, "ExpertNotificationTopic", {
       topicName: "accelerator-hitl-expert",
       displayName: "Accelerator HITL Expert Review Requests",
     });
+    expertTopic.addSubscription(new snsSubscriptions.EmailSubscription(config.hitlNotificationEmail));
     const userTopic = new sns.Topic(this, "UserNotificationTopic", {
       topicName: "accelerator-hitl-user",
       displayName: "Accelerator HITL User Notifications",

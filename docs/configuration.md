@@ -303,8 +303,8 @@ Email addresses for CloudWatch alarm notifications and HITL review requests — 
 
 | Field | Type | Required | Scope | Description |
 |---|---|---|---|---|
-| `alarmEmailAddress` | string | Yes | Global | Email address for CloudWatch alarm notifications |
-| `hitlNotificationEmail` | string | Yes | Global | Email for HITL review requests |
+| `alarmEmailAddress` | string | Yes | Global | Email address subscribed to CloudWatch alarm notifications when the Observability stack deploys. Confirm the subscription email afterwards |
+| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `accelerator-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
 
 ---
 
