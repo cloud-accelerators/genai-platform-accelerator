@@ -88,7 +88,17 @@ def test_build_messages_appends_query_at_end():
     messages = handler._build_messages("New question?", "Context text", history)
     assert len(messages) == 3
     assert messages[-1]["role"] == "user"
-    assert "New question?" in messages[-1]["content"][0]["text"]
+    context_block, question_block = messages[-1]["content"]
+    assert "Context text" in context_block["text"]
+    assert "New question?" in question_block["guardContent"]["text"]["text"]
+
+def test_build_messages_guards_only_the_question():
+    """The guardrail anonymises PII in guardContent; documents must stay plain text."""
+    import handler
+    content = handler._build_messages("Who do I ask?", "Contact Jane in Leeds", [])[-1]["content"]
+    assert "guardContent" not in content[0]
+    assert "Contact Jane in Leeds" in content[0]["text"]
+    assert content[1]["guardContent"]["text"]["text"] == "Question: Who do I ask?"
 
 def test_build_messages_with_no_history():
     import handler

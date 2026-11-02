@@ -249,17 +249,30 @@ def from_dynamodb(value: Any) -> Any:
     return value
 
 
-def _converse_messages(messages: list[dict]) -> list[dict]:
+def _converse_messages(messages: list[dict], guarded: bool = True) -> list[dict]:
     """Return messages in the Converse API's shape.
 
     Converse needs each message's content as a list of blocks
     (``[{"text": "..."}]``); a plain string is rejected by parameter validation.
     Callers may pass either, so string content is wrapped here.
+
+    ``guardContent`` blocks mark what the guardrail should check (for example
+    the user's question but not the retrieved documents). Converse rejects them
+    when no guardrail is configured, so without one they become plain text.
     """
-    return [
-        {**m, "content": [{"text": m["content"]}]} if isinstance(m.get("content"), str) else m
-        for m in messages
-    ]
+    def block(b: dict) -> dict:
+        if not guarded and "guardContent" in b:
+            return {"text": b["guardContent"]["text"]["text"]}
+        return b
+
+    out = []
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, str):
+            out.append({**m, "content": [{"text": content}]})
+        else:
+            out.append({**m, "content": [block(b) for b in content]})
+    return out
 
 
 def parse_model_json(text: str) -> Any:
@@ -309,7 +322,8 @@ def invoke_model(
     client = get_bedrock_client()
     kwargs: dict[str, Any] = {
         "modelId": model_id,
-        "messages": _converse_messages(messages),
+        "messages": _converse_messages(
+            messages, guarded=bool(guardrail_id or os.environ.get("GUARDRAIL_ID", ""))),
         "inferenceConfig": {"maxTokens": max_tokens, "temperature": temperature},
     }
     if system_prompt:
@@ -395,7 +409,8 @@ def invoke_model_stream(
     client = get_bedrock_client()
     kwargs: dict[str, Any] = {
         "modelId": model_id,
-        "messages": _converse_messages(messages),
+        "messages": _converse_messages(
+            messages, guarded=bool(guardrail_id or os.environ.get("GUARDRAIL_ID", ""))),
         "inferenceConfig": {"maxTokens": max_tokens, "temperature": 0.0},
     }
     if system_prompt:

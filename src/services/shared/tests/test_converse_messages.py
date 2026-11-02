@@ -46,3 +46,41 @@ def test_string_content_is_sent_as_text_blocks():
 
 def test_block_content_is_sent_unchanged():
     _invoke([{"role": "user", "content": [{"text": "Return your JSON verdict."}]}])
+
+
+def _invoke_with(messages, expected_messages, guardrail_id):
+    from utils import invoke_model
+    client = boto3.client("bedrock-runtime", region_name="eu-west-2",
+                          aws_access_key_id="test", aws_secret_access_key="test")
+    expected = {
+        "modelId": "m",
+        "messages": expected_messages,
+        "inferenceConfig": {"maxTokens": 512, "temperature": 0.0},
+    }
+    if guardrail_id:
+        expected["guardrailConfig"] = {"guardrailIdentifier": guardrail_id,
+                                       "guardrailVersion": "DRAFT", "trace": "enabled"}
+    with Stubber(client) as stub, patch("utils.get_bedrock_client", return_value=client), \
+            patch.dict(os.environ, {"GUARDRAIL_ID": guardrail_id}):
+        stub.add_response("converse", _RESPONSE, expected)
+        invoke_model("m", messages, max_tokens=512, temperature=0.0)
+        stub.assert_no_pending_responses()
+
+
+_GUARDED = [{"role": "user", "content": [
+    {"text": "Context documents:\nUK time"},
+    {"guardContent": {"text": {"text": "Question: core hours?"}}},
+]}]
+
+
+def test_guard_content_is_kept_when_a_guardrail_is_set():
+    _invoke_with(_GUARDED, _GUARDED, "gr-123")
+
+
+def test_guard_content_becomes_text_without_a_guardrail():
+    """Converse rejects guardContent when no guardrail is configured."""
+    plain = [{"role": "user", "content": [
+        {"text": "Context documents:\nUK time"},
+        {"text": "Question: core hours?"},
+    ]}]
+    _invoke_with(_GUARDED, plain, "")
