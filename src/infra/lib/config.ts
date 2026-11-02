@@ -293,11 +293,18 @@ export interface AcceleratorConfig {
 
   /**
    * Network / WAF mode:
-   *   regional-waf    — REGIONAL API GW + WAF on API GW + sourceVpce resource policy
+   *   regional-waf    — REGIONAL API GW + WAF on API GW, reachable from outside the VPC
    *   private         — PRIVATE API GW + no WAF (WAF handled at LZ network layer)
    *   private-alb-waf — PRIVATE API GW + internal ALB with WAF + Cognito OIDC at ALB
    */
   networkMode: "regional-waf" | "private" | "private-alb-waf";
+  /**
+   * Add AWS WAF Bot Control (common level) to the WAF ACL. Default `false`. It's
+   * a paid add-on (about $10/month plus per-request charges) aimed at browser
+   * traffic; when on, its HTTP-library rule is set to count so programmatic
+   * clients aren't blocked.
+   */
+  enableBotControl?: boolean;
   /** ACM certificate ARN for the internal ALB HTTPS listener (required when networkMode=private-alb-waf). */
   albCertificateArn?: string;
 

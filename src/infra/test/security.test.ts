@@ -2,12 +2,13 @@ import * as cdk from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorSecurityStack } from '../lib/stacks/security';
 import { FoundationOutputs } from '../lib/stacks/foundation';
+import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
 
-function buildStack(): Template {
+function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Template {
   const app = new cdk.App();
   const stack = new AcceleratorSecurityStack(app, 'TestSecurity', {
-    config: mockConfig,
+    config: { ...mockConfig, ...configOverrides },
     tags: { Environment: 'test', Owner: 'test' },
     foundationOutputs: {} as unknown as FoundationOutputs,
   });
@@ -69,7 +70,26 @@ describe('AcceleratorSecurityStack', () => {
       });
     });
 
-    it('includes common rule set and bot control managed rules', () => {
+    it('includes the common rule set but not Bot Control by default', () => {
+      const [acl] = Object.values(template.findResources('AWS::WAFv2::WebACL'));
+      const names = acl.Properties.Rules.map((r: { Name: string }) => r.Name);
+      expect(names).toContain('AWSManagedRulesCommonRuleSet');
+      expect(names).not.toContain('AWSManagedRulesBotControlRuleSet');
+    });
+
+    it('enableBotControl adds Bot Control with HTTP libraries counted, not blocked', () => {
+      const botTemplate = buildStack({ enableBotControl: true });
+      botTemplate.hasResourceProperties('AWS::WAFv2::WebACL', {
+        Rules: Match.arrayWith([Match.objectLike({
+          Name: 'AWSManagedRulesBotControlRuleSet',
+          Statement: { ManagedRuleGroupStatement: Match.objectLike({
+            RuleActionOverrides: [{ Name: 'CategoryHttpLibrary', ActionToUse: { Count: {} } }],
+          }) },
+        })]),
+      });
+    });
+
+    it('common rule set is a managed AWS rule group', () => {
       template.hasResourceProperties('AWS::WAFv2::WebACL', {
         Rules: Match.arrayWith([
           Match.objectLike({
@@ -81,7 +101,6 @@ describe('AcceleratorSecurityStack', () => {
               },
             },
           }),
-          Match.objectLike({ Name: 'AWSManagedRulesBotControlRuleSet' }),
         ]),
       });
     });

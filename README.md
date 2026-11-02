@@ -68,12 +68,12 @@ These are rough estimates for AWS service charges only.
 | Amazon Bedrock (Claude Haiku — judge) | $1–5 | One judge call per query |
 | S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
 | DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
-| AWS WAF | ~$18 | $5 WebACL + $3 rules + $10 Bot Control subscription |
+| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add ~$10 if you turn on Bot Control (`enableBotControl`) |
 | VPC interface endpoints | ~$73 | 5 endpoints (Bedrock, execute-api, Rekognition, Comprehend, Textract) × 2 AZs — fixed, whatever the traffic |
 | Bedrock Guardrails + Comprehend pre-validation | $2–10 | Per query — a few tenths of a cent each |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
-| **Total** | **~$105–150/month** | |
+| **Total** | **~$95–140/month** | |
 
 ### Small production (S3 Vectors, ~5,000 queries/day)
 
