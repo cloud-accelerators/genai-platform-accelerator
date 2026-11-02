@@ -99,7 +99,7 @@ export interface GuardrailConfig {
   enableGrounding: boolean;
   /** PII types that block the request entirely, e.g. "CREDIT_DEBIT_CARD_NUMBER". */
   piiTypesToBlock: string[];
-  /** PII types redacted before the response is returned, e.g. "EMAIL". */
+  /** PII types anonymised in user questions, e.g. "EMAIL". Answers aren't changed: they come from your documents. */
   piiTypesToAnonymize: string[];
 }
 

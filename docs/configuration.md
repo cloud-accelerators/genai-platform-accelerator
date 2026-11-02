@@ -262,7 +262,7 @@ Topic restrictions, competitor blocking, and PII handling applied to every Bedro
 | `guardrail.competitorNames` | string[] | `[]` | Global | Competitor names the model will not promote |
 | `guardrail.enableGrounding` | boolean | `true` | Global | Enable grounding and relevance checks (threshold 0.75) |
 | `guardrail.piiTypesToBlock` | string[] | see `env.example.json` | Global | Bedrock Guardrails PII types that block the request entirely (e.g. `US_SOCIAL_SECURITY_NUMBER`, `CREDIT_DEBIT_CARD_NUMBER`) |
-| `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types redacted before the response is returned (e.g. `EMAIL`, `NAME`) |
+| `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types anonymised in user questions before they reach the model (e.g. `EMAIL`, `NAME`). Answers aren't changed: they're drawn from your own documents, and masking names or places there corrupts them |
 | *(use case field)* `guardrailId` | string | — | Per-use-case | Override the global Bedrock guardrail for this use case |
 
 ---
