@@ -265,6 +265,17 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
 
 To check the whole deployment, including human review, follow the [End-to-end smoke test](docs/guides/smoke-test.md).
 
+### Removing a deployment
+
+`cdk destroy` leaves the S3 buckets, DynamoDB tables, ECR repository and Cognito user pool in place on purpose, so data isn't lost by accident. They have fixed names, so a later deploy into the same account fails with "already exists" until they're gone. To remove everything, so you can redeploy from scratch or stop paying for an idle environment:
+
+```bash
+python src/scripts/teardown_environment.py dev            # dry run: lists what would be deleted
+python src/scripts/teardown_environment.py dev --delete   # deletes, after you type the account ID
+```
+
+It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables, repository and user pool, and leftover log groups. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names aren't per environment, so it removes the accelerator from the whole account and Region.
+
 ---
 
 ## 📁 Project structure
@@ -331,7 +342,8 @@ AWS-genai-accelerator/
 │   └── scripts/
 │       ├── seed_knowledge_base.py   ← Manual KB seeding CLI
 │       ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
-│       └── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
+│       ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
+│       └── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
 │
 └── docs/
     ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
