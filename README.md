@@ -162,6 +162,23 @@ Stacks must be deployed in order — each depends on the one before it:
 ```bash
 cd src/infra
 cdk deploy AcceleratorFoundation-dev     --context env=dev
+```
+
+The Orchestration stack's AgentCore Runtime runs the Strands agent from a container image, so push it to the ECR repository Foundation just created before going on. This needs Docker running:
+
+```bash
+cd ../..   # back to the repository root
+ECR_URI=YOUR_ACCOUNT_ID.dkr.ecr.YOUR_REGION.amazonaws.com/accelerator-strands-runtime
+aws ecr get-login-password --region YOUR_REGION \
+  | docker login --username AWS --password-stdin $ECR_URI
+docker build -t $ECR_URI:latest ./src/services/runtimes/strands   # add --platform linux/arm64 on an x86 machine
+docker push $ECR_URI:latest
+```
+
+[AgentCore Container Deployment](docs/runbooks/agentcore-container-deployment.md) covers testing the image and updating it later. Then deploy the remaining stacks:
+
+```bash
+cd src/infra
 cdk deploy AcceleratorSecurity-dev       --context env=dev
 cdk deploy AcceleratorKnowledge-dev      --context env=dev
 cdk deploy AcceleratorOrchestration-dev  --context env=dev

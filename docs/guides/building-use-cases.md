@@ -353,10 +353,12 @@ Two tool-source modes, controlled by config:
 | **Lambda** (`RUNTIME_STRANDS_FN`) | Dev/testing, short-running agents (<15 min), simple tool use |
 | **AgentCore Runtime** (`RUNTIME_STRANDS_RUNTIME_ID`) | Production, long-running agents, agents needing persistent container state, MCP tools |
 
-To deploy as AgentCore Runtime:
+To deploy as AgentCore Runtime, build the image and push it to ECR, then update the Runtime. The full steps, including the ECR login and why `cdk deploy` alone doesn't pick up a new image, are in [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md):
 ```bash
-docker build -t accelerator-strands-runtime ./services/runtimes/strands
-docker push {ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/accelerator-strands-runtime:latest
+ECR_URI={ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/accelerator-strands-runtime
+aws ecr get-login-password --region {REGION} | docker login --username AWS --password-stdin $ECR_URI
+docker build -t $ECR_URI:latest ./src/services/runtimes/strands
+docker push $ECR_URI:latest
 ```
 
 **5. Register the use case**

@@ -17,7 +17,7 @@ AgentCore is Amazon Bedrock's managed agent infrastructure layer. The Accelerato
 
 ### Runtime
 
-Strands agents run as AgentCore Runtime containers (ECR image at `accelerator-strands-runtime`). The Runtime provides managed container lifecycle, auto-scaling, and session isolation. The Lambda adapter at [services/runtimes/strands/src/handler.py](../../services/runtimes/strands/src/handler.py) dispatches to either the Runtime container (preferred) or a named Lambda function (fallback before the image is built).
+Strands agents run as AgentCore Runtime containers (ECR image at `accelerator-strands-runtime`). The Runtime provides managed container lifecycle, auto-scaling, and session isolation. The Lambda adapter at [src/services/runtimes/strands/src/handler.py](../../src/services/runtimes/strands/src/handler.py) dispatches to either the Runtime container (preferred) or a named Lambda function (fallback before the image is built).
 
 ### Memory
 
