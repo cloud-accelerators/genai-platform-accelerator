@@ -35,6 +35,7 @@ from utils import (
     ConversationStore,
     CostEnforcer,
     error,
+    from_dynamodb,
     get_agentcore_client,
     get_dynamodb_resource,
     get_lambda_client,
@@ -152,7 +153,8 @@ def _resolve_use_case(use_case_id: str) -> dict:
     item  = table.get_item(Key={"useCaseId": use_case_id}).get("Item")
     if not item or not item.get("active", False):
         raise ValueError(f"Use case '{use_case_id}' not found or inactive")
-    return item
+    # The use case goes into JSON payloads for runtimes and workflows
+    return from_dynamodb(item)
 
 
 def _effective_flags(use_case: dict, global_flags: dict) -> dict:
