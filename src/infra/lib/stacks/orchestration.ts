@@ -775,7 +775,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const sfnHitlLogGroup = new logs.LogGroup(this, "HitlSfnLogGroup", {
       logGroupName: `/aws/states/accelerator-hitl-workflow`,
       retention: logs.RetentionDays.ONE_YEAR,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
     const writeHitlRecord = new sfnTasks.LambdaInvoke(this, "WriteHitlRecord", {
@@ -874,7 +873,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const sfnAgentLogGroup = new logs.LogGroup(this, "AgentExecSfnLogGroup", {
       logGroupName: `/aws/states/accelerator-agent-execution`,
       retention: logs.RetentionDays.ONE_YEAR,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
     const dispatchAgent = new sfnTasks.LambdaInvoke(this, "DispatchAgent", {

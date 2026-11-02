@@ -1,4 +1,3 @@
-import * as cdk from "aws-cdk-lib";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
@@ -17,9 +16,8 @@ export interface AcceleratorFunctionProps extends Omit<lambda.FunctionProps, "lo
  * queries and runbooks don't change.
  *
  * Replaces the deprecated `logRetention` prop, which set retention through a
- * custom resource outside the stack. The log group is deleted with the stack,
- * like the Step Functions log groups, so a destroyed stack can be redeployed
- * without a name clash. The audit trail lives in DynamoDB, not in these logs.
+ * custom resource outside the stack. Whether the log group is kept when the
+ * stack is deleted comes from `retainLogsOnDelete` (see `lib/log-group-removal.ts`).
  */
 export class AcceleratorFunction extends lambda.Function {
   constructor(scope: Construct, id: string, props: AcceleratorFunctionProps) {
@@ -27,7 +25,6 @@ export class AcceleratorFunction extends lambda.Function {
     const logGroup = new logs.LogGroup(scope, `${id}LogGroup`, {
       logGroupName: `/aws/lambda/${props.functionName}`,
       retention: logGroupRetention,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
     super(scope, id, { ...functionProps, logGroup });
   }

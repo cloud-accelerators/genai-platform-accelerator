@@ -118,6 +118,13 @@ export interface AcceleratorConfig {
   privateSubnetIds: string[];
   /** AZs matching the subnets, e.g. ["eu-west-1a", "eu-west-1b"]. */
   availabilityZones: string[];
+  /**
+   * Keep CloudWatch log groups when their stack is deleted. Default `false`: log
+   * groups are deleted with their stack, so a failed first deploy or a destroy
+   * and redeploy doesn't fail on a log group that already exists. Set `true` in
+   * production to keep logs after a stack is deleted.
+   */
+  retainLogsOnDelete?: boolean;
 
   // Models
   /**
