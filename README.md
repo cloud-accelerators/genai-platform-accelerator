@@ -247,9 +247,9 @@ AWS-genai-accelerator/
 │   │       ├── config.ts            ← TypeScript types for all config
 │   │       ├── constructs/          ← SimpleRagUseCase, BedrockAgentUseCase, StrandsUseCase, MultiAgentPipeline
 │   │       └── stacks/
-│   │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch/S3 Vectors, IAM
-│   │           ├── security.ts      ← WAF rules, Cognito, Guardrails
-│   │           ├── knowledge.ts     ← RAG pipeline, judge, HITL, feedback loop
+│   │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors, ECR, AgentCore Memory
+│   │           ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
+│   │           ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
 │   │           ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
 │   │           ├── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
 │   │           └── observability.ts ← CloudWatch dashboards, alarms, eval schedule
