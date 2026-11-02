@@ -1,0 +1,80 @@
+# Runbook: CDK Deploy Failures
+
+## What this is
+
+What to do when `cdk deploy` fails: finding the real error, what the stack's state means, what a failed attempt can leave behind, and fixes for errors already seen on a first deploy. Commands use `eu-west-2` and `AcceleratorOrchestration-dev`; substitute your Region and stack.
+
+---
+
+## Step 1 — Find the real error
+
+A failed create lists many failed resources, but only the first one is the cause. The rest show `Resource creation cancelled` because CloudFormation stopped everything else once one failed.
+
+```bash
+aws cloudformation describe-stack-events --region eu-west-2 \
+  --stack-name AcceleratorOrchestration-dev \
+  --query "StackEvents[?contains(ResourceStatus,'FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason]" \
+  --output text | sort | head -3
+```
+
+The earliest line is the one to fix.
+
+If `cdk deploy` failed before creating anything, with "Early validation failed for change set", AWS rejected the deploy before it started. The message names the resource, usually a fixed-name resource that already exists (see Step 3).
+
+---
+
+## Step 2 — Check the stack's state
+
+```bash
+aws cloudformation describe-stacks --region eu-west-2 \
+  --stack-name AcceleratorOrchestration-dev --query "Stacks[0].StackStatus" --output text
+```
+
+| State | Meaning | What to do |
+|---|---|---|
+| `ROLLBACK_IN_PROGRESS` | A first create failed and is being undone | Wait for `ROLLBACK_COMPLETE` |
+| `ROLLBACK_COMPLETE` | A first create failed; the stack is an empty shell | Fix the cause and run `cdk deploy` again. CDK deletes the shell and creates the stack again |
+| `REVIEW_IN_PROGRESS` | A change set was created but never run, often after an early validation failure. The stack is empty | Fix the cause and run `cdk deploy` again. If CDK refuses, delete the empty stack (below) |
+| `UPDATE_ROLLBACK_COMPLETE` | An update failed; the stack is back on its previous version and still works | Fix the cause and deploy again |
+| `ROLLBACK_FAILED` / `UPDATE_ROLLBACK_FAILED` | The undo itself failed | Read the events for the resource that couldn't be removed or restored, fix that, then `aws cloudformation continue-update-rollback` (updates) or delete the stack (first creates) |
+
+To delete an empty stack (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with no resources):
+
+```bash
+aws cloudformation list-stack-resources --region eu-west-2 \
+  --stack-name AcceleratorOrchestration-dev --query "length(StackResourceSummaries)"   # expect 0
+aws cloudformation delete-stack --region eu-west-2 --stack-name AcceleratorOrchestration-dev
+aws cloudformation wait stack-delete-complete --region eu-west-2 --stack-name AcceleratorOrchestration-dev
+```
+
+---
+
+## Step 3 — Look for leftovers before retrying
+
+A rolled-back create deletes what it made, except resources set to be kept. Anything kept that has a fixed name makes the retry fail with "already exists".
+
+| Leftover | When | What to do |
+|---|---|---|
+| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/accelerator/api-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
+| `/aws/bedrock-agentcore/runtimes/accelerator_strands_agent-*` | Always; AgentCore creates it, not the stack | Leave it. The next Runtime gets a new ID, so there's no clash |
+| Foundation buckets, tables, ECR repository, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
+
+Find accelerator log groups and check one is empty before deleting it:
+
+```bash
+aws logs describe-log-groups --region eu-west-2 \
+  --query "logGroups[?contains(logGroupName,'accelerator')].[logGroupName,storedBytes]" --output text
+aws logs describe-log-streams --region eu-west-2 --log-group-name <name> --query "length(logStreams)"   # 0 = never used
+aws logs delete-log-group --region eu-west-2 --log-group-name <name>
+```
+
+---
+
+## Known errors
+
+| Error | Cause | Fix |
+|---|---|---|
+| `Function code combined with layers exceeds the maximum allowed size of 262144000 bytes` | A Lambda's package plus layers is over 250 MB unzipped, usually from bundling a `requirements.txt` the function doesn't need | Bundle only what the handler imports. The Strands fallback Lambda ships just `handler.py` (#21). `accelerator-strands-research-assistant` is close to the limit; if it goes over, move it to a container image |
+| `X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination` | `agentcoreTracingEnabled: true` in an account without CloudWatch Transaction Search | Enable Transaction Search ([Enabling AgentCore tracing](../configuration.md#enabling-agentcore-tracing)), or set the flag back to `false` |
+| `Resource of type 'AWS::Logs::LogGroup' with identifier '…' already exists` | A kept log group from an earlier failed attempt | Delete it if empty (Step 3) |
+| `ExpiredToken` / `The SSO session associated with this profile has expired` | AWS SSO session expired mid-deploy | `aws sso login --profile <profile>` and deploy again; CloudFormation carries on or rolls back by itself |

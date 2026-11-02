@@ -78,6 +78,10 @@ aws logs filter-log-events \
   --filter-pattern "ERROR"
 ```
 
+## If a deploy fails
+
+Follow `docs/runbooks/cdk-deploy-failures.md`: the first `FAILED` stack event is the cause (the rest are cancellations), check the stack state, and look for kept fixed-name resources before retrying. It also lists the errors already seen on first deploys.
+
 ## Rollback
 
 CDK doesn't have a one-command rollback. Options:

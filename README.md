@@ -185,6 +185,8 @@ cdk deploy AcceleratorOrchestration-dev  --context env=dev
 cdk deploy AcceleratorObservability-dev  --context env=dev
 ```
 
+If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
+
 The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR / IT / research examples (one per runtime) for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6).
 
 Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flight checks.
@@ -298,7 +300,7 @@ AWS-genai-accelerator/
     ├── configuration.md             ← Full configuration reference
     ├── architecture/                ← Overview, request flows, data flows, AgentCore features
     │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-018)
-    └── runbooks/                    ← Operational runbooks (12 topics)
+    └── runbooks/                    ← Operational runbooks (13 topics)
 ```
 
 ---
@@ -452,6 +454,7 @@ Operational runbooks: [docs/runbooks/](docs/runbooks/)
 | [Semantic Cache Invalidation](docs/runbooks/semantic-cache-invalidation.md) | Stale cached answers after knowledge base update |
 | [Feedback Loop Failures](docs/runbooks/feedback-loop-failures.md) | HITL corrections not being indexed back into the vector store |
 | [Bedrock Model Access](docs/runbooks/bedrock-model-access.md) | Enabling model access; model not available in region; model retirement and lifecycle checks |
+| [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) | `cdk deploy` failed or rolled back; stack stuck in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS`; "already exists" on retry |
 
 ---
 
