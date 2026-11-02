@@ -79,8 +79,8 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 
 | `networkMode` value | API Gateway type | WAF | When to use |
 |---|---|---|---|
-| `regional-waf` | REGIONAL | On API GW stage | Default — lowest friction, good for dev/staging |
-| `private` | PRIVATE | None (LZ handles it) | Fully private, WAF handled at network layer |
+| `regional-waf` | REGIONAL | On API GW stage | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
+| `private` | PRIVATE | None (LZ handles it) | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
 | `private-alb-waf` | PRIVATE | On internal ALB | Fully private + WAF required |
 
 See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale.
