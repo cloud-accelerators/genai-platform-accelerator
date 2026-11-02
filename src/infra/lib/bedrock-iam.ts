@@ -1,4 +1,5 @@
 import * as cdk from "aws-cdk-lib";
+import * as iam from "aws-cdk-lib/aws-iam";
 import { partitionOf } from "./partition";
 
 /**
@@ -24,4 +25,18 @@ export function bedrockModelResources(stack: cdk.Stack): string[] {
     `arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:prompt-router/*`,
     `arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:default-prompt-router/*`,
   ];
+}
+
+/**
+ * Lets a role apply the platform's Bedrock guardrail. `invoke_model` passes
+ * `guardrailConfig` on every Converse call when `GUARDRAIL_ID` is set, and Bedrock
+ * then authorises `bedrock:ApplyGuardrail` on the guardrail as well as the model,
+ * so any role that calls Bedrock with that variable set needs this statement.
+ */
+export function guardrailAccessStatement(stack: cdk.Stack, guardrailId: string): iam.PolicyStatement {
+  return new iam.PolicyStatement({
+    sid: "BedrockApplyGuardrail",
+    actions: ["bedrock:ApplyGuardrail"],
+    resources: [`arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:guardrail/${guardrailId}`],
+  });
 }
