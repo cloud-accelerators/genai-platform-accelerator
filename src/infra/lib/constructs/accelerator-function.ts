@@ -13,7 +13,8 @@ export interface AcceleratorFunctionProps extends Omit<lambda.FunctionProps, "lo
 /**
  * A Lambda function with its own log group, created by CloudFormation at
  * `/aws/lambda/<functionName>` — the name Lambda uses by default, so log
- * queries and runbooks don't change.
+ * queries and runbooks don't change — and active X-Ray tracing unless the
+ * props set `tracing`.
  *
  * Replaces the deprecated `logRetention` prop, which set retention through a
  * custom resource outside the stack. Whether the log group is kept when the
@@ -26,6 +27,7 @@ export class AcceleratorFunction extends lambda.Function {
       logGroupName: `/aws/lambda/${props.functionName}`,
       retention: logGroupRetention,
     });
-    super(scope, id, { ...functionProps, logGroup });
+    // Active X-Ray tracing, so the Powertools tracer in every handler sends traces
+    super(scope, id, { tracing: lambda.Tracing.ACTIVE, ...functionProps, logGroup });
   }
 }
