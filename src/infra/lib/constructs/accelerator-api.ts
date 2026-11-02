@@ -94,6 +94,7 @@ export class AcceleratorApi extends Construct {
         accessLogFormat: apigateway.AccessLogFormat.jsonWithStandardFields(),
         loggingLevel: apigateway.MethodLoggingLevel.INFO,
         dataTraceEnabled: false,
+        tracingEnabled: true,
         throttlingRateLimit: 100,
         throttlingBurstLimit: 200,
       },

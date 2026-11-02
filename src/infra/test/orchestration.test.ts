@@ -144,6 +144,20 @@ describe('AcceleratorOrchestrationStack', () => {
 
   beforeAll(() => { template = build(); });
 
+  describe('X-Ray tracing', () => {
+    test('every Lambda has active tracing', () => {
+      const fns = Object.values(template.findResources('AWS::Lambda::Function'));
+      expect(fns.length).toBeGreaterThan(0);
+      for (const fn of fns) {
+        expect(fn.Properties.TracingConfig).toEqual({ Mode: 'Active' });
+      }
+    });
+
+    test('the REST API stage has tracing on', () => {
+      template.hasResourceProperties('AWS::ApiGateway::Stage', { TracingEnabled: true });
+    });
+  });
+
   describe('AgentCore tracing', () => {
     test('is off by default, so no X-Ray trace delivery is created', () => {
       template.resourceCountIs('AWS::BedrockAgentCore::Runtime', 1);

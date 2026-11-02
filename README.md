@@ -22,7 +22,7 @@ Most enterprise GenAI projects follow the same early path: a raw Bedrock call wr
 - **Streaming responses** — tokens streamed via WebSocket as they're generated
 - **Smart document ingestion** — S3-triggered pipeline with semantic chunking, PDF/DOCX extraction, and automatic vector store indexing (S3 Vectors, OpenSearch Serverless, or Amazon Bedrock Knowledge Bases)
 - **Nightly quality evaluation** — [RAGAS](https://github.com/explodinggradients/ragas)-style metrics (the open-source framework for scoring RAG quality) or Bedrock Model Evaluation, with CloudWatch alerts on score degradation
-- **Full observability** — X-Ray tracing, CloudWatch EMF metrics per use case, immutable audit log for every request
+- **Full observability** — X-Ray tracing across API Gateway, every Lambda and the Step Functions workflows (the AgentCore agent [optionally](docs/configuration.md#enabling-agentcore-tracing)), CloudWatch EMF metrics per use case, immutable audit log for every request
 
 **What you still need to build:**
 
