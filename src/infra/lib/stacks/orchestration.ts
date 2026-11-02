@@ -526,6 +526,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
     fo.hitlTable.grantReadWriteData(hitlReviewApiFn);
     fo.metricsTable.grantReadWriteData(hitlReviewApiFn);
+    fo.feedbackBucket.grantPut(hitlReviewApiFn, "corrections/*");   // approved corrections for the feedback loop
     hitlReviewApiFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "SfnTaskToken",
       actions: ["states:SendTaskSuccess", "states:SendTaskFailure"],

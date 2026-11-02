@@ -180,6 +180,10 @@ describe('AcceleratorOrchestrationStack', () => {
         expect(actions(fn)).toContain('bedrock:ApplyGuardrail');
       });
 
+    test('the review API can write corrections to the feedback bucket', () => {
+      expect(actions('accelerator-hitl-review-api')).toEqual(expect.arrayContaining(['s3:PutObject']));
+    });
+
     test('the router can read and write AgentCore Memory', () => {
       expect(actions('accelerator-runtime-router')).toEqual(
         expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));
