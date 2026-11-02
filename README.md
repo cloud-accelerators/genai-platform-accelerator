@@ -517,7 +517,7 @@ All data at rest (DynamoDB, S3, OpenSearch Serverless) uses AWS-managed encrypti
 
 ## 🗺️ Roadmap / known gaps
 
-Numbered by priority band (P1, then P2, then P3). Within each band, completed items come first, then open items ordered by priority, simpler first where priorities are similar.
+Grouped by priority band (P1, then P2, then P3). Within each band, completed items come first, then open items ordered by priority, simpler first where priorities are similar. Item numbers are permanent IDs, so other docs and PRs can refer to them: new items take the next free number and go in the band that matches their priority.
 
 **Security and reliability hardening (P1):**
 
@@ -529,6 +529,7 @@ Numbered by priority band (P1, then P2, then P3). Within each band, completed it
 | 4 | ~~PII scrubbing before audit log write~~ | ✅ Done — `scrub_pii()` added to `utils.py`; `write_audit_record()` scrubs `query` and `answer` through Comprehend `DetectPiiEntities` when `ENABLE_PII_SCRUBBING=true`. Enable via `enablePiiScrubbing: true` in config. |
 | 5 | ~~Idempotency key on POST /query~~ | ✅ Done — `X-Idempotency-Key` header checked against `asyncResultsTable` (5-minute TTL, keyed on `sha256(userId+key)`). Duplicate sync requests within the window return the cached response; cost and SFN executions are not duplicated. |
 | 6 | **Model lifecycle monitoring** | Bedrock retires models over time — Claude 3 Haiku reached end-of-life on 2026-09-10 and broke the default judge. The [model access runbook](docs/runbooks/bedrock-model-access.md) has a manual check, but nothing alerts anyone. Add an EventBridge rule for AWS Health notifications about Bedrock model retirements, routed to the alarm SNS topic, so the Legacy notice (at least 6 months before end-of-life) reaches operators. |
+| 41 | **Reviewer and admin roles** | Any signed-in Cognito user can approve or reject human reviews (`PUT /hitl/{reviewId}`) and create, update or delete use cases (`/registry`). The APIs check only that the caller is signed in, so any end user could approve their own escalated answers, which then feed the knowledge base through the feedback loop, or change a use case's system prompt. Add Cognito groups (for example `reviewers` and `admins`) in the Security stack, and have the HITL review API and the registry check the token's `cognito:groups` claim, with an equivalent for the `iam`, `oidc` and `api-key` auth modes. Do before production. |
 
 **Architecture improvements (P2):**
 
