@@ -342,13 +342,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-runtime-strands",
       timeout: cdk.Duration.minutes(10),
       memorySize: 1024,
+      // handler.py only needs the runtime, Powertools and the shared utils layer.
+      // requirements.txt (Strands, MCP, FastAPI) is for the AgentCore container
+      // and would take this function past Lambda's 250 MB unzipped limit.
       code: lambda.Code.fromAsset("../services/runtimes/strands", {
-        bundling: {
-          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
-          command: ["bash", "-c",
-            "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
-          ],
-        },
+        exclude: ["Dockerfile", "requirements.txt", "example-research-agent.py",
+                  "tests", "src/agentcore_handler.py", "**/__pycache__"],
       }),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, fo.sharedUtilsLayer],
