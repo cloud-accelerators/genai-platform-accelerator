@@ -93,7 +93,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
             },
           },
         },
-        {
+        // Bot Control is a paid add-on (~$10/month) aimed at browser traffic, so it's
+        // opt-in. Its HTTP-library rule is counted, not blocked: most callers of this
+        // API are programs (curl, SDKs, backend services), which it would block.
+        ...(props.config.enableBotControl ? [{
           name: "AWSManagedRulesBotControlRuleSet",
           priority: 2,
           overrideAction: { none: {} },
@@ -107,9 +110,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
               vendorName: "AWS",
               name: "AWSManagedRulesBotControlRuleSet",
               managedRuleGroupConfigs: [{ awsManagedRulesBotControlRuleSet: { inspectionLevel: "COMMON" } }],
+              ruleActionOverrides: [{ name: "CategoryHttpLibrary", actionToUse: { count: {} } }],
             },
           },
-        },
+        }] : []),
         // Rate limit per IP: 1000 requests per 5-minute window
         {
           name: "RateLimitPerIp",

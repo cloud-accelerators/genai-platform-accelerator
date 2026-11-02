@@ -74,6 +74,7 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `networkMode` | enum | `regional-waf` | Global only (infra) | API Gateway topology |
+| `enableBotControl` | boolean | `false` | Global only (infra) | Add AWS WAF Bot Control (common level) to the WAF ACL. A paid add-on (about $10/month plus per-request charges) aimed at browser traffic. When on, its `CategoryHttpLibrary` rule counts instead of blocking, so programmatic clients such as `curl`, SDKs and backend services still get through. Without it, the WAF still applies the common rule set and a per-IP rate limit |
 | `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
 | `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix. Required for `private-alb-waf` when `cognitoUserPoolId` is set |
 
