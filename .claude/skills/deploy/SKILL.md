@@ -13,10 +13,11 @@ Before generating any deploy commands, verify:
 
 1. **Verification gate passes** — the full list is in `CONTRIBUTING.md`. At minimum: `cd src/services && pytest . -q --tb=short` and `cd src/infra && npx tsc --noEmit && npm test`
 2. **CDK diff** — `cd src/infra && cdk diff --all --context env={env}` and review what will change
-3. **Config exists** — confirm `src/infra/config/env.{env}.json` exists (never committed, must be present locally)
-4. **No secrets in code** — remind the user that `env.{env}.json` must NOT be committed
-5. **Models still Active** — if model IDs changed or it's been a while, check the Model lifecycle section of `docs/runbooks/bedrock-model-access.md`
-6. **Prod only** — deploy from a release tag (`git switch --detach vX.Y.Z`), never from a branch
+3. **Account settings** — first deploy into an account or Region only: `aws apigateway get-account --region {region} --query cloudwatchRoleArn` must not be `null` (see Getting Started step 4 in `README.md`), or Orchestration fails creating the API stage
+4. **Config exists** — confirm `src/infra/config/env.{env}.json` exists (never committed, must be present locally)
+5. **No secrets in code** — remind the user that `env.{env}.json` must NOT be committed
+6. **Models still Active** — if model IDs changed or it's been a while, check the Model lifecycle section of `docs/runbooks/bedrock-model-access.md`
+7. **Prod only** — deploy from a release tag (`git switch --detach vX.Y.Z`), never from a branch
 
 ## Stack deploy order (mandatory — stacks have explicit dependencies)
 
