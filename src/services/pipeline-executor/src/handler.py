@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import get_dynamodb_resource, get_lambda_client, logger, metrics, tracer
+from utils import from_dynamodb, get_dynamodb_resource, get_lambda_client, logger, metrics, tracer
 
 _lambda_client = get_lambda_client()
 
@@ -42,7 +42,8 @@ def _resolve_use_case(use_case_id: str) -> dict:
     item = table.get_item(Key={"useCaseId": use_case_id}).get("Item")
     if not item or not item.get("active", False):
         raise ValueError(f"Use case '{use_case_id}' not found or inactive")
-    return item
+    # The use case goes into JSON payloads for runtimes and workflows
+    return from_dynamodb(item)
 
 
 @tracer.capture_method

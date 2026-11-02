@@ -83,6 +83,21 @@ def test_returns_503_when_circuit_open(monkeypatch):
     result = handler.handler(_api_event("hello"), _ctx())
     assert result["statusCode"] == 503
 
+def test_use_case_with_numeric_settings_can_be_serialised():
+    """DynamoDB returns numbers as Decimal; the use case goes into JSON payloads."""
+    import json
+    from decimal import Decimal
+
+    import handler
+    item = {"useCaseId": "hr", "active": True, "runtime": "simple-rag",
+            "judgeConfidenceThreshold": Decimal("6")}
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value.get_item.return_value = {"Item": item}
+        use_case = handler._resolve_use_case("hr")
+    assert use_case["judgeConfidenceThreshold"] == 6
+    json.dumps(use_case)
+
+
 def test_returns_404_for_unknown_use_case(monkeypatch):
     import handler
     def mock_invoke(fn, payload):

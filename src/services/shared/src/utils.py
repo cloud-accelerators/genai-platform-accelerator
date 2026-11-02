@@ -233,6 +233,22 @@ def get_model_failure_count(model_id: str) -> int:
         return 0
 
 
+def from_dynamodb(value: Any) -> Any:
+    """Convert DynamoDB numbers (Decimal) in an item to int or float, recursively.
+
+    boto3 returns every DynamoDB number as Decimal, which json.dumps rejects. Use
+    this on items that go on to be serialised, such as a use case passed in a
+    Lambda, Step Functions or AgentCore payload.
+    """
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {k: from_dynamodb(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [from_dynamodb(v) for v in value]
+    return value
+
+
 def _converse_messages(messages: list[dict]) -> list[dict]:
     """Return messages in the Converse API's shape.
 
