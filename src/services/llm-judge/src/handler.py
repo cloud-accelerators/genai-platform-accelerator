@@ -23,7 +23,7 @@ sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import invoke_model, logger, metrics, resolve_prompt, tracer
+from utils import invoke_model, logger, metrics, parse_model_json, resolve_prompt, tracer
 
 JUDGE_MODEL_ID        = os.environ.get("JUDGE_MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
 CONFIDENCE_THRESHOLD  = int(os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3"))
@@ -169,7 +169,7 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
     )
 
     try:
-        verdict = json.loads(result["content"])
+        verdict = parse_model_json(result["content"])
     except json.JSONDecodeError:
         logger.warning("judge_json_parse_error",
                        extra=dict(raw=result["content"][:200]))

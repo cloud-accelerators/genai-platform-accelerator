@@ -19,6 +19,7 @@ Provides:
 import json
 import os
 import random
+import re
 import time as _time
 from collections.abc import Generator
 from datetime import UTC, datetime
@@ -243,6 +244,31 @@ def _converse_messages(messages: list[dict]) -> list[dict]:
         {**m, "content": [{"text": m["content"]}]} if isinstance(m.get("content"), str) else m
         for m in messages
     ]
+
+
+def parse_model_json(text: str) -> Any:
+    """Parse JSON from a model reply, tolerating a Markdown code fence or preamble.
+
+    Models often wrap JSON in ```json fences even when told not to. Tries the text
+    as-is, then the contents of a fence, then the outermost {...} or [...].
+
+    Raises:
+        json.JSONDecodeError: if no JSON can be found.
+    """
+    candidates = [text.strip()]
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if fenced:
+        candidates.append(fenced.group(1).strip())
+    for open_ch, close_ch in (("{", "}"), ("[", "]")):
+        start, end = text.find(open_ch), text.rfind(close_ch)
+        if start != -1 and end > start:
+            candidates.append(text[start:end + 1])
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+    raise json.JSONDecodeError("no JSON found in model reply", text, 0)
 
 
 # ── Bedrock: synchronous invoke ───────────────────────────────────────────────
