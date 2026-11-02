@@ -434,7 +434,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         // Ignored by the container when AGENTCORE_GATEWAY_ID is set.
         MCP_SERVERS: JSON.stringify(config.mcpServers ?? []),
       },
-      tracingEnabled: true,
+      // Off by default: the trace delivery fails unless the account has
+      // CloudWatch Transaction Search enabled (see docs/configuration.md)
+      tracingEnabled: config.agentcoreTracingEnabled ?? false,
       description: "Strands agent on AgentCore Runtime — multi-step reasoning, tool-heavy workflows",
     });
 

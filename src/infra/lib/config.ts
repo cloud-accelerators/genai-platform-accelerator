@@ -334,6 +334,14 @@ export interface AcceleratorConfig {
    */
   agentcoreGatewayId?: string;
 
+  /**
+   * Send the Strands AgentCore Runtime's traces to X-Ray. Default `false`.
+   * Needs CloudWatch Transaction Search enabled in the account and Region
+   * first (X-Ray trace segment destination set to CloudWatch Logs); without
+   * it the Orchestration stack fails to create the trace delivery.
+   */
+  agentcoreTracingEnabled?: boolean;
+
   // Alerting
   /** Email address for CloudWatch alarm notifications. */
   alarmEmailAddress: string;

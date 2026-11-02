@@ -316,6 +316,7 @@ Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool
 |---|---|---|---|---|
 | `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers to connect at container startup. Ignored when `agentcoreGatewayId` is set. |
 | `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | AgentCore Gateway ID. If set, the container uses Gateway for tool discovery instead of `mcpServers[]`. |
+| `agentcoreTracingEnabled` | boolean | `false` | Global (Strands AgentCore Runtime) | Send the Runtime's traces to X-Ray, viewable in CloudWatch. Needs CloudWatch Transaction Search enabled once per account and Region first (see below); without it the Orchestration deploy fails with "X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination". The Lambdas' own X-Ray tracing doesn't depend on this. |
 
 Each `McpServerConfig` entry:
 
@@ -339,3 +340,16 @@ Example:
 Add `DATA_API_KEY` as an `environmentVariables` entry in the `strandsAgentcoreRuntime` CDK construct in `src/infra/lib/stacks/orchestration.ts`. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for rationale.
 
 For the Gateway switching guide, see [docs/architecture/agentcore.md](architecture/agentcore.md).
+
+### Enabling AgentCore tracing
+
+Before setting `agentcoreTracingEnabled: true`, turn on CloudWatch Transaction Search in the account and Region. It's a one-time, account-wide setting: every X-Ray trace in that Region is then stored in CloudWatch Logs (billed as log ingestion), not just the accelerator's. Replace `REGION` and `ACCOUNT_ID`:
+
+```bash
+aws logs put-resource-policy --region REGION --policy-name TransactionSearchXRayAccess \
+  --policy-document '{"Version":"2012-10-17","Statement":[{"Sid":"TransactionSearchXRayAccess","Effect":"Allow","Principal":{"Service":"xray.amazonaws.com"},"Action":"logs:PutLogEvents","Resource":["arn:aws:logs:REGION:ACCOUNT_ID:log-group:aws/spans:*","arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/application-signals/data:*"],"Condition":{"ArnLike":{"aws:SourceArn":"arn:aws:xray:REGION:ACCOUNT_ID:*"},"StringEquals":{"aws:SourceAccount":"ACCOUNT_ID"}}}]}'
+aws xray update-trace-segment-destination --region REGION --destination CloudWatchLogs
+aws xray get-trace-segment-destination --region REGION   # expect CloudWatchLogs, ACTIVE
+```
+
+Then set the flag and redeploy the Orchestration stack. To undo, set the flag back to `false`, redeploy, and run `update-trace-segment-destination --destination XRay`.
