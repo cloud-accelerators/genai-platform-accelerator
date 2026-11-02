@@ -41,6 +41,12 @@ describe('AcceleratorApi', () => {
       });
     });
 
+    it('has no VPC-only resource policy, so callers outside the VPC can reach it', () => {
+      const [api] = Object.values(template.findResources('AWS::ApiGateway::RestApi'));
+      expect(api.Properties.Policy).toBeUndefined();
+      expect(api.Properties.EndpointConfiguration).toEqual({ Types: ['REGIONAL'] });
+    });
+
     it('associates the WAF ACL with the API stage', () => {
       template.resourceCountIs('AWS::WAFv2::WebACLAssociation', 1);
     });
@@ -58,6 +64,18 @@ describe('AcceleratorApi', () => {
   it('private mode skips the WAF association', () => {
     const { template } = build({ networkMode: 'private' });
     template.resourceCountIs('AWS::WAFv2::WebACLAssociation', 0);
+  });
+
+  it('private mode denies requests that do not come through the VPC endpoint', () => {
+    const { template } = build({ networkMode: 'private' });
+    template.hasResourceProperties('AWS::ApiGateway::RestApi', {
+      Policy: Match.objectLike({
+        Statement: Match.arrayWith([Match.objectLike({
+          Effect: 'Deny',
+          Condition: { StringNotEquals: { 'aws:sourceVpce': Match.anyValue() } },
+        })]),
+      }),
+    });
   });
 
   it('iam mode uses SigV4 with no authorizer', () => {

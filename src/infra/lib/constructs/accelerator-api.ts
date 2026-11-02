@@ -41,7 +41,7 @@ export class AcceleratorApi extends Construct {
 
     // ── API Gateway ──────────────────────────────────────────────────────────
     // networkMode controls endpoint type and WAF placement:
-    //   regional-waf    — REGIONAL + WAF on API GW + sourceVpce resource policy
+    //   regional-waf    — REGIONAL + WAF on API GW, reachable from outside the VPC
     //   private         — PRIVATE + no WAF + sourceVpce resource policy
     //   private-alb-waf — PRIVATE + no WAF on API GW (WAF is on the internal ALB
     //                     provisioned in the Orchestration stack)
@@ -65,9 +65,12 @@ export class AcceleratorApi extends Construct {
       endpointConfiguration: networkMode === "regional-waf"
         ? { types: [apigateway.EndpointType.REGIONAL] }
         : { types: [apigateway.EndpointType.PRIVATE], vpcEndpoints: [executeApiEndpoint] },
-      // Restrict to VPC for all modes — deny requests not via the execute-api VPC endpoint.
-      // The ALLOW statement is required; private APIs need both DENY and ALLOW evaluated.
-      policy: new iam.PolicyDocument({
+      // Private modes: deny requests not via the execute-api VPC endpoint. The ALLOW
+      // statement is required; private APIs need both DENY and ALLOW evaluated.
+      // regional-waf has no resource policy: a REGIONAL API can't be reached through
+      // an execute-api VPC endpoint, so a sourceVpce DENY would block every caller.
+      // It's protected by WAF and the authorizer instead (ADR-008).
+      policy: networkMode === "regional-waf" ? undefined : new iam.PolicyDocument({
         statements: [
           new iam.PolicyStatement({
             effect: iam.Effect.DENY,
