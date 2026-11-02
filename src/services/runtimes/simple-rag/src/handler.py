@@ -56,9 +56,16 @@ def _build_messages(query: str, context_text: str,
     History is injected as prior turns; current query appends at end.
     """
     messages = list(history)  # prior turns: [{role, content: [{text}]}, ...]
+    # Only the question goes in guardContent, so the guardrail anonymises PII the
+    # user typed without masking names or places in the retrieved documents
+    # (which turned "UK time" into "{ADDRESS} time"). invoke_model makes it plain
+    # text when no guardrail is configured.
     messages.append({
         "role": "user",
-        "content": [{"text": f"Context documents:\n{context_text}\n\nQuestion: {query}"}]
+        "content": [
+            {"text": f"Context documents:\n{context_text}\n\n"},
+            {"guardContent": {"text": {"text": f"Question: {query}"}}},
+        ],
     })
     return messages
 
