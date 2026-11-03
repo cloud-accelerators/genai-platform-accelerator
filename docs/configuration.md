@@ -176,7 +176,9 @@ OpenSearch Serverless can only be the deployment's backend, because the collecti
 
 By default the LLM-as-Judge verifies the answer against the same chunks returned by the retrieval pipeline. This is a circular dependency: if retrieval was poor, both the answer and the verification use bad context.
 
-Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge independently retrieve from a separate authoritative Knowledge Base.
+Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge independently retrieve from a separate authoritative Knowledge Base. It costs one Knowledge Base `Retrieve` call per judged answer, on top of the judge's model call.
+
+**Not to be confused with `judgeGroundingMode`.** `judgeGroundingSource` is deployment-wide and decides *which* documents the judge checks an answer against. `judgeGroundingMode` is set per use case ([Configuring the LLM-as-Judge](guides/building-use-cases.md#configuring-the-llm-as-judge)) and decides *whether* every claim must come from documents at all: `rag` (the default) requires it, `coherence` only checks the answer is relevant and consistent. When Knowledge Base grounding supplies the chunks, the judge uses `rag` whatever the use case's mode, since retrieving documents only to ignore them would make no sense. When it falls back to the retrieved chunks (see below), the use case's own mode applies.
 
 | Mode | How it works | Circular dependency | Best for |
 |---|---|---|---|
