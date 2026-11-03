@@ -140,6 +140,25 @@ def test_low_judge_score_triggers_hitl_escalation(monkeypatch):
     assert sfn_input["judgeScore"] == 1
 
 
+def test_escalated_request_is_audited(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_fail())
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record") as mock_audit, \
+         patch("handler.get_sfn_client", return_value=MagicMock()), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(_base_event(), _ctx())
+
+    mock_audit.assert_called_once()
+    record = mock_audit.call_args[0][0]
+    assert record["escalated"] is True
+    assert record["requestId"] == "req-001"
+    assert record["judgeScore"] == 1
+
+
 def test_hitl_not_triggered_when_disabled(monkeypatch):
     import handler
     monkeypatch.setattr("handler._cost_enforcer", MagicMock())

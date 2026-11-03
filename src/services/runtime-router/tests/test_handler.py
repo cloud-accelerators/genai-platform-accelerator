@@ -336,6 +336,7 @@ def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
     assert calls["sfn"] == []
     calls["conv_store"].append.assert_not_called()
     assert calls["audit"][0]["guardrailIntervened"] is True
+    assert calls["audit"][0]["escalated"] is False
 
 def test_normal_answer_is_still_judged_and_escalated(monkeypatch):
     import handler
@@ -348,6 +349,11 @@ def test_normal_answer_is_still_judged_and_escalated(monkeypatch):
     assert os.environ["LLM_JUDGE_FN"] in [fn for fn, _ in calls["invoked"]]
     assert len(calls["sfn"]) == 1
     calls["conv_store"].append.assert_called()
+    # Escalated requests are audited too, with the model's answer and the session
+    assert len(calls["audit"]) == 1
+    assert calls["audit"][0]["escalated"] is True
+    assert calls["audit"][0]["answer"] == "25 days."
+    assert calls["audit"][0]["sessionId"]
 
 def test_judge_gets_the_use_case_index_and_backend(monkeypatch):
     # The judge needs them to scope Knowledge Base grounding to this use case
