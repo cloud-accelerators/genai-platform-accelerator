@@ -47,6 +47,23 @@ def test_handler_returns_answer_and_sources(monkeypatch):
     assert result["sources"] == ["hr-policy-v4.pdf"]
     assert result["inputTokens"] == 100
 
+def test_handler_flags_guardrail_block(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)
+    blocked = {**MODEL_RESPONSE, "content": "Sorry, I can't help with that.",
+               "stopReason": "guardrail_intervened"}
+    with patch("handler.invoke_model", return_value=blocked):
+        result = handler.handler(_event(), _ctx())
+    assert result["guardrailIntervened"] is True
+    assert result["answer"] == "Sorry, I can't help with that."
+
+def test_handler_does_not_flag_normal_answer(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)
+    with patch("handler.invoke_model", return_value=MODEL_RESPONSE):
+        result = handler.handler(_event(), _ctx())
+    assert result["guardrailIntervened"] is False
+
 def test_handler_returns_error_dict_on_exception(monkeypatch):
     import handler
     monkeypatch.setattr("handler._invoke", MagicMock(side_effect=Exception("RAG failed")))

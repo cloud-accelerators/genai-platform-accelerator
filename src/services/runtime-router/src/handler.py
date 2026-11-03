@@ -9,7 +9,8 @@ Runs the shared request pipeline, then dispatches to the use case's runtime:
   - Dispatch: simple-rag runs synchronously; bedrock-agent, strands and pipeline
     start the agent execution Step Functions workflow and return 202
   - After a sync answer: LLM-as-Judge, HITL escalation below the confidence
-    threshold, cache write, audit log
+    threshold, cache write, audit log. A guardrail block skips the judge, HITL,
+    cache and conversation history, and is recorded in the audit log
 
 Per-use-case X-Ray annotations are added for observability, and the streaming
 flag is passed through to runtimes.
@@ -442,12 +443,18 @@ def handler(event: dict, context: LambdaContext) -> dict:
         chunks  = runtime_result.get("chunks", [])
         total_tokens = (runtime_result.get("inputTokens", 0) +
                         runtime_result.get("outputTokens", 0))
+        # A guardrail block's answer is the blocked message: don't judge,
+        # escalate, cache or remember it, or similar questions get the refusal
+        guardrail_intervened = bool(runtime_result.get("guardrailIntervened"))
+        if guardrail_intervened:
+            logger.warning("guardrail_intervened", extra=dict(use_case_id=use_case_id))
+            metrics.add_metric("GuardrailIntervened", MetricUnit.Count, 1)
 
         # ── 8. Record token usage ────────────────────────────────────────────
         _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
 
         # ── 9. Store conversation turn ───────────────────────────────────────
-        if conv_store and answer:
+        if conv_store and answer and not guardrail_intervened:
             with tracer.provider.in_subsegment("save-conversation"):
                 conv_store.append("user",      query)
                 conv_store.append("assistant", answer)
@@ -458,7 +465,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         judge_score     = 5
         judge_reasoning = "Judge disabled"
 
-        if flags["enableLlmJudge"]:
+        if guardrail_intervened:
+            judge_score     = None
+            judge_reasoning = "Blocked by guardrail"
+        elif flags["enableLlmJudge"]:
             with tracer.provider.in_subsegment("llm-judge"):
                 judge_result = _invoke(os.environ["LLM_JUDGE_FN"], {
                     "requestId":          request_id,
@@ -476,7 +486,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         # ── 11. Quality Exception → HITL SFN ─────────────────────────────────
         threshold = flags["judgeConfidenceThreshold"]
-        if flags["enableHitlEscalation"] and judge_score < threshold:
+        if (flags["enableHitlEscalation"] and not guardrail_intervened
+                and judge_score < threshold):
             logger.warning("hitl_escalated",
                            extra=dict(judge_score=judge_score, use_case_id=use_case_id))
             metrics.add_metric("HitlEscalationCount", MetricUnit.Count, 1)
@@ -512,7 +523,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             })
 
         # ── 12. Cache write ───────────────────────────────────────────────────
-        if use_cache and judge_score >= threshold:
+        if use_cache and not guardrail_intervened and judge_score >= threshold:
             _invoke(os.environ["SEMANTIC_CACHE_FN"], {
                 "action": "store", "query": query, "answer": answer,
                 "sources": sources, "judgeScore": judge_score,
@@ -520,13 +531,15 @@ def handler(event: dict, context: LambdaContext) -> dict:
             })
 
         # ── 13. Audit log ─────────────────────────────────────────────────────
-        metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)
+        if not guardrail_intervened:
+            metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)
         write_audit_record({
             "requestId":  request_id, "userId": user_id,
             "useCaseId":  use_case_id, "runtime": runtime,
             "sessionId":  session_id,
             "query":      query, "answer": answer, "sources": sources,
             "judgeScore": judge_score, "cacheHit": False,
+            "guardrailIntervened": guardrail_intervened,
             "modelId":    runtime_result.get("modelUsed", flags["activeModel"]),
             "inputTokens":  runtime_result.get("inputTokens", 0),
             "outputTokens": runtime_result.get("outputTokens", 0),
@@ -542,6 +555,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "sources":    sources,
             "judgeScore": judge_score,
             "cached":     False,
+            "guardrailIntervened": guardrail_intervened,
         }
 
         # WS push on sync path (simple-rag)
