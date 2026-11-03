@@ -8,7 +8,7 @@ export default defineConfig({
   server: { port: 5173, strictPort: true },
   resolve: {
     alias: {
-      '@shared': path.resolve(__dirname, '../shared/src'),
+      '@shared': path.resolve(import.meta.dirname, '../shared/src'),
     },
   },
 })

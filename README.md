@@ -100,7 +100,7 @@ Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenB
 ## ✅ Prerequisites
 
 - AWS account with an existing Landing Zone (VPC, IAM Identity Center, CloudTrail)
-- Node.js 20+ and Python 3.12+
+- Node.js 20.11+ and Python 3.12+
 - AWS CDK v2: `npm install -g aws-cdk`
 - AWS CLI configured with credentials for your target account
 - API Gateway's CloudWatch Logs role set in the target account and Region. Landing Zones often do this already; if not, see step 4
