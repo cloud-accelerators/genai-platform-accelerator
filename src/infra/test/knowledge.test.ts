@@ -63,6 +63,9 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
       s3VectorBucketName: VECTOR_BUCKET,
       s3VectorBucketArn:  VECTOR_BUCKET_ARN,
     }),
+    // Foundation passes the KB through: an existing one from config, or one it created
+    bedrockKnowledgeBaseId:           configOverrides.bedrockKnowledgeBaseId,
+    bedrockKnowledgeBaseDataSourceId: configOverrides.bedrockKnowledgeBaseDataSourceId,
     // Unused by AcceleratorKnowledgeStack:
     lambdaSg:             {} as any,
     executeApiVpcEndpointId: 'vpce-mock',

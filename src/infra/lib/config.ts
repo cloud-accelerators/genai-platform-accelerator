@@ -266,14 +266,18 @@ export interface AcceleratorConfig {
    *   s3vectors   — Amazon S3 Vectors (lowest cost, no minimum; default)
    *   bedrock-kb  — Amazon Bedrock Knowledge Bases (fully managed ingestion + retrieval;
    *                 BKB handles chunking, embedding, and indexing from a configured S3
-   *                 data source. Set bedrockKnowledgeBaseId and bedrockKnowledgeBaseDataSourceId.)
+   *                 data source. The Foundation stack creates the KB unless
+   *                 bedrockKnowledgeBaseId names an existing one.)
    */
   vectorStoreBackend: "opensearch" | "s3vectors" | "bedrock-kb";
-  /** Required when vectorStoreBackend = "bedrock-kb". */
+  /**
+   * An existing Knowledge Base to use when vectorStoreBackend = "bedrock-kb". Leave
+   * unset to have the Foundation stack create one in the S3 Vectors bucket.
+   */
   bedrockKnowledgeBaseId?: string;
   /**
-   * Required when vectorStoreBackend = "bedrock-kb" — the data source ID within the KB
-   * that points at the accelerator-knowledge S3 bucket.
+   * The data source in bedrockKnowledgeBaseId that points at the accelerator-knowledge
+   * S3 bucket. Required with bedrockKnowledgeBaseId.
    */
   bedrockKnowledgeBaseDataSourceId?: string;
 

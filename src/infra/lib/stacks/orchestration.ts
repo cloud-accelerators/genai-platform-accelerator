@@ -156,8 +156,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ENVIRONMENT:                props.tags.Environment ?? "dev",
       VECTOR_STORE_BACKEND:       config.vectorStoreBackend ?? "s3vectors",
       ENABLE_PRE_VALIDATION:      String(config.enablePreValidation ?? true),
-      BEDROCK_KB_ID:              config.bedrockKnowledgeBaseId ?? "",
-      BEDROCK_KB_DATA_SOURCE_ID:  config.bedrockKnowledgeBaseDataSourceId ?? "",
+      BEDROCK_KB_ID:              fo.bedrockKnowledgeBaseId ?? "",
+      BEDROCK_KB_DATA_SOURCE_ID:  fo.bedrockKnowledgeBaseDataSourceId ?? "",
       JUDGE_GROUNDING_SOURCE:     config.judgeGroundingSource ?? "retrieved-chunks",
       JUDGE_KB_ID:                config.judgeKnowledgeBaseId ?? "",
       S3_VECTOR_BUCKET_NAME:      fo.s3VectorBucketName,
@@ -969,13 +969,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // ── IAM: Bedrock Knowledge Bases ingestion (conditional) ─────────────────
     // Retrieval permissions are in the Knowledge stack, with inbound-rag and llm-judge
-    if (config.vectorStoreBackend === "bedrock-kb" && config.bedrockKnowledgeBaseId
-        && config.bedrockKnowledgeBaseDataSourceId) {
+    if (config.vectorStoreBackend === "bedrock-kb" && fo.bedrockKnowledgeBaseId
+        && fo.bedrockKnowledgeBaseDataSourceId) {
       ingestionFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "BedrockKBStartIngestion",
         actions: ["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],
         resources: [
-          `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.bedrockKnowledgeBaseId}`,
+          `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${fo.bedrockKnowledgeBaseId}`,
         ],
       }));
       // Writes <key>.metadata.json beside each document for per-use-case filtering

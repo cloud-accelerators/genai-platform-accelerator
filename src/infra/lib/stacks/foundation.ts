@@ -8,8 +8,11 @@ import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
+import * as bedrock from "aws-cdk-lib/aws-bedrock";
+import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
+import { partitionOf } from "../partition";
 
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
@@ -36,10 +39,22 @@ export interface FoundationOutputs {
   strandsEcrRepo: ecr.Repository;
   agentcoreMemoryId: string;
   agentcoreMemoryArn: string;
-  // S3 Vectors (only set when vectorStoreBackend === "s3vectors")
+  // S3 Vectors (set for s3vectors, and for bedrock-kb when this stack creates the KB)
   s3VectorBucketName: string;
   s3VectorBucketArn?: string;
+  // Bedrock Knowledge Base (only set when vectorStoreBackend === "bedrock-kb"):
+  // the one this stack created, or the existing one named in config
+  bedrockKnowledgeBaseId?: string;
+  bedrockKnowledgeBaseDataSourceId?: string;
 }
+
+// Vector size of each supported embedding model; the KB's index must match it
+const EMBEDDING_DIMENSIONS: Record<string, number> = {
+  "amazon.titan-embed-text-v2:0": 1024,
+  "amazon.titan-embed-text-v1":   1536,
+  "cohere.embed-english-v3":      1024,
+  "cohere.embed-multilingual-v3": 1024,
+};
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -404,10 +419,14 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
     // ── S3 Vectors (optional backend for RAG) ───────────────────────────────
-    // Provisioned only when vectorStoreBackend === "s3vectors".
+    // Provisioned for s3vectors, and for bedrock-kb when this stack creates the
+    // Knowledge Base, which stores its vectors here. Keeping the bucket in both
+    // modes also means switching between them doesn't delete it.
+    const createKnowledgeBase = props.config.vectorStoreBackend === "bedrock-kb"
+      && !props.config.bedrockKnowledgeBaseId;
     let s3VectorBucketName = "";
     let s3VectorBucketArn: string | undefined;
-    if (props.config.vectorStoreBackend === "s3vectors") {
+    if (props.config.vectorStoreBackend === "s3vectors" || createKnowledgeBase) {
       const vectorBucketLogicalName = `accelerator-vectors-${this.account}-${this.region}`;
       const vectorBucket = new s3vectors.CfnVectorBucket(this, "S3VectorBucket", {
         vectorBucketName: vectorBucketLogicalName,
@@ -419,6 +438,23 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         value: vectorBucketLogicalName,
         exportName: "accelerator-s3-vector-bucket",
       });
+    }
+
+    // ── Bedrock Knowledge Base (bedrock-kb backend) ──────────────────────────
+    // Created here unless config names an existing one. One KB serves every use
+    // case: ingestion tags each document with its use case's index name and
+    // inbound-rag filters on it.
+    let bedrockKnowledgeBaseId = props.config.bedrockKnowledgeBaseId;
+    let bedrockKnowledgeBaseDataSourceId = props.config.bedrockKnowledgeBaseDataSourceId;
+    if (props.config.vectorStoreBackend === "bedrock-kb" && bedrockKnowledgeBaseId
+        && !bedrockKnowledgeBaseDataSourceId) {
+      throw new Error("bedrockKnowledgeBaseId needs bedrockKnowledgeBaseDataSourceId: " +
+        "the data source that points at the accelerator-knowledge bucket");
+    }
+    if (createKnowledgeBase) {
+      const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config.embeddingModelId);
+      bedrockKnowledgeBaseId           = kb.knowledgeBaseId;
+      bedrockKnowledgeBaseDataSourceId = kb.dataSourceId;
     }
 
     // ── Outputs ─────────────────────────────────────────────────────────────
@@ -446,6 +482,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       agentcoreMemoryArn: agentcoreMemory.memoryArn,
       s3VectorBucketName,
       s3VectorBucketArn,
+      bedrockKnowledgeBaseId,
+      bedrockKnowledgeBaseDataSourceId,
     };
 
     // CloudFormation exports
@@ -453,5 +491,95 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     new cdk.CfnOutput(this, "FeedbackBucketName", { value: feedbackBucket.bucketName, exportName: "accelerator-feedback-bucket" });
     new cdk.CfnOutput(this, "StrandsEcrRepoUri", { value: strandsEcrRepo.repositoryUri, exportName: "accelerator-strands-ecr-uri" });
     new cdk.CfnOutput(this, "AgentCoreMemoryId", { value: agentcoreMemory.memoryId, exportName: "accelerator-agentcore-memory-id" });
+  }
+
+  /**
+   * The accelerator's Knowledge Base: an S3 Vectors index, a service role, the
+   * Knowledge Base and an S3 data source on the knowledge bucket's documents/ prefix.
+   */
+  private createKnowledgeBase(knowledgeBucket: s3.IBucket, vectorBucketArn: string,
+                              embeddingModelId: string): { knowledgeBaseId: string; dataSourceId: string } {
+    const dimension = EMBEDDING_DIMENSIONS[embeddingModelId];
+    if (!dimension) {
+      throw new Error(`No vector size known for embeddingModelId "${embeddingModelId}". ` +
+        `Add it to EMBEDDING_DIMENSIONS in foundation.ts, or set bedrockKnowledgeBaseId to an existing KB.`);
+    }
+    const embeddingModelArn = `arn:${partitionOf(this)}:bedrock:${this.region}::foundation-model/${embeddingModelId}`;
+
+    // S3 Vectors needs the index before the Knowledge Base. A separate index
+    // from the ones ingestion creates for the s3vectors backend.
+    const index = new s3vectors.CfnIndex(this, "KnowledgeBaseIndex", {
+      vectorBucketArn,
+      indexName:      "accelerator-bedrock-kb",
+      dataType:       "float32",
+      dimension,
+      distanceMetric: "cosine",
+      metadataConfiguration: {
+        // Bedrock stores chunk text and its own metadata under these keys.
+        // S3 Vectors caps filterable metadata per vector, so they must be
+        // non-filterable or ingestion fails. indexName stays filterable.
+        nonFilterableMetadataKeys: ["AMAZON_BEDROCK_TEXT", "AMAZON_BEDROCK_METADATA"],
+      },
+    });
+
+    const role = new iam.Role(this, "KnowledgeBaseRole", {
+      roleName: `accelerator-knowledge-base-${this.region}`,
+      assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com", {
+        conditions: {
+          StringEquals: { "aws:SourceAccount": this.account },
+          ArnLike: {
+            "aws:SourceArn": `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/*`,
+          },
+        },
+      }),
+    });
+    knowledgeBucket.grantRead(role, "documents/*");
+    role.addToPolicy(new iam.PolicyStatement({
+      actions:   ["bedrock:InvokeModel"],
+      resources: [embeddingModelArn],
+    }));
+    role.addToPolicy(new iam.PolicyStatement({
+      actions: [
+        "s3vectors:PutVectors", "s3vectors:GetVectors", "s3vectors:DeleteVectors",
+        "s3vectors:QueryVectors", "s3vectors:GetIndex",
+      ],
+      resources: [index.attrIndexArn],
+    }));
+
+    const kb = new bedrock.CfnKnowledgeBase(this, "KnowledgeBase", {
+      name: "accelerator-knowledge-base",
+      description: "AWS GenAI Accelerator knowledge base (vectorStoreBackend: bedrock-kb)",
+      roleArn: role.roleArn,
+      knowledgeBaseConfiguration: {
+        type: "VECTOR",
+        vectorKnowledgeBaseConfiguration: { embeddingModelArn },
+      },
+      storageConfiguration: {
+        type: "S3_VECTORS",
+        s3VectorsConfiguration: { vectorBucketArn, indexArn: index.attrIndexArn },
+      },
+    });
+    // Bedrock checks the role can reach the index when it creates the KB,
+    // so the role's policy must be attached first.
+    kb.node.addDependency(role);
+
+    // Bedrock's default chunking. Review and feedback files live outside documents/.
+    const dataSource = new bedrock.CfnDataSource(this, "KnowledgeBaseDataSource", {
+      knowledgeBaseId: kb.attrKnowledgeBaseId,
+      name: "accelerator-knowledge",
+      dataSourceConfiguration: {
+        type: "S3",
+        s3Configuration: {
+          bucketArn: knowledgeBucket.bucketArn,
+          inclusionPrefixes: ["documents/"],
+        },
+      },
+      // Deleting the stack deletes the index and its vectors anyway; RETAIN stops
+      // the data source's deletion depending on them still being there.
+      dataDeletionPolicy: "RETAIN",
+    });
+
+    new cdk.CfnOutput(this, "KnowledgeBaseId", { value: kb.attrKnowledgeBaseId });
+    return { knowledgeBaseId: kb.attrKnowledgeBaseId, dataSourceId: dataSource.attrDataSourceId };
   }
 }

@@ -56,7 +56,7 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
     USE_CASE_REGISTRY_TABLE: outputs.useCaseRegistryTable.tableName,
     VECTOR_STORE_BACKEND: config.vectorStoreBackend ?? "s3vectors",
     // inbound-rag retrieves from this KB when vectorStoreBackend is bedrock-kb
-    BEDROCK_KB_ID: config.bedrockKnowledgeBaseId ?? "",
+    BEDROCK_KB_ID: outputs.bedrockKnowledgeBaseId ?? "",
     // llm-judge grounds against this KB when judgeGroundingSource is bedrock-kb
     JUDGE_GROUNDING_SOURCE: config.judgeGroundingSource ?? "retrieved-chunks",
     JUDGE_KB_ID: config.judgeKnowledgeBaseId ?? "",
@@ -127,7 +127,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel"],
       resources: bedrockModelResources(this),
     }));
-    if (fo.s3VectorBucketArn) {         // only when vectorStoreBackend === "s3vectors"
+    if (fo.s3VectorBucketArn) {         // s3vectors, or bedrock-kb with a stack-created KB
       inboundRagFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
     }
     if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
@@ -212,11 +212,11 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // The functions that call bedrock-agent-runtime:Retrieve live in this stack
     const kbArn = (kbId: string) =>
       `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${kbId}`;
-    if (config.vectorStoreBackend === "bedrock-kb" && config.bedrockKnowledgeBaseId) {
+    if (config.vectorStoreBackend === "bedrock-kb" && fo.bedrockKnowledgeBaseId) {
       inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "BedrockKBRetrieve",
         actions: ["bedrock:Retrieve"],
-        resources: [kbArn(config.bedrockKnowledgeBaseId)],
+        resources: [kbArn(fo.bedrockKnowledgeBaseId)],
       }));
     }
     if (config.judgeGroundingSource === "bedrock-kb" && config.judgeKnowledgeBaseId) {

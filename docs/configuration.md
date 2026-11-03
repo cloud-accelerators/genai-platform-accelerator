@@ -130,28 +130,23 @@ Both ingestion and retrieval use the same backend — switch the setting once an
 - **When to use:** zero infrastructure to manage, need BKB native integrations (Confluence, SharePoint, web crawl)
 - **When to stick with s3vectors/opensearch:** custom chunking, per-use-case embedding model control, custom document-level invalidation on re-upload
 
-**Required fields when `vectorStoreBackend = "bedrock-kb"`** — create the Knowledge Base and data source in the Bedrock console first:
+**Turning it on** takes one field. The Foundation stack then creates the Knowledge Base:
 
 ```json
 {
-  "vectorStoreBackend": "bedrock-kb",
-  "bedrockKnowledgeBaseId": "kb-XXXXXXXXXX",
-  "bedrockKnowledgeBaseDataSourceId": "ds-XXXXXXXXXX"
+  "vectorStoreBackend": "bedrock-kb"
 }
 ```
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global only (infra) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`; the S3 vector bucket only for `s3vectors`. `BedrockAgentUseCase` knowledge bases use whichever exists — with `bedrock-kb` the IT Service Desk example isn't deployed. |
-| `bedrockKnowledgeBaseId` | string | — | Global | Required when `vectorStoreBackend = "bedrock-kb"` |
-| `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required when `vectorStoreBackend = "bedrock-kb"`. Data source pointing at the accelerator-knowledge S3 bucket. |
+| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global only (infra) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and for `bedrock-kb` unless `bedrockKnowledgeBaseId` is set. `BedrockAgentUseCase` knowledge bases use whichever exists — with an existing Knowledge Base the IT Service Desk example isn't deployed. |
+| `bedrockKnowledgeBaseId` | string | — | Global | Optional, `bedrock-kb` only. An existing Knowledge Base to use instead of creating one. |
+| `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
 
-**Setting up the Knowledge Base.** Deploy the Foundation stack first so the knowledge bucket exists, then in the Bedrock console:
+**The Knowledge Base the stack creates** (`accelerator-knowledge-base`) stores its vectors in an `accelerator-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `foundation.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
 
-1. Create a Knowledge Base with an S3 data source. Any vector store works; S3 Vectors costs least.
-2. Point the data source at `accelerator-knowledge-<account>-<region>` with the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed.
-3. Leave `indexName` filterable (the default). Don't list it as a non-filterable metadata key.
-4. Put the Knowledge Base ID and data source ID in the config, then deploy the Knowledge and Orchestration stacks.
+**Using an existing Knowledge Base** instead: create it with an S3 data source on `accelerator-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Set both IDs in the config, then deploy.
 
 **How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
 
