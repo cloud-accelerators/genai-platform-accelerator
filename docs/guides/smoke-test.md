@@ -243,6 +243,12 @@ To check the sync handles uploads that arrive together, upload two more document
 
 ## Clean up
 
+There are two levels. **Clean up** removes the test user, the use cases' documents and their vectors, and deregisters the use cases, but keeps the history the run created: reviews, audit records and so on. **Full clean-up** does that, then deletes the history too, so nothing from the smoke test is left except data that expires by itself. The table below lists exactly what each one leaves.
+
+If you run the smoke test often, you can skip both and keep the test user and use cases; skip steps 1 and 3 next time.
+
+### Clean up
+
 ```bash
 for uc in smoke-test smoke-test-hitl kb-smoke-test; do
   curl -sS -w "  HTTP %{http_code}\n" -X DELETE "${API}/registry/${uc}" -H "Authorization: Bearer ${TOKEN}"
@@ -253,7 +259,14 @@ aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --us
 rm -f ${SECRETS}/smoke-test-password ${SECRETS}/smoke-test-totp ${SECRETS}/id-token
 ```
 
-Deleting a use case doesn't delete its vector index; on `s3vectors`, remove it with `aws s3vectors delete-index --vector-bucket-name accelerator-vectors-<account>-${REGION} --index-name smoke-test`. With a Knowledge Base, deleting the files only removes their chunks at the next sync, so start one:
+`DELETE /registry` deregisters a use case: its record stays, marked inactive, and step 3 can register it again. Deregistering doesn't delete the use case's vectors. On `s3vectors`, delete the `smoke-test` index, which also removes any correction approved in step 6:
+
+```bash
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+aws s3vectors delete-index --region ${REGION} --vector-bucket-name accelerator-vectors-${ACCOUNT}-${REGION} --index-name smoke-test
+```
+
+With a Knowledge Base, deleting the files only removes their chunks at the next sync, so start one:
 
 ```bash
 KB_ID=$(out AcceleratorFoundation-${ENV} KnowledgeBaseId)
@@ -262,4 +275,34 @@ DS_ID=$(aws bedrock-agent list-data-sources --region ${REGION} --knowledge-base-
 aws bedrock-agent start-ingestion-job --region ${REGION} --knowledge-base-id ${KB_ID} --data-source-id ${DS_ID}
 ```
 
-`KnowledgeBaseId` is only an output when the stack created the Knowledge Base; with an existing one, use its ID from your config. Resolved reviews stay in `accelerator-hitl-queue` as a record. Keep the test user and use cases instead if you run this often; skip step 1 next time.
+`KnowledgeBaseId` is only an output when the stack created the Knowledge Base; with an existing one, use its ID from your config.
+
+### Full clean-up
+
+Do the clean-up above first, then run `src/scripts/clean_up_smoke_test.py`. It finds the remaining records for `smoke-test`, `smoke-test-hitl` and `kb-smoke-test` only, and doesn't touch other use cases. Without `--delete` it only lists what it found:
+
+```bash
+python src/scripts/clean_up_smoke_test.py ${ENV}
+python src/scripts/clean_up_smoke_test.py ${ENV} --delete
+```
+
+**Expect:** the first command prints a count of each kind of record, and the second deletes them. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first (it ends as failed with `SmokeTestCleanUp`), then deletes the review.
+
+### What each leaves behind
+
+| Data | After clean up | After full clean-up |
+|---|---|---|
+| Test user and its local password, MFA secret and token files | Deleted | Deleted |
+| Documents under `documents/smoke-test/` and `documents/kb-smoke-test/`, with any `.metadata.json` files | Deleted | Deleted |
+| `smoke-test` S3 Vectors index, including step 6's correction | Deleted, if you run `delete-index` | Deleted, if you run `delete-index` |
+| Knowledge Base chunks | Removed at the sync you start | Removed at the sync you start |
+| Use case records in `accelerator-use-case-registry` | Kept, inactive | Deleted |
+| Human reviews in `accelerator-hitl-queue` | Kept | Deleted; pending ones' workflows stopped first |
+| Correction files in `accelerator-feedback-<account>-<region>/corrections/` | Kept | Deleted |
+| Conversation turns in `accelerator-conversations` | Expire after 7 days | Deleted |
+| Audit records in `accelerator-metrics` | Expire after 90 days | Deleted |
+| Ingestion status records in `accelerator-ingestion` | Kept | Deleted |
+| Cached answers in `accelerator-semantic-cache` | Expire after 24 hours | Expire after 24 hours: cache entries don't record their use case, so they can't be picked out |
+| AgentCore Memory events from the conversations | Expire after 90 days | Expire after 90 days: AgentCore Memory has no per-session delete |
+| Lambda logs and X-Ray traces | Kept for the log groups' retention (1 year); traces for 30 days | Same |
+| Step Functions execution history | Kept for 90 days | Same |
