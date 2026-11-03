@@ -16,10 +16,14 @@ Also handles:
   - Pluggable vector store: opensearch | s3vectors | bedrock-kb
 
 bedrock-kb mode: skips custom chunking/embedding/indexing entirely.
-BKB handles these steps internally. The Lambda simply triggers
-bedrock-agent:StartIngestionJob and records the job ID in DynamoDB.
-The trade-off is that custom chunk strategies (fixed/semantic/hierarchical)
-are unavailable — BKB uses its own managed chunking configuration.
+BKB handles these steps internally. The Lambda writes a metadata file next to
+the document (``<key>.metadata.json`` with the use case's index name, which
+inbound-rag filters on), starts a sync of the data source, waits for it and
+records the result. Bedrock runs one sync per data source at a time, so a
+sync already running is waited for; if it doesn't finish in time the message
+is retried through SQS. The trade-off is that custom chunk strategies
+(fixed/semantic/hierarchical) are unavailable — BKB uses its own managed
+chunking configuration.
 """
 
 import hashlib
@@ -27,7 +31,10 @@ import json
 import os
 import re
 import sys
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
+from urllib.parse import unquote_plus
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
@@ -35,6 +42,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 import boto3
 from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from aws_lambda_powertools.utilities.typing import LambdaContext
+from botocore.exceptions import ClientError
 from utils import (
     get_dynamodb_resource,
     get_embedding,
@@ -50,6 +58,12 @@ CHUNK_SIZE                = int(os.environ.get("CHUNK_SIZE", "500"))
 CHUNK_OVERLAP             = int(os.environ.get("CHUNK_OVERLAP", "50"))
 BEDROCK_KB_ID             = os.environ.get("BEDROCK_KB_ID", "")
 BEDROCK_KB_DATA_SOURCE_ID = os.environ.get("BEDROCK_KB_DATA_SOURCE_ID", "")
+# Bedrock reads a document's metadata from an S3 object of this name beside it
+BKB_METADATA_SUFFIX       = ".metadata.json"
+BKB_POLL_SECONDS          = 15
+# Stop waiting for a sync this long before the Lambda times out
+BKB_SAFETY_MS             = 60_000
+BKB_DONE_STATUSES         = ("COMPLETE", "FAILED", "STOPPED")
 
 _bedrock_agent = None
 
@@ -202,14 +216,58 @@ def chunk_hierarchical(text: str, max_chunk_words: int = CHUNK_SIZE) -> list[dic
 
 
 # ── BKB ingestion trigger ─────────────────────────────────────────────────────
+class BkbSyncBusy(Exception):
+    """Another sync of the data source ran for too long; SQS retries the document."""
+
+
+def _write_bkb_metadata(bucket: str, key: str, index_name: str, use_case_id: str) -> None:
+    """Write the metadata file Bedrock attaches to every chunk of the document."""
+    body = {"metadataAttributes": {"indexName": index_name, "useCaseId": use_case_id}}
+    get_s3_client().put_object(
+        Bucket=bucket, Key=key + BKB_METADATA_SUFFIX,
+        Body=json.dumps(body).encode(), ContentType="application/json",
+    )
+
+
+def _start_bkb_job(client, kb_id: str, ds_id: str,
+                   time_left_ms: Callable[[], int]) -> str:
+    """Start a data source sync, waiting while another one is running."""
+    while True:
+        try:
+            resp = client.start_ingestion_job(knowledgeBaseId=kb_id, dataSourceId=ds_id)
+            return resp["ingestionJob"]["ingestionJobId"]
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ConflictException":
+                raise
+            if time_left_ms() < BKB_SAFETY_MS:
+                raise BkbSyncBusy("another Knowledge Base sync is still running") from exc
+            time.sleep(BKB_POLL_SECONDS)
+
+
+def _wait_for_bkb_job(client, kb_id: str, ds_id: str, job_id: str,
+                      time_left_ms: Callable[[], int]) -> dict | None:
+    """Return the finished job, or None if it's still running when time runs out."""
+    while time_left_ms() > BKB_SAFETY_MS:
+        job = client.get_ingestion_job(
+            knowledgeBaseId=kb_id, dataSourceId=ds_id, ingestionJobId=job_id,
+        )["ingestionJob"]
+        if job["status"] in BKB_DONE_STATUSES:
+            return job
+        time.sleep(BKB_POLL_SECONDS)
+    return None
+
+
 @tracer.capture_method
 def _trigger_bkb_ingestion(doc_id: str, key: str, bucket: str,   # noqa: PLR0913
-                            use_case_id: str, ing_table) -> dict:
+                           use_case_id: str, index_name: str, ing_table,
+                           time_left_ms: Callable[[], int]) -> dict:
     """
-    Trigger a BKB sync job instead of custom chunking/embedding.
+    Sync the document into the Knowledge Base instead of chunking and embedding it.
 
     BKB pulls directly from the S3 data source configured in the Knowledge Base —
-    no local text extraction or embedding call is made.
+    no local text extraction or embedding call is made. The status ends as
+    COMPLETE or FAILED, or stays SYNCING (with bkbJobId) if the sync outlasts
+    this invocation.
     """
     kb_id = BEDROCK_KB_ID
     ds_id = BEDROCK_KB_DATA_SOURCE_ID
@@ -219,32 +277,56 @@ def _trigger_bkb_ingestion(doc_id: str, key: str, bucket: str,   # noqa: PLR0913
             "when VECTOR_STORE_BACKEND=bedrock-kb"
         )
 
-    client = _get_bedrock_agent_client()
-    resp   = client.start_ingestion_job(
-        knowledgeBaseId=kb_id,
-        dataSourceId=ds_id,
-    )
-    job_id = resp["ingestionJob"]["ingestionJobId"]
+    # Before the sync, so the sync picks up the metadata with the document
+    _write_bkb_metadata(bucket, key, index_name, use_case_id)
 
+    client = _get_bedrock_agent_client()
+    job_id = _start_bkb_job(client, kb_id, ds_id, time_left_ms)
     ing_table.update_item(
         Key={"documentId": doc_id},
-        UpdateExpression="SET #s = :triggered, bkbJobId = :jid, updatedAt = :at",
+        UpdateExpression="SET #s = :syncing, bkbJobId = :jid, updatedAt = :at",
         ExpressionAttributeNames={"#s": "status"},
         ExpressionAttributeValues={
-            ":triggered": "TRIGGERED",
+            ":syncing": "SYNCING",
             ":jid": job_id,
             ":at": datetime.now(UTC).isoformat(),
         },
     )
-    logger.info("bkb_ingestion_triggered",
+    logger.info("bkb_ingestion_started",
                 extra=dict(doc_id=doc_id, kb_id=kb_id, ds_id=ds_id, job_id=job_id))
     metrics.add_metric("BKBIngestionTriggered", MetricUnit.Count, 1)
-    return {"documentId": doc_id, "bkbJobId": job_id, "strategy": "bedrock-kb"}
+
+    job = _wait_for_bkb_job(client, kb_id, ds_id, job_id, time_left_ms)
+    if job is None:
+        logger.warning("bkb_ingestion_still_running", extra=dict(job_id=job_id))
+        return {"documentId": doc_id, "bkbJobId": job_id, "status": "SYNCING",
+                "strategy": "bedrock-kb"}
+
+    if job["status"] != "COMPLETE":
+        reasons = "; ".join(job.get("failureReasons", [])) or job["status"]
+        raise RuntimeError(f"Knowledge Base sync {job_id} {job['status']}: {reasons}")
+
+    stats = job.get("statistics", {})
+    if stats.get("numberOfDocumentsFailed"):
+        logger.warning("bkb_documents_failed", extra=dict(job_id=job_id, statistics=stats))
+    ing_table.update_item(
+        Key={"documentId": doc_id},
+        UpdateExpression="SET #s = :done, completedAt = :at",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":done": "COMPLETE", ":at": datetime.now(UTC).isoformat()},
+    )
+    with single_metric("DocumentsIngested", MetricUnit.Count, 1,
+                       namespace="GenAIAccelerator") as m:
+        m.add_dimension("UseCaseId", use_case_id)
+    logger.info("bkb_ingestion_complete", extra=dict(job_id=job_id, statistics=stats))
+    return {"documentId": doc_id, "bkbJobId": job_id, "status": "COMPLETE",
+            "strategy": "bedrock-kb"}
 
 
 # ── Main ingestion flow ───────────────────────────────────────────────────────
 @tracer.capture_method
-def ingest_document(bucket: str, key: str) -> dict:
+def ingest_document(bucket: str, key: str,
+                    time_left_ms: Callable[[], int] = lambda: 600_000) -> dict:
     parts         = key.replace("documents/", "").split("/", 1)
     use_case_id   = parts[0] if len(parts) > 1 else "default"
     filename      = parts[-1]
@@ -276,7 +358,8 @@ def ingest_document(bucket: str, key: str) -> dict:
     try:
         # BKB mode: delegate chunking/embedding/indexing to Bedrock Knowledge Bases
         if backend == "bedrock-kb":
-            return _trigger_bkb_ingestion(doc_id, key, bucket, use_case_id, ing_table)
+            return _trigger_bkb_ingestion(doc_id, key, bucket, use_case_id,
+                                          index_name, ing_table, time_left_ms)
 
         # Extract text
         with tracer.provider.in_subsegment("text-extraction"):
@@ -365,6 +448,14 @@ def ingest_document(bucket: str, key: str) -> dict:
         logger.info("ingestion_complete", extra=dict(doc_id=doc_id, chunks=indexed))
         return {"documentId": doc_id, "chunksIndexed": indexed, "strategy": strategy}
 
+    except BkbSyncBusy:
+        ing_table.update_item(
+            Key={"documentId": doc_id},
+            UpdateExpression="SET #s = :waiting",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":waiting": "WAITING_FOR_SYNC"},
+        )
+        raise
     except Exception as exc:
         ing_table.update_item(
             Key={"documentId": doc_id},
@@ -393,11 +484,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
             if s3_record.get("Event") == "s3:TestEvent":
                 continue
             bucket = s3_record["s3"]["bucket"]["name"]
-            key    = s3_record["s3"]["object"]["key"]
+            # S3 event keys are URL-encoded ("my doc.pdf" arrives as "my+doc.pdf")
+            key    = unquote_plus(s3_record["s3"]["object"]["key"])
+            if key.endswith(BKB_METADATA_SUFFIX):
+                continue   # Bedrock KB metadata, written by this Lambda; not a document
             # Re-raise on failure — SQS will retry up to maxReceiveCount times,
             # then route to the DLQ. The FAILED status is written to DynamoDB
             # inside ingest_document before the exception is re-raised.
-            result = ingest_document(bucket, key)
+            result = ingest_document(bucket, key, context.get_remaining_time_in_millis)
             results.append(result)
 
     return {"processed": len(results), "results": results}

@@ -900,6 +900,9 @@ def get_vector_store() -> VectorStore:
     backend = os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
     if backend == "opensearch":
         return OpenSearchVectorStore()
+    if backend == "bedrock-kb":
+        # Bedrock manages the vectors; callers use the Knowledge Base APIs instead
+        raise ValueError("no vector store with VECTOR_STORE_BACKEND=bedrock-kb")
     return S3VectorStore()
 
 

@@ -5,7 +5,9 @@ Supports: s3vectors (default) | opensearch | bedrock-kb — selected by VECTOR_S
 
 bedrock-kb mode delegates retrieval entirely to Amazon Bedrock Knowledge Bases via
 the bedrock-agent-runtime:Retrieve API. BKB handles its own embedding and kNN search;
-no local embedding call is made.
+no local embedding call is made. One Knowledge Base serves every use case, so
+results are filtered on the indexName metadata the ingestion Lambda writes beside
+each document, the same scoping an index gives the other backends.
 """
 
 import os
@@ -32,13 +34,17 @@ def _get_bedrock_agent_runtime():
 
 
 @tracer.capture_method
-def _retrieve_from_bkb(query: str, top_k: int, kb_id: str) -> tuple[list[dict], list[str]]:
+def _retrieve_from_bkb(query: str, top_k: int, kb_id: str,
+                       index_name: str) -> tuple[list[dict], list[str]]:
     client = _get_bedrock_agent_runtime()
     resp   = client.retrieve(
         knowledgeBaseId=kb_id,
         retrievalQuery={"text": query},
         retrievalConfiguration={
-            "vectorSearchConfiguration": {"numberOfResults": top_k}
+            "vectorSearchConfiguration": {
+                "numberOfResults": top_k,
+                "filter": {"equals": {"key": "indexName", "value": index_name}},
+            }
         },
     )
     chunks, sources = [], []
@@ -68,7 +74,7 @@ def retrieve_chunks(query: str, top_k: int,
         kb_id = BEDROCK_KB_ID
         if not kb_id:
             raise ValueError("BEDROCK_KB_ID env var is required when VECTOR_STORE_BACKEND=bedrock-kb")
-        return _retrieve_from_bkb(query, top_k, kb_id)
+        return _retrieve_from_bkb(query, top_k, kb_id, index_name)
 
     query_vector    = get_embedding(query)
     store           = get_vector_store()

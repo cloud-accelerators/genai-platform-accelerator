@@ -483,3 +483,28 @@ describe('AcceleratorOrchestrationStack', () => {
     });
   });
 });
+
+describe('AcceleratorOrchestrationStack with Bedrock Knowledge Bases', () => {
+  // The ingestion policy is the one holding the Knowledge Base sync statement
+  function ingestionStatements(template: Template): any[] {
+    const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
+    const statements = policies.map(p => p.Properties.PolicyDocument.Statement as any[]);
+    return statements.find(s => s.some(st => st.Sid === 'BedrockKBStartIngestion')) ?? [];
+  }
+  const actionsOf = (statements: any[]) => statements.flatMap(st => [].concat(st.Action));
+
+  it('lets ingestion sync the Knowledge Base and write metadata files', () => {
+    const statements = ingestionStatements(build({
+      vectorStoreBackend: 'bedrock-kb',
+      bedrockKnowledgeBaseId: 'KB123',
+      bedrockKnowledgeBaseDataSourceId: 'DS123',
+    }));
+    expect(actionsOf(statements)).toEqual(expect.arrayContaining([
+      'bedrock:StartIngestionJob', 'bedrock:GetIngestionJob', 's3:PutObject',
+    ]));
+  });
+
+  it('gives ingestion no Knowledge Base sync access without a Knowledge Base', () => {
+    expect(ingestionStatements(build())).toEqual([]);
+  });
+});
