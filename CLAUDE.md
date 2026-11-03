@@ -24,13 +24,13 @@ Bedrock models and enterprise users.
 
 | Layer | Technology |
 |---|---|
-| Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks |
+| Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks, plus an optional example use-cases stack |
 | Lambda runtime | Python 3.12 + AWS Lambda Powertools |
 | Agent runtime | Amazon Bedrock AgentCore Runtime (Strands agents) |
 | Long-term memory | Amazon Bedrock AgentCore Memory |
 | Agent identity | Amazon Bedrock AgentCore Identity (WorkloadIdentity) |
 | LLM | Amazon Bedrock (Converse API — model-agnostic) |
-| Vector store | OpenSearch Serverless |
+| Vector store | S3 Vectors (default) or OpenSearch Serverless, or Amazon Bedrock Knowledge Bases (`vectorStoreBackend`) |
 | Cache | DynamoDB (embedding cosine similarity) |
 | Auth | Amazon Cognito + AWS WAF |
 | Observability | CloudWatch EMF + X-Ray |
@@ -57,11 +57,11 @@ src/
   services/runtime-router/         Master controller — entry point for all queries
   services/runtimes/simple-rag/    RAG + streaming + conversation history
   services/runtimes/bedrock-agent/ Delegates to a Bedrock Agent
-  services/runtimes/strands/       Delegates to a Strands agent Lambda
+  services/runtimes/strands/       Strands runtime — AgentCore Runtime container (preferred) or a Strands agent Lambda
   services/pipeline-executor/      Sequential multi-agent chaining (pipeline runtime)
   services/use-case-registry/      CRUD for registered use cases
   services/ingestion/              S3-triggered chunking + embedding + indexing
-  services/inbound-rag/            OpenSearch kNN retrieval
+  services/inbound-rag/            kNN retrieval from the vector store (OpenSearch Serverless or S3 Vectors)
   services/llm-judge/              LLM-as-Judge validation (Claude Haiku)
   services/semantic-cache/         Namespace-aware embedding cache
   services/circuit-breaker/        AppConfig feature flags
@@ -74,6 +74,11 @@ src/
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution
   services/async-postprocessor/    SFN PostProcess task — writes result to accelerator-async-results
   services/query-status/           GET /query/{requestId} — polls accelerator-async-results for async responses
+  services/agent-failure-handler/  SFN catch state — writes FAILED to accelerator-async-results, pushes to WebSocket
+  services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in accelerator-ws-connections
+  services/delete-session/         DELETE /sessions/{sessionId} — GDPR right-to-erasure of conversation turns
+  services/oidc-authorizer/        API Gateway token authorizer for authMode=oidc (validates JWTs against the issuer's JWKS)
+  services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
 
   frontend/hitl-review/            Human reviewer UI (React/Vite)
   frontend/cfo-dashboard/          CFO cost dashboard (React/Vite)
@@ -96,7 +101,7 @@ POST /query?useCaseId=hr-assistant
       → use-case registry lookup (DynamoDB)
       → semantic-cache lookup (skip if multi-turn)
       → simple-rag runtime (SYNC)
-          → inbound-rag (OpenSearch kNN)
+          → inbound-rag (vector store kNN)
           → Bedrock invoke_model (sync or streaming, fallback_model_id supported)
           → llm-judge (Claude Haiku validates response)
           → quality-exception → accelerator-hitl-workflow SFN (if judge score < threshold)

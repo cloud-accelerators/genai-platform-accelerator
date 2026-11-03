@@ -313,7 +313,7 @@ AWS-genai-accelerator/
 │   │   │   ├── bedrock-agent/       ← Delegates to a Bedrock Agent
 │   │   │   └── strands/             ← Delegates to a Strands agent Lambda or AgentCore Runtime
 │   │   ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
-│   │   ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research Lambda)
+│   │   ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research-assistant Lambda)
 │   │   ├── use-case-registry/       ← CRUD API for registered use cases
 │   │   ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or BKB StartIngestionJob)
 │   │   ├── inbound-rag/             ← kNN retrieval (OpenSearch, S3 Vectors, or Bedrock KB)
