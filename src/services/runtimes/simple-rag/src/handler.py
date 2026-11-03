@@ -121,7 +121,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         # Inference — streaming or sync
         if enable_streaming and connection_id:
-            answer, usage, model_used = _stream_response(
+            answer, usage, model_used, stop_reason = _stream_response(
                 messages, system_prompt, active_model,
                 max_tokens, guardrail_id, connection_id, fallback_model
             )
@@ -134,9 +134,16 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 guardrail_id=guardrail_id,
                 fallback_model_id=fallback_model,
             )
-            answer     = result["content"]
-            usage      = result["usage"]
-            model_used = result["modelUsed"]
+            answer      = result["content"]
+            usage       = result["usage"]
+            model_used  = result["modelUsed"]
+            stop_reason = result["stopReason"]
+
+        # The answer is then the guardrail's blocked message, not a model reply.
+        # The router uses this to skip the judge and cache, and counts it.
+        guardrail_intervened = stop_reason == "guardrail_intervened"
+        if guardrail_intervened:
+            logger.warning("guardrail_intervened")
 
         return {
             "answer":       answer,
@@ -145,6 +152,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "inputTokens":  usage.get("inputTokens", 0),
             "outputTokens": usage.get("outputTokens", 0),
             "modelUsed":    model_used,
+            "guardrailIntervened": guardrail_intervened,
         }
 
     except Exception:
@@ -180,11 +188,11 @@ def _build_context(chunks: list[dict]) -> str:
 
 def _stream_response(messages, system_prompt, model_id,
                      max_tokens, guardrail_id, connection_id,
-                     fallback_model_id: str = "") -> tuple[str, dict]:
+                     fallback_model_id: str = "") -> tuple[str, dict, str, str]:
     """
     Stream tokens to a WebSocket connection via API Gateway Management API.
 
-    Returns (full_answer, usage) for audit logging.
+    Returns (full_answer, usage, model_used, stop_reason) for audit logging.
     """
     endpoint = os.environ.get("WS_CALLBACK_URL", "")
     apigw    = boto3.client("apigatewaymanagementapi", endpoint_url=endpoint)
@@ -215,6 +223,7 @@ def _stream_response(messages, system_prompt, model_id,
         input_tokens  = usage.get("inputTokens", 0)
         output_tokens = usage.get("outputTokens", 0)
         model_used    = usage.get("modelUsed", model_id)
+        stop_reason   = usage.get("stopReason", "")
 
     # Send completion signal
     apigw.post_to_connection(
@@ -223,4 +232,5 @@ def _stream_response(messages, system_prompt, model_id,
                          "outputTokens": output_tokens}).encode(),
     )
 
-    return "".join(full_answer), {"inputTokens": input_tokens, "outputTokens": output_tokens}, model_used
+    return ("".join(full_answer), {"inputTokens": input_tokens, "outputTokens": output_tokens},
+            model_used, stop_reason)

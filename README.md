@@ -398,9 +398,12 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
   "answer": "Full-time employees receive 25 days...",
   "sources": ["s3://accelerator-knowledge-.../hr-policy.pdf"],
   "judgeScore": 4,
-  "cached": false
+  "cached": false,
+  "guardrailIntervened": false
 }
 ```
+
+When the Bedrock guardrail blocks the question or answer, `answer` is the guardrail's blocked message, `guardrailIntervened` is `true` and `judgeScore` is `null`. A blocked answer isn't judged, sent for human review, cached or added to the conversation history; it is recorded in the audit log.
 
 **Async runtimes** (`bedrock-agent`, `strands`, `pipeline`) return HTTP 202. Poll `GET /query/{requestId}` until `status` is `COMPLETE` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
 

@@ -457,12 +457,15 @@ def invoke_model_stream(
         metrics.add_metric("PromptRoutingResolved", MetricUnit.Count, 1)
 
     input_tokens = output_tokens = 0
+    stop_reason = ""
 
     for event in response["stream"]:
         if "contentBlockDelta" in event:
             delta = event["contentBlockDelta"].get("delta", {})
             if "text" in delta:
                 yield delta["text"]
+        elif "messageStop" in event:
+            stop_reason = event["messageStop"].get("stopReason", "")
         elif "metadata" in event:
             usage = event["metadata"].get("usage", {})
             input_tokens  = usage.get("inputTokens", 0)
@@ -471,7 +474,7 @@ def invoke_model_stream(
     metrics.add_metric("InputTokens",  MetricUnit.Count, input_tokens)
     metrics.add_metric("OutputTokens", MetricUnit.Count, output_tokens)
     return {"inputTokens": input_tokens, "outputTokens": output_tokens,
-            "modelUsed": invoked_model_id}
+            "stopReason": stop_reason, "modelUsed": invoked_model_id}
 
 
 # ── Embeddings ────────────────────────────────────────────────────────────────

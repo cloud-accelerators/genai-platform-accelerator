@@ -65,6 +65,8 @@ sequenceDiagram
 
 **Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN before returning (see section 3 below).
 
+**Guardrail block:** if Bedrock stops the reply because the guardrail intervened, simple-rag returns `guardrailIntervened: true` and the router skips the judge, HITL, cache write and conversation history. It still records token usage and writes the audit record, and returns the guardrail's blocked message with `judgeScore: null`.
+
 ---
 
 ## 2. Asynchronous Query (bedrock-agent / strands)
