@@ -148,3 +148,4 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | [ADR-016](adr/ADR-016-intelligent-prompt-routing.md) | Bedrock Intelligent Prompt Routing |
 | [ADR-017](adr/ADR-017-eu-inference-profiles.md) | Default Models via EU Cross-Region Inference Profiles |
 | [ADR-018](adr/ADR-018-agent-skills.md) | Agent Skills in Strands Runtime (Proposed) |
+| [ADR-019](adr/ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend |

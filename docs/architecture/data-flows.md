@@ -4,7 +4,7 @@
 
 ## Document Ingestion Pipeline
 
-Documents are uploaded to S3 and processed automatically — no manual trigger required. Each use case has its own S3 prefix and OpenSearch index namespace, so knowledge is fully isolated between use cases.
+Documents are uploaded to S3 and processed automatically — no manual trigger required. Each use case has its own S3 prefix and its own index (its `knowledgeIndexName`), so knowledge is isolated between use cases. This diagram shows the S3 Vectors and OpenSearch Serverless path; for a use case on a Bedrock Knowledge Base, see [Vector Store Backends](#vector-store-backends).
 
 ```mermaid
 flowchart LR
@@ -16,18 +16,18 @@ flowchart LR
         Embed["Embed each chunk\n(Bedrock Titan)"]
     end
 
-    OS[("OpenSearch Serverless\nkNN index\n{useCaseId} namespace")]
-    DDB[("DynamoDB\nbluprint-ingestion\nstatus per documentId")]
+    VS[("S3 Vectors or OpenSearch Serverless\nthe use case's index\n(knowledgeIndexName)")]
+    DDB[("DynamoDB\naccelerator-ingestion\nstatus per documentId")]
 
-    Upload -->|"S3 ObjectCreated event"| Extract
+    Upload -->|"S3 ObjectCreated → SQS"| Extract
     Extract --> Chunk --> Embed
-    Embed -->|"PUT vectors + text"| OS
+    Embed -->|"put vectors + text"| VS
     ingestion -->|"PROCESSING → COMPLETE (or FAILED)"| DDB
 ```
 
 **Chunking strategy:** sentence-boundary by default (ADR-003). Preserves semantic coherence compared to fixed word-count splits. Configurable per use case via `chunkStrategy` in the registry.
 
-**Re-ingestion:** uploading a new version of a file to the same S3 key triggers re-processing. The ingestion Lambda upserts by document ID.
+**Re-ingestion:** uploading a new version of a file to the same S3 key triggers re-processing. The ingestion Lambda deletes the document's previous chunks, using the chunk keys recorded in `accelerator-ingestion`, then indexes the new version.
 
 ---
 
@@ -48,7 +48,7 @@ flowchart TB
 
     subgraph retrieval ["Retrieval (inbound-rag)"]
         EmbedQ["Embed query\n(Bedrock Titan)"]
-        KNN["Vector store query\n(OpenSearch kNN or S3 Vectors)\ntop-k chunks · useCaseId namespace"]
+        KNN["Use case's backend\n(S3 Vectors, OpenSearch Serverless kNN\nor Bedrock KB Retrieve)\ntop-k chunks · knowledgeIndexName"]
     end
 
     subgraph generation ["Generation (Bedrock)"]
@@ -85,39 +85,51 @@ flowchart TB
 
 ## Vector Store Backends
 
-`inbound-rag` uses a pluggable `VectorStore` abstraction. The active backend is selected by the `VECTOR_STORE_BACKEND` environment variable set at deploy time — no code changes required to switch.
+Ingestion, `inbound-rag` and the feedback loop use the use case's backend: its `vectorStoreBackend` registry field, or else the deployment's `VECTOR_STORE_BACKEND`. A use case can choose any backend the deployment created ([per-use-case backends](../configuration.md#per-use-case-backends)). S3 Vectors and OpenSearch Serverless go through the `VectorStore` abstraction in `utils.py`; for Bedrock Knowledge Bases, Bedrock does the chunking, embedding and search.
 
 ```mermaid
 flowchart TB
-    subgraph ingest ["Document Ingestion (ingestion Lambda)"]
-        S3Ev["S3 PutObject\n/documents/{useCaseId}/file"]
+    S3Ev["S3 PutObject\n/documents/{useCaseId}/file"]
+    Choose{"Use case's backend\n(registry field, else\nVECTOR_STORE_BACKEND)"}
+    S3Ev -->|"S3 ObjectCreated → SQS\n→ ingestion Lambda"| Choose
+
+    subgraph own ["Accelerator-managed index"]
         Chunk["extract · chunk · embed\nBedrock Titan Embed Text v2"]
-        S3Ev -->|"S3 ObjectCreated"| Chunk
-    end
-
-    subgraph retrieval ["RAG Retrieval (inbound-rag Lambda)"]
-        Backend{VECTOR_STORE_BACKEND}
-        OS["OpenSearchVectorStore\nAOSS kNN — HNSW index\nany top-K · all distance metrics\n~$350/month minimum OCU cost"]
         S3V["S3VectorStore\nS3 Vectors query_vectors\ntop-K ≤ 100 · cosine only\npay-per-query — no minimum cost"]
-        Backend -->|"opensearch (default)"| OS
-        Backend -->|"s3vectors"| S3V
+        OS["OpenSearchVectorStore\nAOSS kNN — HNSW index\nany top-K · all distance metrics\n~$350/month minimum OCU cost"]
+        Chunk -->|"s3vectors (default)"| S3V
+        Chunk -->|"opensearch"| OS
     end
 
-    Chunk -->|"put_vectors\nactive backend only"| Backend
+    subgraph kb ["Bedrock Knowledge Base (one per deployment)"]
+        Meta["write file.metadata.json\nindexName = knowledgeIndexName"]
+        Sync["start data source sync\nwait · SYNCING → COMPLETE"]
+        KBStore["Bedrock chunks + embeds\ninto the KB's S3 Vectors index"]
+        Meta --> Sync --> KBStore
+    end
+
+    Choose -->|"s3vectors / opensearch"| Chunk
+    Choose -->|"bedrock-kb"| Meta
+
+    Retrieve["inbound-rag\nsearch the use case's backend\n(KB: Retrieve filtered on indexName)"]
+    S3V --> Retrieve
+    OS --> Retrieve
+    KBStore --> Retrieve
     Result(["top-k chunks + sources\nreturned to simple-rag or agent-dispatcher"])
-    OS --> Result
-    S3V --> Result
+    Retrieve --> Result
 ```
 
-| | OpenSearch Serverless | S3 Vectors |
-|---|---|---|
-| **Cost model** | ~$350/month minimum (OCU floor) | Per GB stored + per query — no floor |
-| **Best for** | Production, high-volume, strict SLAs | Dev/test, low-volume, cost-sensitive |
-| **Max top-K** | Unlimited | 100 |
-| **Distance metrics** | cosine, dot product, L2 | cosine, euclidean |
-| **CDK support** | L2 constructs | L1 only (`CfnResource`, CDK ≥ 2.259.0) |
+| | S3 Vectors (default) | OpenSearch Serverless | Bedrock Knowledge Base |
+|---|---|---|---|
+| **Cost model** | Per GB stored + per query — no floor | ~$350/month minimum (OCU floor) | No floor: the Knowledge Base the stack creates stores its vectors in S3 Vectors; Bedrock charges for embedding during syncs |
+| **Best for** | Most deployments; dev/test, low-volume, cost-sensitive | Production, high-volume, strict SLAs | Managed ingestion with no chunking to tune; Bedrock data source integrations |
+| **Chunking** | Accelerator: fixed, semantic or hierarchical | Accelerator: fixed, semantic or hierarchical | Bedrock's default chunking |
+| **Per use case** | Yes | No — deployment-wide only | Yes |
+| **Max top-K** | 100 | Unlimited | 100 |
+| **Distance metrics** | cosine, euclidean | cosine, dot product, L2 | cosine (the stack-created index) |
+| **CDK support** | L1 only (`CfnResource`, CDK ≥ 2.259.0) | L2 constructs | L1 (`CfnKnowledgeBase`, `CfnDataSource`) |
 
-See [ADR-007](adr/ADR-007-s3-vectors-pluggable-store.md) for stale-chunk deletion strategy and metadata layout.
+See [ADR-007](adr/ADR-007-s3-vectors-pluggable-store.md) for the stale-chunk deletion strategy and metadata layout, and [ADR-019](adr/ADR-019-bedrock-knowledge-bases-backend.md) for the Knowledge Base design.
 
 ---
 

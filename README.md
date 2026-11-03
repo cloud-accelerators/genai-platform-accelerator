@@ -315,8 +315,8 @@ AWS-genai-accelerator/
 │   │   ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
 │   │   ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research-assistant Lambda)
 │   │   ├── use-case-registry/       ← CRUD API for registered use cases
-│   │   ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or BKB StartIngestionJob)
-│   │   ├── inbound-rag/             ← kNN retrieval (OpenSearch, S3 Vectors, or Bedrock KB)
+│   │   ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or Bedrock KB metadata + sync)
+│   │   ├── inbound-rag/             ← kNN retrieval (OpenSearch Serverless, S3 Vectors, or Bedrock KB filtered by use case)
 │   │   ├── llm-judge/               ← Response validation (Claude Haiku); optional BKB independent grounding
 │   │   ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
 │   │   ├── semantic-cache/          ← Namespace-aware embedding cache
@@ -331,7 +331,7 @@ AWS-genai-accelerator/
 │   │   ├── hitl-review-api/         ← Human reviewer REST API
 │   │   ├── hitl-notifier/           ← Expert + user email notifications
 │   │   ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 right-to-erasure
-│   │   ├── feedback-loop/           ← Correction indexer → vector store
+│   │   ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
 │   │   ├── oidc-authorizer/         ← Lambda TokenAuthorizer for OIDC JWTs
 │   │   └── conftest.py / pytest.ini
 │   │
@@ -351,7 +351,7 @@ AWS-genai-accelerator/
     ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
     ├── configuration.md             ← Full configuration reference
     ├── architecture/                ← Overview, request flows, data flows, AgentCore features
-    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-018)
+    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-019)
     └── runbooks/                    ← Operational runbooks (13 topics)
 ```
 
@@ -491,7 +491,7 @@ Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use
 Configuration reference: [docs/configuration.md](docs/configuration.md)
 - All `env.dev.json` fields with types, defaults, and descriptions
 
-Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-018)
+Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-019)
 
 Operational runbooks: [docs/runbooks/](docs/runbooks/)
 
@@ -567,6 +567,7 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 | 19 | **Hybrid search and reranking** | `inbound-rag` uses kNN only. BM25 alongside kNN improves recall 10–20% for exact entity names; Bedrock Rerank re-scores chunks against the query before they reach the LLM. |
 | 20 | **SAML 2.0 identity provider support** | `authMode` has no direct SAML path. `orchestration.ts` hardcodes `supportedIdentityProviders: [COGNITO]` — add federation broker support for pure SAML-only IdPs. |
 | 21 | **Bedrock multi-agent collaboration** | `BedrockAgentUseCase` creates a single agent. A `collaborators` array prop would emit `CfnAgentCollaborator` resources and set `agentCollaboration: "SUPERVISOR"`. |
+| 43 | **Scope judge grounding to the use case** | With `judgeGroundingSource: "bedrock-kb"`, `llm-judge` calls `Retrieve` on `judgeKnowledgeBaseId` without a filter. Pointed at the shared Knowledge Base ([ADR-019](docs/architecture/adr/ADR-019-bedrock-knowledge-bases-backend.md)), it fact-checks each answer against every use case's documents. Pass the use case's `knowledgeIndexName` to the judge and apply the same `indexName` filter `inbound-rag` uses, at least when the judge's Knowledge Base is the deployment's own. |
 | 42 | **Knowledge Base on OpenSearch Serverless** | The Knowledge Base the Foundation stack creates always stores its vectors in S3 Vectors; a Knowledge Base on OpenSearch Serverless works today only as an existing one (`bedrockKnowledgeBaseId`). Creating one would need a store setting, a vector index inside the collection, a network policy that lets Bedrock reach the VPC-only collection, and a data access policy for the Knowledge Base's role. Check the `opensearch` path of `BedrockAgentUseCase` at the same time: it references a vector index in the collection but doesn't create one. Low priority, since S3 Vectors gives the same managed pipeline without the ~$350/month collection. |
 | 23 | **Bedrock Prompt Flows runtime** | Not adopted — see [ADR-015](docs/architecture/adr/ADR-015-prompt-flows-not-adopted.md). Prompt Flows lacks step-level hooks required for LLM-as-Judge, HITL escalation, and per-step cost tracking. Revisit if AWS adds step-level callbacks. |
 

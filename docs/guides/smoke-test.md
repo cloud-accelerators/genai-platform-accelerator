@@ -16,10 +16,10 @@ Steps 4 and 6 include checks marked **only if the deployment's `vectorStoreBacke
 - To check the email steps, the subscriptions for `alarmEmailAddress` and `hitlNotificationEmail` are confirmed (README, Getting Started step 5).
 - The project's Python virtual environment exists with the dev dependencies installed (`python3 -m venv .venv`, then `.venv/bin/pip install -r requirements-dev.txt`). Step 2's sign-in script needs `pycognito` and `pyotp` from it.
 
-Run everything from the repository root, in the virtual environment. The commands use paths relative to the root (`src/scripts/…`, `./src/infra/config/…`), and outside the virtual environment macOS has no `python` command. In each new terminal, start with these; the prompt then starts with `(.venv)`:
+Run everything from the repository root, in the virtual environment. The commands use paths relative to the root (`src/scripts/…`, `./src/infra/config/…`), and outside the virtual environment macOS has no `python` command. In each new terminal, start with these, using your own path to the repository; the prompt then starts with `(.venv)`:
 
 ```bash
-cd <path to>/aws-genai-accelerator
+cd ~/path/to/aws-genai-accelerator
 source .venv/bin/activate
 ```
 
