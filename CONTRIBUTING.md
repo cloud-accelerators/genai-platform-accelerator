@@ -7,8 +7,9 @@ Thank you for your interest in contributing. This document covers branching, com
 ## One-time setup
 
 ```bash
-# Install infra dependencies (TypeScript + ESLint + Jest)
-cd src/infra && npm ci
+# Install the CDK app's and both example UIs' dependencies — one npm workspace,
+# so always from the repository root (npm ci in a sub-folder removes the others)
+npm ci
 
 # Install Python dev dependencies (pytest, ruff, bandit, pip-audit)
 pip install -r requirements-dev.txt
