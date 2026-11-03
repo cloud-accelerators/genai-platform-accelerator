@@ -60,23 +60,27 @@ Both actions send the Step Functions task token, which resumes the workflow and 
 
 ## What happens at the 24-hour timeout
 
-The Step Functions state machine has a `HeartbeatSeconds` of 86400 (24 hours). If no decision is submitted within 24 hours:
+The review step waits up to `hitlTimeoutHours` (default 24). If no decision is submitted in that time:
 
-- The workflow moves to a `Timeout` branch
-- The `accelerator-hitl-queue` DynamoDB record is updated to `TIMED_OUT`
+- The workflow ends in its `HitlReviewTimeout` state (error `ReviewTimeout`)
+- The review stays `PENDING` in `accelerator-hitl-queue`, and can still be decided
 - The original user is **not notified** — they remain waiting
 
-Check for timed-out reviews:
+A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED` and an approved correction feeds the knowledge base. The API's response says `"userNotified": false`, and `accelerator-hitl-review-api` logs `hitl_review_window_expired`.
+
+A decision made in the first seconds after an escalation, before the workflow has saved its task token, gets `409` ("isn't ready for a decision yet") and the review stays `PENDING`; try again.
+
+Find reviews older than the window that are still pending (replace the date with 24 hours ago):
 
 ```bash
 aws dynamodb scan \
   --table-name accelerator-hitl-queue \
-  --filter-expression "#s = :timed_out" \
+  --filter-expression "#s = :pending AND createdAt < :cutoff" \
   --expression-attribute-names '{"#s": "status"}' \
-  --expression-attribute-values '{":timed_out": {"S": "TIMED_OUT"}}'
+  --expression-attribute-values '{":pending": {"S": "PENDING"}, ":cutoff": {"S": "2026-11-02T22:00:00"}}'
 ```
 
-For timed-out reviews where the user still needs an answer: manually invoke the runtime router with the original query and return the answer via other means. There is no automated retry.
+For expired reviews where the user still needs an answer: decide the review so the correction is kept, and return the answer to the user by other means. There is no automated retry.
 
 ---
 

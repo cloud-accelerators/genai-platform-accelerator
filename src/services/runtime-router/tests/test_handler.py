@@ -411,3 +411,25 @@ def test_router_passes_on_only_an_owned_connection(monkeypatch):
 
     _, sfn_input = calls["start_sfn"][0]
     assert sfn_input["connectionId"] is None
+
+def test_cached_answer_is_pushed_to_the_callers_connection(monkeypatch):
+    import handler
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    monkeypatch.setattr("handler._resolve_use_case", lambda uc_id: {
+        "useCaseId": uc_id, "runtime": "simple-rag", "active": True,
+        "enableConversationMemory": False, "enableSemanticCache": True,
+    })
+    invoke = handler._invoke
+    monkeypatch.setattr("handler._invoke", lambda fn, p: (
+        {"hit": True, "answer": "25 days.", "sources": ["policy.txt"]}
+        if fn == os.environ["SEMANTIC_CACHE_FN"] else invoke(fn, p)))
+    _connection_table(monkeypatch, owner="test-user-123")
+    pushed = []
+    monkeypatch.setattr("handler._push_ws_result", lambda conn, url, payload: pushed.append((conn, payload)))
+    event = _api_event("how much leave?", "rag-case")
+    event["body"] = json.dumps({"query": "how much leave?", "useCaseId": "rag-case", "connectionId": "conn-1"})
+
+    result = handler.handler(event, _ctx())
+
+    assert json.loads(result["body"])["cached"] is True
+    assert pushed and pushed[0][0] == "conn-1" and pushed[0][1]["cached"] is True

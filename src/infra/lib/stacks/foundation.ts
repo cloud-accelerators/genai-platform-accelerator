@@ -181,7 +181,11 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       privateDnsEnabled: true,
     });
 
-    // execute-api — required for private API Gateway; also used by internal callers
+    // execute-api — required for private API Gateway; also used by internal callers.
+    // Private DNS sends every *.execute-api address in the VPC to this endpoint,
+    // which only serves private APIs, so it's on only in the private network
+    // modes. With regional-waf it would block the Lambdas' calls to the public
+    // WebSocket API's @connections endpoint (403), so pushed results never arrive.
     const executeApiEndpoint = new ec2.InterfaceVpcEndpoint(this, "ExecuteApiVpcEndpoint", {
       vpc,
       service: new ec2.InterfaceVpcEndpointService(
@@ -189,7 +193,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       ),
       subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
       securityGroups: [lambdaSg],
-      privateDnsEnabled: true,
+      privateDnsEnabled: props.config.networkMode !== "regional-waf",
     });
 
     // Pre-validation services — Rekognition, Comprehend, Textract.

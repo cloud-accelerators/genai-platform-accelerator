@@ -158,3 +158,78 @@ def test_invalid_action_returns_400():
         mock_db.return_value.Table.return_value = table
         result = handler.handler(_event("PUT", review_id="rev-001", body={"action": "delete"}), _ctx())
     assert result["statusCode"] == 400
+
+
+# ── Task token timing ─────────────────────────────────────────────────────────
+# The workflow saves its task token just after creating the review; a decision
+# made before then must not be accepted, or the workflow never hears of it.
+
+def _approve(item: dict):
+    import handler
+    table = MagicMock()
+    table.update_item.return_value = {}
+    table.get_item.return_value = {"Item": item}
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.get_s3_client") as mock_s3, \
+         patch("handler.get_sfn_client") as mock_sfn:
+        mock_db.return_value.Table.return_value = table
+        result = handler.handler(
+            _event("PUT", review_id="rev-001",
+                   body={"action": "approve", "correctedAnswer": "Employees get 25 days."}),
+            _ctx(),
+        )
+    return result, table, mock_s3.return_value, mock_sfn.return_value
+
+def _just_now() -> str:
+    from datetime import UTC, datetime
+    return datetime.now(UTC).isoformat()
+
+def test_decision_before_the_workflow_is_ready_is_refused_and_released():
+    result, table, s3, sfn = _approve({**SAMPLE_ITEM, "createdAt": _just_now()})
+
+    assert result["statusCode"] == 409
+    release = table.update_item.call_args_list[-1].kwargs
+    assert release["ExpressionAttributeValues"][":pending"] == "PENDING"
+    s3.put_object.assert_not_called()           # no correction for the feedback loop
+    sfn.send_task_success.assert_not_called()
+
+def test_decision_resumes_the_workflow_with_its_task_token():
+    result, _, s3, sfn = _approve({**SAMPLE_ITEM, "createdAt": _just_now(), "taskToken": "token-1"})
+
+    assert result["statusCode"] == 200
+    s3.put_object.assert_called_once()
+    assert sfn.send_task_success.call_args.kwargs["taskToken"] == "token-1"
+    assert json.loads(sfn.send_task_success.call_args.kwargs["output"])["action"] == "approved"
+
+def test_old_review_without_a_workflow_is_still_decided():
+    # Long after creation, no token means no workflow: record the decision anyway
+    result, _, s3, sfn = _approve(SAMPLE_ITEM)
+
+    assert result["statusCode"] == 200
+    s3.put_object.assert_called_once()
+    sfn.send_task_success.assert_not_called()
+
+def test_decision_after_the_review_window_is_kept_without_notifying():
+    # The workflow timed out; the correction still improves the knowledge base
+    import handler
+    table = MagicMock()
+    table.update_item.return_value = {}
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.get_s3_client") as mock_s3, \
+         patch("handler.get_sfn_client") as mock_sfn:
+        mock_db.return_value.Table.return_value = table
+        mock_sfn.return_value.send_task_success.side_effect = ClientError(
+            {"Error": {"Code": "TaskTimedOut", "Message": "Task Timed Out"}}, "SendTaskSuccess")
+        result = handler.handler(
+            _event("PUT", review_id="rev-001",
+                   body={"action": "approve", "correctedAnswer": "Employees get 25 days."}),
+            _ctx(),
+        )
+    body = json.loads(result["body"])
+    assert result["statusCode"] == 200
+    assert body["status"] == "APPROVED" and body["userNotified"] is False
+    mock_s3.return_value.put_object.assert_called_once()
+    # Not released back to PENDING
+    assert all(":pending" not in c.kwargs.get("ExpressionAttributeValues", {})
+               for c in table.update_item.call_args_list)

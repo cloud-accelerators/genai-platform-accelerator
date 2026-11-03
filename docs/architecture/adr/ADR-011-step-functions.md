@@ -43,7 +43,7 @@ NotifyExpertAndWait (hitl-notifier Lambda, WAIT_FOR_TASK_TOKEN)
 ReviewOutcome (Choice)
   ├─ approved → NotifyUser (hitl-notifier Lambda) → Done
   └─ rejected → NotifyUser (hitl-notifier Lambda) → Done
-  └─ heartbeat timeout (2h) or task timeout (24h) → Fail(ReviewTimeout)
+  └─ task timeout (hitlTimeoutHours, default 24h) → Fail(ReviewTimeout)
 ```
 
 ```mermaid
@@ -51,7 +51,7 @@ flowchart TB
     Start(["judgeScore < judgeConfidenceThreshold\ntriggered by runtime-router or async-postprocessor"])
     WR["WriteHitlRecord\nquality-exception Lambda\nCreates DDB record · returns reviewId"]
     NW["NotifyExpertAndWait\nhitl-notifier Lambda · WAIT_FOR_TASK_TOKEN\nStores task token in DDB · emails expert panel"]
-    Pause{{"⏸ SFN paused · heartbeat 2 h · task timeout 24 h"}}
+    Pause{{"⏸ SFN paused · task timeout 24 h"}}
     Resume["hitl-review-api\nreads taskToken from DDB\ncalls sfn.send_task_success"]
     Outcome{ReviewOutcome}
     Approve["NotifyUser\napproved — original answer delivered"]
@@ -138,7 +138,7 @@ For the 29-second timeout problem, the router could fire-and-forget a Lambda inv
 ### Positive
 
 - **Visible state:** AWS Console Step Functions view shows exactly where each HITL review is in the workflow.
-- **Timeout enforcement:** heartbeat 2 h, task timeout 24 h. Reviews that expire fail cleanly.
+- **Timeout enforcement:** task timeout `hitlTimeoutHours` (default 24 h). Reviews that expire fail cleanly. (A 2-hour heartbeat timeout was removed on 2026-11-03: with no heartbeats sent, it ended every review after 2 hours.)
 - **Fixed notification loop:** resolved notification is an explicit SFN state, not a missing SQS message.
 - **No API GW timeout for agents:** async path returns 202 in < 50 ms.
 - **Reduced Lambda count for HITL flow:** quality-exception is now a pure data writer; hitlNotifier handles both expert and user notifications as direct SFN invocations.

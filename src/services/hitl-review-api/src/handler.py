@@ -28,6 +28,31 @@ from utils import (
     tracer,
 )
 
+# How long after a review is created its workflow may still be saving the task token
+_TOKEN_WAIT_SECONDS = 300
+
+
+def _age_seconds(item: dict) -> float:
+    """Seconds since the review was created; infinite if unknown, so it's never held."""
+    try:
+        return (datetime.now(UTC) - datetime.fromisoformat(item["createdAt"])).total_seconds()
+    except (KeyError, ValueError):
+        return float("inf")
+
+
+def _release(table, review_id: str, claimed_status: str) -> None:
+    """Put a claimed review back to PENDING so the decision can be made again."""
+    table.update_item(
+        Key={"reviewId": review_id},
+        UpdateExpression=(
+            "SET #s = :pending, updatedAt = :now "
+            "REMOVE reviewedBy, reviewedAt, reviewerNotes, correctedAnswer"
+        ),
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":pending": "PENDING", ":now": datetime.now(UTC).isoformat()},
+        ConditionExpression=Attr("status").eq(claimed_status),
+    )
+
 
 @tracer.capture_method
 def list_pending(table) -> dict:
@@ -83,6 +108,16 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
     try:
         item = table.get_item(Key={"reviewId": review_id}).get("Item", {})
 
+        # The workflow saves its task token a moment after creating the review.
+        # A decision made before then couldn't be delivered, so the workflow
+        # would wait and time out: release the review and ask for a retry.
+        # Long after creation there's no workflow to wait for (a review created
+        # without one), so the decision is recorded without resuming anything.
+        if not item.get("taskToken") and _age_seconds(item) < _TOKEN_WAIT_SECONDS:
+            logger.warning("hitl_review_not_ready", extra=dict(review_id=review_id))
+            _release(table, review_id, new_status)
+            return error("This review isn't ready for a decision yet. Try again in a few seconds.", 409)
+
         if action == "approve":
             correction = {
                 "reviewId":        review_id,
@@ -109,17 +144,28 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
         task_token = item.get("taskToken")
         if task_token:
             sfn = get_sfn_client()
-            sfn.send_task_success(
-                taskToken=task_token,
-                output=json.dumps({
-                    "action":          "approved" if action == "approve" else "rejected",
-                    "correctedAnswer": body.get("correctedAnswer", ""),
-                    "sources":         item.get("sources", []),
-                    "reviewerNotes":   body.get("reviewerNotes", ""),
-                }),
-            )
-            logger.info("sfn_task_token_sent",
-                        extra=dict(review_id=review_id, action=action))
+            try:
+                sfn.send_task_success(
+                    taskToken=task_token,
+                    output=json.dumps({
+                        "action":          "approved" if action == "approve" else "rejected",
+                        "correctedAnswer": body.get("correctedAnswer", ""),
+                        "sources":         item.get("sources", []),
+                        "reviewerNotes":   body.get("reviewerNotes", ""),
+                    }),
+                )
+                logger.info("sfn_task_token_sent",
+                            extra=dict(review_id=review_id, action=action))
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] not in ("TaskTimedOut", "TaskDoesNotExist"):
+                    raise
+                # The review window passed, so the workflow ended and the user
+                # won't be told. The decision and any correction still stand.
+                logger.warning("hitl_review_window_expired", extra=dict(review_id=review_id))
+                metrics.add_metric("HITLDecidedAfterTimeout", MetricUnit.Count, 1)
+                return success({"reviewId": review_id, "status": new_status,
+                                "userNotified": False,
+                                "note": "The review window had expired, so the user wasn't notified."})
         else:
             logger.warning("no_task_token_found",
                            extra=dict(review_id=review_id,
@@ -127,16 +173,7 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
 
     except Exception:
         logger.exception("hitl_review_not_applied", extra=dict(review_id=review_id, action=action))
-        table.update_item(
-            Key={"reviewId": review_id},
-            UpdateExpression=(
-                "SET #s = :pending, updatedAt = :now "
-                "REMOVE reviewedBy, reviewedAt, reviewerNotes, correctedAnswer"
-            ),
-            ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues={":pending": "PENDING", ":now": datetime.now(UTC).isoformat()},
-            ConditionExpression=Attr("status").eq(new_status),
-        )
+        _release(table, review_id, new_status)
         return error("The review could not be completed and nothing was applied. Try again.", 500)
 
     logger.info("hitl_review_submitted",

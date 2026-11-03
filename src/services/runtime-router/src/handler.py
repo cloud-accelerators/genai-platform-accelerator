@@ -368,13 +368,18 @@ def handler(event: dict, context: LambdaContext) -> dict:
                     "useCaseId": use_case_id, "runtime": runtime,
                     "query": query, "cacheHit": True, "startedAt": started_at,
                 })
-                return success({
+                cached_payload = {
                     "requestId": request_id, "useCaseId": use_case_id,
                     "sessionId": session_id,
                     "answer":    cache_result["answer"],
                     "sources":   cache_result.get("sources", []),
                     "cached":    True,
-                })
+                }
+                # Push it too, like an answer that wasn't cached, so a client
+                # waiting on its WebSocket gets every answer the same way
+                if connection_id and os.environ.get("WS_CALLBACK_URL"):
+                    _push_ws_result(connection_id, os.environ["WS_CALLBACK_URL"], cached_payload)
+                return success(cached_payload)
             metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
 
         # ── 7. Dispatch runtime ──────────────────────────────────────────────
