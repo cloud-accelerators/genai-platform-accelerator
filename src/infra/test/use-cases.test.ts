@@ -110,10 +110,20 @@ describe('AcceleratorUseCasesStack', () => {
 
     // bedrock-kb creates neither an S3 vector bucket nor a collection, so the
     // IT Service Desk example (which creates its own knowledge base) is skipped.
-    it('skips the IT Service Desk example with the bedrock-kb backend', () => {
-      const kbTemplate = build({ ...mockConfig, vectorStoreBackend: 'bedrock-kb' });
+    it('skips the IT Service Desk example with an existing Knowledge Base', () => {
+      // No S3 Vectors bucket then, so the agent's knowledge base has nowhere to go
+      const kbTemplate = build({
+        ...mockConfig, vectorStoreBackend: 'bedrock-kb',
+        bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123',
+      });
       kbTemplate.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 4);
       kbTemplate.resourceCountIs('AWS::Bedrock::Agent', 0);
+    });
+
+    it('keeps the IT Service Desk example when Foundation creates the Knowledge Base', () => {
+      const kbTemplate = build({ ...mockConfig, vectorStoreBackend: 'bedrock-kb' });
+      kbTemplate.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
+      kbTemplate.resourceCountIs('AWS::Bedrock::Agent', 1);
     });
   });
 
