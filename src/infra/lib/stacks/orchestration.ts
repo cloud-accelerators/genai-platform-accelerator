@@ -25,6 +25,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources, guardrailAccessStatement } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
@@ -204,7 +205,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ...vpcLambdaDefaults,
       functionName: "accelerator-circuit-breaker",
       timeout: cdk.Duration.seconds(5),
-      code: lambda.Code.fromAsset("../services/circuit-breaker"),
+      code: serviceCode("../services/circuit-breaker"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -230,7 +231,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const preValidationFn = new AcceleratorFunction(this, "PreValidationFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-pre-validation",
-      code: lambda.Code.fromAsset("../services/pre-validation"),
+      code: serviceCode("../services/pre-validation"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
@@ -255,7 +256,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const semanticCacheFn = new AcceleratorFunction(this, "SemanticCacheFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-semantic-cache",
-      code: lambda.Code.fromAsset("../services/semantic-cache"),
+      code: serviceCode("../services/semantic-cache"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: { ...sharedEnv, CACHE_TTL_SECONDS: String(config.semanticCacheTtlSeconds ?? 86400) },
@@ -273,7 +274,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const useCaseRegistryFn = new AcceleratorFunction(this, "UseCaseRegistryFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-use-case-registry",
-      code: lambda.Code.fromAsset("../services/use-case-registry"),
+      code: serviceCode("../services/use-case-registry"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
@@ -288,7 +289,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-runtime-simple-rag",
       timeout: cdk.Duration.seconds(60),
       memorySize: 1024,
-      code: lambda.Code.fromAsset("../services/runtimes/simple-rag"),
+      code: serviceCode("../services/runtimes/simple-rag"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -323,7 +324,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-runtime-bedrock-agent",
       timeout: cdk.Duration.minutes(10),
       memorySize: 1024,
-      code: lambda.Code.fromAsset("../services/runtimes/bedrock-agent"),
+      code: serviceCode("../services/runtimes/bedrock-agent"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
@@ -348,9 +349,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // handler.py only needs the runtime, Powertools and the shared utils layer.
       // requirements.txt (Strands, MCP, FastAPI) is for the AgentCore container
       // and would take this function past Lambda's 250 MB unzipped limit.
-      code: lambda.Code.fromAsset("../services/runtimes/strands", {
+      code: serviceCode("../services/runtimes/strands", {
         exclude: ["Dockerfile", "requirements.txt", "example-research-agent.py",
-                  "tests", "src/agentcore_handler.py", "**/__pycache__"],
+                  "src/agentcore_handler.py"],
       }),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -468,7 +469,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-runtime-router",
       timeout: cdk.Duration.seconds(60),
       memorySize: 1024,
-      code: lambda.Code.fromAsset("../services/runtime-router"),
+      code: serviceCode("../services/runtime-router"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -518,7 +519,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const hitlReviewApiFn = new AcceleratorFunction(this, "HitlReviewApiFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-hitl-review-api",
-      code: lambda.Code.fromAsset("../services/hitl-review-api"),
+      code: serviceCode("../services/hitl-review-api"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
@@ -539,7 +540,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-ingestion",
       timeout: cdk.Duration.minutes(10),
       memorySize: 2048,
-      code: lambda.Code.fromAsset("../services/ingestion", {
+      code: serviceCode("../services/ingestion", {
         bundling: {
           image: lambda.Runtime.PYTHON_3_12.bundlingImage,
           command: ["bash", "-c",
@@ -589,7 +590,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-evaluation",
       timeout: cdk.Duration.minutes(15),
       memorySize: 1024,
-      code: lambda.Code.fromAsset("../services/evaluation"),
+      code: serviceCode("../services/evaluation"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
@@ -623,7 +624,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const hitlNotifierFn = new AcceleratorFunction(this, "HitlNotifierFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-hitl-notifier",
-      code: lambda.Code.fromAsset("../services/hitl-notifier"),
+      code: serviceCode("../services/hitl-notifier"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -647,7 +648,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-agent-dispatcher",
       timeout: cdk.Duration.minutes(12),
       memorySize: 1024,
-      code: lambda.Code.fromAsset("../services/agent-dispatcher"),
+      code: serviceCode("../services/agent-dispatcher"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -681,7 +682,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: "accelerator-async-postprocessor",
       timeout: cdk.Duration.minutes(3),
       memorySize: 512,
-      code: lambda.Code.fromAsset("../services/async-postprocessor"),
+      code: serviceCode("../services/async-postprocessor"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -705,7 +706,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ...vpcLambdaDefaults,
       functionName: "accelerator-ws-handler",
       handler: "src/handler.handler",
-      code: lambda.Code.fromAsset("../services/ws-handler"),
+      code: serviceCode("../services/ws-handler"),
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
@@ -724,7 +725,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       timeout: cdk.Duration.minutes(14),
       memorySize: 512,
-      code: lambda.Code.fromAsset("../services/pipeline-executor"),
+      code: serviceCode("../services/pipeline-executor"),
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
@@ -744,7 +745,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const queryStatusFn = new AcceleratorFunction(this, "QueryStatusFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-query-status",
-      code: lambda.Code.fromAsset("../services/query-status"),
+      code: serviceCode("../services/query-status"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
@@ -757,7 +758,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const deleteSessionFn = new AcceleratorFunction(this, "DeleteSessionFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-delete-session",
-      code: lambda.Code.fromAsset("../services/delete-session"),
+      code: serviceCode("../services/delete-session"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
@@ -772,7 +773,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const agentFailureHandlerFn = new AcceleratorFunction(this, "AgentFailureHandlerFn", {
       ...vpcLambdaDefaults,
       functionName: "accelerator-agent-failure-handler",
-      code: lambda.Code.fromAsset("../services/agent-failure-handler"),
+      code: serviceCode("../services/agent-failure-handler"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,

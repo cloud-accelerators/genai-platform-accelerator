@@ -12,6 +12,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { FoundationOutputs } from "./foundation";
@@ -220,7 +221,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       functionName: "accelerator-model-eval",
       runtime: lambda.Runtime.PYTHON_3_12,
       handler: "src/handler.handler",
-      code: lambda.Code.fromAsset("../services/evaluation"),
+      code: serviceCode("../services/evaluation"),
       timeout: cdk.Duration.minutes(15),
       memorySize: 512,
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
