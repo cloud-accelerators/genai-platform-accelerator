@@ -39,9 +39,11 @@ samconfig.toml
 *.swo
 .DS_Store
 
-# Claude Code — commands/ and settings.json are intentionally checked in;
-# only the local overrides file is machine-specific
+# Claude Code — skills/ and settings.json are intentionally checked in;
+# the local overrides file is machine-specific, and worktrees/ holds
+# temporary git worktrees (full checkouts of other branches)
 .claude/settings.local.json
+.claude/worktrees/
 docs/memory-export.md
 
 # Test coverage
