@@ -11,6 +11,7 @@ import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
+import { partitionOf } from "../partition";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
 
@@ -53,6 +54,11 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
     HITL_TABLE: outputs.hitlTable.tableName,
     USE_CASE_REGISTRY_TABLE: outputs.useCaseRegistryTable.tableName,
     VECTOR_STORE_BACKEND: config.vectorStoreBackend ?? "s3vectors",
+    // inbound-rag retrieves from this KB when vectorStoreBackend is bedrock-kb
+    BEDROCK_KB_ID: config.bedrockKnowledgeBaseId ?? "",
+    // llm-judge grounds against this KB when judgeGroundingSource is bedrock-kb
+    JUDGE_GROUNDING_SOURCE: config.judgeGroundingSource ?? "retrieved-chunks",
+    JUDGE_KB_ID: config.judgeKnowledgeBaseId ?? "",
     S3_VECTOR_BUCKET_NAME: outputs.s3VectorBucketName,
     DEFAULT_INDEX: "accelerator-knowledge",
     SIMILARITY_THRESHOLD: String(config.similarityThreshold),
@@ -200,6 +206,25 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // notification lives in Foundation (a cross-stack S3 → Lambda notification would
     // make Foundation depend on this stack — a cycle); this stack consumes the queue.
     feedbackLoopFn.addEventSource(new SqsEventSource(fo.feedbackQueue, { batchSize: 1 }));
+
+    // ── IAM: Bedrock Knowledge Bases (conditional) ───────────────────────────
+    // The functions that call bedrock-agent-runtime:Retrieve live in this stack
+    const kbArn = (kbId: string) =>
+      `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${kbId}`;
+    if (config.vectorStoreBackend === "bedrock-kb" && config.bedrockKnowledgeBaseId) {
+      inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockKBRetrieve",
+        actions: ["bedrock:Retrieve"],
+        resources: [kbArn(config.bedrockKnowledgeBaseId)],
+      }));
+    }
+    if (config.judgeGroundingSource === "bedrock-kb" && config.judgeKnowledgeBaseId) {
+      llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockJudgeKBRetrieve",
+        actions: ["bedrock:Retrieve"],
+        resources: [kbArn(config.judgeKnowledgeBaseId)],
+      }));
+    }
 
     this.outputs = {
       inboundRagFn,

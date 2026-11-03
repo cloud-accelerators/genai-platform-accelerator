@@ -6,6 +6,7 @@ import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorKnowledgeStack } from '../lib/stacks/knowledge';
 import { FoundationOutputs } from '../lib/stacks/foundation';
 import { SecurityOutputs } from '../lib/stacks/security';
+import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
 import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
 
@@ -25,7 +26,7 @@ const VECTOR_BUCKET     = `accelerator-vectors-${ACCOUNT}-${REGION}`;
 const VECTOR_BUCKET_ARN = `arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/${VECTOR_BUCKET}`;
 
 // withOpenSearch=false mimics the default s3vectors backend (vector bucket, no collection).
-function build(withOpenSearch = true): { knowledgeTemplate: Template; helperTemplate: Template } {
+function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig> = {}): { knowledgeTemplate: Template; helperTemplate: Template } {
   const app = new cdk.App();
 
   // Helper stack — env: TEST_ENV gives explicit account/region so that
@@ -81,7 +82,7 @@ function build(withOpenSearch = true): { knowledgeTemplate: Template; helperTemp
   };
 
   const knowledgeStack = new AcceleratorKnowledgeStack(app, 'TestKnowledge', {
-    config:            mockConfig,
+    config:            { ...mockConfig, ...configOverrides },
     tags:              TEST_TAGS,
     env:               TEST_ENV,
     foundationOutputs: fo,
@@ -257,6 +258,41 @@ describe('AcceleratorKnowledgeStack', () => {
     // foundation.test.ts); the helper stack must not carry one pointing back here.
     it('helper (foundation) stack has no notification targeting the knowledge stack', () => {
       helperTemplate.resourceCountIs('Custom::S3BucketNotifications', 0);
+    });
+  });
+
+  describe('Bedrock Knowledge Bases', () => {
+    const fnWith = (template: Template, functionName: string) =>
+      Object.values(template.findResources('AWS::Lambda::Function', { Properties: { FunctionName: functionName } }))[0];
+    const retrieveGrantees = (template: Template) => Object.values(template.findResources('AWS::IAM::Policy'))
+      .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('bedrock:Retrieve'))
+      .map(p => JSON.stringify(p.Properties.Roles));
+
+    test('bedrock-kb retrieval: inbound-rag gets the KB ID and Retrieve on that KB', () => {
+      const { knowledgeTemplate } = build(false, {
+        vectorStoreBackend: 'bedrock-kb', bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123',
+      });
+      const fn = fnWith(knowledgeTemplate, 'accelerator-inbound-rag');
+      expect(fn.Properties.Environment.Variables.BEDROCK_KB_ID).toBe('KB123');
+      const grantees = retrieveGrantees(knowledgeTemplate);
+      expect(grantees).toHaveLength(1);
+      expect(grantees[0]).toContain('InboundRagFn');
+      expect(JSON.stringify(knowledgeTemplate.toJSON())).toContain('knowledge-base/KB123');
+    });
+
+    test('bedrock-kb judge grounding: the judge gets the source, KB ID and Retrieve', () => {
+      const { knowledgeTemplate } = build(true, { judgeGroundingSource: 'bedrock-kb', judgeKnowledgeBaseId: 'JKB1' });
+      const env = fnWith(knowledgeTemplate, 'accelerator-llm-judge').Properties.Environment.Variables;
+      expect(env.JUDGE_GROUNDING_SOURCE).toBe('bedrock-kb');
+      expect(env.JUDGE_KB_ID).toBe('JKB1');
+      const grantees = retrieveGrantees(knowledgeTemplate);
+      expect(grantees).toHaveLength(1);
+      expect(grantees[0]).toContain('LlmJudgeFn');
+    });
+
+    test('no Retrieve permission without a Knowledge Base configured', () => {
+      const { knowledgeTemplate } = build(true);
+      expect(retrieveGrantees(knowledgeTemplate)).toHaveLength(0);
     });
   });
 });
