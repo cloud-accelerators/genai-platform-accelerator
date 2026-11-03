@@ -966,32 +966,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: ["*"],
     }));
 
-    // ── IAM: Bedrock Knowledge Bases (conditional) ───────────────────────────
-    if (config.vectorStoreBackend === "bedrock-kb" && config.bedrockKnowledgeBaseId) {
-      const kbPolicy = new iam.PolicyStatement({
-        sid: "BedrockKBRetrieve",
-        actions: ["bedrock:Retrieve"],
-        resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.bedrockKnowledgeBaseId}`],
-      });
-      runtimeSimpleRagFn.addToRolePolicy(kbPolicy);
-      ingestionFn.addToRolePolicy(kbPolicy);
-
-      if (config.bedrockKnowledgeBaseDataSourceId) {
-        const kbIngestPolicy = new iam.PolicyStatement({
-          sid: "BedrockKBStartIngestion",
-          actions: ["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],
-          resources: [
-            `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.bedrockKnowledgeBaseId}`,
-          ],
-        });
-        ingestionFn.addToRolePolicy(kbIngestPolicy);
-      }
-    }
-    if (config.judgeGroundingSource === "bedrock-kb" && config.judgeKnowledgeBaseId) {
-      ko.llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "BedrockJudgeKBRetrieve",
-        actions: ["bedrock:Retrieve"],
-        resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.judgeKnowledgeBaseId}`],
+    // ── IAM: Bedrock Knowledge Bases ingestion (conditional) ─────────────────
+    // Retrieval permissions are in the Knowledge stack, with inbound-rag and llm-judge
+    if (config.vectorStoreBackend === "bedrock-kb" && config.bedrockKnowledgeBaseId
+        && config.bedrockKnowledgeBaseDataSourceId) {
+      ingestionFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockKBStartIngestion",
+        actions: ["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],
+        resources: [
+          `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.bedrockKnowledgeBaseId}`,
+        ],
       }));
     }
 
