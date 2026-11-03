@@ -57,7 +57,7 @@ Not done. It needs a vector index inside the collection, a network policy that l
 - Every upload starts a sync of the whole `documents/` prefix. Syncs are incremental, so this is cheap, but uploads to Knowledge Base use cases are processed one sync at a time.
 - Custom chunk strategies (`fixed`, `semantic`, `hierarchical`) don't apply to Knowledge Base use cases; Bedrock's default chunking is used.
 - Strands tools that call `inbound-rag` directly don't send a use case's backend, so they search the deployment's.
-- Judge grounding against a Knowledge Base (`judgeGroundingSource: "bedrock-kb"`) has no use-case filter. Pointing `judgeKnowledgeBaseId` at the shared Knowledge Base fact-checks each answer against every use case's documents (roadmap item 43).
+- Judge grounding against the shared Knowledge Base (`judgeGroundingSource: "bedrock-kb"` with `judgeKnowledgeBaseId` set to it) must be scoped the same way. The judge filters on the use case's `knowledgeIndexName`, and for use cases it can't scope (not on the Knowledge Base, or nothing found) it falls back to the chunks retrieval found, logging and counting the fallback. Searching unfiltered would check answers against other use cases' documents; filtering with no fallback would send every answer of a use case on another backend to human review. Added after this decision as roadmap item 43; see [Judge grounding source](../../configuration.md#judge-grounding-source).
 - Teardown leaves the stack's own index to CloudFormation and deletes only the indexes ingestion created.
 
 Built in #49, #52, #53 and #54, and tested side by side with an S3 Vectors use case in dev on 2026-11-03.

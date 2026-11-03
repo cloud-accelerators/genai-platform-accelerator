@@ -85,6 +85,25 @@ def test_successful_completion_writes_ddb_and_returns_completed(monkeypatch):
     mock_db.return_value.Table.return_value.put_item.assert_called_once()
 
 
+def test_judge_gets_the_use_case_index_and_backend(monkeypatch):
+    # The judge needs them to scope Knowledge Base grounding to this use case
+    import handler
+    payloads = []
+    monkeypatch.setattr("handler._invoke", lambda fn, p: payloads.append(p) or _judge_pass())
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(_base_event(useCaseConfig={"knowledgeIndexName": "hr-index",
+                                                   "vectorStoreBackend": "bedrock-kb"}), _ctx())
+
+    judge_payload = next(p for p in payloads if "contextChunks" in p)
+    assert judge_payload["knowledgeIndexName"] == "hr-index"
+    assert judge_payload["vectorStoreBackend"] == "bedrock-kb"
+
+
 def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
     import handler
     monkeypatch.setattr("handler._cost_enforcer", MagicMock())

@@ -11,6 +11,15 @@ Score rubric (1–5):
 Prompt resolution order:
   1. judgePromptId in event → fetch from Bedrock Prompt Management
   2. JUDGE_SYSTEM_PROMPT constant (hardcoded default)
+
+Grounding (what the answer is checked against), see grounding_chunks():
+  - by default, the chunks retrieval found for the answer (contextChunks)
+  - with JUDGE_GROUNDING_SOURCE=bedrock-kb, chunks retrieved independently from
+    JUDGE_KB_ID. A separate authoritative Knowledge Base is searched unfiltered.
+    The deployment's own Knowledge Base (JUDGE_KB_ID == BEDROCK_KB_ID) holds
+    every use case's documents, so it's filtered to the use case's index; when
+    that can't work (the use case isn't on the Knowledge Base, or nothing is
+    found) the judge falls back to contextChunks and records why.
 """
 
 import json
@@ -23,12 +32,22 @@ sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import invoke_model, logger, metrics, parse_model_json, resolve_prompt, tracer
+from utils import (
+    invoke_model,
+    logger,
+    metrics,
+    parse_model_json,
+    resolve_prompt,
+    tracer,
+    vector_store_backend,
+)
 
 JUDGE_MODEL_ID        = os.environ.get("JUDGE_MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
 CONFIDENCE_THRESHOLD  = int(os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3"))
 JUDGE_GROUNDING_SOURCE = os.environ.get("JUDGE_GROUNDING_SOURCE", "retrieved-chunks")
 JUDGE_KB_ID           = os.environ.get("JUDGE_KB_ID", "")
+# The deployment's own Knowledge Base, shared by its use cases (ADR-019)
+BEDROCK_KB_ID         = os.environ.get("BEDROCK_KB_ID", "")
 
 _bedrock_agent_runtime = None
 
@@ -41,21 +60,25 @@ def _get_bedrock_agent_runtime():
 
 
 @tracer.capture_method
-def retrieve_grounding_chunks(query: str, top_k: int = 5) -> list[dict]:
+def retrieve_grounding_chunks(query: str, index_name: str | None = None,
+                              top_k: int = 5) -> list[dict]:
     """
     Retrieve grounding context from BKB independently of the generation pipeline.
 
     This breaks the circular dependency where the judge verifies an answer using
     the same chunks that produced it. BKB is queried separately — if retrieval
     was poor during generation, the judge still gets authoritative grounding.
+    With index_name, only that index's documents are searched, using the same
+    indexName metadata filter as inbound-rag.
     """
+    search: dict = {"numberOfResults": top_k}
+    if index_name:
+        search["filter"] = {"equals": {"key": "indexName", "value": index_name}}
     client = _get_bedrock_agent_runtime()
     resp   = client.retrieve(
         knowledgeBaseId=JUDGE_KB_ID,
         retrievalQuery={"text": query},
-        retrievalConfiguration={
-            "vectorSearchConfiguration": {"numberOfResults": top_k}
-        },
+        retrievalConfiguration={"vectorSearchConfiguration": search},
     )
     chunks = []
     for result in resp.get("retrievalResults", []):
@@ -67,8 +90,48 @@ def retrieve_grounding_chunks(query: str, top_k: int = 5) -> list[dict]:
         chunks.append({"text": text, "source": source,
                        "score": result.get("score", 0.0)})
     logger.info("bkb_grounding_retrieved",
-                extra=dict(chunks=len(chunks), kb_id=JUDGE_KB_ID))
+                extra=dict(chunks=len(chunks), kb_id=JUDGE_KB_ID, index=index_name))
     return chunks
+
+
+def _skip_kb_grounding(reason: str) -> None:
+    logger.info("judge_kb_grounding_skipped", extra=dict(reason=reason))
+    metrics.add_metric("JudgeBKBGroundingSkipped", MetricUnit.Count, 1)
+
+
+def grounding_chunks(event: dict) -> tuple[list[dict], bool]:
+    """
+    Choose what the judge checks the answer against.
+
+    Returns the chunks and whether they came from Knowledge Base grounding.
+    Falls back to the event's contextChunks (what retrieval found for the
+    answer) whenever grounding scoped to the use case isn't possible.
+    """
+    context_chunks = event.get("contextChunks", [])
+    if JUDGE_GROUNDING_SOURCE != "bedrock-kb" or not JUDGE_KB_ID:
+        return context_chunks, False
+
+    query = event.get("query", "")
+    try:
+        if JUDGE_KB_ID != BEDROCK_KB_ID:
+            # A separate authoritative Knowledge Base holds no use case's documents
+            return retrieve_grounding_chunks(query), True
+
+        # The deployment's shared Knowledge Base: only the use case's own documents
+        # carry its indexName, so other use cases' documents must be filtered out
+        if vector_store_backend({"vectorStoreBackend": event.get("vectorStoreBackend")}) != "bedrock-kb":
+            _skip_kb_grounding("use case not on the Knowledge Base")
+            return context_chunks, False
+        chunks = retrieve_grounding_chunks(query, index_name=event.get("knowledgeIndexName"))
+        if not chunks:
+            # Not synced yet, or a use case without an index of its own
+            _skip_kb_grounding("no chunks for the use case's index")
+            return context_chunks, False
+        return chunks, True
+    except Exception:
+        logger.exception("judge_bkb_grounding_failed — falling back to pipeline chunks")
+        metrics.add_metric("JudgeBKBGroundingFailed", MetricUnit.Count, 1)
+        return context_chunks, False
 
 # Used when judgeGroundingMode = "rag" (default).
 # Verifies every claim is supported by the retrieved source chunks.
@@ -208,21 +271,15 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     try:
         query          = event.get("query", "")
-        context_chunks = event.get("contextChunks", [])
         grounding_mode = event.get("judgeGroundingMode", "rag")
 
         # BKB grounding: independently retrieve authoritative context so the judge
         # doesn't verify the answer against the exact chunks that produced it.
-        if JUDGE_GROUNDING_SOURCE == "bedrock-kb" and JUDGE_KB_ID:
-            try:
-                context_chunks = retrieve_grounding_chunks(query)
-                grounding_mode = "rag"
-                logger.info("judge_using_bkb_grounding",
-                            extra=dict(chunks=len(context_chunks)))
-                metrics.add_metric("JudgeBKBGrounding", MetricUnit.Count, 1)
-            except Exception:
-                logger.exception("judge_bkb_grounding_failed — falling back to pipeline chunks")
-                metrics.add_metric("JudgeBKBGroundingFailed", MetricUnit.Count, 1)
+        context_chunks, from_kb = grounding_chunks(event)
+        if from_kb:
+            grounding_mode = "rag"
+            logger.info("judge_using_bkb_grounding", extra=dict(chunks=len(context_chunks)))
+            metrics.add_metric("JudgeBKBGrounding", MetricUnit.Count, 1)
 
         return judge_response(
             query                = query,

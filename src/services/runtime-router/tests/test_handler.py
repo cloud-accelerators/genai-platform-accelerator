@@ -348,3 +348,20 @@ def test_normal_answer_is_still_judged_and_escalated(monkeypatch):
     assert os.environ["LLM_JUDGE_FN"] in [fn for fn, _ in calls["invoked"]]
     assert len(calls["sfn"]) == 1
     calls["conv_store"].append.assert_called()
+
+def test_judge_gets_the_use_case_index_and_backend(monkeypatch):
+    # The judge needs them to scope Knowledge Base grounding to this use case
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    monkeypatch.setattr("handler._resolve_use_case", lambda uc_id: {
+        "useCaseId": uc_id, "runtime": "simple-rag", "active": True,
+        "enableConversationMemory": False, "enableSemanticCache": False,
+        "enableLlmJudge": True, "enableHitlEscalation": False,
+        "knowledgeIndexName": "hr-index", "vectorStoreBackend": "bedrock-kb",
+    })
+
+    handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+
+    judge_payload = next(p for fn, p in calls["invoked"] if fn == os.environ["LLM_JUDGE_FN"])
+    assert judge_payload["knowledgeIndexName"] == "hr-index"
+    assert judge_payload["vectorStoreBackend"] == "bedrock-kb"
