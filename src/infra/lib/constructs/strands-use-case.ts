@@ -6,6 +6,7 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
+import { serviceCode } from "../service-code";
 import { AcceleratorFunction } from "./accelerator-function";
 
 /** Props for {@link StrandsUseCase}. */
@@ -131,7 +132,7 @@ export class StrandsUseCase extends Construct {
       functionName: fnName,
       runtime:      lambda.Runtime.PYTHON_3_12,
       handler:      props.handler ?? "src/handler.handler",
-      code: lambda.Code.fromAsset(props.handlerPath, {
+      code: serviceCode(props.handlerPath, {
         bundling: {
           image: lambda.Runtime.PYTHON_3_12.bundlingImage,
           command: ["bash", "-c",

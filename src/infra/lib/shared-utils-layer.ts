@@ -1,6 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import { Construct } from "constructs";
+import { serviceCode } from "./service-code";
 
 /**
  * The shared utilities layer (`utils.py` at `/opt/python`) for the stack that
@@ -22,7 +23,7 @@ export function sharedUtilsLayer(scope: Construct): lambda.ILayerVersion {
   return new lambda.LayerVersion(stack, "SharedUtilsLayer", {
     layerVersionName: `${stack.stackName}-shared-utils`,
     // Lambda extracts /python/ to /opt/python; every handler adds that to sys.path
-    code: lambda.Code.fromAsset("../services/shared", {
+    code: serviceCode("../services/shared", {
       bundling: {
         image: lambda.Runtime.PYTHON_3_12.bundlingImage,
         command: ["bash", "-c",

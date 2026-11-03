@@ -11,6 +11,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "./accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { serviceCode } from "../service-code";
 
 /** Props for {@link AcceleratorApi}. */
 export interface AcceleratorApiProps {
@@ -144,7 +145,7 @@ export class AcceleratorApi extends Construct {
           logGroupRetention: logs.RetentionDays.ONE_YEAR,
           handler: "src/handler.handler",
           // PyJWT[crypto] is not in the base Lambda runtime — bundle via Docker
-          code: lambda.Code.fromAsset("../services/oidc-authorizer", {
+          code: serviceCode("../services/oidc-authorizer", {
             bundling: {
               image: lambda.Runtime.PYTHON_3_12.bundlingImage,
               command: [

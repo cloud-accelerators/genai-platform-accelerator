@@ -152,6 +152,7 @@ accelerator-hitl-workflow SFN:
 - Tag every stack via `Object.entries(props.tags).forEach(...)` pattern
 - Lambda defaults in `LAMBDA_DEFAULTS` const — override per function only where needed
 - Create Lambdas with `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function` — it owns the `/aws/lambda/<functionName>` log group and its retention (`logGroupRetention`); the deprecated `logRetention` prop is gone
+- Load function and layer code with `serviceCode(...)` (`lib/service-code.ts`), not `lambda.Code.fromAsset` — it leaves `tests/` and Python caches out of the package, so a local test run doesn't make the next deploy upload new code
 - Bedrock invoke permissions use `bedrockModelResources(this)` from `lib/bedrock-iam.ts` — never a Region-scoped `foundation-model/*` ARN. Default models are called through cross-Region inference profiles (`eu.*`), which need the profile ARN plus the model in every destination Region
 - Any Lambda that calls `get_vector_store()` needs `s3VectorsAccessStatement(fo.s3VectorBucketArn)` from `lib/s3vectors-iam.ts` when the bucket exists (s3vectors backend), plus `aoss:APIAccessAll` on the collection for the opensearch backend, and the `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
 - Model IDs are retired by Bedrock over time — when changing defaults, follow the checklist in `docs/runbooks/bedrock-model-access.md` (Model lifecycle) so config, construct defaults and handler fallbacks stay in step
@@ -223,9 +224,9 @@ Key values:
    - `boto3` / `botocore` → provided by the Lambda runtime — do NOT add
    - Anything else (e.g. `pypdf`, `strands-agents`) → add to `requirements.txt` and enable CDK bundling (see below)
 4. Add to relevant CDK stack in `src/infra/lib/stacks/` with `layers: [powertoolsLayer, sharedUtilsLayer(this)]` (`lib/shared-utils-layer.ts`)
-   - If the Lambda has a `requirements.txt`, use `fromAsset` with bundling:
+   - If the Lambda has a `requirements.txt`, use `serviceCode` with bundling:
      ```typescript
-     code: lambda.Code.fromAsset("../services/my-lambda", {
+     code: serviceCode("../services/my-lambda", {
        bundling: {
          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
          command: ["bash", "-c",
@@ -234,7 +235,7 @@ Key values:
        },
      }),
      ```
-   - If no `requirements.txt`, use plain `lambda.Code.fromAsset("../services/my-lambda")`
+   - If no `requirements.txt`, use plain `serviceCode("../services/my-lambda")` (`lib/service-code.ts`)
 5. Add env vars to `sharedEnv` or function-specific env block
 6. Write tests in `src/services/my-lambda/tests/test_handler.py`
 

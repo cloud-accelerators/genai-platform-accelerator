@@ -8,6 +8,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
+import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
@@ -114,7 +115,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     const inboundRagFn = new AcceleratorFunction(this, "InboundRagFn", {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-inbound-rag",
-      code: lambda.Code.fromAsset("../services/inbound-rag"),
+      code: serviceCode("../services/inbound-rag"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: { ...env, INDEX_NAME: "accelerator-knowledge" },
@@ -142,7 +143,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-llm-judge",
       timeout: cdk.Duration.seconds(45),
-      code: lambda.Code.fromAsset("../services/llm-judge"),
+      code: serviceCode("../services/llm-judge"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: { ...env, HITL_QUEUE_URL: hitlQueue.queueUrl },
@@ -160,7 +161,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     const qualityExceptionFn = new AcceleratorFunction(this, "QualityExceptionFn", {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-quality-exception",
-      code: lambda.Code.fromAsset("../services/quality-exception"),
+      code: serviceCode("../services/quality-exception"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: env,
@@ -175,7 +176,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     const feedbackLoopFn = new AcceleratorFunction(this, "FeedbackLoopFn", {
       ...LAMBDA_DEFAULTS,
       functionName: "accelerator-feedback-loop",
-      code: lambda.Code.fromAsset("../services/feedback-loop"),
+      code: serviceCode("../services/feedback-loop"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: env,
