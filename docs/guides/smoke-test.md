@@ -2,7 +2,7 @@
 
 A step-by-step check that a deployment works from sign-in to answer, and through human review. Run it after a first deploy, and after changes to the API, the runtimes, the shared utilities or permissions. It takes about 15 minutes and costs a few cents in Bedrock calls.
 
-It uses a dedicated test user and two test use cases, `smoke-test` and `smoke-test-hitl`, and cleans them up at the end. If the deployment has a Bedrock Knowledge Base (`vectorStoreBackend: "bedrock-kb"` or `enableBedrockKnowledgeBase: true`), step 7 adds a third, `kb-smoke-test`, on the Knowledge Base. Commands assume the `dev` environment and a zsh or bash shell, run from the repository root.
+It uses a dedicated test user and two test use cases, `smoke-test` and `smoke-test-hitl`, and cleans them up at the end. If the deployment has a Bedrock Knowledge Base (`vectorStoreBackend: "bedrock-kb"` or `enableBedrockKnowledgeBase: true`), step 7 adds a third, `kb-smoke-test`, on the Knowledge Base. Commands assume the `dev` environment and a zsh or bash shell, run from the repository root in the project's virtual environment (see [Before you start](#before-you-start)).
 
 Where a step behaves differently when the deployment's own backend is `bedrock-kb`, its **Expect** says so.
 
@@ -14,9 +14,16 @@ Where a step behaves differently when the deployment's own backend is `bedrock-k
 - The Lambdas can reach AWS: a NAT or the equivalent egress is running.
 - The Claude models are enabled in the account ([Bedrock Model Access](../runbooks/bedrock-model-access.md#first-time-model-access)).
 - To check the email steps, the subscriptions for `alarmEmailAddress` and `hitlNotificationEmail` are confirmed (README, Getting Started step 5).
-- Python dev dependencies are installed: `pip install -r requirements-dev.txt`.
+- The project's Python virtual environment exists with the dev dependencies installed (`python3 -m venv .venv`, then `.venv/bin/pip install -r requirements-dev.txt`). Step 2's sign-in script needs `pycognito` and `pyotp` from it.
 
-Set these once per terminal. They come from the stack outputs:
+Run everything from the repository root, in the virtual environment. The commands use paths relative to the root (`src/scripts/…`, `./src/infra/config/…`), and outside the virtual environment macOS has no `python` command. In each new terminal, start with:
+
+```bash
+cd <path to>/aws-genai-accelerator
+source .venv/bin/activate          # the prompt now starts with (.venv)
+```
+
+Then set these, also once per terminal. They come from the stack outputs:
 
 ```bash
 ENV=dev
@@ -38,7 +45,8 @@ Sign-up is admin-only, so create the user directly. Use an address you control b
 
 ```bash
 TEST_USER=smoke-test@example.com
-printf '%s' "T$(openssl rand -hex 12)!a9" > ${SECRETS}/smoke-test-password && chmod 600 ${SECRETS}/smoke-test-password
+# The ! is in single quotes: inside double quotes zsh reads it as a history reference
+printf '%s' "T$(openssl rand -hex 12)"'!a9' > ${SECRETS}/smoke-test-password && chmod 600 ${SECRETS}/smoke-test-password
 aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
   --username ${TEST_USER} --message-action SUPPRESS \
   --user-attributes Name=email,Value=${TEST_USER} Name=email_verified,Value=true
@@ -147,11 +155,13 @@ curl -sS -X POST "${API}/query?useCaseId=smoke-test-hitl" \
 
 **Expect:** `200` with `"escalated": true`, and an "Expert review needed" email to `hitlNotificationEmail`.
 
-List the pending reviews and approve the new one with a corrected answer:
+List the pending reviews, take the newest `smoke-test-hitl` one (the list is newest first), and approve it with a corrected answer:
 
 ```bash
 curl -sS "${API}/hitl" -H "Authorization: Bearer ${TOKEN}" | python3 -m json.tool
-REVIEW_ID=<reviewId from the list>
+REVIEW_ID=$(curl -sS "${API}/hitl" -H "Authorization: Bearer ${TOKEN}" | python3 -c \
+  'import json, sys; print(next(i["reviewId"] for i in json.load(sys.stdin)["items"] if i["useCaseId"] == "smoke-test-hitl"))')
+echo ${REVIEW_ID}
 curl -sS -w "  HTTP %{http_code}\n" -X PUT "${API}/hitl/${REVIEW_ID}" \
   -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
   -d '{"action":"approve","correctedAnswer":"Core hours are 10:00 to 15:30 UK time, Monday to Thursday.","reviewerNotes":"Smoke test"}'
