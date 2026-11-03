@@ -6,6 +6,11 @@ bucket prefix corrections/. Each correction is embedded and written through the
 configured vector store (S3 Vectors or OpenSearch Serverless) into the index the
 use case retrieves from, so later queries can find the verified answer. The HITL
 record is then marked RESOLVED.
+
+With the bedrock-kb backend there's no index to write to, so the correction is
+saved as a text document under the use case's documents/ prefix in the knowledge
+bucket. The ingestion Lambda picks it up and syncs it into the Knowledge Base
+like any other upload.
 """
 
 import json
@@ -84,6 +89,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
         combined_text    = f"Q: {original_query}\nA: {corrected_answer}"
         doc_id           = f"correction-{review_id}"
 
+        if os.environ.get("VECTOR_STORE_BACKEND") == "bedrock-kb":
+            # Outside a try: an S3 failure fails the message so SQS retries it
+            _save_correction_document(s3, use_case_id, doc_id, combined_text)
+            metrics.add_metric("CorrectionsIndexed", MetricUnit.Count, 1)
+            _mark_resolved(dynamodb, review_id)
+            processed += 1
+            continue
+
         # Outside the try: a Bedrock failure fails the message so SQS retries it
         embedding = get_embedding(combined_text)
 
@@ -107,16 +120,27 @@ def handler(event: dict, context: LambdaContext) -> dict:
             logger.exception("correction_index_error")
             metrics.add_metric("CorrectionIndexErrors", MetricUnit.Count, 1)
 
-        hitl_table = dynamodb.Table(os.environ["HITL_TABLE"])
-        hitl_table.update_item(
-            Key={"reviewId": review_id},
-            UpdateExpression="SET #s = :resolved, updatedAt = :now",
-            ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues={
-                ":resolved": "RESOLVED",
-                ":now":      datetime.now(UTC).isoformat(),
-            },
-        )
+        _mark_resolved(dynamodb, review_id)
         processed += 1
 
     return {"processed": processed}
+
+
+def _save_correction_document(s3, use_case_id: str | None, doc_id: str, text: str) -> None:
+    """Save a correction where ingestion syncs it into the Knowledge Base (bedrock-kb)."""
+    key = f"documents/{use_case_id or 'default'}/corrections/{doc_id}.txt"
+    s3.put_object(Bucket=os.environ["KNOWLEDGE_BUCKET"], Key=key,
+                  Body=text.encode(), ContentType="text/plain")
+    logger.info("correction_saved_for_kb_sync", extra={"key": key})
+
+
+def _mark_resolved(dynamodb, review_id: str) -> None:
+    dynamodb.Table(os.environ["HITL_TABLE"]).update_item(
+        Key={"reviewId": review_id},
+        UpdateExpression="SET #s = :resolved, updatedAt = :now",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={
+            ":resolved": "RESOLVED",
+            ":now":      datetime.now(UTC).isoformat(),
+        },
+    )

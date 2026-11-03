@@ -191,3 +191,29 @@ def test_embedding_failure_propagates_for_sqs_retry():
             raised = True
     assert raised
     table.update_item.assert_not_called()
+
+def test_bedrock_kb_saves_correction_as_a_document_for_ingestion(monkeypatch):
+    import handler
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "bedrock-kb")
+    monkeypatch.setenv("KNOWLEDGE_BUCKET", "accelerator-knowledge-test")
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(json.dumps(
+        {**CORRECTION, "useCaseId": "hr-assistant"}).encode())}
+    table = MagicMock()
+    dynamo = MagicMock()
+    dynamo.Table.return_value = table
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.get_dynamodb_resource", return_value=dynamo), \
+         patch("handler.get_embedding") as mock_embed, \
+         patch("handler.get_vector_store") as mock_vs:
+        result = handler.handler(_s3_event("b", "corrections/rev-001.json"), _ctx())
+
+    put = s3.put_object.call_args.kwargs
+    assert put["Bucket"] == "accelerator-knowledge-test"
+    # Under the use case's documents/ prefix, so ingestion syncs it with the right index
+    assert put["Key"] == "documents/hr-assistant/corrections/correction-rev-001.txt"
+    assert b"25 days per year" in put["Body"]
+    mock_embed.assert_not_called()
+    mock_vs.assert_not_called()
+    table.update_item.assert_called_once()
+    assert result["processed"] == 1

@@ -978,6 +978,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
           `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${config.bedrockKnowledgeBaseId}`,
         ],
       }));
+      // Writes <key>.metadata.json beside each document for per-use-case filtering
+      fo.knowledgeBucket.grantPut(ingestionFn);
     }
 
     // ── IAM: Comprehend PII detection (conditional on enablePiiScrubbing) ─────

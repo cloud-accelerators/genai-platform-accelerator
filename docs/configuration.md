@@ -124,7 +124,7 @@ Both ingestion and retrieval use the same backend — switch the setting once an
 | `bedrock-kb` | Per-request retrieval + managed storage | ~100–300ms | Managed by BKB (configured in KB console) | Fully managed pipeline — BKB handles chunking, embedding, indexing from S3 |
 
 **Bedrock Knowledge Bases (`bedrock-kb`) trade-offs:**
-- Ingestion is fully managed: the Lambda calls `StartIngestionJob` and BKB handles the rest
+- Ingestion is managed: for each upload the Lambda writes a metadata file beside the document, syncs the data source and waits for the sync; BKB chunks, embeds and indexes
 - Custom chunk strategies (`fixed`, `semantic`, `hierarchical`) are not available
 - No local embedding call at query time — BKB's own kNN search is used
 - **When to use:** zero infrastructure to manage, need BKB native integrations (Confluence, SharePoint, web crawl)
@@ -145,6 +145,19 @@ Both ingestion and retrieval use the same backend — switch the setting once an
 | `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global only (infra) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`; the S3 vector bucket only for `s3vectors`. `BedrockAgentUseCase` knowledge bases use whichever exists — with `bedrock-kb` the IT Service Desk example isn't deployed. |
 | `bedrockKnowledgeBaseId` | string | — | Global | Required when `vectorStoreBackend = "bedrock-kb"` |
 | `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required when `vectorStoreBackend = "bedrock-kb"`. Data source pointing at the accelerator-knowledge S3 bucket. |
+
+**Setting up the Knowledge Base.** Deploy the Foundation stack first so the knowledge bucket exists, then in the Bedrock console:
+
+1. Create a Knowledge Base with an S3 data source. Any vector store works; S3 Vectors costs least.
+2. Point the data source at `accelerator-knowledge-<account>-<region>` with the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed.
+3. Leave `indexName` filterable (the default). Don't list it as a non-filterable metadata key.
+4. Put the Knowledge Base ID and data source ID in the config, then deploy the Knowledge and Orchestration stacks.
+
+**How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
+
+**Ingestion status** in `accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console.
+
+**Human corrections.** The feedback loop saves an approved correction as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
 
 ---
 

@@ -246,7 +246,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ### 7. Upload documents
 
-Upload to S3 under `documents/{useCaseId}/`. For `s3vectors` and `opensearch` backends the ingestion Lambda chunks, embeds, and indexes automatically. For `bedrock-kb`, it triggers a BKB `StartIngestionJob` and BKB handles the rest.
+Upload to S3 under `documents/{useCaseId}/`. For `s3vectors` and `opensearch` backends the ingestion Lambda chunks, embeds, and indexes automatically. For `bedrock-kb`, it tags the document with the use case's index name, syncs the Knowledge Base and waits for the result; BKB chunks and embeds (see [Knowledge Base setup](docs/configuration.md#vector-store-retrieval-backend)).
 
 ```bash
 aws s3 cp ./your-docs/ \

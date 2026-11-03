@@ -102,11 +102,13 @@ def test_bedrock_kb_backend_calls_retrieve_api(monkeypatch):
     }
     monkeypatch.setattr("handler._get_bedrock_agent_runtime", lambda: mock_client)
 
-    result = handler.handler({"query": "parental leave"}, _ctx())
+    result = handler.handler({"query": "parental leave", "indexName": "hr-index"}, _ctx())
     assert len(result["chunks"]) == 1
     assert result["chunks"][0]["text"] == "26 weeks paid leave."
     assert result["sources"] == ["s3://bucket/policy.pdf"]
-    mock_client.retrieve.assert_called_once()
+    # One KB serves every use case; the indexName metadata keeps them apart
+    search = mock_client.retrieve.call_args.kwargs["retrievalConfiguration"]["vectorSearchConfiguration"]
+    assert search["filter"] == {"equals": {"key": "indexName", "value": "hr-index"}}
 
 
 def test_bedrock_kb_backend_raises_without_kb_id(monkeypatch):
