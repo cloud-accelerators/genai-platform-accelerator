@@ -9,7 +9,8 @@ some log groups are created by AWS services rather than the stacks.
 
 This script, in order:
   1. deletes the stacks, newest first (UseCases → Foundation), waiting for each;
-     the S3 Vectors indexes are deleted just before Foundation
+     the S3 Vectors indexes ingestion created are deleted just before
+     Foundation (the stack deletes its own Knowledge Base and index)
   2. empties and deletes the kept S3 buckets (every object version)
   3. deletes the kept DynamoDB tables and the ECR repository
   4. deletes the Cognito user pool, only if the stack created it
@@ -43,6 +44,10 @@ TABLES = [
 ]
 BUCKET_KINDS = ["knowledge", "audit", "feedback"]
 ECR_REPOSITORY = "accelerator-strands-runtime"
+# Indexes the Foundation stack owns, for the Knowledge Base it creates. CloudFormation
+# deletes them before the bucket, so the script leaves them alone.
+STACK_INDEXES = {"accelerator-bedrock-kb"}
+KNOWLEDGE_BASE_NAME = "accelerator-knowledge-base"
 USER_POOL_NAME = "accelerator-users"
 LOG_GROUP_PREFIXES = [
     "/aws/lambda/accelerator-", "/aws/states/accelerator-", "/accelerator/",
@@ -65,6 +70,7 @@ class Teardown:
         self.cognito = session.client("cognito-idp")
         self.logs = session.client("logs")
         self.apigw = session.client("apigateway")
+        self.bedrock_agent = session.client("bedrock-agent")
 
     # ── Discovery ────────────────────────────────────────────────────────────
 
@@ -109,7 +115,10 @@ class Teardown:
         return f"accelerator-vectors-{self.account}-{self.region}"
 
     def vector_indexes(self) -> list[str]:
-        """Index names in the S3 Vectors bucket, or [] if it doesn't exist."""
+        """Names of the indexes ingestion created in the S3 Vectors bucket, or [] if it doesn't exist.
+
+        Leaves out STACK_INDEXES: CloudFormation deletes those with the stack.
+        """
         names, token = [], None
         while True:
             kwargs = {"vectorBucketName": self.vector_bucket()}
@@ -119,10 +128,19 @@ class Teardown:
                 page = self.s3vectors.list_indexes(**kwargs)
             except ClientError:
                 return names
-            names += [i["indexName"] for i in page.get("indexes", [])]
+            names += [i["indexName"] for i in page.get("indexes", [])
+                      if i["indexName"] not in STACK_INDEXES]
             token = page.get("nextToken")
             if not token:
                 return names
+
+    def knowledge_base(self) -> str | None:
+        """ID of the Knowledge Base the Foundation stack created, or None."""
+        try:
+            summaries = self.bedrock_agent.list_knowledge_bases(maxResults=100)["knowledgeBaseSummaries"]
+        except ClientError:
+            return None
+        return next((kb["knowledgeBaseId"] for kb in summaries if kb["name"] == KNOWLEDGE_BASE_NAME), None)
 
     def existing_buckets(self) -> list[str]:
         """The kept S3 buckets that exist."""
@@ -211,6 +229,7 @@ class Teardown:
         pool_id = self.user_pool_to_delete()
         api_ids = self.rest_api_ids()
         indexes = self.vector_indexes()
+        knowledge_base = self.knowledge_base()
         buckets = self.existing_buckets()
         tables = self.existing_tables()
         ecr = self.ecr_exists()
@@ -219,6 +238,8 @@ class Teardown:
         print(f"\nAccount {self.account}, Region {self.region}, environment '{self.env}':")
         print(f"  stacks:            {', '.join(stacks) or 'none'}")
         print(f"  vector indexes:    {', '.join(indexes) or 'none'}")
+        if knowledge_base:
+            print(f"  Knowledge Base:    {knowledge_base}, with its index; deleted with the Foundation stack")
         print(f"  S3 buckets:        {', '.join(buckets) or 'none'}")
         print(f"  DynamoDB tables:   {len(tables)}")
         print(f"  ECR repository:    {ECR_REPOSITORY if ecr else 'none'}")
