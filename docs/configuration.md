@@ -192,7 +192,22 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 }
 ```
 
-`judgeKnowledgeBaseId` can be a separate authoritative Knowledge Base, or the deployment's own (`bedrockKnowledgeBaseId`, or the `KnowledgeBaseId` output when the Foundation stack created it). The judge's retrieval isn't filtered by use case, though: pointed at the deployment's shared Knowledge Base, it checks each answer against every use case's documents, so a claim can pass on another use case's content. Use a separate Knowledge Base holding only authoritative content until roadmap item 43 adds the filter.
+`judgeKnowledgeBaseId` can be a separate authoritative Knowledge Base, or the deployment's own (`bedrockKnowledgeBaseId`, or the `KnowledgeBaseId` output when the Foundation stack created it).
+
+**How the judge chooses its grounding.** The deployment's own Knowledge Base holds every use case's documents ([ADR-019](architecture/adr/ADR-019-bedrock-knowledge-bases-backend.md)), so the judge must only check an answer against the use case's own. It does that with the same `indexName` filter retrieval uses, which only works for use cases on the Knowledge Base. Where it can't get grounding scoped to the use case, it falls back to the chunks retrieval found for the answer, as if `judgeGroundingSource` were `retrieved-chunks`, rather than checking against other use cases' documents or against nothing:
+
+| Situation | The judge checks the answer against |
+|---|---|
+| `judgeGroundingSource` is `retrieved-chunks` (default) | The chunks retrieval found for the answer |
+| `judgeKnowledgeBaseId` is a separate Knowledge Base | That Knowledge Base, unfiltered: it holds no use case's documents |
+| `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `bedrock-kb` | The Knowledge Base, filtered to the use case's `knowledgeIndexName` |
+| `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `s3vectors` or `opensearch` | The chunks retrieval found: the use case's documents in the Knowledge Base have no metadata, so they can't be picked out |
+| `judgeKnowledgeBaseId` is the deployment's own, and the filtered search finds nothing (documents not synced yet, or a use case without its own index, such as a `bedrock-agent` one) | The chunks retrieval found |
+| The Knowledge Base search fails | The chunks retrieval found |
+
+Each fallback is logged by `accelerator-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
+
+Independent grounding helps most with a separate Knowledge Base holding only authoritative content. Pointed at the deployment's own, it gives the use cases on it a second, independent search of their own documents.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

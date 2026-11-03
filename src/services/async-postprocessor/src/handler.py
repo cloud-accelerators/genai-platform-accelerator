@@ -162,6 +162,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "judgePromptId":      use_case.get("judgePromptId"),
                 "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
                 "judgeGroundingMode": use_case.get("judgeGroundingMode", "rag"),
+                # Scope Knowledge Base grounding to the use case's documents
+                "knowledgeIndexName": use_case.get("knowledgeIndexName"),
+                "vectorStoreBackend": use_case.get("vectorStoreBackend"),
             })
         judge_score     = judge_result.get("score", 0)
         judge_reasoning = judge_result.get("reasoning", "")
