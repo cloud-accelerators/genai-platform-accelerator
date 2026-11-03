@@ -5,7 +5,7 @@
 
 ## Context
 
-The `simple-rag` runtime supports token-by-token streaming via WebSocket (ADR-004). The `bedrock-agent` runtime gained streaming support in July 2026 — the Bedrock Agent event stream is already token-granular, so forwarding chunks to the WebSocket connection is straightforward. The question of whether `pipeline` should also support streaming was raised at the same time.
+The `simple-rag` runtime supports token-by-token streaming via WebSocket (ADR-004). The `bedrock-agent` runtime also supports streaming — the Bedrock Agent event stream is already token-granular, so forwarding chunks to the WebSocket connection is straightforward. The question of whether `pipeline` should also support streaming was raised when `bedrock-agent` gained it.
 
 The `pipeline` runtime executes a sequence of registered use cases, where each step's output becomes the next step's input. A pipeline with three steps might execute: `simple-rag` (research) → `simple-rag` (analysis) → `strands` (synthesis).
 
