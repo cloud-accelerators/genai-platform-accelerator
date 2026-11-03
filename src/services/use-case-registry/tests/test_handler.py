@@ -99,6 +99,19 @@ def test_create_pipeline_use_case_stores_pipeline_field(monkeypatch):
     assert item["pipeline"] == PIPELINE_STEPS
     assert "steps" not in item
 
+def test_create_replaces_a_deregistered_use_case_but_not_an_active_one(monkeypatch):
+    # DELETE only sets active=false, so the same ID must be registrable again
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    handler.create_use_case({"useCaseId": "hr", "runtime": "simple-rag"})
+
+    kwargs = mock_table.put_item.call_args.kwargs
+    assert kwargs["ConditionExpression"] == "attribute_not_exists(useCaseId) OR active = :inactive"
+    assert kwargs["ExpressionAttributeValues"] == {":inactive": False}
+    assert kwargs["Item"]["active"] is True
+
 # ── vectorStoreBackend ────────────────────────────────────────────────────────
 # A use case may choose any backend the deployment created: its default, S3
 # Vectors when the bucket exists, Bedrock KB when a Knowledge Base is configured.

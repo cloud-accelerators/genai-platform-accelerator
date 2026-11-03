@@ -8,9 +8,9 @@ and its specific configuration overrides.
 Routes:
   GET  /registry                  — list all use cases
   GET  /registry/{useCaseId}      — get one use case
-  POST /registry                  — register a new use case
+  POST /registry                  — register a use case (409 if one with that ID is active)
   PUT  /registry/{useCaseId}      — update a use case
-  DELETE /registry/{useCaseId}    — deregister
+  DELETE /registry/{useCaseId}    — deregister (soft delete: active=false; POST can re-register it)
 
 Use-case schema stored in DynamoDB:
   {
@@ -161,8 +161,11 @@ def create_use_case(body: dict) -> dict:
     # Remove None values to keep DynamoDB clean
     item = {k: v for k, v in item.items() if v is not None}
 
+    # DELETE is a soft delete (active=false), so registering the same ID again
+    # replaces a deregistered entry; only an active one is a conflict
     _table().put_item(Item=item,
-                      ConditionExpression="attribute_not_exists(useCaseId)")
+                      ConditionExpression="attribute_not_exists(useCaseId) OR active = :inactive",
+                      ExpressionAttributeValues={":inactive": False})
 
     logger.info("use_case_created", extra=dict(use_case_id=body["useCaseId"],
                                                runtime=body["runtime"]))
