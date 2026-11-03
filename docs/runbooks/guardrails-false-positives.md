@@ -80,6 +80,8 @@ Type names must be Bedrock Guardrails PII types (e.g. `US_SOCIAL_SECURITY_NUMBER
 
 Redeploy the security stack after any guardrail config change.
 
+**Placeholders in answers.** If the model says the question contains a placeholder such as `{ADDRESS}` or `{NAME}`, the guardrail anonymised part of the question before the model saw it. `ADDRESS` is the usual cause: it also matches place names, so "What is the hotel cap in London?" becomes "…in {ADDRESS}?". Remove the type from `piiTypesToAnonymize` unless users of the use case type real postal addresses, then redeploy the Security stack.
+
 ---
 
 ## Grounding check false positives
