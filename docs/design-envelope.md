@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Design Envelope
 
-**Version:** 1.0 — 2026-07-10
+**Version:** 1.0 — 2026-09-15
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.

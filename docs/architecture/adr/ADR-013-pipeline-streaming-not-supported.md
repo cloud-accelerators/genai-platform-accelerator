@@ -1,6 +1,6 @@
 # ADR-013: Pipeline Runtime Does Not Support Token Streaming
 
-**Date**: 2026-07-17
+**Date**: 2026-09-15
 **Status**: Accepted
 
 ## Context

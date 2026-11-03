@@ -1,6 +1,6 @@
 # ADR-011: Step Functions for HITL Orchestration and Async Agent Execution
 
-**Date:** 2026-06-16  
+**Date:** 2026-09-15  
 **Status:** Accepted  
 **Deciders:** Platform Engineering
 

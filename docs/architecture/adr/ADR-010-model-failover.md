@@ -1,7 +1,7 @@
 # ADR-010 — Automatic Model Failover
 
 **Status:** Accepted  
-**Date:** 2026-06-16  
+**Date:** 2026-09-15  
 **Authors:** Platform Team
 
 ---

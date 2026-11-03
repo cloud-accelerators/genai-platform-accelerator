@@ -1,6 +1,6 @@
 # ADR-016: Bedrock Intelligent Prompt Routing
 
-**Date:** 2026-07-21  
+**Date:** 2026-09-15  
 **Status:** Accepted  
 **Deciders:** Platform Engineering
 

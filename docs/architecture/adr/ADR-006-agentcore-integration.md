@@ -1,7 +1,7 @@
 # ADR-006: Amazon Bedrock AgentCore Integration
 
 **Status:** Accepted  
-**Date:** 2026-06-15
+**Date:** 2026-09-15
 
 ---
 
