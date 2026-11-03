@@ -17,6 +17,13 @@ export interface SimpleRagUseCaseProps {
   category?: string;
   /** OpenSearch / S3 Vectors index name. Defaults to useCaseId. */
   knowledgeIndexName?: string;
+  /**
+   * Store this use case's documents in a different backend from the deployment's
+   * vectorStoreBackend. It must be one the deployment created: "s3vectors" when
+   * the S3 Vectors bucket exists, "bedrock-kb" with a Knowledge Base
+   * (enableBedrockKnowledgeBase). Defaults to the deployment's.
+   */
+  vectorStoreBackend?: "s3vectors" | "bedrock-kb";
   /** Chunking strategy at ingestion time. Defaults to "semantic". */
   chunkStrategy?: "fixed" | "semantic" | "hierarchical";
   /** Number of chunks retrieved per query. Defaults to 5. */
@@ -64,8 +71,8 @@ export interface SimpleRagUseCaseProps {
  * Registers a simple-rag use case in the Accelerator registry and
  * optionally seeds initial documents to S3.
  *
- * Documents are retrieved from Accelerator's own vector store (OpenSearch
- * Serverless or Amazon S3 Vectors — controlled by VECTOR_STORE_BACKEND).
+ * Documents are retrieved from Accelerator's own vector store: the deployment's
+ * vectorStoreBackend, or the use case's own vectorStoreBackend when set.
  *
  * Usage:
  *   new SimpleRagUseCase(this, "HrAssistant", {
@@ -100,6 +107,7 @@ export class SimpleRagUseCase extends Construct {
       active:                   { BOOL: true },
     };
 
+    if (props.vectorStoreBackend) item["vectorStoreBackend"] = { S: props.vectorStoreBackend };
     if (props.systemPrompt)      item["systemPrompt"]      = { S: props.systemPrompt };
     if (props.promptId)          item["promptId"]          = { S: props.promptId };
     if (props.promptVersion)     item["promptVersion"]     = { S: props.promptVersion ?? "1" };

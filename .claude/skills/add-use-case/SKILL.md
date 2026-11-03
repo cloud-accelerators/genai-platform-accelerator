@@ -17,6 +17,7 @@ Add a new use case to the Accelerator registry.
 4. Generate the curl command to register it
 5. If runtime is simple-rag, suggest an appropriate systemPrompt
 6. If a new index is needed (knowledgeIndexName different from existing ones), note that it is created automatically in the vector store (OpenSearch Serverless or S3 Vectors) on first document ingestion
+7. If the use case should use a different backend from the deployment's, add `"vectorStoreBackend": "s3vectors"` or `"bedrock-kb"`; the registry rejects one the deployment didn't create (see "Per-use-case backends" in `docs/configuration.md`)
 
 ## Key files to reference
 

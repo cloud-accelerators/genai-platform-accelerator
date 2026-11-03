@@ -42,7 +42,7 @@ export interface FoundationOutputs {
   // S3 Vectors (set for s3vectors, and for bedrock-kb when this stack creates the KB)
   s3VectorBucketName: string;
   s3VectorBucketArn?: string;
-  // Bedrock Knowledge Base (only set when vectorStoreBackend === "bedrock-kb"):
+  // Bedrock Knowledge Base (set for bedrock-kb or enableBedrockKnowledgeBase):
   // the one this stack created, or the existing one named in config
   bedrockKnowledgeBaseId?: string;
   bedrockKnowledgeBaseDataSourceId?: string;
@@ -419,11 +419,14 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
     // ── S3 Vectors (optional backend for RAG) ───────────────────────────────
-    // Provisioned for s3vectors, and for bedrock-kb when this stack creates the
-    // Knowledge Base, which stores its vectors here. Keeping the bucket in both
-    // modes also means switching between them doesn't delete it.
-    const createKnowledgeBase = props.config.vectorStoreBackend === "bedrock-kb"
-      && !props.config.bedrockKnowledgeBaseId;
+    // Provisioned for s3vectors, and whenever this stack creates the Knowledge
+    // Base, which stores its vectors here. Keeping the bucket in both modes also
+    // means switching between them doesn't delete it.
+    // The KB is used for the bedrock-kb backend, or alongside another backend
+    // with enableBedrockKnowledgeBase so individual use cases can choose it.
+    const useKnowledgeBase = props.config.vectorStoreBackend === "bedrock-kb"
+      || props.config.enableBedrockKnowledgeBase === true;
+    const createKnowledgeBase = useKnowledgeBase && !props.config.bedrockKnowledgeBaseId;
     let s3VectorBucketName = "";
     let s3VectorBucketArn: string | undefined;
     if (props.config.vectorStoreBackend === "s3vectors" || createKnowledgeBase) {
@@ -442,12 +445,15 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // ── Bedrock Knowledge Base (bedrock-kb backend) ──────────────────────────
     // Created here unless config names an existing one. One KB serves every use
-    // case: ingestion tags each document with its use case's index name and
-    // inbound-rag filters on it.
-    let bedrockKnowledgeBaseId = props.config.bedrockKnowledgeBaseId;
-    let bedrockKnowledgeBaseDataSourceId = props.config.bedrockKnowledgeBaseDataSourceId;
-    if (props.config.vectorStoreBackend === "bedrock-kb" && bedrockKnowledgeBaseId
-        && !bedrockKnowledgeBaseDataSourceId) {
+    // case on it: ingestion tags each document with its use case's index name
+    // and inbound-rag filters on it.
+    let bedrockKnowledgeBaseId: string | undefined;
+    let bedrockKnowledgeBaseDataSourceId: string | undefined;
+    if (useKnowledgeBase) {
+      bedrockKnowledgeBaseId           = props.config.bedrockKnowledgeBaseId;
+      bedrockKnowledgeBaseDataSourceId = props.config.bedrockKnowledgeBaseDataSourceId;
+    }
+    if (bedrockKnowledgeBaseId && !bedrockKnowledgeBaseDataSourceId) {
       throw new Error("bedrockKnowledgeBaseId needs bedrockKnowledgeBaseDataSourceId: " +
         "the data source that points at the accelerator-knowledge bucket");
     }

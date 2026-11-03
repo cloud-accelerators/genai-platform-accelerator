@@ -71,6 +71,23 @@ def test_writes_metadata_then_syncs_and_completes(bkb):
     assert _statuses(table) == ["SYNCING", "COMPLETE"]
 
 
+def test_use_case_backend_overrides_the_deployment_default(bkb, monkeypatch):
+    # An s3vectors deployment, with this one use case on the Knowledge Base
+    handler, _, table, client = bkb
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
+    table.get_item.return_value = {"Item": {"knowledgeIndexName": "hr-index",
+                                            "vectorStoreBackend": "bedrock-kb"}}
+    store = MagicMock()
+    monkeypatch.setattr(handler, "get_vector_store", store)
+
+    result = handler.ingest_document(BUCKET, KEY)
+
+    assert result["strategy"] == "bedrock-kb"
+    client.start_ingestion_job.assert_called_once()
+    store.assert_not_called()
+    assert table.put_item.call_args.kwargs["Item"]["vectorBackend"] == "bedrock-kb"
+
+
 def test_waits_while_another_sync_runs(bkb):
     handler, _, _, client = bkb
     client.start_ingestion_job.side_effect = [_conflict(), _conflict(), _job("STARTING")]

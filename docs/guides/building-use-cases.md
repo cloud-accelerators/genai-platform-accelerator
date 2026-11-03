@@ -57,6 +57,7 @@ Key props:
 |---|---|---|
 | `useCaseId` | string | URL-safe slug — immutable after creation |
 | `knowledgeIndexName` | string | Vector store index name. Defaults to `useCaseId` |
+| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
 | `judgeGroundingMode` | `"rag"` \| `"coherence"` | See [LLM-as-Judge grounding modes](#configuring-the-llm-as-judge) |

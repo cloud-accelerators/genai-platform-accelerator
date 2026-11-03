@@ -169,6 +169,28 @@ def test_default_index_when_correction_has_no_use_case():
     index_name, _, _ = _run_with_registry(CORRECTION)
     assert index_name == "accelerator-knowledge"
 
+def test_use_case_on_bedrock_kb_in_an_s3vectors_deployment_saves_a_document(monkeypatch):
+    import handler
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
+    monkeypatch.setenv("KNOWLEDGE_BUCKET", "accelerator-knowledge-test")
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(json.dumps(
+        {**CORRECTION, "useCaseId": "hr-assistant"}).encode())}
+    registry = MagicMock()
+    registry.get_item.return_value = {"Item": {"useCaseId": "hr-assistant",
+                                               "vectorStoreBackend": "bedrock-kb"}}
+    dynamo = MagicMock()
+    dynamo.Table.side_effect = lambda name: registry if name == "accelerator-use-case-registry" else MagicMock()
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.get_dynamodb_resource", return_value=dynamo), \
+         patch("handler.get_embedding") as mock_embed, \
+         patch("handler.get_vector_store") as mock_vs:
+        handler.handler(_s3_event("b", "corrections/rev-001.json"), _ctx())
+
+    assert s3.put_object.call_args.kwargs["Key"] == "documents/hr-assistant/corrections/correction-rev-001.txt"
+    mock_embed.assert_not_called()
+    mock_vs.assert_not_called()
+
 def test_default_index_when_registry_lookup_fails():
     index_name, _, _ = _run_with_registry({**CORRECTION, "useCaseId": "hr-assistant"}, registry_error=True)
     assert index_name == "accelerator-knowledge"
@@ -200,6 +222,7 @@ def test_bedrock_kb_saves_correction_as_a_document_for_ingestion(monkeypatch):
     s3.get_object.return_value = {"Body": BytesIO(json.dumps(
         {**CORRECTION, "useCaseId": "hr-assistant"}).encode())}
     table = MagicMock()
+    table.get_item.return_value = {}   # no registry entry: the deployment's backend applies
     dynamo = MagicMock()
     dynamo.Table.return_value = table
     with patch("handler.get_s3_client", return_value=s3), \

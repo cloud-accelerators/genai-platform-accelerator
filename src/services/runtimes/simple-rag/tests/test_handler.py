@@ -38,6 +38,17 @@ def _event(query="What is the policy?", history=None, streaming=False, conn_id=N
         "connectionId":        conn_id,
     }
 
+def test_handler_sends_the_use_case_backend_to_inbound_rag(monkeypatch):
+    import handler
+    payloads = []
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: payloads.append(payload) or RAG_RESPONSE)
+    event = _event()
+    event["useCaseConfig"]["vectorStoreBackend"] = "bedrock-kb"
+    with patch("handler.invoke_model", return_value=MODEL_RESPONSE):
+        handler.handler(event, _ctx())
+    assert payloads[0]["vectorStoreBackend"] == "bedrock-kb"
+    assert payloads[0]["indexName"] == "hr-knowledge"
+
 def test_handler_returns_answer_and_sources(monkeypatch):
     import handler
     monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)

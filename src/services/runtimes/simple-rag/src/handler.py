@@ -107,9 +107,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
     try:
         # RAG retrieval
         with tracer.provider.in_subsegment("inbound-rag"):
+            # No vectorStoreBackend means inbound-rag uses the deployment's
             rag_result = _invoke(os.environ["INBOUND_RAG_FN"],
                                  {"query": query, "topK": top_k,
-                                  "indexName": index_name})
+                                  "indexName": index_name,
+                                  "vectorStoreBackend": use_case_cfg.get("vectorStoreBackend")})
 
         chunks  = rag_result.get("chunks", [])
         sources = rag_result.get("sources", [])

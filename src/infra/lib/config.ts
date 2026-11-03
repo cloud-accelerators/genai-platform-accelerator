@@ -268,11 +268,18 @@ export interface AcceleratorConfig {
    *                 BKB handles chunking, embedding, and indexing from a configured S3
    *                 data source. The Foundation stack creates the KB unless
    *                 bedrockKnowledgeBaseId names an existing one.)
+   * The deployment default; a use case can choose another backend the deployment
+   * created with its own vectorStoreBackend registry field.
    */
   vectorStoreBackend: "opensearch" | "s3vectors" | "bedrock-kb";
   /**
-   * An existing Knowledge Base to use when vectorStoreBackend = "bedrock-kb". Leave
-   * unset to have the Foundation stack create one in the S3 Vectors bucket.
+   * Also provide a Bedrock Knowledge Base when vectorStoreBackend is another backend,
+   * so individual use cases can set vectorStoreBackend: "bedrock-kb". Default false.
+   */
+  enableBedrockKnowledgeBase?: boolean;
+  /**
+   * An existing Knowledge Base to use for the bedrock-kb backend. Leave unset to
+   * have the Foundation stack create one in the S3 Vectors bucket.
    */
   bedrockKnowledgeBaseId?: string;
   /**

@@ -11,7 +11,8 @@ Provides:
   ConversationStore          — DynamoDB short-term session memory (raw turns)
   AgentCoreMemoryStore       — AgentCore long-term memory (extracted facts/prefs)
   VectorStore                — abstract backend (OpenSearch or S3 Vectors)
-  get_vector_store()         — factory: reads VECTOR_STORE_BACKEND env var
+  get_vector_store()         — factory: a backend, by default VECTOR_STORE_BACKEND
+  vector_store_backend()     — a use case's backend, falling back to the deployment's
   CostEnforcer               — per-user + global token budgets
   success / error            — API Gateway response helpers
 """
@@ -666,7 +667,7 @@ class VectorStore:
       delete_by_document(index_name, doc_id, keys?)  → int (count deleted)
       query(index_name, query_vector, top_k)         → (chunks, sources)
 
-    Select backend via VECTOR_STORE_BACKEND env var:
+    Select backend with get_vector_store(vector_store_backend(use_case)):
       "s3vectors"   (default) → S3VectorStore
       "opensearch"            → OpenSearchVectorStore
     """
@@ -895,14 +896,34 @@ class S3VectorStore(VectorStore):
         return chunks, sources
 
 
-def get_vector_store() -> VectorStore:
-    """Factory: returns the configured vector store backend."""
-    backend = os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
+def vector_store_backend(use_case: dict | None = None) -> str:
+    """The use case's vectorStoreBackend, or the deployment's VECTOR_STORE_BACKEND."""
+    return ((use_case or {}).get("vectorStoreBackend")
+            or os.environ.get("VECTOR_STORE_BACKEND", "s3vectors"))
+
+
+def available_vector_store_backends() -> set[str]:
+    """Backends this deployment created, so a use case can choose between them.
+
+    The deployment's own backend, plus S3 Vectors whenever its bucket exists and
+    Bedrock Knowledge Bases whenever a Knowledge Base is configured.
+    """
+    backends = {os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")}
+    if os.environ.get("S3_VECTOR_BUCKET_NAME"):
+        backends.add("s3vectors")
+    if os.environ.get("BEDROCK_KB_ID"):
+        backends.add("bedrock-kb")
+    return backends
+
+
+def get_vector_store(backend: str | None = None) -> VectorStore:
+    """Factory: returns the given backend's store, by default the deployment's."""
+    backend = backend or os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
     if backend == "opensearch":
         return OpenSearchVectorStore()
     if backend == "bedrock-kb":
         # Bedrock manages the vectors; callers use the Knowledge Base APIs instead
-        raise ValueError("no vector store with VECTOR_STORE_BACKEND=bedrock-kb")
+        raise ValueError("no vector store for the bedrock-kb backend")
     return S3VectorStore()
 
 

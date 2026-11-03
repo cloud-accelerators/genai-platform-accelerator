@@ -293,6 +293,17 @@ describe('AcceleratorKnowledgeStack', () => {
       expect(grantees[0]).toContain('LlmJudgeFn');
     });
 
+    test('a Knowledge Base alongside s3vectors still gets inbound-rag Retrieve, for use cases that choose it', () => {
+      // Foundation passes a KB through with enableBedrockKnowledgeBase; the default stays s3vectors
+      const { knowledgeTemplate } = build(false, {
+        vectorStoreBackend: 's3vectors', bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123',
+      });
+      const env = fnWith(knowledgeTemplate, 'accelerator-inbound-rag').Properties.Environment.Variables;
+      expect(env.VECTOR_STORE_BACKEND).toBe('s3vectors');
+      expect(env.BEDROCK_KB_ID).toBe('KB123');
+      expect(retrieveGrantees(knowledgeTemplate)[0]).toContain('InboundRagFn');
+    });
+
     test('no Retrieve permission without a Knowledge Base configured', () => {
       const { knowledgeTemplate } = build(true);
       expect(retrieveGrantees(knowledgeTemplate)).toHaveLength(0);

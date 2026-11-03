@@ -308,5 +308,12 @@ describe('AcceleratorFoundationStack', () => {
     it('creates no knowledge base with the default s3vectors backend', () => {
       template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
     });
+
+    it('creates one alongside s3vectors with enableBedrockKnowledgeBase', () => {
+      const both = buildStack({ ...mockConfig, enableBedrockKnowledgeBase: true });
+      both.resourceCountIs('AWS::S3Vectors::VectorBucket', 1);
+      both.resourceCountIs('AWS::Bedrock::KnowledgeBase', 1);
+      both.resourceCountIs('AWS::Bedrock::DataSource', 1);
+    });
   });
 });
