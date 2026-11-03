@@ -25,7 +25,13 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   }
   if (!resp.ok) {
     const text = await resp.text().catch(() => resp.statusText);
-    throw new Error(`${resp.status}: ${text}`);
+    let message = text;
+    try {
+      message = (JSON.parse(text) as { error?: string }).error ?? text;
+    } catch {
+      // not JSON — use the text as it is
+    }
+    throw new Error(`${resp.status}: ${message}`);
   }
   return resp.json() as Promise<T>;
 }

@@ -81,8 +81,8 @@ src/
   services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
 
   frontend/hitl-review/            Human reviewer UI (React/Vite)
-  frontend/cfo-dashboard/          CFO cost dashboard (React/Vite)
-  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_smoke_test.py, websocket_check.py, teardown_environment.py)
+  frontend/cfo-dashboard/          Example end-user chat UI (React/Vite) — not a cost dashboard
+  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_smoke_test.py, websocket_check.py, frontend_config.py, teardown_environment.py)
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here

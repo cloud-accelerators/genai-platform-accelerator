@@ -1,9 +1,9 @@
 /** A use case from the registry. */
 export interface UseCase {
   useCaseId: string;
-  name: string;
+  displayName?: string;
   description?: string;
-  runtime: 'simple-rag' | 'bedrock-agent' | 'strands';
+  runtime: 'simple-rag' | 'bedrock-agent' | 'strands' | 'pipeline';
   active: boolean;
 }
 
@@ -18,6 +18,16 @@ export interface QueryResult {
   judgeScore: number | null;
   cached: boolean;
   escalated: boolean;
+}
+
+/** Response from GET /query/{requestId}: 202 with RUNNING until an async answer is ready. */
+export interface QueryStatus {
+  requestId: string;
+  status: 'RUNNING' | 'COMPLETED' | 'ESCALATED' | 'FAILED';
+  answer?: string;
+  sources?: string[];
+  judgeScore?: number | null;
+  error?: string;
 }
 
 /** Answer details shown under an assistant message. */

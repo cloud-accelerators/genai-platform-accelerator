@@ -76,7 +76,7 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 | `networkMode` | enum | `regional-waf` | Global only (infra) | API Gateway topology |
 | `enableBotControl` | boolean | `false` | Global only (infra) | Add AWS WAF Bot Control (common level) to the WAF ACL. A paid add-on (about $10/month plus per-request charges) aimed at browser traffic. When on, its `CategoryHttpLibrary` rule counts instead of blocking, so programmatic clients such as `curl`, SDKs and backend services still get through. Without it, the WAF still applies the common rule set and a per-IP rate limit |
 | `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
-| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix. Required for `private-alb-waf` when `cognitoUserPoolId` is set |
+| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix (default `accelerator-{account}`). Required for `private-alb-waf` or `frontendUrls` when `cognitoUserPoolId` is set |
 
 | `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
 |---|---|---|---|---|
@@ -101,6 +101,7 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 | `oidcIssuerUrl` | string | — | Global only (infra) | OIDC issuer URL. Required when `authMode=oidc` |
 | `oidcAudience` | string | — | Global only (infra) | Expected `aud` claim. Required when `authMode=oidc` |
 | `oidcJwksCacheTtlSeconds` | number | `300` | Global only (infra) | Seconds to cache JWKS keys and the API GW authorizer result. Also applies to the WebSocket `$connect` authorizer in `cognito` and `oidc` modes |
+| `frontendUrls` | string[] | — | Global only (infra) | Addresses of browser UIs that sign in through the Cognito hosted sign-in page, such as the [example frontends](guides/example-frontends.md) run locally (`http://localhost:5173/`). When set, the Security stack creates a Cognito domain and lists these as the app client's callback and sign-out URLs. Needs `authMode: "cognito"` |
 
 | `authMode` value | Mechanism | WebSocket `$connect` | When to use |
 |---|---|---|---|
@@ -248,7 +249,7 @@ Pre-validation gates, the LLM-as-Judge confidence threshold, and when to escalat
 | `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | Minimum judge score (1–5) before HITL escalation is triggered |
 | `enableHitlEscalation` | boolean | `true` | Global → per-use-case | Escalate low-confidence responses to human review queue |
 | `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |
-| `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
+| `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
 
 ---
 

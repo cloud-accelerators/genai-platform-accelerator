@@ -336,7 +336,7 @@ AWS-genai-accelerator/
 │   │   └── conftest.py / pytest.ini
 │   │
 │   ├── frontend/
-│   │   ├── cfo-dashboard/           ← Example React chat UI (not production — shows how to call /query)
+│   │   ├── cfo-dashboard/           ← Example React chat UI (not production — shows how to call /query, including async answers)
 │   │   └── hitl-review/             ← Example React reviewer UI (not production — shows how to call /hitl endpoints)
 │   │
 │   └── scripts/
@@ -345,11 +345,13 @@ AWS-genai-accelerator/
 │       ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
 │       ├── clean_up_smoke_test.py   ← Deletes everything the smoke test created except the test user (full clean-up)
 │       ├── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
+│       ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
 │       └── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
 │
 └── docs/
     ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
     ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
+    ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
     ├── configuration.md             ← Full configuration reference
     ├── architecture/                ← Overview, request flows, data flows, AgentCore features
     │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-019)
@@ -362,7 +364,7 @@ AWS-genai-accelerator/
 
 All endpoints require a Cognito JWT in `Authorization: Bearer {token}`.
 
-Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `cfo-dashboard` (end-user chat) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI against the API.
+Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `cfo-dashboard` (end-user chat) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI against the API. To run them against a deployment, see [Example frontends](docs/guides/example-frontends.md).
 
 ### Inference
 
@@ -407,7 +409,7 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
 
 When the Bedrock guardrail blocks the question or answer, `answer` is the guardrail's blocked message, `guardrailIntervened` is `true` and `judgeScore` is `null`. A blocked answer isn't judged, sent for human review, cached or added to the conversation history; it is recorded in the audit log.
 
-**Async runtimes** (`bedrock-agent`, `strands`, `pipeline`) return HTTP 202. Poll `GET /query/{requestId}` until `status` is `COMPLETE` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. The WebSocket connection is signed in like the REST API, and results only go to the caller's own connection. It's only available with `networkMode: "regional-waf"` and an auth mode other than `api-key`. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
+**Async runtimes** (`bedrock-agent`, `strands`, `pipeline`) return HTTP 202. Poll `GET /query/{requestId}` until `status` is `COMPLETED`, `ESCALATED` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. The WebSocket connection is signed in like the REST API, and results only go to the caller's own connection. It's only available with `networkMode: "regional-waf"` and an auth mode other than `api-key`. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
 
 **Idempotency:** send `X-Idempotency-Key: <uuid>` on `POST /query` for sync runtimes. If the same key is received within 5 minutes from the same user, the original response is returned without re-running inference. Use this to safely retry on network timeouts.
 

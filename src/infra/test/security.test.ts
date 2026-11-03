@@ -61,6 +61,39 @@ describe('AcceleratorSecurityStack', () => {
     });
   });
 
+  describe('Hosted sign-in for browser UIs (frontendUrls)', () => {
+    const urls = ['http://localhost:5173/', 'http://localhost:5174/'];
+
+    it("has no Cognito domain by default, and keeps CDK's placeholder callback", () => {
+      template.resourceCountIs('AWS::Cognito::UserPoolDomain', 0);
+      template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+        CallbackURLs: ['https://example.com'],
+      });
+    });
+
+    it('creates the domain and lists the URLs as callback and sign-out URLs', () => {
+      const t = buildStack({ frontendUrls: urls });
+      t.resourceCountIs('AWS::Cognito::UserPoolDomain', 1);
+      t.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+        AllowedOAuthFlows: ['code'],
+        AllowedOAuthScopes: ['openid', 'email'],
+        CallbackURLs: urls,
+        LogoutURLs: urls,
+        SupportedIdentityProviders: ['COGNITO'],
+      });
+      t.hasOutput('CognitoHostedUiDomain', {});
+    });
+
+    it('refuses frontendUrls without cognito auth', () => {
+      expect(() => buildStack({ frontendUrls: urls, authMode: 'iam' })).toThrow(/authMode 'cognito'/);
+    });
+
+    it('needs the domain prefix with an existing user pool', () => {
+      expect(() => buildStack({ frontendUrls: urls, cognitoUserPoolId: 'eu-west-2_abc' }))
+        .toThrow(/cognitoUserPoolDomainPrefix/);
+    });
+  });
+
   describe('WAF Web ACL', () => {
     it('creates a regional WAF ACL with default allow', () => {
       template.hasResourceProperties('AWS::WAFv2::WebACL', {

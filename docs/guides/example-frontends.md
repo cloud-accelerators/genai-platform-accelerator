@@ -1,0 +1,92 @@
+# Example frontends
+
+The repository has two small React apps in `src/frontend/` that show how a browser UI calls the API. They're examples to copy from, not production systems: the platform is a REST API and you bring your own UI. This guide explains what each does and how to run them on your machine against a deployment.
+
+| App | For | What it does |
+|---|---|---|
+| `hitl-review` | Reviewers | Lists the answers waiting for human review (`GET /hitl`). Opening one shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes; an approved correction goes into the knowledge base through the feedback loop. Expert emails link straight to a review when `hitlReviewUrl` points at it. |
+| `cfo-dashboard` | End users | A chat screen, branded as a CFO assistant (it isn't a cost dashboard). Pick a registered use case, ask questions (`POST /query`), and follow-ups continue the same conversation. Each answer shows the judge's score, whether it came from the cache, whether it was escalated for review, and its sources. Async runtimes (`bedrock-agent`, `strands`, `pipeline`) answer `202`, and the app polls `GET /query/{requestId}` until the answer is ready. |
+
+Both sign in through the Cognito hosted sign-in page, so they need `authMode: "cognito"`. Neither uses the WebSocket API, so answers aren't streamed.
+
+The hosted copies aren't part of the stacks. To host one, build it (`npm run build`), put `dist/` and a `config.js` beside its `index.html` on any static host, and add that URL to `frontendUrls`.
+
+---
+
+## 1. Allow the UIs to sign in
+
+The Cognito app client only sends a signed-in user back to URLs on its list, and a deployment has no hosted sign-in page until a UI asks for one. Add the local addresses to `src/infra/config/env.dev.json`:
+
+```json
+"frontendUrls": ["http://localhost:5173/", "http://localhost:5174/"]
+```
+
+`hitl-review` runs on port 5173 and `cfo-dashboard` on 5174. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
+
+Deploy the Security and Orchestration stacks:
+
+```bash
+cd src/infra
+cdk deploy AcceleratorSecurity-dev AcceleratorOrchestration-dev --context env=dev
+cd ../..
+```
+
+The Security stack creates the sign-in domain (`accelerator-{account}`, or `cognitoUserPoolDomainPrefix`) and adds the URLs to the app client. Its outputs then include `CognitoHostedUiDomain`.
+
+## 2. Create your user (once)
+
+Sign-up is admin-only. Create a user for yourself with an address you can read: Cognito emails it a temporary password. Run from the repository root:
+
+```bash
+export AWS_PAGER=""
+REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
+POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name AcceleratorSecurity-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
+  --username you@example.com --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true
+```
+
+Replace both `you@example.com` with your address. On the first sign-in, the hosted page asks for a new password and then shows a QR code to set up MFA in an authenticator app.
+
+## 3. Write the apps' settings
+
+The apps read the API URL, the sign-in domain and the app client ID from `public/config.js`, which isn't committed. Write it for both apps from the stack outputs, in the project's virtual environment:
+
+```bash
+source .venv/bin/activate
+python src/scripts/frontend_config.py dev
+```
+
+To open the chat on a particular use case, add `--chat-use-case` and its ID; otherwise it opens on the first one registered.
+
+## 4. Run an app
+
+Each app has its own dependencies. Install them once, then start the app:
+
+```bash
+cd src/frontend/hitl-review
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173/` and sign in. For the chat UI, use `src/frontend/cfo-dashboard` and `http://localhost:5174/`.
+
+To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "http://localhost:5173/"` and deploy the Orchestration stack.
+
+---
+
+## Things to know
+
+- **Anyone signed in can review.** The review UI shows the queue to every user in the pool, and the API lets any of them approve or reject. Reviewer and admin roles are roadmap item 41.
+- **Sessions last an hour.** The apps keep the ID token, not a refresh token, so you sign in again when it expires.
+- **Errors show the API's message**, for example `409: This review isn't ready for a decision yet` when a review is opened within seconds of being escalated.
+
+## If something fails
+
+| Symptom | Cause and fix |
+|---|---|
+| The sign-in page says `redirect_mismatch` | The app's address isn't in `frontendUrls`, or differs from it (port, trailing `/`). Match them exactly and redeploy Security. |
+| The page shows `REPLACE_…` addresses, or sign-in goes nowhere | `public/config.js` is missing. Run step 3. |
+| `npm run dev` says the port is in use | Another copy is running. The ports are fixed so they match `frontendUrls`; stop the other one. |
+| Requests fail with a CORS error in the browser console | The Orchestration stack predates the CORS settings for `PUT` and gateway errors. Deploy it. |
+| The chat's use case list is empty | No use cases are registered yet. Register one (README, Getting Started step 6). |

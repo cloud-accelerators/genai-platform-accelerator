@@ -56,7 +56,12 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
   useEffect(() => {
     listUseCases()
       .then(items => {
-        if (items.length > 0) setUseCases(items);
+        if (items.length === 0) return;
+        setUseCases(items);
+        // Open on the configured use case if it exists, otherwise the first one
+        const start = items.find(uc => uc.useCaseId === config.defaultUseCaseId) ?? items[0];
+        setSelectedUseCaseId(start.useCaseId);
+        setChatTitle(start.displayName ?? start.useCaseId);
       })
       .catch(() => {
         // Keep default option — registry may not be seeded yet
@@ -191,7 +196,7 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
             ) : (
               useCases.map(uc => (
                 <option key={uc.useCaseId} value={uc.useCaseId}>
-                  {uc.name ?? uc.useCaseId}
+                  {uc.displayName ?? uc.useCaseId}
                 </option>
               ))
             )}

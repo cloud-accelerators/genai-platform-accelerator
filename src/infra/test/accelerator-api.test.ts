@@ -51,6 +51,29 @@ describe('AcceleratorApi', () => {
       template.resourceCountIs('AWS::WAFv2::WebACLAssociation', 1);
     });
 
+    it('allows browser preflight for every method the routes use', () => {
+      template.hasResourceProperties('AWS::ApiGateway::Method', {
+        HttpMethod: 'OPTIONS',
+        AuthorizationType: 'NONE',
+        Integration: Match.objectLike({
+          IntegrationResponses: [Match.objectLike({
+            ResponseParameters: Match.objectLike({
+              'method.response.header.Access-Control-Allow-Methods': "'GET,POST,PUT,DELETE,OPTIONS'",
+            }),
+          })],
+        }),
+      });
+    });
+
+    it("adds the CORS header to API Gateway's own 4xx and 5xx responses", () => {
+      for (const type of ['DEFAULT_4XX', 'DEFAULT_5XX']) {
+        template.hasResourceProperties('AWS::ApiGateway::GatewayResponse', {
+          ResponseType: type,
+          ResponseParameters: { 'gatewayresponse.header.Access-Control-Allow-Origin': "'*'" },
+        });
+      }
+    });
+
     it('creates a Cognito authorizer and exposes it via methodOptions', () => {
       template.hasResourceProperties('AWS::ApiGateway::Authorizer', {
         Type: 'COGNITO_USER_POOLS',

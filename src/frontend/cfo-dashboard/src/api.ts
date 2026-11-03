@@ -1,12 +1,19 @@
 import config from './config';
 import { getToken } from './auth';
-import type { UseCase, QueryResult } from './types';
+import type { UseCase, QueryResult, QueryStatus } from './types';
 
 interface FetchOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
 }
 
-async function request<T>(path: string, options: FetchOptions = {}): Promise<T> {
+/** How often, and for how long, to poll for an async runtime's answer. */
+export const POLL_INTERVAL_MS = 3000;
+const POLL_TIMEOUT_MS = 15 * 60 * 1000;
+
+async function request<T>(
+  path: string,
+  options: FetchOptions = {},
+): Promise<{ status: number; data: T }> {
   const { body, ...init } = options;
   const resp = await fetch(`${config.apiBase}${path}`, {
     ...init,
@@ -25,29 +32,72 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   }
   if (!resp.ok) {
     const text = await resp.text().catch(() => resp.statusText);
-    throw new Error(`${resp.status}: ${text}`);
+    let message = text;
+    try {
+      message = (JSON.parse(text) as { error?: string }).error ?? text;
+    } catch {
+      // not JSON — use the text as it is
+    }
+    throw new Error(`${resp.status}: ${message}`);
   }
-  return resp.json() as Promise<T>;
+  return { status: resp.status, data: (await resp.json()) as T };
 }
 
-/** List registered use cases. */
+/** List the active use cases in the registry, by display name. */
 export async function listUseCases(): Promise<UseCase[]> {
-  const data = await request<UseCase[] | { items: UseCase[] }>('/registry');
-  return Array.isArray(data) ? data : data.items;
+  const { data } = await request<UseCase[] | { useCases: UseCase[] }>('/registry');
+  const items = Array.isArray(data) ? data : data.useCases ?? [];
+  return items
+    .filter(uc => uc.active !== false)
+    .sort((a, b) => (a.displayName ?? a.useCaseId).localeCompare(b.displayName ?? b.useCaseId));
 }
 
-/** Send a query to a use case, continuing the session when sessionId is given. */
-export function sendQuery(
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Wait for an async runtime's answer (bedrock-agent, strands, pipeline) by polling
+ * GET /query/{requestId}, which returns 202 until the answer is ready.
+ */
+async function pollForAnswer(accepted: QueryResult): Promise<QueryResult> {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await sleep(POLL_INTERVAL_MS);
+    const { status, data } = await request<QueryStatus>(
+      `/query/${encodeURIComponent(accepted.requestId)}`,
+    );
+    if (status === 202) continue;
+    if (data.status === 'FAILED') throw new Error(data.error ?? 'The agent run failed');
+    return {
+      ...accepted,
+      answer: data.answer ?? '',
+      sources: data.sources ?? [],
+      judgeScore: data.judgeScore ?? null,
+      cached: false,
+      escalated: data.status === 'ESCALATED',
+    };
+  }
+  throw new Error(`No answer after ${POLL_TIMEOUT_MS / 60000} minutes (request ${accepted.requestId})`);
+}
+
+/**
+ * Send a query to a use case, continuing the session when sessionId is given.
+ * Async runtimes answer 202 straight away; this then polls until the answer is ready.
+ */
+export async function sendQuery(
   useCaseId: string,
   query: string,
   sessionId: string | null,
 ): Promise<QueryResult> {
-  return request<QueryResult>(`/query?useCaseId=${encodeURIComponent(useCaseId)}`, {
-    method: 'POST',
-    body: {
-      query,
-      useCaseId,
-      ...(sessionId ? { sessionId } : {}),
+  const { status, data } = await request<QueryResult>(
+    `/query?useCaseId=${encodeURIComponent(useCaseId)}`,
+    {
+      method: 'POST',
+      body: {
+        query,
+        useCaseId,
+        ...(sessionId ? { sessionId } : {}),
+      },
     },
-  });
+  );
+  return status === 202 ? pollForAnswer(data) : data;
 }
