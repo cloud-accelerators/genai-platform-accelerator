@@ -1,6 +1,6 @@
 # ADR-003: Chunking Strategy — Semantic by Default
 
-**Date**: 2026-06-15  
+**Date**: 2026-09-15  
 **Status**: Accepted
 
 ## Context

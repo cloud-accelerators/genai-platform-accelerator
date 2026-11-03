@@ -1,7 +1,7 @@
 # ADR-009 — Pluggable API Authentication (`authMode`)
 
 **Status:** Accepted  
-**Date:** 2026-06-16  
+**Date:** 2026-09-15  
 **Deciders:** Platform team
 
 ---

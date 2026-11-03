@@ -1,6 +1,6 @@
 # ADR-004: Streaming via API Gateway WebSockets
 
-**Date**: 2026-06-15  
+**Date**: 2026-09-15  
 **Status**: Accepted
 
 ## Context

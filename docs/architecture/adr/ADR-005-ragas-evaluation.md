@@ -1,6 +1,6 @@
 # ADR-005: RAGAS-Style Evaluation Using LLM-as-Evaluator
 
-**Date**: 2026-06-15  
+**Date**: 2026-09-15  
 **Status**: Accepted
 
 ## Context

@@ -1,7 +1,7 @@
 # ADR-014 — WebSocket Push for Async Agent Results
 
 **Status:** Accepted  
-**Date:** 2026-07-15
+**Date:** 2026-09-15
 
 ---
 

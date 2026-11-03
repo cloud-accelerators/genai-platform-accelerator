@@ -1,6 +1,6 @@
 # ADR-002: Semantic Cache Implementation
 
-**Date**: 2026-02-01  
+**Date**: 2026-09-15  
 **Status**: Accepted, with noted migration path
 
 ## Context

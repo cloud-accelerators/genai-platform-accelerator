@@ -1,7 +1,7 @@
 # ADR-007: S3 Vectors as a Pluggable Alternative Vector Store
 
 **Status:** Accepted  
-**Date:** 2026-06-15
+**Date:** 2026-09-15
 
 ---
 
