@@ -512,6 +512,20 @@ def handler(event: dict, context: LambdaContext) -> dict:
             judge_reasoning = judge_result.get("reasoning", "")
             metrics.add_metric("JudgeScore", MetricUnit.Count, judge_score)
 
+        # Every request is audited, escalated or not; "answer" is the model's answer
+        audit_record = {
+            "requestId":  request_id, "userId": user_id,
+            "useCaseId":  use_case_id, "runtime": runtime,
+            "sessionId":  session_id,
+            "query":      query, "answer": answer, "sources": sources,
+            "judgeScore": judge_score, "cacheHit": False,
+            "guardrailIntervened": guardrail_intervened,
+            "modelId":    runtime_result.get("modelUsed", flags["activeModel"]),
+            "inputTokens":  runtime_result.get("inputTokens", 0),
+            "outputTokens": runtime_result.get("outputTokens", 0),
+            "startedAt":  started_at,
+        }
+
         # ── 11. Quality Exception → HITL SFN ─────────────────────────────────
         threshold = flags["judgeConfidenceThreshold"]
         if (flags["enableHitlEscalation"] and not guardrail_intervened
@@ -542,6 +556,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                     "judgeScore": judge_score, "judgeReasoning": judge_reasoning,
                     "sources": sources,
                 })
+            write_audit_record({**audit_record, "escalated": True})
             return success({
                 "requestId": request_id, "useCaseId": use_case_id,
                 "sessionId": session_id,
@@ -561,18 +576,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # ── 13. Audit log ─────────────────────────────────────────────────────
         if not guardrail_intervened:
             metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)
-        write_audit_record({
-            "requestId":  request_id, "userId": user_id,
-            "useCaseId":  use_case_id, "runtime": runtime,
-            "sessionId":  session_id,
-            "query":      query, "answer": answer, "sources": sources,
-            "judgeScore": judge_score, "cacheHit": False,
-            "guardrailIntervened": guardrail_intervened,
-            "modelId":    runtime_result.get("modelUsed", flags["activeModel"]),
-            "inputTokens":  runtime_result.get("inputTokens", 0),
-            "outputTokens": runtime_result.get("outputTokens", 0),
-            "startedAt":  started_at,
-        })
+        write_audit_record({**audit_record, "escalated": False})
 
         sync_payload = {
             "requestId":  request_id,

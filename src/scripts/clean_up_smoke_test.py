@@ -2,14 +2,14 @@
 """Smoke test full clean-up — deletes everything the smoke test created except the test user.
 
 For the three smoke test use cases (smoke-test, smoke-test-hitl, kb-smoke-test)
-only, it deletes:
+only, or the test use cases named with --use-case instead, it deletes:
 
   - their documents under documents/<useCaseId>/, with any Knowledge Base
     metadata files and saved corrections
   - their S3 Vectors indexes, unless another use case uses the same index
   - human reviews, after stopping the workflow of any still pending, and their
     correction files in the feedback bucket
-  - conversation turns, found through the sessions in the audit records
+  - conversation turns, found through the sessions in the audit records and reviews
   - audit records
   - ingestion status records
   - the use cases' registry records (the API's DELETE only marks them inactive)
@@ -26,9 +26,14 @@ traces. See "Clean up" in docs/guides/smoke-test.md.
 Usage:
   python src/scripts/clean_up_smoke_test.py dev            # dry run: lists what would go
   python src/scripts/clean_up_smoke_test.py dev --delete   # deletes it
+  python src/scripts/clean_up_smoke_test.py dev --use-case hitl-demo --delete
+
+--use-case deletes everything belonging to that use case, so only name test use
+cases with it.
 """
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -37,11 +42,19 @@ import boto3
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
-USE_CASES = ["smoke-test", "smoke-test-hitl", "kb-smoke-test"]
+SMOKE_TEST_USE_CASES = ["smoke-test", "smoke-test-hitl", "kb-smoke-test"]
 # The Knowledge Base the Foundation stack creates, and its own index, which the
 # stack deletes; never deleted here
 KNOWLEDGE_BASE_NAME = "accelerator-knowledge-base"
 STACK_INDEXES = {"accelerator-bedrock-kb"}
+
+
+def default_session_id(user_id: str, use_case_id: str) -> str:
+    """The router's session ID for a user and use case when the client sends none.
+
+    Matches ConversationStore.session_id_for in the shared utils.
+    """
+    return hashlib.sha256(f"{user_id}:{use_case_id}".encode()).hexdigest()[:32]
 
 
 def scan_all(table, **kwargs) -> list[dict]:
@@ -56,10 +69,11 @@ def scan_all(table, **kwargs) -> list[dict]:
 
 
 class SmokeTestCleanUp:
-    """Finds and deletes the smoke test's leftovers in one account and Region."""
+    """Finds and deletes test use cases' leftovers in one account and Region."""
 
-    def __init__(self, region: str, account: str, config: dict, dry_run: bool):
+    def __init__(self, region: str, account: str, config: dict, dry_run: bool, use_cases: list[str]):
         self.dry_run = dry_run
+        self.use_cases = use_cases
         self.config = config
         session = boto3.Session(region_name=region)
         dynamodb = session.resource("dynamodb")
@@ -79,9 +93,9 @@ class SmokeTestCleanUp:
     # ── Discovery ────────────────────────────────────────────────────────────
 
     def find_registry_records(self) -> list[dict]:
-        """The smoke test use cases' registry records, active or not."""
+        """The use cases' registry records, active or not."""
         found = []
-        for uc in USE_CASES:
+        for uc in self.use_cases:
             item = self.registry.get_item(Key={"useCaseId": uc}).get("Item")
             if item:
                 found.append(item)
@@ -91,7 +105,7 @@ class SmokeTestCleanUp:
         """Keys under the use cases' documents/ prefixes, including metadata files."""
         keys = []
         paginator = self.s3.get_paginator("list_objects_v2")
-        for uc in USE_CASES:
+        for uc in self.use_cases:
             for page in paginator.paginate(Bucket=self.knowledge_bucket, Prefix=f"documents/{uc}/"):
                 keys += [o["Key"] for o in page.get("Contents", [])]
         return keys
@@ -100,10 +114,10 @@ class SmokeTestCleanUp:
         """S3 Vectors indexes the use cases used that no other use case uses.
 
         Index names come from the registry records, or the use case ID when the
-        record has gone; the smoke test names its index after the use case.
+        record has gone; the test use cases name their index after the use case.
         """
-        candidates = {r.get("knowledgeIndexName") or r["useCaseId"] for r in records} | set(USE_CASES)
-        others = scan_all(self.registry, FilterExpression=~Attr("useCaseId").is_in(USE_CASES),
+        candidates = {r.get("knowledgeIndexName") or r["useCaseId"] for r in records} | set(self.use_cases)
+        others = scan_all(self.registry, FilterExpression=~Attr("useCaseId").is_in(self.use_cases),
                           ProjectionExpression="knowledgeIndexName")
         in_use = {r.get("knowledgeIndexName") for r in others}
         found = []
@@ -131,16 +145,16 @@ class SmokeTestCleanUp:
 
     def find_ingestion_records(self) -> list[str]:
         """Document IDs of ingestion records for files under the use cases' prefixes."""
-        condition = Attr("s3Key").begins_with(f"documents/{USE_CASES[0]}/")
-        for uc in USE_CASES[1:]:
+        condition = Attr("s3Key").begins_with(f"documents/{self.use_cases[0]}/")
+        for uc in self.use_cases[1:]:
             condition = condition | Attr("s3Key").begins_with(f"documents/{uc}/")
         return [i["documentId"] for i in scan_all(self.ingestion, FilterExpression=condition,
                                                   ProjectionExpression="documentId")]
 
     def find_reviews(self) -> list[dict]:
-        """The use cases' reviews, with their status and any waiting workflow's task token."""
-        return scan_all(self.reviews, FilterExpression=Attr("useCaseId").is_in(USE_CASES),
-                        ProjectionExpression="reviewId, #s, taskToken",
+        """The use cases' reviews, with their status, any waiting workflow's task token and the asker."""
+        return scan_all(self.reviews, FilterExpression=Attr("useCaseId").is_in(self.use_cases),
+                        ProjectionExpression="reviewId, #s, taskToken, userId, useCaseId",
                         ExpressionAttributeNames={"#s": "status"})
 
     def find_correction_files(self, reviews: list[dict]) -> list[str]:
@@ -157,13 +171,21 @@ class SmokeTestCleanUp:
 
     def find_audit_records(self) -> list[dict]:
         """Keys and session IDs of the use cases' audit records."""
-        return scan_all(self.metrics, FilterExpression=Attr("useCaseId").is_in(USE_CASES),
+        return scan_all(self.metrics, FilterExpression=Attr("useCaseId").is_in(self.use_cases),
                         ProjectionExpression="pk, sk, sessionId")
 
-    def find_conversation_turns(self, audit_records: list[dict]) -> list[dict]:
-        """Turns in the sessions those audit records belong to."""
+    def find_conversation_turns(self, audit_records: list[dict], reviews: list[dict]) -> list[dict]:
+        """Turns in the sessions of those audit records and reviews.
+
+        Escalated requests weren't audited before the router and async
+        post-processor were fixed, so their sessions are also worked out from
+        the reviews, using the router's default session ID for a user and use case.
+        """
+        session_ids = {r["sessionId"] for r in audit_records if r.get("sessionId")}
+        session_ids |= {default_session_id(r["userId"], r["useCaseId"])
+                        for r in reviews if r.get("userId") and r.get("useCaseId")}
         turns = []
-        for session_id in sorted({r["sessionId"] for r in audit_records if r.get("sessionId")}):
+        for session_id in sorted(session_ids):
             page = self.conversations.query(KeyConditionExpression=Key("sessionId").eq(session_id),
                                             ProjectionExpression="sessionId, turnIndex")
             turns += page.get("Items", [])
@@ -182,10 +204,10 @@ class SmokeTestCleanUp:
         pending     = [r for r in reviews if r.get("status") == "PENDING" and r.get("taskToken")]
         corrections = self.find_correction_files(reviews)
         audit       = self.find_audit_records()
-        turns       = self.find_conversation_turns(audit)
+        turns       = self.find_conversation_turns(audit, reviews)
         ingestion   = self.find_ingestion_records()
 
-        print(f"\nSmoke test leftovers for {', '.join(USE_CASES)}:")
+        print(f"\nLeftovers for {', '.join(self.use_cases)}:")
         print(f"  documents:            {len(documents)}")
         print(f"  S3 Vectors indexes:   {', '.join(indexes) or 'none'}")
         print(f"  Knowledge Base sync:  {kb[0] if kb else 'not needed'}")
@@ -246,9 +268,12 @@ class SmokeTestCleanUp:
 
 def main() -> None:
     """Parse arguments, resolve the account and Region, and run the clean-up."""
-    parser = argparse.ArgumentParser(description="Delete what the smoke test leaves behind.")
+    parser = argparse.ArgumentParser(description="Delete what the smoke test, or another test use case, leaves behind.")
     parser.add_argument("env", nargs="?", default="dev", help="environment name, as in env.<name>.json")
     parser.add_argument("--delete", action="store_true", help="actually delete (default is a dry run)")
+    parser.add_argument("--use-case", action="append", dest="use_cases", metavar="ID",
+                        help="clean up this test use case instead of the smoke test's; repeat for more. "
+                             "Deletes everything belonging to it, so only use it for test use cases")
     args = parser.parse_args()
 
     config_path = Path(__file__).resolve().parents[1] / "infra" / "config" / f"env.{args.env}.json"
@@ -258,7 +283,8 @@ def main() -> None:
     region  = config["region"]
     account = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
 
-    SmokeTestCleanUp(region, account, config, dry_run=not args.delete).run()
+    use_cases = args.use_cases or SMOKE_TEST_USE_CASES
+    SmokeTestCleanUp(region, account, config, dry_run=not args.delete, use_cases=use_cases).run()
 
 
 if __name__ == "__main__":

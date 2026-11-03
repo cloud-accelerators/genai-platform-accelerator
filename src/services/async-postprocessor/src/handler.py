@@ -170,6 +170,19 @@ def handler(event: dict, context: LambdaContext) -> dict:
         judge_reasoning = judge_result.get("reasoning", "")
         metrics.add_metric("JudgeScore", MetricUnit.Count, judge_score)
 
+    # Every request is audited, escalated or not; "answer" is the agent's answer
+    audit_record = {
+        "requestId":  request_id, "userId": user_id,
+        "useCaseId":  use_case_id, "runtime": runtime,
+        "sessionId":  session_id,
+        "query":      query, "answer": answer, "sources": sources,
+        "judgeScore": judge_score, "cacheHit": False,
+        "modelId":    flags["activeModel"],
+        "inputTokens":  runtime_result.get("inputTokens", 0),
+        "outputTokens": runtime_result.get("outputTokens", 0),
+        "startedAt":  started_at,
+    }
+
     # ── 4. HITL escalation ───────────────────────────────────────────────────
     threshold = flags["judgeConfidenceThreshold"]
     if flags["enableHitlEscalation"] and judge_score < threshold:
@@ -195,6 +208,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 }),
             )
 
+        write_audit_record({**audit_record, "escalated": True})
         escalated_answer = ("Your question has been escalated for expert review. "
                             "You will receive a verified answer shortly.")
         _write_result(request_id, "ESCALATED",
@@ -218,17 +232,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     # ── 6. Audit log ─────────────────────────────────────────────────────────
     metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)
-    write_audit_record({
-        "requestId":  request_id, "userId": user_id,
-        "useCaseId":  use_case_id, "runtime": runtime,
-        "sessionId":  session_id,
-        "query":      query, "answer": answer, "sources": sources,
-        "judgeScore": judge_score, "cacheHit": False,
-        "modelId":    flags["activeModel"],
-        "inputTokens":  runtime_result.get("inputTokens", 0),
-        "outputTokens": runtime_result.get("outputTokens", 0),
-        "startedAt":  started_at,
-    })
+    write_audit_record({**audit_record, "escalated": False})
 
     # ── 7. Write result for polling ──────────────────────────────────────────
     completed_payload = {

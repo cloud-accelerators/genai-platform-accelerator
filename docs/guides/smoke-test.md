@@ -324,6 +324,13 @@ python src/scripts/clean_up_smoke_test.py dev
 python src/scripts/clean_up_smoke_test.py dev --delete
 ```
 
+To clean up another test use case instead, such as one created to try the [example frontends](example-frontends.md), name it with `--use-case` (repeat it for more than one). It deletes everything belonging to that use case, so only use it for test use cases:
+
+```bash
+python src/scripts/clean_up_smoke_test.py dev --use-case hitl-demo
+python src/scripts/clean_up_smoke_test.py dev --use-case hitl-demo --delete
+```
+
 **Expect:** the first command prints a count of each kind of leftover, and the second deletes them. If it deleted documents and the deployment has a Knowledge Base, it starts a sync so their chunks leave it; if a sync is already running it says so, and running it again a few minutes later starts one. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first (it ends as failed with `SmokeTestCleanUp`), then deletes the review.
 
 The test user isn't touched. If one exists, delete it and its local files with the last two commands of the clean-up above:

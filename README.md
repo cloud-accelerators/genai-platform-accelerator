@@ -343,7 +343,7 @@ AWS-genai-accelerator/
 │       ├── seed_knowledge_base.py   ← Manual KB seeding CLI
 │       ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
 │       ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
-│       ├── clean_up_smoke_test.py   ← Deletes everything the smoke test created except the test user (full clean-up)
+│       ├── clean_up_smoke_test.py   ← Deletes everything the smoke test (or `--use-case`) created except the test user
 │       ├── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
 │       ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
 │       └── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
