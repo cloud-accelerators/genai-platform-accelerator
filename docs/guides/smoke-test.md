@@ -136,6 +136,8 @@ Then check the side effects:
 
 A repeat of the same question from the same user continues the same session, so it skips the semantic cache by design (`cached: false`).
 
+**If you ran the smoke test in the last 24 hours,** the answer may come from the semantic cache instead: `"cached": true`, no `judgeScore` or `guardrailIntervened`, and possibly an earlier run's `human-correction/…` source. Cached answers last 24 hours and no clean-up removes them, because cache entries don't record their use case. To check the judge path, ask the same thing in different words, for example "Within how many days must the home office allowance be claimed?".
+
 Now check that a guardrail block is handled as a refusal, not an answer:
 
 ```bash
