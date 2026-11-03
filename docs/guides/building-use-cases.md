@@ -556,6 +556,8 @@ Every response passes through the judge before delivery. The judge scores 1–5 
 | `"rag"` (default) | Every claim must be present in the retrieved source chunks | Any use case where answers must come from documents only |
 | `"coherence"` | Answer is relevant, consistent, and free of obvious errors. No document verification. | Use cases that intentionally draw on model knowledge (coding assistant, general Q&A) |
 
+`judgeGroundingMode` decides *whether* answers must come from documents. *Which* documents the judge checks them against is the deployment-wide `judgeGroundingSource` ([Judge grounding source](../configuration.md#judge-grounding-source)): by default the chunks retrieval found, or an independent Knowledge Base search, which always uses `rag`.
+
 ### Confidence thresholds
 
 | Use case type | Recommended threshold |
