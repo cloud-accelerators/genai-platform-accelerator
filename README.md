@@ -373,7 +373,7 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/registry` | List all active use cases |
-| `POST` | `/registry` | Register a new use case |
+| `POST` | `/registry` | Register a use case, or re-register a deregistered one (`409` if one with that ID is active) |
 | `GET` | `/registry/{useCaseId}` | Get use case configuration |
 | `PUT` | `/registry/{useCaseId}` | Update use case configuration |
 | `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) |
