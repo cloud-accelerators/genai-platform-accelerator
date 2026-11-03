@@ -47,9 +47,31 @@ def test_existing_index_is_not_recreated():
     client.create_index.assert_not_called()
 
 
-def test_fallback_delete_queries_with_index_dimension():
+def test_fallback_delete_queries_with_a_valid_vector_of_the_index_dimension():
     store, client = _store(index_exists=True, dimension=512)
-    client.query_vectors.return_value = {"vectors": [{"key": "chunk-1"}]}
+    client.query_vectors.side_effect = [{"vectors": [{"key": "chunk-1"}]}, {"vectors": []}]
 
     assert store.delete_by_document("hr-policies", "doc-1") == 1
-    assert len(client.query_vectors.call_args.kwargs["queryVector"]["float32"]) == 512
+    vector = client.query_vectors.call_args.kwargs["queryVector"]["float32"]
+    assert len(vector) == 512
+    # S3 Vectors rejects an all-zero query vector for a cosine index
+    assert any(vector)
+    assert client.query_vectors.call_args.kwargs["filter"] == {"documentId": {"$eq": "doc-1"}}
+
+
+def test_fallback_delete_repeats_until_no_chunks_are_left():
+    store, client = _store(index_exists=True)
+    pages = [[f"doc-1-{i}" for i in range(100)], [f"doc-1-{i}" for i in range(100, 130)], []]
+    client.query_vectors.side_effect = [{"vectors": [{"key": k} for k in p]} for p in pages]
+
+    assert store.delete_by_document("hr-policies", "doc-1") == 130
+    assert client.delete_vectors.call_count == 2
+
+
+def test_fallback_delete_failure_returns_zero():
+    store, client = _store(index_exists=True)
+    client.query_vectors.side_effect = ClientError(
+        {"Error": {"Code": "ValidationException"}}, "QueryVectors")
+
+    assert store.delete_by_document("hr-policies", "doc-1") == 0
+    client.delete_vectors.assert_not_called()
