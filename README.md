@@ -344,6 +344,7 @@ AWS-genai-accelerator/
 │       ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
 │       ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
 │       ├── clean_up_smoke_test.py   ← Deletes everything the smoke test created except the test user (full clean-up)
+│       ├── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
 │       └── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
 │
 └── docs/
@@ -577,9 +578,9 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 
 | # | Item | Description |
 |---|---|---|
+| 26 | ~~WebSocket connectionId UX~~ | ✅ Done — any message on an open connection gets a reply with its `connectionId` (the `$default` route is two-way), so a client can send it in `POST /query` ([WebSocket push](docs/guides/building-use-cases.md#real-time-results-websocket-push)). |
 | 24 | **Data residency controls** | Model inference already stays in EU Regions through the default `eu.` inference profiles (ADR-017). Still needed for EU deployments: document the single-region constraint, and add S3 Object Lock in compliance mode on the audit and knowledge buckets. |
 | 25 | **CloudWatch Synthetics canary** | No scheduled probe on the full `POST /query` path. A canary running every 5 minutes against a `canary` use case catches availability regressions before real users do. |
-| 26 | **WebSocket connectionId UX** | Clients must pass `connectionId` in the `POST /query` body but have no way to retrieve it. A `GET /ws/connection` endpoint would make the WebSocket push flow self-contained. |
 | 27 | **HITL notification channels** | `hitl-notifier` publishes to SNS topics, so reviewers and users get email only. Production deployments need Slack Incoming Webhooks, Teams Adaptive Cards, or ServiceNow/Jira tickets. |
 | 28 | **SLO/SLI definitions** | Alarm thresholds were set by instinct. Define business-driven SLOs, wire them in `observability.ts`, and document what each alarm means for operators. |
 | 29 | **Customer-managed KMS keys** | All stores use AWS-managed encryption. For HIPAA, FedRAMP, or regulated workloads, add a `kmsKeyArn` option to `AcceleratorConfig`. |

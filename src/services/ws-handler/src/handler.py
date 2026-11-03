@@ -4,13 +4,16 @@ WebSocket Lifecycle Handler — Accelerator WebSocket API.
 Manages WebSocket connection state in DynamoDB:
   $connect    — store connectionId + userId + connectedAt + TTL
   $disconnect — delete connectionId from table
-  $default    — no-op; clients use REST POST /query with connectionId in body
+  $default    — replies with the connection's ID, which the client sends as
+                connectionId in POST /query; the route returns this Lambda's
+                response to the client (returnResponse in orchestration.ts)
 
 $connect is authorised before this runs (a JWT authorizer, or IAM), so userId is
 the signed-in caller, the same ID the REST API sees. The router only pushes
 results to a connection whose userId matches the caller of POST /query.
 """
 
+import json
 import os
 import sys
 import time
@@ -54,9 +57,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
         logger.info("ws_disconnected")
 
     else:
-        # $default — clients do not send messages via WebSocket;
-        # they POST to REST /query with connectionId in the body.
+        # $default — any message asks for the connection's ID. The browser isn't
+        # told it on connect, and needs it as connectionId in POST /query.
         logger.info("ws_default_route")
+        return {"statusCode": 200,
+                "body": json.dumps({"type": "connection", "connectionId": connection_id})}
 
     # WebSocket routes MUST return statusCode 200
     return {"statusCode": 200, "body": "connected"}

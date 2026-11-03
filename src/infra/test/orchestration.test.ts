@@ -503,6 +503,13 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(env.OIDC_AUDIENCE).toBe('mock-client-id');
     });
 
+    it('makes the default route two-way so clients can ask for their connection ID', () => {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+        RouteKey: '$default',
+        RouteResponseSelectionExpression: '$default',
+      });
+    });
+
     it('lets only the router read the connections table to check ownership', () => {
       const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
       const routerPolicy = policies.find(p => JSON.stringify(p.Properties.Roles).includes('RuntimeRouterFn'));

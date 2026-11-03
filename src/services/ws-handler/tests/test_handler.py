@@ -129,6 +129,16 @@ def test_default_route_returns_200():
     assert result["statusCode"] == 200
 
 
+def test_default_route_replies_with_the_connection_id():
+    # The client needs its own ID to send as connectionId in POST /query
+    import json
+
+    import handler
+    with patch("handler.get_dynamodb_resource"):
+        result = handler.handler(_event("$default", connection_id="conn-xyz"), _ctx())
+    assert json.loads(result["body"]) == {"type": "connection", "connectionId": "conn-xyz"}
+
+
 def test_connect_records_the_user_from_the_jwt_authorizer():
     # The $connect authorizer (cognito and oidc modes) passes the caller as
     # authorizer.sub, the same ID the REST API sees, so ownership checks match

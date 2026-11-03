@@ -2,7 +2,7 @@
 
 A step-by-step check that a deployment works from sign-in to answer, and through human review. Run it after a first deploy, and after changes to the API, the runtimes, the shared utilities or permissions. It takes about 15 minutes and costs a few cents in Bedrock calls.
 
-It uses a dedicated test user and two test use cases, `smoke-test` and `smoke-test-hitl`, and cleans them up at the end. If the deployment has a Bedrock Knowledge Base (`vectorStoreBackend: "bedrock-kb"` or `enableBedrockKnowledgeBase: true`), step 7 adds a third, `kb-smoke-test`, on the Knowledge Base. Commands assume the `dev` environment and a zsh or bash shell, run from the repository root in the project's virtual environment (see [Before you start](#before-you-start)).
+It uses a dedicated test user and two test use cases, `smoke-test` and `smoke-test-hitl`, and cleans them up at the end. If the deployment has a Bedrock Knowledge Base (`vectorStoreBackend: "bedrock-kb"` or `enableBedrockKnowledgeBase: true`), step 7 adds a third, `kb-smoke-test`, on the Knowledge Base. Step 8 checks the WebSocket API, where the deployment has one. Commands assume the `dev` environment and a zsh or bash shell, run from the repository root in the project's virtual environment (see [Before you start](#before-you-start)).
 
 Steps 4 and 6 include checks marked **only if the deployment's `vectorStoreBackend` is `bedrock-kb`**. Skip them on the default `s3vectors` backend, including when only some use cases use a Knowledge Base through `enableBedrockKnowledgeBase`; step 7 covers that case.
 
@@ -222,6 +222,37 @@ done
 
 To check the sync handles uploads that arrive together, upload two more documents at once (any short text files) to `documents/kb-smoke-test/`. **Expect:** both reach `COMPLETE`; the second shows `PROCESSING` while the first one's sync runs, then starts its own.
 
+## 8. WebSocket push (if the deployment has a WebSocket API)
+
+Skip this step unless `networkMode` is `regional-waf` and `authMode` is `cognito` or `oidc`; the WebSocket API doesn't exist otherwise ([Network mode](../configuration.md#network-mode)). It checks that the WebSocket API requires a sign-in and pushes a result to the caller's own connection.
+
+First, a connection without a token must be refused. This sends the same handshake a browser does:
+
+```bash
+WS_URL=$(out AcceleratorOrchestration-${ENV} WsApiUrl)
+curl -s -o /dev/null -w "HTTP %{http_code}\n" --max-time 15 \
+  -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" \
+  -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "https://${WS_URL#wss://}"
+```
+
+**Expect:** `HTTP 401`.
+
+Then `src/scripts/websocket_check.py` signs in on the WebSocket with your token from step 2, asks for its connection ID, sends `POST /query` with that `connectionId`, and waits for the result to be pushed. If your token is more than an hour old, rerun step 2 first.
+
+```bash
+python src/scripts/websocket_check.py --ws-url ${WS_URL} --api-url ${API} --token-file ${SECRETS}/id-token
+```
+
+**Expect:**
+
+```
+Connected; connectionId abc123…
+POST /query: HTTP 200, requestId …
+Pushed result received (0 streamed chunks first): 'Based on the provided documents, the home office allowance is…'
+```
+
+The streamed chunk count is more than 0 if streaming is on for the use case (`enableStreaming`). The router only pushes to a connection the caller opened; a query sent with someone else's `connectionId`, or a made-up one, still gets its answer, and the `accelerator-runtime-router` log shows `ws_connection_not_owned`.
+
 ---
 
 ## If a step fails
@@ -240,6 +271,10 @@ To check the sync handles uploads that arrive together, upload two more document
 | Ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
 | Knowledge Base document `COMPLETE` but never in `sources` | Its `.metadata.json` is missing or has another `indexName`, so retrieval's filter excludes it | Upload the document again under `documents/<useCaseId>/` |
 | `400 vectorStoreBackend must be one of` when registering `kb-smoke-test` on `bedrock-kb` | The deployment has no Knowledge Base | Set `enableBedrockKnowledgeBase: true`, deploy Foundation, then Knowledge and Orchestration |
+| `WsApiUrl` is empty in step 8 | The deployment has no WebSocket API (a private `networkMode`, or `api-key` auth) | Skip step 8 |
+| `Connection refused: HTTP 401` in step 8 | The token expired (it lasts an hour) or is for another pool | Rerun step 2 |
+| Connected, but no reply with a `connectionId` | The deployment predates the two-way `$default` route | Redeploy Orchestration |
+| `No pushed result` in step 8 | The router didn't accept the connection as yours, or the push failed | `accelerator-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
 
 ## Clean up
 

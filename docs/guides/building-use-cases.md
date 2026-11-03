@@ -491,6 +491,18 @@ const ws = new WebSocket(`wss://{WS_API_ID}.execute-api.{REGION}.amazonaws.com/l
 
 A connection without a valid token is refused with `401`. The token is only checked when the connection opens, so a connection stays open after the token expires.
 
+**Then get the connection's ID.** API Gateway doesn't tell the client its connection ID, so send any message on the connection; the reply carries it:
+
+```javascript
+ws.onopen = () => ws.send(JSON.stringify({ action: "whoami" }));
+ws.onmessage = (event) => {
+  const message = JSON.parse(event.data);
+  if (message.type === "connection") connectionId = message.connectionId;
+};
+```
+
+`src/scripts/websocket_check.py` shows the whole flow in Python.
+
 **Step 2 — Include `connectionId` in your REST query:**
 
 ```bash

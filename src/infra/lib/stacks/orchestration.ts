@@ -1032,6 +1032,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         },
         defaultRouteOptions: {
           integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsDefault", wsHandlerFn),
+          // Two-way: the handler's reply (the connection's ID) goes back to the client
+          returnResponse: true,
         },
       });
 
