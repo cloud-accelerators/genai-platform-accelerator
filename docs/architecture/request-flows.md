@@ -232,7 +232,7 @@ sequenceDiagram
     SFN->>HN: NotifyExpertAndWait — stores task token, starts 24 h timeout
     HN->>Expert: Email notification with review link
 
-    Note over SFN: ⏸ Paused — WAIT_FOR_TASK_TOKEN (heartbeat every 2 h)
+    Note over SFN: ⏸ Paused — WAIT_FOR_TASK_TOKEN (up to hitlTimeoutHours, default 24 h)
 
     Expert->>HRU: Open review interface
     HRU->>HAPI: GET /hitl/{reviewId}
@@ -249,4 +249,4 @@ sequenceDiagram
     SFN-->>SFN: Done (HitlReviewApproved or HitlReviewRejected)
 ```
 
-**Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). The 2-hour heartbeat detects Lambda hangs before the full timeout fires.
+**Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). There is no heartbeat timeout: nothing sends heartbeats while a reviewer decides, so one would end every review early (an earlier 2-hour heartbeat did, until 2026-11-03).

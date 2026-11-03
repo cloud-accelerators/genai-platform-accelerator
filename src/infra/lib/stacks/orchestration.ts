@@ -803,7 +803,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         "useCaseId.$":     "$.useCaseId",
         "userId.$":        "$.userId",
       }),
-      heartbeatTimeout: sfn.Timeout.duration(cdk.Duration.hours(2)),
+      // No heartbeat timeout: nothing sends heartbeats while a reviewer decides, so
+      // one would end every review at the heartbeat interval instead of this window
       taskTimeout: sfn.Timeout.duration(cdk.Duration.hours(config.hitlTimeoutHours ?? 24)),
       resultPath: "$.reviewDecision",
       comment: "Store task token in DDB, email expert, then pause until send_task_success",
@@ -851,7 +852,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       .otherwise(notifyUserRejected.next(hitlRejected));
 
     notifyExpertAndWait.addCatch(hitlTimeout, {
-      errors: ["States.HeartbeatTimeout", "States.TaskFailed"],
+      errors: ["States.Timeout", "States.HeartbeatTimeout", "States.TaskFailed"],
       resultPath: "$.errorInfo",
     });
 

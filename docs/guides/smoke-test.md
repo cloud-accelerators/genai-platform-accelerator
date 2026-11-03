@@ -267,6 +267,7 @@ The streamed chunk count is more than 0 if streaming is on for the use case (`en
 | `500 "An internal error occurred."` | The router failed | `accelerator-runtime-router` log, `router_unhandled_error` |
 | `escalated: true` on `smoke-test` | The judge scored below the threshold or failed | `accelerator-llm-judge` log; the review's `judgeReasoning` says which |
 | Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `accelerator-hitl-review-api` log, `hitl_review_not_applied` |
+| Review approval returns `409 … isn't ready for a decision yet` | You approved within seconds of the escalation, before the workflow saved its task token | Wait a few seconds and approve again |
 | Guardrail check returns an ordinary answer, or `guardrailIntervened` is missing | The guardrail didn't block it, or the router predates #51 | The guardrail's prompt-attack filter in the Security stack; redeploy Orchestration |
 | Ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
 | Knowledge Base document `COMPLETE` but never in `sources` | Its `.metadata.json` is missing or has another `indexName`, so retrieval's filter excludes it | Upload the document again under `documents/<useCaseId>/` |

@@ -435,6 +435,15 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    it('waits the configured review window with no heartbeat timeout cutting it short', () => {
+      const machine = Object.values(template.findResources('AWS::StepFunctions::StateMachine', {
+        Properties: { StateMachineName: 'accelerator-hitl-workflow' },
+      }))[0] as any;
+      const definition = JSON.stringify(machine.Properties.DefinitionString);
+      expect(definition).not.toContain('HeartbeatSeconds');
+      expect(definition).toContain('States.Timeout');
+    });
+
     it('creates accelerator-agent-execution as a Standard state machine', () => {
       template.hasResourceProperties('AWS::StepFunctions::StateMachine', {
         StateMachineName: 'accelerator-agent-execution',

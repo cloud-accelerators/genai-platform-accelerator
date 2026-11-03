@@ -246,6 +246,22 @@ describe('AcceleratorFoundationStack', () => {
     });
   });
 
+  describe('execute-api VPC endpoint private DNS', () => {
+    // Private DNS sends every *.execute-api address in the VPC to the endpoint,
+    // which blocks the Lambdas' WebSocket pushes in regional-waf mode
+    const executeApiEndpoint = (t: Template) => Object.values(t.findResources('AWS::EC2::VPCEndpoint'))
+      .find((r: any) => JSON.stringify(r.Properties.ServiceName).includes('execute-api')) as any;
+
+    it('is off with regional-waf, so pushes reach the public WebSocket API', () => {
+      expect(executeApiEndpoint(template).Properties.PrivateDnsEnabled).toBe(false);
+    });
+
+    it('is on with the private network modes, which need it to reach the private API', () => {
+      const privateTemplate = buildStack({ ...mockConfig, networkMode: 'private' });
+      expect(executeApiEndpoint(privateTemplate).Properties.PrivateDnsEnabled).toBe(true);
+    });
+  });
+
   describe('Bedrock Knowledge Base — bedrock-kb backend', () => {
     let kbTemplate: Template;
 
