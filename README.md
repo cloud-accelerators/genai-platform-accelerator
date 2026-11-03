@@ -138,6 +138,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `alarmEmailAddress` | Where platform alerts go |
 | `hitlNotificationEmail` | Where human review requests go |
 | `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
+| `frontendUrls` | *(optional)* Addresses of browser UIs that sign in through Cognito, such as the [example frontends](docs/guides/example-frontends.md) run locally |
 
 `env.dev.json` is infrastructure config only — VPC, model IDs, thresholds. Use cases are not defined here; they are registered at runtime via the `/registry` API (see step 6).
 

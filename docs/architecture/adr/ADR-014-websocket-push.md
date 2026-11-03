@@ -47,7 +47,7 @@ flowchart TD
         F["POST /query → 202"]
         G["SFN runs…"]
         H["async-postprocessor:\njudge · cache · audit\nwrite accelerator-async-results DDB"]
-        I["Client polls GET /query/{requestId}\nuntil status = COMPLETE"]
+        I["Client polls GET /query/{requestId}\nuntil status = COMPLETED"]
         F --> G --> H --> I
     end
 
