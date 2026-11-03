@@ -77,7 +77,7 @@ src/
   services/agent-failure-handler/  SFN catch state — writes FAILED to accelerator-async-results, pushes to WebSocket
   services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in accelerator-ws-connections
   services/delete-session/         DELETE /sessions/{sessionId} — GDPR right-to-erasure of conversation turns
-  services/oidc-authorizer/        API Gateway token authorizer for authMode=oidc (validates JWTs against the issuer's JWKS)
+  services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc
   services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
 
   frontend/hitl-review/            Human reviewer UI (React/Vite)

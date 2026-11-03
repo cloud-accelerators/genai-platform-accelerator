@@ -5,6 +5,10 @@ Manages WebSocket connection state in DynamoDB:
   $connect    — store connectionId + userId + connectedAt + TTL
   $disconnect — delete connectionId from table
   $default    — no-op; clients use REST POST /query with connectionId in body
+
+$connect is authorised before this runs (a JWT authorizer, or IAM), so userId is
+the signed-in caller, the same ID the REST API sees. The router only pushes
+results to a connection whose userId matches the caller of POST /query.
 """
 
 import os
@@ -17,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import get_dynamodb_resource, logger, metrics, tracer
+from utils import caller_id, get_dynamodb_resource, logger, metrics, tracer
 
 _WS_TABLE = os.environ.get("WS_CONNECTIONS_TABLE", "accelerator-ws-connections")
 
@@ -32,12 +36,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     logger.append_keys(route_key=route_key, connection_id=connection_id)
 
     if route_key == "$connect":
-        user_id = (
-            event.get("requestContext", {})
-                 .get("authorizer", {})
-                 .get("claims", {})
-                 .get("sub", "anonymous")
-        )
+        user_id = caller_id(event)
         table = get_dynamodb_resource().Table(_WS_TABLE)
         table.put_item(Item={
             "connectionId": connection_id,

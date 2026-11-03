@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import ConversationStore, error, logger, metrics, success, tracer
+from utils import ConversationStore, caller_id, error, logger, metrics, success, tracer
 
 
 @tracer.capture_lambda_handler
@@ -32,12 +32,7 @@ from utils import ConversationStore, error, logger, metrics, success, tracer
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
     session_id = (event.get("pathParameters") or {}).get("sessionId", "")
-    user_id    = (
-        event.get("requestContext", {})
-             .get("authorizer", {})
-             .get("claims", {})
-             .get("sub", "unknown")
-    )
+    user_id    = caller_id(event, default="unknown")
 
     if not session_id:
         return error("sessionId path parameter is required", 400)

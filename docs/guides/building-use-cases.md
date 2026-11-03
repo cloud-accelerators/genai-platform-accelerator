@@ -474,13 +474,22 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 All three async runtimes return HTTP 202 immediately. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
 
+### When it's available
+
+The WebSocket API only exists where it can be secured. API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it isn't created with `networkMode` `private` or `private-alb-waf`, nor with `authMode: "api-key"`, which has no per-user identity to tie a connection to. There, clients poll `GET /query/{requestId}`. The `WsApiUrl` stack output only exists when it's created.
+
 ### How to use it
 
-**Step 1 — Connect** to the WebSocket URL (exported as `AcceleratorOrchestration-{env}.WsApiUrl`):
+**Step 1 — Connect** to the WebSocket URL (exported as `AcceleratorOrchestration-{env}.WsApiUrl`), signed in the same way as the REST API:
+
+- `cognito` and `oidc` auth modes: pass the same token you send to the REST API, the Cognito ID token or your IdP's token, as the `token` query parameter. Browsers can't set headers on a WebSocket connection.
+- `iam` auth mode: sign the connection request with SigV4, as for the REST API.
 
 ```javascript
-const ws = new WebSocket("wss://{WS_API_ID}.execute-api.{REGION}.amazonaws.com/live");
+const ws = new WebSocket(`wss://{WS_API_ID}.execute-api.{REGION}.amazonaws.com/live?token=${idToken}`);
 ```
+
+A connection without a valid token is refused with `401`. The token is only checked when the connection opens, so a connection stays open after the token expires.
 
 **Step 2 — Include `connectionId` in your REST query:**
 
@@ -514,6 +523,8 @@ If escalated to HITL:
 { "type": "result", "requestId": "uuid", "status": "ESCALATED",
   "message": "This response has been escalated for human review." }
 ```
+
+**The `connectionId` must be one you opened.** The router only pushes to a connection opened by the same signed-in user as the query; any other `connectionId` is ignored (logged as `ws_connection_not_owned`), and you get the result by polling as if you'd sent none.
 
 **The `connectionId` is optional.** If omitted, the API behaves exactly as before — async requests return 202 and you poll. Include it only when you want push delivery.
 

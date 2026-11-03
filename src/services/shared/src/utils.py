@@ -1076,6 +1076,29 @@ def write_audit_record(record: dict) -> None:
     })
 
 
+# ── Caller identity ───────────────────────────────────────────────────────────
+def caller_id(event: dict, default: str = "anonymous") -> str:
+    """The signed-in caller's ID from an API Gateway event, in every auth mode.
+
+    Each authMode puts the identity somewhere different in requestContext:
+      cognito  — authorizer.claims.sub (Cognito user pools authorizer)
+      oidc     — authorizer.sub (the JWT Lambda authorizer's context; also the
+                 WebSocket $connect authorizer in cognito and oidc modes)
+      iam      — identity.userArn (SigV4-signed request)
+      api-key  — identity.apiKeyId; every caller with the key is one caller
+    Per-user budgets, sessions and WebSocket ownership all key on this, so the
+    REST and WebSocket APIs must agree on it.
+    """
+    context    = event.get("requestContext") or {}
+    authorizer = context.get("authorizer") or {}
+    identity   = context.get("identity") or {}
+    return ((authorizer.get("claims") or {}).get("sub")
+            or authorizer.get("sub")
+            or identity.get("userArn")
+            or (f"api-key:{identity['apiKeyId']}" if identity.get("apiKeyId") else None)
+            or default)
+
+
 # ── API Gateway response helpers ──────────────────────────────────────────────
 def success(body: Any, status_code: int = 200) -> dict:
     return {

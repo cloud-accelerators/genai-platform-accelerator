@@ -332,7 +332,7 @@ AWS-genai-accelerator/
 │   │   ├── hitl-notifier/           ← Expert + user email notifications
 │   │   ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 right-to-erasure
 │   │   ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
-│   │   ├── oidc-authorizer/         ← Lambda TokenAuthorizer for OIDC JWTs
+│   │   ├── oidc-authorizer/         ← JWT authorizer: REST API for OIDC, WebSocket $connect for Cognito and OIDC
 │   │   └── conftest.py / pytest.ini
 │   │
 │   ├── frontend/
@@ -406,7 +406,7 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
 
 When the Bedrock guardrail blocks the question or answer, `answer` is the guardrail's blocked message, `guardrailIntervened` is `true` and `judgeScore` is `null`. A blocked answer isn't judged, sent for human review, cached or added to the conversation history; it is recorded in the audit log.
 
-**Async runtimes** (`bedrock-agent`, `strands`, `pipeline`) return HTTP 202. Poll `GET /query/{requestId}` until `status` is `COMPLETE` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
+**Async runtimes** (`bedrock-agent`, `strands`, `pipeline`) return HTTP 202. Poll `GET /query/{requestId}` until `status` is `COMPLETE` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. The WebSocket connection is signed in like the REST API, and results only go to the caller's own connection. It's only available with `networkMode: "regional-waf"` and an auth mode other than `api-key`. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
 
 **Idempotency:** send `X-Idempotency-Key: <uuid>` on `POST /query` for sync runtimes. If the same key is received within 5 minutes from the same user, the original response is returned without re-running inference. Use this to safely retry on network timeouts.
 

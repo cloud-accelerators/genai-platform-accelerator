@@ -160,3 +160,30 @@ def test_build_policy_without_claims_has_no_context():
         "arn:aws:execute-api:eu-west-1:111122223333:xyz/prod/GET/query",
     )
     assert "context" not in policy
+
+
+# ── WebSocket $connect (REQUEST authorizer) ───────────────────────────────────
+
+_WS_ARN = "arn:aws:execute-api:eu-west-1:123456789012:ws123/live/$connect"
+
+
+def test_websocket_connect_reads_the_token_query_parameter():
+    import handler
+    mock_cls, _ = _mock_jwks()
+    with patch("handler.PyJWKClient", mock_cls), \
+         patch("handler.jwt.decode", return_value=_CLAIMS) as mock_decode:
+        result = handler.handler({"methodArn": _WS_ARN,
+                                  "queryStringParameters": {"token": "valid.jwt.token"}}, _ctx())
+    assert mock_decode.call_args.args[0] == "valid.jwt.token"
+    assert result["principalId"] == "user-001"
+    assert result["context"]["sub"] == "user-001"
+    assert result["policyDocument"]["Statement"][0]["Resource"] == \
+        "arn:aws:execute-api:eu-west-1:123456789012:ws123/*"
+
+
+def test_websocket_connect_without_a_token_is_unauthorized():
+    import handler
+    mock_cls, _ = _mock_jwks()
+    mock_cls.return_value.get_signing_key_from_jwt.side_effect = pyjwt.DecodeError("no token")
+    with patch("handler.PyJWKClient", mock_cls), pytest.raises(Exception, match="Unauthorized"):
+        handler.handler({"methodArn": _WS_ARN, "queryStringParameters": None}, _ctx())

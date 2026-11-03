@@ -79,6 +79,10 @@ flowchart TD
 - `async-postprocessor` must handle `GoneException` from the Management API cleanly — a stale connection must not fail the SFN task
 - The `connectionId` must be passed through the execution chain (`router → SFN input → async-postprocessor`) — adds a field to the SFN payload contract
 
+**Security (added 2026-11-03):**
+- `$connect` was originally unauthenticated, and the router pushed to any `connectionId` a caller named. `$connect` now requires the same sign-in as the REST API (a JWT in the `token` query parameter for `cognito` and `oidc`, SigV4 for `iam`), the connection is stored against the caller's ID, and the router only pushes to a connection the requesting user owns.
+- The WebSocket API isn't created with the private network modes, since API Gateway can't make it private ([ADR-008](ADR-008-network-mode.md)), nor with `api-key` auth, which has no per-user identity. Polling covers those deployments.
+
 **Invariants:**
 - `accelerator-async-results` is always written, regardless of whether the push succeeds. It is the authoritative record of the result.
 - The polling endpoint (`GET /query/{requestId}`) always works. Push is additive, not a replacement.

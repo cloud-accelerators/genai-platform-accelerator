@@ -16,7 +16,17 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
-from utils import error, get_dynamodb_resource, get_s3_client, get_sfn_client, logger, metrics, success, tracer
+from utils import (
+    caller_id,
+    error,
+    get_dynamodb_resource,
+    get_s3_client,
+    get_sfn_client,
+    logger,
+    metrics,
+    success,
+    tracer,
+)
 
 
 @tracer.capture_method
@@ -143,10 +153,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     http_method = event.get("httpMethod", "GET")
     path_params = event.get("pathParameters") or {}
     review_id   = path_params.get("reviewId")
-    reviewer_id = (event.get("requestContext", {})
-                       .get("authorizer", {})
-                       .get("claims", {})
-                       .get("sub", "unknown"))
+    reviewer_id = caller_id(event, default="unknown")
 
     try:
         if http_method == "GET" and not review_id:

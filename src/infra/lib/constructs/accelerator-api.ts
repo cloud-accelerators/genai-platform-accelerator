@@ -4,14 +4,11 @@ import * as apigateway from "aws-cdk-lib/aws-apigateway";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as iam from "aws-cdk-lib/aws-iam";
-import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
-import { AcceleratorFunction } from "./accelerator-function";
 import { AcceleratorConfig } from "../config";
-import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
-import { serviceCode } from "../service-code";
+import { jwtAuthorizerFunction } from "../jwt-authorizer";
 
 /** Props for {@link AcceleratorApi}. */
 export interface AcceleratorApiProps {
@@ -136,37 +133,11 @@ export class AcceleratorApi extends Construct {
           );
         }
         const cacheTtl = config.oidcJwksCacheTtlSeconds ?? 300;
-        const oidcFn = new AcceleratorFunction(this, "OidcAuthorizerFn", {
-          functionName: "accelerator-oidc-authorizer",
-          runtime: lambda.Runtime.PYTHON_3_12,
-          architecture: lambda.Architecture.ARM_64,
-          timeout: cdk.Duration.seconds(10),
-          memorySize: 256,
-          logGroupRetention: logs.RetentionDays.ONE_YEAR,
-          handler: "src/handler.handler",
-          // PyJWT[crypto] is not in the base Lambda runtime — bundle via Docker
-          code: serviceCode("../services/oidc-authorizer", {
-            bundling: {
-              image: lambda.Runtime.PYTHON_3_12.bundlingImage,
-              command: [
-                "bash", "-c",
-                "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
-              ],
-            },
-          }),
-          layers: [
-            lambda.LayerVersion.fromLayerVersionArn(
-              this, "OidcPowertoolsLayer",
-              POWERTOOLS_LAYER_ARN(stack)
-            ),
-          ],
-          environment: {
-            POWERTOOLS_SERVICE_NAME: "accelerator",
-            POWERTOOLS_LOG_LEVEL:    "INFO",
-            OIDC_ISSUER_URL:         config.oidcIssuerUrl,
-            OIDC_AUDIENCE:           config.oidcAudience,
-            JWKS_CACHE_TTL_SECONDS:  String(cacheTtl),
-          },
+        const oidcFn = jwtAuthorizerFunction(this, "OidcAuthorizerFn", {
+          functionName:    "accelerator-oidc-authorizer",
+          issuerUrl:       config.oidcIssuerUrl,
+          audience:        config.oidcAudience,
+          cacheTtlSeconds: cacheTtl,
         });
         authorizationType = apigateway.AuthorizationType.CUSTOM;
         authorizer = new apigateway.TokenAuthorizer(this, "OidcAuthorizer", {

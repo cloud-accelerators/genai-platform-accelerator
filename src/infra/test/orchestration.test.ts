@@ -105,7 +105,7 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
     ),
     wafAclArn:               '',
     cognitoDomain:           undefined,
-    userPoolClient:          {} as any,
+    userPoolClient:          { userPoolClientId: 'mock-client-id' } as any,
     agentWorkloadIdentityArn: `arn:aws:iam::${ACCOUNT}:role/mock-workload-identity`,
   };
 
@@ -484,6 +484,68 @@ describe('AcceleratorOrchestrationStack', () => {
         AutoDeploy: true,
       });
     });
+
+    it('requires a sign-in on $connect: the Cognito token from the token query parameter', () => {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+        RouteKey: '$connect',
+        AuthorizationType: 'CUSTOM',
+      });
+      template.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', {
+        AuthorizerType: 'REQUEST',
+        IdentitySource: ['route.request.querystring.token'],
+      });
+      const authorizerFn = Object.values(template.findResources('AWS::Lambda::Function', {
+        Properties: { FunctionName: 'accelerator-ws-authorizer' },
+      }))[0] as any;
+      const env = authorizerFn.Properties.Environment.Variables;
+      expect(JSON.stringify(env.OIDC_ISSUER_URL)).toContain('cognito-idp');
+      expect(JSON.stringify(env.OIDC_ISSUER_URL)).toContain('eu-west-1_mockpool');
+      expect(env.OIDC_AUDIENCE).toBe('mock-client-id');
+    });
+
+    it('lets only the router read the connections table to check ownership', () => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
+      const routerPolicy = policies.find(p => JSON.stringify(p.Properties.Roles).includes('RuntimeRouterFn'));
+      expect(JSON.stringify(routerPolicy.Properties.PolicyDocument)).toContain('accelerator-ws-connections');
+    });
+  });
+});
+
+describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
+  const wsApis = (template: Template) =>
+    Object.keys(template.findResources('AWS::ApiGatewayV2::Api')).length;
+
+  it('uses IAM signing on $connect in iam auth mode', () => {
+    const template = build({ authMode: 'iam' });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: '$connect',
+      AuthorizationType: 'AWS_IAM',
+    });
+  });
+
+  it('checks the OIDC issuer and audience in oidc auth mode', () => {
+    const template = build({
+      authMode: 'oidc', oidcIssuerUrl: 'https://login.example.com/tenant/v2.0', oidcAudience: 'api-client',
+    });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-ws-authorizer',
+      Environment: { Variables: Match.objectLike({
+        OIDC_ISSUER_URL: 'https://login.example.com/tenant/v2.0', OIDC_AUDIENCE: 'api-client',
+      }) },
+    });
+  });
+
+  it('has no WebSocket API in api-key auth mode', () => {
+    expect(wsApis(build({ authMode: 'api-key' }))).toBe(0);
+  });
+
+  it('has no WebSocket API in the private network mode', () => {
+    const template = build({ networkMode: 'private' });
+    expect(wsApis(template)).toBe(0);
+    const router = Object.values(template.findResources('AWS::Lambda::Function', {
+      Properties: { FunctionName: 'accelerator-runtime-router' },
+    }))[0] as any;
+    expect(router.Properties.Environment.Variables.WS_CALLBACK_URL).toBeUndefined();
   });
 });
 
