@@ -3,9 +3,9 @@ Feedback Loop Lambda — indexes approved human corrections into the use case's 
 
 Triggered via SQS (accelerator-feedback-queue) by S3 PutObject on the feedback
 bucket prefix corrections/. Each correction is embedded and written through the
-configured vector store (S3 Vectors or OpenSearch Serverless) into the index the
-use case retrieves from, so later queries can find the verified answer. The HITL
-record is then marked RESOLVED.
+use case's vector store (its vectorStoreBackend, or else the deployment's) into
+the index it retrieves from, so later queries can find the verified answer. The
+HITL record is then marked RESOLVED.
 
 With the bedrock-kb backend there's no index to write to, so the correction is
 saved as a text document under the use case's documents/ prefix in the knowledge
@@ -29,6 +29,7 @@ from utils import (
     logger,
     metrics,
     tracer,
+    vector_store_backend,
 )
 
 # Same fallback as ingestion and simple-rag, so corrections land where queries look
@@ -50,17 +51,16 @@ def _s3_records(event: dict) -> list[dict]:
     return [r for r in records if r.get("Event") != "s3:TestEvent"]
 
 
-def _index_name_for(use_case_id: str | None) -> str:
-    """Return the use case's knowledgeIndexName from the registry, or the default index."""
+def _use_case(use_case_id: str | None) -> dict:
+    """Return the use case's registry entry, or {} so the defaults apply."""
     if not use_case_id:
-        return DEFAULT_INDEX
+        return {}
     try:
         table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
-        item  = table.get_item(Key={"useCaseId": use_case_id}).get("Item", {})
-        return item.get("knowledgeIndexName", DEFAULT_INDEX)
+        return table.get_item(Key={"useCaseId": use_case_id}).get("Item", {})
     except Exception:
         logger.exception("registry_lookup_failed")
-        return DEFAULT_INDEX
+        return {}
 
 
 @tracer.capture_lambda_handler
@@ -79,17 +79,19 @@ def handler(event: dict, context: LambdaContext) -> dict:
         correction  = json.loads(obj["Body"].read())
         review_id   = correction.get("reviewId")
         use_case_id = correction.get("useCaseId")
-        index_name  = _index_name_for(use_case_id)
+        use_case    = _use_case(use_case_id)
+        index_name  = use_case.get("knowledgeIndexName", DEFAULT_INDEX)
+        backend     = vector_store_backend(use_case)
 
         logger.append_keys(review_id=review_id, use_case_id=use_case_id)
-        logger.info("feedback_loop_processing", extra={"index": index_name})
+        logger.info("feedback_loop_processing", extra={"index": index_name, "backend": backend})
 
         original_query   = correction.get("originalQuery", "")
         corrected_answer = correction.get("correctedAnswer", "")
         combined_text    = f"Q: {original_query}\nA: {corrected_answer}"
         doc_id           = f"correction-{review_id}"
 
-        if os.environ.get("VECTOR_STORE_BACKEND") == "bedrock-kb":
+        if backend == "bedrock-kb":
             # Outside a try: an S3 failure fails the message so SQS retries it
             _save_correction_document(s3, use_case_id, doc_id, combined_text)
             metrics.add_metric("CorrectionsIndexed", MetricUnit.Count, 1)
@@ -101,7 +103,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         embedding = get_embedding(combined_text)
 
         try:
-            get_vector_store().index_chunk(index_name, doc_id, {
+            get_vector_store(backend).index_chunk(index_name, doc_id, {
                 "documentId":      doc_id,
                 "useCaseId":       use_case_id or "",
                 "text":            combined_text,

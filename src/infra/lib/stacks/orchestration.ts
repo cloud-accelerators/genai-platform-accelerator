@@ -969,8 +969,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // ── IAM: Bedrock Knowledge Bases ingestion (conditional) ─────────────────
     // Retrieval permissions are in the Knowledge stack, with inbound-rag and llm-judge
-    if (config.vectorStoreBackend === "bedrock-kb" && fo.bedrockKnowledgeBaseId
-        && fo.bedrockKnowledgeBaseDataSourceId) {
+    if (fo.bedrockKnowledgeBaseId && fo.bedrockKnowledgeBaseDataSourceId) {
       ingestionFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "BedrockKBStartIngestion",
         actions: ["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],

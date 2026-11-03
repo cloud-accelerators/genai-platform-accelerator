@@ -98,3 +98,51 @@ def test_create_pipeline_use_case_stores_pipeline_field(monkeypatch):
     item = mock_table.put_item.call_args.kwargs["Item"]
     assert item["pipeline"] == PIPELINE_STEPS
     assert "steps" not in item
+
+# ── vectorStoreBackend ────────────────────────────────────────────────────────
+# A use case may choose any backend the deployment created: its default, S3
+# Vectors when the bucket exists, Bedrock KB when a Knowledge Base is configured.
+
+@pytest.fixture
+def s3vectors_with_kb(monkeypatch):
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
+    monkeypatch.setenv("S3_VECTOR_BUCKET_NAME", "accelerator-vectors-test")
+    monkeypatch.setenv("BEDROCK_KB_ID", "KB123")
+
+@pytest.mark.parametrize("backend", ["s3vectors", "bedrock-kb"])
+def test_validate_accepts_a_backend_the_deployment_created(s3vectors_with_kb, backend):
+    from handler import _validate
+    assert _validate({"useCaseId": "x", "runtime": "simple-rag", "vectorStoreBackend": backend}) is None
+
+def test_validate_rejects_a_backend_the_deployment_did_not_create(s3vectors_with_kb):
+    from handler import _validate
+    err = _validate({"useCaseId": "x", "runtime": "simple-rag", "vectorStoreBackend": "opensearch"})
+    assert err == "vectorStoreBackend must be one of: bedrock-kb, s3vectors"
+
+def test_validate_rejects_bedrock_kb_without_a_knowledge_base(monkeypatch):
+    from handler import _validate
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
+    monkeypatch.setenv("S3_VECTOR_BUCKET_NAME", "accelerator-vectors-test")
+    monkeypatch.setenv("BEDROCK_KB_ID", "")
+    err = _validate({"useCaseId": "x", "runtime": "simple-rag", "vectorStoreBackend": "bedrock-kb"})
+    assert err is not None
+
+def test_create_stores_the_backend(s3vectors_with_kb, monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    handler.create_use_case({"useCaseId": "x", "runtime": "simple-rag",
+                             "vectorStoreBackend": "bedrock-kb"})
+
+    assert mock_table.put_item.call_args.kwargs["Item"]["vectorStoreBackend"] == "bedrock-kb"
+
+def test_update_rejects_an_unavailable_backend(s3vectors_with_kb, monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    result = handler.update_use_case("x", {"vectorStoreBackend": "opensearch"})
+
+    assert result["statusCode"] == 400
+    mock_table.update_item.assert_not_called()

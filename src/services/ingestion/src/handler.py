@@ -13,7 +13,8 @@ Also handles:
   - DOCX extraction via python-docx
   - Stale chunk invalidation when a document is re-uploaded
   - Ingestion status tracking in DynamoDB
-  - Pluggable vector store: opensearch | s3vectors | bedrock-kb
+  - Pluggable vector store: opensearch | s3vectors | bedrock-kb, chosen by the
+    use case's vectorStoreBackend or else the deployment's
 
 bedrock-kb mode: skips custom chunking/embedding/indexing entirely.
 BKB handles these steps internally. The Lambda writes a metadata file next to
@@ -51,9 +52,10 @@ from utils import (
     logger,
     metrics,
     tracer,
+    vector_store_backend,
 )
 
-DEFAULT_INDEX             = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
+DEFAULT_INDEX            = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 CHUNK_SIZE                = int(os.environ.get("CHUNK_SIZE", "500"))
 CHUNK_OVERLAP             = int(os.environ.get("CHUNK_OVERLAP", "50"))
 BEDROCK_KB_ID             = os.environ.get("BEDROCK_KB_ID", "")
@@ -338,10 +340,11 @@ def ingest_document(bucket: str, key: str,
         index_name  = uc_item.get("knowledgeIndexName", DEFAULT_INDEX)
         strategy    = uc_item.get("chunkStrategy", os.environ.get("DEFAULT_CHUNK_STRATEGY", "semantic"))
     except Exception:
+        uc_item     = {}
         index_name  = DEFAULT_INDEX
         strategy    = "semantic"
 
-    backend = os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
+    backend = vector_store_backend(uc_item)
     logger.info("ingestion_start", extra=dict(
         doc_id=doc_id, key=key, index=index_name,
         strategy=strategy, backend=backend))
@@ -367,7 +370,7 @@ def ingest_document(bucket: str, key: str,
         logger.info("text_extracted", extra=dict(chars=len(text)))
 
         # Delete stale chunks from previous ingestion of same document
-        vector_store = get_vector_store()
+        vector_store = get_vector_store(backend)
         # For S3 Vectors, retrieve previously stored chunk keys from DynamoDB
         existing_chunk_keys: list[str] | None = None
         if backend == "s3vectors":

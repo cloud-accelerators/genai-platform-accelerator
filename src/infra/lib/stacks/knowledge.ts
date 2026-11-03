@@ -212,7 +212,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // The functions that call bedrock-agent-runtime:Retrieve live in this stack
     const kbArn = (kbId: string) =>
       `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${kbId}`;
-    if (config.vectorStoreBackend === "bedrock-kb" && fo.bedrockKnowledgeBaseId) {
+    if (fo.bedrockKnowledgeBaseId) {    // bedrock-kb, or enableBedrockKnowledgeBase
       inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "BedrockKBRetrieve",
         actions: ["bedrock:Retrieve"],

@@ -115,7 +115,7 @@ See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
 
 ## Vector store (retrieval backend)
 
-Both ingestion and retrieval use the same backend — switch the setting once and both Lambdas (`ingestion` and `inbound-rag`) pick it up automatically.
+`vectorStoreBackend` sets the deployment's backend. Ingestion, retrieval (`inbound-rag`) and the feedback loop all use it, unless a use case chooses another (see [Per-use-case backends](#per-use-case-backends) below).
 
 | Backend | Cost model | Query latency | Chunking control | Best for |
 |---|---|---|---|---|
@@ -140,8 +140,9 @@ Both ingestion and retrieval use the same backend — switch the setting once an
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global only (infra) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and for `bedrock-kb` unless `bedrockKnowledgeBaseId` is set. `BedrockAgentUseCase` knowledge bases use whichever exists — with an existing Knowledge Base the IT Service Desk example isn't deployed. |
-| `bedrockKnowledgeBaseId` | string | — | Global | Optional, `bedrock-kb` only. An existing Knowledge Base to use instead of creating one. |
+| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global → per-use-case (`vectorStoreBackend`) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and with a stack-created Knowledge Base. `BedrockAgentUseCase` knowledge bases use whichever exists — with an existing Knowledge Base the IT Service Desk example isn't deployed. |
+| `enableBedrockKnowledgeBase` | boolean | `false` | Global | Also provide a Knowledge Base when `vectorStoreBackend` is another backend, so individual use cases can choose `bedrock-kb`. |
+| `bedrockKnowledgeBaseId` | string | — | Global | Optional. An existing Knowledge Base to use, with `bedrock-kb` or `enableBedrockKnowledgeBase`, instead of creating one. |
 | `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
 
 **The Knowledge Base the stack creates** (`accelerator-knowledge-base`) stores its vectors in an `accelerator-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `foundation.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
@@ -153,6 +154,19 @@ Both ingestion and retrieval use the same backend — switch the setting once an
 **Ingestion status** in `accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console.
 
 **Human corrections.** The feedback loop saves an approved correction as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
+
+### Per-use-case backends
+
+A use case can store its documents in a different backend from the deployment's by setting `vectorStoreBackend` in its registry entry (`POST /registry`, or the `SimpleRagUseCase` construct's prop). Ingestion, retrieval and the feedback loop then use that backend for its documents. It must be a backend the deployment created, and the registry API rejects any other:
+
+| Deployment | Use cases can choose |
+|---|---|
+| `s3vectors` | `s3vectors`; plus `bedrock-kb` with `enableBedrockKnowledgeBase: true` |
+| `bedrock-kb`, Knowledge Base created by the stack | `bedrock-kb` or `s3vectors` (the Knowledge Base's bucket) |
+| `bedrock-kb`, existing Knowledge Base | `bedrock-kb` |
+| `opensearch` | `opensearch`; plus `bedrock-kb` and `s3vectors` with `enableBedrockKnowledgeBase: true` |
+
+OpenSearch Serverless can only be the deployment's backend, because the collection costs about $350/month whether one use case uses it or all of them. Changing a use case's backend doesn't move its documents: upload them again afterwards. Agent runtimes that call `inbound-rag` directly (Strands tools) don't send the use case's backend, so they search the deployment's.
 
 ---
 

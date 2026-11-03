@@ -49,7 +49,7 @@ def test_s3vectors_backend_returns_chunks(monkeypatch):
     mock_store = MagicMock()
     mock_store.query.return_value = (_MOCK_CHUNKS, _MOCK_SOURCES)
     monkeypatch.setattr("handler.get_embedding", lambda q: [0.1] * 256)
-    monkeypatch.setattr("handler.get_vector_store", lambda: mock_store)
+    monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
     monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
 
     result = handler.handler({"query": "parental leave"}, _ctx())
@@ -63,7 +63,7 @@ def test_opensearch_backend_returns_chunks(monkeypatch):
     mock_store = MagicMock()
     mock_store.query.return_value = (_MOCK_CHUNKS, _MOCK_SOURCES)
     monkeypatch.setattr("handler.get_embedding", lambda q: [0.2] * 256)
-    monkeypatch.setattr("handler.get_vector_store", lambda: mock_store)
+    monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
     monkeypatch.setenv("VECTOR_STORE_BACKEND", "opensearch")
 
     result = handler.handler({"query": "parental leave", "topK": 3}, _ctx())
@@ -76,7 +76,7 @@ def test_custom_index_name_is_passed_through(monkeypatch):
     mock_store = MagicMock()
     mock_store.query.return_value = ([], [])
     monkeypatch.setattr("handler.get_embedding", lambda q: [0.0] * 256)
-    monkeypatch.setattr("handler.get_vector_store", lambda: mock_store)
+    monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
 
     handler.handler({"query": "q", "indexName": "my-custom-index"}, _ctx())
     mock_store.query.assert_called_once_with("my-custom-index", [0.0] * 256, 5)
@@ -109,6 +109,23 @@ def test_bedrock_kb_backend_calls_retrieve_api(monkeypatch):
     # One KB serves every use case; the indexName metadata keeps them apart
     search = mock_client.retrieve.call_args.kwargs["retrievalConfiguration"]["vectorSearchConfiguration"]
     assert search["filter"] == {"equals": {"key": "indexName", "value": "hr-index"}}
+
+
+def test_event_backend_overrides_the_deployment_default(monkeypatch):
+    # simple-rag sends the use case's vectorStoreBackend; the deployment is s3vectors
+    import handler
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
+    monkeypatch.setattr(handler, "BEDROCK_KB_ID", "kb-abc123")
+    mock_client = MagicMock()
+    mock_client.retrieve.return_value = {"retrievalResults": []}
+    monkeypatch.setattr("handler._get_bedrock_agent_runtime", lambda: mock_client)
+    store = MagicMock()
+    monkeypatch.setattr("handler.get_vector_store", store)
+
+    handler.handler({"query": "q", "indexName": "hr-index", "vectorStoreBackend": "bedrock-kb"}, _ctx())
+
+    mock_client.retrieve.assert_called_once()
+    store.assert_not_called()
 
 
 def test_bedrock_kb_backend_raises_without_kb_id(monkeypatch):

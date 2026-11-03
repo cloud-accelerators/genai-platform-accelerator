@@ -21,6 +21,8 @@ Use-case schema stored in DynamoDB:
     "tags":                     ["hr", "policies"],      # optional free-form tags
     "runtime":                  "simple-rag" | "bedrock-agent" | "strands" | "pipeline",
     "knowledgeIndexName":       "hr-knowledge",          # simple-rag
+    "vectorStoreBackend":       "bedrock-kb",            # optional: s3vectors | bedrock-kb,
+                                                         # if the deployment created it
     "promptId":                 "XXXXXXXXXX",            # Bedrock Prompt Management ID
     "promptVersion":            "1",                     # Bedrock prompt version (default "1")
     "systemPrompt":             "You are...",            # fallback if no promptId
@@ -55,9 +57,28 @@ from datetime import UTC, datetime
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import error, get_dynamodb_resource, logger, metrics, success, tracer
+from utils import (
+    available_vector_store_backends,
+    error,
+    get_dynamodb_resource,
+    logger,
+    metrics,
+    success,
+    tracer,
+)
 
 VALID_RUNTIMES = {"simple-rag", "bedrock-agent", "strands", "pipeline"}
+
+
+def _validate_backend(body: dict) -> str | None:
+    """Reject a vectorStoreBackend this deployment didn't create."""
+    backend = body.get("vectorStoreBackend")
+    if backend is None:
+        return None
+    available = available_vector_store_backends()
+    if backend not in available:
+        return f"vectorStoreBackend must be one of: {', '.join(sorted(available))}"
+    return None
 
 
 def _table():
@@ -82,7 +103,7 @@ def _validate(body: dict) -> str | None:
         steps = body.get("pipeline")
         if not steps or not isinstance(steps, list) or len(steps) == 0:
             return "pipeline (non-empty list of {stepId, useCaseId, description}) is required for pipeline runtime"
-    return None
+    return _validate_backend(body)
 
 
 @tracer.capture_method
@@ -115,7 +136,8 @@ def create_use_case(body: dict) -> dict:
         "tags":                     body.get("tags", []),
         "runtime":                  body["runtime"],
         "knowledgeIndexName":       body.get("knowledgeIndexName", "accelerator-knowledge"),
-        "promptId":                 body.get("promptId"),
+        "vectorStoreBackend":       body.get("vectorStoreBackend"),
+        "promptId":                body.get("promptId"),
         "promptVersion":            body.get("promptVersion", "1"),
         "systemPrompt":             body.get("systemPrompt"),
         "judgePromptId":            body.get("judgePromptId"),
@@ -150,12 +172,15 @@ def create_use_case(body: dict) -> dict:
 
 @tracer.capture_method
 def update_use_case(use_case_id: str, body: dict) -> dict:
+    err = _validate_backend(body)
+    if err:
+        return error(err, 400)
     now   = datetime.now(UTC).isoformat()
     table = _table()
 
     # Build update expression dynamically from provided fields
     updatable = ["displayName", "description", "category", "tags",
-                 "runtime", "knowledgeIndexName",
+                 "runtime", "knowledgeIndexName", "vectorStoreBackend",
                  "promptId", "promptVersion", "systemPrompt",
                  "judgePromptId", "judgePromptVersion",
                  "ragTopK", "bedrockAgentId", "bedrockAgentAliasId",

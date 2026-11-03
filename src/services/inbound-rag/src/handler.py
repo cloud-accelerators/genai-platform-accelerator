@@ -1,7 +1,8 @@
 """
 Inbound RAG Lambda — kNN semantic search via the configured vector store backend.
 
-Supports: s3vectors (default) | opensearch | bedrock-kb — selected by VECTOR_STORE_BACKEND.
+Supports: s3vectors (default) | opensearch | bedrock-kb — the event's vectorStoreBackend
+(the use case's, sent by simple-rag) or else the deployment's VECTOR_STORE_BACKEND.
 
 bedrock-kb mode delegates retrieval entirely to Amazon Bedrock Knowledge Bases via
 the bedrock-agent-runtime:Retrieve API. BKB handles its own embedding and kNN search;
@@ -66,18 +67,18 @@ def _retrieve_from_bkb(query: str, top_k: int, kb_id: str,
 
 
 @tracer.capture_method
-def retrieve_chunks(query: str, top_k: int,
-                    index_name: str = INDEX_NAME) -> tuple[list[dict], list[str]]:
-    backend = os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
+def retrieve_chunks(query: str, top_k: int, index_name: str = INDEX_NAME,
+                    backend: str | None = None) -> tuple[list[dict], list[str]]:
+    backend = backend or os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
 
     if backend == "bedrock-kb":
         kb_id = BEDROCK_KB_ID
         if not kb_id:
-            raise ValueError("BEDROCK_KB_ID env var is required when VECTOR_STORE_BACKEND=bedrock-kb")
+            raise ValueError("BEDROCK_KB_ID env var is required for the bedrock-kb backend")
         return _retrieve_from_bkb(query, top_k, kb_id, index_name)
 
     query_vector    = get_embedding(query)
-    store           = get_vector_store()
+    store           = get_vector_store(backend)
     chunks, sources = store.query(index_name, query_vector, top_k)
 
     logger.info("rag_retrieval_complete",
@@ -93,12 +94,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
     query      = event.get("query", "")
     top_k      = int(event.get("topK", os.environ.get("RAG_TOP_K", "5")))
     index_name = event.get("indexName", INDEX_NAME)
+    backend    = event.get("vectorStoreBackend")
 
     if not query:
         return {"chunks": [], "sources": []}
 
     try:
-        chunks, sources = retrieve_chunks(query, top_k, index_name)
+        chunks, sources = retrieve_chunks(query, top_k, index_name, backend)
         return {"chunks": chunks, "sources": sources}
     except Exception:
         logger.exception("rag_retrieval_error")
