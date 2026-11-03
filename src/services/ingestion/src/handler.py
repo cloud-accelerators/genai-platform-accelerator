@@ -350,6 +350,16 @@ def ingest_document(bucket: str, key: str,
         strategy=strategy, backend=backend))
 
     ing_table = get_dynamodb_resource().Table(os.environ["INGESTION_TABLE"])
+    # For S3 Vectors, the chunk keys from the last ingestion of this document,
+    # so its stale chunks can be deleted. Read before put_item replaces the record.
+    existing_chunk_keys: list[str] | None = None
+    if backend == "s3vectors":
+        try:
+            prev = ing_table.get_item(Key={"documentId": doc_id}).get("Item", {})
+            existing_chunk_keys = prev.get("chunkKeys") or None
+        except Exception:
+            logger.exception("previous_chunk_keys_lookup_failed")
+
     now       = datetime.now(UTC).isoformat()
     ing_table.put_item(Item={
         "documentId": doc_id, "s3Key": key, "bucket": bucket,
@@ -371,14 +381,6 @@ def ingest_document(bucket: str, key: str,
 
         # Delete stale chunks from previous ingestion of same document
         vector_store = get_vector_store(backend)
-        # For S3 Vectors, retrieve previously stored chunk keys from DynamoDB
-        existing_chunk_keys: list[str] | None = None
-        if backend == "s3vectors":
-            try:
-                prev = ing_table.get_item(Key={"documentId": doc_id}).get("Item", {})
-                existing_chunk_keys = prev.get("chunkKeys") or None
-            except Exception:
-                pass
         deleted = vector_store.delete_by_document(index_name, doc_id,
                                                   chunk_keys=existing_chunk_keys)
         if deleted:
