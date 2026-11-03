@@ -55,6 +55,20 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       userPool = newPool;
     }
 
+    // Browser UIs (frontendUrls) sign in through the Cognito hosted login page, which
+    // only sends the user back to a callback URL listed on the app client.
+    const frontendUrls = props.config.frontendUrls ?? [];
+    if (frontendUrls.length > 0 && props.config.authMode !== "cognito") {
+      throw new Error(
+        "frontendUrls needs authMode 'cognito': the example UIs sign in through the Cognito hosted login page"
+      );
+    }
+    if (frontendUrls.length > 0 && props.config.cognitoUserPoolId && !props.config.cognitoUserPoolDomainPrefix) {
+      throw new Error(
+        "frontendUrls with an existing user pool (cognitoUserPoolId) needs cognitoUserPoolDomainPrefix: the pool's existing Cognito domain"
+      );
+    }
+
     const userPoolClient = new cognito.UserPoolClient(this, "UserPoolClient", {
       userPool,
       authFlows: {
@@ -64,6 +78,15 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       accessTokenValidity: cdk.Duration.hours(1),
       refreshTokenValidity: cdk.Duration.days(7),
       preventUserExistenceErrors: true,
+      ...(frontendUrls.length > 0 ? {
+        oAuth: {
+          flows: { authorizationCodeGrant: true },
+          scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
+          callbackUrls: frontendUrls,
+          logoutUrls: frontendUrls,
+        },
+        supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.COGNITO],
+      } : {}),
     });
 
     // ── WAF Web ACL ─────────────────────────────────────────────────────────
@@ -134,9 +157,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       ],
     });
 
-    // Cognito domain — required by ALB OIDC authentication in private-alb-waf mode
+    // Cognito domain — hosts the sign-in page used by ALB OIDC authentication in
+    // private-alb-waf mode and by browser UIs listed in frontendUrls
     let cognitoDomain: cognito.IUserPoolDomain | undefined;
-    if (props.config.networkMode === "private-alb-waf") {
+    if (props.config.networkMode === "private-alb-waf" || frontendUrls.length > 0) {
       const domainPrefix = props.config.cognitoUserPoolDomainPrefix
         ?? `accelerator-${this.account}`;
       cognitoDomain = props.config.cognitoUserPoolId
@@ -144,6 +168,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
         : (userPool as cognito.UserPool).addDomain("AlbOidcDomain", {
             cognitoDomain: { domainPrefix },
           });
+      new cdk.CfnOutput(this, "CognitoHostedUiDomain", {
+        value: `https://${domainPrefix}.auth.${this.region}.amazoncognito.com`,
+        description: "Cognito hosted sign-in domain (cognitoDomain in the example UIs' config.js)",
+      });
     }
 
     // ── Bedrock Guardrail (CloudFormation custom resource) ──────────────────

@@ -101,10 +101,23 @@ export class AcceleratorApi extends Construct {
       },
       defaultCorsPreflightOptions: {
         allowOrigins: apigateway.Cors.ALL_ORIGINS,
-        allowMethods: ["POST", "GET", "OPTIONS"],
-        allowHeaders: ["Content-Type", "Authorization"],
+        allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allowHeaders: ["Content-Type", "Authorization", "X-Idempotency-Key", "X-Api-Key"],
       },
     });
+
+    // Errors API Gateway returns itself (a 401 from the authorizer, a 403 from WAF or
+    // the resource policy, a 429 from throttling) need the CORS header too, or a
+    // browser hides the status code from the page.
+    for (const [id, type] of [
+      ["Default4xx", apigateway.ResponseType.DEFAULT_4XX],
+      ["Default5xx", apigateway.ResponseType.DEFAULT_5XX],
+    ] as const) {
+      api.addGatewayResponse(id, {
+        type,
+        responseHeaders: { "Access-Control-Allow-Origin": "'*'" },
+      });
+    }
 
     // WAF association — only supported on REGIONAL endpoints (AWS limitation)
     if (networkMode === "regional-waf") {

@@ -150,6 +150,18 @@ describe('ChatScreen', () => {
     expect(screen.getByText(/How can I help/i)).toBeInTheDocument();
   });
 
+  it('opens on the first use case when the configured one is not registered', async () => {
+    vi.mocked(listUseCases).mockResolvedValue([
+      { useCaseId: 'hr-assistant', displayName: 'HR Assistant', runtime: 'simple-rag', active: true },
+      { useCaseId: 'research', displayName: 'Research', runtime: 'strands', active: true },
+    ]);
+
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('hr-assistant'));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('HR Assistant');
+  });
+
   it('populates input from a suggestion click', async () => {
     vi.mocked(sendQuery).mockReturnValue(new Promise(() => {}));
     render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);

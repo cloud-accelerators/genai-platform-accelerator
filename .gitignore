@@ -27,6 +27,7 @@ src/infra/config/env.ci.json
 .env
 .env.*
 !.env.example
+src/frontend/*/public/config.js
 
 # AWS
 .aws-sam/
