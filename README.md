@@ -297,7 +297,7 @@ AWS-genai-accelerator/
 │   │       ├── config.ts            ← TypeScript types for all config
 │   │       ├── constructs/          ← SimpleRagUseCase, BedrockAgentUseCase, StrandsUseCase, MultiAgentPipeline
 │   │       └── stacks/
-│   │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors, ECR, AgentCore Memory
+│   │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
 │   │           ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
 │   │           ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
 │   │           ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval

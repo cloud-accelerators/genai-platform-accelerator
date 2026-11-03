@@ -245,4 +245,68 @@ describe('AcceleratorFoundationStack', () => {
       expect(JSON.stringify(osTemplate.findResources('AWS::EC2::VPCEndpoint'))).toContain('.aoss');
     });
   });
+
+  describe('Bedrock Knowledge Base — bedrock-kb backend', () => {
+    let kbTemplate: Template;
+
+    beforeAll(() => {
+      kbTemplate = buildStack({
+        ...mockConfig, vectorStoreBackend: 'bedrock-kb', embeddingModelId: 'amazon.titan-embed-text-v2:0',
+      });
+    });
+
+    it('keeps the S3 Vectors bucket, so switching backends does not delete it', () => {
+      kbTemplate.resourceCountIs('AWS::S3Vectors::VectorBucket', 1);
+    });
+
+    it('creates an index sized for the embedding model with Bedrock fields non-filterable', () => {
+      kbTemplate.hasResourceProperties('AWS::S3Vectors::Index', {
+        IndexName: 'accelerator-bedrock-kb',
+        Dimension: 1024,
+        MetadataConfiguration: {
+          NonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT', 'AMAZON_BEDROCK_METADATA'],
+        },
+      });
+    });
+
+    it('creates the knowledge base on S3 Vectors', () => {
+      kbTemplate.hasResourceProperties('AWS::Bedrock::KnowledgeBase', {
+        StorageConfiguration: { Type: 'S3_VECTORS' },
+      });
+    });
+
+    it('syncs only the documents/ prefix of the knowledge bucket', () => {
+      kbTemplate.hasResourceProperties('AWS::Bedrock::DataSource', {
+        DataSourceConfiguration: {
+          Type: 'S3',
+          S3Configuration: { InclusionPrefixes: ['documents/'] },
+        },
+      });
+    });
+
+    it('creates nothing when config names an existing knowledge base', () => {
+      const existing = buildStack({
+        ...mockConfig, vectorStoreBackend: 'bedrock-kb',
+        bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123',
+      });
+      existing.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
+      existing.resourceCountIs('AWS::S3Vectors::VectorBucket', 0);
+    });
+
+    it('rejects an embedding model whose vector size it does not know', () => {
+      expect(() => buildStack({
+        ...mockConfig, vectorStoreBackend: 'bedrock-kb', embeddingModelId: 'example.unknown-embed',
+      })).toThrow(/EMBEDDING_DIMENSIONS/);
+    });
+
+    it('rejects an existing knowledge base without its data source', () => {
+      expect(() => buildStack({
+        ...mockConfig, vectorStoreBackend: 'bedrock-kb', bedrockKnowledgeBaseId: 'KB123',
+      })).toThrow(/bedrockKnowledgeBaseDataSourceId/);
+    });
+
+    it('creates no knowledge base with the default s3vectors backend', () => {
+      template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
+    });
+  });
 });

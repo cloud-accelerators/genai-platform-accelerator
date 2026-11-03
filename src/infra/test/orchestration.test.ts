@@ -93,6 +93,9 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
     agentcoreMemoryArn:           `arn:aws:bedrock-agentcore:${REGION}:${ACCOUNT}:memory/mock`,
     s3VectorBucketName:           `accelerator-vectors-${ACCOUNT}-${REGION}`,
     s3VectorBucketArn:            `arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/accelerator-vectors-${ACCOUNT}-${REGION}`,
+    // Foundation passes the KB through: an existing one from config, or one it created
+    bedrockKnowledgeBaseId:           configOverrides.bedrockKnowledgeBaseId,
+    bedrockKnowledgeBaseDataSourceId: configOverrides.bedrockKnowledgeBaseDataSourceId,
   };
 
   const so: SecurityOutputs = {
