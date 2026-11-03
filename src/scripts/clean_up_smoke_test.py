@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Smoke test full clean-up — deletes the records the smoke test leaves behind.
+"""Smoke test full clean-up — deletes everything the smoke test created except the test user.
 
-The smoke test guide's clean-up deregisters its use cases and deletes its
-documents, test user and vector index. This removes what that keeps, for the
-three smoke test use cases (smoke-test, smoke-test-hitl, kb-smoke-test) only:
+For the three smoke test use cases (smoke-test, smoke-test-hitl, kb-smoke-test)
+only, it deletes:
 
+  - their documents under documents/<useCaseId>/, with any Knowledge Base
+    metadata files and saved corrections
+  - their S3 Vectors indexes, unless another use case uses the same index
   - human reviews, after stopping the workflow of any still pending, and their
     correction files in the feedback bucket
   - conversation turns, found through the sessions in the audit records
   - audit records
   - ingestion status records
-  - the use cases' registry records (the guide's DELETE only marks them inactive)
+  - the use cases' registry records (the API's DELETE only marks them inactive)
 
-It doesn't touch cached answers (their keys don't record the use case; they
-expire after 24 hours), AgentCore Memory events (no per-session delete; they
-expire after 90 days), or logs and traces. See "Clean up" in
-docs/guides/smoke-test.md for what each level of clean-up leaves.
+then, if it deleted any documents and the deployment has a Knowledge Base,
+starts a sync so their chunks leave it. It needs no sign-in token or shell variables, so
+it works however the use cases were created.
+
+It doesn't touch the test user (the guide's clean-up deletes it), cached answers
+(their keys don't record the use case; they expire after 24 hours), AgentCore
+Memory events (no per-session delete; they expire after 90 days), or logs and
+traces. See "Clean up" in docs/guides/smoke-test.md.
 
 Usage:
   python src/scripts/clean_up_smoke_test.py dev            # dry run: lists what would go
@@ -32,6 +38,10 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
 USE_CASES = ["smoke-test", "smoke-test-hitl", "kb-smoke-test"]
+# The Knowledge Base the Foundation stack creates, and its own index, which the
+# stack deletes; never deleted here
+KNOWLEDGE_BASE_NAME = "accelerator-knowledge-base"
+STACK_INDEXES = {"accelerator-bedrock-kb"}
 
 
 def scan_all(table, **kwargs) -> list[dict]:
@@ -46,10 +56,11 @@ def scan_all(table, **kwargs) -> list[dict]:
 
 
 class SmokeTestCleanUp:
-    """Finds and deletes the smoke test's leftover records in one account and Region."""
+    """Finds and deletes the smoke test's leftovers in one account and Region."""
 
-    def __init__(self, region: str, account: str, dry_run: bool):
+    def __init__(self, region: str, account: str, config: dict, dry_run: bool):
         self.dry_run = dry_run
+        self.config = config
         session = boto3.Session(region_name=region)
         dynamodb = session.resource("dynamodb")
         self.registry      = dynamodb.Table("accelerator-use-case-registry")
@@ -58,14 +69,65 @@ class SmokeTestCleanUp:
         self.metrics       = dynamodb.Table("accelerator-metrics")
         self.conversations = dynamodb.Table("accelerator-conversations")
         self.s3  = session.client("s3")
+        self.s3vectors = session.client("s3vectors")
+        self.bedrock_agent = session.client("bedrock-agent")
         self.sfn = session.client("stepfunctions")
-        self.feedback_bucket = f"accelerator-feedback-{account}-{region}"
+        self.knowledge_bucket = f"accelerator-knowledge-{account}-{region}"
+        self.feedback_bucket  = f"accelerator-feedback-{account}-{region}"
+        self.vector_bucket    = f"accelerator-vectors-{account}-{region}"
 
     # ── Discovery ────────────────────────────────────────────────────────────
 
-    def find_registry_records(self) -> list[str]:
-        """The smoke test use cases that have a registry record, active or not."""
-        return [uc for uc in USE_CASES if self.registry.get_item(Key={"useCaseId": uc}).get("Item")]
+    def find_registry_records(self) -> list[dict]:
+        """The smoke test use cases' registry records, active or not."""
+        found = []
+        for uc in USE_CASES:
+            item = self.registry.get_item(Key={"useCaseId": uc}).get("Item")
+            if item:
+                found.append(item)
+        return found
+
+    def find_documents(self) -> list[str]:
+        """Keys under the use cases' documents/ prefixes, including metadata files."""
+        keys = []
+        paginator = self.s3.get_paginator("list_objects_v2")
+        for uc in USE_CASES:
+            for page in paginator.paginate(Bucket=self.knowledge_bucket, Prefix=f"documents/{uc}/"):
+                keys += [o["Key"] for o in page.get("Contents", [])]
+        return keys
+
+    def find_vector_indexes(self, records: list[dict]) -> list[str]:
+        """S3 Vectors indexes the use cases used that no other use case uses.
+
+        Index names come from the registry records, or the use case ID when the
+        record has gone; the smoke test names its index after the use case.
+        """
+        candidates = {r.get("knowledgeIndexName") or r["useCaseId"] for r in records} | set(USE_CASES)
+        others = scan_all(self.registry, FilterExpression=~Attr("useCaseId").is_in(USE_CASES),
+                          ProjectionExpression="knowledgeIndexName")
+        in_use = {r.get("knowledgeIndexName") for r in others}
+        found = []
+        for name in sorted(candidates - in_use - STACK_INDEXES):
+            try:
+                self.s3vectors.get_index(vectorBucketName=self.vector_bucket, indexName=name)
+                found.append(name)
+            except ClientError:
+                pass
+        return found
+
+    def find_knowledge_base(self) -> tuple[str, str] | None:
+        """(Knowledge Base ID, data source ID) to sync, or None if there's none."""
+        if self.config.get("bedrockKnowledgeBaseId"):
+            return self.config["bedrockKnowledgeBaseId"], self.config.get("bedrockKnowledgeBaseDataSourceId", "")
+        try:
+            summaries = self.bedrock_agent.list_knowledge_bases(maxResults=100)["knowledgeBaseSummaries"]
+            kb_id = next((kb["knowledgeBaseId"] for kb in summaries if kb["name"] == KNOWLEDGE_BASE_NAME), None)
+            if not kb_id:
+                return None
+            sources = self.bedrock_agent.list_data_sources(knowledgeBaseId=kb_id)["dataSourceSummaries"]
+            return (kb_id, sources[0]["dataSourceId"]) if sources else None
+        except ClientError:
+            return None
 
     def find_ingestion_records(self) -> list[str]:
         """Document IDs of ingestion records for files under the use cases' prefixes."""
@@ -111,26 +173,37 @@ class SmokeTestCleanUp:
 
     def run(self) -> None:
         """List what's left, then delete it unless this is a dry run."""
+        registry    = self.find_registry_records()
+        documents   = self.find_documents()
+        indexes     = self.find_vector_indexes(registry)
+        # Only a deleted document needs a sync to leave the Knowledge Base
+        kb          = self.find_knowledge_base() if documents else None
         reviews     = self.find_reviews()
         pending     = [r for r in reviews if r.get("status") == "PENDING" and r.get("taskToken")]
         corrections = self.find_correction_files(reviews)
         audit       = self.find_audit_records()
         turns       = self.find_conversation_turns(audit)
         ingestion   = self.find_ingestion_records()
-        registry    = self.find_registry_records()
 
-        print(f"\nSmoke test records for {', '.join(USE_CASES)}:")
+        print(f"\nSmoke test leftovers for {', '.join(USE_CASES)}:")
+        print(f"  documents:            {len(documents)}")
+        print(f"  S3 Vectors indexes:   {', '.join(indexes) or 'none'}")
+        print(f"  Knowledge Base sync:  {kb[0] if kb else 'not needed'}")
         print(f"  human reviews:        {len(reviews)} ({len(pending)} pending, whose workflows will be stopped)")
         print(f"  correction files:     {len(corrections)}")
         print(f"  conversation turns:   {len(turns)}")
         print(f"  audit records:        {len(audit)}")
         print(f"  ingestion records:    {len(ingestion)}")
-        print(f"  registry records:     {', '.join(registry) or 'none'}")
+        print(f"  registry records:     {', '.join(r['useCaseId'] for r in registry) or 'none'}")
 
         if self.dry_run:
             print("\nDry run: nothing deleted. Run again with --delete to delete all of the above.")
             return
 
+        for key in documents:
+            self.s3.delete_object(Bucket=self.knowledge_bucket, Key=key)
+        for name in indexes:
+            self.s3vectors.delete_index(vectorBucketName=self.vector_bucket, indexName=name)
         for review in pending:
             try:
                 self.sfn.send_task_failure(taskToken=review["taskToken"], error="SmokeTestCleanUp",
@@ -152,15 +225,28 @@ class SmokeTestCleanUp:
         with self.ingestion.batch_writer() as batch:
             for document_id in ingestion:
                 batch.delete_item(Key={"documentId": document_id})
-        for use_case_id in registry:
-            self.registry.delete_item(Key={"useCaseId": use_case_id})
+        for record in registry:
+            self.registry.delete_item(Key={"useCaseId": record["useCaseId"]})
+        if kb:
+            self.sync_knowledge_base(*kb)
 
         print("\nDone. Cached answers expire within 24 hours and AgentCore Memory events within 90 days.")
+
+    def sync_knowledge_base(self, kb_id: str, data_source_id: str) -> None:
+        """Start a sync so the deleted documents' chunks leave the Knowledge Base."""
+        try:
+            self.bedrock_agent.start_ingestion_job(knowledgeBaseId=kb_id, dataSourceId=data_source_id)
+            print(f"  started a sync of Knowledge Base {kb_id}")
+        except ClientError as exc:
+            # ConflictException: a sync is already running and may have started
+            # before the deletes, so run this again once it finishes
+            print(f"  Knowledge Base sync not started ({exc.response['Error']['Code']}); "
+                  "run this again in a few minutes to sync")
 
 
 def main() -> None:
     """Parse arguments, resolve the account and Region, and run the clean-up."""
-    parser = argparse.ArgumentParser(description="Delete the records the smoke test leaves behind.")
+    parser = argparse.ArgumentParser(description="Delete what the smoke test leaves behind.")
     parser.add_argument("env", nargs="?", default="dev", help="environment name, as in env.<name>.json")
     parser.add_argument("--delete", action="store_true", help="actually delete (default is a dry run)")
     args = parser.parse_args()
@@ -168,10 +254,11 @@ def main() -> None:
     config_path = Path(__file__).resolve().parents[1] / "infra" / "config" / f"env.{args.env}.json"
     if not config_path.exists():
         sys.exit(f"No config at {config_path}")
-    region  = json.loads(config_path.read_text())["region"]
+    config  = json.loads(config_path.read_text())
+    region  = config["region"]
     account = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
 
-    SmokeTestCleanUp(region, account, dry_run=not args.delete).run()
+    SmokeTestCleanUp(region, account, config, dry_run=not args.delete).run()
 
 
 if __name__ == "__main__":

@@ -243,7 +243,7 @@ To check the sync handles uploads that arrive together, upload two more document
 
 ## Clean up
 
-There are two levels. **Clean up** removes the test user, the use cases' documents and their vectors, and deregisters the use cases, but keeps the history the run created: reviews, audit records and so on. **Full clean-up** does that, then deletes the history too, so nothing from the smoke test is left except data that expires by itself. The table below lists exactly what each one leaves.
+There are two levels. **Clean up** removes the test user, the use cases' documents and their vectors, and deregisters the use cases, but keeps the history the run created: reviews, audit records and so on. **Full clean-up** removes all of that except the test user with one script, including the history, so nothing from the smoke test is left except data that expires by itself. Use one or the other. The table below lists exactly what each one leaves.
 
 If you run the smoke test often, you can skip both and keep the test user and use cases; skip steps 1 and 3 next time.
 
@@ -279,23 +279,30 @@ aws bedrock-agent start-ingestion-job --region ${REGION} --knowledge-base-id ${K
 
 ### Full clean-up
 
-Do the clean-up above first, then run `src/scripts/clean_up_smoke_test.py`. It finds the remaining records for `smoke-test`, `smoke-test-hitl` and `kb-smoke-test` only, and doesn't touch other use cases. Without `--delete` it only lists what it found:
+`src/scripts/clean_up_smoke_test.py` deletes everything the smoke test created except the test user: the documents, S3 Vectors index and Knowledge Base chunks the clean-up above removes, plus all the records it keeps. It covers `smoke-test`, `smoke-test-hitl` and `kb-smoke-test` only, and doesn't touch other use cases. It needs no sign-in token or shell variables, so you can run it instead of the clean-up above, from the repository root in the virtual environment. Without `--delete` it only lists what it found:
 
 ```bash
-python src/scripts/clean_up_smoke_test.py ${ENV}
-python src/scripts/clean_up_smoke_test.py ${ENV} --delete
+python src/scripts/clean_up_smoke_test.py dev
+python src/scripts/clean_up_smoke_test.py dev --delete
 ```
 
-**Expect:** the first command prints a count of each kind of record, and the second deletes them. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first (it ends as failed with `SmokeTestCleanUp`), then deletes the review.
+**Expect:** the first command prints a count of each kind of leftover, and the second deletes them. If it deleted documents and the deployment has a Knowledge Base, it starts a sync so their chunks leave it; if a sync is already running it says so, and running it again a few minutes later starts one. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first (it ends as failed with `SmokeTestCleanUp`), then deletes the review.
+
+The test user isn't touched. If one exists, delete it and its local files with the last two commands of the clean-up above:
+
+```bash
+aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username ${TEST_USER}
+rm -f ${SECRETS}/smoke-test-password ${SECRETS}/smoke-test-totp ${SECRETS}/id-token
+```
 
 ### What each leaves behind
 
 | Data | After clean up | After full clean-up |
 |---|---|---|
-| Test user and its local password, MFA secret and token files | Deleted | Deleted |
+| Test user and its local password, MFA secret and token files | Deleted | Deleted, with the two commands after the script |
 | Documents under `documents/smoke-test/` and `documents/kb-smoke-test/`, with any `.metadata.json` files | Deleted | Deleted |
-| `smoke-test` S3 Vectors index, including step 6's correction | Deleted, if you run `delete-index` | Deleted, if you run `delete-index` |
-| Knowledge Base chunks | Removed at the sync you start | Removed at the sync you start |
+| `smoke-test` S3 Vectors index, including step 6's correction | Deleted, if you run `delete-index` | Deleted |
+| Knowledge Base chunks | Removed at the sync you start | Removed at the sync the script starts |
 | Use case records in `accelerator-use-case-registry` | Kept, inactive | Deleted |
 | Human reviews in `accelerator-hitl-queue` | Kept | Deleted; pending ones' workflows stopped first |
 | Correction files in `accelerator-feedback-<account>-<region>/corrections/` | Kept | Deleted |
