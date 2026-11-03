@@ -76,14 +76,59 @@ def test_get_item_returns_404_for_missing_review():
         result = handler.handler(_event("GET", review_id="missing"), _ctx())
     assert result["statusCode"] == 404
 
-def test_submit_approve_requires_corrected_answer():
+def test_approve_without_corrected_answer_approves_the_draft():
     import handler
     table = MagicMock()
-    with patch("handler.get_dynamodb_resource") as mock_db:
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.get_s3_client") as mock_s3, \
+         patch("handler.get_sfn_client") as mock_sfn:
         mock_db.return_value.Table.return_value = table
         result = handler.handler(_event("PUT", review_id="rev-001", body={"action": "approve"}), _ctx())
+
+    assert result["statusCode"] == 200
+    correction = json.loads(mock_s3.return_value.put_object.call_args.kwargs["Body"])
+    assert correction["correctedAnswer"] == "Employees get 25 days."
+    output = json.loads(mock_sfn.return_value.send_task_success.call_args.kwargs["output"])
+    assert output["correctedAnswer"] == "Employees get 25 days."
+    # The review records the draft as the approved answer
+    saved = [c.kwargs for c in table.update_item.call_args_list
+             if c.kwargs.get("UpdateExpression") == "SET correctedAnswer = :answer"]
+    assert saved[0]["ExpressionAttributeValues"][":answer"] == "Employees get 25 days."
+
+def test_approve_with_corrected_answer_uses_it():
+    import handler
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.get_s3_client") as mock_s3, \
+         patch("handler.get_sfn_client") as mock_sfn:
+        mock_db.return_value.Table.return_value = table
+        result = handler.handler(
+            _event("PUT", review_id="rev-001",
+                   body={"action": "approve", "correctedAnswer": "Employees get 28 days."}),
+            _ctx(),
+        )
+
+    assert result["statusCode"] == 200
+    correction = json.loads(mock_s3.return_value.put_object.call_args.kwargs["Body"])
+    assert correction["correctedAnswer"] == "Employees get 28 days."
+    output = json.loads(mock_sfn.return_value.send_task_success.call_args.kwargs["output"])
+    assert output["correctedAnswer"] == "Employees get 28 days."
+
+def test_approve_with_no_answer_at_all_is_refused_and_released():
+    import handler
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "draftAnswer": "", "taskToken": "token-1"}}
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.get_s3_client") as mock_s3:
+        mock_db.return_value.Table.return_value = table
+        result = handler.handler(_event("PUT", review_id="rev-001", body={"action": "approve"}), _ctx())
+
     assert result["statusCode"] == 400
-    assert "correctedAnswer" in result["body"]
+    mock_s3.return_value.put_object.assert_not_called()
+    rollback = table.update_item.call_args_list[-1].kwargs
+    assert rollback["ExpressionAttributeValues"][":pending"] == "PENDING"
 
 def test_submit_reject_without_corrected_answer_succeeds():
     import handler

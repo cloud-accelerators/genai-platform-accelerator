@@ -150,6 +150,15 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(subs[0].Properties).toMatchObject({ Protocol: 'email', Endpoint: mockConfig.hitlNotificationEmail });
       expect(JSON.stringify(subs[0].Properties.TopicArn)).toContain('ExpertNotificationTopic');
     });
+
+    test('the notifier knows the review window, for the expert email', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-hitl-notifier',
+        Environment: { Variables: Match.objectLike({
+          HITL_TIMEOUT_HOURS: String(mockConfig.hitlTimeoutHours ?? 24),
+        }) },
+      });
+    });
   });
 
   describe('X-Ray tracing', () => {

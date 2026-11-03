@@ -633,6 +633,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       environment: {
         ...sharedEnv,
         HITL_REVIEW_URL:      config.hitlReviewUrl ?? "",
+        HITL_TIMEOUT_HOURS:   String(config.hitlTimeoutHours ?? 24),
         EXPERT_TOPIC_ARN:     expertTopic.topicArn,
         USER_TOPIC_ARN:       userTopic.topicArn,
       },

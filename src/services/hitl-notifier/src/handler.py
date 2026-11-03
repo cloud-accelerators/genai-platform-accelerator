@@ -30,6 +30,8 @@ from utils import get_dynamodb_resource, get_sns_client, logger, metrics, tracer
 HITL_REVIEW_URL  = os.environ.get("HITL_REVIEW_URL", "")
 EXPERT_TOPIC_ARN = os.environ.get("EXPERT_TOPIC_ARN", "")
 USER_TOPIC_ARN   = os.environ.get("USER_TOPIC_ARN", "")
+# How long the workflow waits for a decision (hitlTimeoutHours)
+REVIEW_HOURS     = os.environ.get("HITL_TIMEOUT_HOURS", "24")
 
 
 def _review_link(review_id: str) -> str:
@@ -51,7 +53,7 @@ Judge reasoning: {event.get('judgeReasoning', '')}
 
 {_review_link(event.get('reviewId', ''))}
 
-Please review and either approve (with corrections) or reject within 2 hours.
+Please approve it, with a corrected answer if the draft needs one, or reject it within {REVIEW_HOURS} hours.
 """
 
 
