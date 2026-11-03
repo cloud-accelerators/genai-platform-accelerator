@@ -145,10 +145,13 @@ For auth and network mode options, see [docs/configuration.md](docs/configuratio
 
 ### 3. Install dependencies
 
+From the repository root:
+
 ```bash
-npm install
-cd src/infra && npm install
+npm ci
 ```
+
+The repository is one npm workspace: this installs the CDK app and both example UIs into a shared `node_modules` at the root. Always install from the root. `npm ci` inside `src/infra` or a frontend folder reinstalls only that folder's packages and removes the rest, so `cdk` then fails with `Cannot find module 'aws-cdk-lib'`.
 
 ### 4. Bootstrap CDK and check account settings (first time only)
 
@@ -434,9 +437,9 @@ cd src/services && pytest runtime-router/tests/  # single Lambda
 # CDK infrastructure tests
 cd src/infra && npm test
 
-# Frontend component tests (run npm install once in each app directory)
-cd src/frontend/hitl-review && npm install && npx vitest run
-cd src/frontend/cfo-dashboard && npm install && npx vitest run
+# Frontend component tests (from the repository root, after npm ci there)
+npm run test:hitl-review
+npm run test:cfo-dashboard
 ```
 
 No AWS credentials required — all AWS services are mocked with `unittest.mock`.

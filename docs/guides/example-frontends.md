@@ -63,15 +63,15 @@ To open the chat on a particular use case, add `--chat-use-case` and its ID; oth
 
 ## 4. Run an app
 
-Each app has its own dependencies. Install them once, then start the app:
+The apps' packages come with the rest of the repository's, from `npm ci` at the root (README, Getting Started step 3). Don't run `npm ci` inside an app's folder: the repository is one npm workspace, so that removes the CDK app's packages and `cdk` stops working until you run `npm ci` at the root again.
+
+From the repository root, start the review UI:
 
 ```bash
-cd src/frontend/hitl-review
-npm ci
-npm run dev
+npm run dev:hitl-review
 ```
 
-Open `http://localhost:5173/` and sign in. For the chat UI, use `src/frontend/cfo-dashboard` and `http://localhost:5174/`.
+Open `http://localhost:5173/` and sign in. For the chat UI, run `npm run dev:cfo-dashboard` in a second terminal and open `http://localhost:5174/`.
 
 To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "http://localhost:5173/"` and deploy the Orchestration stack.
 
@@ -89,6 +89,7 @@ To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "ht
 |---|---|
 | The sign-in page says `redirect_mismatch` | The app's address isn't in `frontendUrls`, or differs from it (port, trailing `/`). Match them exactly and redeploy Security. |
 | The page shows `REPLACE_…` addresses, or sign-in goes nowhere | `public/config.js` is missing. Run step 3. |
+| `cdk` fails with `Cannot find module 'aws-cdk-lib'` | `npm ci` was run inside an app's folder, which reinstalled only that app's packages. Run `npm ci` at the repository root. |
 | `npm run dev` says the port is in use | Another copy is running. The ports are fixed so they match `frontendUrls`; stop the other one. |
 | Requests fail with a CORS error in the browser console | The Orchestration stack predates the CORS settings for `PUT` and gateway errors. Deploy it. |
 | The chat's use case list is empty | No use cases are registered yet. Register one (README, Getting Started step 6). |
