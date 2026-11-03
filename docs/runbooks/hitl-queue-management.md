@@ -32,7 +32,7 @@ curl https://{api}/hitl \
 
 ## Actioning a review
 
-**Approve** — send the user a verified answer. `correctedAnswer` is required: paste the draft answer if it was right, or the corrected one if not. The answer is indexed into the vector store (OpenSearch Serverless or S3 Vectors) by the feedback loop, so future queries can retrieve it:
+**Approve** — send the user a verified answer. Leave out `correctedAnswer` to approve the draft as it is, or give the full corrected answer if the draft was wrong; whichever is approved is saved on the review as `correctedAnswer`. The answer is indexed into the vector store (OpenSearch Serverless or S3 Vectors) by the feedback loop, so future queries can retrieve it:
 
 ```bash
 curl -X PUT https://{api}/hitl/{reviewId} \

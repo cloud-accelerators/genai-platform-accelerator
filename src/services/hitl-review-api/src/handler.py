@@ -78,8 +78,6 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
     action = body.get("action")
     if action not in ("approve", "reject"):
         return error("action must be 'approve' or 'reject'", 400)
-    if action == "approve" and not body.get("correctedAnswer"):
-        return error("correctedAnswer is required for approve action", 400)
 
     now        = datetime.now(UTC).isoformat()
     new_status = "APPROVED" if action == "approve" else "REJECTED"
@@ -118,12 +116,22 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
             _release(table, review_id, new_status)
             return error("This review isn't ready for a decision yet. Try again in a few seconds.", 409)
 
+        # Approving without a corrected answer approves the draft as it is
+        approved_answer = ""
         if action == "approve":
+            approved_answer = (body.get("correctedAnswer") or "").strip() or item.get("draftAnswer", "")
+            if not approved_answer:
+                _release(table, review_id, new_status)
+                return error("The draft answer is empty, so enter a corrected answer to approve.", 400)
+            if approved_answer != body.get("correctedAnswer"):
+                table.update_item(Key={"reviewId": review_id},
+                                  UpdateExpression="SET correctedAnswer = :answer",
+                                  ExpressionAttributeValues={":answer": approved_answer})
             correction = {
                 "reviewId":        review_id,
                 "useCaseId":       item.get("useCaseId", ""),
                 "originalQuery":   item.get("query", ""),
-                "correctedAnswer": body["correctedAnswer"],
+                "correctedAnswer": approved_answer,
                 "sources":         item.get("sources", []),
                 "reviewerNotes":   body.get("reviewerNotes", ""),
                 "reviewedBy":      reviewer_id,
@@ -149,7 +157,7 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
                     taskToken=task_token,
                     output=json.dumps({
                         "action":          "approved" if action == "approve" else "rejected",
-                        "correctedAnswer": body.get("correctedAnswer", ""),
+                        "correctedAnswer": approved_answer,
                         "sources":         item.get("sources", []),
                         "reviewerNotes":   body.get("reviewerNotes", ""),
                     }),

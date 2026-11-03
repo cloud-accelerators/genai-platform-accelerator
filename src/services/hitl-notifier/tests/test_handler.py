@@ -100,6 +100,18 @@ def test_notify_expert_links_to_reviewer_ui_with_review_id(monkeypatch):
     assert "Review URL: https://review.example.com/?reviewId=review-001" in message
 
 
+def test_notify_expert_gives_the_review_window(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.REVIEW_HOURS", "48")
+    mock_sns = MagicMock()
+    monkeypatch.setattr("handler.get_dynamodb_resource", lambda: MagicMock(Table=MagicMock()))
+    monkeypatch.setattr("handler.get_sns_client", lambda: mock_sns)
+
+    handler.handler(_notify_expert_event(), _ctx())
+
+    assert "within 48 hours" in mock_sns.publish.call_args[1]["Message"]
+
+
 def test_notify_expert_appends_to_existing_query_string(monkeypatch):
     import handler
     monkeypatch.setattr("handler.HITL_REVIEW_URL", "https://portal.example.com/app?tab=hitl")

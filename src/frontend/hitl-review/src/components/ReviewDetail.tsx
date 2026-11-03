@@ -92,13 +92,16 @@ export default function ReviewDetail({ review, onBack, onSubmitted, showToast }:
               <div className="form-group">
                 <label>
                   Corrected Answer
-                  <span className="label-hint">Leave blank to approve the draft as-is</span>
+                  <span className="label-hint">
+                    Optional. Leave blank to approve the draft as it is. On approve, this answer
+                    (or the draft) goes to the user and into the knowledge base; on reject it isn&apos;t used.
+                  </span>
                 </label>
                 <textarea
                   rows={8}
                   value={correctedAnswer}
                   onChange={e => setCorrectedAnswer(e.target.value)}
-                  placeholder="Paste a corrected answer here if the draft needs improvement…"
+                  placeholder="The full answer the user should get, only if the draft is wrong…"
                   disabled={submitting}
                 />
               </div>
