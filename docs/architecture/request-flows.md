@@ -94,7 +94,7 @@ sequenceDiagram
     RR-->>GW: {requestId, status: "PENDING"}
     GW-->>C: 202 Accepted
 
-    loop Poll until COMPLETE or FAILED
+    loop Poll until COMPLETED, ESCALATED or FAILED
         C->>GW: GET /query/{requestId}
         GW->>QS: invoke
         QS->>DDB: get(requestId)
@@ -110,14 +110,14 @@ sequenceDiagram
     SFN->>AP: PostProcess task
     AP->>LJ: validate(query, answer, sources)
     LJ-->>AP: {score, passed}
-    AP->>DDB: write {requestId, status: COMPLETE, answer, sources, judgeScore}
+    AP->>DDB: write {requestId, status: COMPLETED, answer, sources, judgeScore}
     AP-->>SFN: task success
 
     C->>GW: GET /query/{requestId}
     GW->>QS: invoke
     QS->>DDB: get(requestId)
-    DDB-->>QS: {status: COMPLETE, answer, sources, judgeScore}
-    QS-->>C: 200 {status: COMPLETE, answer, sources, judgeScore}
+    DDB-->>QS: {status: COMPLETED, answer, sources, judgeScore}
+    QS-->>C: 200 {status: COMPLETED, answer, sources, judgeScore}
 ```
 
 Results are stored in `accelerator-async-results` with a 24-hour TTL. If the judge score is below threshold, `async-postprocessor` starts the HITL Workflow SFN before writing the final result.
@@ -189,14 +189,14 @@ sequenceDiagram
     SFN->>AP: PostProcess task
     AP->>LJ: validate(query, finalAnswer, chunks)
     LJ-->>AP: {score, passed}
-    AP->>DDB: write {requestId, status: COMPLETE, answer, sources, judgeScore}
+    AP->>DDB: write {requestId, status: COMPLETED, answer, sources, judgeScore}
     AP-->>SFN: task success
 
     C->>GW: GET /query/{requestId}
     GW->>QS: invoke
     QS->>DDB: get(requestId)
-    DDB-->>QS: {status: COMPLETE, answer, sources, judgeScore}
-    QS-->>C: 200 {status: COMPLETE, answer, sources, judgeScore}
+    DDB-->>QS: {status: COMPLETED, answer, sources, judgeScore}
+    QS-->>C: 200 {status: COMPLETED, answer, sources, judgeScore}
 ```
 
 `llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Each step still reads its own conversation history from DynamoDB (keyed by `userId:useCaseId` for that step's use case), but no shared session is maintained across the chain. WebSocket push works identically to `bedrock-agent` and `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.

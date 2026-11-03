@@ -120,7 +120,7 @@ curl https://{API_ENDPOINT}/query/{requestId} \
   -H "Authorization: Bearer {TOKEN}"
 ```
 
-Poll until `status` is `COMPLETE`. The `answer` field contains the agent's response.
+Poll until `status` is `COMPLETED`, `ESCALATED` or `FAILED`; until then it answers `202` with `RUNNING`. With `COMPLETED`, the `answer` field contains the agent's response; `ESCALATED` means it went to human review, and `FAILED` comes with an `error`.
 
 ---
 
