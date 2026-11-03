@@ -220,7 +220,7 @@ aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint 
   --attributes '{"FilterPolicy":"{\"userId\":[\"COGNITO_USER_SUB\"]}"}'
 ```
 
-Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing.
+Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](docs/runbooks/managing-users.md) covers adding users and subscribing them.
 
 The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR / IT / research examples (one per runtime) for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6).
 
@@ -355,7 +355,7 @@ AWS-genai-accelerator/
     ├── configuration.md             ← Full configuration reference
     ├── architecture/                ← Overview, request flows, data flows, AgentCore features
     │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-019)
-    └── runbooks/                    ← Operational runbooks (13 topics)
+    └── runbooks/                    ← Operational runbooks (14 topics)
 ```
 
 ---
@@ -512,6 +512,7 @@ Operational runbooks: [docs/runbooks/](docs/runbooks/)
 | [Semantic Cache Invalidation](docs/runbooks/semantic-cache-invalidation.md) | Stale cached answers after knowledge base update |
 | [Feedback Loop Failures](docs/runbooks/feedback-loop-failures.md) | HITL corrections not being indexed back into the vector store |
 | [Bedrock Model Access](docs/runbooks/bedrock-model-access.md) | Enabling model access; model not available in region; model retirement and lifecycle checks |
+| [Managing Users](docs/runbooks/managing-users.md) | Adding, resetting and removing users; sending users their review outcomes; adding reviewers |
 | [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) | `cdk deploy` failed or rolled back; stack stuck in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS`; "already exists" or "Cannot delete export" on retry; API returns 403 after deploying |
 
 ---
@@ -585,6 +586,7 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 | 24 | **Data residency controls** | Model inference already stays in EU Regions through the default `eu.` inference profiles (ADR-017). Still needed for EU deployments: document the single-region constraint, and add S3 Object Lock in compliance mode on the audit and knowledge buckets. |
 | 25 | **CloudWatch Synthetics canary** | No scheduled probe on the full `POST /query` path. A canary running every 5 minutes against a `canary` use case catches availability regressions before real users do. |
 | 27 | **HITL notification channels** | `hitl-notifier` publishes to SNS topics, so reviewers and users get email only. Production deployments need Slack Incoming Webhooks, Teams Adaptive Cards, or ServiceNow/Jira tickets. |
+| 45 | **Review outcomes for the asker** | An escalated answer's outcome reaches the person who asked only by email, and only if an administrator has subscribed them to the user topic with a filter policy on their user ID ([Managing Users](docs/runbooks/managing-users.md#send-them-their-review-outcomes)); a user without one hears nothing. Nothing returns the outcome to the UI either: the chat keeps showing the escalation message. Record the decision against the request, so `GET /query/{requestId}` (or a new endpoint) returns it with any corrected answer; push it to the asker's WebSocket connection if they're connected; and send the email to the user's Cognito address directly, or subscribe them automatically when they're created, instead of by hand. Needs a short ADR, since it changes how review outcomes are delivered. |
 | 28 | **SLO/SLI definitions** | Alarm thresholds were set by instinct. Define business-driven SLOs, wire them in `observability.ts`, and document what each alarm means for operators. |
 | 29 | **Customer-managed KMS keys** | All stores use AWS-managed encryption. For HIPAA, FedRAMP, or regulated workloads, add a `kmsKeyArn` option to `AcceleratorConfig`. |
 | 30 | **Prompt regression testing in CI/CD** | `/test-prompt` is a manual workflow. Add a CI step that runs the golden dataset against the new prompt and blocks deployment if average scores drop beyond a configured threshold. |

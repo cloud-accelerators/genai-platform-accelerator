@@ -48,6 +48,8 @@ aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
 
 Replace both `you@example.com` with your address. On the first sign-in, the hosted page asks for a new password and then shows a QR code to set up MFA in an authenticator app.
 
+[Managing Users](../runbooks/managing-users.md) covers adding other people, sending them their review outcomes, and resetting or removing users.
+
 ## 3. Write the apps' settings
 
 The apps read the API URL, the sign-in domain and the app client ID from `public/config.js`, which isn't committed. Write it for both apps from the stack outputs, in the project's virtual environment:
