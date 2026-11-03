@@ -80,11 +80,13 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 
 | `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
 |---|---|---|---|---|
-| `regional-waf` | REGIONAL | On API GW stage | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
+| `regional-waf` | REGIONAL | On the REST API stage (not the WebSocket API) | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
 | `private` | PRIVATE | None (LZ handles it) | No — clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
 | `private-alb-waf` | PRIVATE | On internal ALB | No — clients poll `GET /query/{requestId}` | Fully private + WAF required |
 
 The WebSocket API (pushed async results and streamed tokens) isn't created in the private modes because API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it would be the deployment's one internet-facing endpoint. See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale.
+
+In `regional-waf`, AWS WAF protects the REST API but not the WebSocket API, which is reachable from the internet. What protects it is the `$connect` sign-in (the same JWT or SigV4 signing as the REST API), the router only pushing results to the caller's own connection, and its one client route, `$default`, which only replies with the connection ID. WAF's rate-based rules don't cover connection attempts. The stack sets no throttling on the WebSocket stage, so only API Gateway's account-wide limit applies.
 
 ---
 
@@ -275,6 +277,8 @@ Whether the platform maintains per-user multi-turn session history in DynamoDB a
 ## Streaming
 
 Whether Bedrock tokens are pushed to the client via WebSocket as they are generated — applies to the `simple-rag` runtime only.
+
+Streaming needs a WebSocket connection, so it only happens when the deployment has a WebSocket API (`networkMode: "regional-waf"` with an `authMode` other than `api-key`) and the request includes the caller's `connectionId`. Otherwise `enableStreaming` has no effect and the full answer comes back in the `POST /query` response as normal.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

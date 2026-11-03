@@ -82,6 +82,8 @@ flowchart TD
 **Security (added 2026-11-03):**
 - `$connect` was originally unauthenticated, and the router pushed to any `connectionId` a caller named. `$connect` now requires the same sign-in as the REST API (a JWT in the `token` query parameter for `cognito` and `oidc`, SigV4 for `iam`), the connection is stored against the caller's ID, and the router only pushes to a connection the requesting user owns.
 - The WebSocket API isn't created with the private network modes, since API Gateway can't make it private ([ADR-008](ADR-008-network-mode.md)), nor with `api-key` auth, which has no per-user identity. Polling covers those deployments.
+- `simple-rag` token streaming uses the same connection, so it doesn't happen in those deployments either: `enableStreaming` has no effect and the answer comes back whole in the `POST /query` response.
+- In `regional-waf`, AWS WAF is attached to the REST API stage only; WAF can't be attached to a WebSocket API. The WebSocket API is protected by the `$connect` sign-in, connection ownership, and a `$default` route that only replies with the connection ID.
 
 **Invariants:**
 - `accelerator-async-results` is always written, regardless of whether the push succeeds. It is the authoritative record of the result.
