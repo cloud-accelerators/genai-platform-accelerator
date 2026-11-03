@@ -365,3 +365,49 @@ def test_judge_gets_the_use_case_index_and_backend(monkeypatch):
     judge_payload = next(p for fn, p in calls["invoked"] if fn == os.environ["LLM_JUDGE_FN"])
     assert judge_payload["knowledgeIndexName"] == "hr-index"
     assert judge_payload["vectorStoreBackend"] == "bedrock-kb"
+
+# ── WebSocket connection ownership ────────────────────────────────────────────
+
+def _connection_table(monkeypatch, owner: str | None) -> None:
+    import handler
+    monkeypatch.setenv("WS_CALLBACK_URL", "https://ws.example/live")
+    monkeypatch.setenv("WS_CONNECTIONS_TABLE", "accelerator-ws-connections")
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {"connectionId": "conn-1", "userId": owner}} if owner else {}
+    db = MagicMock()
+    db.Table.return_value = table
+    monkeypatch.setattr(handler, "get_dynamodb_resource", lambda: db)
+
+def test_own_connection_is_kept(monkeypatch):
+    import handler
+    _connection_table(monkeypatch, owner="test-user-123")
+    assert handler._owned_connection("conn-1", "test-user-123") == "conn-1"
+
+def test_someone_elses_connection_is_dropped(monkeypatch):
+    import handler
+    _connection_table(monkeypatch, owner="another-user")
+    assert handler._owned_connection("conn-1", "test-user-123") is None
+
+def test_unknown_connection_is_dropped(monkeypatch):
+    import handler
+    _connection_table(monkeypatch, owner=None)
+    assert handler._owned_connection("conn-1", "test-user-123") is None
+
+def test_connection_ignored_without_a_websocket_api(monkeypatch):
+    import handler
+    monkeypatch.delenv("WS_CALLBACK_URL", raising=False)
+    assert handler._owned_connection("conn-1", "test-user-123") is None
+
+def test_router_passes_on_only_an_owned_connection(monkeypatch):
+    # Async dispatch: someone else's connection ID must not reach the workflow
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, "strands")
+    _connection_table(monkeypatch, owner="another-user")
+    event = _api_event("q", "strands-case")
+    event["body"] = json.dumps({"query": "q", "useCaseId": "strands-case", "connectionId": "conn-1"})
+
+    handler.handler(event, _ctx())
+
+    _, sfn_input = calls["start_sfn"][0]
+    assert sfn_input["connectionId"] is None

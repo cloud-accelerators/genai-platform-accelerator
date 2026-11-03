@@ -21,6 +21,7 @@ import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig } from "../config";
@@ -33,6 +34,7 @@ import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
 import { KnowledgeOutputs } from "./knowledge";
 import { AcceleratorApi } from "../constructs/accelerator-api";
+import { jwtAuthorizerFunction } from "../jwt-authorizer";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -45,7 +47,8 @@ export interface OrchestrationOutputs {
   appConfigAppId: string;
   appConfigEnvId: string;
   albDnsName?: string;
-  wsApiUrl: string;
+  /** The WebSocket API URL; not set where the deployment has no WebSocket API (private network modes, api-key auth). */
+  wsApiUrl?: string;
   /** The async agent execution Step Functions state machine — used for failure alarms. */
   agentExecutionSfn: sfn.StateMachine;
   /** Shared environment variables — pass to StrandsUseCase constructs. */
@@ -701,23 +704,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
     }));
 
-    // ── Lambda: WebSocket Handler ─────────────────────────────────────────────
-    const wsHandlerFn = new AcceleratorFunction(this, "WsHandlerFn", {
-      ...vpcLambdaDefaults,
-      functionName: "accelerator-ws-handler",
-      handler: "src/handler.handler",
-      code: serviceCode("../services/ws-handler"),
-      layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: {
-        ...sharedEnv,
-        POWERTOOLS_SERVICE_NAME: "accelerator-ws-handler",
-        WS_CONNECTIONS_TABLE: fo.wsConnectionsTable.tableName,
-      },
-      description: "WebSocket lifecycle handler — connect, disconnect, default routes",
-    });
-    fo.wsConnectionsTable.grantReadWriteData(wsHandlerFn);
-    fo.metricsTable.grantReadWriteData(wsHandlerFn);
-
     // ── Lambda: Pipeline Executor ─────────────────────────────────────────────
     const pipelineExecutorFn = new AcceleratorFunction(this, "PipelineExecutorFn", {
       ...vpcLambdaDefaults,
@@ -995,46 +981,91 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }
 
     // ── WebSocket API (API Gateway v2) ────────────────────────────────────────
-    const wsApi = new apigwv2.WebSocketApi(this, "WebSocketApi", {
-      apiName: "accelerator-ws",
-      connectRouteOptions: {
-        integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsConnect", wsHandlerFn),
-      },
-      disconnectRouteOptions: {
-        integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsDisconnect", wsHandlerFn),
-      },
-      defaultRouteOptions: {
-        integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsDefault", wsHandlerFn),
-      },
-    });
+    // Pushes results to signed-in clients. Created only where it can be secured:
+    // API Gateway can't make a WebSocket API private and WAF can't be attached to
+    // one, so the private network modes don't get it, and api-key mode has no
+    // per-user identity to tie a connection to. Clients there poll GET /query/{id}.
+    let wsApiUrl: string | undefined;
+    if (config.networkMode === "regional-waf" && config.authMode !== "api-key") {
+      const wsHandlerFn = new AcceleratorFunction(this, "WsHandlerFn", {
+        ...vpcLambdaDefaults,
+        functionName: "accelerator-ws-handler",
+        handler: "src/handler.handler",
+        code: serviceCode("../services/ws-handler"),
+        layers: [powertoolsLayer, sharedUtilsLayer(this)],
+        environment: {
+          ...sharedEnv,
+          POWERTOOLS_SERVICE_NAME: "accelerator-ws-handler",
+          WS_CONNECTIONS_TABLE: fo.wsConnectionsTable.tableName,
+        },
+        description: "WebSocket lifecycle handler — connect, disconnect, default routes",
+      });
+      fo.wsConnectionsTable.grantReadWriteData(wsHandlerFn);
+      fo.metricsTable.grantReadWriteData(wsHandlerFn);
 
-    const wsStage = new apigwv2.WebSocketStage(this, "WebSocketStage", {
-      webSocketApi: wsApi,
-      stageName: "live",
-      autoDeploy: true,
-    });
+      // $connect needs the same sign-in as the REST API: IAM signing in iam mode,
+      // otherwise the caller's JWT in the "token" query parameter (browsers can't
+      // set headers on a WebSocket connection), checked against the same issuer
+      const connectAuthorizer = config.authMode === "iam"
+        ? new apigwv2Authorizers.WebSocketIamAuthorizer()
+        : new apigwv2Authorizers.WebSocketLambdaAuthorizer("WsConnectAuthorizer",
+            jwtAuthorizerFunction(this, "WsAuthorizerFn", {
+              functionName: "accelerator-ws-authorizer",
+              issuerUrl: config.authMode === "oidc"
+                ? config.oidcIssuerUrl!
+                : `https://cognito-idp.${this.region}.${this.urlSuffix}/${so.userPool.userPoolId}`,
+              audience: config.authMode === "oidc"
+                ? config.oidcAudience!
+                : so.userPoolClient.userPoolClientId,
+              cacheTtlSeconds: config.oidcJwksCacheTtlSeconds ?? 300,
+            }),
+            { identitySource: ["route.request.querystring.token"] });
 
-    const wsManagePolicy = new iam.PolicyStatement({
-      sid: "WebSocketManagement",
-      actions: ["execute-api:ManageConnections"],
-      resources: [`arn:${partitionOf(this)}:execute-api:${this.region}:${this.account}:${wsApi.apiId}/live/POST/@connections/*`],
-    });
-    wsHandlerFn.addToRolePolicy(wsManagePolicy);
-    runtimeRouterFn.addToRolePolicy(wsManagePolicy);
-    asyncPostprocessorFn.addToRolePolicy(wsManagePolicy);
-    agentFailureHandlerFn.addToRolePolicy(wsManagePolicy);
+      const wsApi = new apigwv2.WebSocketApi(this, "WebSocketApi", {
+        apiName: "accelerator-ws",
+        connectRouteOptions: {
+          integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsConnect", wsHandlerFn),
+          authorizer: connectAuthorizer,
+        },
+        disconnectRouteOptions: {
+          integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsDisconnect", wsHandlerFn),
+        },
+        defaultRouteOptions: {
+          integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsDefault", wsHandlerFn),
+        },
+      });
 
-    // Wire WebSocket callback URL into Lambdas that push results
-    runtimeRouterFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
-    asyncPostprocessorFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
-    agentFailureHandlerFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
-    runtimeBedrockAgentFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
-    runtimeSimpleRagFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+      const wsStage = new apigwv2.WebSocketStage(this, "WebSocketStage", {
+        webSocketApi: wsApi,
+        stageName: "live",
+        autoDeploy: true,
+      });
+
+      const wsManagePolicy = new iam.PolicyStatement({
+        sid: "WebSocketManagement",
+        actions: ["execute-api:ManageConnections"],
+        resources: [`arn:${partitionOf(this)}:execute-api:${this.region}:${this.account}:${wsApi.apiId}/live/POST/@connections/*`],
+      });
+      wsHandlerFn.addToRolePolicy(wsManagePolicy);
+      runtimeRouterFn.addToRolePolicy(wsManagePolicy);
+      asyncPostprocessorFn.addToRolePolicy(wsManagePolicy);
+      agentFailureHandlerFn.addToRolePolicy(wsManagePolicy);
+      // The router only pushes to a connection the requesting user opened
+      fo.wsConnectionsTable.grantReadData(runtimeRouterFn);
+
+      // Wire WebSocket callback URL into Lambdas that push results
+      runtimeRouterFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+      asyncPostprocessorFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+      agentFailureHandlerFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+      runtimeBedrockAgentFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+      runtimeSimpleRagFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
+
+      new cdk.CfnOutput(this, "WsApiUrl", { value: wsStage.url, exportName: "accelerator-ws-url" });
+      wsApiUrl = wsStage.url;
+    }
 
     // Wire pipeline-executor into agent-dispatcher
     agentDispatcherFn.addEnvironment("PIPELINE_EXECUTOR_FN", pipelineExecutorFn.functionName);
-
-    new cdk.CfnOutput(this, "WsApiUrl", { value: wsStage.url, exportName: "accelerator-ws-url" });
 
     // ── Wire SFN ARNs into Lambda environments ────────────────────────────────
     // Done post-construction to break CDK circular-reference cycles.
@@ -1218,7 +1249,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       appConfigAppId: appConfigApp.ref,
       appConfigEnvId: appConfigEnv.ref,
       albDnsName,
-      wsApiUrl: wsStage.url,
+      wsApiUrl,
       agentExecutionSfn: agentExecutionStateMachine,
       sharedEnv,
     };

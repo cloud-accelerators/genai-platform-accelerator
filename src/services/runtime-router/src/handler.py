@@ -35,6 +35,7 @@ from utils import (
     AgentCoreMemoryStore,
     ConversationStore,
     CostEnforcer,
+    caller_id,
     error,
     from_dynamodb,
     get_agentcore_client,
@@ -126,6 +127,26 @@ def _start_sfn(state_machine_arn: str, input_data: dict) -> str:
     return response["executionArn"]
 
 
+def _owned_connection(connection_id: str | None, user_id: str) -> str | None:
+    """The connection ID if it's this user's open WebSocket connection, else None.
+
+    Results are only pushed to a connection the requesting user opened, so a
+    caller can't direct answers to someone else's connection. Without one the
+    client still gets the result (sync) or polls GET /query/{requestId} (async).
+    """
+    if not connection_id:
+        return None
+    if not os.environ.get("WS_CALLBACK_URL"):
+        return None   # the deployment has no WebSocket API
+    item = (get_dynamodb_resource().Table(os.environ["WS_CONNECTIONS_TABLE"])
+            .get_item(Key={"connectionId": connection_id}).get("Item"))
+    if not item or item.get("userId") != user_id:
+        logger.warning("ws_connection_not_owned", extra=dict(connection_id=connection_id))
+        metrics.add_metric("WsConnectionRejected", MetricUnit.Count, 1)
+        return None
+    return connection_id
+
+
 @tracer.capture_method
 def _push_ws_result(connection_id: str, ws_callback_url: str, payload: dict) -> None:
     """Push a result payload to a WebSocket client via API Gateway Management API."""
@@ -202,9 +223,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     try:
         body    = json.loads(event.get("body") or "{}")
         query   = body.get("query", "").strip()
-        user_id = (event.get("requestContext", {})
-                       .get("authorizer", {}).get("claims", {})
-                       .get("sub", "anonymous"))
+        user_id = caller_id(event)
 
         use_case_id = (
             (event.get("queryStringParameters") or {}).get("useCaseId") or
@@ -212,10 +231,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
             body.get("useCaseId") or "default"
         )
         session_id    = body.get("sessionId")  # client-provided session for multi-turn
-        connection_id = body.get("connectionId")  # optional WebSocket connection ID
-
         if not query:
             return error("query is required", 400)
+
+        # Optional WebSocket connection for pushed results; only the caller's own
+        connection_id = _owned_connection(body.get("connectionId"), user_id)
 
         logger.append_keys(use_case_id=use_case_id, user_id=user_id)
 

@@ -127,3 +127,16 @@ def test_default_route_returns_200():
     with patch("handler.get_dynamodb_resource"):
         result = handler.handler(_event("$default"), _ctx())
     assert result["statusCode"] == 200
+
+
+def test_connect_records_the_user_from_the_jwt_authorizer():
+    # The $connect authorizer (cognito and oidc modes) passes the caller as
+    # authorizer.sub, the same ID the REST API sees, so ownership checks match
+    import handler
+    mock_table = MagicMock()
+    event = {"requestContext": {"routeKey": "$connect", "connectionId": "conn-abc",
+                                "authorizer": {"sub": "user-123", "principalId": "user-123"}}}
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = mock_table
+        handler.handler(event, _ctx())
+    assert mock_table.put_item.call_args[1]["Item"]["userId"] == "user-123"

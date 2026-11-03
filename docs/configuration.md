@@ -78,13 +78,13 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 | `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
 | `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix. Required for `private-alb-waf` when `cognitoUserPoolId` is set |
 
-| `networkMode` value | API Gateway type | WAF | When to use |
-|---|---|---|---|
-| `regional-waf` | REGIONAL | On API GW stage | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
-| `private` | PRIVATE | None (LZ handles it) | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
-| `private-alb-waf` | PRIVATE | On internal ALB | Fully private + WAF required |
+| `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
+|---|---|---|---|---|
+| `regional-waf` | REGIONAL | On API GW stage | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
+| `private` | PRIVATE | None (LZ handles it) | No — clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
+| `private-alb-waf` | PRIVATE | On internal ALB | No — clients poll `GET /query/{requestId}` | Fully private + WAF required |
 
-See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale.
+The WebSocket API (pushed async results and streamed tokens) isn't created in the private modes because API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it would be the deployment's one internet-facing endpoint. See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale.
 
 ---
 
@@ -98,14 +98,16 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 | `cognitoUserPoolId` | string | — | Global only (infra) | Import an existing Cognito User Pool instead of creating one |
 | `oidcIssuerUrl` | string | — | Global only (infra) | OIDC issuer URL. Required when `authMode=oidc` |
 | `oidcAudience` | string | — | Global only (infra) | Expected `aud` claim. Required when `authMode=oidc` |
-| `oidcJwksCacheTtlSeconds` | number | `300` | Global only (infra) | Seconds to cache JWKS keys and the API GW authorizer result |
+| `oidcJwksCacheTtlSeconds` | number | `300` | Global only (infra) | Seconds to cache JWKS keys and the API GW authorizer result. Also applies to the WebSocket `$connect` authorizer in `cognito` and `oidc` modes |
 
-| `authMode` value | Mechanism | When to use |
-|---|---|---|
-| `cognito` | Cognito JWT — `CognitoUserPoolsAuthorizer` | New deployments with no existing IdP |
-| `oidc` | Lambda Authorizer validating any OIDC JWT via JWKS | Existing IdP: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
-| `iam` | SigV4-signed requests | AWS-native M2M — other Lambdas, ECS, CI pipelines |
-| `api-key` | API Gateway usage plans + API keys | Partner integrations, simple M2M without AWS credentials |
+| `authMode` value | Mechanism | WebSocket `$connect` | When to use |
+|---|---|---|---|
+| `cognito` | Cognito JWT — `CognitoUserPoolsAuthorizer` | The same Cognito ID token, in the `token` query parameter | New deployments with no existing IdP |
+| `oidc` | Lambda Authorizer validating any OIDC JWT via JWKS | The same token, in the `token` query parameter | Existing IdP: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
+| `iam` | SigV4-signed requests | SigV4-signed connection request | AWS-native M2M — other Lambdas, ECS, CI pipelines |
+| `api-key` | API Gateway usage plans + API keys | No WebSocket API: an API key identifies no individual user, so clients poll | Partner integrations, simple M2M without AWS credentials |
+
+Every mode passes the caller's identity to the Lambdas, which use it for per-user token budgets, conversation sessions and WebSocket connection ownership. In `api-key` mode everyone holding the key counts as one caller.
 
 **SAML enterprises:** SAML is not used directly for API authentication — use `authMode=oidc` instead. Every major SAML IdP (Okta, Entra ID, Ping, Keycloak) also exposes an OIDC endpoint; the OIDC authorizer validates those tokens without any SAML assertions reaching the Accelerator.
 

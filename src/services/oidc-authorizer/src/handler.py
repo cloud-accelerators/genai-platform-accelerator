@@ -1,10 +1,19 @@
 """
-OIDC Authorizer Lambda — API Gateway token authorizer for the oidc auth mode.
+OIDC Authorizer Lambda — validates JWTs for API Gateway against the issuer's JWKS.
 
-Validates the bearer JWT against the issuer's JWKS (signature, audience and
-issuer), then returns an Allow policy for every route on the API so API Gateway
-can cache it. The sub, email and name claims are passed to downstream Lambdas
-in requestContext.authorizer. Any invalid or expired token gets a 401.
+Deployed twice from this code:
+  - as the REST API's token authorizer in the oidc auth mode, reading the
+    bearer token from the Authorization header
+  - as the WebSocket API's $connect request authorizer in the cognito and oidc
+    auth modes, reading the token from the "token" query parameter (browsers
+    can't set headers on a WebSocket connection). In cognito mode the issuer is
+    the user pool and the audience its app client, so it accepts the same ID
+    token as the REST API.
+
+Validates the JWT's signature, audience and issuer, then returns an Allow policy
+for every route on the API so API Gateway can cache it. The sub, email and name
+claims are passed to downstream Lambdas in requestContext.authorizer. Any
+missing, invalid or expired token gets a 401.
 """
 
 import os
@@ -37,7 +46,11 @@ def _get_jwks_client() -> PyJWKClient:
 @logger.inject_lambda_context
 def handler(event, context):
     logger.append_keys(method_arn=event.get("methodArn", ""))
-    token = event.get("authorizationToken", "").removeprefix("Bearer ")
+    # TOKEN authorizer (REST): the Authorization header. REQUEST authorizer
+    # (WebSocket $connect): the token query parameter.
+    token = (event.get("authorizationToken")
+             or (event.get("queryStringParameters") or {}).get("token")
+             or "").removeprefix("Bearer ")
     method_arn = event["methodArn"]
 
     try:
