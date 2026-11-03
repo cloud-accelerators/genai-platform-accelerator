@@ -95,9 +95,10 @@ S3 Vectors has no equivalent of OpenSearch's `_delete_by_query`. Two strategies:
    retrieved and passed directly to `delete_vectors`. This works for any document size.
 
 2. **Query-filter fallback:** If `chunkKeys` are missing (e.g., for documents ingested
-   before this ADR), `delete_by_document` falls back to querying with a zero vector
-   and a `documentId` filter. This path is capped at 100 results and is only suitable
-   for small documents. A warning is logged when this path is taken.
+   before this ADR), `delete_by_document` falls back to querying with a `documentId`
+   filter and deleting what it finds, 100 chunks (the top-K limit) per query, until none
+   are left. The query vector is a unit vector, since a cosine index rejects an
+   all-zero one. A warning is logged when this path deletes anything.
 
 ### Metadata layout
 
