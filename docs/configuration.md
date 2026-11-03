@@ -157,6 +157,8 @@ See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
 
 ### Per-use-case backends
 
+The design, and the alternatives considered, are in [ADR-019](architecture/adr/ADR-019-bedrock-knowledge-bases-backend.md).
+
 A use case can store its documents in a different backend from the deployment's by setting `vectorStoreBackend` in its registry entry (`POST /registry`, or the `SimpleRagUseCase` construct's prop). Ingestion, retrieval and the feedback loop then use that backend for its documents. It must be a backend the deployment created, and the registry API rejects any other:
 
 | Deployment | Use cases can choose |
@@ -190,7 +192,7 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 }
 ```
 
-`judgeKnowledgeBaseId` can be the same as `bedrockKnowledgeBaseId` or a separate authoritative KB.
+`judgeKnowledgeBaseId` can be a separate authoritative Knowledge Base, or the deployment's own (`bedrockKnowledgeBaseId`, or the `KnowledgeBaseId` output when the Foundation stack created it). The judge's retrieval isn't filtered by use case, though: pointed at the deployment's shared Knowledge Base, it checks each answer against every use case's documents, so a claim can pass on another use case's content. Use a separate Knowledge Base holding only authoritative content until roadmap item 43 adds the filter.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

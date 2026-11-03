@@ -60,8 +60,8 @@ src/
   services/runtimes/strands/       Strands runtime — AgentCore Runtime container (preferred) or a Strands agent Lambda
   services/pipeline-executor/      Sequential multi-agent chaining (pipeline runtime)
   services/use-case-registry/      CRUD for registered use cases
-  services/ingestion/              S3-triggered chunking + embedding + indexing
-  services/inbound-rag/            kNN retrieval from the vector store (OpenSearch Serverless or S3 Vectors)
+  services/ingestion/              S3-triggered chunking + embedding + indexing, or Bedrock KB metadata + sync
+  services/inbound-rag/            kNN retrieval from the use case's backend (OpenSearch Serverless, S3 Vectors or Bedrock KB)
   services/llm-judge/              LLM-as-Judge validation (Claude Haiku)
   services/semantic-cache/         Namespace-aware embedding cache
   services/circuit-breaker/        AppConfig feature flags
@@ -69,7 +69,7 @@ src/
   services/quality-exception/      HITL escalation writer (pure DDB write — first SFN state)
   services/hitl-review-api/        Human reviewer REST API (sends SFN task token on decision)
   services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
-  services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors)
+  services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
   services/evaluation/             RAGAS-style nightly quality scoring
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution
   services/async-postprocessor/    SFN PostProcess task — writes result to accelerator-async-results
@@ -86,7 +86,7 @@ src/
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
-docs/architecture/adr/             ADRs 001–018 (see docs/architecture/adr/)
+docs/architecture/adr/             ADRs 001–019 (see docs/architecture/adr/)
 docs/architecture/                 Architecture diagrams (Mermaid) — overview, request flows, data flows
 ```
 
@@ -154,6 +154,8 @@ accelerator-hitl-workflow SFN:
 - Create Lambdas with `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function` — it owns the `/aws/lambda/<functionName>` log group and its retention (`logGroupRetention`); the deprecated `logRetention` prop is gone
 - Load function and layer code with `serviceCode(...)` (`lib/service-code.ts`), not `lambda.Code.fromAsset` — it leaves `tests/` and Python caches out of the package, so a local test run doesn't make the next deploy upload new code
 - Bedrock invoke permissions use `bedrockModelResources(this)` from `lib/bedrock-iam.ts` — never a Region-scoped `foundation-model/*` ARN. Default models are called through cross-Region inference profiles (`eu.*`), which need the profile ARN plus the model in every destination Region
+- Bedrock Knowledge Base IDs come from `fo.bedrockKnowledgeBaseId` / `fo.bedrockKnowledgeBaseDataSourceId` (Foundation creates the KB or passes an existing one through), never from config directly; grant KB permissions when those are set, not when the deployment's `vectorStoreBackend` is `bedrock-kb`, because individual use cases can choose the KB (ADR-019)
+- A Lambda that picks a backend reads the use case's `vectorStoreBackend` with `vector_store_backend(use_case)` and passes it to `get_vector_store(backend)`; the `VECTOR_STORE_BACKEND` env var is only the deployment default
 - Any Lambda that calls `get_vector_store()` needs `s3VectorsAccessStatement(fo.s3VectorBucketArn)` from `lib/s3vectors-iam.ts` when the bucket exists (s3vectors backend), plus `aoss:APIAccessAll` on the collection for the opensearch backend, and the `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
 - Model IDs are retired by Bedrock over time — when changing defaults, follow the checklist in `docs/runbooks/bedrock-model-access.md` (Model lifecycle) so config, construct defaults and handler fallbacks stay in step
 
