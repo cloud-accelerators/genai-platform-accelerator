@@ -16,16 +16,19 @@ Where a step behaves differently when the deployment's own backend is `bedrock-k
 - To check the email steps, the subscriptions for `alarmEmailAddress` and `hitlNotificationEmail` are confirmed (README, Getting Started step 5).
 - The project's Python virtual environment exists with the dev dependencies installed (`python3 -m venv .venv`, then `.venv/bin/pip install -r requirements-dev.txt`). Step 2's sign-in script needs `pycognito` and `pyotp` from it.
 
-Run everything from the repository root, in the virtual environment. The commands use paths relative to the root (`src/scripts/…`, `./src/infra/config/…`), and outside the virtual environment macOS has no `python` command. In each new terminal, start with:
+Run everything from the repository root, in the virtual environment. The commands use paths relative to the root (`src/scripts/…`, `./src/infra/config/…`), and outside the virtual environment macOS has no `python` command. In each new terminal, start with these; the prompt then starts with `(.venv)`:
 
 ```bash
 cd <path to>/aws-genai-accelerator
-source .venv/bin/activate          # the prompt now starts with (.venv)
+source .venv/bin/activate
 ```
 
-Then set these, also once per terminal. They come from the stack outputs:
+Then set these, also once per terminal. They come from the stack outputs. `AWS_PAGER=""` stops the AWS CLI showing long output a screen at a time, which otherwise pauses a pasted block at a `:` prompt until you press `q`.
+
+The command blocks have no `#` comments: zsh, the macOS default, doesn't treat `#` as a comment in commands you paste or type.
 
 ```bash
+export AWS_PAGER=""
 ENV=dev
 REGION=$(node -p "require('./src/infra/config/env.${ENV}.json').region")
 out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
@@ -41,11 +44,10 @@ SECRETS=~/.accelerator; mkdir -p ${SECRETS} && chmod 700 ${SECRETS}
 
 ## 1. Create a test user (once)
 
-Sign-up is admin-only, so create the user directly. Use an address you control but not a real person's account.
+Sign-up is admin-only, so create the user directly. Use an address you control but not a real person's account. The `!` in the password is in single quotes because inside double quotes zsh reads it as a history reference.
 
 ```bash
 TEST_USER=smoke-test@example.com
-# The ! is in single quotes: inside double quotes zsh reads it as a history reference
 printf '%s' "T$(openssl rand -hex 12)"'!a9' > ${SECRETS}/smoke-test-password && chmod 600 ${SECRETS}/smoke-test-password
 aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
   --username ${TEST_USER} --message-action SUPPRESS \
@@ -109,8 +111,9 @@ On a `bedrock-kb` deployment the status goes `SYNCING` (with a `bkbJobId`) then 
 
 ```bash
 aws s3 cp s3://${BUCKET}/documents/smoke-test/remote-working-policy.txt.metadata.json - --region ${REGION}
-# {"metadataAttributes": {"indexName": "smoke-test", "useCaseId": "smoke-test"}}
 ```
+
+**Expect:** `{"metadataAttributes": {"indexName": "smoke-test", "useCaseId": "smoke-test"}}`.
 
 ## 5. Ask a question
 
