@@ -20,12 +20,12 @@ Flow:
 4. Runtime calls `converse_stream` and pipes chunks via `postToConnection`
 5. Client receives `{"type":"chunk","text":"..."}` events, then `{"type":"done"}`
 
-The `bedrock-agent` runtime gained streaming support in July 2026 — the
+The `bedrock-agent` runtime also supports streaming — the
 Bedrock Agent event stream is already token-granular, so each chunk is
 forwarded to the WebSocket connection as it arrives. `WS_CALLBACK_URL`
 must be set in the Lambda environment (wired in CDK alongside the other
 runtimes). See ADR-013 for the decision not to support streaming in the
-`pipeline` runtime. `strands` streaming is on the roadmap (README item 30).
+`pipeline` runtime. `strands` streaming is on the roadmap (README item 35).
 
 ## Alternatives rejected
 
