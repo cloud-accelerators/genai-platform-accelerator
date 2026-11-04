@@ -6,6 +6,8 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
+import { bedrockModelResources } from "../bedrock-iam";
+import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
 import { AcceleratorFunction } from "./accelerator-function";
 
@@ -155,6 +157,23 @@ export class StrandsUseCase extends Construct {
         ...props.environment,
       },
     });
+
+    // Every Strands agent calls the model (Strands streams, so it needs both
+    // actions) and searches the knowledge base through inbound-rag
+    const stack = cdk.Stack.of(this);
+    this.lambdaFunction.addToRolePolicy(new iam.PolicyStatement({
+      actions:   ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      resources: bedrockModelResources(stack),
+    }));
+    // The adapter passes the platform guardrail for the agent to apply
+    this.lambdaFunction.addToRolePolicy(new iam.PolicyStatement({
+      actions:   ["bedrock:ApplyGuardrail"],
+      resources: [`arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:guardrail/*`],
+    }));
+    this.lambdaFunction.addToRolePolicy(new iam.PolicyStatement({
+      actions:   ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(stack)}:lambda:${stack.region}:${stack.account}:function:accelerator-inbound-rag`],
+    }));
 
     // Apply agent-specific IAM policies to the auto-created role
     if (props.additionalPolicies) {

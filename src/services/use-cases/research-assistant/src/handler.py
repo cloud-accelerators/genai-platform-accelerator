@@ -104,7 +104,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
     logger.info("strands_agent_start")
 
     try:
-        model = BedrockModel(model_id=BEDROCK_MODEL)
+        # The strands adapter passes the platform guardrail and active model
+        guardrail_id = (event.get("context") or {}).get("guardrailId")
+        model_kwargs = ({"guardrail_id": guardrail_id, "guardrail_version": "DRAFT"}
+                        if guardrail_id else {})
+        model = BedrockModel(model_id=event.get("activeModel") or BEDROCK_MODEL, **model_kwargs)
         agent = Agent(
             model=model,
             system_prompt=SYSTEM_PROMPT,
@@ -129,6 +133,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "chunks":       _retrieved_chunks,  # required for LLM-as-Judge grounding
             "inputTokens":  int(usage.get("inputTokens", 0)),
             "outputTokens": int(usage.get("outputTokens", 0)),
+            "guardrailIntervened": getattr(response, "stop_reason", None) == "guardrail_intervened",
         }
 
     except Exception:
