@@ -174,8 +174,16 @@ class Teardown:
             return False
 
     def log_groups(self, api_ids: list[str]) -> list[str]:
-        """Accelerator log groups, including API Gateway execution logs for the APIs."""
-        prefixes = LOG_GROUP_PREFIXES + [f"API-Gateway-Execution-Logs_{i}/" for i in api_ids]
+        """Accelerator log groups, including API Gateway execution logs for the APIs.
+
+        Also covers the Lambdas CDK adds itself (bucket notifications, custom
+        resources): their log groups are named after the stack and outlive it.
+        """
+        prefixes = (
+            LOG_GROUP_PREFIXES
+            + [f"/aws/lambda/{self.stack_name(s)}-" for s in STACKS]
+            + [f"API-Gateway-Execution-Logs_{i}/" for i in api_ids]
+        )
         names = []
         paginator = self.logs.get_paginator("describe_log_groups")
         for prefix in prefixes:
