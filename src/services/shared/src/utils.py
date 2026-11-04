@@ -7,6 +7,8 @@ Provides:
   invoke_model_stream        — Bedrock streaming (yields chunks); same failover behaviour
   get_embedding              — Titan embedding
   get_model_failure_count    — read today's failure counter (used by circuit breaker)
+  invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error
+  invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
   write_audit_record         — immutable audit log
   ConversationStore          — DynamoDB short-term session memory (raw turns)
   AgentCoreMemoryStore       — AgentCore long-term memory (extracted facts/prefs)
@@ -83,6 +85,85 @@ def get_agentcore_control_client(): return boto3.client("bedrock-agentcore-contr
 def get_s3vectors_client():       return boto3.client("s3vectors",                  region_name=os.environ.get("AWS_REGION", "eu-west-1"))
 def get_sfn_client():             return boto3.client("stepfunctions")
 def get_comprehend_client():      return boto3.client("comprehend")
+
+
+# ── Runtime invocation ────────────────────────────────────────────────────────
+# Agent runs can take minutes. boto3's defaults wait 60 s for a reply and then
+# retry, which would start the same agent run again, so calls to runtimes wait
+# up to 15 minutes (the Lambda maximum) and are never retried.
+_RUNTIME_INVOKE_CONFIG = Config(
+    read_timeout=900, connect_timeout=10, retries={"total_max_attempts": 1},
+)
+
+def get_runtime_lambda_client():
+    return boto3.client("lambda", config=_RUNTIME_INVOKE_CONFIG)
+
+def get_runtime_agentcore_client():
+    return boto3.client(
+        "bedrock-agentcore",
+        region_name=os.environ.get("AWS_REGION", "eu-west-1"),
+        config=_RUNTIME_INVOKE_CONFIG,
+    )
+
+
+def _runtime_error(message: str) -> dict:
+    return {"error": message, "answer": "", "sources": [], "chunks": []}
+
+
+def invoke_runtime_lambda(client, fn_name: str, payload: dict) -> dict:
+    """Invoke a runtime Lambda and return its result.
+
+    If the function fails with an unhandled error, its error payload is logged
+    and a runtime-contract error is returned instead, so the request ends as
+    FAILED rather than the error payload being judged as an answer.
+    """
+    resp = client.invoke(
+        FunctionName=fn_name,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(payload).encode(),
+    )
+    raw = resp["Payload"].read()
+    result = json.loads(raw) if raw else {}
+    if resp.get("FunctionError"):
+        logger.error("runtime_lambda_failed", extra={
+            "function_name": fn_name,
+            "error_type":    result.get("errorType") if isinstance(result, dict) else None,
+            "error_message": result.get("errorMessage") if isinstance(result, dict) else None,
+        })
+        return _runtime_error(f"Runtime {fn_name} failed")
+    return result
+
+
+def agentcore_session_id(session_id: str) -> str:
+    """AgentCore needs a runtimeSessionId of at least 33 characters; ours are 32."""
+    return f"accelerator-{session_id}".ljust(33, "0")
+
+
+def invoke_agentcore_runtime(client, runtime_arn: str, payload: dict,
+                             session_id: str, user_id: str | None = None) -> dict:
+    """Invoke the Strands container on AgentCore Runtime and return its result.
+
+    The container answers POST /invocations with the runtime contract as JSON.
+    `user_id` scopes the session to the caller (InvokeAgentRuntimeForUser).
+    """
+    kwargs: dict[str, Any] = {
+        "agentRuntimeArn":  runtime_arn,
+        "runtimeSessionId": agentcore_session_id(session_id),
+        "contentType":      "application/json",
+        "accept":           "application/json",
+        "payload":          json.dumps(payload).encode(),
+    }
+    if user_id:
+        kwargs["runtimeUserId"] = user_id
+    response = client.invoke_agent_runtime(**kwargs)
+    body = response["response"].read()
+    status = response.get("statusCode", 200)
+    if status >= 400 or not body:
+        logger.error("agentcore_runtime_failed", extra={
+            "status_code": status, "body": body[:500].decode(errors="replace"),
+        })
+        return _runtime_error("AgentCore Runtime returned no result")
+    return json.loads(body)
 
 
 # ── Bedrock Prompt Management ─────────────────────────────────────────────────

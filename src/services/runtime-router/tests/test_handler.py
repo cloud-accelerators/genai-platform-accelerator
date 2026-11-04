@@ -292,6 +292,7 @@ def _setup_sync(monkeypatch, runtime_result: dict) -> dict:
             return {"score": 5, "reasoning": "grounded"}
         return {}
     monkeypatch.setattr("handler._invoke", mock_invoke)
+    monkeypatch.setattr("handler._invoke_runtime", mock_invoke)
     mock_enforcer = MagicMock()
     mock_enforcer.check_budget.return_value = (True, "")
     monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)

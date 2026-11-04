@@ -2,7 +2,7 @@
 
 ## What this is
 
-The Strands runtime runs in two modes: a Lambda fallback (`accelerator-runtime-strands`) and the preferred AgentCore Runtime container (`accelerator_strands_agent`). The router uses the AgentCore Runtime when `RUNTIME_STRANDS_RUNTIME_ID` is set and the container image exists in ECR.
+The Strands runtime runs a use case in one of two places. A use case registered with `strandsAgentFunctionName` runs in that agent Lambda, through the `accelerator-runtime-strands` adapter. One registered without it runs in the shared AgentCore Runtime container (`accelerator_strands_agent`), whose ARN the Orchestration stack passes to the router and dispatcher as `RUNTIME_STRANDS_RUNTIME_ARN`.
 
 This runbook covers building, pushing, and verifying the container image. You need it:
 
@@ -78,9 +78,10 @@ The CDK stack points the Runtime at the `latest` tag, so pushing a new image doe
 `update-agent-runtime` replaces the Runtime's settings, so copy the current ones and send them back unchanged:
 
 ```bash
-RUNTIME_ID=$(aws lambda get-function-configuration \
+RUNTIME_ARN=$(aws lambda get-function-configuration \
   --function-name accelerator-runtime-router \
-  --query 'Environment.Variables.RUNTIME_STRANDS_RUNTIME_ID' --output text)
+  --query 'Environment.Variables.RUNTIME_STRANDS_RUNTIME_ARN' --output text)
+RUNTIME_ID=${RUNTIME_ARN##*/}
 
 aws bedrock-agentcore-control get-agent-runtime --agent-runtime-id ${RUNTIME_ID} \
   | jq '{agentRuntimeId, agentRuntimeArtifact, roleArn, networkConfiguration,
@@ -97,14 +98,14 @@ The Orchestration stack still owns the Runtime, so its next deploy of a real cha
 
 ## Step 4 — Verify the deployment
 
-Send a test request through the router to a `strands` use case. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
+Send a test request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one, such as the UseCases stack's `research-assistant`, runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands"}`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
 
 ```bash
 aws lambda invoke \
   --function-name accelerator-runtime-router \
   --cli-binary-format raw-in-base64-out \
   --payload '{
-    "body": "{\"query\": \"test query\", \"useCaseId\": \"research-assistant\"}",
+    "body": "{\"query\": \"test query\", \"useCaseId\": \"agentcore-check\"}",
     "requestContext": {"authorizer": {"claims": {"sub": "test-user"}}}
   }' \
   /tmp/router-response.json && cat /tmp/router-response.json
@@ -152,7 +153,7 @@ AgentCore Runtime does not support instant image rollback. To revert to the prev
 
 3. Update the Runtime as in Step 3.
 
-The Lambda fallback (`accelerator-runtime-strands`) continues to handle requests via `strandsAgentFunctionName` in the use case registry while the container is unavailable or being updated.
+Use cases registered with `strandsAgentFunctionName` run in their own Lambda, so they aren't affected while the container is unavailable or being updated.
 
 ---
 

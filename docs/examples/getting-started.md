@@ -132,7 +132,7 @@ Poll until `status` is `COMPLETED`, `ESCALATED` or `FAILED`; until then it answe
 
 The `strands` runtime runs a Strands agent inside an AgentCore container. Unlike `bedrock-agent`, where the agent is a managed Bedrock resource, here the agent logic lives in Python code you write and deploy — tool definitions, retrieval strategy, and reasoning structure are all under your control. The Research Assistant demonstrates three things that `simple-rag` cannot do: it can call multiple tools in sequence before producing an answer, it can synthesise information across several retrieval steps rather than one, and it uses AgentCore Memory to retain facts about the user across sessions (preferences, past queries, user-specific context). Like `bedrock-agent`, it executes asynchronously and clients poll for the result. This is the runtime to choose when you need agent behaviour that goes beyond single-pass RAG but want to write the agent logic yourself rather than configure it in the Bedrock console.
 
-The `accelerator-strands-research` Lambda is deployed automatically as part of the standard Accelerator deploy — no extra steps required. It uses `inbound-rag` for knowledge base retrieval and returns the standard response shape so LLM-as-Judge can verify grounding.
+Registered without `strandsAgentFunctionName`, the use case runs in the Strands container on AgentCore Runtime, which the standard deploy creates — no extra steps required. The agent searches the knowledge base through `inbound-rag` and returns the standard response shape so LLM-as-Judge can verify grounding. To run a use case in your own agent Lambda instead, set `strandsAgentFunctionName` to it (see [building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)).
 
 ### Upload the sample document (if not done already)
 
@@ -151,7 +151,6 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "useCaseId": "research-assistant",
     "displayName": "Research Assistant",
     "runtime": "strands",
-    "strandsAgentFunctionName": "accelerator-strands-research",
     "judgeGroundingMode": "coherence",
     "enableSemanticCache": false
   }'

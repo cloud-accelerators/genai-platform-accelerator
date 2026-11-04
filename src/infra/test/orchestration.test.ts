@@ -329,6 +329,27 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    // invoke_agent_runtime needs the Runtime's ARN, not its ID
+    it.each(['accelerator-runtime-router', 'accelerator-agent-dispatcher'])(
+      '%s gets the AgentCore Runtime ARN', (functionName) => {
+        template.hasResourceProperties('AWS::Lambda::Function', {
+          FunctionName: functionName,
+          Environment: {
+            Variables: Match.objectLike({
+              RUNTIME_STRANDS_RUNTIME_ARN: { 'Fn::GetAtt': [Match.anyValue(), 'AgentRuntimeArn'] },
+            }),
+          },
+        });
+      });
+
+    it('pipeline executor can read the use case registry', () => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('PipelineExecutorFn'));
+      const statements = JSON.stringify(policies.map(p => p.Properties.PolicyDocument.Statement));
+      expect(statements).toContain('dynamodb:GetItem');
+      expect(statements).toContain('accelerator-use-case-registry');
+    });
+
     it('runtime-router has RUNTIME_SIMPLE_RAG_FN env var', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-runtime-router',

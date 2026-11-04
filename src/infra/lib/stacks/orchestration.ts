@@ -423,7 +423,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // ── AgentCore Runtime: Strands agent (preferred path) ────────────────────
     // Container image must be built and pushed to fo.strandsEcrRepo before this
-    // runtime is usable. The router checks RUNTIME_STRANDS_RUNTIME_ID first.
+    // runtime is usable. Strands use cases without their own agent Lambda
+    // (strandsAgentFunctionName) run here.
     // Build: docker build -t accelerator-strands-runtime ./src/services/runtimes/strands
     //        docker push {account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime:latest
     const strandsAgentcoreRuntime = new agentcore.Runtime(this, "StrandsAgentCoreRuntime", {
@@ -483,7 +484,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         RUNTIME_SIMPLE_RAG_FN:        runtimeSimpleRagFn.functionName,
         RUNTIME_BEDROCK_AGENT_FN:     runtimeBedrockAgentFn.functionName,
         RUNTIME_STRANDS_FN:           runtimeStrandsFn.functionName,
-        RUNTIME_STRANDS_RUNTIME_ID:   strandsAgentcoreRuntime.agentRuntimeId,
+        RUNTIME_STRANDS_RUNTIME_ARN:  strandsAgentcoreRuntime.agentRuntimeArn,
         AGENTCORE_MEMORY_ID:          fo.agentcoreMemoryId,
         LLM_JUDGE_FN:                 "accelerator-llm-judge",
         QUALITY_EXCEPTION_FN:         "accelerator-quality-exception",
@@ -659,7 +660,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         ...sharedEnv,
         RUNTIME_BEDROCK_AGENT_FN:   runtimeBedrockAgentFn.functionName,
         RUNTIME_STRANDS_FN:         runtimeStrandsFn.functionName,
-        RUNTIME_STRANDS_RUNTIME_ID: strandsAgentcoreRuntime.agentRuntimeId,
+        RUNTIME_STRANDS_RUNTIME_ARN: strandsAgentcoreRuntime.agentRuntimeArn,
       },
       description: "SFN task: dispatches async agent executions to bedrock-agent/strands runtimes",
     });
@@ -721,6 +722,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "Executes multi-agent pipelines — sequential use case chaining",
     });
     fo.metricsTable.grantReadWriteData(pipelineExecutorFn);
+    // Each step's use case is read from the registry
+    fo.useCaseRegistryTable.grantReadData(pipelineExecutorFn);
     fo.conversationTable.grantReadWriteData(pipelineExecutorFn);
     pipelineExecutorFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",

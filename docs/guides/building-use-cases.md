@@ -353,10 +353,12 @@ Two tool-source modes, controlled by config:
 
 **4. AgentCore Runtime vs Lambda**
 
-| Mode | When to use |
-|---|---|
-| **Lambda** (`RUNTIME_STRANDS_FN`) | Dev/testing, short-running agents (<15 min), simple tool use |
-| **AgentCore Runtime** (`RUNTIME_STRANDS_RUNTIME_ID`) | Production, long-running agents, agents needing persistent container state, MCP tools |
+Each `strands` use case runs in one of two places, chosen by its registry record:
+
+| Mode | How to choose it | When to use |
+|---|---|---|
+| **Its own agent Lambda** | Set `strandsAgentFunctionName` to the Lambda (the `StrandsUseCase` construct does this) | Agents with their own tools and prompt in code, short-running (<15 min) |
+| **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out | Long-running agents, AgentCore Memory, MCP tools |
 
 To deploy as AgentCore Runtime, build the image and push it to ECR, then update the Runtime. The full steps, including the ECR login and why `cdk deploy` alone doesn't pick up a new image, are in [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md):
 ```bash
@@ -377,7 +379,6 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "displayName": "Research Assistant",
     "category": "Research",
     "runtime": "strands",
-    "strandsAgentFunctionName": "accelerator-runtime-strands",
     "judgeGroundingMode": "rag",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
