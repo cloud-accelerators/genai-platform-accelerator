@@ -1181,6 +1181,13 @@ def caller_id(event: dict, default: str = "anonymous") -> str:
 
 
 # ── API Gateway response helpers ──────────────────────────────────────────────
+def _json_default(value: Any) -> Any:
+    """JSON for values json.dumps can't handle: DynamoDB numbers as numbers, the rest as text."""
+    if isinstance(value, Decimal):
+        return from_dynamodb(value)
+    return str(value)
+
+
 def success(body: Any, status_code: int = 200) -> dict:
     return {
         "statusCode": status_code,
@@ -1189,7 +1196,7 @@ def success(body: Any, status_code: int = 200) -> dict:
             "X-Accelerator-Version": "2.0",
             "Access-Control-Allow-Origin": "*",
         },
-        "body": json.dumps(body, default=str),
+        "body": json.dumps(body, default=_json_default),
     }
 
 def error(message: str, status_code: int = 500, details: Any = None) -> dict:

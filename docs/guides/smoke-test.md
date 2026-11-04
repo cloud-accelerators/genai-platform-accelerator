@@ -272,10 +272,10 @@ ask_agent() {
   echo "requestId ${RID}"
   for i in $(seq 1 36); do
     RESULT=$(curl -sS "${API}/query/${RID}" -H "Authorization: Bearer ${TOKEN}")
-    echo "${RESULT}" | grep -q '"RUNNING"' || break
+    printf '%s\n' "${RESULT}" | grep -q '"RUNNING"' || break
     sleep 5
   done
-  echo "${RESULT}" | python3 -m json.tool --no-ensure-ascii
+  printf '%s\n' "${RESULT}" | python3 -m json.tool --no-ensure-ascii
 }
 ask_agent "How much is the home office allowance, and how do I claim it?"
 ```
