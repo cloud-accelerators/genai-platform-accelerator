@@ -1,12 +1,12 @@
 # Getting Started — Example Use Cases
 
-Four minimal examples, one per runtime. Each is self-contained and designed to work immediately after a standard Accelerator deploy. They are intentionally simple — the goal is to show each runtime working, not to cover every feature.
+Four minimal examples, one per runtime. The `bedrock-agent` one is legacy and only works in accounts that already use Bedrock Agents. Each is self-contained and designed to work immediately after a standard Accelerator deploy. They are intentionally simple — the goal is to show each runtime working, not to cover every feature.
 
 Prerequisites for all examples:
 - Accelerator deployed (`cdk deploy --all --context env=dev`)
 - `API_ENDPOINT` and `TOKEN` set in your shell (see README Getting Started)
 
-> **Optional shortcut:** `cdk deploy AcceleratorUseCases-dev --context env=dev` registers all four example use cases automatically. Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
+> **Optional shortcut:** `cdk deploy AcceleratorUseCases-dev --context env=dev` registers the `simple-rag`, `strands` and `pipeline` examples automatically (the `bedrock-agent` one too with `"deployBedrockAgentExample": true`). Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
 
 ---
 
@@ -74,11 +74,13 @@ curl -X POST https://{API_ENDPOINT}/query \
 
 ---
 
-## 2. `bedrock-agent` — Contract Review Agent
+## 2. `bedrock-agent` — Contract Review Agent (legacy)
+
+> **Legacy.** Bedrock Agents Classic is in maintenance mode: accounts that haven't used Bedrock Agents in the past 12 months can't create an agent. Skip this example unless your account already has Bedrock Agents ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)); [example 3](#3-strands--research-assistant) shows the recommended agent runtime.
 
 **What it shows:** how the platform delegates to a fully managed Bedrock Agent and handles the async execution pattern.
 
-Unlike `simple-rag`, where the platform drives retrieval and inference itself, the `bedrock-agent` runtime hands the request to a Bedrock Agent and gets out of the way. The agent manages its own reasoning loop — deciding when to query knowledge bases, call action groups, or return a final answer. Because agents can take seconds to minutes to complete, the platform returns `202 Accepted` immediately and writes the result to DynamoDB when the agent finishes; clients poll `GET /query/{requestId}` until `status` is `COMPLETE`. This is the pattern to use when the agent already exists in Bedrock (with its own KB and action groups) and you want to put the Accelerator's auth, cost tracking, and quality layer in front of it without reimplementing the agent logic.
+Unlike `simple-rag`, where the platform drives retrieval and inference itself, the `bedrock-agent` runtime hands the request to a Bedrock Agent and gets out of the way. The agent manages its own reasoning loop — deciding when to query knowledge bases, call action groups, or return a final answer. Because agents can take seconds to minutes to complete, the platform returns `202 Accepted` immediately and writes the result to DynamoDB when the agent finishes; clients poll `GET /query/{requestId}` until `status` is `COMPLETED`. This is the pattern to use when the agent already exists in Bedrock (with its own KB and action groups) and you want to put the Accelerator's auth, cost tracking, and quality layer in front of it without reimplementing the agent logic.
 
 This example requires a pre-existing Bedrock Agent. If you do not have one, create a minimal agent in the Bedrock console — no action groups or knowledge bases are needed to verify the integration.
 

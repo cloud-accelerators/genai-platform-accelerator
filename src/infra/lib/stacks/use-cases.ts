@@ -23,8 +23,10 @@ interface Props extends cdk.StackProps {
 
 /**
  * Example use cases, one per runtime. Skip or customise for production.
+ * The legacy bedrock-agent example is only deployed with
+ * deployBedrockAgentExample: true (ADR-020).
  *
- * This stack shows how to use the three Accelerator CDK constructs to register
+ * This stack shows how to use the Accelerator CDK constructs to register
  * use cases. Copy, rename, and customise for your own use cases.
  *
  * Deploy order: this stack depends on AcceleratorOrchestration (which depends on
@@ -104,7 +106,11 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     });
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Example 2 — IT Service Desk (bedrock-agent)
+    // Example 2 — IT Service Desk (bedrock-agent, legacy)
+    //
+    // Only deployed with deployBedrockAgentExample: true. Bedrock Agents
+    // Classic is in maintenance mode, so accounts that haven't used it in the
+    // past 12 months can't create agents (ADR-020).
     //
     // A Bedrock Agent with its own knowledge base. The agent decides at runtime
     // whether to query the KB or call action groups (ticket APIs, user lookup).
@@ -118,7 +124,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // OpenSearch Serverless collection. With bedrock-kb neither exists, so the
     // example is skipped.
     // ─────────────────────────────────────────────────────────────────────────
-    if (fo.s3VectorBucketArn || fo.openSearchCollectionArn) {
+    if (props.config.deployBedrockAgentExample && (fo.s3VectorBucketArn || fo.openSearchCollectionArn)) {
       new BedrockAgentUseCase(this, "ItServiceDesk", {
         useCaseId:   "it-service-desk",
         displayName: "IT Service Desk",

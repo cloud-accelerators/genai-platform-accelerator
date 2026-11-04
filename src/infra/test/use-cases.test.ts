@@ -88,6 +88,9 @@ function build(config: typeof mockConfig = mockConfig): Template {
   return Template.fromStack(useCasesStack);
 }
 
+// The legacy bedrock-agent example is opt-in (ADR-020)
+const withAgent = { ...mockConfig, deployBedrockAgentExample: true };
+
 describe('AcceleratorUseCasesStack', () => {
   let template: Template;
 
@@ -99,12 +102,20 @@ describe('AcceleratorUseCasesStack', () => {
     // The Create property is an Fn::Join object (not a plain string), so we
     // verify count here; individual runtime checks follow in separate suites.
 
-    it('creates 5 use-case registry custom resources with the default s3vectors backend', () => {
-      template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
+    it('skips the legacy Bedrock Agent example by default', () => {
+      template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 4);
+      template.resourceCountIs('AWS::Bedrock::Agent', 0);
+      template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
     });
 
-    it('creates all 5 use cases with the opensearch backend', () => {
-      build({ ...mockConfig, vectorStoreBackend: 'opensearch' })
+    it('creates 5 use cases with deployBedrockAgentExample and the default s3vectors backend', () => {
+      const agentTemplate = build(withAgent);
+      agentTemplate.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
+      agentTemplate.resourceCountIs('AWS::Bedrock::Agent', 1);
+    });
+
+    it('creates all 5 use cases with deployBedrockAgentExample and the opensearch backend', () => {
+      build({ ...withAgent, vectorStoreBackend: 'opensearch' })
         .resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
     });
 
@@ -113,7 +124,7 @@ describe('AcceleratorUseCasesStack', () => {
     it('skips the IT Service Desk example with an existing Knowledge Base', () => {
       // No S3 Vectors bucket then, so the agent's knowledge base has nowhere to go
       const kbTemplate = build({
-        ...mockConfig, vectorStoreBackend: 'bedrock-kb',
+        ...withAgent, vectorStoreBackend: 'bedrock-kb',
         bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123',
       });
       kbTemplate.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 4);
@@ -121,13 +132,16 @@ describe('AcceleratorUseCasesStack', () => {
     });
 
     it('keeps the IT Service Desk example when Foundation creates the Knowledge Base', () => {
-      const kbTemplate = build({ ...mockConfig, vectorStoreBackend: 'bedrock-kb' });
+      const kbTemplate = build({ ...withAgent, vectorStoreBackend: 'bedrock-kb' });
       kbTemplate.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
       kbTemplate.resourceCountIs('AWS::Bedrock::Agent', 1);
     });
   });
 
   describe('IT Service Desk knowledge base on S3 Vectors (default backend)', () => {
+    let template: Template;
+    beforeAll(() => { template = build(withAgent); });
+
     it('stores the knowledge base in an S3 Vectors index', () => {
       template.hasResourceProperties('AWS::Bedrock::KnowledgeBase', {
         Name: 'accelerator-it-service-desk-kb',
@@ -201,7 +215,7 @@ describe('AcceleratorUseCasesStack', () => {
   describe('Bedrock Agent (it-service-desk)', () => {
     // Built with the opensearch backend to cover the OpenSearch storage path.
     let template: Template;
-    beforeAll(() => { template = build({ ...mockConfig, vectorStoreBackend: 'opensearch' }); });
+    beforeAll(() => { template = build({ ...withAgent, vectorStoreBackend: 'opensearch' }); });
 
     it('creates accelerator-it-service-desk Bedrock Agent', () => {
       template.hasResourceProperties('AWS::Bedrock::Agent', {

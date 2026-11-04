@@ -14,7 +14,7 @@ Most enterprise GenAI projects follow the same early path: a raw Bedrock call wr
 
 **What it gives you out of the box:**
 
-- **Four runtimes** — simple RAG (document Q&A), Bedrock Agents (multi-step workflows), Strands (flexible agentic reasoning with MCP support), and Pipeline (prompt chaining — sequential use cases where each step's output feeds the next) — switchable per use case without redeployment
+- **Four runtimes** — simple RAG (document Q&A), Strands (flexible agentic reasoning with MCP support), Pipeline (prompt chaining — sequential use cases where each step's output feeds the next), and Bedrock Agents (legacy: only for accounts that already use Bedrock Agents, see [ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)) — switchable per use case without redeployment
 - **Enterprise security** — AWS WAF, Cognito MFA, Bedrock Guardrails (topic deny, PII handling, prompt injection protection, grounding checks)
 - **Cost controls** — per-user and global daily token budgets enforced before any LLM spend
 - **Quality assurance** — LLM-as-Judge validates every response before delivery; low-confidence answers escalate to human review (HITL)
@@ -226,7 +226,7 @@ aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint 
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](docs/runbooks/managing-users.md) covers adding users and subscribing them.
 
-The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR / IT / research examples (one per runtime) for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6).
+The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR and research examples for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6). The legacy `bedrock-agent` example (IT Service Desk) is only deployed with `"deployBedrockAgentExample": true`, because AWS no longer lets accounts that haven't used Bedrock Agents in the past 12 months create one ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
 
 Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flight checks.
 
@@ -314,7 +314,7 @@ AWS-genai-accelerator/
 │   │   ├── runtime-router/          ← Master controller — entry point for all queries
 │   │   ├── runtimes/
 │   │   │   ├── simple-rag/          ← Document Q&A with streaming + conversation
-│   │   │   ├── bedrock-agent/       ← Delegates to a Bedrock Agent
+│   │   │   ├── bedrock-agent/       ← Delegates to a Bedrock Agent (legacy, ADR-020)
 │   │   │   └── strands/             ← Delegates to a Strands agent Lambda or AgentCore Runtime
 │   │   ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
 │   │   ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research-assistant Lambda)
@@ -358,7 +358,7 @@ AWS-genai-accelerator/
     ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
     ├── configuration.md             ← Full configuration reference
     ├── architecture/                ← Overview, request flows, data flows, AgentCore features
-    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-019)
+    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-020)
     └── runbooks/                    ← Operational runbooks (14 topics)
 ```
 
@@ -488,7 +488,7 @@ Full architecture documentation and Mermaid diagrams: [docs/architecture/](docs/
 - [AgentCore features](docs/architecture/agentcore.md) — Runtime, Memory, Identity, Gateway switching guide, Code Interpreter, Browser
 
 Example use cases: [docs/examples/getting-started.md](docs/examples/getting-started.md)
-- One minimal deployable example per runtime (`simple-rag`, `bedrock-agent`, `strands`, `pipeline`)
+- One minimal deployable example per runtime (`simple-rag`, `strands`, `pipeline`, and the legacy `bedrock-agent` one with `deployBedrockAgentExample`)
 - Sample HR policy document included — upload and query immediately after deploy
 
 Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md)
@@ -498,7 +498,7 @@ Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use
 Configuration reference: [docs/configuration.md](docs/configuration.md)
 - All `env.dev.json` fields with types, defaults, and descriptions
 
-Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-019)
+Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-020)
 
 Operational runbooks: [docs/runbooks/](docs/runbooks/)
 
@@ -576,8 +576,9 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 | 18 | **Multi-guardrail CDK management** | CDK creates one Bedrock Guardrail from the global config block. A `guardrails: GuardrailDefinition[]` array would manage one guardrail per domain (HR, legal, finance). It would also allow cost tiering — lighter guardrails for internal or developer traffic — since Guardrails are one of the largest per-query costs at production volume. |
 | 19 | **Hybrid search and reranking** | `inbound-rag` uses kNN only. BM25 alongside kNN improves recall 10–20% for exact entity names; Bedrock Rerank re-scores chunks against the query before they reach the LLM. |
 | 20 | **SAML 2.0 identity provider support** | `authMode` has no direct SAML path. `orchestration.ts` hardcodes `supportedIdentityProviders: [COGNITO]` — add federation broker support for pure SAML-only IdPs. |
-| 21 | **Bedrock multi-agent collaboration** | `BedrockAgentUseCase` creates a single agent. A `collaborators` array prop would emit `CfnAgentCollaborator` resources and set `agentCollaboration: "SUPERVISOR"`. |
+| 21 | ~~Bedrock multi-agent collaboration~~ | Dropped — it builds on Bedrock Agents Classic, which is in maintenance mode ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Multi-agent work goes through `pipeline` and AgentCore instead. |
 | 42 | **Knowledge Base on OpenSearch Serverless** | The Knowledge Base the Foundation stack creates always stores its vectors in S3 Vectors; a Knowledge Base on OpenSearch Serverless works today only as an existing one (`bedrockKnowledgeBaseId`). Creating one would need a store setting, a vector index inside the collection, a network policy that lets Bedrock reach the VPC-only collection, and a data access policy for the Knowledge Base's role. Check the `opensearch` path of `BedrockAgentUseCase` at the same time: it references a vector index in the collection but doesn't create one. Low priority, since S3 Vectors gives the same managed pipeline without the ~$350/month collection. |
+| 47 | **AgentCore harness runtime** | `bedrock-agent` is legacy because Bedrock Agents Classic is in maintenance mode: accounts that haven't used it in the past 12 months can't create agents, and new models aren't added ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Add a runtime on the AgentCore managed harness, which defines an agent's model, instructions and tools as configuration rather than code, as its replacement: a runtime adapter dispatched through the existing async Step Functions path, a CDK construct, registry fields and an example in the UseCases stack. Write an ADR for its design first, and check the harness is available in the deployment Regions. |
 | 23 | **Bedrock Prompt Flows runtime** | Not adopted — see [ADR-015](docs/architecture/adr/ADR-015-prompt-flows-not-adopted.md). Prompt Flows lacks step-level hooks required for LLM-as-Judge, HITL escalation, and per-step cost tracking. Revisit if AWS adds step-level callbacks. |
 
 > **Golden datasets — adopter-provided data, not a code gap.** The evaluation Lambda is fully wired. Eval metrics show `INSUFFICIENT_DATA` until you upload at least 50 curated query/answer pairs per use case to `s3://accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl` (the `goldenDatasetS3Key` config field). Use the `/golden-dataset` skill for format guidance. This is domain-specific — no accelerator-supplied content can substitute for it.

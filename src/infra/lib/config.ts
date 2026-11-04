@@ -238,6 +238,14 @@ export interface AcceleratorConfig {
    */
   useCases?: UseCaseDefinition[];
 
+  /**
+   * Deploy the legacy `bedrock-agent` example (IT Service Desk) in the optional
+   * UseCases stack. Default `false`. Bedrock Agents Classic is in maintenance
+   * mode: only accounts that used Bedrock Agents in the past 12 months can
+   * create agents, so leave this off unless yours is one (ADR-020).
+   */
+  deployBedrockAgentExample?: boolean;
+
   // Evaluation
   /** Schedule expression for the nightly evaluation, e.g. "cron(0 2 * * ? *)". */
   evaluationSchedule: string;

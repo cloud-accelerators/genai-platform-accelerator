@@ -2,13 +2,15 @@
 
 The Accelerator supports four runtimes, selected per use case via the `runtime` field in the use-case registry. The router does not care which runtime runs — it applies the same circuit-breaker, cost-enforcer, pre-validation, and semantic cache checks before handing off.
 
+> **`bedrock-agent` is legacy.** Amazon Bedrock Agents Classic is in maintenance mode: accounts that haven't used Bedrock Agents in the past 12 months can't create an agent, and new models aren't added to it. Use `strands` for new agent use cases. `bedrock-agent` is kept for accounts that already have Bedrock Agents; see [ADR-020](adr/ADR-020-bedrock-agent-runtime-legacy.md).
+
 ---
 
 ## At a glance
 
-| | `simple-rag` | `bedrock-agent` | `strands` | `pipeline` |
+| | `simple-rag` | `bedrock-agent` (legacy) | `strands` | `pipeline` |
 |---|---|---|---|---|
-| **Best for** | Document Q&A, policy lookup, content search | Use cases already built on Bedrock Agents with action groups or Bedrock Knowledge Bases | Stateful agents needing persistent memory, custom tools, or MCP integrations | Multi-agent orchestration — chain use cases where each step builds on the last |
+| **Best for** | Document Q&A, policy lookup, content search | Accounts that already have Bedrock Agents (with action groups or Bedrock Knowledge Bases) — not for new use cases | Stateful agents needing persistent memory, custom tools, or MCP integrations | Multi-agent orchestration — chain use cases where each step builds on the last |
 | **Response mode** | Synchronous — 200 with answer | Async — 202; WebSocket push or poll | Async — 202; WebSocket push or poll | Async — 202; WebSocket push or poll |
 | **Typical latency** | 1–5 s | 10–120 s | 10–120 s | Varies — sum of steps |
 | **Who runs the reasoning loop** | Accelerator Lambda — you control every step | Amazon Bedrock managed runtime | Your own Strands agent Lambda or AgentCore Runtime container | Accelerator Step Functions, one runtime per step |
@@ -44,8 +46,8 @@ flowchart TD
     P -->|Yes| PIPELINE["pipeline\n— sequential step execution\n— each step is its own runtime\n— async via Step Functions"]
     P -->|No| B{"Needs persistent memory\nacross sessions?"}
     B -->|Yes| STRANDS["strands\n— AgentCore Memory\n— WorkloadIdentity\n— custom Python tools"]
-    B -->|No| C{"Already built on\nBedrock Agents\n(action groups, KB)?"}
-    C -->|Yes| BA["bedrock-agent\n— Bedrock Agent service handles RAG\n— native Bedrock tools + action groups"]
+    B -->|No| C{"Existing Bedrock Agent\nin an account that\nalready uses them?"}
+    C -->|Yes| BA["bedrock-agent (legacy)\n— Bedrock Agent service handles RAG\n— native Bedrock tools + action groups"]
     C -->|No| D{"Needs multi-step\ntool use or\nopen-ended reasoning?"}
     D -->|Yes| STRANDS
     D -->|No| SR["simple-rag\n— fastest path\n— Accelerator-owned RAG\n— synchronous response"]
@@ -82,6 +84,8 @@ runtime-router
 
 ## bedrock-agent
 
+> **Legacy.** Only accounts with Bedrock Agents activity in the past 12 months can create agents, and Bedrock Agents Classic gets no new features or models ([ADR-020](adr/ADR-020-bedrock-agent-runtime-legacy.md)). Use it to bring existing agents into the Accelerator; build new agents with `strands`.
+
 The router fires a Step Functions execution and returns 202 immediately. The `agent-dispatcher` Lambda invokes the Bedrock Agent service, which runs its own retrieval loop against Bedrock Knowledge Bases, then `async-postprocessor` runs llm-judge and writes the result to DynamoDB. The result is delivered via WebSocket push if the client has an open connection, otherwise the client polls `GET /query/{requestId}`.
 
 ```
@@ -96,8 +100,7 @@ runtime-router → SFN StartExecution → 202
 ```
 
 **Choose bedrock-agent when:**
-- You have an existing Bedrock Agent already configured with action groups, native tools, or Bedrock Knowledge Bases
-- You need Bedrock's managed multi-step agent loop rather than implementing tool orchestration yourself
+- You have an existing Bedrock Agent already configured with action groups, native tools, or Bedrock Knowledge Bases, in an account that can still use Bedrock Agents
 - Async response (WebSocket push or polling) is acceptable for your client
 
 **Why async only?** The Bedrock Agent service runs its own internal ReAct loop — querying Knowledge Bases, invoking action groups, iterating multiple times before producing an answer. Execution time is unpredictable (typically 10–120 s) and can easily exceed API Gateway's hard 29-second timeout. Additionally, `invoke_agent` returns a stream of trace events rather than a single response, making a reliable synchronous return impractical. Step Functions async is the only viable pattern.
@@ -174,6 +177,6 @@ curl -X POST https://{api}/registry \
   }'
 ```
 
-Valid values for `runtime`: `simple-rag`, `bedrock-agent`, `strands`, `pipeline`.
+Valid values for `runtime`: `simple-rag`, `bedrock-agent` (legacy), `strands`, `pipeline`.
 
 The runtime can be changed at any time by updating the registry record — no redeploy required.
