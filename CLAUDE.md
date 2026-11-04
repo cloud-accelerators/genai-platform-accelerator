@@ -56,7 +56,7 @@ src/
 
   services/runtime-router/         Master controller — entry point for all queries
   services/runtimes/simple-rag/    RAG + streaming + conversation history
-  services/runtimes/bedrock-agent/ Delegates to a Bedrock Agent
+  services/runtimes/bedrock-agent/ Delegates to a Bedrock Agent — legacy (ADR-020): Bedrock Agents Classic is in maintenance mode
   services/runtimes/strands/       Strands runtime — AgentCore Runtime container (preferred) or a Strands agent Lambda
   services/pipeline-executor/      Sequential multi-agent chaining (pipeline runtime)
   services/use-case-registry/      CRUD for registered use cases
@@ -86,7 +86,7 @@ src/
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
-docs/architecture/adr/             ADRs 001–019 (see docs/architecture/adr/)
+docs/architecture/adr/             ADRs 001–020 (see docs/architecture/adr/)
 docs/architecture/                 Architecture diagrams (Mermaid) — overview, request flows, data flows
 ```
 
@@ -124,6 +124,7 @@ accelerator-hitl-workflow SFN:
 - **CDK TypeScript for infra, Python for Lambdas** — type-safe cross-stack refs, Bedrock SDK is Python-first
 - **Bedrock Converse API** — model-agnostic, works with Claude/Titan/Llama/Mistral without code changes
 - **Runtime strategy pattern** — simple-rag / bedrock-agent / strands / pipeline are pluggable, router doesn't care which runs
+- **bedrock-agent is legacy (ADR-020)** — accounts without Bedrock Agents use in the past 12 months can't create agents; recommend `strands` for new agent use cases, keep `bedrock-agent` working but add no features; the UseCases stack deploys its example only with `deployBedrockAgentExample: true`
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
 - **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
 - **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count

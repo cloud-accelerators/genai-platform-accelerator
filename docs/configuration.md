@@ -145,7 +145,7 @@ See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global → per-use-case (`vectorStoreBackend`) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and with a stack-created Knowledge Base. `BedrockAgentUseCase` knowledge bases use whichever exists — with an existing Knowledge Base the IT Service Desk example isn't deployed. |
+| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global → per-use-case (`vectorStoreBackend`) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and with a stack-created Knowledge Base. `BedrockAgentUseCase` knowledge bases use whichever exists — with an existing Knowledge Base the legacy IT Service Desk example isn't deployed, even with `deployBedrockAgentExample`. |
 | `enableBedrockKnowledgeBase` | boolean | `false` | Global | Also provide a Knowledge Base when `vectorStoreBackend` is another backend, so individual use cases can choose `bedrock-kb`. |
 | `bedrockKnowledgeBaseId` | string | — | Global | Optional. An existing Knowledge Base to use, with `bedrock-kb` or `enableBedrockKnowledgeBase`, instead of creating one. |
 | `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
@@ -354,6 +354,16 @@ Email addresses for CloudWatch alarm notifications and HITL review requests — 
 |---|---|---|---|---|
 | `alarmEmailAddress` | string | Yes | Global | Email address subscribed to CloudWatch alarm notifications when the Observability stack deploys. Confirm the subscription email afterwards |
 | `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `accelerator-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
+
+---
+
+## Example use cases
+
+Applies only to the optional `AcceleratorUseCases` stack of examples.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `deployBedrockAgentExample` | boolean | `false` | Global only (infra) | Also deploy the legacy `bedrock-agent` example (IT Service Desk): a Bedrock Agent with its own knowledge base. Bedrock Agents Classic is in maintenance mode, so only accounts that used Bedrock Agents in the past 12 months can create agents; elsewhere the stack fails with "Bedrock Agents is in Maintenance Mode" and rolls back. Leave it off unless your account is one of them ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). |
 
 ---
 

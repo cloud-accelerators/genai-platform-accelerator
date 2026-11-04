@@ -10,7 +10,7 @@ Add a new use case to the Accelerator registry.
 1. Ask me for: useCaseId, name, description, runtime (simple-rag / bedrock-agent / strands / pipeline), and any overrides needed
 2. Validate the runtime choice against the use case requirements:
    - simple-rag: single retrieval + generation, document Q&A, policy lookup
-   - bedrock-agent: multi-step workflows with defined action groups, API calls
+   - bedrock-agent: legacy (ADR-020) — only to bring in an existing Bedrock Agent in an account that already uses them; recommend strands for new agents
    - strands: flexible reasoning, tool-heavy tasks, iterative research
    - pipeline: sequential stages that build on each other (research → analysis → summary), chaining existing use cases
 3. Generate the registry entry JSON

@@ -3,7 +3,7 @@
 AWS GenAI Accelerator is a governed multi-use-case AI platform built on AWS CDK (TypeScript) and Python Lambdas. It provides a managed layer between enterprise users and Amazon Bedrock with built-in RAG, semantic caching, HITL review, async agent execution, and RAGAS-style evaluation.
 
 **Further reading:**
-- [Runtimes](runtimes.md) — when to use simple-rag vs bedrock-agent vs strands
+- [Runtimes](runtimes.md) — when to use simple-rag vs strands vs pipeline (and the legacy bedrock-agent)
 - [Request Flows](request-flows.md) — sync query, async agent, and HITL escalation sequence diagrams
 - [Data Flows](data-flows.md) — document ingestion pipeline and RAG retrieval path
 
@@ -99,7 +99,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 |---|---|
 | **Security** | WAF, Cognito, API Gateway REST, API Gateway WebSocket, Bedrock Guardrails |
 | **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, semantic-cache |
-| **Runtimes** | simple-rag *(sync)*, bedrock-agent *(async via SFN)*, strands *(async via SFN)* |
+| **Runtimes** | simple-rag *(sync)*, strands *(async via SFN)*, pipeline *(async via SFN)*, bedrock-agent *(legacy, async via SFN)* |
 | **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `accelerator-agent-execution` SFN |
 | **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `accelerator-hitl-workflow` SFN |
 | **Knowledge** | ingestion, inbound-rag, OpenSearch Serverless, S3 |
@@ -149,3 +149,4 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | [ADR-017](adr/ADR-017-eu-inference-profiles.md) | Default Models via EU Cross-Region Inference Profiles |
 | [ADR-018](adr/ADR-018-agent-skills.md) | Agent Skills in Strands Runtime (Proposed) |
 | [ADR-019](adr/ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend |
+| [ADR-020](adr/ADR-020-bedrock-agent-runtime-legacy.md) | The bedrock-agent Runtime Is Legacy |

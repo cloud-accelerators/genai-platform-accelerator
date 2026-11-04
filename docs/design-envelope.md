@@ -163,7 +163,7 @@ Optional pre-requisites (features degrade gracefully without them):
 |---|---|
 | AWS Support (Business or Enterprise) | Trusted Advisor integration in resource scanner |
 | Golden dataset in S3 | Nightly RAGAS evaluation — alarms remain `INSUFFICIENT_DATA` without it |
-| Existing Bedrock Agent or Strands Lambda | `bedrock-agent` and `strands` runtimes require pre-created resources |
+| Existing Bedrock Agent or Strands Lambda | `bedrock-agent` and `strands` runtimes require pre-created resources. `bedrock-agent` is legacy: only accounts that used Bedrock Agents in the past 12 months can create agents ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)) |
 
 ---
 

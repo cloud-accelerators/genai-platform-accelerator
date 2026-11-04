@@ -68,11 +68,13 @@ Key props:
 
 ### `BedrockAgentUseCase`
 
+> **Legacy.** Bedrock Agents Classic is in maintenance mode: accounts that haven't used Bedrock Agents in the past 12 months can't create an agent, so this fails in a new account with "Bedrock Agents is in Maintenance Mode". Build new agents as [`strands` use cases](#building-a-strands-use-case); use this to bring an existing Bedrock Agent into the Accelerator ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
+
 Creates a Bedrock Agent, a knowledge base, a data source pointing to `documents/{useCaseId}/` in S3, and a `PROD` alias. Registers everything in the Accelerator registry.
 
 The knowledge base stores its vectors in whichever store your `vectorStoreBackend` created: with the default `s3vectors` backend the construct creates its own S3 Vectors index (`{useCaseId}-bedrock-kb`) in the Accelerator's vector bucket; with `opensearch` it uses an index in the OpenSearch Serverless collection. Pass both `s3VectorBucketArn` and `openSearchCollectionArn` from the Foundation outputs — only the one that exists is set. With `bedrock-kb` the S3 Vectors bucket exists too, unless you set `bedrockKnowledgeBaseId` to an existing Knowledge Base; then neither exists, so pass `existingKnowledgeBaseId` instead. If you change `embeddingModelId`, set `embeddingDimensions` to match (1024 for Titan Text Embeddings V2).
 
-**Using OpenSearch Serverless instead.** Set `"vectorStoreBackend": "opensearch"` in `env.<env>.json` **before the first deploy**. No code changes are needed: the IT Service Desk example and any `BedrockAgentUseCase` you pass both ARNs to move to the collection automatically. The collection bills a minimum of 2 OCUs (about $350/month) even when idle, so it's only worth it for high query volumes or sub-50 ms retrieval.
+**Using OpenSearch Serverless instead.** Set `"vectorStoreBackend": "opensearch"` in `env.<env>.json` **before the first deploy**. No code changes are needed: the legacy IT Service Desk example (deployed with `deployBedrockAgentExample: true`) and any `BedrockAgentUseCase` you pass both ARNs to move to the collection automatically. The collection bills a minimum of 2 OCUs (about $350/month) even when idle, so it's only worth it for high query volumes or sub-50 ms retrieval.
 
 Switching an existing deployment is disruptive, so the simplest route is a fresh environment. On an existing one, expect:
 
@@ -242,6 +244,8 @@ curl -X POST https://{API_ENDPOINT}/registry \
 ---
 
 ## Building a `bedrock-agent` use case
+
+> **Legacy.** Bedrock Agents Classic is in maintenance mode: accounts that haven't used Bedrock Agents in the past 12 months can't create an agent, so this fails in a new account with "Bedrock Agents is in Maintenance Mode". Build new agents as [`strands` use cases](#building-a-strands-use-case); use this to bring an existing Bedrock Agent into the Accelerator ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
 
 Bedrock Agents handle multi-step workflows where the steps aren't known in advance. The agent decides at runtime which action groups to call, in what order.
 
