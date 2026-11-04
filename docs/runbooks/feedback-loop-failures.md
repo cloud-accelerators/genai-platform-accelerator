@@ -7,7 +7,7 @@ The feedback loop indexes human-reviewed corrections into the vector store (Open
 1. A HITL reviewer approves a review with a corrected answer via `PUT /hitl/{reviewId}` (`hitl-review-api`). The HITL record is set to `APPROVED`
 2. `hitl-review-api` writes the correction, including its `useCaseId`, to `s3://accelerator-feedback-{account}-{region}/corrections/{reviewId}.json`
 3. S3 sends an event to the `accelerator-feedback-queue` SQS queue (Foundation stack), which triggers the `accelerator-feedback-loop` Lambda (Knowledge stack). Failed messages are retried 3 times, then moved to `accelerator-feedback-dlq`
-4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to `accelerator-knowledge`), and sets the HITL record to `RESOLVED`
+4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to an index named after the use case), and sets the HITL record to `RESOLVED`
 
 If this pipeline breaks, corrections accumulate without being indexed — the model keeps giving wrong answers even after a human reviewed the query.
 

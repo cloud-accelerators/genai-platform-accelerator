@@ -60,8 +60,7 @@ export interface StrandsUseCaseProps {
   /**
    * Index the agent's documents go to and its search reads, passed to the agent in
    * useCaseConfig. Documents uploaded under documents/{useCaseId}/ are ingested into it.
-   * Defaults to the deployment's default index (accelerator-knowledge), shared with
-   * other use cases that don't set one.
+   * Defaults to the useCaseId, so the use case has an index of its own.
    */
   knowledgeIndexName?: string;
 
@@ -198,6 +197,7 @@ export class StrandsUseCase extends Construct {
       category:                   { S: props.category ?? "" },
       runtime:                    { S: "strands" },
       strandsAgentFunctionName:   { S: fnName },
+      knowledgeIndexName:         { S: props.knowledgeIndexName ?? props.useCaseId },
       judgeGroundingMode:         { S: props.judgeGroundingMode ?? "rag" },
       judgeConfidenceThreshold:   { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableSemanticCache:        { BOOL: props.enableSemanticCache ?? false },
@@ -206,7 +206,6 @@ export class StrandsUseCase extends Construct {
       active:                     { BOOL: true },
     };
 
-    if (props.knowledgeIndexName) item["knowledgeIndexName"] = { S: props.knowledgeIndexName };
     if (props.promptId)           item["promptId"]           = { S: props.promptId };
     if (props.promptVersion)      item["promptVersion"]      = { S: props.promptVersion ?? "1" };
     if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };

@@ -28,6 +28,7 @@ from collections.abc import Generator
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
@@ -765,12 +766,33 @@ class VectorStore:
         raise NotImplementedError
 
 
+def opensearch_index_body(dimension: int) -> dict:
+    """The OpenSearch Serverless index settings and mapping for knowledge chunks."""
+    return {
+        "settings": {"index": {"knn": True}},
+        "mappings": {"properties": {
+            "text":        {"type": "text"},
+            "embedding":   {"type": "knn_vector", "dimension": dimension,
+                            "method": {"name": "hnsw", "engine": "faiss"}},
+            "source":      {"type": "keyword"},
+            "title":       {"type": "keyword"},
+            "documentId":  {"type": "keyword"},
+            "useCaseId":   {"type": "keyword"},
+            "page":        {"type": "integer"},
+            "ingestedAt":  {"type": "date"},
+            "isCorrected": {"type": "boolean"},
+        }},
+    }
+
+
 class OpenSearchVectorStore(VectorStore):
     """Amazon OpenSearch Serverless vector store."""
 
     def __init__(self) -> None:
         self._endpoint = os.environ.get("OPENSEARCH_ENDPOINT", "")
         self._region   = os.environ.get("AWS_REGION", "eu-west-1")
+        # Indexes this container has already created or found, so each is checked once
+        self._ready_indexes: set[str] = set()
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
         session     = boto3.Session()
@@ -785,7 +807,26 @@ class OpenSearchVectorStore(VectorStore):
         with urlopen(req, timeout=30) as resp:  # nosec B310
             return json.loads(resp.read())
 
+    def _ensure_index(self, index_name: str, dimension: int) -> None:
+        """Create the index with a kNN mapping on first use.
+
+        Writing a document to a missing index would create it with a plain float
+        array for `embedding`, which kNN search can't query. The dimension comes
+        from the vector being written, so it always matches EMBEDDING_MODEL_ID.
+        """
+        if index_name in self._ready_indexes:
+            return
+        try:
+            self._request("PUT", f"/{index_name}", opensearch_index_body(dimension))
+            logger.info("opensearch_index_created", extra=dict(index=index_name))
+        except HTTPError as exc:
+            # 400 resource_already_exists_exception: created earlier or by another writer
+            if exc.code != 400 or b"resource_already_exists" not in exc.read():
+                raise
+        self._ready_indexes.add(index_name)
+
     def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
+        self._ensure_index(index_name, len(doc["embedding"]))
         self._request("PUT", f"/{index_name}/_doc/{chunk_id}", doc)
 
     def delete_by_document(self, index_name: str, doc_id: str,
@@ -989,6 +1030,26 @@ def vector_store_backend(use_case: dict | None = None) -> str:
     """The use case's vectorStoreBackend, or the deployment's VECTOR_STORE_BACKEND."""
     return ((use_case or {}).get("vectorStoreBackend")
             or os.environ.get("VECTOR_STORE_BACKEND", "s3vectors"))
+
+
+DEFAULT_KNOWLEDGE_INDEX = "accelerator-knowledge"
+
+
+def knowledge_index(use_case: dict | None = None, use_case_id: str | None = None) -> str:
+    """The index a use case's documents are written to and searched in.
+
+    Its knowledgeIndexName if set, otherwise an index named after the use case,
+    so use cases never share an index by accident. The shared default index
+    (DEFAULT_INDEX) is only for the "default" use case and documents uploaded
+    outside a use case folder.
+    """
+    use_case = use_case or {}
+    if use_case.get("knowledgeIndexName"):
+        return use_case["knowledgeIndexName"]
+    use_case_id = use_case.get("useCaseId") or use_case_id
+    if use_case_id and use_case_id != "default":
+        return use_case_id
+    return os.environ.get("DEFAULT_INDEX", DEFAULT_KNOWLEDGE_INDEX)
 
 
 def available_vector_store_backends() -> set[str]:

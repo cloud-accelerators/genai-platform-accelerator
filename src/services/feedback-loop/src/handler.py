@@ -26,6 +26,7 @@ from utils import (
     get_embedding,
     get_s3_client,
     get_vector_store,
+    knowledge_index,
     logger,
     metrics,
     tracer,
@@ -33,7 +34,6 @@ from utils import (
 )
 
 # Same fallback as ingestion and simple-rag, so corrections land where queries look
-DEFAULT_INDEX = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 
 
 def _s3_records(event: dict) -> list[dict]:
@@ -80,7 +80,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         review_id   = correction.get("reviewId")
         use_case_id = correction.get("useCaseId")
         use_case    = _use_case(use_case_id)
-        index_name  = use_case.get("knowledgeIndexName", DEFAULT_INDEX)
+        index_name  = knowledge_index(use_case, use_case_id)
         backend     = vector_store_backend(use_case)
 
         logger.append_keys(review_id=review_id, use_case_id=use_case_id)

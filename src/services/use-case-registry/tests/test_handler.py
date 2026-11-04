@@ -19,20 +19,20 @@ def test_validate_missing_use_case_id():
 
 def test_validate_invalid_runtime():
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "magic-ai"})
+    err = _validate({"useCaseId": "uc-test", "runtime": "magic-ai"})
     assert err is not None
     assert "runtime" in err
 
 def test_validate_bedrock_agent_missing_ids():
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "bedrock-agent"})
+    err = _validate({"useCaseId": "uc-test", "runtime": "bedrock-agent"})
     assert err is not None
     assert "bedrockAgentId" in err
 
 def test_validate_bedrock_agent_valid():
     from handler import _validate
     err = _validate({
-        "useCaseId": "x", "runtime": "bedrock-agent",
+        "useCaseId": "uc-test", "runtime": "bedrock-agent",
         "bedrockAgentId": "abc", "bedrockAgentAliasId": "def",
     })
     assert err is None
@@ -40,11 +40,11 @@ def test_validate_bedrock_agent_valid():
 def test_validate_strands_without_fn_uses_agentcore():
     # No strandsAgentFunctionName: the use case runs in the AgentCore container
     from handler import _validate
-    assert _validate({"useCaseId": "x", "runtime": "strands"}) is None
+    assert _validate({"useCaseId": "uc-test", "runtime": "strands"}) is None
 
 def test_validate_simple_rag_valid():
     from handler import _validate
-    err = _validate({"useCaseId": "hr", "runtime": "simple-rag"})
+    err = _validate({"useCaseId": "hr-test", "runtime": "simple-rag"})
     assert err is None
 
 @pytest.mark.parametrize("runtime", ["simple-rag", "bedrock-agent", "strands", "pipeline"])
@@ -63,25 +63,25 @@ PIPELINE_STEPS = [
 
 def test_validate_pipeline_missing_steps():
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "pipeline"})
+    err = _validate({"useCaseId": "uc-test", "runtime": "pipeline"})
     assert err is not None
     assert "pipeline" in err
 
 def test_validate_pipeline_empty_steps():
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "pipeline", "pipeline": []})
+    err = _validate({"useCaseId": "uc-test", "runtime": "pipeline", "pipeline": []})
     assert err is not None
 
 def test_validate_pipeline_rejects_steps_field_name():
     # "steps" was the registry's old name for this field; pipeline-executor
     # never read it, so it must not pass validation.
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "pipeline", "steps": PIPELINE_STEPS})
+    err = _validate({"useCaseId": "uc-test", "runtime": "pipeline", "steps": PIPELINE_STEPS})
     assert err is not None
 
 def test_validate_pipeline_valid():
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "pipeline", "pipeline": PIPELINE_STEPS})
+    err = _validate({"useCaseId": "uc-test", "runtime": "pipeline", "pipeline": PIPELINE_STEPS})
     assert err is None
 
 def test_create_pipeline_use_case_stores_pipeline_field(monkeypatch):
@@ -104,7 +104,7 @@ def test_create_replaces_a_deregistered_use_case_but_not_an_active_one(monkeypat
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "hr", "runtime": "simple-rag"})
+    handler.create_use_case({"useCaseId": "hr-test", "runtime": "simple-rag"})
 
     kwargs = mock_table.put_item.call_args.kwargs
     assert kwargs["ConditionExpression"] == "attribute_not_exists(useCaseId) OR active = :inactive"
@@ -124,11 +124,11 @@ def s3vectors_with_kb(monkeypatch):
 @pytest.mark.parametrize("backend", ["s3vectors", "bedrock-kb"])
 def test_validate_accepts_a_backend_the_deployment_created(s3vectors_with_kb, backend):
     from handler import _validate
-    assert _validate({"useCaseId": "x", "runtime": "simple-rag", "vectorStoreBackend": backend}) is None
+    assert _validate({"useCaseId": "uc-test", "runtime": "simple-rag", "vectorStoreBackend": backend}) is None
 
 def test_validate_rejects_a_backend_the_deployment_did_not_create(s3vectors_with_kb):
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "simple-rag", "vectorStoreBackend": "opensearch"})
+    err = _validate({"useCaseId": "uc-test", "runtime": "simple-rag", "vectorStoreBackend": "opensearch"})
     assert err == "vectorStoreBackend must be one of: bedrock-kb, s3vectors"
 
 def test_validate_rejects_bedrock_kb_without_a_knowledge_base(monkeypatch):
@@ -136,7 +136,7 @@ def test_validate_rejects_bedrock_kb_without_a_knowledge_base(monkeypatch):
     monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
     monkeypatch.setenv("S3_VECTOR_BUCKET_NAME", "accelerator-vectors-test")
     monkeypatch.setenv("BEDROCK_KB_ID", "")
-    err = _validate({"useCaseId": "x", "runtime": "simple-rag", "vectorStoreBackend": "bedrock-kb"})
+    err = _validate({"useCaseId": "uc-test", "runtime": "simple-rag", "vectorStoreBackend": "bedrock-kb"})
     assert err is not None
 
 def test_create_stores_the_backend(s3vectors_with_kb, monkeypatch):
@@ -144,7 +144,7 @@ def test_create_stores_the_backend(s3vectors_with_kb, monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "x", "runtime": "simple-rag",
+    handler.create_use_case({"useCaseId": "uc-test", "runtime": "simple-rag",
                              "vectorStoreBackend": "bedrock-kb"})
 
     assert mock_table.put_item.call_args.kwargs["Item"]["vectorStoreBackend"] == "bedrock-kb"
@@ -154,7 +154,56 @@ def test_update_rejects_an_unavailable_backend(s3vectors_with_kb, monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    result = handler.update_use_case("x", {"vectorStoreBackend": "opensearch"})
+    result = handler.update_use_case("uc-test", {"vectorStoreBackend": "opensearch"})
+
+    assert result["statusCode"] == 400
+    mock_table.update_item.assert_not_called()
+
+
+# ── knowledgeIndexName ────────────────────────────────────────────────────────
+# Each use case gets its own index unless it names one, so use cases registered
+# without one never share the deployment's default index.
+
+def test_create_defaults_the_index_to_the_use_case_id(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag"})
+
+    assert mock_table.put_item.call_args.kwargs["Item"]["knowledgeIndexName"] == "hr-assistant"
+
+def test_create_keeps_a_named_index(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    handler.create_use_case({"useCaseId": "hr-assistant-staging", "runtime": "simple-rag",
+                             "knowledgeIndexName": "hr-assistant"})
+
+    assert mock_table.put_item.call_args.kwargs["Item"]["knowledgeIndexName"] == "hr-assistant"
+
+@pytest.mark.parametrize("body", [
+    {"useCaseId": "HR_Assistant"},                         # derived from an invalid ID
+    {"useCaseId": "hr", "knowledgeIndexName": "hr"},       # too short
+    {"useCaseId": "hr-assistant", "knowledgeIndexName": "hr_index"},
+    {"useCaseId": "hr-assistant", "knowledgeIndexName": "-hr-index"},
+])
+def test_validate_rejects_an_invalid_index_name(body):
+    from handler import _validate
+    assert "knowledgeIndexName" in _validate({**body, "runtime": "simple-rag"})
+
+def test_validate_accepts_an_invalid_use_case_id_with_a_valid_index():
+    from handler import _validate
+    assert _validate({"useCaseId": "HR_Assistant", "runtime": "simple-rag",
+                      "knowledgeIndexName": "hr-assistant"}) is None
+
+def test_update_rejects_an_invalid_index_name(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    result = handler.update_use_case("hr-assistant", {"knowledgeIndexName": "HR"})
 
     assert result["statusCode"] == 400
     mock_table.update_item.assert_not_called()
