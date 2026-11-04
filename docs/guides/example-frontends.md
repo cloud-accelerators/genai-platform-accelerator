@@ -5,7 +5,7 @@ The repository has two small React apps in `src/frontend/` that show how a brows
 | App | For | What it does |
 |---|---|---|
 | `hitl-review` | Reviewers | Lists the answers waiting for human review (`GET /hitl`). Opening one shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes; an approved correction goes into the knowledge base through the feedback loop. Expert emails link straight to a review when `hitlReviewUrl` points at it. |
-| `cfo-dashboard` | End users | A chat screen, branded as a CFO assistant (it isn't a cost dashboard). Pick a registered use case, ask questions (`POST /query`), and follow-ups continue the same conversation. Each answer shows the judge's score, whether it came from the cache, whether it was escalated for review, and its sources. Async runtimes (`bedrock-agent`, `strands`, `pipeline`) answer `202`, and the app polls `GET /query/{requestId}` until the answer is ready. |
+| `use-case-chat` | End users | A chat screen for trying any registered use case. Pick a registered use case, ask questions (`POST /query`), and follow-ups continue the same conversation. Each answer shows the judge's score, whether it came from the cache, whether it was escalated for review, and its sources. Async runtimes (`bedrock-agent`, `strands`, `pipeline`) answer `202`, and the app polls `GET /query/{requestId}` until the answer is ready. |
 
 Both sign in through the Cognito hosted sign-in page, so they need `authMode: "cognito"`. Neither uses the WebSocket API, so answers aren't streamed.
 
@@ -21,7 +21,7 @@ The Cognito app client only sends a signed-in user back to URLs on its list, and
 "frontendUrls": ["http://localhost:5173/", "http://localhost:5174/"]
 ```
 
-`hitl-review` runs on port 5173 and `cfo-dashboard` on 5174. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
+`hitl-review` runs on port 5173 and `use-case-chat` on 5174. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
 
 Deploy the Security and Orchestration stacks:
 
@@ -71,7 +71,7 @@ From the repository root, start the review UI:
 npm run dev:hitl-review
 ```
 
-Open `http://localhost:5173/` and sign in. For the chat UI, run `npm run dev:cfo-dashboard` in a second terminal and open `http://localhost:5174/`.
+Open `http://localhost:5173/` and sign in. For the chat UI, run `npm run dev:use-case-chat` in a second terminal and open `http://localhost:5174/`.
 
 To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "http://localhost:5173/"` and deploy the Orchestration stack.
 

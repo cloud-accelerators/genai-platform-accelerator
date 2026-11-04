@@ -23,7 +23,7 @@ from pathlib import Path
 import boto3
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
-APPS = ("hitl-review", "cfo-dashboard")
+APPS = ("hitl-review", "use-case-chat")
 
 
 def stack_outputs(cloudformation, stack_name: str) -> dict[str, str]:
@@ -62,7 +62,7 @@ def main() -> None:
     }
     for app in APPS:
         app_settings = dict(settings)
-        if app == "cfo-dashboard" and args.chat_use_case:
+        if app == "use-case-chat" and args.chat_use_case:
             app_settings["defaultUseCaseId"] = args.chat_use_case
         target = FRONTEND / app / "public" / "config.js"
         target.parent.mkdir(exist_ok=True)

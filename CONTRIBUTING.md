@@ -115,7 +115,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 - Use `fix(deps)` for dependency upgrades that change what's deployed, so they get released. `chore` is only for tooling that doesn't ship
 - To choose the version yourself (e.g. moving to `1.0.0`), put `Release-As: 1.0.0` on its own line in a PR's description. It becomes part of the squash commit, and release-please uses it instead of working one out. Don't edit the version inside the release PR — it's regenerated on every merge
 
-**Where the version lives:** one version for the whole platform, kept in the root `package.json` and `package-lock.json`, `src/infra/package.json`, and the three frontend apps (`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/cfo-dashboard`). The frontends are private and ship in the same deploy as everything else, so they don't version independently. Python Lambdas have no version field. The list of files is in `release-please-config.json`; add any new `package.json` there.
+**Where the version lives:** one version for the whole platform, kept in the root `package.json` and `package-lock.json`, `src/infra/package.json`, and the three frontend apps (`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/use-case-chat`). The frontends are private and ship in the same deploy as everything else, so they don't version independently. Python Lambdas have no version field. The list of files is in `release-please-config.json`; add any new `package.json` there.
 
 release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't let anything created with that token start other workflows. So CI doesn't run on the release PR, which only changes versions and the changelog. A release doesn't deploy anything — production deploys are manual (see [Deploying](#deploying)).
 
@@ -143,7 +143,7 @@ cd src/infra && npm test
 
 # 6. Frontend tests and build (the build type-checks each app with tsc -b)
 cd src/frontend/hitl-review && npm test && npm run build
-cd src/frontend/cfo-dashboard && npm test && npm run build
+cd src/frontend/use-case-chat && npm test && npm run build
 
 # 7. CDK synth (validates stacks compile without deploying)
 cp src/infra/config/env.example.json src/infra/config/env.ci.json
@@ -205,7 +205,7 @@ pip install -q -r requirements-dev.txt
 (cd src/services && pytest . -q --tb=short)
 (cd src/infra && npm test --silent)
 (cd src/frontend/hitl-review && npm test --silent && npm run build --silent)
-(cd src/frontend/cfo-dashboard && npm test --silent && npm run build --silent)
+(cd src/frontend/use-case-chat && npm test --silent && npm run build --silent)
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
 (cd src/infra && npm run security:audit)

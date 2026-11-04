@@ -358,7 +358,7 @@ AWS-genai-accelerator/
 │   │   └── conftest.py / pytest.ini
 │   │
 │   ├── frontend/
-│   │   ├── cfo-dashboard/           ← Example React chat UI (not production — shows how to call /query, including async answers)
+│   │   ├── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers)
 │   │   └── hitl-review/             ← Example React reviewer UI (not production — shows how to call /hitl endpoints)
 │   │
 │   └── scripts/
@@ -386,7 +386,7 @@ AWS-genai-accelerator/
 
 All endpoints require a Cognito JWT in `Authorization: Bearer {token}`.
 
-Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `cfo-dashboard` (end-user chat) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI against the API. To run them against a deployment, see [Example frontends](docs/guides/example-frontends.md).
+Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `use-case-chat` (chat with any registered use case) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI against the API. To run them against a deployment, see [Example frontends](docs/guides/example-frontends.md).
 
 ### Inference
 
@@ -458,7 +458,7 @@ cd src/infra && npm test
 
 # Frontend component tests (from the repository root, after npm ci there)
 npm run test:hitl-review
-npm run test:cfo-dashboard
+npm run test:use-case-chat
 ```
 
 No AWS credentials required — all AWS services are mocked with `unittest.mock`.

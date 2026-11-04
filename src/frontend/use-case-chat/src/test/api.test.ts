@@ -6,7 +6,7 @@ vi.mock('../config', () => ({
     cognitoDomain: 'https://auth.example.com',
     cognitoClientId: 'test-client',
     redirectUri: 'http://localhost:5174/',
-    defaultUseCaseId: 'cfo-assistant',
+    defaultUseCaseId: 'hr-assistant',
   },
 }));
 

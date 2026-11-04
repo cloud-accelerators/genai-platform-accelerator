@@ -1,6 +1,6 @@
 import type { BaseAcceleratorConfig } from '@shared/config';
 
-/** Runtime config for the CFO dashboard, injected as window.ACCELERATOR_CONFIG. */
+/** Runtime config for the use case chat, injected as window.ACCELERATOR_CONFIG. */
 export interface AcceleratorConfig extends BaseAcceleratorConfig {
   /** Use case selected when the chat screen opens. */
   defaultUseCaseId: string;
@@ -24,7 +24,7 @@ const defaults: AcceleratorConfig = {
   cognitoDomain: 'https://REPLACE_DOMAIN.auth.REPLACE_REGION.amazoncognito.com',
   cognitoClientId: 'REPLACE_CLIENT_ID',
   redirectUri: window.location.origin + window.location.pathname,
-  defaultUseCaseId: 'cfo-assistant',
+  defaultUseCaseId: '',
 };
 
 const config: AcceleratorConfig = { ...defaults, ...window.ACCELERATOR_CONFIG };

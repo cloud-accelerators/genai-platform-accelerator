@@ -37,7 +37,7 @@ pip install -q -r requirements-dev.txt
 (cd src/services && pytest . -q --tb=short)
 (cd src/infra && npm test --silent)
 (cd src/frontend/hitl-review && npm test --silent && npm run build --silent)
-(cd src/frontend/cfo-dashboard && npm test --silent && npm run build --silent)
+(cd src/frontend/use-case-chat && npm test --silent && npm run build --silent)
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
 (cd src/infra && npm run security:audit)

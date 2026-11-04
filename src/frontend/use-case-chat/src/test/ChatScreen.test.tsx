@@ -14,7 +14,7 @@ vi.mock('../config', () => ({
     cognitoDomain: 'https://auth.example.com',
     cognitoClientId: 'test-client',
     redirectUri: 'http://localhost:3000',
-    defaultUseCaseId: 'cfo-assistant',
+    defaultUseCaseId: 'hr-assistant',
   },
 }));
 
@@ -64,7 +64,7 @@ describe('ChatScreen', () => {
   it('appends user and assistant messages after a successful query', async () => {
     vi.mocked(sendQuery).mockResolvedValue({
       requestId: 'req-001',
-      useCaseId: 'cfo-assistant',
+      useCaseId: 'hr-assistant',
       runtime: 'simple-rag',
       sessionId: 'sess-abc',
       answer: 'Gross margin was 65.1%.',
@@ -88,7 +88,7 @@ describe('ChatScreen', () => {
   it('shows an escalated toast when response is escalated', async () => {
     vi.mocked(sendQuery).mockResolvedValue({
       requestId: 'req-002',
-      useCaseId: 'cfo-assistant',
+      useCaseId: 'hr-assistant',
       runtime: 'simple-rag',
       sessionId: 'sess-xyz',
       answer: 'Low confidence answer.',
@@ -130,7 +130,7 @@ describe('ChatScreen', () => {
   it('clears messages and session ID on new conversation', async () => {
     vi.mocked(sendQuery).mockResolvedValue({
       requestId: 'req-003',
-      useCaseId: 'cfo-assistant',
+      useCaseId: 'hr-assistant',
       runtime: 'simple-rag',
       sessionId: 'sess-old',
       answer: 'An answer.',
