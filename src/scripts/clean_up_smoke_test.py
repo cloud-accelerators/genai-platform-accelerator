@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Smoke test full clean-up — deletes everything the smoke test created except the test user.
 
-For the three smoke test use cases (smoke-test, smoke-test-hitl, kb-smoke-test)
-only, or the test use cases named with --use-case instead, it deletes:
+For the four smoke test use cases (smoke-test, smoke-test-hitl, kb-smoke-test,
+smoke-test-agent) only, or the test use cases named with --use-case instead, it
+deletes:
 
   - their documents under documents/<useCaseId>/, with any Knowledge Base
     metadata files and saved corrections
@@ -42,7 +43,7 @@ import boto3
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
-SMOKE_TEST_USE_CASES = ["smoke-test", "smoke-test-hitl", "kb-smoke-test"]
+SMOKE_TEST_USE_CASES = ["smoke-test", "smoke-test-hitl", "kb-smoke-test", "smoke-test-agent"]
 # The Knowledge Base the Foundation stack creates, and its own index, which the
 # stack deletes; never deleted here
 KNOWLEDGE_BASE_NAME = "accelerator-knowledge-base"

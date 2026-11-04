@@ -100,6 +100,19 @@ def test_completed_status_returns_200_with_answer():
     assert body["sources"] == ["s3://bucket/policy.pdf"]
     assert body["judgeScore"] == 5
     assert body["cached"] is False
+    assert body["guardrailIntervened"] is False
+
+
+def test_completed_guardrail_block_says_so():
+    # Without the flag a client can't tell the blocked message from an answer
+    import handler
+    item = _ddb_item("COMPLETED", answer="I cannot process this request. Please rephrase.",
+                     sources=[], judgeScore=None, guardrailIntervened=True)
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = _mock_table(item)
+        body = json.loads(handler.handler(_event("req-001"), _ctx())["body"])
+    assert body["guardrailIntervened"] is True
+    assert body["judgeScore"] is None
 
 
 # ── ESCALATED ────────────────────────────────────────────────────────────────
