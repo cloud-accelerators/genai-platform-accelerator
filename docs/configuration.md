@@ -255,7 +255,7 @@ Pre-validation gates, the LLM-as-Judge confidence threshold, and when to escalat
 
 ## Semantic cache
 
-Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold and says it answers the question; an honest "the documents don't say" isn't cached, so a document uploaded later is used straight away. It applies to every runtime: an async use case (`bedrock-agent`, `strands`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on actions they take or on live data.
+Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold, unless it says any of what was asked isn't in the documents. An honest "the documents don't say", or a partial answer that says so for part of the question, isn't cached, so a document uploaded later is used straight away. It applies to every runtime: an async use case (`bedrock-agent`, `strands`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on actions they take or on live data.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

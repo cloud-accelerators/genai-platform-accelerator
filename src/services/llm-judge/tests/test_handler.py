@@ -74,22 +74,34 @@ def _verdict(**fields):
             "usage": {"inputTokens": 1, "outputTokens": 1}, "stopReason": "end_turn"}
 
 
-def test_answers_question_false_is_passed_on(monkeypatch):
+def test_information_missing_means_it_doesnt_answer(monkeypatch):
     # An honest "the documents don't say" can score 5 but mustn't be cached
     import handler
-    monkeypatch.setattr("handler.invoke_model", lambda **kw: _verdict(answersQuestion=False))
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: _verdict(informationMissing=True))
     result = handler.judge_response("q", "The documents don't say.", _CHUNKS)
     assert result["score"] == 5
     assert result["answersQuestion"] is False
 
 
-def test_answers_question_defaults_to_true_when_a_prompt_omits_it(monkeypatch):
+def test_information_found_means_it_answers(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: _verdict(informationMissing=False))
+    assert handler.judge_response("q", "a", _CHUNKS)["answersQuestion"] is True
+
+
+def test_custom_prompt_can_return_answers_question_instead(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: _verdict(answersQuestion=False))
+    assert handler.judge_response("q", "a", _CHUNKS)["answersQuestion"] is False
+
+
+def test_answers_question_defaults_to_true_when_a_prompt_omits_both(monkeypatch):
     import handler
     monkeypatch.setattr("handler.invoke_model", lambda **kw: _verdict())
     assert handler.judge_response("q", "a", _CHUNKS)["answersQuestion"] is True
 
 
-def test_both_default_prompts_ask_for_answers_question():
+def test_both_default_prompts_ask_for_information_missing():
     import handler
-    assert '"answersQuestion"' in handler.JUDGE_GROUNDING_PROMPT
-    assert '"answersQuestion"' in handler.JUDGE_COHERENCE_PROMPT
+    assert '"informationMissing"' in handler.JUDGE_GROUNDING_PROMPT
+    assert '"informationMissing"' in handler.JUDGE_COHERENCE_PROMPT

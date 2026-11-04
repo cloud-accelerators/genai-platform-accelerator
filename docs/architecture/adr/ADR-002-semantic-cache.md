@@ -54,7 +54,7 @@ flowchart TB
     Hit{"max similarity ≥\nsimilarityThreshold\ndefault 0.92?"}
     CacheHit(["Return cached answer\nno Bedrock invocation"])
     Continue["Continue to inbound-rag\n+ Bedrock + llm-judge"]
-    Store["Store answer in cache\nonly if judgeScore ≥ threshold\nand it answers the question"]
+    Store["Store answer in cache\nonly if judgeScore ≥ threshold\nand no information is missing"]
 
     Query --> Skip
     Skip -->|"yes — skip cache entirely"| Continue
@@ -68,9 +68,12 @@ namespace filter shown above: entries didn't record their use case, so a
 question could be answered from another use case's cached answer and documents.
 Entries now store their `namespace` (the use case ID), and the lookup scans only
 that namespace, reading past the first page up to 5,000 entries. Answers the
-judge marks `answersQuestion: false` ("the documents don't say") are no longer
-stored, so a document uploaded later is used straight away rather than after the
-entry expires.
+judge marks `informationMissing` (they say any of what was asked isn't in the
+documents) are no longer stored, so a document uploaded later is used straight
+away rather than after the entry expires. The judge first returned a broader
+`answersQuestion`, but in dev it marked "the policy contains no provisions on
+bereavement leave" as answering about half the time; the narrower question was
+right in every one of 36 live checks.
 
 ## Trade-offs
 
