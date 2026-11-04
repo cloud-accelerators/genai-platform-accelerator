@@ -49,11 +49,14 @@ def _invoke(fn_name: str, payload: dict) -> dict:
 
 
 def _build_messages(query: str, context_text: str,
-                    history: list[dict]) -> list[dict]:
+                    history: list[dict], step_context: str = "") -> list[dict]:
     """
     Build Bedrock Converse message array with conversation history.
 
     History is injected as prior turns; current query appends at end.
+    `step_context` is a pipeline's earlier steps and this step's task. It goes
+    with the documents, outside guardContent, so the guardrail doesn't check
+    the platform's own instructions as user input.
     """
     messages = list(history)  # prior turns: [{role, content: [{text}]}, ...]
     # Only the question goes in guardContent, so the guardrail anonymises PII the
@@ -64,6 +67,7 @@ def _build_messages(query: str, context_text: str,
         "role": "user",
         "content": [
             {"text": f"Context documents:\n{context_text}\n\n"},
+            *([{"text": f"{step_context}\n\n"}] if step_context else []),
             {"guardContent": {"text": {"text": f"Question: {query}"}}},
         ],
     })
@@ -119,7 +123,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         # For hierarchical chunks, prefer parent context when available
         context_text = _build_context(chunks)
-        messages     = _build_messages(query, context_text, history)
+        messages     = _build_messages(query, context_text, history,
+                                       event.get("stepContext") or "")
 
         # Inference — streaming or sync
         if enable_streaming and connection_id:

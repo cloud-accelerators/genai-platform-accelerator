@@ -128,6 +128,15 @@ def test_build_messages_guards_only_the_question():
     assert "Contact Jane in Leeds" in content[0]["text"]
     assert content[1]["guardContent"]["text"]["text"] == "Question: Who do I ask?"
 
+def test_build_messages_keeps_pipeline_step_context_out_of_the_guarded_question():
+    # The guardrail's prompt-attack filter blocked step instructions sent as the question
+    import handler
+    content = handler._build_messages("Can I carry over leave?", "docs", [],
+                                      "--- Context from previous steps ---\nDraft\n---")[-1]["content"]
+    assert "Context from previous steps" in content[1]["text"]
+    assert "guardContent" not in content[1]
+    assert content[2]["guardContent"]["text"]["text"] == "Question: Can I carry over leave?"
+
 def test_build_messages_with_no_history():
     import handler
     messages = handler._build_messages("Single question?", "Context", [])

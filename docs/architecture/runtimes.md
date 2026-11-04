@@ -161,6 +161,8 @@ runtime-router → SFN StartExecution → 202
 
 **Note:** pipeline does not carry conversation history across steps. Each step receives the original query plus the prior step's output — not a shared session context.
 
+**How a step receives earlier answers.** A `simple-rag` step gets the user's question unchanged, and the earlier steps' answers and its own task as context alongside its retrieved documents. Only the question goes to the guardrail as user input; sent as part of the question, the platform's step instructions were blocked by the guardrail's prompt-attack filter. `strands` and `bedrock-agent` steps get them appended to the question, so the same filter can block them. If the guardrail blocks any step, the pipeline stops and returns the blocked message, which isn't judged, escalated, cached or saved to history.
+
 ---
 
 ## Registering a use case with a specific runtime
