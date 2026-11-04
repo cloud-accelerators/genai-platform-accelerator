@@ -311,37 +311,48 @@ AWS-genai-accelerator/
 │   ├── architecture/                ← Overview, request flows, data flows, AgentCore features
 │   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-020)
 │   ├── configuration.md             ← Full configuration reference
+│   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
+│   ├── examples/
+│   │   ├── getting-started.md       ← One example use case per runtime, registered through the API
+│   │   ├── sample-documents/        ← Sample HR policy the examples and smoke test upload
+│   │   └── strands-research-agent.py ← Reference Strands agent for local experiments (not deployed)
 │   ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
+│   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
 │   ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
 │   └── runbooks/                    ← Operational runbooks (14 topics)
 │
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
 └── src/                             ← All source code lives here
+    ├── eval/golden-dataset.jsonl    ← Sample golden dataset for the nightly RAGAS evaluation
+    │
     ├── frontend/
     │   ├── hitl-review/             ← Example React reviewer UI (not production — shows how to call /hitl endpoints)
+    │   ├── shared/                  ← Sign-in and config code both example UIs use
     │   └── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers)
     │
     ├── infra/                       ← CDK TypeScript — 6 stacks
     │   ├── bin/app.ts               ← Stack wiring and deploy order
     │   ├── config/env.example.json  ← Copy to env.dev.json, never commit
-    │   └── lib/
-    │       ├── config.ts            ← TypeScript types for all config
-    │       ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
-    │       └── stacks/
-    │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
-    │           ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
-    │           ├── observability.ts ← CloudWatch dashboards, alarms, eval schedule
-    │           ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
-    │           ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
-    │           └── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
+    │   ├── lib/
+    │   │   ├── config.ts            ← TypeScript types for all config
+    │   │   ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
+    │   │   └── stacks/
+    │   │       ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
+    │   │       ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
+    │   │       ├── observability.ts ← CloudWatch dashboards, alarms, eval schedule
+    │   │       ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
+    │   │       ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
+    │   │       └── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
+    │   └── test/                    ← CDK unit tests (Jest), one file per stack or construct
     │
     ├── scripts/
     │   ├── clean_up_smoke_test.py   ← Deletes everything the smoke test (or `--use-case`) created except the test user
     │   ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
     │   ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
     │   ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
+    │   ├── hooks/pre-push           ← The verification gate, run before every push (see CONTRIBUTING)
     │   ├── seed_knowledge_base.py   ← Manual KB seeding CLI
     │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
     │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
