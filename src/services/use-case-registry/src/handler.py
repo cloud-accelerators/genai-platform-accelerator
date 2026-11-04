@@ -31,7 +31,7 @@ Use-case schema stored in DynamoDB:
     "ragTopK":                  5,                       # simple-rag
     "bedrockAgentId":           "XXXXXXXXXX",            # bedrock-agent
     "bedrockAgentAliasId":      "XXXXXXXXXX",            # bedrock-agent
-    "strandsAgentFunctionName": "accelerator-strands-...", # strands
+    "strandsAgentFunctionName": "accelerator-strands-...", # strands — optional; omit for the AgentCore container
     "pipeline": [                                        # pipeline — ordered execution steps
       {"stepId": "retrieve", "useCaseId": "hr-assistant", "description": "..."}
     ],
@@ -94,9 +94,8 @@ def _validate(body: dict) -> str | None:
     if body["runtime"] == "bedrock-agent":
         if not body.get("bedrockAgentId") or not body.get("bedrockAgentAliasId"):
             return "bedrockAgentId and bedrockAgentAliasId are required for bedrock-agent runtime"
-    if body["runtime"] == "strands":
-        if not body.get("strandsAgentFunctionName"):
-            return "strandsAgentFunctionName is required for strands runtime"
+    # strands: strandsAgentFunctionName is optional. Without it the use case
+    # runs in the shared Strands container on AgentCore Runtime.
     if body["runtime"] == "pipeline":
         # Field name must match what pipeline-executor reads (useCaseConfig["pipeline"])
         # and what the MultiAgentPipeline CDK construct writes.

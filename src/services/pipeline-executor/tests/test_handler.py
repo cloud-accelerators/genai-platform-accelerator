@@ -252,3 +252,24 @@ def test_second_step_query_includes_first_step_answer():
     assert received_queries[0] == "Summarise the HR policy and IT support options."
     # Second step query embeds the first step's answer
     assert "answer-step-1" in received_queries[1]
+
+
+def test_crashed_step_runtime_stops_the_pipeline_with_an_error():
+    # A step Lambda that raises must fail the pipeline, not pass an empty
+    # answer on to the next step and the judge.
+    import handler
+    uc_items = {
+        "hr-assistant":    _uc_item("hr-assistant"),
+        "it-service-desk": _uc_item("it-service-desk"),
+    }
+    def invoke(FunctionName, InvocationType, Payload):
+        body = json.dumps({"errorType": "ClientError", "errorMessage": "AccessDenied"}).encode()
+        return {"FunctionError": "Unhandled", "Payload": MagicMock(read=lambda: body)}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", mock_lambda):
+        result = handler.handler(_base_event(), _ctx())
+    assert "returned error" in result["error"]
+    assert result["answer"] == ""
+    assert mock_lambda.invoke.call_count == 1

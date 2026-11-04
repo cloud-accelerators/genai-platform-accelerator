@@ -3,13 +3,13 @@ Agent Dispatcher Lambda — Step Functions task.
 
 Called by the Agent Execution SFN DispatchAgent state. Routes the request to
 the appropriate agent runtime (bedrock-agent Lambda, strands Lambda, or
-AgentCore Runtime) and returns the raw runtime result.
+AgentCore Runtime) and returns the raw runtime result. A runtime that crashes
+returns a runtime-contract error, so the request ends as FAILED.
 
 This Lambda exists solely to decouple async dispatch from the runtime-router,
 which must return within the 29-second API Gateway integration timeout.
 """
 
-import json
 import os
 import sys
 
@@ -19,42 +19,28 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
-    get_agentcore_client,
-    get_lambda_client,
+    get_runtime_agentcore_client,
+    get_runtime_lambda_client,
+    invoke_agentcore_runtime,
+    invoke_runtime_lambda,
     logger,
     metrics,
     tracer,
 )
 
-_lambda_client = get_lambda_client()
+_lambda_client = get_runtime_lambda_client()
 
 
 def _invoke(fn_name: str, payload: dict) -> dict:
-    resp = _lambda_client.invoke(
-        FunctionName=fn_name,
-        InvocationType="RequestResponse",
-        Payload=json.dumps(payload).encode(),
-    )
-    return json.loads(resp["Payload"].read())
+    return invoke_runtime_lambda(_lambda_client, fn_name, payload)
 
 
 @tracer.capture_method
-def _invoke_agentcore_runtime(runtime_id: str, payload: dict, session_id: str) -> dict:
-    client = get_agentcore_client()
-    response = client.invoke_agent_runtime(
-        agentRuntimeId=runtime_id,
-        sessionId=session_id,
-        payload=json.dumps(payload),
+def _invoke_agentcore_runtime(runtime_arn: str, payload: dict, session_id: str) -> dict:
+    return invoke_agentcore_runtime(
+        get_runtime_agentcore_client(), runtime_arn, payload, session_id,
+        user_id=payload.get("userId"),
     )
-    body_parts = []
-    for event in response.get("response", response.get("body", [])):
-        chunk = event.get("chunk", event)
-        if isinstance(chunk, dict):
-            body_parts.append(chunk.get("bytes", b""))
-        elif isinstance(chunk, bytes):
-            body_parts.append(chunk)
-    body = b"".join(body_parts)
-    return json.loads(body.decode()) if body else {"error": "Empty response from AgentCore Runtime"}
 
 
 @tracer.capture_lambda_handler
@@ -67,15 +53,20 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     logger.append_keys(request_id=request_id, runtime=runtime)
 
-    # Prefer AgentCore Runtime for strands when available
-    agentcore_runtime_id = (
-        os.environ.get("RUNTIME_STRANDS_RUNTIME_ID") if runtime == "strands" else None
-    )
+    # A strands use case with its own agent Lambda (strandsAgentFunctionName)
+    # runs there, through the strands adapter. One without runs in the shared
+    # Strands container on AgentCore Runtime.
+    use_case_cfg = event.get("useCaseConfig") or {}
+    agentcore_arn = os.environ.get("RUNTIME_STRANDS_RUNTIME_ARN")
 
-    if agentcore_runtime_id:
+    if runtime == "strands" and not use_case_cfg.get("strandsAgentFunctionName"):
+        if not agentcore_arn:
+            return {"error": "strands use case has no strandsAgentFunctionName and "
+                             "no AgentCore Runtime is configured",
+                    "answer": "", "sources": [], "chunks": []}
         metrics.add_metric("AgentCoreRuntimeDispatched", MetricUnit.Count, 1)
         with tracer.provider.in_subsegment("agentcore-runtime"):
-            result = _invoke_agentcore_runtime(agentcore_runtime_id, event, session_id)
+            result = _invoke_agentcore_runtime(agentcore_arn, event, session_id)
     elif runtime == "bedrock-agent":
         fn = os.environ.get("RUNTIME_BEDROCK_AGENT_FN", "accelerator-runtime-bedrock-agent")
         with tracer.provider.in_subsegment("bedrock-agent-runtime"):

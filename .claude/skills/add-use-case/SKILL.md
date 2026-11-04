@@ -30,7 +30,7 @@ Use cases are registered at runtime — they are **not** defined in `src/infra/c
 ## Runtime-specific requirements to flag
 
 bedrock-agent needs: bedrockAgentId + bedrockAgentAliasId (get from AWS console after creating the agent)
-strands needs: strandsAgentFunctionName (Lambda function name of the Strands agent)
+strands: strandsAgentFunctionName (the agent Lambda) is optional — set it to run the use case in that Lambda, leave it out to run it in the shared AgentCore Runtime container
 pipeline needs: pipeline — a non-empty list of steps, each `{stepId, useCaseId, description}`. Ask me for the steps in order. Every step's useCaseId must be an already-registered, active, non-pipeline use case (no nesting). The field is named `pipeline`, not `steps`.
 
 ## Output format

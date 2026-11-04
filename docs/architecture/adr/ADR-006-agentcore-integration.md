@@ -39,6 +39,12 @@ inside a 15-minute Lambda timeout with no built-in session management.
 `RUNTIME_STRANDS_RUNTIME_ID` when the env var is set; it falls back to the
 Lambda adapter when the ECR image has not been pushed yet.
 
+**Amended 2026-11-04:** the first test in AWS showed the container was never
+reached. The AgentCore call used the wrong parameter names, and the env var was
+always set, so a use case's own `strandsAgentFunctionName` was ignored. The
+choice is now per use case: with `strandsAgentFunctionName` it runs in that
+Lambda, without it in the container (`RUNTIME_STRANDS_RUNTIME_ARN`).
+
 `services/runtimes/strands/src/agentcore_handler.py` is the HTTP entry point
 for the container. `services/runtimes/strands/Dockerfile` builds it.
 

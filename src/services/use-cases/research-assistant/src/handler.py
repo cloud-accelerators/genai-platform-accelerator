@@ -120,12 +120,15 @@ def handler(event: dict, context: LambdaContext) -> dict:
                     extra=dict(answer_len=len(answer), chunks=len(_retrieved_chunks)))
         metrics.add_metric("StrandsAgentInvocations", MetricUnit.Count, 1)
 
+        # Token usage across every model call in the run, so cost budgets count it
+        usage = getattr(getattr(response, "metrics", None), "accumulated_usage", None) or {}
+
         return {
             "answer":       answer,
             "sources":      sources,
             "chunks":       _retrieved_chunks,  # required for LLM-as-Judge grounding
-            "inputTokens":  0,
-            "outputTokens": 0,
+            "inputTokens":  int(usage.get("inputTokens", 0)),
+            "outputTokens": int(usage.get("outputTokens", 0)),
         }
 
     except Exception:

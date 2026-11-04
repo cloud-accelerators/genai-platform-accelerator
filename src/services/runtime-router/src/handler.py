@@ -38,10 +38,12 @@ from utils import (
     caller_id,
     error,
     from_dynamodb,
-    get_agentcore_client,
     get_dynamodb_resource,
     get_lambda_client,
+    get_runtime_agentcore_client,
     get_sfn_client,
+    invoke_agentcore_runtime,
+    invoke_runtime_lambda,
     logger,
     metrics,
     success,
@@ -57,11 +59,6 @@ RUNTIME_FN_MAP = {
     "simple-rag":    lambda: os.environ["RUNTIME_SIMPLE_RAG_FN"],
     "bedrock-agent": lambda: os.environ["RUNTIME_BEDROCK_AGENT_FN"],
     "strands":       lambda: os.environ.get("RUNTIME_STRANDS_FN"),  # Lambda fallback
-}
-
-# AgentCore Runtime-backed runtimes (preferred when RUNTIME_ID env var is set)
-RUNTIME_AGENTCORE_MAP = {
-    "strands": lambda: os.environ.get("RUNTIME_STRANDS_RUNTIME_ID"),
 }
 
 # Runtimes that exceed the 29-second API GW timeout — executed asynchronously
@@ -80,24 +77,10 @@ def _invoke(fn_name: str, payload: dict) -> dict:
     return json.loads(resp["Payload"].read())
 
 
-def _invoke_agentcore_runtime(runtime_id: str, payload: dict, session_id: str) -> dict:
-    """Invoke a Strands agent deployed on AgentCore Runtime via HTTP container protocol."""
-    client = get_agentcore_client()
-    response = client.invoke_agent_runtime(
-        agentRuntimeId=runtime_id,
-        sessionId=session_id,
-        payload=json.dumps(payload),
-    )
-    # AgentCore returns the container's HTTP response body as a streamed EventStream
-    body_parts = []
-    for event in response.get("response", response.get("body", [])):
-        chunk = event.get("chunk", event)
-        if isinstance(chunk, dict):
-            body_parts.append(chunk.get("bytes", b""))
-        elif isinstance(chunk, bytes):
-            body_parts.append(chunk)
-    body = b"".join(body_parts)
-    return json.loads(body.decode()) if body else {"error": "Empty response from AgentCore Runtime"}
+
+def _invoke_runtime(fn_name: str, payload: dict) -> dict:
+    """Invoke a runtime Lambda; a crash comes back as a runtime error."""
+    return invoke_runtime_lambda(_lambda_client, fn_name, payload)
 
 
 @tracer.capture_method
@@ -383,7 +366,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
 
         # ── 7. Dispatch runtime ──────────────────────────────────────────────
-        all_runtimes = set(RUNTIME_FN_MAP) | set(RUNTIME_AGENTCORE_MAP) | ASYNC_RUNTIMES
+        all_runtimes = set(RUNTIME_FN_MAP) | ASYNC_RUNTIMES
         if runtime not in all_runtimes:
             return error(f"Unknown runtime: {runtime}", 500)
 
@@ -445,19 +428,23 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         # ── 7b. Sync path — simple-rag (and agent fallback if SFN not configured;
         #        pipeline has no sync fallback and returns "No deployment configured")
-        agentcore_runtime_id = RUNTIME_AGENTCORE_MAP.get(runtime, lambda: None)()
-        if agentcore_runtime_id:
+        #        A strands use case without its own agent Lambda runs in the
+        #        Strands container on AgentCore Runtime, as in agent-dispatcher.
+        agentcore_arn = os.environ.get("RUNTIME_STRANDS_RUNTIME_ARN")
+        if (runtime == "strands" and agentcore_arn
+                and not use_case.get("strandsAgentFunctionName")):
             metrics.add_metric("AgentCoreRuntimeDispatched", MetricUnit.Count, 1)
             with tracer.provider.in_subsegment(f"agentcore-{runtime}"):
-                runtime_result = _invoke_agentcore_runtime(
-                    agentcore_runtime_id, runtime_request, session_id or request_id
+                runtime_result = invoke_agentcore_runtime(
+                    get_runtime_agentcore_client(), agentcore_arn, runtime_request,
+                    session_id or request_id, user_id=user_id,
                 )
         else:
             fn_name = RUNTIME_FN_MAP.get(runtime, lambda: None)()
             if not fn_name:
                 return error(f"No deployment configured for runtime: {runtime}", 500)
             with tracer.provider.in_subsegment(f"runtime-{runtime}"):
-                runtime_result = _invoke(fn_name, runtime_request)
+                runtime_result = _invoke_runtime(fn_name, runtime_request)
 
         if runtime_result.get("error"):
             metrics.add_metric("RuntimeErrors", MetricUnit.Count, 1)

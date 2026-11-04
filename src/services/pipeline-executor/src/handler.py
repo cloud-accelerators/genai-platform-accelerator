@@ -15,7 +15,6 @@ All chunks from all steps are collected and returned so the LLM-as-Judge can
 verify grounding across the full pipeline.
 """
 
-import json
 import os
 import sys
 
@@ -24,9 +23,17 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import from_dynamodb, get_dynamodb_resource, get_lambda_client, logger, metrics, tracer
+from utils import (
+    from_dynamodb,
+    get_dynamodb_resource,
+    get_runtime_lambda_client,
+    invoke_runtime_lambda,
+    logger,
+    metrics,
+    tracer,
+)
 
-_lambda_client = get_lambda_client()
+_lambda_client = get_runtime_lambda_client()
 
 RUNTIME_FN_MAP = {
     "simple-rag":    os.environ.get("SIMPLE_RAG_FN",    "accelerator-runtime-simple-rag"),
@@ -48,13 +55,8 @@ def _resolve_use_case(use_case_id: str) -> dict:
 
 @tracer.capture_method
 def _invoke_step_runtime(fn_name: str, payload: dict) -> dict:
-    """Invoke a runtime Lambda and return parsed response."""
-    resp = _lambda_client.invoke(
-        FunctionName=fn_name,
-        InvocationType="RequestResponse",
-        Payload=json.dumps(payload).encode(),
-    )
-    return json.loads(resp["Payload"].read())
+    """Invoke a step's runtime Lambda; a crash comes back as a step error."""
+    return invoke_runtime_lambda(_lambda_client, fn_name, payload)
 
 
 def _build_step_query(original_query: str, step: dict, step_context: list) -> str:

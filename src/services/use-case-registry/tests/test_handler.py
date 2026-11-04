@@ -37,11 +37,10 @@ def test_validate_bedrock_agent_valid():
     })
     assert err is None
 
-def test_validate_strands_missing_fn():
+def test_validate_strands_without_fn_uses_agentcore():
+    # No strandsAgentFunctionName: the use case runs in the AgentCore container
     from handler import _validate
-    err = _validate({"useCaseId": "x", "runtime": "strands"})
-    assert err is not None
-    assert "strandsAgentFunctionName" in err
+    assert _validate({"useCaseId": "x", "runtime": "strands"}) is None
 
 def test_validate_simple_rag_valid():
     from handler import _validate
