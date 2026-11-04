@@ -110,7 +110,10 @@ def _search_tool(use_case_cfg: dict, retrieved: list[dict]):
     It searches the use case's own index and backend, and collects every chunk
     it returns in `retrieved`, which the response sends back for LLM-as-Judge.
     """
-    index_name = use_case_cfg.get("knowledgeIndexName") or DEFAULT_INDEX
+    # Same rule as knowledge_index() in the shared utils, which this container doesn't have
+    use_case_id = use_case_cfg.get("useCaseId")
+    index_name = (use_case_cfg.get("knowledgeIndexName")
+                  or (use_case_id if use_case_id and use_case_id != "default" else DEFAULT_INDEX))
     backend    = use_case_cfg.get("vectorStoreBackend")
 
     @tool

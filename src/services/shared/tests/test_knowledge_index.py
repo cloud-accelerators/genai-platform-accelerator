@@ -1,0 +1,94 @@
+"""Unit tests for choosing a use case's knowledge index and creating OpenSearch indexes."""
+
+import io
+import os
+from unittest.mock import MagicMock
+from urllib.error import HTTPError
+
+import pytest
+
+os.environ.setdefault("POWERTOOLS_SERVICE_NAME",      "accelerator-test")
+os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")
+
+
+# ── knowledge_index ───────────────────────────────────────────────────────────
+
+def test_named_index_wins():
+    from utils import knowledge_index
+    assert knowledge_index({"useCaseId": "hr-staging", "knowledgeIndexName": "hr"}) == "hr"
+
+
+def test_defaults_to_the_use_case_id():
+    from utils import knowledge_index
+    assert knowledge_index({"useCaseId": "hr-assistant"}) == "hr-assistant"
+
+
+def test_use_case_id_argument_covers_an_unregistered_use_case():
+    from utils import knowledge_index
+    assert knowledge_index({}, "hr-assistant") == "hr-assistant"
+    assert knowledge_index(None, "hr-assistant") == "hr-assistant"
+
+
+@pytest.mark.parametrize(("use_case", "use_case_id"), [
+    (None, None), ({}, ""), ({"useCaseId": "default"}, None), (None, "default"),
+])
+def test_shared_default_index_only_without_a_use_case(monkeypatch, use_case, use_case_id):
+    from utils import knowledge_index
+    monkeypatch.setenv("DEFAULT_INDEX", "accelerator-knowledge")
+    assert knowledge_index(use_case, use_case_id) == "accelerator-knowledge"
+
+
+# ── OpenSearchVectorStore index creation ──────────────────────────────────────
+
+def _http_error(code: int, body: bytes) -> HTTPError:
+    return HTTPError("https://x", code, "error", {}, io.BytesIO(body))
+
+
+@pytest.fixture
+def store(monkeypatch):
+    from utils import OpenSearchVectorStore
+    s = OpenSearchVectorStore()
+    request = MagicMock(return_value={})
+    monkeypatch.setattr(s, "_request", request)
+    return s, request
+
+
+def test_first_write_creates_the_index_with_a_knn_mapping(store):
+    s, request = store
+
+    s.index_chunk("hr-assistant", "doc-0", {"text": "t", "embedding": [0.1] * 1024})
+
+    method, path, body = request.call_args_list[0].args
+    assert (method, path) == ("PUT", "/hr-assistant")
+    assert body["mappings"]["properties"]["embedding"]["type"] == "knn_vector"
+    assert body["mappings"]["properties"]["embedding"]["dimension"] == 1024
+    # Deletes use a term query on documentId, which needs a keyword field
+    assert body["mappings"]["properties"]["documentId"]["type"] == "keyword"
+    assert request.call_args_list[1].args[:2] == ("PUT", "/hr-assistant/_doc/doc-0")
+
+
+def test_index_is_checked_once_per_container(store):
+    s, request = store
+
+    s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
+    s.index_chunk("hr-assistant", "doc-1", {"embedding": [0.1] * 4})
+
+    paths = [c.args[1] for c in request.call_args_list]
+    assert paths == ["/hr-assistant", "/hr-assistant/_doc/doc-0", "/hr-assistant/_doc/doc-1"]
+
+
+def test_existing_index_is_fine(store):
+    s, request = store
+    request.side_effect = [_http_error(400, b'{"error":{"type":"resource_already_exists_exception"}}'), {}]
+
+    s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
+
+    assert request.call_args_list[1].args[1] == "/hr-assistant/_doc/doc-0"
+
+
+def test_other_create_errors_propagate(store):
+    s, request = store
+    request.side_effect = _http_error(403, b'{"message":"denied"}')
+
+    with pytest.raises(HTTPError):
+        s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})

@@ -20,7 +20,7 @@ Use-case schema stored in DynamoDB:
     "category":                 "HR",                    # grouping tag e.g. HR/Finance/Legal
     "tags":                     ["hr", "policies"],      # optional free-form tags
     "runtime":                  "simple-rag" | "bedrock-agent" | "strands" | "pipeline",
-    "knowledgeIndexName":       "hr-knowledge",          # simple-rag
+    "knowledgeIndexName":       "hr-knowledge",          # optional: defaults to useCaseId
     "vectorStoreBackend":       "bedrock-kb",            # optional: s3vectors | bedrock-kb,
                                                          # if the deployment created it
     "promptId":                 "XXXXXXXXXX",            # Bedrock Prompt Management ID
@@ -51,6 +51,7 @@ Use-case schema stored in DynamoDB:
 
 import json
 import os
+import re
 import sys
 from datetime import UTC, datetime
 
@@ -61,6 +62,7 @@ from utils import (
     available_vector_store_backends,
     error,
     get_dynamodb_resource,
+    knowledge_index,
     logger,
     metrics,
     success,
@@ -68,6 +70,18 @@ from utils import (
 )
 
 VALID_RUNTIMES = {"simple-rag", "bedrock-agent", "strands", "pipeline"}
+
+# Index names every backend accepts (the S3 Vectors rules, which are the strictest)
+_INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+
+
+def _validate_index_name(index_name: str) -> str | None:
+    """Reject an index name the vector stores can't create."""
+    if _INDEX_NAME.match(index_name):
+        return None
+    return (f"knowledgeIndexName '{index_name}' must be 3-63 lowercase letters, numbers, "
+            "hyphens or dots, starting and ending with a letter or number. It defaults "
+            "to the useCaseId, so set it when the useCaseId isn't a valid index name")
 
 
 def _validate_backend(body: dict) -> str | None:
@@ -102,7 +116,7 @@ def _validate(body: dict) -> str | None:
         steps = body.get("pipeline")
         if not steps or not isinstance(steps, list) or len(steps) == 0:
             return "pipeline (non-empty list of {stepId, useCaseId, description}) is required for pipeline runtime"
-    return _validate_backend(body)
+    return _validate_index_name(knowledge_index(body)) or _validate_backend(body)
 
 
 @tracer.capture_method
@@ -134,7 +148,7 @@ def create_use_case(body: dict) -> dict:
         "category":                 body.get("category", ""),
         "tags":                     body.get("tags", []),
         "runtime":                  body["runtime"],
-        "knowledgeIndexName":       body.get("knowledgeIndexName", "accelerator-knowledge"),
+        "knowledgeIndexName":       knowledge_index(body),
         "vectorStoreBackend":       body.get("vectorStoreBackend"),
         "promptId":                body.get("promptId"),
         "promptVersion":            body.get("promptVersion", "1"),
@@ -175,6 +189,8 @@ def create_use_case(body: dict) -> dict:
 @tracer.capture_method
 def update_use_case(use_case_id: str, body: dict) -> dict:
     err = _validate_backend(body)
+    if not err and "knowledgeIndexName" in body:
+        err = _validate_index_name(str(body["knowledgeIndexName"]))
     if err:
         return error(err, 400)
     now   = datetime.now(UTC).isoformat()

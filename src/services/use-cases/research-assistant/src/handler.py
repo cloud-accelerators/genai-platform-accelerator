@@ -24,7 +24,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from strands import Agent, tool
 from strands.models import BedrockModel
-from utils import get_lambda_client, logger, metrics, tracer
+from utils import get_lambda_client, knowledge_index, logger, metrics, tracer
 
 INBOUND_RAG_FN  = os.environ.get("INBOUND_RAG_FUNCTION_NAME", "accelerator-inbound-rag")
 BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
@@ -98,7 +98,7 @@ def search_knowledge_base(query: str, top_k: int = RAG_TOP_K) -> str:
 def handler(event: dict, context: LambdaContext) -> dict:
     global _retrieved_chunks, _index_name
     _retrieved_chunks = []
-    _index_name = (event.get("useCaseConfig") or {}).get("knowledgeIndexName") or DEFAULT_INDEX
+    _index_name = knowledge_index(event.get("useCaseConfig"), event.get("useCaseId"))
 
     request_id  = event.get("requestId", "")
     query       = event.get("query", "")

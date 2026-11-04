@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 r"""
-Seed knowledge base script — ingests local documents into the OpenSearch vector index.
+Seed knowledge base script — ingests local documents into an OpenSearch Serverless index.
 
 Usage:
   python scripts/seed_knowledge_base.py \\
     --source-dir ./docs/knowledge \\
     --endpoint <opensearch-collection-endpoint> \\
-    --region eu-west-1
+    --region eu-west-1 \\
+    --index hr-assistant
+
+--index is the use case's knowledgeIndexName (its useCaseId unless it set one);
+it defaults to the shared accelerator-knowledge index.
 
 Supports: .pdf, .txt, .md, .docx
 """
@@ -24,12 +28,13 @@ import boto3
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 
-# Add shared utils to path
+# Add shared utils to path, for the index mapping the ingestion Lambda also uses
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../services/shared/src"))
+os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "seed-knowledge-base")
+from utils import DEFAULT_KNOWLEDGE_INDEX, opensearch_index_body  # noqa: E402
 
 CHUNK_SIZE = 500        # words per chunk
 CHUNK_OVERLAP = 50      # words overlap between chunks
-INDEX_NAME = "accelerator-knowledge"
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
 
 
@@ -56,10 +61,10 @@ def get_embedding(text: str, region: str) -> list[float]:
     return body["embedding"]
 
 
-def opensearch_index(endpoint: str, region: str, doc_id: str, document: dict) -> dict:
+def opensearch_index(endpoint: str, region: str, index: str, doc_id: str, document: dict) -> dict:
     session = boto3.Session()
     credentials = session.get_credentials().get_frozen_credentials()
-    url = f"https://{endpoint}/{INDEX_NAME}/_doc/{doc_id}"
+    url = f"https://{endpoint}/{index}/_doc/{doc_id}"
     payload = json.dumps(document).encode()
 
     aws_request = AWSRequest(method="PUT", url=url, data=payload,
@@ -71,11 +76,11 @@ def opensearch_index(endpoint: str, region: str, doc_id: str, document: dict) ->
         return json.loads(resp.read())
 
 
-def ensure_index(endpoint: str, region: str) -> None:
+def ensure_index(endpoint: str, region: str, index: str) -> None:
     """Create the vector index if it doesn't exist."""
     session = boto3.Session()
     credentials = session.get_credentials().get_frozen_credentials()
-    url = f"https://{endpoint}/{INDEX_NAME}"
+    url = f"https://{endpoint}/{index}"
 
     aws_request = AWSRequest(method="HEAD", url=url, headers={})
     SigV4Auth(credentials, "aoss", region).add_auth(aws_request)
@@ -83,27 +88,13 @@ def ensure_index(endpoint: str, region: str) -> None:
 
     try:
         urlopen(req, timeout=5)
-        print(f"Index {INDEX_NAME} already exists")
+        print(f"Index {index} already exists")
         return
     except Exception:
         pass
 
-    # Create index with kNN mapping
-    index_body = {
-        "settings": {"index": {"knn": True}},
-        "mappings": {
-            "properties": {
-                "text":       {"type": "text"},
-                "embedding":  {"type": "knn_vector", "dimension": 1536,
-                               "method": {"name": "hnsw", "engine": "faiss"}},
-                "source":     {"type": "keyword"},
-                "title":      {"type": "keyword"},
-                "page":       {"type": "integer"},
-                "ingestedAt": {"type": "date"},
-                "isCorrected":{"type": "boolean"},
-            }
-        },
-    }
+    # Create the index with the kNN mapping, sized to the embedding model's output
+    index_body = opensearch_index_body(len(get_embedding("dimension probe", region)))
 
     payload = json.dumps(index_body).encode()
     aws_request = AWSRequest(method="PUT", url=url, data=payload,
@@ -113,10 +104,10 @@ def ensure_index(endpoint: str, region: str) -> None:
 
     with urlopen(req, timeout=10) as resp:
         result = json.loads(resp.read())
-        print(f"Created index {INDEX_NAME}: {result}")
+        print(f"Created index {index}: {result}")
 
 
-def ingest_file(filepath: Path, endpoint: str, region: str) -> int:
+def ingest_file(filepath: Path, endpoint: str, region: str, index: str) -> int:
     print(f"Ingesting: {filepath}")
 
     if filepath.suffix == ".txt" or filepath.suffix == ".md":
@@ -146,7 +137,7 @@ def ingest_file(filepath: Path, endpoint: str, region: str) -> int:
             "isCorrected": False,
         }
 
-        opensearch_index(endpoint, region, doc_id, document)
+        opensearch_index(endpoint, region, index, doc_id, document)
         indexed += 1
         if indexed % 10 == 0:
             print(f"  {indexed}/{len(chunks)} chunks indexed...")
@@ -159,6 +150,8 @@ def main():
     parser.add_argument("--source-dir", required=True, help="Directory containing documents to ingest")
     parser.add_argument("--endpoint", required=True, help="OpenSearch collection endpoint (without https://)")
     parser.add_argument("--region", default="eu-west-1", help="AWS region")
+    parser.add_argument("--index", default=DEFAULT_KNOWLEDGE_INDEX,
+                        help="The use case's knowledgeIndexName (default: the shared index)")
     args = parser.parse_args()
 
     source_dir = Path(args.source_dir)
@@ -166,12 +159,12 @@ def main():
         print(f"Error: source directory {source_dir} does not exist")
         sys.exit(1)
 
-    ensure_index(args.endpoint, args.region)
+    ensure_index(args.endpoint, args.region, args.index)
 
     total = 0
     for filepath in source_dir.rglob("*"):
         if filepath.is_file() and filepath.suffix in (".txt", ".md", ".pdf", ".docx"):
-            total += ingest_file(filepath, args.endpoint, args.region)
+            total += ingest_file(filepath, args.endpoint, args.region, args.index)
 
     print(f"\nDone. Total chunks indexed: {total}")
 

@@ -285,7 +285,8 @@ cd src/infra && cdk diff --all --context env=dev
 python src/scripts/seed_knowledge_base.py \
   --source-dir ./my-docs \
   --endpoint {opensearch-endpoint} \
-  --region eu-west-1
+  --region eu-west-1 \
+  --index my-use-case
 ```
 
 **Test a query locally (with real AWS credentials):**

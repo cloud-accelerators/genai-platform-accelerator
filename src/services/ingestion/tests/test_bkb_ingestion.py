@@ -71,6 +71,18 @@ def test_writes_metadata_then_syncs_and_completes(bkb):
     assert _statuses(table) == ["SYNCING", "COMPLETE"]
 
 
+def test_unregistered_use_case_folder_uses_an_index_named_after_it(bkb):
+    # Documents uploaded before the use case is registered must not land in the
+    # shared default index, where every use case without an index would see them
+    handler, s3, table, _ = bkb
+    table.get_item.return_value = {}
+
+    handler.ingest_document(BUCKET, KEY)
+
+    meta = json.loads(s3.put_object.call_args.kwargs["Body"])["metadataAttributes"]
+    assert meta["indexName"] == "hr-assistant"
+
+
 def test_use_case_backend_overrides_the_deployment_default(bkb, monkeypatch):
     # An s3vectors deployment, with this one use case on the Knowledge Base
     handler, _, table, client = bkb

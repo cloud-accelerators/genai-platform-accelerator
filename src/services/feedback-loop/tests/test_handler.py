@@ -191,9 +191,9 @@ def test_use_case_on_bedrock_kb_in_an_s3vectors_deployment_saves_a_document(monk
     mock_embed.assert_not_called()
     mock_vs.assert_not_called()
 
-def test_default_index_when_registry_lookup_fails():
+def test_use_case_index_when_registry_lookup_fails():
     index_name, _, _ = _run_with_registry({**CORRECTION, "useCaseId": "hr-assistant"}, registry_error=True)
-    assert index_name == "accelerator-knowledge"
+    assert index_name == "hr-assistant"
 
 def test_embedding_failure_propagates_for_sqs_retry():
     import handler

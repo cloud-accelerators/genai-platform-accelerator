@@ -56,7 +56,7 @@ Key props:
 | Prop | Type | Description |
 |---|---|---|
 | `useCaseId` | string | URL-safe slug — immutable after creation |
-| `knowledgeIndexName` | string | Vector store index name. Defaults to `useCaseId` |
+| `knowledgeIndexName` | string | The use case's [knowledge index](#knowledge-indexes). Defaults to `useCaseId` |
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
@@ -129,7 +129,7 @@ new StrandsUseCase(this, "ResearchAssistant", {
   category:    "Research",
 
   handlerPath:        "../services/use-cases/research-assistant",
-  knowledgeIndexName: "research-assistant",   // optional; defaults to the shared accelerator-knowledge index
+  knowledgeIndexName: "research-assistant",   // optional; defaults to the useCaseId
 
   judgeGroundingMode:       "rag",
   judgeConfidenceThreshold: 3,
@@ -186,6 +186,33 @@ Every use case has a `useCaseId` — a stable URL-safe slug used as the DynamoDB
 - `displayName` — shown in UIs and dashboards; can be updated freely
 - `category` — groups use cases in the review UI and CloudWatch dashboards
 - `tags` — free-form; used for filtering in the registry list endpoint
+
+### Knowledge indexes
+
+A use case's documents are kept in a knowledge index, named by its `knowledgeIndexName`. If you don't set one, the index is named after the `useCaseId`, whether you register through `POST /registry` or a CDK construct. Each use case therefore has its own index and never sees another use case's documents.
+
+The same index is used throughout:
+
+- **Ingestion.** A document uploaded to `documents/<useCaseId>/` goes into that use case's index. If the use case isn't registered yet, it goes into an index named after the folder, which is the one the use case gets when it's registered without a `knowledgeIndexName`.
+- **Retrieval.** `simple-rag` searches it, and so does the `strands` agent's search tool.
+- **Judge grounding.** With `judgeGroundingSource: "bedrock-kb"`, the judge searches only this index ([how the judge chooses its grounding](../configuration.md#judge-grounding-source)).
+- **Corrections.** Answers corrected in human review are written back to it.
+
+What an index is depends on the use case's [vector store backend](../configuration.md#vector-store-retrieval-backend):
+
+| Backend | What the index is | How it's created |
+|---|---|---|
+| `s3vectors` | An index in the deployment's S3 Vectors bucket | On the first document, sized to `embeddingModelId` |
+| `opensearch` | An index in the deployment's OpenSearch Serverless collection | On the first document, with a kNN mapping sized to `embeddingModelId` |
+| `bedrock-kb` | A label, not a separate index. Every use case shares one Knowledge Base, and each document's `.metadata.json` file records its `indexName` | Ingestion writes the metadata file; searches filter on it |
+
+Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. If your `useCaseId` doesn't follow these rules, set `knowledgeIndexName`.
+
+**Sharing an index.** Give two use cases the same `knowledgeIndexName` and they search the same documents, including each other's corrections. That's what you want for a staging copy of a use case ([testing a prompt version](#testing-a-prompt-version-before-promoting)); otherwise keep them separate.
+
+**The shared default index**, `accelerator-knowledge`, is only used for requests without a `useCaseId` and for documents uploaded straight into `documents/` rather than a use case folder.
+
+**Changing a use case's index** doesn't move its documents. Upload them again under `documents/<useCaseId>/` so they're ingested into the new one.
 
 ---
 

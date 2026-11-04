@@ -49,13 +49,13 @@ from utils import (
     get_embedding,
     get_s3_client,
     get_vector_store,
+    knowledge_index,
     logger,
     metrics,
     tracer,
     vector_store_backend,
 )
 
-DEFAULT_INDEX            = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 CHUNK_SIZE                = int(os.environ.get("CHUNK_SIZE", "500"))
 CHUNK_OVERLAP             = int(os.environ.get("CHUNK_OVERLAP", "50"))
 BEDROCK_KB_ID             = os.environ.get("BEDROCK_KB_ID", "")
@@ -337,11 +337,11 @@ def ingest_document(bucket: str, key: str,
     try:
         reg_table   = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
         uc_item     = reg_table.get_item(Key={"useCaseId": use_case_id}).get("Item", {})
-        index_name  = uc_item.get("knowledgeIndexName", DEFAULT_INDEX)
+        index_name  = knowledge_index(uc_item, use_case_id)
         strategy    = uc_item.get("chunkStrategy", os.environ.get("DEFAULT_CHUNK_STRATEGY", "semantic"))
     except Exception:
         uc_item     = {}
-        index_name  = DEFAULT_INDEX
+        index_name  = knowledge_index(None, use_case_id)
         strategy    = "semantic"
 
     backend = vector_store_backend(uc_item)

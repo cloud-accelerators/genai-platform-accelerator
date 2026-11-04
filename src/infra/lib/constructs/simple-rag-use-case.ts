@@ -14,7 +14,7 @@ export interface SimpleRagUseCaseProps {
   description: string;
   /** Grouping category, e.g. "HR", "Legal", "Finance". */
   category?: string;
-  /** OpenSearch / S3 Vectors index name. Defaults to useCaseId. */
+  /** Index the use case's documents are stored in and searched. Defaults to useCaseId. */
   knowledgeIndexName?: string;
   /**
    * Store this use case's documents in a different backend from the deployment's

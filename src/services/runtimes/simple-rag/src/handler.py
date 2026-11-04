@@ -23,6 +23,7 @@ from utils import (
     get_lambda_client,
     invoke_model,
     invoke_model_stream,
+    knowledge_index,
     logger,
     metrics,
     resolve_prompt,
@@ -90,9 +91,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
     enable_streaming = event.get("enableStreaming", False)
     connection_id    = event.get("connectionId")  # WebSocket connection
 
-    index_name  = use_case_cfg.get("knowledgeIndexName", "accelerator-knowledge")
     user_id     = event.get("userId", "")
     use_case_id = event.get("useCaseId", "")
+    index_name  = knowledge_index(use_case_cfg, use_case_id)
 
     # Resolve system prompt: Bedrock Prompt Management > DDB string > hardcoded default
     prompt_id      = use_case_cfg.get("promptId")
