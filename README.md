@@ -226,7 +226,7 @@ aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint 
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](docs/runbooks/managing-users.md) covers adding users and subscribing them.
 
-The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR and research examples for reference and demonstration; [Try the examples with the UseCases stack](docs/examples/getting-started.md#5-try-the-examples-with-the-usecases-stack) covers deploying, trying and removing it. Do not deploy it in production; register your own use cases via the API instead (step 6). The legacy `bedrock-agent` example (IT Service Desk) is only deployed with `"deployBedrockAgentExample": true`, because AWS no longer lets accounts that haven't used Bedrock Agents in the past 12 months create one ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
+The `AcceleratorUseCases-dev` stack is **optional** and not for production: it deploys the example use cases described in step 9.
 
 Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flight checks.
 
@@ -268,6 +268,24 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
 ```
 
 To check the whole deployment, including human review, follow the [End-to-end smoke test](docs/guides/smoke-test.md).
+
+### 9. Try the example use cases
+
+Four small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production.
+
+| Use case | Runtime | What it shows |
+|---|---|---|
+| `hr-assistant` | `simple-rag` | Synchronous document Q&A: retrieval, an answer from the HR policy, the judge's score and the semantic cache |
+| `research-assistant` | `strands` | An agent with its own code and tools, answering asynchronously (`202`, then `GET /query/{requestId}`) |
+| `hr-summarizer` | `simple-rag` | A step that rewrites a draft answer for an employee, using no documents of its own |
+| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request |
+
+There are two ways to try them:
+
+- **Through the API**, registering each one yourself: [Example use cases](docs/examples/getting-started.md), examples 1–4. This shows what a use case is made of and needs no extra deploy.
+- **With the optional UseCases stack**, which registers them from CDK code and deploys the agent's Lambda: [Try the examples with the UseCases stack](docs/examples/getting-started.md#5-try-the-examples-with-the-usecases-stack) covers deploying it, asking each example and removing it. The stack registers `hr-assistant` itself, so step 6's registration then returns `409`; skip it.
+
+The stack also has a legacy `bedrock-agent` example, deployed only with `"deployBedrockAgentExample": true`, because AWS no longer lets accounts that haven't used Bedrock Agents in the past 12 months create one ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
 
 ### Removing a deployment
 
