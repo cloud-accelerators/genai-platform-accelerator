@@ -6,8 +6,7 @@ Runs the shared request pipeline, then dispatches to the use case's runtime:
     pre-validation
   - Context: use-case registry lookup, conversation memory (ConversationStore),
     semantic cache lookup
-  - Dispatch: simple-rag runs synchronously; bedrock-agent, strands and pipeline
-    start the agent execution Step Functions workflow and return 202
+  - Dispatch: simple-rag runs synchronously; strands and pipeline start the agent execution Step Functions workflow and return 202
   - After a sync answer: LLM-as-Judge, HITL escalation below the confidence
     threshold, cache write, audit log. A guardrail block skips the judge, HITL,
     cache and conversation history, and is recorded in the audit log
@@ -55,18 +54,17 @@ from utils import (
 _lambda_client = get_lambda_client()
 _cost_enforcer = CostEnforcer()
 
-# Lambda-backed runtimes (simple-rag and bedrock-agent always use Lambda)
+# Lambda-backed runtimes (simple-rag always uses Lambda)
 RUNTIME_FN_MAP = {
-    "simple-rag":    lambda: os.environ["RUNTIME_SIMPLE_RAG_FN"],
-    "bedrock-agent": lambda: os.environ["RUNTIME_BEDROCK_AGENT_FN"],
-    "strands":       lambda: os.environ.get("RUNTIME_STRANDS_FN"),  # Lambda fallback
+    "simple-rag": lambda: os.environ["RUNTIME_SIMPLE_RAG_FN"],
+    "strands":    lambda: os.environ.get("RUNTIME_STRANDS_FN"),  # Lambda fallback
 }
 
 # Runtimes that exceed the 29-second API GW timeout — executed asynchronously
 # via the Agent Execution SFN. Client polls GET /query/{requestId} for the result.
 # pipeline is async-only: agent-dispatcher invokes pipeline-executor inside the SFN,
 # so it has no Lambda in RUNTIME_FN_MAP and no sync fallback.
-ASYNC_RUNTIMES = {"bedrock-agent", "strands", "pipeline"}
+ASYNC_RUNTIMES = {"strands", "pipeline"}
 
 
 def _invoke(fn_name: str, payload: dict) -> dict:
@@ -400,7 +398,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         }
 
         # ── 7a. Async path — agent runtimes ──────────────────────────────────
-        # bedrock-agent, strands and pipeline can take longer than the 29-second
+        # strands and pipeline can take longer than the 29-second
         # API GW integration timeout. Start the Agent Execution SFN and return 202.
         # The async-postprocessor SFN task handles judge/cache/audit/result.
         if runtime in ASYNC_RUNTIMES:

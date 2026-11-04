@@ -1,11 +1,10 @@
 # Request Flows
 
-Four distinct execution paths depending on the runtime configured for a use case.
+Three distinct execution paths depending on the runtime configured for a use case.
 
 | Runtime | Path | Response |
 |---|---|---|
 | `simple-rag` | Sync — runs inline within the Lambda invocation | 200 with answer |
-| `bedrock-agent` | Async — delegates to Step Functions | 202 + `requestId`; WebSocket push or client polls |
 | `strands` | Async — delegates to Step Functions | 202 + `requestId`; WebSocket push or client polls |
 | `pipeline` | Async — delegates to Step Functions; steps run sequentially | 202 + `requestId`; WebSocket push or client polls |
 
@@ -69,7 +68,7 @@ sequenceDiagram
 
 ---
 
-## 2. Asynchronous Query (bedrock-agent / strands)
+## 2. Asynchronous Query (strands)
 
 The same circuit-breaker, cost-enforcer, pre-validation, and registry lookup steps run first. The router then hands off to Step Functions and returns 202 immediately, allowing long-running agent executions to bypass the 29-second API Gateway timeout.
 
@@ -81,7 +80,7 @@ sequenceDiagram
     participant RR as runtime-router
     participant SFN as Agent Execution SFN
     participant AD as agent-dispatcher
-    participant RT as bedrock-agent or strands
+    participant RT as strands
     participant AP as async-postprocessor
     participant LJ as llm-judge
     participant DDB as DynamoDB (async-results)
@@ -151,7 +150,7 @@ See [ADR-014](adr/ADR-014-websocket-push.md) for implementation details.
 
 ## 3. Asynchronous Query (pipeline)
 
-The same preamble checks run first. The router starts the same Agent Execution SFN used by `bedrock-agent` and `strands`, and returns 202. The `DispatchAgent` task (`agent-dispatcher`) sees `runtime = "pipeline"` and invokes `pipeline-executor`, which orchestrates all steps itself, invoking each step's runtime Lambda directly in sequence and passing the prior step's output as context to the next.
+The same preamble checks run first. The router starts the same Agent Execution SFN used by `strands`, and returns 202. The `DispatchAgent` task (`agent-dispatcher`) sees `runtime = "pipeline"` and invokes `pipeline-executor`, which orchestrates all steps itself, invoking each step's runtime Lambda directly in sequence and passing the prior step's output as context to the next.
 
 ```mermaid
 sequenceDiagram
@@ -199,7 +198,7 @@ sequenceDiagram
     QS-->>C: 200 {status: COMPLETED, answer, sources, judgeScore}
 ```
 
-`llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Each step still reads its own conversation history from DynamoDB (keyed by `userId:useCaseId` for that step's use case), but no shared session is maintained across the chain. WebSocket push works identically to `bedrock-agent` and `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
+`llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Each step still reads its own conversation history from DynamoDB (keyed by `userId:useCaseId` for that step's use case), but no shared session is maintained across the chain. WebSocket push works identically to `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
 
 See [ADR-013](adr/ADR-013-pipeline-streaming-not-supported.md) for why the pipeline runtime does not support token streaming.
 

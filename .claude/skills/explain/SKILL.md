@@ -22,7 +22,7 @@ Provide either:
 5. Use-case registry lookup — DynamoDB → runtime type + overrides
 6. Conversation history load — DynamoDB ConversationStore (skipped if no sessionId); long-term memories from AgentCore Memory when enabled
 7. Semantic cache lookup — embedding cosine similarity (skipped for multi-turn)
-8. Runtime dispatch → simple-rag runs sync; bedrock-agent | strands | pipeline return 202 and run in the `accelerator-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `accelerator-async-results`
+8. Runtime dispatch → simple-rag runs sync; strands | pipeline return 202 and run in the `accelerator-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `accelerator-async-results`
 9. Cost usage recording — atomic ADD to DynamoDB counters
 10. Conversation turn save — append user + assistant turn to DynamoDB
 11. LLM-as-Judge — Claude Haiku validates response against source chunks (scores 1–5)

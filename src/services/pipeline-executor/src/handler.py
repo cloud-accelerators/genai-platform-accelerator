@@ -7,7 +7,7 @@ use case steps where each step's answer becomes context for the next step.
 Pipeline definition (from useCaseConfig["pipeline"]):
   [
     {"stepId": "research",  "useCaseId": "research-assistant", "description": "Find info"},
-    {"stepId": "analyse",   "useCaseId": "it-service-desk",    "description": "Analyse findings"},
+    {"stepId": "analyse",   "useCaseId": "it-helpdesk",    "description": "Analyse findings"},
     {"stepId": "summarise", "useCaseId": "hr-assistant",       "description": "Write summary"},
   ]
 
@@ -36,9 +36,8 @@ from utils import (
 _lambda_client = get_runtime_lambda_client()
 
 RUNTIME_FN_MAP = {
-    "simple-rag":    os.environ.get("SIMPLE_RAG_FN",    "accelerator-runtime-simple-rag"),
-    "bedrock-agent": os.environ.get("BEDROCK_AGENT_FN", "accelerator-runtime-bedrock-agent"),
-    "strands":       os.environ.get("STRANDS_FN",       "accelerator-runtime-strands"),
+    "simple-rag": os.environ.get("SIMPLE_RAG_FN", "accelerator-runtime-simple-rag"),
+    "strands":    os.environ.get("STRANDS_FN",    "accelerator-runtime-strands"),
 }
 
 

@@ -55,7 +55,7 @@ export async function listUseCases(): Promise<UseCase[]> {
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
- * Wait for an async runtime's answer (bedrock-agent, strands, pipeline) by polling
+ * Wait for an async runtime's answer (strands, pipeline) by polling
  * GET /query/{requestId}, which returns 202 until the answer is ready.
  */
 async function pollForAnswer(accepted: QueryResult): Promise<QueryResult> {

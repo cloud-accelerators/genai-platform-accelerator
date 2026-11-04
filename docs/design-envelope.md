@@ -13,7 +13,7 @@ An AWS enterprise GenAI platform that provides a governed, multi-use-case AI fra
 
 **Core capabilities:**
 
-- Multi-use-case routing: a single API endpoint dispatches to the right runtime (RAG, Bedrock Agent, or Strands) based on a registered use-case configuration
+- Multi-use-case routing: a single API endpoint dispatches to the right runtime (RAG, Strands agent or pipeline) based on a registered use-case configuration
 - Retrieval-augmented generation with streaming, conversation history, and semantic caching
 - LLM-as-Judge quality validation with automatic HITL escalation when confidence falls below threshold
 - Pre-validation (image moderation via Rekognition, PII and language detection via Comprehend)
@@ -64,7 +64,7 @@ These are the parameters the platform is designed and tested for. Operating outs
 |---|---|---|
 | Simple-RAG (sync, non-streaming) | P99 < 30s | CloudWatch alarm at 30s |
 | Simple-RAG streaming (first token) | < 5s | Not separately alarmed |
-| Bedrock Agent / Strands (async) | Returns 202 immediately; result available within 15s – 5 min | SFN timeout alarm |
+| Strands / pipeline (async) | Returns 202 immediately; result available within 15s – 5 min | SFN timeout alarm |
 | Semantic cache hit | < 200ms (DynamoDB read) | Not separately alarmed |
 | Pre-validation (Rekognition + Comprehend) | < 2s | Included in P99 above |
 
@@ -163,7 +163,7 @@ Optional pre-requisites (features degrade gracefully without them):
 |---|---|
 | AWS Support (Business or Enterprise) | Trusted Advisor integration in resource scanner |
 | Golden dataset in S3 | Nightly RAGAS evaluation — alarms remain `INSUFFICIENT_DATA` without it |
-| Existing Bedrock Agent or Strands Lambda | `bedrock-agent` and `strands` runtimes require pre-created resources. `bedrock-agent` is legacy: only accounts that used Bedrock Agents in the past 12 months can create agents ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)) |
+| A Strands agent Lambda of your own | A `strands` use case runs in the shared AgentCore container unless it names its own agent Lambda (`strandsAgentFunctionName`), which must exist first |
 
 ---
 

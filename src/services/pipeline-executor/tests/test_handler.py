@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 os.environ.update({
     "USE_CASE_REGISTRY_TABLE":      "accelerator-use-case-registry",
     "SIMPLE_RAG_FN":                "accelerator-runtime-simple-rag",
-    "BEDROCK_AGENT_FN":             "accelerator-runtime-bedrock-agent",
     "STRANDS_FN":                   "accelerator-runtime-strands",
     "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
     "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
@@ -34,7 +33,7 @@ def _base_event(**overrides):
         "useCaseConfig": {
             "pipeline": [
                 {"stepId": "hr",  "useCaseId": "hr-assistant",  "description": "Get HR info"},
-                {"stepId": "it",  "useCaseId": "it-service-desk", "description": "Get IT info"},
+                {"stepId": "it",  "useCaseId": "it-helpdesk", "description": "Get IT info"},
             ],
         },
     }
@@ -129,7 +128,7 @@ def test_final_answer_is_last_step_answer():
     import handler
     uc_items = {
         "hr-assistant":   _uc_item("hr-assistant"),
-        "it-service-desk": _uc_item("it-service-desk"),
+        "it-helpdesk": _uc_item("it-helpdesk"),
     }
     lambda_answers = {
         "accelerator-runtime-simple-rag": _step_result("IT answer"),
@@ -146,7 +145,7 @@ def test_sources_and_chunks_accumulated_across_steps():
     import handler
     uc_items = {
         "hr-assistant":    _uc_item("hr-assistant"),
-        "it-service-desk": _uc_item("it-service-desk"),
+        "it-helpdesk": _uc_item("it-helpdesk"),
     }
     call_count = [0]
     def invoke_side_effect(FunctionName, InvocationType, Payload):
@@ -172,7 +171,7 @@ def test_token_counts_summed_across_steps():
     import handler
     uc_items = {
         "hr-assistant":    _uc_item("hr-assistant"),
-        "it-service-desk": _uc_item("it-service-desk"),
+        "it-helpdesk": _uc_item("it-helpdesk"),
     }
     call_count = [0]
     def invoke_side_effect(FunctionName, InvocationType, Payload):
@@ -193,7 +192,7 @@ def test_step_error_aborts_pipeline():
     import handler
     uc_items = {
         "hr-assistant":    _uc_item("hr-assistant"),
-        "it-service-desk": _uc_item("it-service-desk"),
+        "it-helpdesk": _uc_item("it-helpdesk"),
     }
     call_count = [0]
     def invoke_side_effect(FunctionName, InvocationType, Payload):
@@ -232,7 +231,7 @@ def test_second_step_query_includes_first_step_answer():
     import handler
     uc_items = {
         "hr-assistant":    _uc_item("hr-assistant"),
-        "it-service-desk": _uc_item("it-service-desk"),
+        "it-helpdesk": _uc_item("it-helpdesk"),
     }
     received_queries = []
     call_count = [0]
@@ -257,7 +256,7 @@ def test_simple_rag_step_gets_previous_answers_as_step_context():
     # Kept out of the question, so the guardrail's prompt-attack filter doesn't
     # read the platform's instructions as user input
     import handler
-    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-service-desk": _uc_item("it-service-desk")}
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk")}
     payloads = []
     def invoke(FunctionName, InvocationType, Payload):
         payloads.append(json.loads(Payload))
@@ -276,7 +275,7 @@ def test_simple_rag_step_gets_previous_answers_as_step_context():
 def test_strands_step_gets_previous_answers_in_the_question():
     import handler
     uc_items = {"hr-assistant": _uc_item("hr-assistant"),
-                "it-service-desk": _uc_item("it-service-desk", runtime="strands")}
+                "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}
     payloads = []
     def invoke(FunctionName, InvocationType, Payload):
         payloads.append(json.loads(Payload))
@@ -293,7 +292,7 @@ def test_strands_step_gets_previous_answers_in_the_question():
 
 def test_guardrail_block_in_a_step_ends_the_pipeline():
     import handler
-    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-service-desk": _uc_item("it-service-desk")}
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk")}
     blocked = {**_step_result("I cannot process this request."), "guardrailIntervened": True}
     mock_lambda = _make_lambda_mock({"accelerator-runtime-simple-rag": blocked})
     with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
@@ -310,7 +309,7 @@ def test_crashed_step_runtime_stops_the_pipeline_with_an_error():
     import handler
     uc_items = {
         "hr-assistant":    _uc_item("hr-assistant"),
-        "it-service-desk": _uc_item("it-service-desk"),
+        "it-helpdesk": _uc_item("it-helpdesk"),
     }
     def invoke(FunctionName, InvocationType, Payload):
         body = json.dumps({"errorType": "ClientError", "errorMessage": "AccessDenied"}).encode()

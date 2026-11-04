@@ -265,14 +265,6 @@ class TestRetryConfiguration:
         assert cfg.retries["mode"] == "standard"
         assert cfg.retries["max_attempts"] == 3
 
-    def test_bedrock_agent_client_uses_standard_retry_mode(self):
-        with patch("boto3.client") as mock_boto3:
-            from utils import get_bedrock_agent_client
-            get_bedrock_agent_client()
-        _, call_kwargs = mock_boto3.call_args
-        cfg = call_kwargs["config"]
-        assert cfg.retries["mode"] == "standard"
-
     def test_jitter_sleep_within_bounds_for_stream_failover(self):
         from utils import _FAILOVER_JITTER_SECS, invoke_model_stream
 

@@ -62,13 +62,6 @@ def get_bedrock_client():
         config=_BEDROCK_RETRY_CONFIG,
     )
 
-def get_bedrock_agent_client():
-    return boto3.client(
-        "bedrock-agent-runtime",
-        region_name=os.environ.get("AWS_REGION", "eu-west-1"),
-        config=_BEDROCK_RETRY_CONFIG,
-    )
-
 def get_bedrock_prompt_mgmt_client():
     # bedrock-agent (control plane) — distinct from bedrock-agent-runtime (invocation plane)
     return boto3.client(

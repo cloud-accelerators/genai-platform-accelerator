@@ -107,7 +107,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const api = acceleratorApi.api;
 
     // ── DynamoDB: Async Results (async agent execution polling) ──────────────
-    // Stores in-progress and completed results for bedrock-agent / strands
+    // Stores in-progress and completed results for strands and pipeline
     // executions that bypass the 29-second API GW integration timeout.
     const asyncResultsTable = new dynamodb.Table(this, "AsyncResultsTable", {
       tableName: "accelerator-async-results",
@@ -321,26 +321,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
     }));
 
-    // ── Lambda: Runtime — Bedrock Agent ──────────────────────────────────────
-    const runtimeBedrockAgentFn = new AcceleratorFunction(this, "RuntimeBedrockAgentFn", {
-      ...vpcLambdaDefaults,
-      functionName: "accelerator-runtime-bedrock-agent",
-      timeout: cdk.Duration.minutes(10),
-      memorySize: 1024,
-      code: serviceCode("../services/runtimes/bedrock-agent"),
-      handler: "src/handler.handler",
-      layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: sharedEnv,
-      description: "Bedrock Agent runtime — delegates to a pre-configured agent",
-    });
-    fo.metricsTable.grantReadWriteData(runtimeBedrockAgentFn);
-    asyncResultsTable.grantReadWriteData(runtimeBedrockAgentFn);
-    runtimeBedrockAgentFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "BedrockAgentInvoke",
-      actions: ["bedrock:InvokeAgent"],
-      resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:agent-alias/*/*`],
-    }));
-
     // ── Lambda: Runtime — Strands (Lambda fallback) ───────────────────────────
     // Used when no AgentCore Runtime image has been pushed yet, or for use cases
     // that set strandsAgentFunctionName to a specific Lambda ARN.
@@ -482,7 +462,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         PRE_VALIDATION_FN:         preValidationFn.functionName,
         SEMANTIC_CACHE_FN:         semanticCacheFn.functionName,
         RUNTIME_SIMPLE_RAG_FN:        runtimeSimpleRagFn.functionName,
-        RUNTIME_BEDROCK_AGENT_FN:     runtimeBedrockAgentFn.functionName,
         RUNTIME_STRANDS_FN:           runtimeStrandsFn.functionName,
         RUNTIME_STRANDS_RUNTIME_ARN:  strandsAgentcoreRuntime.agentRuntimeArn,
         AGENTCORE_MEMORY_ID:          fo.agentcoreMemoryId,
@@ -658,11 +637,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
-        RUNTIME_BEDROCK_AGENT_FN:   runtimeBedrockAgentFn.functionName,
         RUNTIME_STRANDS_FN:         runtimeStrandsFn.functionName,
         RUNTIME_STRANDS_RUNTIME_ARN: strandsAgentcoreRuntime.agentRuntimeArn,
       },
-      description: "SFN task: dispatches async agent executions to bedrock-agent/strands runtimes",
+      description: "SFN task: dispatches async agent executions to strands and pipeline runtimes",
     });
     fo.metricsTable.grantReadWriteData(agentDispatcherFn);
     asyncResultsTable.grantReadWriteData(agentDispatcherFn);
@@ -882,7 +860,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
 
     // ── Step Functions: Agent Execution Workflow ──────────────────────────────
-    // Runs bedrock-agent / strands executions asynchronously, bypassing the
+    // Runs strands and pipeline executions asynchronously, bypassing the
     // 29-second API Gateway integration timeout. Router returns 202 + requestId;
     // clients poll GET /query/{requestId} for the result.
     //
@@ -899,7 +877,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       payloadResponseOnly: true,
       resultPath: "$.runtimeResult",
       taskTimeout: sfn.Timeout.duration(cdk.Duration.minutes(12)),
-      comment: "Call the runtime Lambda (bedrock-agent or strands) and wait for result",
+      comment: "Call the agent runtime (strands or pipeline) and wait for the result",
     });
 
     const postProcess = new sfnTasks.LambdaInvoke(this, "PostProcess", {
@@ -1073,7 +1051,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       runtimeRouterFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
       asyncPostprocessorFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
       agentFailureHandlerFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
-      runtimeBedrockAgentFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
       runtimeSimpleRagFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
 
       new cdk.CfnOutput(this, "WsApiUrl", { value: wsStage.url, exportName: "accelerator-ws-url" });

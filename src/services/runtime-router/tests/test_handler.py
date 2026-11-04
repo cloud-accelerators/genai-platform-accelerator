@@ -22,7 +22,6 @@ os.environ.update({
     "PRE_VALIDATION_FN":          "accelerator-pre-validation",
     "SEMANTIC_CACHE_FN":          "accelerator-semantic-cache",
     "RUNTIME_SIMPLE_RAG_FN":      "accelerator-runtime-simple-rag",
-    "RUNTIME_BEDROCK_AGENT_FN":   "accelerator-runtime-bedrock-agent",
     "RUNTIME_STRANDS_FN":         "accelerator-runtime-strands",
     "LLM_JUDGE_FN":               "accelerator-llm-judge",
     "QUALITY_EXCEPTION_FN":       "accelerator-quality-exception",
@@ -224,7 +223,7 @@ def _setup_dispatch(monkeypatch, runtime: str) -> dict:
                         lambda *args: calls["write_pending"].append(args))
     return calls
 
-@pytest.mark.parametrize("runtime", ["bedrock-agent", "strands", "pipeline"])
+@pytest.mark.parametrize("runtime", ["strands", "pipeline"])
 def test_async_runtime_starts_agent_sfn_and_returns_202(monkeypatch, runtime):
     import handler
     monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)

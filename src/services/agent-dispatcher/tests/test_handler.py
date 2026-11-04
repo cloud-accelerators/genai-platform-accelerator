@@ -26,7 +26,7 @@ def _base_event(**overrides):
         "userId": "user-123",
         "useCaseId": "hr-assistant",
         "sessionId": "session-abc",
-        "runtime": "bedrock-agent",
+        "runtime": "pipeline",
     }
     event.update(overrides)
     return event
@@ -34,13 +34,14 @@ def _base_event(**overrides):
 
 # ── Routing ───────────────────────────────────────────────────────────────────
 
-def test_routes_to_bedrock_agent_lambda(monkeypatch):
+def test_removed_bedrock_agent_runtime_is_unsupported(monkeypatch):
+    # bedrock-agent was removed (ADR-020); a request for it fails cleanly
     import handler
     calls = []
     monkeypatch.setattr("handler._invoke", lambda fn, p: calls.append(fn) or {"answer": "ok"})
     result = handler.handler(_base_event(runtime="bedrock-agent"), _ctx())
-    assert calls == ["accelerator-runtime-bedrock-agent"]
-    assert result == {"answer": "ok"}
+    assert calls == []
+    assert "unsupported runtime 'bedrock-agent'" in result["error"]
 
 
 def test_routes_to_strands_lambda_without_agentcore(monkeypatch):
@@ -133,8 +134,8 @@ def test_agentcore_not_used_for_non_strands_runtime(monkeypatch):
         "handler._invoke_agentcore_runtime",
         lambda rt_id, payload, sess: ac_calls.append(rt_id),
     )
-    handler.handler(_base_event(runtime="bedrock-agent"), _ctx())
-    assert invoke_calls == ["accelerator-runtime-bedrock-agent"]
+    handler.handler(_base_event(runtime="pipeline"), _ctx())
+    assert invoke_calls == ["accelerator-pipeline-executor"]
     assert ac_calls == []
 
 
@@ -166,7 +167,7 @@ def test_event_passed_through_to_runtime(monkeypatch):
     monkeypatch.delenv("RUNTIME_STRANDS_RUNTIME_ARN", raising=False)
     payloads = []
     monkeypatch.setattr("handler._invoke", lambda fn, p: payloads.append(p) or {"answer": "ok"})
-    event = _base_event(runtime="bedrock-agent", query="Tell me about benefits")
+    event = _base_event(runtime="pipeline", query="Tell me about benefits")
     handler.handler(event, _ctx())
     assert payloads[0]["query"] == "Tell me about benefits"
     assert payloads[0]["useCaseId"] == "hr-assistant"

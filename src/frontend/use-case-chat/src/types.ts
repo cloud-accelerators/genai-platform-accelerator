@@ -3,7 +3,7 @@ export interface UseCase {
   useCaseId: string;
   displayName?: string;
   description?: string;
-  runtime: 'simple-rag' | 'bedrock-agent' | 'strands' | 'pipeline';
+  runtime: 'simple-rag' | 'strands' | 'pipeline';
   active: boolean;
 }
 

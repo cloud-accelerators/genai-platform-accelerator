@@ -103,7 +103,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     promptResolveFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
     // Agent execution Step Functions failure alarm.
-    // Fires when an async bedrock-agent / strands / pipeline SFN execution fails
+    // Fires when an async strands / pipeline SFN execution fails
     // (not HITL escalation — that is a successful execution). Until a DLQ is in
     // place (roadmap item 16) this is the only signal that requests are being lost.
     const sfnFailAlarm = new cloudwatch.Alarm(this, "AgentSfnFailed", {

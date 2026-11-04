@@ -2,8 +2,8 @@
 Agent Dispatcher Lambda — Step Functions task.
 
 Called by the Agent Execution SFN DispatchAgent state. Routes the request to
-the appropriate agent runtime (bedrock-agent Lambda, strands Lambda, or
-AgentCore Runtime) and returns the raw runtime result. A runtime that crashes
+the appropriate agent runtime (a strands agent Lambda, the Strands container
+on AgentCore Runtime, or the pipeline executor) and returns the raw runtime result. A runtime that crashes
 returns a runtime-contract error, so the request ends as FAILED.
 
 This Lambda exists solely to decouple async dispatch from the runtime-router,
@@ -67,10 +67,6 @@ def handler(event: dict, context: LambdaContext) -> dict:
         metrics.add_metric("AgentCoreRuntimeDispatched", MetricUnit.Count, 1)
         with tracer.provider.in_subsegment("agentcore-runtime"):
             result = _invoke_agentcore_runtime(agentcore_arn, event, session_id)
-    elif runtime == "bedrock-agent":
-        fn = os.environ.get("RUNTIME_BEDROCK_AGENT_FN", "accelerator-runtime-bedrock-agent")
-        with tracer.provider.in_subsegment("bedrock-agent-runtime"):
-            result = _invoke(fn, event)
     elif runtime == "strands":
         fn = os.environ.get("RUNTIME_STRANDS_FN", "accelerator-runtime-strands")
         with tracer.provider.in_subsegment("strands-runtime"):

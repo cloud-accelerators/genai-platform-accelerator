@@ -9,7 +9,6 @@ import { OrchestrationOutputs } from "./orchestration";
 import {
   AcceleratorPrompt,
   SimpleRagUseCase,
-  BedrockAgentUseCase,
   StrandsUseCase,
   MultiAgentPipeline,
 } from "../constructs";
@@ -23,8 +22,6 @@ interface Props extends cdk.StackProps {
 
 /**
  * Example use cases, one per runtime. Skip or customise for production.
- * The legacy bedrock-agent example is only deployed with
- * deployBedrockAgentExample: true (ADR-020).
  *
  * This stack shows how to use the Accelerator CDK constructs to register
  * use cases. Copy, rename, and customise for your own use cases.
@@ -106,54 +103,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     });
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Example 2 — IT Service Desk (bedrock-agent, legacy)
-    //
-    // Only deployed with deployBedrockAgentExample: true. Bedrock Agents
-    // Classic is in maintenance mode, so accounts that haven't used it in the
-    // past 12 months can't create agents (ADR-020).
-    //
-    // A Bedrock Agent with its own knowledge base. The agent decides at runtime
-    // whether to query the KB or call action groups (ticket APIs, user lookup).
-    // Runs asynchronously — clients poll GET /query/{requestId}.
-    //
-    // The agentInstruction explicitly restricts the agent to the KB so the
-    // LLM-as-Judge grounding check can enforce the policy automatically.
-    //
-    // Its Bedrock knowledge base stores vectors in whichever store the
-    // vectorStoreBackend created — an S3 Vectors index (default) or the
-    // OpenSearch Serverless collection. With bedrock-kb neither exists, so the
-    // example is skipped.
-    // ─────────────────────────────────────────────────────────────────────────
-    if (props.config.deployBedrockAgentExample && (fo.s3VectorBucketArn || fo.openSearchCollectionArn)) {
-      new BedrockAgentUseCase(this, "ItServiceDesk", {
-        useCaseId:   "it-service-desk",
-        displayName: "IT Service Desk",
-        description: "Answers IT questions and raises support tickets using the IT knowledge base",
-        category:    "IT",
-
-        agentInstruction: [
-          "You are an IT service desk assistant.",
-          "You MUST answer using only the IT knowledge base. Do not use general knowledge.",
-          "If the answer is not in the knowledge base:",
-          "  1. Tell the user clearly that you could not find the answer.",
-          "  2. Offer to raise a support ticket on their behalf.",
-          "Never invent solutions or reference documentation you have not retrieved.",
-        ].join("\n"),
-
-        embeddingModelId:         props.config.embeddingModelId,
-        judgeGroundingMode:       "rag",
-        judgeConfidenceThreshold: 3,
-        enableSemanticCache:      false, // disabled — agent may raise tickets on cache hit
-
-        registryTable:           fo.useCaseRegistryTable,
-        knowledgeBucket:         fo.knowledgeBucket,
-        s3VectorBucketArn:       fo.s3VectorBucketArn,
-        openSearchCollectionArn: fo.openSearchCollectionArn,
-      });
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Example 3 — Research Assistant (strands)
+    // Example 2 — Research Assistant (strands)
     //
     // A Strands agent that can query multiple knowledge bases, synthesise
     // findings, and use additional tools. The handler at
@@ -185,7 +135,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     });
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Example 4 — HR Summary Formatter (simple-rag, pipeline step 2)
+    // Example 3 — HR Summary Formatter (simple-rag, pipeline step 2)
     //
     // Takes a draft HR answer and reformats it as a concise, professional
     // employee response. Used as the second step in the pipeline example below.
@@ -212,7 +162,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     });
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Example 5 — HR Policy Q&A with Summary (pipeline)
+    // Example 4 — HR Policy Q&A with Summary (pipeline)
     //
     // Demonstrates the pipeline runtime by chaining two simple-rag use cases:
     //   Step 1: hr-assistant  — retrieves the HR policy answer

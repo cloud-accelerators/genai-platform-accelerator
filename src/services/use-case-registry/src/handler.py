@@ -2,7 +2,7 @@
 Use-Case Registry Lambda — CRUD API for registered use cases.
 
 Manages the catalogue of registered GenAI use cases. Each use case
-defines which runtime to use (simple-rag / bedrock-agent / strands)
+defines which runtime to use (simple-rag / strands / pipeline)
 and its specific configuration overrides.
 
 Routes:
@@ -19,7 +19,7 @@ Use-case schema stored in DynamoDB:
     "description":              "Answers questions about HR policies and annual leave",
     "category":                 "HR",                    # grouping tag e.g. HR/Finance/Legal
     "tags":                     ["hr", "policies"],      # optional free-form tags
-    "runtime":                  "simple-rag" | "bedrock-agent" | "strands" | "pipeline",
+    "runtime":                  "simple-rag" | "strands" | "pipeline",
     "knowledgeIndexName":       "hr-knowledge",          # optional: defaults to useCaseId
     "vectorStoreBackend":       "bedrock-kb",            # optional: s3vectors | bedrock-kb,
                                                          # if the deployment created it
@@ -29,8 +29,6 @@ Use-case schema stored in DynamoDB:
     "judgePromptId":            "XXXXXXXXXX",            # Bedrock Prompt Management ID for judge
     "judgePromptVersion":       "1",                     # judge prompt version
     "ragTopK":                  5,                       # simple-rag
-    "bedrockAgentId":           "XXXXXXXXXX",            # bedrock-agent
-    "bedrockAgentAliasId":      "XXXXXXXXXX",            # bedrock-agent
     "strandsAgentFunctionName": "accelerator-strands-...", # strands — optional; omit for the AgentCore container
     "pipeline": [                                        # pipeline — ordered execution steps
       {"stepId": "retrieve", "useCaseId": "hr-assistant", "description": "..."}
@@ -69,7 +67,7 @@ from utils import (
     tracer,
 )
 
-VALID_RUNTIMES = {"simple-rag", "bedrock-agent", "strands", "pipeline"}
+VALID_RUNTIMES = {"simple-rag", "strands", "pipeline"}
 
 # Index names every backend accepts (the S3 Vectors rules, which are the strictest)
 _INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
@@ -104,10 +102,7 @@ def _validate(body: dict) -> str | None:
     if not body.get("useCaseId"):
         return "useCaseId is required"
     if not body.get("runtime") or body["runtime"] not in VALID_RUNTIMES:
-        return f"runtime must be one of: {', '.join(VALID_RUNTIMES)}"
-    if body["runtime"] == "bedrock-agent":
-        if not body.get("bedrockAgentId") or not body.get("bedrockAgentAliasId"):
-            return "bedrockAgentId and bedrockAgentAliasId are required for bedrock-agent runtime"
+        return f"runtime must be one of: {', '.join(sorted(VALID_RUNTIMES))}"
     # strands: strandsAgentFunctionName is optional. Without it the use case
     # runs in the shared Strands container on AgentCore Runtime.
     if body["runtime"] == "pipeline":
@@ -156,8 +151,6 @@ def create_use_case(body: dict) -> dict:
         "judgePromptId":            body.get("judgePromptId"),
         "judgePromptVersion":       body.get("judgePromptVersion", "1"),
         "ragTopK":                  body.get("ragTopK"),
-        "bedrockAgentId":           body.get("bedrockAgentId"),
-        "bedrockAgentAliasId":      body.get("bedrockAgentAliasId"),
         "strandsAgentFunctionName": body.get("strandsAgentFunctionName"),
         "pipeline":                 body.get("pipeline"),
         "modelId":                  body.get("modelId"),
@@ -201,7 +194,7 @@ def update_use_case(use_case_id: str, body: dict) -> dict:
                  "runtime", "knowledgeIndexName", "vectorStoreBackend",
                  "promptId", "promptVersion", "systemPrompt",
                  "judgePromptId", "judgePromptVersion",
-                 "ragTopK", "bedrockAgentId", "bedrockAgentAliasId",
+                 "ragTopK",
                  "strandsAgentFunctionName", "pipeline", "modelId", "judgeConfidenceThreshold",
                  "judgeGroundingMode",
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation",

@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 /** Runtime that serves a use case. */
-export type RuntimeType = "simple-rag" | "bedrock-agent" | "strands";
+export type RuntimeType = "simple-rag" | "strands" | "pipeline";
 /** How ingestion splits documents into chunks. */
 export type ChunkStrategy = "fixed" | "semantic" | "hierarchical";
 
@@ -42,10 +42,6 @@ export interface UseCaseDefinition {
   systemPrompt?: string;
   /** Overrides the global defaultChunkStrategy. */
   chunkStrategy?: ChunkStrategy;
-  /** Bedrock Agent ID (bedrock-agent runtime). */
-  bedrockAgentId?: string;
-  /** Bedrock Agent alias ID (bedrock-agent runtime). */
-  bedrockAgentAliasId?: string;
   /** Name of the Strands agent Lambda (strands runtime). */
   strandsAgentFunctionName?: string;
   /** Overrides the global bedrockModelId. */
@@ -237,14 +233,6 @@ export interface AcceleratorConfig {
    * Use AcceleratorUseCasesStack (src/infra/lib/stacks/use-cases.ts) to define use cases via CDK constructs.
    */
   useCases?: UseCaseDefinition[];
-
-  /**
-   * Deploy the legacy `bedrock-agent` example (IT Service Desk) in the optional
-   * UseCases stack. Default `false`. Bedrock Agents Classic is in maintenance
-   * mode: only accounts that used Bedrock Agents in the past 12 months can
-   * create agents, so leave this off unless yours is one (ADR-020).
-   */
-  deployBedrockAgentExample?: boolean;
 
   // Evaluation
   /** Schedule expression for the nightly evaluation, e.g. "cron(0 2 * * ? *)". */

@@ -9,7 +9,6 @@ _SHARED = os.path.normpath(os.path.join(os.path.dirname(__file__), "../../shared
 _REQUIRED_ENV = {
     "USE_CASE_REGISTRY_TABLE": "accelerator-use-case-registry",
     "SIMPLE_RAG_FN":           "accelerator-runtime-simple-rag",
-    "BEDROCK_AGENT_FN":        "accelerator-runtime-bedrock-agent",
     "STRANDS_FN":              "accelerator-runtime-strands",
 }
 

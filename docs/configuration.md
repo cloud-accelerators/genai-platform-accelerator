@@ -57,7 +57,7 @@ Which Bedrock models the platform uses for inference, judgment, embedding, and f
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `bedrockModelId` | string | `eu.anthropic.claude-sonnet-4-6` | Global → per-use-case (`modelId`) | Primary LLM for inference. May be a model ID, a cross-Region inference profile ID (current Claude models require one — `eu.*` keeps inference in EU Regions, `global.*` can route worldwide), or a Bedrock Intelligent Prompt Routing profile ARN — when a routing profile is used, Bedrock selects the most appropriate model per prompt and the resolved model is recorded in `modelUsed`. Applies to `simple-rag` and `pipeline` runtimes only; `bedrock-agent` and `strands` manage their own model selection. See [guides/intelligent-prompt-routing.md](guides/intelligent-prompt-routing.md) and [ADR-016](architecture/adr/ADR-016-intelligent-prompt-routing.md). |
+| `bedrockModelId` | string | `eu.anthropic.claude-sonnet-4-6` | Global → per-use-case (`modelId`) | Primary LLM for inference. May be a model ID, a cross-Region inference profile ID (current Claude models require one — `eu.*` keeps inference in EU Regions, `global.*` can route worldwide), or a Bedrock Intelligent Prompt Routing profile ARN — when a routing profile is used, Bedrock selects the most appropriate model per prompt and the resolved model is recorded in `modelUsed`. Applies to `simple-rag` and `pipeline` runtimes only; `strands` manages its own model selection. See [guides/intelligent-prompt-routing.md](guides/intelligent-prompt-routing.md) and [ADR-016](architecture/adr/ADR-016-intelligent-prompt-routing.md). |
 | `judgeModelId` | string | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Global | Model used by LLM-as-Judge |
 | `embeddingModelId` | string | `amazon.titan-embed-text-v2:0` | Global only | Must be the same across all indexes; changing it invalidates the vector store |
 | `fallbackModelId` | string | `judgeModelId` | Global → per-use-case | Model retried automatically when the primary is throttled or unavailable. Must be a model or inference profile ID — not a routing profile ARN — so that if the routing service itself fails, the fallback bypasses routing entirely. |
@@ -145,7 +145,7 @@ See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global → per-use-case (`vectorStoreBackend`) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and with a stack-created Knowledge Base. `BedrockAgentUseCase` knowledge bases use whichever exists — with an existing Knowledge Base the legacy IT Service Desk example isn't deployed, even with `deployBedrockAgentExample`. |
+| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global → per-use-case (`vectorStoreBackend`) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and with a stack-created Knowledge Base. |
 | `enableBedrockKnowledgeBase` | boolean | `false` | Global | Also provide a Knowledge Base when `vectorStoreBackend` is another backend, so individual use cases can choose `bedrock-kb`. |
 | `bedrockKnowledgeBaseId` | string | — | Global | Optional. An existing Knowledge Base to use, with `bedrock-kb` or `enableBedrockKnowledgeBase`, instead of creating one. |
 | `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
@@ -159,6 +159,16 @@ See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
 **Ingestion status** in `accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console.
 
 **Human corrections.** The feedback loop saves an approved correction as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
+
+### Switching to OpenSearch Serverless
+
+Set `"vectorStoreBackend": "opensearch"` in `env.<env>.json` **before the first deploy**. No code changes are needed. The collection bills a minimum of 2 OCUs (about $350/month) even when idle, so it's only worth it for high query volumes or sub-50 ms retrieval.
+
+Switching an existing deployment is disruptive, so the simplest route is a fresh environment. On an existing one, expect:
+
+- **Cross-stack references block a plain redeploy.** The Knowledge, Orchestration and UseCases stacks import the vector bucket or collection ARN from Foundation, and CloudFormation won't remove an export that's still in use. Destroy those stacks first (`cdk destroy`), then redeploy everything from Foundation.
+- **The old store isn't cleaned up for you.** CloudFormation can only delete the S3 vector bucket once it's empty, and the Accelerator's own indexes are created at runtime, not by CloudFormation. Delete them (`aws s3vectors list-indexes` / `delete-index`) before switching away from `s3vectors`.
+- **Everything has to be re-indexed.** Re-upload documents to trigger ingestion into the new store.
 
 ### Per-use-case backends
 
@@ -209,7 +219,7 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 | `judgeKnowledgeBaseId` is a separate Knowledge Base | That Knowledge Base, unfiltered: it holds no use case's documents |
 | `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `bedrock-kb` | The Knowledge Base, filtered to the use case's `knowledgeIndexName` |
 | `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `s3vectors` or `opensearch` | The chunks retrieval found: the use case's documents in the Knowledge Base have no metadata, so they can't be picked out |
-| `judgeKnowledgeBaseId` is the deployment's own, and the filtered search finds nothing (documents not synced yet, or a use case without its own index, such as a `bedrock-agent` one) | The chunks retrieval found |
+| `judgeKnowledgeBaseId` is the deployment's own, and the filtered search finds nothing (documents not synced yet) | The chunks retrieval found |
 | The Knowledge Base search fails | The chunks retrieval found |
 
 Each fallback is logged by `accelerator-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
@@ -255,7 +265,7 @@ Pre-validation gates, the LLM-as-Judge confidence threshold, and when to escalat
 
 ## Semantic cache
 
-Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold, unless it says any of what was asked isn't in the documents. An honest "the documents don't say", or a partial answer that says so for part of the question, isn't cached, so a document uploaded later is used straight away. It applies to every runtime: an async use case (`bedrock-agent`, `strands`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on actions they take or on live data.
+Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold, unless it says any of what was asked isn't in the documents. An honest "the documents don't say", or a partial answer that says so for part of the question, isn't cached, so a document uploaded later is used straight away. It applies to every runtime: an async use case (`strands`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on actions they take or on live data.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
@@ -357,19 +367,9 @@ Email addresses for CloudWatch alarm notifications and HITL review requests — 
 
 ---
 
-## Example use cases
-
-Applies only to the optional `AcceleratorUseCases` stack of examples.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `deployBedrockAgentExample` | boolean | `false` | Global only (infra) | Also deploy the legacy `bedrock-agent` example (IT Service Desk): a Bedrock Agent with its own knowledge base. Bedrock Agents Classic is in maintenance mode, so only accounts that used Bedrock Agents in the past 12 months can create agents; elsewhere the stack fails with "Bedrock Agents is in Maintenance Mode" and rolls back. Leave it off unless your account is one of them ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). |
-
----
-
 ## MCP servers
 
-Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool loop; `bedrock-agent` uses Action Groups instead.
+Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool loop.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

@@ -71,7 +71,7 @@ aws dynamodb query \
   --region {region}
 ```
 
-## Async runtimes (bedrock-agent / strands / pipeline)
+## Async runtimes (strands / pipeline)
 
 These return 202 and run in the `accelerator-agent-execution` state machine. Check the result record:
 ```bash
