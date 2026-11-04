@@ -608,7 +608,7 @@ curl -X PUT https://{API_ENDPOINT}/registry/legal-review \
 
 The variable `{{useCaseId}}` is available in judge prompts for context.
 
-A custom judge prompt must return the same JSON as the default ones: `score`, `reasoning`, `unsupportedClaims` and `answersQuestion`. `answersQuestion` is `false` when the answer doesn't give what was asked, such as "the documents don't say"; those answers aren't cached. A prompt that leaves it out has every answer that passes treated as cacheable.
+A custom judge prompt must return the same JSON as the default ones: `score`, `reasoning`, `unsupportedClaims` and `informationMissing`. `informationMissing` is `true` when the answer says any of what was asked isn't in the documents, such as "the policy doesn't mention bereavement leave"; those answers aren't cached. A prompt can return `answersQuestion` (its opposite) instead; one that returns neither has every answer that passes treated as cacheable.
 
 ---
 
