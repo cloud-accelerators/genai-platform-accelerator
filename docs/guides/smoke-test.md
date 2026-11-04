@@ -259,7 +259,7 @@ The streamed chunk count is more than 0 if streaming is on for the use case (`en
 
 ## 9. Agent runtime on AgentCore
 
-The steps above all use `simple-rag`, which answers synchronously. `strands`, `pipeline` and `bedrock-agent` use cases answer asynchronously: `POST /query` returns `202` with a `requestId`, a Step Functions workflow runs the agent and then judges, audits and stores the result, and the client polls `GET /query/{requestId}`. This step checks that path with a `strands` use case. Registered without `strandsAgentFunctionName`, it runs in the shared Strands container on AgentCore Runtime, and its search tool uses the `smoke-test` index from step 4.
+The steps above all use `simple-rag`, which answers synchronously. `strands` and `pipeline` use cases answer asynchronously: `POST /query` returns `202` with a `requestId`, a Step Functions workflow runs the agent and then judges, audits and stores the result, and the client polls `GET /query/{requestId}`. This step checks that path with a `strands` use case. Registered without `strandsAgentFunctionName`, it runs in the shared Strands container on AgentCore Runtime, and its search tool uses the `smoke-test` index from step 4.
 
 ```bash
 curl -sS -o /dev/null -w "  HTTP %{http_code}\n" -X POST "${API}/registry" \

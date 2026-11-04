@@ -77,7 +77,7 @@ For the router specifically:
 - ✅ Budget exceeded → 429
 - ✅ Pre-validation fail → 400
 - ✅ Unknown use case → 404
-- ✅ Async runtime (bedrock-agent / strands / pipeline) → 202, SFN started
+- ✅ Async runtime (strands / pipeline) → 202, SFN started
 - ✅ Judge below threshold → escalated response
 - ✅ Cache hit → cached:true, no runtime invoked
 

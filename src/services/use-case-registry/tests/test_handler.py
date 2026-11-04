@@ -23,19 +23,14 @@ def test_validate_invalid_runtime():
     assert err is not None
     assert "runtime" in err
 
-def test_validate_bedrock_agent_missing_ids():
-    from handler import _validate
-    err = _validate({"useCaseId": "uc-test", "runtime": "bedrock-agent"})
-    assert err is not None
-    assert "bedrockAgentId" in err
-
-def test_validate_bedrock_agent_valid():
+def test_validate_rejects_the_removed_bedrock_agent_runtime():
+    # bedrock-agent was removed (ADR-020)
     from handler import _validate
     err = _validate({
         "useCaseId": "uc-test", "runtime": "bedrock-agent",
         "bedrockAgentId": "abc", "bedrockAgentAliasId": "def",
     })
-    assert err is None
+    assert err == "runtime must be one of: pipeline, simple-rag, strands"
 
 def test_validate_strands_without_fn_uses_agentcore():
     # No strandsAgentFunctionName: the use case runs in the AgentCore container
@@ -47,7 +42,7 @@ def test_validate_simple_rag_valid():
     err = _validate({"useCaseId": "hr-test", "runtime": "simple-rag"})
     assert err is None
 
-@pytest.mark.parametrize("runtime", ["simple-rag", "bedrock-agent", "strands", "pipeline"])
+@pytest.mark.parametrize("runtime", ["simple-rag", "strands", "pipeline"])
 def test_all_valid_runtimes_accepted(runtime):
     from handler import VALID_RUNTIMES
     assert runtime in VALID_RUNTIMES

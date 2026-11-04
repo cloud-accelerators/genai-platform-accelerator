@@ -14,7 +14,7 @@ Most enterprise GenAI projects follow the same early path: a raw Bedrock call wr
 
 **What it gives you out of the box:**
 
-- **Four runtimes** — simple RAG (document Q&A), Strands (flexible agentic reasoning with MCP support), Pipeline (prompt chaining — sequential use cases where each step's output feeds the next), and Bedrock Agents (legacy: only for accounts that already use Bedrock Agents, see [ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)) — switchable per use case without redeployment
+- **Three runtimes** — simple RAG (document Q&A), Strands (flexible agentic reasoning with MCP support) and Pipeline (prompt chaining — sequential use cases where each step's output feeds the next) — switchable per use case without redeployment
 - **Enterprise security** — AWS WAF, Cognito MFA, Bedrock Guardrails (topic deny, PII handling, prompt injection protection, grounding checks)
 - **Cost controls** — per-user and global daily token budgets enforced before any LLM spend
 - **Quality assurance** — LLM-as-Judge validates every response before delivery; low-confidence answers escalate to human review (HITL)
@@ -282,10 +282,8 @@ Four small example use cases show each runtime working with the sample HR policy
 
 There are two ways to try them:
 
-- **Through the API**, registering each one yourself: [Example use cases](docs/examples/getting-started.md), examples 1–4. This shows what a use case is made of and needs no extra deploy.
-- **With the optional UseCases stack**, which registers them from CDK code and deploys the agent's Lambda: [Try the examples with the UseCases stack](docs/examples/getting-started.md#5-try-the-examples-with-the-usecases-stack) covers deploying it, asking each example and removing it. The stack registers `hr-assistant` itself, so step 6's registration then returns `409`; skip it.
-
-The stack also has a legacy `bedrock-agent` example, deployed only with `"deployBedrockAgentExample": true`, because AWS no longer lets accounts that haven't used Bedrock Agents in the past 12 months create one ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
+- **Through the API**, registering each one yourself: [Example use cases](docs/examples/getting-started.md), examples 1–3. This shows what a use case is made of and needs no extra deploy.
+- **With the optional UseCases stack**, which registers them from CDK code and deploys the agent's Lambda: [Try the examples with the UseCases stack](docs/examples/getting-started.md#4-try-the-examples-with-the-usecases-stack) covers deploying it, asking each example and removing it. The stack registers `hr-assistant` itself, so step 6's registration then returns `409`; skip it.
 
 ### Removing a deployment
 
@@ -317,7 +315,7 @@ AWS-genai-accelerator/
 │   │   ├── config/env.example.json  ← Copy to env.dev.json, never commit
 │   │   └── lib/
 │   │       ├── config.ts            ← TypeScript types for all config
-│   │       ├── constructs/          ← SimpleRagUseCase, BedrockAgentUseCase, StrandsUseCase, MultiAgentPipeline
+│   │       ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
 │   │       └── stacks/
 │   │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
 │   │           ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
@@ -332,7 +330,6 @@ AWS-genai-accelerator/
 │   │   ├── runtime-router/          ← Master controller — entry point for all queries
 │   │   ├── runtimes/
 │   │   │   ├── simple-rag/          ← Document Q&A with streaming + conversation
-│   │   │   ├── bedrock-agent/       ← Delegates to a Bedrock Agent (legacy, ADR-020)
 │   │   │   └── strands/             ← Delegates to a Strands agent Lambda or AgentCore Runtime
 │   │   ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
 │   │   ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research-assistant Lambda)
@@ -345,7 +342,7 @@ AWS-genai-accelerator/
 │   │   ├── circuit-breaker/         ← AppConfig feature flags + kill switch
 │   │   ├── pre-validation/          ← Rekognition + Comprehend quality gates
 │   │   ├── quality-exception/       ← HITL SFN first step — writes DDB review record
-│   │   ├── agent-dispatcher/        ← SFN task: dispatches to bedrock-agent / strands / pipeline runtime
+│   │   ├── agent-dispatcher/        ← SFN task: dispatches to the strands or pipeline runtime
 │   │   ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
 │   │   ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
 │   │   ├── ws-handler/              ← WebSocket $connect / $disconnect
@@ -408,7 +405,7 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/query/{requestId}` | Poll async agent execution result (bedrock-agent / strands / pipeline) |
+| `GET` | `/query/{requestId}` | Poll async agent execution result (strands / pipeline) |
 | `GET` | `/hitl` | List pending human review items |
 | `GET` | `/hitl/{reviewId}` | Get a specific review item |
 | `PUT` | `/hitl/{reviewId}` | Approve or reject a review item |
@@ -431,7 +428,7 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
 
 When the Bedrock guardrail blocks the question or answer, `answer` is the guardrail's blocked message, `guardrailIntervened` is `true` and `judgeScore` is `null`. A blocked answer isn't judged, sent for human review, cached or added to the conversation history; it is recorded in the audit log.
 
-**Async runtimes** (`bedrock-agent`, `strands`, `pipeline`) return HTTP 202, or `200` with `"cached": true` when the answer comes from the use case's semantic cache. Poll `GET /query/{requestId}` until `status` is `COMPLETED`, `ESCALATED` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. The WebSocket connection is signed in like the REST API, and results only go to the caller's own connection. It's only available with `networkMode: "regional-waf"` and an auth mode other than `api-key`. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
+**Async runtimes** (`strands`, `pipeline`) return HTTP 202, or `200` with `"cached": true` when the answer comes from the use case's semantic cache. Poll `GET /query/{requestId}` until `status` is `COMPLETED`, `ESCALATED` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. The WebSocket connection is signed in like the REST API, and results only go to the caller's own connection. It's only available with `networkMode: "regional-waf"` and an auth mode other than `api-key`. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
 
 **Idempotency:** send `X-Idempotency-Key: <uuid>` on `POST /query` for sync runtimes. If the same key is received within 5 minutes from the same user, the original response is returned without re-running inference. Use this to safely retry on network timeouts.
 
@@ -506,11 +503,11 @@ Full architecture documentation and Mermaid diagrams: [docs/architecture/](docs/
 - [AgentCore features](docs/architecture/agentcore.md) — Runtime, Memory, Identity, Gateway switching guide, Code Interpreter, Browser
 
 Example use cases: [docs/examples/getting-started.md](docs/examples/getting-started.md)
-- One minimal deployable example per runtime (`simple-rag`, `strands`, `pipeline`, and the legacy `bedrock-agent` one with `deployBedrockAgentExample`)
+- One minimal deployable example per runtime (`simple-rag`, `strands`, `pipeline`)
 - Sample HR policy document included — upload and query immediately after deploy
 
 Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md)
-- CDK constructs (`SimpleRagUseCase`, `BedrockAgentUseCase`, `StrandsUseCase`, `MultiAgentPipeline`)
+- CDK constructs (`SimpleRagUseCase`, `StrandsUseCase`, `MultiAgentPipeline`)
 - Runtime selection guide, WebSocket push, LLM-as-Judge, prompt management, versioning
 
 Configuration reference: [docs/configuration.md](docs/configuration.md)
@@ -595,8 +592,8 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 | 19 | **Hybrid search and reranking** | `inbound-rag` uses kNN only. BM25 alongside kNN improves recall 10–20% for exact entity names; Bedrock Rerank re-scores chunks against the query before they reach the LLM. |
 | 20 | **SAML 2.0 identity provider support** | `authMode` has no direct SAML path. `orchestration.ts` hardcodes `supportedIdentityProviders: [COGNITO]` — add federation broker support for pure SAML-only IdPs. |
 | 21 | ~~Bedrock multi-agent collaboration~~ | Dropped — it builds on Bedrock Agents Classic, which is in maintenance mode ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Multi-agent work goes through `pipeline` and AgentCore instead. |
-| 42 | **Knowledge Base on OpenSearch Serverless** | The Knowledge Base the Foundation stack creates always stores its vectors in S3 Vectors; a Knowledge Base on OpenSearch Serverless works today only as an existing one (`bedrockKnowledgeBaseId`). Creating one would need a store setting, a vector index inside the collection, a network policy that lets Bedrock reach the VPC-only collection, and a data access policy for the Knowledge Base's role. Check the `opensearch` path of `BedrockAgentUseCase` at the same time: it references a vector index in the collection but doesn't create one. Low priority, since S3 Vectors gives the same managed pipeline without the ~$350/month collection. |
-| 47 | **AgentCore harness runtime** | `bedrock-agent` is legacy because Bedrock Agents Classic is in maintenance mode: accounts that haven't used it in the past 12 months can't create agents, and new models aren't added ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Add a runtime on the AgentCore managed harness, which defines an agent's model, instructions and tools as configuration rather than code, as its replacement: a runtime adapter dispatched through the existing async Step Functions path, a CDK construct, registry fields and an example in the UseCases stack. Write an ADR for its design first, and check the harness is available in the deployment Regions. |
+| 42 | **Knowledge Base on OpenSearch Serverless** | The Knowledge Base the Foundation stack creates always stores its vectors in S3 Vectors; a Knowledge Base on OpenSearch Serverless works today only as an existing one (`bedrockKnowledgeBaseId`). Creating one would need a store setting, a vector index inside the collection, a network policy that lets Bedrock reach the VPC-only collection, and a data access policy for the Knowledge Base's role. Low priority, since S3 Vectors gives the same managed pipeline without the ~$350/month collection. |
+| 47 | **AgentCore harness runtime** | The `bedrock-agent` runtime was removed because Bedrock Agents Classic is in maintenance mode: accounts that haven't used it in the past 12 months can't create agents, and new models aren't added ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Add a runtime on the AgentCore managed harness, which defines an agent's model, instructions and tools as configuration rather than code, for config-driven agents and for teams moving from Bedrock Agents: a runtime adapter dispatched through the existing async Step Functions path, a CDK construct, registry fields and an example in the UseCases stack. Write an ADR for its design first, and check the harness is available in the deployment Regions. |
 | 23 | **Bedrock Prompt Flows runtime** | Not adopted — see [ADR-015](docs/architecture/adr/ADR-015-prompt-flows-not-adopted.md). Prompt Flows lacks step-level hooks required for LLM-as-Judge, HITL escalation, and per-step cost tracking. Revisit if AWS adds step-level callbacks. |
 
 > **Golden datasets — adopter-provided data, not a code gap.** The evaluation Lambda is fully wired. Eval metrics show `INSUFFICIENT_DATA` until you upload at least 50 curated query/answer pairs per use case to `s3://accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl` (the `goldenDatasetS3Key` config field). Use the `/golden-dataset` skill for format guidance. This is domain-specific — no accelerator-supplied content can substitute for it.
@@ -618,7 +615,7 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 | 32 | **Additional Strands agent examples** | `src/services/use-cases/research-assistant/` is one working example. Build additional use-case Lambdas alongside it. |
 | 33 | **Bedrock Data Automation pre-processing** | Complex documents (scanned PDFs, tables, diagrams) degrade chunking quality. BDA can extract structured content before ingestion — best as an optional upstream Lambda on a separate S3 prefix. Not needed when `vectorStoreBackend: "bedrock-kb"` is used. |
 | 34 | **Claim-level provenance** | For regulated use cases, the audit log should record which specific chunk IDs supported each factual claim in the answer. |
-| 35 | **Strands runtime token streaming** | `simple-rag` and `bedrock-agent` stream tokens over WebSocket. `strands` does not yet support it — the agent's reasoning loop makes multiple Bedrock calls and the boundary between intermediate reasoning tokens and final answer tokens is not clearly defined. Implement once real usage establishes which tokens clients actually want to receive (final answer only vs. full reasoning trace). See ADR-004 and ADR-013 for context. |
+| 35 | **Strands runtime token streaming** | `simple-rag` streams tokens over WebSocket. `strands` does not yet support it — the agent's reasoning loop makes multiple Bedrock calls and the boundary between intermediate reasoning tokens and final answer tokens is not clearly defined. Implement once real usage establishes which tokens clients actually want to receive (final answer only vs. full reasoning trace). See ADR-004 and ADR-013 for context. |
 | 36 | **Cross-region DR** | The platform is single-region; a regional outage of Bedrock or the vector store stops query processing. Model failover (ADR-010) handles model-level failures within a region only. Full DR would require DynamoDB Global Tables, S3 cross-region replication, a vector store in the secondary Region (S3 Vectors or OpenSearch Serverless), and Route 53 failover routing. Model-level regional unavailability is already mitigated: the default models are called through `eu.` cross-Region inference profiles (ADR-017), which route to other EU Regions. |
 | 37 | **Agent Skills for Strands use cases** | Proposed in [ADR-018](docs/architecture/adr/ADR-018-agent-skills.md). Strands agents can't load procedures on demand — they have to go in the system prompt or the knowledge base. Add the Strands `AgentSkills` plugin to the AgentCore container, ship skills in the image, and let each use case opt in through a `skills` registry field. |
 | 38 | **Bring your own agent framework** | Agent runtimes are pluggable, and AgentCore Runtime hosts any framework that meets its container contract, but Strands is the only framework the platform ships with. Add a `langgraph` runtime on AgentCore Runtime to prove the design isn't tied to Strands. Until then, call an existing LangChain or LangGraph workflow from a Strands tool. Needs its own ADR; revisit after the first deploy or when a deployer asks for another framework. |

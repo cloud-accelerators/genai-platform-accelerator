@@ -36,7 +36,7 @@ Prompt routing is optimised for English prompts only.
 
 IAM is already in place: the stacks' Bedrock permissions include `prompt-router/*` and `default-prompt-router/*` (see `src/infra/lib/bedrock-iam.ts`).
 
-**Runtime scope:** routing applies to the `simple-rag` and `pipeline` runtimes only. `bedrock-agent` and `strands` manage their own model selection and are unaffected by this setting.
+**Runtime scope:** routing applies to the `simple-rag` and `pipeline` runtimes only. `strands` manages its own model selection and are unaffected by this setting.
 
 ---
 

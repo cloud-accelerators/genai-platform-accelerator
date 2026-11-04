@@ -1,14 +1,20 @@
-# ADR-020: The bedrock-agent Runtime Is Legacy
+# ADR-020: Remove the bedrock-agent Runtime
 
 **Date:** 2026-11-04  
-**Status:** Accepted  
+**Status:** Accepted, amended 2026-11-04 (runtime removed)  
 **Deciders:** Platform Engineering
+
+---
+
+## Amendment (2026-11-04)
+
+This ADR first kept `bedrock-agent` as a legacy runtime, behind an opt-in IT Service Desk example. Later the same day, after the UseCases stack test passed with the three other runtimes, the decision changed to removing it (alternative A, originally rejected). Keeping it had a cost the first version underrated: code, IAM, tests and docs for a runtime that can't be deployed or tested in the accounts the Accelerator targets. The reason for keeping it didn't hold either: the Accelerator hasn't been released, so no deployment has `bedrock-agent` use cases to break.
 
 ---
 
 ## Context
 
-The `bedrock-agent` runtime hands a request to an Amazon Bedrock Agent, and the `BedrockAgentUseCase` construct creates that agent with its own knowledge base. The optional UseCases stack deployed one as the IT Service Desk example.
+The `bedrock-agent` runtime handed a request to an Amazon Bedrock Agent, and the `BedrockAgentUseCase` construct created that agent with its own knowledge base. The optional UseCases stack deployed one as the IT Service Desk example.
 
 Amazon Bedrock Agents is now Amazon Bedrock Agents Classic, and since 30 July 2026 it has been in [maintenance mode](https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html):
 
@@ -24,12 +30,14 @@ Deploying the UseCases stack to the dev sandbox on 2026-11-04 failed for this re
 
 ## Decision
 
-**`bedrock-agent` stays as a legacy runtime for accounts that already use Bedrock Agents. It is no longer recommended for new use cases.**
+**Remove the `bedrock-agent` runtime. The Accelerator has three runtimes: `simple-rag`, `strands` and `pipeline`.**
 
-1. **The runtime and its code stay.** The router, `agent-dispatcher`, the runtime adapter and `BedrockAgentUseCase` are unchanged, so a deployment in an account with existing agents can keep registering `bedrock-agent` use cases. They get fixes but no new features.
-2. **The example is opt-in.** The UseCases stack deploys the IT Service Desk example only when `deployBedrockAgentExample` is `true`. It defaults to `false`, so the stack deploys in any account.
-3. **The docs present `strands` as the agent runtime.** New use cases that need tools or multi-step reasoning use `strands` on AgentCore Runtime, and document Q&A uses `simple-rag`. The runtime comparison and guides label `bedrock-agent` as legacy and link here.
-4. **A config-driven agent runtime on the AgentCore managed harness is the planned replacement** (roadmap item 47). The harness declares an agent's model, tools and instructions as configuration, which AWS describes as the closest match to Bedrock Agents. Its design gets its own ADR when it's built.
+1. **The runtime goes.** Removed: the runtime Lambda (`accelerator-runtime-bedrock-agent`) and its `bedrock:InvokeAgent` permission, the router and `agent-dispatcher` branches, the `pipeline` step mapping, the shared `get_bedrock_agent_client()`, and the registry's `bedrockAgentId` and `bedrockAgentAliasId` fields. The registry rejects `runtime: "bedrock-agent"`.
+2. **The construct and example go.** `BedrockAgentUseCase`, the IT Service Desk example and the `deployBedrockAgentExample` config field are removed.
+3. **`strands` is the agent runtime.** Use cases that need tools or multi-step reasoning use `strands` on AgentCore Runtime, and document Q&A uses `simple-rag`.
+4. **A config-driven agent runtime on the AgentCore managed harness is the planned addition** (roadmap item 47). The harness declares an agent's model, tools and instructions as configuration, which AWS describes as the closest match to Bedrock Agents, so it's also the route for anyone with an existing Bedrock Agent. Its design gets its own ADR when it's built.
+
+Bedrock Knowledge Bases stay. They use the same `bedrock-agent` and `bedrock-agent-runtime` API clients, for syncing a data source and for `Retrieve`, but maintenance mode doesn't affect them ([ADR-019](ADR-019-bedrock-knowledge-bases-backend.md)).
 
 ---
 
@@ -37,17 +45,21 @@ Deploying the UseCases stack to the dev sandbox on 2026-11-04 failed for this re
 
 ### A: Remove the runtime
 
-Rejected. It still works in accounts that used Bedrock Agents in the past year, costs nothing to keep, and removing it would break those deployments' registered use cases. Without a replacement, those teams would have nowhere to move.
+Chosen in the amendment. When this ADR was first written it was rejected, because removing the runtime would break deployments in accounts that use Bedrock Agents. There are none: the Accelerator is unreleased.
 
 ### B: Keep it as a main runtime
 
 Rejected. Most new deployments can't create an agent, so the default UseCases stack would fail in the accounts most likely to try it. The runtime is also limited to models released before 30 July 2026, so it falls further behind the other runtimes over time.
 
-### C: Replace it with the AgentCore managed harness now
+### C: Keep it as a legacy runtime, with the example opt-in
 
-Deferred. It's a new runtime adapter, construct, IAM model and set of tests, and the UseCases test and v0.2.0 release come first. The opt-in flag unblocks those today.
+The original decision, replaced by the amendment. It kept a runtime this project can't deploy or test, and every change to the router, dispatcher, registry or docs had to carry it along.
 
-### D: Rebuild the IT Service Desk example on `strands`
+### D: Replace it with the AgentCore managed harness now
+
+Deferred. It needs a new runtime adapter, construct, IAM model and set of tests, and the v0.2.0 release comes first. Roadmap item 47 tracks it.
+
+### E: Rebuild the IT Service Desk example on `strands`
 
 Not needed. The Research Assistant example already shows a `strands` agent with tools and retrieval.
 
@@ -55,14 +67,15 @@ Not needed. The Research Assistant example already shows a `strands` agent with 
 
 ## Consequences
 
-- With the default config, the UseCases stack deploys four examples (`hr-assistant`, `research-assistant`, `hr-summarizer`, `hr-policy-with-summary`) instead of five.
-- An account with Bedrock Agents activity can set `deployBedrockAgentExample: true` to deploy the IT Service Desk example, or register its existing agents through `POST /registry`.
-- `bedrock-agent` use cases are limited to models Bedrock Agents Classic already supports. The default `eu.anthropic.claude-sonnet-4-6` works today; later models won't be added.
-- Roadmap item 21 (Bedrock multi-agent collaboration) is dropped, since it builds on Bedrock Agents Classic. Multi-agent work goes through `pipeline` and AgentCore instead.
-- A `pipeline` step can still be a `bedrock-agent` use case in an account that has one.
+- The UseCases stack deploys four examples: `hr-assistant`, `research-assistant`, `hr-summarizer` and `hr-policy-with-summary`.
+- This is a breaking change. A registry record with `runtime: "bedrock-agent"` no longer runs: the router returns "No deployment configured for runtime: bedrock-agent", and a `pipeline` step that uses such a use case fails as an unsupported runtime. Re-register it as `strands`, or wait for the harness runtime.
+- A `deployBedrockAgentExample` field left in an `env.<name>.json` is ignored.
+- Deploying Orchestration deletes the `accelerator-runtime-bedrock-agent` Lambda.
+- Roadmap item 21 (Bedrock multi-agent collaboration) stays dropped. Multi-agent work goes through `pipeline` and AgentCore.
 
 ## Related
 
 - [ADR-006](ADR-006-agentcore-integration.md): AgentCore integration
-- [ADR-011](ADR-011-step-functions.md): Step Functions for async runtimes, which `bedrock-agent` still uses
+- [ADR-011](ADR-011-step-functions.md): Step Functions for the async runtimes
+- [ADR-019](ADR-019-bedrock-knowledge-bases-backend.md): Bedrock Knowledge Bases, which stay
 - [Runtimes](../runtimes.md): the runtime comparison

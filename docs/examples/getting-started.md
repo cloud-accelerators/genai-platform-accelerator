@@ -1,12 +1,12 @@
 # Getting Started — Example Use Cases
 
-Four minimal examples, one per runtime. The `bedrock-agent` one is legacy and only works in accounts that already use Bedrock Agents. Each is self-contained and designed to work immediately after a standard Accelerator deploy. They are intentionally simple — the goal is to show each runtime working, not to cover every feature.
+Three minimal examples, one per runtime. Each is self-contained and designed to work immediately after a standard Accelerator deploy. They are intentionally simple — the goal is to show each runtime working, not to cover every feature.
 
 Prerequisites for all examples:
 - The five core stacks deployed (README, Getting Started step 5)
 - `API_ENDPOINT` and `TOKEN` set in your shell (see README Getting Started)
 
-> **Optional shortcut:** the `AcceleratorUseCases` stack registers similar `simple-rag`, `strands` and `pipeline` examples from CDK code (the `bedrock-agent` one too with `"deployBedrockAgentExample": true`). See [5. Try the examples with the UseCases stack](#5-try-the-examples-with-the-usecases-stack). Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
+> **Optional shortcut:** the `AcceleratorUseCases` stack registers similar `simple-rag`, `strands` and `pipeline` examples from CDK code. See [4. Try the examples with the UseCases stack](#4-try-the-examples-with-the-usecases-stack). Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
 
 ---
 
@@ -37,7 +37,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt \
-  s3://accelerator-knowledge-{account}-{region}/documents/hr-knowledge/
+  s3://accelerator-knowledge-{account}-{region}/documents/hr-assistant/
 ```
 
 Ingestion runs automatically within ~30 seconds. The document is chunked, embedded, and indexed into the `hr-knowledge` OpenSearch Serverless or S3 Vectors index.
@@ -74,71 +74,21 @@ curl -X POST https://{API_ENDPOINT}/query \
 
 ---
 
-## 2. `bedrock-agent` — Contract Review Agent (legacy)
-
-> **Legacy.** Bedrock Agents Classic is in maintenance mode: accounts that haven't used Bedrock Agents in the past 12 months can't create an agent. Skip this example unless your account already has Bedrock Agents ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)); [example 3](#3-strands--research-assistant) shows the recommended agent runtime.
-
-**What it shows:** how the platform delegates to a fully managed Bedrock Agent and handles the async execution pattern.
-
-Unlike `simple-rag`, where the platform drives retrieval and inference itself, the `bedrock-agent` runtime hands the request to a Bedrock Agent and gets out of the way. The agent manages its own reasoning loop — deciding when to query knowledge bases, call action groups, or return a final answer. Because agents can take seconds to minutes to complete, the platform returns `202 Accepted` immediately and writes the result to DynamoDB when the agent finishes; clients poll `GET /query/{requestId}` until `status` is `COMPLETED`. This is the pattern to use when the agent already exists in Bedrock (with its own KB and action groups) and you want to put the Accelerator's auth, cost tracking, and quality layer in front of it without reimplementing the agent logic.
-
-This example requires a pre-existing Bedrock Agent. If you do not have one, create a minimal agent in the Bedrock console — no action groups or knowledge bases are needed to verify the integration.
-
-### Create a minimal Bedrock Agent (console)
-
-1. Bedrock console → Agents → Create agent
-2. Name: `accelerator-contract-agent`, model: any Claude model
-3. Instructions: `You are a helpful assistant. Answer the user's question clearly.`
-4. Create an alias — note the Agent ID and Alias ID
-
-### Register the use case
-
-```bash
-curl -X POST https://{API_ENDPOINT}/registry \
-  -H "Authorization: Bearer {TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "useCaseId": "contract-review",
-    "displayName": "Contract Review Agent",
-    "runtime": "bedrock-agent",
-    "bedrockAgentId": "{your-agent-id}",
-    "bedrockAgentAliasId": "{your-alias-id}"
-  }'
-```
-
-### Query it
-
-```bash
-curl -X POST https://{API_ENDPOINT}/query \
-  -H "Authorization: Bearer {TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{"query": "What are the key risks in a fixed-price contract?", "useCaseId": "contract-review"}'
-```
-
-The response is `202 Accepted` with a `requestId`. Poll for the result:
-
-```bash
-curl https://{API_ENDPOINT}/query/{requestId} \
-  -H "Authorization: Bearer {TOKEN}"
-```
-
-Poll until `status` is `COMPLETED`, `ESCALATED` or `FAILED`; until then it answers `202` with `RUNNING`. With `COMPLETED`, the `answer` field contains the agent's response; `ESCALATED` means it went to human review, and `FAILED` comes with an `error`.
-
----
-
-## 3. `strands` — Research Assistant
+## 2. `strands` — Research Assistant
 
 **What it shows:** building a custom agent with your own tool definitions, multi-step reasoning, and long-term memory that persists across sessions.
 
-The `strands` runtime runs a Strands agent inside an AgentCore container. Unlike `bedrock-agent`, where the agent is a managed Bedrock resource, here the agent logic lives in Python code you write and deploy — tool definitions, retrieval strategy, and reasoning structure are all under your control. The Research Assistant demonstrates three things that `simple-rag` cannot do: it can call multiple tools in sequence before producing an answer, it can synthesise information across several retrieval steps rather than one, and it uses AgentCore Memory to retain facts about the user across sessions (preferences, past queries, user-specific context). Like `bedrock-agent`, it executes asynchronously and clients poll for the result. This is the runtime to choose when you need agent behaviour that goes beyond single-pass RAG but want to write the agent logic yourself rather than configure it in the Bedrock console.
+The `strands` runtime runs a Strands agent inside an AgentCore container. The agent logic lives in Python code you write and deploy — tool definitions, retrieval strategy, and reasoning structure are all under your control. The Research Assistant demonstrates three things that `simple-rag` cannot do: it can call multiple tools in sequence before producing an answer, it can synthesise information across several retrieval steps rather than one, and it uses AgentCore Memory to retain facts about the user across sessions (preferences, past queries, user-specific context). Like `bedrock-agent`, it executes asynchronously and clients poll for the result. This is the runtime to choose when you need agent behaviour that goes beyond single-pass RAG but want to write the agent logic yourself rather than configure it in the Bedrock console.
 
 Registered without `strandsAgentFunctionName`, the use case runs in the Strands container on AgentCore Runtime, which the standard deploy creates — no extra steps required. The agent searches the knowledge base through `inbound-rag` and returns the standard response shape so LLM-as-Judge can verify grounding. To run a use case in your own agent Lambda instead, set `strandsAgentFunctionName` to it (see [building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)).
 
-### Upload the sample document (if not done already)
+### Upload the sample document
+
+Each use case searches its own [knowledge index](../guides/building-use-cases.md#knowledge-indexes), so upload the document again for this one:
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt \
-  s3://accelerator-knowledge-{account}-{region}/documents/hr-knowledge/
+  s3://accelerator-knowledge-{account}-{region}/documents/research-assistant/
 ```
 
 ### Register the use case
@@ -165,11 +115,11 @@ curl -X POST https://{API_ENDPOINT}/query \
   -d '{"query": "Summarise the main arguments for and against remote working", "useCaseId": "research-assistant"}'
 ```
 
-Poll `GET /query/{requestId}` for the result as with `bedrock-agent`.
+It returns `202` with a `requestId`. Poll `GET /query/{requestId}` until `status` is `COMPLETED`.
 
 ---
 
-## 4. `pipeline` — HR Policy Q&A with Summary
+## 3. `pipeline` — HR Policy Q&A with Summary
 
 **What it shows:** chaining multiple use cases in sequence, where each step's output feeds the next as grounding context.
 
@@ -242,7 +192,7 @@ async-postprocessor → llm-judge (on final output) → accelerator-async-result
 
 ---
 
-## 5. Try the examples with the UseCases stack
+## 4. Try the examples with the UseCases stack
 
 **What it shows:** the CDK constructs at work. The optional `AcceleratorUseCases` stack registers four use cases from code instead of API calls, and deploys the Strands agent Lambda one of them needs:
 
@@ -253,7 +203,7 @@ async-postprocessor → llm-judge (on final output) → accelerator-async-result
 | `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; used as the second pipeline step |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` |
 
-With `"deployBedrockAgentExample": true`, it also deploys the legacy `it-service-desk` Bedrock Agent, which needs an account that already uses Bedrock Agents. The stack registers `hr-assistant` and `research-assistant` itself, so don't also register them by hand from the examples above.
+The stack registers `hr-assistant` and `research-assistant` itself, so don't also register them by hand from the examples above.
 
 Set `API`, `BUCKET`, `REGION` and `TOKEN` as in the [smoke test](../guides/smoke-test.md)'s "Before you start" and steps 1–2, from the repository root in the virtual environment.
 
@@ -338,7 +288,7 @@ python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case
 
 ## Next steps
 
-- Add your own documents: upload to `s3://accelerator-knowledge-{account}-{region}/documents/{indexName}/`
+- Add your own documents: upload to `s3://accelerator-knowledge-{account}-{region}/documents/{useCaseId}/`
 - Register additional use cases via `POST /registry` — no redeploy needed
 - See [docs/guides/building-use-cases.md](../guides/building-use-cases.md) for the full configuration reference
-- See [docs/architecture/runtimes.md](../architecture/runtimes.md) for a side-by-side comparison of all four runtimes
+- See [docs/architecture/runtimes.md](../architecture/runtimes.md) for a side-by-side comparison of all three runtimes

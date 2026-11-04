@@ -2,7 +2,7 @@
 Query Status Lambda — GET /query/{requestId} for async agent results.
 
 Polls accelerator-async-results DynamoDB for the result of an async agent
-execution started by the runtime-router (bedrock-agent, strands or pipeline runtime).
+execution started by the runtime-router (strands or pipeline runtime).
 
 Response shape:
   202  {"requestId": "...", "status": "RUNNING"}

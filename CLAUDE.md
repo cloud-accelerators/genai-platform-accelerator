@@ -5,7 +5,7 @@
 ### What this project adds
 
 **Claude Code owns additionally:**
-- Runtime strategy pattern changes — `simple-rag`, `bedrock-agent`, `strands`, `pipeline` runtimes and the router that selects between them
+- Runtime strategy pattern changes — `simple-rag`, `strands`, `pipeline` runtimes and the router that selects between them
 - Semantic cache namespace design and embedding model changes
 - AgentCore Memory / Identity integration (Strands runtime)
 
@@ -45,7 +45,7 @@ src/
     foundation.ts         S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
     security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
     knowledge.ts          RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
-    orchestration.ts      REST API + routes, runtime router, 4 runtimes, registry, ingestion, eval
+    orchestration.ts      REST API + routes, runtime router, 3 runtimes, registry, ingestion, eval
     observability.ts      CloudWatch dashboards, alarms, nightly eval schedule
     use-cases.ts          Example use cases — one per runtime; skip or customise for prod
 
@@ -56,7 +56,6 @@ src/
 
   services/runtime-router/         Master controller — entry point for all queries
   services/runtimes/simple-rag/    RAG + streaming + conversation history
-  services/runtimes/bedrock-agent/ Delegates to a Bedrock Agent — legacy (ADR-020): Bedrock Agents Classic is in maintenance mode
   services/runtimes/strands/       Strands runtime — AgentCore Runtime container (preferred) or a Strands agent Lambda
   services/pipeline-executor/      Sequential multi-agent chaining (pipeline runtime)
   services/use-case-registry/      CRUD for registered use cases
@@ -108,7 +107,7 @@ POST /query?useCaseId=hr-assistant
           → semantic-cache store
           → audit log (DynamoDB metrics table)
           → return {requestId, answer, sources, judgeScore, sessionId}
-      → bedrock-agent / strands / pipeline runtime (ASYNC — returns 202 immediately)
+      → strands / pipeline runtime (ASYNC — returns 202 immediately)
           → accelerator-agent-execution SFN: agent-dispatcher → async-postprocessor
           → result written to accelerator-async-results (TTL 24h)
           → WebSocket push (if connectionId in request) OR client polls GET /query/{requestId} until result ready
@@ -123,8 +122,8 @@ accelerator-hitl-workflow SFN:
 
 - **CDK TypeScript for infra, Python for Lambdas** — type-safe cross-stack refs, Bedrock SDK is Python-first
 - **Bedrock Converse API** — model-agnostic, works with Claude/Titan/Llama/Mistral without code changes
-- **Runtime strategy pattern** — simple-rag / bedrock-agent / strands / pipeline are pluggable, router doesn't care which runs
-- **bedrock-agent is legacy (ADR-020)** — accounts without Bedrock Agents use in the past 12 months can't create agents; recommend `strands` for new agent use cases, keep `bedrock-agent` working but add no features; the UseCases stack deploys its example only with `deployBedrockAgentExample: true`
+- **Runtime strategy pattern** — simple-rag / strands / pipeline are pluggable, router doesn't care which runs
+- **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` is the agent runtime, and an AgentCore harness runtime is planned (roadmap #47). Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
 - **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
 - **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count

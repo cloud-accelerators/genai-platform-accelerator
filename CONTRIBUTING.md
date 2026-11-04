@@ -74,7 +74,7 @@ Examples: `feat/hitl-slack-notifications`, `fix/cache-ttl-write-path`, `docs/adr
 | `runtime-router` | Master request controller Lambda |
 | `simple-rag` | RAG + streaming runtime |
 | `strands` | Strands agent runtime |
-| `bedrock-agent` | Bedrock Agent delegation runtime |
+| `pipeline` | Pipeline executor runtime |
 | `inbound-rag` | OpenSearch kNN retrieval Lambda |
 | `ingestion` | S3-triggered chunking + indexing pipeline |
 | `evaluation` | RAGAS nightly scoring |

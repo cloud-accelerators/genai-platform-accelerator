@@ -11,7 +11,7 @@ This guide covers everything from choosing the right runtime to deploying produc
 | **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases |
 | **REST API** (`POST /registry`) | Quick iteration, runtime updates, registering agents built outside CDK |
 
-Both approaches write to the same DynamoDB registry table and are interchangeable. The CDK constructs also create the Bedrock Agent and Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
+Both approaches write to the same DynamoDB registry table and are interchangeable. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
 
 ---
 
@@ -21,7 +21,7 @@ Three constructs in [infra/lib/constructs/](../../infra/lib/constructs/) wrap th
 
 **Import them:**
 ```typescript
-import { SimpleRagUseCase, BedrockAgentUseCase, StrandsUseCase } from "../constructs";
+import { SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline } from "../constructs";
 ```
 
 See [infra/lib/stacks/use-cases.ts](../../infra/lib/stacks/use-cases.ts) for a working example of all three.
@@ -63,57 +63,6 @@ Key props:
 | `judgeGroundingMode` | `"rag"` \| `"coherence"` | See [LLM-as-Judge grounding modes](#configuring-the-llm-as-judge) |
 | `judgeConfidenceThreshold` | number | Score 1–5; below this → HITL. Default: 3 |
 | `seedDocumentsPath` | string | Local directory uploaded to S3 at deploy time |
-
----
-
-### `BedrockAgentUseCase`
-
-> **Legacy.** Bedrock Agents Classic is in maintenance mode: accounts that haven't used Bedrock Agents in the past 12 months can't create an agent, so this fails in a new account with "Bedrock Agents is in Maintenance Mode". Build new agents as [`strands` use cases](#building-a-strands-use-case); use this to bring an existing Bedrock Agent into the Accelerator ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
-
-Creates a Bedrock Agent, a knowledge base, a data source pointing to `documents/{useCaseId}/` in S3, and a `PROD` alias. Registers everything in the Accelerator registry.
-
-The knowledge base stores its vectors in whichever store your `vectorStoreBackend` created: with the default `s3vectors` backend the construct creates its own S3 Vectors index (`{useCaseId}-bedrock-kb`) in the Accelerator's vector bucket; with `opensearch` it uses an index in the OpenSearch Serverless collection. Pass both `s3VectorBucketArn` and `openSearchCollectionArn` from the Foundation outputs — only the one that exists is set. With `bedrock-kb` the S3 Vectors bucket exists too, unless you set `bedrockKnowledgeBaseId` to an existing Knowledge Base; then neither exists, so pass `existingKnowledgeBaseId` instead. If you change `embeddingModelId`, set `embeddingDimensions` to match (1024 for Titan Text Embeddings V2).
-
-**Using OpenSearch Serverless instead.** Set `"vectorStoreBackend": "opensearch"` in `env.<env>.json` **before the first deploy**. No code changes are needed: the legacy IT Service Desk example (deployed with `deployBedrockAgentExample: true`) and any `BedrockAgentUseCase` you pass both ARNs to move to the collection automatically. The collection bills a minimum of 2 OCUs (about $350/month) even when idle, so it's only worth it for high query volumes or sub-50 ms retrieval.
-
-Switching an existing deployment is disruptive, so the simplest route is a fresh environment. On an existing one, expect:
-
-- **Cross-stack references block a plain redeploy.** The Knowledge, Orchestration and UseCases stacks import the vector bucket or collection ARN from Foundation, and CloudFormation won't remove an export that's still in use. Destroy those stacks first (`cdk destroy`), then redeploy everything from Foundation.
-- **The old store isn't cleaned up for you.** CloudFormation can only delete the S3 vector bucket once it's empty, and the Accelerator's own indexes are created at runtime, not by CloudFormation. Delete them (`aws s3vectors list-indexes` / `delete-index`) before switching away from `s3vectors`.
-- **Everything has to be re-indexed.** Re-upload documents to trigger ingestion into the new store, and re-sync each Bedrock knowledge base data source — the knowledge bases are recreated because their storage changes.
-
-```typescript
-new BedrockAgentUseCase(this, "ItServiceDesk", {
-  useCaseId:   "it-service-desk",
-  displayName: "IT Service Desk",
-  description: "Answers IT questions using the IT knowledge base",
-  category:    "IT",
-
-  agentInstruction: `You are an IT service desk assistant.
-You MUST answer using only the IT knowledge base. Do not use general knowledge.
-If the answer is not in the knowledge base, offer to raise a support ticket.`,
-
-  judgeGroundingMode:       "rag",
-  judgeConfidenceThreshold: 3,
-  enableSemanticCache:      false,  // never cache — agent may raise tickets
-
-  registryTable:           fo.useCaseRegistryTable,
-  knowledgeBucket:         fo.knowledgeBucket,
-  s3VectorBucketArn: fo.s3VectorBucketArn,
-  openSearchCollectionArn: fo.openSearchCollectionArn,
-});
-```
-
-To reuse an existing Bedrock Knowledge Base rather than creating a new one:
-
-```typescript
-new BedrockAgentUseCase(this, "MyAgent", {
-  ...
-  existingKnowledgeBaseId: "ABCDEF1234",
-});
-```
-
-**Agent versioning:** the construct creates a `PROD` alias pointing to the `DRAFT` version. Once you are satisfied with the agent, publish a version in the Bedrock console and update the alias routing to point to it. Accelerator always uses the alias — application code never changes.
 
 ---
 
@@ -271,93 +220,9 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ---
 
-## Building a `bedrock-agent` use case
-
-> **Legacy.** Bedrock Agents Classic is in maintenance mode: accounts that haven't used Bedrock Agents in the past 12 months can't create an agent, so this fails in a new account with "Bedrock Agents is in Maintenance Mode". Build new agents as [`strands` use cases](#building-a-strands-use-case); use this to bring an existing Bedrock Agent into the Accelerator ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
-
-Bedrock Agents handle multi-step workflows where the steps aren't known in advance. The agent decides at runtime which action groups to call, in what order.
-
-**1. Create the Bedrock Agent**
-
-Use the `BedrockAgentUseCase` CDK construct — it creates the agent, knowledge base, data source, and `PROD` alias, and registers everything in the Accelerator registry in a single deploy:
-
-```typescript
-new BedrockAgentUseCase(this, "ItServiceDesk", {
-  useCaseId:   "it-service-desk",
-  displayName: "IT Service Desk",
-  description: "Answers IT questions using the IT knowledge base",
-  category:    "IT",
-
-  agentInstruction: `You are an IT service desk assistant.
-You MUST answer using only the IT knowledge base. Do not use general knowledge.
-If the answer is not in the knowledge base, offer to raise a support ticket.`,
-
-  judgeGroundingMode:       "rag",
-  judgeConfidenceThreshold: 3,
-  enableSemanticCache:      false,
-
-  registryTable:           fo.useCaseRegistryTable,
-  knowledgeBucket:         fo.knowledgeBucket,
-  s3VectorBucketArn: fo.s3VectorBucketArn,
-  openSearchCollectionArn: fo.openSearchCollectionArn,
-});
-```
-
-See the [CDK constructs](#cdk-constructs) section above for all available props.
-
-**Wrapping a pre-existing agent:** if you have an agent already built in Bedrock (with its own action groups or knowledge base), skip the construct and register it directly via the API instead — go to step 4.
-
-**2. Configure agent versioning**
-
-```
-Agent Version 1 (stable) ─── PROD alias (ALIAS01)  ← register this in Accelerator
-Agent Version 2 (testing) ─── STAGING alias (ALIAS02)
-```
-
-Update the alias to promote without touching the Accelerator registry. For blue/green, create a separate staging registration:
-```
-useCaseId: "it-service-desk-staging" → STAGING alias
-useCaseId: "it-service-desk"         → PROD alias
-```
-
-**3. Understand how chunks reach the judge**
-
-When the Bedrock Agent queries its knowledge base, Accelerator extracts the retrieved text chunks from the agent trace events. These are passed to the LLM-as-Judge exactly as for `simple-rag`. If the agent returns no chunks and `judgeGroundingMode` is `"rag"`, the judge scores 1 and the response escalates to HITL.
-
-**4. Register the use case**
-
-```bash
-curl -X POST https://{API_ENDPOINT}/registry \
-  -H "Authorization: Bearer {TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "useCaseId": "it-service-desk",
-    "displayName": "IT Service Desk",
-    "category": "IT",
-    "runtime": "bedrock-agent",
-    "bedrockAgentId": "ABCDEF1234",
-    "bedrockAgentAliasId": "TSTALIASID",
-    "judgeGroundingMode": "rag",
-    "judgeConfidenceThreshold": 3,
-    "enableSemanticCache": false
-  }'
-```
-
-> **Note:** Disable semantic caching for agents that perform actions (ticket creation, data writes). Caching an action-triggering response and replaying it would re-execute the action.
-
-**5. Handle the async response**
-
-`bedrock-agent` always runs asynchronously:
-```
-POST /query?useCaseId=it-service-desk  →  202 { requestId, status: "running" }
-GET  /query/{requestId}                →  202 while running, 200 when done
-```
-
----
-
 ## Building a `strands` use case
 
-Use `strands` when you need flexible tool use that isn't expressible as Bedrock Agent action groups — web research, multi-source aggregation, code execution, or custom business logic.
+Use `strands` when the use case needs tools or multi-step reasoning — web research, multi-source aggregation, code execution, or custom business logic.
 
 **1. Implement the agent Lambda**
 
@@ -447,7 +312,7 @@ Chunks from **all** steps are passed to the LLM-as-Judge — grounding is verifi
 
 **Constraints:**
 - Nested pipelines are not allowed
-- Each step must be an existing registered use case with runtime `simple-rag`, `bedrock-agent`, or `strands`
+- Each step must be an existing registered use case with runtime `simple-rag` or `strands`
 - Pipelines always run asynchronously via Step Functions
 
 ### CDK construct: `MultiAgentPipeline`
@@ -573,9 +438,9 @@ If escalated to HITL:
 
 **The `connectionId` is optional.** If omitted, the API behaves exactly as before — async requests return 202 and you poll. Include it only when you want push delivery.
 
-### Streaming tokens (simple-rag and bedrock-agent)
+### Streaming tokens (simple-rag)
 
-`simple-rag` and `bedrock-agent` support token-by-token streaming. Two ways to enable it:
+`simple-rag` supports token-by-token streaming. Two ways to enable it:
 
 **Per-request** — include `connectionId` in the POST body (streaming activates automatically when a connection is present):
 ```bash
@@ -759,12 +624,10 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 | What changed | How to update | Requires redeploy? |
 |---|---|---|
 | System prompt text | Bump `promptVersion` in Bedrock Prompt Management, update registry via `PUT` | No |
-| Agent instructions (Bedrock Agent) | Create new agent version in Bedrock console, update alias to point to it | No |
 | Judge prompt | Bump version in Bedrock Prompt Management, update `judgePromptVersion` in registry | No |
 | Knowledge base documents | Upload new docs to S3 — ingestion is automatic | No |
 | Confidence threshold | `PUT /registry/{useCaseId}` with new `judgeConfidenceThreshold` | No |
 | New Lambda runtime code (Strands) | Deploy new Lambda version, update alias, update `strandsAgentFunctionName` in registry | Lambda only (not CDK stacks) |
-| New action group on Bedrock Agent | Add in console or CDK, create new agent version, update alias | No |
 | New runtime type | Requires CDK changes | Yes |
 | Add / remove a pipeline step | `PUT /registry/{useCaseId}` with updated `pipeline` array | No |
 | Switch to Intelligent Prompt Routing | Update `bedrockModelId` to a routing profile ARN in `env.dev.json`, redeploy orchestration stack — see [guides/intelligent-prompt-routing.md](intelligent-prompt-routing.md) | Yes (env var change) |

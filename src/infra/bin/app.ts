@@ -76,7 +76,7 @@ const observability = new AcceleratorObservabilityStack(app, `AcceleratorObserva
 observability.addStackDependency(orchestration);
 
 // ── Stack 6: Use Cases ───────────────────────────────────────────────────────
-// Example use cases — one per runtime (simple-rag, bedrock-agent, strands, pipeline).
+// Example use cases — one per runtime (simple-rag, strands, pipeline).
 // Deploys the agent Lambdas and registers all use cases in DynamoDB via CDK constructs.
 // Skip this stack for production deployments; register your own use cases via the
 // REST API (POST /registry) or add your own constructs alongside these examples.
