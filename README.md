@@ -303,78 +303,78 @@ It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (ev
 ```
 AWS-genai-accelerator/
 │
-├── CLAUDE.md                        ← Claude Code reads this automatically
-├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
 ├── .claude/skills/                  ← Claude Code skills (see below)
 ├── .github/workflows/               ← PR title check + release-please (automated releases)
+├── CLAUDE.md                        ← Claude Code reads this automatically
+├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
+├── docs/
+│   ├── architecture/                ← Overview, request flows, data flows, AgentCore features
+│   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-020)
+│   ├── configuration.md             ← Full configuration reference
+│   ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
+│   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
+│   ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
+│   └── runbooks/                    ← Operational runbooks (14 topics)
+│
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
-├── src/                             ← All source code lives here
-│   ├── infra/                       ← CDK TypeScript — 6 stacks
-│   │   ├── bin/app.ts               ← Stack wiring and deploy order
-│   │   ├── config/env.example.json  ← Copy to env.dev.json, never commit
-│   │   └── lib/
-│   │       ├── config.ts            ← TypeScript types for all config
-│   │       ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
-│   │       └── stacks/
-│   │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
-│   │           ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
-│   │           ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
-│   │           ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
-│   │           ├── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
-│   │           └── observability.ts ← CloudWatch dashboards, alarms, eval schedule
-│   │
-│   ├── services/
-│   │   ├── shared/src/utils.py      ← THE key file — Logger, Tracer, Metrics,
-│   │   │                               invoke_model, ConversationStore, CostEnforcer
-│   │   ├── runtime-router/          ← Master controller — entry point for all queries
-│   │   ├── runtimes/
-│   │   │   ├── simple-rag/          ← Document Q&A with streaming + conversation
-│   │   │   └── strands/             ← Delegates to a Strands agent Lambda or AgentCore Runtime
-│   │   ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
-│   │   ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research-assistant Lambda)
-│   │   ├── use-case-registry/       ← CRUD API for registered use cases
-│   │   ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or Bedrock KB metadata + sync)
-│   │   ├── inbound-rag/             ← kNN retrieval (OpenSearch Serverless, S3 Vectors, or Bedrock KB filtered by use case)
-│   │   ├── llm-judge/               ← Response validation (Claude Haiku); optional BKB independent grounding
-│   │   ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
-│   │   ├── semantic-cache/          ← Namespace-aware embedding cache
-│   │   ├── circuit-breaker/         ← AppConfig feature flags + kill switch
-│   │   ├── pre-validation/          ← Rekognition + Comprehend quality gates
-│   │   ├── quality-exception/       ← HITL SFN first step — writes DDB review record
-│   │   ├── agent-dispatcher/        ← SFN task: dispatches to the strands or pipeline runtime
-│   │   ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
-│   │   ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
-│   │   ├── ws-handler/              ← WebSocket $connect / $disconnect
-│   │   ├── query-status/            ← GET /query/{requestId} polling endpoint
-│   │   ├── hitl-review-api/         ← Human reviewer REST API
-│   │   ├── hitl-notifier/           ← Expert + user email notifications
-│   │   ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 right-to-erasure
-│   │   ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
-│   │   ├── oidc-authorizer/         ← JWT authorizer: REST API for OIDC, WebSocket $connect for Cognito and OIDC
-│   │   └── conftest.py / pytest.ini
-│   │
-│   ├── frontend/
-│   │   ├── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers)
-│   │   └── hitl-review/             ← Example React reviewer UI (not production — shows how to call /hitl endpoints)
-│   │
-│   └── scripts/
-│       ├── seed_knowledge_base.py   ← Manual KB seeding CLI
-│       ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
-│       ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
-│       ├── clean_up_smoke_test.py   ← Deletes everything the smoke test (or `--use-case`) created except the test user
-│       ├── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
-│       ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
-│       └── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
-│
-└── docs/
-    ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
-    ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
-    ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
-    ├── configuration.md             ← Full configuration reference
-    ├── architecture/                ← Overview, request flows, data flows, AgentCore features
-    │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-020)
-    └── runbooks/                    ← Operational runbooks (14 topics)
+└── src/                             ← All source code lives here
+    ├── frontend/
+    │   ├── hitl-review/             ← Example React reviewer UI (not production — shows how to call /hitl endpoints)
+    │   └── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers)
+    │
+    ├── infra/                       ← CDK TypeScript — 6 stacks
+    │   ├── bin/app.ts               ← Stack wiring and deploy order
+    │   ├── config/env.example.json  ← Copy to env.dev.json, never commit
+    │   └── lib/
+    │       ├── config.ts            ← TypeScript types for all config
+    │       ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
+    │       └── stacks/
+    │           ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
+    │           ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
+    │           ├── observability.ts ← CloudWatch dashboards, alarms, eval schedule
+    │           ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
+    │           ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
+    │           └── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
+    │
+    ├── scripts/
+    │   ├── clean_up_smoke_test.py   ← Deletes everything the smoke test (or `--use-case`) created except the test user
+    │   ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
+    │   ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
+    │   ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
+    │   ├── seed_knowledge_base.py   ← Manual KB seeding CLI
+    │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
+    │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
+    │
+    └── services/
+        ├── agent-dispatcher/        ← SFN task: dispatches to the strands or pipeline runtime
+        ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
+        ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
+        ├── circuit-breaker/         ← AppConfig feature flags + kill switch
+        ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 right-to-erasure
+        ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
+        ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
+        ├── hitl-notifier/           ← Expert + user email notifications
+        ├── hitl-review-api/         ← Human reviewer REST API
+        ├── inbound-rag/             ← kNN retrieval (OpenSearch Serverless, S3 Vectors, or Bedrock KB filtered by use case)
+        ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or Bedrock KB metadata + sync)
+        ├── llm-judge/               ← Response validation (Claude Haiku); optional BKB independent grounding
+        ├── oidc-authorizer/         ← JWT authorizer: REST API for OIDC, WebSocket $connect for Cognito and OIDC
+        ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
+        ├── pre-validation/          ← Rekognition + Comprehend quality gates
+        ├── quality-exception/       ← HITL SFN first step — writes DDB review record
+        ├── query-status/            ← GET /query/{requestId} polling endpoint
+        ├── runtime-router/          ← Master controller — entry point for all queries
+        ├── runtimes/
+        │   ├── simple-rag/          ← Document Q&A with streaming + conversation
+        │   └── strands/             ← Delegates to a Strands agent Lambda or AgentCore Runtime
+        ├── semantic-cache/          ← Namespace-aware embedding cache
+        ├── shared/src/utils.py      ← THE key file — Logger, Tracer, Metrics,
+        │                               invoke_model, ConversationStore, CostEnforcer
+        ├── use-case-registry/       ← CRUD API for registered use cases
+        ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research-assistant Lambda)
+        ├── ws-handler/              ← WebSocket $connect / $disconnect
+        └── conftest.py / pytest.ini
 ```
 
 ---
