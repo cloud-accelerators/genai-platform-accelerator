@@ -1,0 +1,66 @@
+# Changelog
+
+## [0.2.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.1.2...v0.2.0) (2026-11-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* use cases registered with runtime "bedrock-agent" no longer run, and the registry rejects new ones. Re-register them as strands.
+* WebSocket clients must sign in on connect (the token query parameter, or SigV4 in iam mode). Deployments with a private networkMode or api-key auth no longer have a WebSocket API or the WsApiUrl output.
+
+### Features
+
+* add a full clean-up for the smoke test ([#64](https://github.com/porteri101/aws-genai-accelerator/issues/64)) ([655edce](https://github.com/porteri101/aws-genai-accelerator/commit/655edcea653c9e0d7b75331aa157cc091fa60826))
+* add a script that tears a deployment down completely ([#45](https://github.com/porteri101/aws-genai-accelerator/issues/45)) ([a4bfe03](https://github.com/porteri101/aws-genai-accelerator/commit/a4bfe0376dff932e4978d628c6c9cca95ac8badb))
+* add agentcoreTracingEnabled and turn agentcore tracing off by default ([#24](https://github.com/porteri101/aws-genai-accelerator/issues/24)) ([9a368e8](https://github.com/porteri101/aws-genai-accelerator/commit/9a368e8331651727d11e96a06a99c37b396e57ab))
+* add an end-to-end smoke test guide and a test-user login script ([#42](https://github.com/porteri101/aws-genai-accelerator/issues/42)) ([00d832c](https://github.com/porteri101/aws-genai-accelerator/commit/00d832c7a88a2c5a039789c29e87e2bbc927a6ef))
+* add retainLogsOnDelete to choose whether log groups outlive their stack ([#22](https://github.com/porteri101/aws-genai-accelerator/issues/22)) ([5590a6f](https://github.com/porteri101/aws-genai-accelerator/commit/5590a6f254c570bb626cda45c11aa7fde26986b7))
+* create the bedrock knowledge base in the foundation stack ([#53](https://github.com/porteri101/aws-genai-accelerator/issues/53)) ([3b50ba8](https://github.com/porteri101/aws-genai-accelerator/commit/3b50ba89e121611a1b0c9fbb5db7b38219576b5d))
+* let each use case choose its vector store backend ([#54](https://github.com/porteri101/aws-genai-accelerator/issues/54)) ([012296c](https://github.com/porteri101/aws-genai-accelerator/commit/012296cc01df3377454bcdcff5866fa3ac183333))
+* let the example UIs sign in and show async answers ([#76](https://github.com/porteri101/aws-genai-accelerator/issues/76)) ([e57c063](https://github.com/porteri101/aws-genai-accelerator/commit/e57c0637082dadfc014d508b0ca02a9d361e034f))
+* let websocket clients get their connection id, and check push in the smoke test ([#71](https://github.com/porteri101/aws-genai-accelerator/issues/71)) ([1a2e007](https://github.com/porteri101/aws-genai-accelerator/commit/1a2e007d6b5c9ff7e28d4bfbb314b88db89eae29))
+* make the bedrock-agent runtime legacy and its example opt-in ([#84](https://github.com/porteri101/aws-genai-accelerator/issues/84)) ([92555cb](https://github.com/porteri101/aws-genai-accelerator/commit/92555cbfe414ceba037d5448c31716405ea1e416))
+* make the smoke test full clean-up one self-contained command ([#68](https://github.com/porteri101/aws-genai-accelerator/issues/68)) ([bf518bf](https://github.com/porteri101/aws-genai-accelerator/commit/bf518bf9f14ecee3dcd2e4de3e8cf9adf089da7d))
+* make waf bot control optional and stop it blocking api clients ([#32](https://github.com/porteri101/aws-genai-accelerator/issues/32)) ([7872a0a](https://github.com/porteri101/aws-genai-accelerator/commit/7872a0ad3a5beb9eb1e622fdc0dfaa6610d1f563))
+* remove the bedrock-agent runtime ([#96](https://github.com/porteri101/aws-genai-accelerator/issues/96)) ([1eb62a2](https://github.com/porteri101/aws-genai-accelerator/commit/1eb62a27f3845da4e3801f9d8d9c9b740e8a3805))
+
+
+### Bug Fixes
+
+* anonymise pii in user questions only, not in answers ([#43](https://github.com/porteri101/aws-genai-accelerator/issues/43)) ([27056ac](https://github.com/porteri101/aws-genai-accelerator/commit/27056ac06e4ad4b0651ee1c91b501bbff2799841))
+* ask the judge whether information is missing, so "the policy doesn't say" answers aren't cached ([#92](https://github.com/porteri101/aws-genai-accelerator/issues/92)) ([31b085a](https://github.com/porteri101/aws-genai-accelerator/commit/31b085a296fc99db7d2df24bb3ba5fb0d8b6223f))
+* audit escalated answers and let the clean-up remove any test use case ([#77](https://github.com/porteri101/aws-genai-accelerator/issues/77)) ([9e6d171](https://github.com/porteri101/aws-genai-accelerator/commit/9e6d171479ec1af455f1f808fdf4a7e8ccd1c03d))
+* authenticate websocket connections and identify callers in every auth mode ([#70](https://github.com/porteri101/aws-genai-accelerator/issues/70)) ([c431927](https://github.com/porteri101/aws-genai-accelerator/commit/c43192726f4df99b43fc014ddbce99508445c81c))
+* convert dynamodb numbers in use cases so queries don't fail with decimal errors ([#41](https://github.com/porteri101/aws-genai-accelerator/issues/41)) ([438f161](https://github.com/porteri101/aws-genai-accelerator/commit/438f161729f3e9f4b1ab8060bb37256581b95d6c))
+* create s3 vectors indexes on first ingest and stop sharing the utils layer across stacks ([#34](https://github.com/porteri101/aws-genai-accelerator/issues/34)) ([6c72615](https://github.com/porteri101/aws-genai-accelerator/commit/6c72615dda40451712da3f22cd56bc42191549b8))
+* delete a re-uploaded document's old s3 vectors chunks ([#55](https://github.com/porteri101/aws-genai-accelerator/issues/55)) ([6dabee4](https://github.com/porteri101/aws-genai-accelerator/commit/6dabee439c5055b45776e638b464a4915493695f))
+* deliver websocket pushes and human review decisions reliably ([#72](https://github.com/porteri101/aws-genai-accelerator/issues/72)) ([f4f61f8](https://github.com/porteri101/aws-genai-accelerator/commit/f4f61f85c7d69a66a774b4c5b92d73382a664b5e))
+* **deps:** upgrade cdk and clear npm audit findings ([#12](https://github.com/porteri101/aws-genai-accelerator/issues/12)) ([892f0a6](https://github.com/porteri101/aws-genai-accelerator/commit/892f0a67d95ae64c8deb9e48de078ea191b79e60))
+* **deps:** upgrade powertools layer to 3.38.0 and apply in-range npm updates ([#14](https://github.com/porteri101/aws-genai-accelerator/issues/14)) ([4bcbeb5](https://github.com/porteri101/aws-genai-accelerator/commit/4bcbeb52b85cd695a816f808e2ed3db75daec934))
+* don't judge, cache or remember guardrail refusals ([#51](https://github.com/porteri101/aws-genai-accelerator/issues/51)) ([f9f74f7](https://github.com/porteri101/aws-genai-accelerator/commit/f9f74f734c2bde0e9fdb911051169b9167a16b8c))
+* give each use case its own knowledge index by default, and create OpenSearch indexes with a kNN mapping ([#95](https://github.com/porteri101/aws-genai-accelerator/issues/95)) ([bad25a2](https://github.com/porteri101/aws-genai-accelerator/commit/bad25a281a6185c778b103f3037ae60f8073d222))
+* give strands agents their permissions and enforce the guardrail on async answers ([#86](https://github.com/porteri101/aws-genai-accelerator/issues/86)) ([835b84d](https://github.com/porteri101/aws-genai-accelerator/commit/835b84d600f5e0c9c864803aab6c2f7803585f95))
+* guard only the user's question so documents aren't anonymised ([#44](https://github.com/porteri101/aws-genai-accelerator/issues/44)) ([6505428](https://github.com/porteri101/aws-genai-accelerator/commit/6505428fa1b3174a1ceb240c22707d558e18d9c3))
+* keep each use case's cached answers to itself, and don't cache answers that don't answer ([#91](https://github.com/porteri101/aws-genai-accelerator/issues/91)) ([8e46440](https://github.com/porteri101/aws-genai-accelerator/commit/8e46440c6150a23892271041b26a1b518779b344))
+* leave tests and python caches out of lambda packages ([#50](https://github.com/porteri101/aws-genai-accelerator/issues/50)) ([6ce6c5a](https://github.com/porteri101/aws-genai-accelerator/commit/6ce6c5aa84aa58698c084c55e7aa5116b095d890))
+* leave the knowledge base's index to the foundation stack in teardown ([#65](https://github.com/porteri101/aws-genai-accelerator/issues/65)) ([8dd5f25](https://github.com/porteri101/aws-genai-accelerator/commit/8dd5f2525ef4cbb80193e13e74e0774ff5e07888))
+* let bedrock callers apply the guardrail and the router use agentcore memory ([#35](https://github.com/porteri101/aws-genai-accelerator/issues/35)) ([0be51a5](https://github.com/porteri101/aws-genai-accelerator/commit/0be51a581165043bb24be1eace95eeb8f34705c4))
+* let post /registry re-register a deregistered use case ([#62](https://github.com/porteri101/aws-genai-accelerator/issues/62)) ([982263b](https://github.com/porteri101/aws-genai-accelerator/commit/982263bb4043327642cecfe3073c5cca89f14074))
+* let reviewers approve a draft as it is ([#82](https://github.com/porteri101/aws-genai-accelerator/issues/82)) ([d496d50](https://github.com/porteri101/aws-genai-accelerator/commit/d496d5063476690a16a21dd9b10b46d0e858ac6a))
+* let reviewers approve, and put a review back to pending if a decision fails ([#39](https://github.com/porteri101/aws-genai-accelerator/issues/39)) ([fe47d26](https://github.com/porteri101/aws-genai-accelerator/commit/fe47d26b1f1ea080d3eec27c4371c71d08c27217))
+* make the bedrock knowledge base backend work per use case ([#52](https://github.com/porteri101/aws-genai-accelerator/issues/52)) ([b68aac7](https://github.com/porteri101/aws-genai-accelerator/commit/b68aac735e4a5bf4087309511d5c43c6b97633a1))
+* make the regional-waf api reachable by dropping its vpc-only policy ([#31](https://github.com/porteri101/aws-genai-accelerator/issues/31)) ([499c4a1](https://github.com/porteri101/aws-genai-accelerator/commit/499c4a181ad8f7dd50bf9473b44a971839d5b20c))
+* make the s3 vectors fallback delete find a document's chunks ([#58](https://github.com/porteri101/aws-genai-accelerator/issues/58)) ([ad60014](https://github.com/porteri101/aws-genai-accelerator/commit/ad600141f99bb84c5294dce9e475e59a419f8400))
+* make the strands and pipeline runtimes work in aws ([#85](https://github.com/porteri101/aws-genai-accelerator/issues/85)) ([1579930](https://github.com/porteri101/aws-genai-accelerator/commit/15799307ca908eee5c1bbf79ae1d81fce37dba86))
+* **orchestration:** stop bundling container dependencies into the strands lambda ([#21](https://github.com/porteri101/aws-genai-accelerator/issues/21)) ([e467695](https://github.com/porteri101/aws-genai-accelerator/commit/e467695828448859dc8bb7917a557a3f54da3995))
+* parse model json replies that come wrapped in a markdown fence ([#37](https://github.com/porteri101/aws-genai-accelerator/issues/37)) ([27f86ae](https://github.com/porteri101/aws-genai-accelerator/commit/27f86aece93526776c0ec553a4e55029bab02af2))
+* remove use cases from the registry when their stack is deleted, and document the usecases stack ([#90](https://github.com/porteri101/aws-genai-accelerator/issues/90)) ([c340356](https://github.com/porteri101/aws-genai-accelerator/commit/c3403560e1ab0d1f2d9f23cf794af738f9d524f0))
+* report guardrail blocks from get /query, and smoke test the agent runtime ([#88](https://github.com/porteri101/aws-genai-accelerator/issues/88)) ([0f7f61e](https://github.com/porteri101/aws-genai-accelerator/commit/0f7f61efdf31a7c0a1ab60a6860a0b17f41f9a84))
+* return dynamodb numbers as json numbers, and use printf in smoke test step 9 ([#89](https://github.com/porteri101/aws-genai-accelerator/issues/89)) ([d5683f8](https://github.com/porteri101/aws-genai-accelerator/commit/d5683f8c61d2d209bfc7c69620bb84c620699cea))
+* scope judge grounding on the shared knowledge base to the use case ([#67](https://github.com/porteri101/aws-genai-accelerator/issues/67)) ([fee3c71](https://github.com/porteri101/aws-genai-accelerator/commit/fee3c71eea03fdaede79ed1cd8401d3dda189c01))
+* send converse message content as text blocks ([#36](https://github.com/porteri101/aws-genai-accelerator/issues/36)) ([0ddf43f](https://github.com/porteri101/aws-genai-accelerator/commit/0ddf43f9397bea61f3c5e3dfd99514523dcecb04))
+* stop anonymising addresses in questions by default ([#56](https://github.com/porteri101/aws-genai-accelerator/issues/56)) ([4a30812](https://github.com/porteri101/aws-genai-accelerator/commit/4a30812be94544d20a336365d18979d40c2c9e9d))
+* stop the guardrail blocking pipeline steps, and end a pipeline on a block ([#87](https://github.com/porteri101/aws-genai-accelerator/issues/87)) ([84ed50e](https://github.com/porteri101/aws-genai-accelerator/commit/84ed50e2c6686da9d95409c859dc28ca8dcf20bf))
+* subscribe hitlNotificationEmail to the expert review topic ([#30](https://github.com/porteri101/aws-genai-accelerator/issues/30)) ([d213d73](https://github.com/porteri101/aws-genai-accelerator/commit/d213d73856eed8ce3666724c8e419cb7f71cf73d))
+* turn on x-ray tracing for every lambda and the rest api ([#26](https://github.com/porteri101/aws-genai-accelerator/issues/26)) ([705773f](https://github.com/porteri101/aws-genai-accelerator/commit/705773f4a73a7eaef4e26b3486e2298c2b5d31ec))
+* wire bedrock knowledge base retrieval to the functions that call it ([#49](https://github.com/porteri101/aws-genai-accelerator/issues/49)) ([8d4c1aa](https://github.com/porteri101/aws-genai-accelerator/commit/8d4c1aa97bcdc3d4c2c6a2ff00671504cb7a43cd))
