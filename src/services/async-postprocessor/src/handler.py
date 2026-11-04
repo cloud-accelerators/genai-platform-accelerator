@@ -157,6 +157,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     # ── 3. LLM-as-Judge ─────────────────────────────────────────────────────
     judge_score: int | None = None if guardrail_intervened else 5
     judge_reasoning = "Judge disabled"
+    # A "the documents don't say" answer isn't cached (see the router)
+    answers_question = True
 
     if flags["enableLlmJudge"] and not guardrail_intervened:
         with tracer.provider.in_subsegment("llm-judge"):
@@ -175,6 +177,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             })
         judge_score     = judge_result.get("score", 0)
         judge_reasoning = judge_result.get("reasoning", "")
+        answers_question = judge_result.get("answersQuestion") is not False
         metrics.add_metric("JudgeScore", MetricUnit.Count, judge_score)
 
     # Every request is audited, escalated or not; "answer" is the agent's answer
@@ -231,7 +234,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return {"requestId": request_id, "status": "ESCALATED"}
 
     # ── 5. Cache write ───────────────────────────────────────────────────────
-    if flags["useCache"] and judge_score is not None and judge_score >= threshold:
+    if not answers_question:
+        metrics.add_metric("CacheSkippedNoAnswer", MetricUnit.Count, 1)
+    if (flags["useCache"] and judge_score is not None and judge_score >= threshold
+            and answers_question):
         _invoke(os.environ["SEMANTIC_CACHE_FN"], {
             "action": "store", "query": query, "answer": answer,
             "sources": sources, "judgeScore": judge_score,

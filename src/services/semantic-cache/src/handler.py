@@ -10,6 +10,7 @@ from decimal import Decimal
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
+from boto3.dynamodb.conditions import Attr
 from utils import get_dynamodb_resource, get_embedding, logger, metrics, tracer
 
 SIMILARITY_THRESHOLD = float(os.environ.get("SIMILARITY_THRESHOLD", "0.92"))
@@ -28,55 +29,66 @@ def _cache_key(query: str, namespace: str = "default") -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
+# Entries read per lookup, at most. A full scan is acceptable below about 5,000
+# entries (ADR-002); migrate to vector kNN beyond that.
+MAX_SCANNED = 5000
+
+
 @tracer.capture_method
 def lookup(query: str, namespace: str = "default",
            similarity_threshold: float | None = None) -> dict:
+    """Find the closest cached answer in this namespace (use case), if close enough.
+
+    Only entries stored for the same namespace are compared, so one use case is
+    never answered from another's documents.
+    """
     threshold = similarity_threshold if similarity_threshold is not None else SIMILARITY_THRESHOLD
-    dynamodb  = get_dynamodb_resource()
-    table     = dynamodb.Table(os.environ["CACHE_TABLE"])
+    table     = get_dynamodb_resource().Table(os.environ["CACHE_TABLE"])
     query_vec = get_embedding(query)
 
-    # DynamoDB Limit caps items *evaluated* before filtering, not items returned.
-    # Entries past position 500 are invisible to this lookup — acceptable below
-    # 5k total entries (see ADR-002); migrate to vector kNN beyond that.
-    response   = table.scan(
-        FilterExpression="attribute_exists(embedding)",
-        ProjectionExpression="cacheKey, embedding, answer, sources, judgeScore",
-        Limit=500,
-    )
-
     best_score, best_item = 0.0, None
-    for item in response.get("Items", []):
-        stored = [float(v) for v in item.get("embedding", [])]
-        if not stored:
-            continue
-        score = _cosine_similarity(query_vec, stored)
-        if score > best_score:
-            best_score, best_item = score, item
+    kwargs: dict = {
+        "FilterExpression": Attr("namespace").eq(namespace) & Attr("embedding").exists(),
+        "ProjectionExpression": "cacheKey, embedding, answer, sources, judgeScore",
+    }
+    scanned = 0
+    while scanned < MAX_SCANNED:
+        response = table.scan(**kwargs)
+        scanned += response.get("ScannedCount", 0)
+        for item in response.get("Items", []):
+            stored = [float(v) for v in item.get("embedding", [])]
+            if not stored:
+                continue
+            score = _cosine_similarity(query_vec, stored)
+            if score > best_score:
+                best_score, best_item = score, item
+        if "LastEvaluatedKey" not in response:
+            break
+        kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
 
     if best_item and best_score >= threshold:
         logger.info("cache_hit", extra=dict(similarity=round(best_score, 4),
-                                            threshold=round(threshold, 4)))
+                                            threshold=round(threshold, 4), namespace=namespace))
         metrics.add_metric("CacheHitCount", MetricUnit.Count, 1)
         return {"hit": True, "answer": best_item["answer"],
                 "sources": best_item.get("sources", []), "similarity": best_score}
 
     logger.info("cache_miss", extra=dict(best_similarity=round(best_score, 4),
-                                         threshold=round(threshold, 4)))
+                                         threshold=round(threshold, 4), namespace=namespace))
     metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
     return {"hit": False}
 
 
 @tracer.capture_method
 def store(query: str, answer: str, sources: list, judge_score: int, namespace: str = "default") -> dict:
-    dynamodb  = get_dynamodb_resource()
-    table     = dynamodb.Table(os.environ["CACHE_TABLE"])
+    table     = get_dynamodb_resource().Table(os.environ["CACHE_TABLE"])
     embedding = get_embedding(query)
     key       = _cache_key(query, namespace)
     ttl       = int(time.time()) + CACHE_TTL_SECONDS
 
     table.put_item(Item={
         "cacheKey":   key,
+        "namespace":  namespace,   # lookup only matches entries of the same use case
         "query":      query,
         "answer":     answer,
         "sources":    sources,
@@ -84,7 +96,7 @@ def store(query: str, answer: str, sources: list, judge_score: int, namespace: s
         "embedding":  [Decimal(str(round(v, 6))) for v in embedding],
         "ttl":        ttl,
     })
-    logger.info("cache_stored", extra=dict(cache_key=key))
+    logger.info("cache_stored", extra=dict(cache_key=key, namespace=namespace))
     metrics.add_metric("CacheStoreCount", MetricUnit.Count, 1)
     return {"stored": True, "cacheKey": key}
 

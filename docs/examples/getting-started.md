@@ -291,13 +291,20 @@ curl -sS -X POST "${API}/query?useCaseId=hr-assistant" \
 
 **Expect:** `200` with 25 days of leave and up to 5 carried over, `sources` listing `documents/hr-assistant/hr-policy.txt`, and a `judgeScore` of 4 or more (the use case escalates below 4).
 
+If anyone asked the same thing, or something close, in the last 24 hours, the answer comes from the semantic cache instead: `"cached": true` and no `judgeScore`. Ask something else about the policy to see it judged, for example "Do part-time employees get annual leave?".
+
 The other two answer asynchronously, so poll for the result:
 
 ```bash
 ask_async() {
-  RID=$(curl -sS -X POST "${API}/query?useCaseId=$1" \
+  POSTED=$(curl -sS -X POST "${API}/query?useCaseId=$1" \
     -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
-    -d "{\"query\":\"$2\"}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["requestId"])')
+    -d "{\"query\":\"$2\"}")
+  if printf '%s\n' "${POSTED}" | grep -q '"cached": true'; then
+    printf '%s\n' "${POSTED}" | python3 -m json.tool --no-ensure-ascii
+    return
+  fi
+  RID=$(printf '%s\n' "${POSTED}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["requestId"])')
   echo "requestId ${RID}"
   for i in $(seq 1 36); do
     RESULT=$(curl -sS "${API}/query/${RID}" -H "Authorization: Bearer ${TOKEN}")
@@ -310,7 +317,7 @@ ask_async research-assistant "What is the sick leave policy, and what happens if
 ask_async hr-policy-with-summary "Can I carry over unused annual leave, and how much?"
 ```
 
-**Expect:** `"status": "COMPLETED"` for both, with a `judgeScore` of 3 or more:
+**Expect:** `"status": "COMPLETED"` for both, with a `judgeScore` of 3 or more. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
 
 - `research-assistant`: 10 days of paid sick leave, self-certification for 1–3 days and a doctor's certificate from 4, with `documents/research-assistant/hr-policy.txt` as the source. The first request after deploying can take half a minute while the agent Lambda starts.
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.

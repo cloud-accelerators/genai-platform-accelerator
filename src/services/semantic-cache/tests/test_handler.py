@@ -50,3 +50,56 @@ def test_handler_unknown_action():
     import handler
     result = handler.handler({"action": "explode", "query": "test"}, _ctx())
     assert "error" in result
+
+
+# ── Namespace isolation (moto: the real FilterExpression runs) ───────────────
+
+@pytest.fixture()
+def cache_table(monkeypatch):
+    import boto3
+    from moto import mock_aws
+    monkeypatch.setenv("CACHE_TABLE", "accelerator-semantic-cache")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-2")
+    with mock_aws():
+        ddb = boto3.resource("dynamodb", region_name="eu-west-2")
+        ddb.create_table(
+            TableName="accelerator-semantic-cache",
+            KeySchema=[{"AttributeName": "cacheKey", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "cacheKey", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        import handler
+        monkeypatch.setattr(handler, "get_dynamodb_resource", lambda: ddb)
+        # Every question embeds to the same vector, so only the namespace decides
+        monkeypatch.setattr(handler, "get_embedding", lambda text: [0.1, 0.2, 0.3])
+        yield handler, ddb.Table("accelerator-semantic-cache")
+
+
+def test_lookup_never_returns_another_use_cases_answer(cache_table):
+    handler, _ = cache_table
+    handler.store("How much notice do I need?", "HR: two weeks", ["hr.txt"], 5, "hr-assistant")
+    assert handler.lookup("How much notice do I need?", "legal-assistant")["hit"] is False
+    hit = handler.lookup("How much notice do I need?", "hr-assistant")
+    assert hit["hit"] is True and hit["answer"] == "HR: two weeks"
+
+
+def test_each_use_case_gets_its_own_answer_to_the_same_question(cache_table):
+    handler, _ = cache_table
+    handler.store("What is the policy?", "answer A", [], 5, "use-case-a")
+    handler.store("What is the policy?", "answer B", [], 5, "use-case-b")
+    assert handler.lookup("What is the policy?", "use-case-a")["answer"] == "answer A"
+    assert handler.lookup("What is the policy?", "use-case-b")["answer"] == "answer B"
+
+
+def test_entries_without_a_namespace_never_match(cache_table):
+    # Stored before the namespace was recorded; they expire within 24 hours
+    handler, table = cache_table
+    table.put_item(Item={"cacheKey": "old", "query": "q", "answer": "old answer",
+                         "embedding": [handler.Decimal("0.1"), handler.Decimal("0.2"), handler.Decimal("0.3")]})
+    assert handler.lookup("q", "hr-assistant")["hit"] is False
+
+
+def test_store_records_the_namespace(cache_table):
+    handler, table = cache_table
+    key = handler.store("q", "a", [], 5, "hr-assistant")["cacheKey"]
+    assert table.get_item(Key={"cacheKey": key})["Item"]["namespace"] == "hr-assistant"

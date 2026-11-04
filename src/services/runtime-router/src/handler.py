@@ -476,6 +476,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # ── 10. LLM-as-Judge ─────────────────────────────────────────────────
         judge_score     = 5
         judge_reasoning = "Judge disabled"
+        # The judge says whether the answer gives what was asked; a "the
+        # documents don't say" answer isn't cached, so a document uploaded
+        # later is used straight away
+        answers_question = True
 
         if guardrail_intervened:
             judge_score     = None
@@ -497,6 +501,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 })
             judge_score     = judge_result.get("score", 0)
             judge_reasoning = judge_result.get("reasoning", "")
+            answers_question = judge_result.get("answersQuestion") is not False
             metrics.add_metric("JudgeScore", MetricUnit.Count, judge_score)
 
         # Every request is audited, escalated or not; "answer" is the model's answer
@@ -553,7 +558,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             })
 
         # ── 12. Cache write ───────────────────────────────────────────────────
-        if use_cache and not guardrail_intervened and judge_score >= threshold:
+        if not answers_question:
+            metrics.add_metric("CacheSkippedNoAnswer", MetricUnit.Count, 1)
+        if use_cache and not guardrail_intervened and judge_score >= threshold and answers_question:
             _invoke(os.environ["SEMANTIC_CACHE_FN"], {
                 "action": "store", "query": query, "answer": answer,
                 "sources": sources, "judgeScore": judge_score,

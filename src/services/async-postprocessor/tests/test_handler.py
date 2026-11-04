@@ -278,3 +278,31 @@ def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
     assert record["judgeScore"] is None
     item = mock_db.return_value.Table.return_value.put_item.call_args.kwargs["Item"]
     assert item["guardrailIntervened"] is True
+
+
+def _stores_for(monkeypatch, judge: dict) -> list:
+    import handler
+    stores = []
+    def invoke(fn, p):
+        if fn == os.environ["SEMANTIC_CACHE_FN"]:
+            stores.append(p)
+            return {}
+        return judge
+    monkeypatch.setattr("handler._invoke", invoke)
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(_base_event(useCache=True), _ctx())
+    return stores
+
+
+def test_async_answer_that_doesnt_answer_is_not_cached(monkeypatch):
+    assert _stores_for(monkeypatch, {"score": 5, "reasoning": "honest", "answersQuestion": False}) == []
+
+
+def test_async_real_answer_is_cached_under_its_use_case(monkeypatch):
+    stores = _stores_for(monkeypatch, {"score": 5, "reasoning": "ok", "answersQuestion": True})
+    assert len(stores) == 1 and stores[0]["namespace"] == "hr-assistant"

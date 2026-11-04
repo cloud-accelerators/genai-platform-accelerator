@@ -478,7 +478,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ## Real-time results: WebSocket push
 
-All three async runtimes return HTTP 202 immediately. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
+All three async runtimes return HTTP 202 immediately, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
 
 ### When it's available
 
@@ -607,6 +607,8 @@ curl -X PUT https://{API_ENDPOINT}/registry/legal-review \
 ```
 
 The variable `{{useCaseId}}` is available in judge prompts for context.
+
+A custom judge prompt must return the same JSON as the default ones: `score`, `reasoning`, `unsupportedClaims` and `answersQuestion`. `answersQuestion` is `false` when the answer doesn't give what was asked, such as "the documents don't say"; those answers aren't cached. A prompt that leaves it out has every answer that passes treated as cacheable.
 
 ---
 

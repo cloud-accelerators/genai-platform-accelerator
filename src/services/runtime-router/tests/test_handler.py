@@ -440,3 +440,37 @@ def test_cached_answer_is_pushed_to_the_callers_connection(monkeypatch):
 
     assert json.loads(result["body"])["cached"] is True
     assert pushed and pushed[0][0] == "conn-1" and pushed[0][1]["cached"] is True
+
+
+def _cache_test(monkeypatch, judge: dict) -> list:
+    """A cache-enabled simple-rag request with the given judge verdict; returns cache stores."""
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("The documents don't say.", blocked=False))
+    monkeypatch.setattr("handler._resolve_use_case", lambda uc_id: {
+        "useCaseId": uc_id, "runtime": "simple-rag", "active": True,
+        "enableConversationMemory": False, "enableSemanticCache": True,
+        "enableLlmJudge": True, "enableHitlEscalation": True, "judgeConfidenceThreshold": 3,
+    })
+    invoke = handler._invoke
+    monkeypatch.setattr("handler._invoke", lambda fn, p: (
+        judge if fn == os.environ["LLM_JUDGE_FN"] else invoke(fn, p)))
+    handler.handler(_api_event("what is the leave policy?", "rag-case"), _ctx())
+    return [p for fn, p in calls["invoked"]
+            if fn == os.environ["SEMANTIC_CACHE_FN"] and p.get("action") == "store"]
+
+
+def test_answer_that_doesnt_answer_the_question_is_not_cached(monkeypatch):
+    # Otherwise a document uploaded later is ignored until the entry expires
+    stores = _cache_test(monkeypatch, {"score": 5, "reasoning": "honest", "answersQuestion": False})
+    assert stores == []
+
+
+def test_real_answer_is_cached_under_its_use_case(monkeypatch):
+    stores = _cache_test(monkeypatch, {"score": 5, "reasoning": "ok", "answersQuestion": True})
+    assert len(stores) == 1
+    assert stores[0]["namespace"] == "rag-case"
+
+
+def test_answer_is_cached_when_a_custom_judge_prompt_omits_answers_question(monkeypatch):
+    stores = _cache_test(monkeypatch, {"score": 5, "reasoning": "ok"})
+    assert len(stores) == 1
