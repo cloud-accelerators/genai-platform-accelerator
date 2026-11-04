@@ -59,23 +59,25 @@ def _invoke_step_runtime(fn_name: str, payload: dict) -> dict:
     return invoke_runtime_lambda(_lambda_client, fn_name, payload)
 
 
-def _build_step_query(original_query: str, step: dict, step_context: list) -> str:
-    """Build the query for this step, optionally incorporating prior step results."""
+def _build_step_context(step: dict, step_context: list) -> str:
+    """The previous steps' answers and this step's task, for the next step."""
     if not step_context:
-        return original_query
-
-    context_lines = []
-    for ctx in step_context:
-        context_lines.append(f"[{ctx['stepId']}: {ctx['description']}]\n{ctx['answer']}")
-    context_block = "\n".join(context_lines)
-
+        return ""
+    context_block = "\n".join(
+        f"[{ctx['stepId']}: {ctx['description']}]\n{ctx['answer']}" for ctx in step_context
+    )
     return (
-        f"{original_query}\n\n"
         f"--- Context from previous steps ---\n"
         f"{context_block}\n"
         f"---\n\n"
         f"Your task for this step: {step['description']}"
     )
+
+
+def _build_step_query(original_query: str, step: dict, step_context: list) -> str:
+    """The question with the step context appended, for runtimes without stepContext."""
+    context = _build_step_context(step, step_context)
+    return f"{original_query}\n\n{context}" if context else original_query
 
 
 @tracer.capture_lambda_handler
@@ -146,11 +148,19 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "answer": "", "sources": [], "chunks": [],
             }
 
-        step_query = _build_step_query(query, step, step_context)
+        # simple-rag takes the step context separately and sends it as context
+        # rather than as the user's question. Otherwise the guardrail checks the
+        # platform's own instructions as user input, and its prompt-attack
+        # filter blocks them. Other runtimes get it inside the question.
+        if step_runtime == "simple-rag":
+            step_query, step_ctx = query, _build_step_context(step, step_context)
+        else:
+            step_query, step_ctx = _build_step_query(query, step, step_context), ""
 
         step_payload = {
             **event,
             "query":         step_query,
+            "stepContext":   step_ctx,
             "useCaseId":     step_uc_id,
             "useCaseConfig": step_use_case,
             "runtime":       step_runtime,
@@ -169,6 +179,19 @@ def handler(event: dict, context: LambdaContext) -> dict:
             }
 
         step_answer = step_result.get("answer", "")
+
+        # A guardrail block ends the pipeline: its answer is the blocked message,
+        # which the postprocessor must not judge, escalate, cache or remember
+        if step_result.get("guardrailIntervened"):
+            logger.warning("pipeline_step_guardrail_intervened", extra=dict(step_id=step_id))
+            return {
+                "answer":              step_answer,
+                "sources":             [],
+                "chunks":              [],
+                "inputTokens":         total_input_tokens + step_result.get("inputTokens", 0),
+                "outputTokens":        total_output_tokens + step_result.get("outputTokens", 0),
+                "guardrailIntervened": True,
+            }
         all_chunks.extend(step_result.get("chunks", []))
         all_sources.extend(step_result.get("sources", []))
         total_input_tokens  += step_result.get("inputTokens", 0)

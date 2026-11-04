@@ -248,10 +248,60 @@ def test_second_step_query_includes_first_step_answer():
     with patch("handler.get_dynamodb_resource", mock_db), \
          patch("handler._lambda_client", mock_lambda):
         handler.handler(_base_event(), _ctx())
-    # First step gets the original query unchanged
-    assert received_queries[0] == "Summarise the HR policy and IT support options."
-    # Second step query embeds the first step's answer
-    assert "answer-step-1" in received_queries[1]
+    # A simple-rag step always gets the user's question unchanged; earlier
+    # steps' answers come separately in stepContext (next test)
+    assert received_queries == ["Summarise the HR policy and IT support options."] * 2
+
+
+def test_simple_rag_step_gets_previous_answers_as_step_context():
+    # Kept out of the question, so the guardrail's prompt-attack filter doesn't
+    # read the platform's instructions as user input
+    import handler
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-service-desk": _uc_item("it-service-desk")}
+    payloads = []
+    def invoke(FunctionName, InvocationType, Payload):
+        payloads.append(json.loads(Payload))
+        res = _step_result(f"answer-step-{len(payloads)}")
+        return {"Payload": MagicMock(read=lambda: json.dumps(res).encode())}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", mock_lambda):
+        handler.handler(_base_event(), _ctx())
+    assert payloads[0]["stepContext"] == ""
+    assert "answer-step-1" in payloads[1]["stepContext"]
+    assert "Your task for this step: Get IT info" in payloads[1]["stepContext"]
+
+
+def test_strands_step_gets_previous_answers_in_the_question():
+    import handler
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"),
+                "it-service-desk": _uc_item("it-service-desk", runtime="strands")}
+    payloads = []
+    def invoke(FunctionName, InvocationType, Payload):
+        payloads.append(json.loads(Payload))
+        res = _step_result(f"answer-step-{len(payloads)}")
+        return {"Payload": MagicMock(read=lambda: json.dumps(res).encode())}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", mock_lambda):
+        handler.handler(_base_event(), _ctx())
+    assert "answer-step-1" in payloads[1]["query"]
+    assert payloads[1]["stepContext"] == ""
+
+
+def test_guardrail_block_in_a_step_ends_the_pipeline():
+    import handler
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-service-desk": _uc_item("it-service-desk")}
+    blocked = {**_step_result("I cannot process this request."), "guardrailIntervened": True}
+    mock_lambda = _make_lambda_mock({"accelerator-runtime-simple-rag": blocked})
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", mock_lambda):
+        result = handler.handler(_base_event(), _ctx())
+    assert result["guardrailIntervened"] is True
+    assert result["answer"] == "I cannot process this request."
+    assert mock_lambda.invoke.call_count == 1
 
 
 def test_crashed_step_runtime_stops_the_pipeline_with_an_error():
