@@ -11,11 +11,11 @@
         { "type": "json", "path": "src/infra/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "src/frontend/shared/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "src/frontend/hitl-review/package.json", "jsonpath": "$.version" },
-        { "type": "json", "path": "src/frontend/cfo-dashboard/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "src/frontend/use-case-chat/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/infra'].version" },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/frontend/shared'].version" },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/frontend/hitl-review'].version" },
-        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/frontend/cfo-dashboard'].version" }
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['src/frontend/use-case-chat'].version" }
       ]
     }
   }

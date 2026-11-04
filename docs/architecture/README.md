@@ -104,7 +104,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `accelerator-hitl-workflow` SFN |
 | **Knowledge** | ingestion, inbound-rag, OpenSearch Serverless, S3 |
 | **Evaluation** | evaluation Lambda, llm-judge, `eval/golden-dataset.jsonl` (RAGAS format) |
-| **Frontend** | cfo-dashboard *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
+| **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
 | **Storage** | DynamoDB (9 tables), S3 (knowledge + artifacts) |
 | **Observability** | CloudWatch EMF, X-Ray, dashboards, alarms, nightly eval EventBridge schedule |
 

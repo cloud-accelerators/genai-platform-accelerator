@@ -11,7 +11,7 @@ interface ToastState {
   type: ToastType;
 }
 
-/** CFO dashboard app: Cognito sign-in, then the chat screen. */
+/** Use case chat app: Cognito sign-in, then the chat screen. */
 export default function App() {
   const [screen, setScreen] = useState<AppScreen>('loading');
   const [email, setEmail] = useState('');
@@ -59,7 +59,7 @@ export default function App() {
         <div id="screen-login" className="screen">
           <div className="login-card">
             <div className="login-logo">⚡</div>
-            <h1>CFO AI Assistant</h1>
+            <h1>Use case chat</h1>
             <p className="login-subtitle">
               Ask questions about financial reports, budget variances, policy documents, and
               business data.

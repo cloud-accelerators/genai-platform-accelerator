@@ -43,7 +43,7 @@ function renderMarkdown(text: string): string {
 export default function ChatScreen({ email, showToast, onSignOut }: Props) {
   const [useCases, setUseCases] = useState<UseCase[]>([]);
   const [selectedUseCaseId, setSelectedUseCaseId] = useState(config.defaultUseCaseId);
-  const [chatTitle, setChatTitle] = useState('CFO Assistant');
+  const [chatTitle, setChatTitle] = useState('Use case chat');
   const [messages, setMessages] = useState<Message[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -179,7 +179,7 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
         <div className="sidebar-header">
           <div className="brand">
             <span className="brand-icon">⚡</span>
-            <span className="brand-name">CFO Dashboard</span>
+            <span className="brand-name">Use case chat</span>
           </div>
         </div>
 
@@ -192,7 +192,7 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
             title="Select an AI use case"
           >
             {useCases.length === 0 ? (
-              <option value={config.defaultUseCaseId}>CFO Assistant</option>
+              <option value={config.defaultUseCaseId}>No use cases registered</option>
             ) : (
               useCases.map(uc => (
                 <option key={uc.useCaseId} value={uc.useCaseId}>
