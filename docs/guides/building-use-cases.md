@@ -119,7 +119,7 @@ new BedrockAgentUseCase(this, "MyAgent", {
 
 ### `StrandsUseCase`
 
-Creates a Lambda function from a local source directory, bundles it with Docker, and registers it in the Accelerator registry. Use this when you need custom tool logic that Bedrock Agents cannot express.
+Creates a Lambda function from a local source directory, bundles it with Docker, and registers it in the Accelerator registry with `strandsAgentFunctionName` set, so the use case runs in that Lambda rather than the shared AgentCore container. Use it when the agent's tools and logic belong in their own code. The Lambda's role can call the model (including streaming), apply the guardrail and invoke `inbound-rag`; add anything else with `additionalPolicies`. Deleting the stack removes the use case from the registry.
 
 ```typescript
 new StrandsUseCase(this, "ResearchAssistant", {
@@ -128,7 +128,8 @@ new StrandsUseCase(this, "ResearchAssistant", {
   description: "Synthesises answers from multiple knowledge base sources",
   category:    "Research",
 
-  handlerPath: "../services/use-cases/research-assistant",
+  handlerPath:        "../services/use-cases/research-assistant",
+  knowledgeIndexName: "research-assistant",   // optional; defaults to the shared accelerator-knowledge index
 
   judgeGroundingMode:       "rag",
   judgeConfidenceThreshold: 3,
@@ -136,26 +137,26 @@ new StrandsUseCase(this, "ResearchAssistant", {
 
   registryTable:    fo.useCaseRegistryTable,
   powertoolsLayer,
-  sharedUtilsLayer: fo.sharedUtilsLayer,
-  lambdaRole:       fo.lambdaRole,
+  sharedUtilsLayer: sharedUtilsLayer(this),
   vpc:              fo.vpc,
   securityGroup:    fo.lambdaSg,
   sharedEnv:        oo.sharedEnv,
 });
 ```
 
-**Handler contract:** the Lambda must return:
+**Handler contract:** the Lambda receives the query, `userId`, `useCaseId`, `useCaseConfig` (the registry record, including `knowledgeIndexName`), `activeModel`, `resolvedSystemPrompt` and `context.guardrailId`, and must return:
 ```python
 {
-  "answer":       str,
-  "sources":      list[str],
-  "chunks":       list[{"text": str, "source": str}],  # required for RAG grounding
-  "inputTokens":  int,
-  "outputTokens": int,
+  "answer":              str,
+  "sources":             list[str],
+  "chunks":              list[{"text": str, "source": str}],  # required for RAG grounding
+  "inputTokens":         int,     # counted against cost budgets
+  "outputTokens":        int,
+  "guardrailIntervened": bool,    # True when the answer is the guardrail's blocked message
 }
 ```
 
-See [services/use-cases/research-assistant/src/handler.py](../../services/use-cases/research-assistant/src/handler.py) for a complete working example.
+See [src/services/use-cases/research-assistant/src/handler.py](../../src/services/use-cases/research-assistant/src/handler.py) for a complete working example: it applies the guardrail, searches its use case's index and reports token usage.
 
 ---
 

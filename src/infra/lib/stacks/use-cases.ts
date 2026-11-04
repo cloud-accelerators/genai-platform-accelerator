@@ -170,6 +170,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       category:    "Research",
 
       handlerPath: "../services/use-cases/research-assistant",
+      knowledgeIndexName: "research-assistant",
 
       judgeGroundingMode:       "rag",
       judgeConfidenceThreshold: 3,

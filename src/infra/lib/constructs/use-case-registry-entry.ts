@@ -1,0 +1,63 @@
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as cr from "aws-cdk-lib/custom-resources";
+import { Construct } from "constructs";
+
+/**
+ * Registers a use case in the Accelerator registry for as long as its stack exists.
+ *
+ * On create it writes the record only if none exists, so changes made through
+ * the API since aren't overwritten. On update it writes the record again. On
+ * delete it removes the record, so deleting the stack leaves no use case that
+ * points at resources the stack has removed, and redeploying registers it afresh.
+ *
+ * The custom resource is created as `RegistryEntry` under `scope`, the ID the use
+ * case constructs have always used, so existing stacks keep their resources.
+ */
+export function registerUseCase(
+  scope: Construct,
+  registryTable: dynamodb.ITable,
+  useCaseId: string,
+  item: Record<string, object>,
+): cr.AwsCustomResource {
+  const physicalResourceId = cr.PhysicalResourceId.of(`${useCaseId}-registry`);
+  return new cr.AwsCustomResource(scope, "RegistryEntry", {
+    resourceType: "Custom::AcceleratorUseCaseRegistry",
+    onCreate: {
+      service: "DynamoDB",
+      action: "putItem",
+      parameters: {
+        TableName: registryTable.tableName,
+        Item: item,
+        // Only create if the item doesn't exist — keeps changes made through the API.
+        // Remove this expression if you want CDK to own the config fully.
+        ConditionExpression: "attribute_not_exists(useCaseId)",
+      },
+      physicalResourceId,
+      ignoreErrorCodesMatching: "ConditionalCheckFailedException",
+    },
+    onUpdate: {
+      service: "DynamoDB",
+      action: "putItem",
+      parameters: {
+        TableName: registryTable.tableName,
+        Item: item,
+      },
+      physicalResourceId,
+    },
+    onDelete: {
+      service: "DynamoDB",
+      action: "deleteItem",
+      parameters: {
+        TableName: registryTable.tableName,
+        Key: { useCaseId: { S: useCaseId } },
+      },
+    },
+    policy: cr.AwsCustomResourcePolicy.fromStatements([
+      new iam.PolicyStatement({
+        actions: ["dynamodb:PutItem", "dynamodb:DeleteItem"],
+        resources: [registryTable.tableArn],
+      }),
+    ]),
+  });
+}

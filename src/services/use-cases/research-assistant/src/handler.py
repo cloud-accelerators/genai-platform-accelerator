@@ -28,7 +28,7 @@ from utils import get_lambda_client, logger, metrics, tracer
 
 INBOUND_RAG_FN  = os.environ.get("INBOUND_RAG_FUNCTION_NAME", "accelerator-inbound-rag")
 BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
-INDEX_NAME      = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
+DEFAULT_INDEX   = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 RAG_TOP_K       = int(os.environ.get("RAG_TOP_K", "5"))
 
 SYSTEM_PROMPT = """You are a research assistant with access to a knowledge base.
@@ -40,6 +40,9 @@ When answering questions:
 4. Cite the source for every claim you make.
 
 Do not use your general training knowledge to supplement answers."""
+
+# The index to search: the use case's knowledgeIndexName, set per invocation
+_index_name: str = DEFAULT_INDEX
 
 # Retrieved chunks are accumulated here during the agent run so they can be
 # returned in RuntimeResult.chunks for LLM-as-Judge grounding verification.
@@ -66,7 +69,7 @@ def search_knowledge_base(query: str, top_k: int = RAG_TOP_K) -> str:
             Payload=json.dumps({
                 "query":     query,
                 "topK":      top_k,
-                "indexName": INDEX_NAME,
+                "indexName": _index_name,
             }).encode(),
         )
         result = json.loads(resp["Payload"].read())
@@ -93,8 +96,9 @@ def search_knowledge_base(query: str, top_k: int = RAG_TOP_K) -> str:
 @logger.inject_lambda_context(log_event=False)
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
-    global _retrieved_chunks
+    global _retrieved_chunks, _index_name
     _retrieved_chunks = []
+    _index_name = (event.get("useCaseConfig") or {}).get("knowledgeIndexName") or DEFAULT_INDEX
 
     request_id  = event.get("requestId", "")
     query       = event.get("query", "")

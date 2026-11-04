@@ -3,10 +3,10 @@
 Four minimal examples, one per runtime. The `bedrock-agent` one is legacy and only works in accounts that already use Bedrock Agents. Each is self-contained and designed to work immediately after a standard Accelerator deploy. They are intentionally simple — the goal is to show each runtime working, not to cover every feature.
 
 Prerequisites for all examples:
-- Accelerator deployed (`cdk deploy --all --context env=dev`)
+- The five core stacks deployed (README, Getting Started step 5)
 - `API_ENDPOINT` and `TOKEN` set in your shell (see README Getting Started)
 
-> **Optional shortcut:** `cdk deploy AcceleratorUseCases-dev --context env=dev` registers the `simple-rag`, `strands` and `pipeline` examples automatically (the `bedrock-agent` one too with `"deployBedrockAgentExample": true`). Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
+> **Optional shortcut:** the `AcceleratorUseCases` stack registers similar `simple-rag`, `strands` and `pipeline` examples from CDK code (the `bedrock-agent` one too with `"deployBedrockAgentExample": true`). See [5. Try the examples with the UseCases stack](#5-try-the-examples-with-the-usecases-stack). Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
 
 ---
 
@@ -238,6 +238,93 @@ agent-dispatcher → pipeline-executor
   → step 1: hr-assistant (simple-rag) — retrieves chunks, generates draft answer
   → step 2: hr-summarizer (simple-rag) — receives draft answer as context, reformats it
 async-postprocessor → llm-judge (on final output) → accelerator-async-results
+```
+
+---
+
+## 5. Try the examples with the UseCases stack
+
+**What it shows:** the CDK constructs at work. The optional `AcceleratorUseCases` stack registers four use cases from code instead of API calls, and deploys the Strands agent Lambda one of them needs:
+
+| Use case | Runtime | What it does |
+|---|---|---|
+| `hr-assistant` | `simple-rag` | Answers HR questions from its index, with a system prompt kept in Bedrock Prompt Management |
+| `research-assistant` | `strands` | Runs in its own agent Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), which searches its index as a tool |
+| `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; used as the second pipeline step |
+| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` |
+
+With `"deployBedrockAgentExample": true`, it also deploys the legacy `it-service-desk` Bedrock Agent, which needs an account that already uses Bedrock Agents. The stack registers `hr-assistant` and `research-assistant` itself, so don't also register them by hand from the examples above.
+
+Set `API`, `BUCKET`, `REGION` and `TOKEN` as in the [smoke test](../guides/smoke-test.md)'s "Before you start" and steps 1–2, from the repository root in the virtual environment.
+
+### Deploy
+
+Docker must be running: the agent Lambda is bundled with its Python packages.
+
+```bash
+cd src/infra && npx cdk deploy AcceleratorUseCases-dev --context env=dev && cd ../..
+```
+
+### Upload the sample document
+
+The stack registers the use cases but adds no documents. `hr-assistant` and `research-assistant` each search their own index, filled from their own folder; `hr-summarizer` needs none.
+
+```bash
+aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/hr-assistant/hr-policy.txt --region ${REGION}
+aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/research-assistant/hr-policy.txt --region ${REGION}
+sleep 60
+aws dynamodb scan --region ${REGION} --table-name accelerator-ingestion \
+  --query "Items[?starts_with(s3Key.S,'documents/hr-assistant/') || starts_with(s3Key.S,'documents/research-assistant/')].[s3Key.S,status.S]" --output text
+```
+
+**Expect:** both `COMPLETE`.
+
+### Ask each one
+
+`hr-assistant` answers straight away:
+
+```bash
+curl -sS -X POST "${API}/query?useCaseId=hr-assistant" \
+  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d '{"query":"How many days of annual leave do full-time employees get, and how many can I carry over?"}' | python3 -m json.tool --no-ensure-ascii
+```
+
+**Expect:** `200` with 25 days of leave and up to 5 carried over, `sources` listing `documents/hr-assistant/hr-policy.txt`, and a `judgeScore` of 4 or more (the use case escalates below 4).
+
+The other two answer asynchronously, so poll for the result:
+
+```bash
+ask_async() {
+  RID=$(curl -sS -X POST "${API}/query?useCaseId=$1" \
+    -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+    -d "{\"query\":\"$2\"}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["requestId"])')
+  echo "requestId ${RID}"
+  for i in $(seq 1 36); do
+    RESULT=$(curl -sS "${API}/query/${RID}" -H "Authorization: Bearer ${TOKEN}")
+    printf '%s\n' "${RESULT}" | grep -q '"RUNNING"' || break
+    sleep 5
+  done
+  printf '%s\n' "${RESULT}" | python3 -m json.tool --no-ensure-ascii
+}
+ask_async research-assistant "What is the sick leave policy, and what happens if I am off for more than a few days?"
+ask_async hr-policy-with-summary "Can I carry over unused annual leave, and how much?"
+```
+
+**Expect:** `"status": "COMPLETED"` for both, with a `judgeScore` of 3 or more:
+
+- `research-assistant`: 10 days of paid sick leave, self-certification for 1–3 days and a doctor's certificate from 4, with `documents/research-assistant/hr-policy.txt` as the source. The first request after deploying can take half a minute while the agent Lambda starts.
+- `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
+
+`ESCALATED` means the judge scored the answer below the use case's threshold; `FAILED` means a step failed. The smoke test's [If a step fails](../guides/smoke-test.md#if-a-step-fails) table covers both.
+
+### Remove it
+
+Deleting the stack removes the agent Lambda, the prompt and the four registry records. The documents, indexes and the history the requests created stay; the smoke test's clean-up script removes them. Without `--delete` it only lists what it found:
+
+```bash
+cd src/infra && npx cdk destroy AcceleratorUseCases-dev --context env=dev && cd ../..
+python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary
+python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --delete
 ```
 
 ---

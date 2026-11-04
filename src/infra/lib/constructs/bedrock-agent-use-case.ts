@@ -5,8 +5,8 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as bedrock from "aws-cdk-lib/aws-bedrock";
 import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
-import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
+import { registerUseCase } from "./use-case-registry-entry";
 import { bedrockModelResources } from "../bedrock-iam";
 
 /** Props for {@link BedrockAgentUseCase}. */
@@ -374,34 +374,6 @@ export class BedrockAgentUseCase extends Construct {
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.dailyTokenBudget)   item["dailyTokenBudget"]   = { N: String(props.dailyTokenBudget) };
 
-    new cr.AwsCustomResource(this, "RegistryEntry", {
-      resourceType: "Custom::AcceleratorUseCaseRegistry",
-      onCreate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-          ConditionExpression: "attribute_not_exists(useCaseId)",
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-        ignoreErrorCodesMatching: "ConditionalCheckFailedException",
-      },
-      onUpdate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-      },
-      policy: cr.AwsCustomResourcePolicy.fromStatements([
-        new iam.PolicyStatement({
-          actions: ["dynamodb:PutItem"],
-          resources: [props.registryTable.tableArn],
-        }),
-      ]),
-    });
+    registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 }

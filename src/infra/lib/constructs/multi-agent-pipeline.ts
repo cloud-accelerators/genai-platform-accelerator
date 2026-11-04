@@ -1,7 +1,6 @@
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
-import * as cr from "aws-cdk-lib/custom-resources";
-import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
+import { registerUseCase } from "./use-case-registry-entry";
 
 /** One step of a {@link MultiAgentPipeline}. */
 export interface PipelineStep {
@@ -95,35 +94,6 @@ export class MultiAgentPipeline extends Construct {
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.dailyTokenBudget) item["dailyTokenBudget"] = { N: String(props.dailyTokenBudget) };
 
-    new cr.AwsCustomResource(this, "RegistryEntry", {
-      resourceType: "Custom::AcceleratorUseCaseRegistry",
-      onCreate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-          // Only create if the item doesn't exist — prevents overwriting manual config changes.
-          ConditionExpression: "attribute_not_exists(useCaseId)",
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-        ignoreErrorCodesMatching: "ConditionalCheckFailedException",
-      },
-      onUpdate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-      },
-      policy: cr.AwsCustomResourcePolicy.fromStatements([
-        new iam.PolicyStatement({
-          actions: ["dynamodb:PutItem"],
-          resources: [props.registryTable.tableArn],
-        }),
-      ]),
-    });
+    registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 }
