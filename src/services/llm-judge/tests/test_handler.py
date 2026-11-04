@@ -67,3 +67,29 @@ def test_unsupported_claims_captured(monkeypatch):
                         lambda **kw: _mock_invoke_model(2, claims))
     result = handler.judge_response("q", "a", _CHUNKS)
     assert result["unsupportedClaims"] == claims
+
+
+def _verdict(**fields):
+    return {"content": json.dumps({"score": 5, "reasoning": "r", "unsupportedClaims": [], **fields}),
+            "usage": {"inputTokens": 1, "outputTokens": 1}, "stopReason": "end_turn"}
+
+
+def test_answers_question_false_is_passed_on(monkeypatch):
+    # An honest "the documents don't say" can score 5 but mustn't be cached
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: _verdict(answersQuestion=False))
+    result = handler.judge_response("q", "The documents don't say.", _CHUNKS)
+    assert result["score"] == 5
+    assert result["answersQuestion"] is False
+
+
+def test_answers_question_defaults_to_true_when_a_prompt_omits_it(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: _verdict())
+    assert handler.judge_response("q", "a", _CHUNKS)["answersQuestion"] is True
+
+
+def test_both_default_prompts_ask_for_answers_question():
+    import handler
+    assert '"answersQuestion"' in handler.JUDGE_GROUNDING_PROMPT
+    assert '"answersQuestion"' in handler.JUDGE_COHERENCE_PROMPT

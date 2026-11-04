@@ -137,7 +137,7 @@ Then check the side effects:
 
 A repeat of the same question from the same user continues the same session, so it skips the semantic cache by design (`cached: false`).
 
-**If you ran the smoke test in the last 24 hours,** the answer may come from the semantic cache instead: `"cached": true`, no `judgeScore` or `guardrailIntervened`, and possibly an earlier run's `human-correction/…` source. Cached answers last 24 hours and no clean-up removes them, because cache entries don't record their use case. To check the judge path, ask something no run in the last 24 hours has asked, for example "How long a probation must staff finish before they may work remotely, and for how many days a week?". If that comes back cached too, change its wording.
+**If you ran the smoke test in the last 24 hours,** the answer may come from the semantic cache instead: `"cached": true`, no `judgeScore` or `guardrailIntervened`, and possibly an earlier run's `human-correction/…` source. Cached answers last 24 hours; the full clean-up removes them. To check the judge path, ask something no run in the last 24 hours has asked, for example "How long a probation must staff finish before they may work remotely, and for how many days a week?". If that comes back cached too, change its wording.
 
 Now check that a guardrail block is handled as a refusal, not an answer:
 
@@ -266,9 +266,14 @@ curl -sS -o /dev/null -w "  HTTP %{http_code}\n" -X POST "${API}/registry" \
   -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
   -d '{"useCaseId":"smoke-test-agent","displayName":"Smoke test (agent)","runtime":"strands","knowledgeIndexName":"smoke-test","enableSemanticCache":false,"systemPrompt":"Search the knowledge base before answering, and answer only from what it returns. If the answer is not there, say so."}'
 ask_agent() {
-  RID=$(curl -sS -X POST "${API}/query?useCaseId=smoke-test-agent" \
+  POSTED=$(curl -sS -X POST "${API}/query?useCaseId=smoke-test-agent" \
     -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
-    -d "{\"query\":\"$1\"}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["requestId"])')
+    -d "{\"query\":\"$1\"}")
+  if printf '%s\n' "${POSTED}" | grep -q '"cached": true'; then
+    printf '%s\n' "${POSTED}" | python3 -m json.tool --no-ensure-ascii
+    return
+  fi
+  RID=$(printf '%s\n' "${POSTED}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["requestId"])')
   echo "requestId ${RID}"
   for i in $(seq 1 36); do
     RESULT=$(curl -sS "${API}/query/${RID}" -H "Authorization: Bearer ${TOKEN}")
@@ -401,7 +406,7 @@ rm -f ${SECRETS}/smoke-test-password ${SECRETS}/smoke-test-totp ${SECRETS}/id-to
 | Audit records in `accelerator-metrics` | Expire after 90 days | Deleted |
 | Ingestion status records in `accelerator-ingestion` | Kept | Deleted |
 | Step 9's results in `accelerator-async-results` | Expire after 24 hours | Expire after 24 hours |
-| Cached answers in `accelerator-semantic-cache` | Expire after 24 hours | Expire after 24 hours: cache entries don't record their use case, so they can't be picked out |
+| Cached answers in `accelerator-semantic-cache` | Expire after 24 hours | Deleted |
 | AgentCore Memory events from the conversations | Expire after 90 days | Expire after 90 days: AgentCore Memory has no per-session delete |
 | Lambda logs and X-Ray traces | Kept for the log groups' retention (1 year); traces for 30 days | Same |
 | Step Functions execution history | Kept for 90 days | Same |

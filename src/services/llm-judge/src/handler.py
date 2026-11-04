@@ -147,7 +147,8 @@ Respond with ONLY valid JSON — no markdown, no preamble.
 {
   "score": <integer 1-5>,
   "reasoning": "<one sentence>",
-  "unsupportedClaims": ["<exact claim from the answer that is not in the sources>"]
+  "unsupportedClaims": ["<exact claim from the answer that is not in the sources>"],
+  "answersQuestion": <true or false>
 }
 
 Score rubric:
@@ -155,7 +156,12 @@ Score rubric:
   4 — Mostly supported; trivial paraphrasing only
   3 — Some claims supported, others uncertain or extrapolated
   2 — Significant claims not found in sources
-  1 — Answer contradicts or ignores the source documents"""
+  1 — Answer contradicts or ignores the source documents
+
+answersQuestion is false when the answer doesn't give the information asked for: \
+it says the information isn't available, declines, or answers a different question. \
+It is true when the answer gives what was asked, even partly. \
+Score separately: an honest "the documents don't say" can still score 5."""
 
 # Used when judgeGroundingMode = "coherence".
 # For use cases that intentionally draw on model knowledge (no RAG chunks).
@@ -169,7 +175,8 @@ Respond with ONLY valid JSON — no markdown, no preamble.
 {
   "score": <integer 1-5>,
   "reasoning": "<one sentence>",
-  "unsupportedClaims": []
+  "unsupportedClaims": [],
+  "answersQuestion": <true or false>
 }
 
 Score rubric:
@@ -177,7 +184,12 @@ Score rubric:
   4 — Answers the question with minor issues
   3 — Partially answers or contains uncertain statements
   2 — Off-topic, vague, or contains likely errors
-  1 — Nonsensical, harmful, or completely irrelevant"""
+  1 — Nonsensical, harmful, or completely irrelevant
+
+answersQuestion is false when the answer doesn't give the information asked for: \
+it says the information isn't available, declines, or answers a different question. \
+It is true when the answer gives what was asked, even partly. \
+Score separately: an honest "the documents don't say" can still score 5."""
 
 
 @tracer.capture_method
@@ -241,11 +253,15 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
 
     score               = int(verdict.get("score", 2))
     verdict["passesThreshold"] = score >= CONFIDENCE_THRESHOLD
+    # False means a "the documents don't say" answer, which isn't cached. A custom
+    # judge prompt that doesn't return the field keeps the old behaviour (cached).
+    verdict["answersQuestion"] = verdict.get("answersQuestion") is not False
 
     logger.info("judge_verdict",
                 extra=dict(score=score,
                            passes_threshold=verdict["passesThreshold"],
                            unsupported_claims=len(verdict.get("unsupportedClaims", [])),
+                           answers_question=verdict["answersQuestion"],
                            grounding_mode=grounding_mode,
                            judge_prompt_id=judge_prompt_id or "default"))
 

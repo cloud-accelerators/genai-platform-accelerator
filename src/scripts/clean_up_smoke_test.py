@@ -13,6 +13,7 @@ deletes:
   - conversation turns, found through the sessions in the audit records and reviews
   - audit records
   - ingestion status records
+  - cached answers stored for the use cases
   - the use cases' registry records (the API's DELETE only marks them inactive)
 
 then, if it deleted any documents and the deployment has a Knowledge Base,
@@ -20,7 +21,7 @@ starts a sync so their chunks leave it. It needs no sign-in token or shell varia
 it works however the use cases were created.
 
 It doesn't touch the test user (the guide's clean-up deletes it), cached answers
-(their keys don't record the use case; they expire after 24 hours), AgentCore
+stored before entries recorded their use case (they expire within 24 hours), AgentCore
 Memory events (no per-session delete; they expire after 90 days), or logs and
 traces. See "Clean up" in docs/guides/smoke-test.md.
 
@@ -83,6 +84,7 @@ class SmokeTestCleanUp:
         self.reviews       = dynamodb.Table("accelerator-hitl-queue")
         self.metrics       = dynamodb.Table("accelerator-metrics")
         self.conversations = dynamodb.Table("accelerator-conversations")
+        self.cache         = dynamodb.Table("accelerator-semantic-cache")
         self.s3  = session.client("s3")
         self.s3vectors = session.client("s3vectors")
         self.bedrock_agent = session.client("bedrock-agent")
@@ -152,6 +154,11 @@ class SmokeTestCleanUp:
         return [i["documentId"] for i in scan_all(self.ingestion, FilterExpression=condition,
                                                   ProjectionExpression="documentId")]
 
+    def find_cache_entries(self) -> list[str]:
+        """Cache keys of the use cases' cached answers (entries record their use case as namespace)."""
+        return [i["cacheKey"] for i in scan_all(self.cache, FilterExpression=Attr("namespace").is_in(self.use_cases),
+                                                ProjectionExpression="cacheKey")]
+
     def find_reviews(self) -> list[dict]:
         """The use cases' reviews, with their status, any waiting workflow's task token and the asker."""
         return scan_all(self.reviews, FilterExpression=Attr("useCaseId").is_in(self.use_cases),
@@ -207,6 +214,7 @@ class SmokeTestCleanUp:
         audit       = self.find_audit_records()
         turns       = self.find_conversation_turns(audit, reviews)
         ingestion   = self.find_ingestion_records()
+        cached      = self.find_cache_entries()
 
         print(f"\nLeftovers for {', '.join(self.use_cases)}:")
         print(f"  documents:            {len(documents)}")
@@ -217,6 +225,7 @@ class SmokeTestCleanUp:
         print(f"  conversation turns:   {len(turns)}")
         print(f"  audit records:        {len(audit)}")
         print(f"  ingestion records:    {len(ingestion)}")
+        print(f"  cached answers:       {len(cached)}")
         print(f"  registry records:     {', '.join(r['useCaseId'] for r in registry) or 'none'}")
 
         if self.dry_run:
@@ -248,12 +257,15 @@ class SmokeTestCleanUp:
         with self.ingestion.batch_writer() as batch:
             for document_id in ingestion:
                 batch.delete_item(Key={"documentId": document_id})
+        with self.cache.batch_writer() as batch:
+            for key in cached:
+                batch.delete_item(Key={"cacheKey": key})
         for record in registry:
             self.registry.delete_item(Key={"useCaseId": record["useCaseId"]})
         if kb:
             self.sync_knowledge_base(*kb)
 
-        print("\nDone. Cached answers expire within 24 hours and AgentCore Memory events within 90 days.")
+        print("\nDone. AgentCore Memory events expire within 90 days.")
 
     def sync_knowledge_base(self, kb_id: str, data_source_id: str) -> None:
         """Start a sync so the deleted documents' chunks leave the Knowledge Base."""
