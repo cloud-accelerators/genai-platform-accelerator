@@ -280,7 +280,7 @@ ask_agent() {
 ask_agent "How much is the home office allowance, and how do I claim it?"
 ```
 
-**Expect:** `HTTP 201`, then within about a minute `"status": "COMPLETED"` with:
+**Expect:** `HTTP 201` (`409` if `smoke-test-agent` is still registered from an earlier run; carry on), then within about a minute `"status": "COMPLETED"` with:
 
 - `answer` giving 340 pounds, the Copperfield portal and the 60-day deadline
 - `sources` listing `documents/smoke-test/remote-working-policy.txt`

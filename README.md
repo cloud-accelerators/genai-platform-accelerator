@@ -226,7 +226,7 @@ aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint 
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](docs/runbooks/managing-users.md) covers adding users and subscribing them.
 
-The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR and research examples for reference and demonstration. Do not deploy it in production; register your own use cases via the API instead (step 6). The legacy `bedrock-agent` example (IT Service Desk) is only deployed with `"deployBedrockAgentExample": true`, because AWS no longer lets accounts that haven't used Bedrock Agents in the past 12 months create one ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
+The `AcceleratorUseCases-dev` stack is **optional** — it deploys the bundled HR and research examples for reference and demonstration; [Try the examples with the UseCases stack](docs/examples/getting-started.md#5-try-the-examples-with-the-usecases-stack) covers deploying, trying and removing it. Do not deploy it in production; register your own use cases via the API instead (step 6). The legacy `bedrock-agent` example (IT Service Desk) is only deployed with `"deployBedrockAgentExample": true`, because AWS no longer lets accounts that haven't used Bedrock Agents in the past 12 months create one ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)).
 
 Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flight checks.
 

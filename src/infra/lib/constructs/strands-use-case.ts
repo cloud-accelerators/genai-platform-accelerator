@@ -4,8 +4,8 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
-import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
+import { registerUseCase } from "./use-case-registry-entry";
 import { bedrockModelResources } from "../bedrock-iam";
 import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
@@ -56,6 +56,14 @@ export interface StrandsUseCaseProps {
    *               Use when the agent draws on general model knowledge intentionally.
    */
   judgeGroundingMode?: "rag" | "coherence";
+
+  /**
+   * Index the agent's documents go to and its search reads, passed to the agent in
+   * useCaseConfig. Documents uploaded under documents/{useCaseId}/ are ingested into it.
+   * Defaults to the deployment's default index (accelerator-knowledge), shared with
+   * other use cases that don't set one.
+   */
+  knowledgeIndexName?: string;
 
   /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
   judgeConfidenceThreshold?: number;
@@ -198,6 +206,7 @@ export class StrandsUseCase extends Construct {
       active:                     { BOOL: true },
     };
 
+    if (props.knowledgeIndexName) item["knowledgeIndexName"] = { S: props.knowledgeIndexName };
     if (props.promptId)           item["promptId"]           = { S: props.promptId };
     if (props.promptVersion)      item["promptVersion"]      = { S: props.promptVersion ?? "1" };
     if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };
@@ -205,34 +214,6 @@ export class StrandsUseCase extends Construct {
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.dailyTokenBudget)   item["dailyTokenBudget"]   = { N: String(props.dailyTokenBudget) };
 
-    new cr.AwsCustomResource(this, "RegistryEntry", {
-      resourceType: "Custom::AcceleratorUseCaseRegistry",
-      onCreate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-          ConditionExpression: "attribute_not_exists(useCaseId)",
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-        ignoreErrorCodesMatching: "ConditionalCheckFailedException",
-      },
-      onUpdate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-      },
-      policy: cr.AwsCustomResourcePolicy.fromStatements([
-        new iam.PolicyStatement({
-          actions: ["dynamodb:PutItem"],
-          resources: [props.registryTable.tableArn],
-        }),
-      ]),
-    });
+    registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 }

@@ -102,6 +102,22 @@ describe('AcceleratorUseCasesStack', () => {
     // The Create property is an Fn::Join object (not a plain string), so we
     // verify count here; individual runtime checks follow in separate suites.
 
+    it('removes each registry record when the stack is deleted', () => {
+      // Otherwise deleting the stack leaves use cases registered, and active,
+      // pointing at resources it removed
+      const entries = Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'));
+      expect(entries).toHaveLength(4);
+      for (const entry of entries) {
+        const onDelete = JSON.stringify(entry.Properties.Delete);
+        expect(onDelete).toContain('deleteItem');
+        expect(onDelete).toContain('useCaseId');
+      }
+      const policies = JSON.stringify(Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.PolicyName).includes('RegistryEntry'))
+        .map(p => p.Properties.PolicyDocument.Statement));
+      expect(policies).toContain('dynamodb:DeleteItem');
+    });
+
     it('skips the legacy Bedrock Agent example by default', () => {
       template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 4);
       template.resourceCountIs('AWS::Bedrock::Agent', 0);
@@ -208,6 +224,13 @@ describe('AcceleratorUseCasesStack', () => {
       expect(statements).toContain('inference-profile/*');
       expect(statements).toContain('function:accelerator-inbound-rag');
       expect(statements).toContain('bedrock:ApplyGuardrail');
+    });
+
+    it('registers its own knowledge index, so its documents stay out of the shared one', () => {
+      const entry = Object.entries(template.findResources('Custom::AcceleratorUseCaseRegistry'))
+        .find(([id]) => id.startsWith('ResearchAssistantRegistryEntry'));
+      expect(JSON.stringify(entry![1].Properties.Create)).toContain('knowledgeIndexName');
+      expect(JSON.stringify(entry![1].Properties.Create)).toContain('research-assistant');
     });
 
     it('accelerator-strands-research-assistant has BEDROCK_MODEL_ID env var', () => {

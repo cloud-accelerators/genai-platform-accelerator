@@ -1,9 +1,8 @@
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
-import * as cr from "aws-cdk-lib/custom-resources";
-import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
+import { registerUseCase } from "./use-case-registry-entry";
 
 /** Props for {@link SimpleRagUseCase}. */
 export interface SimpleRagUseCaseProps {
@@ -116,37 +115,7 @@ export class SimpleRagUseCase extends Construct {
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.dailyTokenBudget)  item["dailyTokenBudget"]  = { N: String(props.dailyTokenBudget) };
 
-    new cr.AwsCustomResource(this, "RegistryEntry", {
-      resourceType: "Custom::AcceleratorUseCaseRegistry",
-      onCreate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-          // Only create if the item doesn't exist — prevents overwriting manual config changes.
-          // Remove this expression if you want CDK to own the config fully.
-          ConditionExpression: "attribute_not_exists(useCaseId)",
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-        ignoreErrorCodesMatching: "ConditionalCheckFailedException",
-      },
-      onUpdate: {
-        service: "DynamoDB",
-        action: "putItem",
-        parameters: {
-          TableName: props.registryTable.tableName,
-          Item: item,
-        },
-        physicalResourceId: cr.PhysicalResourceId.of(`${props.useCaseId}-registry`),
-      },
-      policy: cr.AwsCustomResourcePolicy.fromStatements([
-        new iam.PolicyStatement({
-          actions: ["dynamodb:PutItem"],
-          resources: [props.registryTable.tableArn],
-        }),
-      ]),
-    });
+    registerUseCase(this, props.registryTable, props.useCaseId, item);
 
     // Upload seed documents to S3 on deploy so the ingestion Lambda processes them
     // automatically. Useful for getting a use case running immediately post-deploy.
