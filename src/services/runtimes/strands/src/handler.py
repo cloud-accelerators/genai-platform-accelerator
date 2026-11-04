@@ -129,6 +129,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "steps":        result.get("steps", []),
             "inputTokens":  result.get("inputTokens", 0),
             "outputTokens": result.get("outputTokens", 0),
+            "guardrailIntervened": bool(result.get("guardrailIntervened")),
         }
 
     except Exception:

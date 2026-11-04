@@ -151,7 +151,10 @@ class TestInvocations:
     def _make_result(self, answer="The answer is 42."):
         result = MagicMock()
         result.__str__ = lambda self: answer
-        result.metrics = {"inputTokens": 100, "outputTokens": 50, "toolUse": []}
+        result.stop_reason = "end_turn"
+        # Strands returns an EventLoopMetrics object, not a dict
+        result.metrics = MagicMock(accumulated_usage={"inputTokens": 100, "outputTokens": 50,
+                                                      "totalTokens": 150})
         return result
 
     def test_happy_path(self, handler_mod, test_client):
@@ -168,8 +171,9 @@ class TestInvocations:
         body = resp.json()
         assert body["answer"] == "The answer is 42."
         assert body["sources"] == []
-        assert "inputTokens" in body
-        assert "outputTokens" in body
+        assert body["inputTokens"] == 100
+        assert body["outputTokens"] == 50
+        assert body["guardrailIntervened"] is False
 
     def test_mcp_tools_injected_into_agent(self, handler_mod, test_client):
         mock_mcp_tool = MagicMock()
@@ -188,7 +192,7 @@ class TestInvocations:
 
         handler_mod._mcp_tools.clear()
 
-    def test_guardrail_config_forwarded(self, handler_mod, test_client):
+    def test_guardrail_forwarded_with_the_strands_parameter_names(self, handler_mod, test_client):
         mock_result = self._make_result()
         with patch("src.agentcore_handler.Agent") as MockAgent, \
              patch("src.agentcore_handler.BedrockModel") as MockModel:
@@ -198,7 +202,46 @@ class TestInvocations:
                 "guardrailId": "gr-abc123",
             })
             _, model_kwargs = MockModel.call_args
-            assert model_kwargs.get("guardrail_config", {}).get("guardrailIdentifier") == "gr-abc123"
+            # BedrockModel ignores unknown keys such as guardrail_config, with only a warning
+            assert model_kwargs["guardrail_id"] == "gr-abc123"
+            assert model_kwargs["guardrail_version"] == "DRAFT"
+            assert "guardrail_config" not in model_kwargs
+
+    def test_search_uses_the_use_case_index_and_returns_its_chunks(self, handler_mod, test_client):
+        chunk = {"text": "25 days of leave", "source": "documents/hr/policy.txt", "score": 0.9}
+        handler_mod._lambda_client.invoke.return_value = {
+            "Payload": MagicMock(read=lambda: json.dumps({"chunks": [chunk]}).encode())}
+        mock_result = self._make_result()
+
+        def run_agent(query):
+            # The agent calls its search tool once, as the real one would
+            search = MockAgent.call_args.kwargs["tools"][0]
+            search(query="leave", top_k=3)
+            return mock_result
+
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"):
+            MockAgent.return_value.side_effect = run_agent
+            resp = test_client.post("/invocations", json={
+                "query": "leave?",
+                "useCaseConfig": {"knowledgeIndexName": "hr-index", "vectorStoreBackend": "s3vectors"},
+            })
+
+        sent = json.loads(handler_mod._lambda_client.invoke.call_args.kwargs["Payload"])
+        assert sent == {"query": "leave", "topK": 3, "indexName": "hr-index",
+                        "vectorStoreBackend": "s3vectors"}
+        body = resp.json()
+        assert body["chunks"] == [chunk]
+        assert body["sources"] == ["documents/hr/policy.txt"]
+
+    def test_guardrail_block_is_reported(self, handler_mod, test_client):
+        mock_result = self._make_result("Sorry, I can't help with that request.")
+        mock_result.stop_reason = "guardrail_intervened"
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"):
+            MockAgent.return_value.return_value = mock_result
+            resp = test_client.post("/invocations", json={"query": "test", "guardrailId": "gr-1"})
+        assert resp.json()["guardrailIntervened"] is True
 
     def test_long_term_memories_appended_to_system_prompt(self, handler_mod, test_client):
         mock_result = self._make_result()

@@ -694,10 +694,19 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         ...sharedEnv,
         LLM_JUDGE_FN:          "accelerator-llm-judge",
         SEMANTIC_CACHE_FN:     "accelerator-semantic-cache",
+        AGENTCORE_MEMORY_ID:   fo.agentcoreMemoryId,
       },
       description: "SFN task: LLM-judge, HITL escalation, cache write, audit after async agent run",
     });
     fo.metricsTable.grantReadWriteData(asyncPostprocessorFn);
+    // Saves each async turn to the conversation history and AgentCore Memory,
+    // as the router does for sync turns
+    fo.conversationTable.grantReadWriteData(asyncPostprocessorFn);
+    asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreMemory",
+      actions: ["bedrock-agentcore:CreateEvent"],
+      resources: [fo.agentcoreMemoryArn],
+    }));
     fo.cacheTable.grantReadWriteData(asyncPostprocessorFn);
     asyncResultsTable.grantReadWriteData(asyncPostprocessorFn);
     asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({

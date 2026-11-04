@@ -342,6 +342,19 @@ describe('AcceleratorOrchestrationStack', () => {
         });
       });
 
+    it('async postprocessor can save conversation turns and memory events', () => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('AsyncPostprocessorFn'));
+      const statements = JSON.stringify(policies.map(p => p.Properties.PolicyDocument.Statement));
+      expect(statements).toContain('dynamodb:Query');
+      expect(statements).toContain('accelerator-conversations');
+      expect(statements).toContain('bedrock-agentcore:CreateEvent');
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-async-postprocessor',
+        Environment: { Variables: Match.objectLike({ AGENTCORE_MEMORY_ID: Match.anyValue() }) },
+      });
+    });
+
     it('pipeline executor can read the use case registry', () => {
       const policies = Object.values(template.findResources('AWS::IAM::Policy'))
         .filter(p => JSON.stringify(p.Properties.Roles).includes('PipelineExecutorFn'));

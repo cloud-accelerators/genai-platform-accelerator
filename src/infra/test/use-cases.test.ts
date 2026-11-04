@@ -200,6 +200,16 @@ describe('AcceleratorUseCasesStack', () => {
       });
     });
 
+    it('can call the model, streaming included, and inbound-rag', () => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('ResearchAssistantAgentFn'));
+      const statements = JSON.stringify(policies.map(p => p.Properties.PolicyDocument.Statement));
+      expect(statements).toContain('bedrock:InvokeModelWithResponseStream');
+      expect(statements).toContain('inference-profile/*');
+      expect(statements).toContain('function:accelerator-inbound-rag');
+      expect(statements).toContain('bedrock:ApplyGuardrail');
+    });
+
     it('accelerator-strands-research-assistant has BEDROCK_MODEL_ID env var', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-strands-research-assistant',

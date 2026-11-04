@@ -248,3 +248,33 @@ def test_judge_disabled_skips_validation_and_completes(monkeypatch):
     judge_calls = [c for c in invoke_calls if "judge" in c]
     assert len(judge_calls) == 0
     assert result["status"] == "COMPLETED"
+
+
+def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
+    # The blocked message must not be judged, escalated, cached or remembered
+    import handler
+    invoked = []
+    monkeypatch.setattr("handler._invoke", lambda fn, p: invoked.append(fn) or _judge_fail())
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    mock_sfn = MagicMock()
+    event = _base_event(useCache=True, runtimeResult={
+        "answer": "Sorry, I can't help with that request.", "sources": [], "chunks": [],
+        "inputTokens": 10, "outputTokens": 5, "guardrailIntervened": True,
+    })
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.write_audit_record") as mock_audit, \
+         patch("handler.get_sfn_client", return_value=mock_sfn), \
+         patch("handler.ConversationStore") as mock_conv, \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        result = handler.handler(event, _ctx())
+
+    assert result["status"] == "COMPLETED"
+    assert invoked == []                       # no judge, no cache store
+    mock_sfn.start_execution.assert_not_called()
+    mock_conv.assert_not_called()
+    mock_mem.assert_not_called()
+    record = mock_audit.call_args[0][0]
+    assert record["guardrailIntervened"] is True
+    assert record["judgeScore"] is None
+    item = mock_db.return_value.Table.return_value.put_item.call_args.kwargs["Item"]
+    assert item["guardrailIntervened"] is True

@@ -11,7 +11,7 @@ Input (POST /invocations):
   enableStreaming, sessionId
 
 Output:
-  { answer, sources, chunks, steps, inputTokens, outputTokens, error? }
+  { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened, error? }
 
 MCP servers:
   Set MCP_SERVERS to a JSON array of server configs before starting the container:
@@ -101,21 +101,36 @@ async def lifespan(app: FastAPI):
     _disconnect_mcp_servers()
 
 
-@tool
-def search_knowledge_base(query: str, top_k: int = 5,
-                           index_name: str = "accelerator-knowledge") -> str:
-    """Search the enterprise knowledge base for relevant document chunks."""
-    resp = _lambda_client.invoke(
-        FunctionName=os.environ.get("INBOUND_RAG_FN", "accelerator-inbound-rag"),
-        Payload=json.dumps({"query": query, "topK": top_k,
-                            "indexName": index_name}).encode(),
-    )
-    result = json.loads(resp["Payload"].read())
-    chunks = result.get("chunks", [])
-    return (
-        "\n\n".join(f"[Source: {c['source']}]\n{c['text']}" for c in chunks)
-        or "No relevant documents found."
-    )
+DEFAULT_INDEX = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
+
+
+def _search_tool(use_case_cfg: dict, retrieved: list[dict]):
+    """A search tool scoped to this request's use case.
+
+    It searches the use case's own index and backend, and collects every chunk
+    it returns in `retrieved`, which the response sends back for LLM-as-Judge.
+    """
+    index_name = use_case_cfg.get("knowledgeIndexName") or DEFAULT_INDEX
+    backend    = use_case_cfg.get("vectorStoreBackend")
+
+    @tool
+    def search_knowledge_base(query: str, top_k: int = 5) -> str:
+        """Search the enterprise knowledge base for relevant document chunks."""
+        payload = {"query": query, "topK": top_k, "indexName": index_name}
+        if backend:
+            payload["vectorStoreBackend"] = backend
+        resp = _lambda_client.invoke(
+            FunctionName=os.environ.get("INBOUND_RAG_FN", "accelerator-inbound-rag"),
+            Payload=json.dumps(payload).encode(),
+        )
+        chunks = json.loads(resp["Payload"].read()).get("chunks", [])
+        retrieved.extend(chunks)
+        return (
+            "\n\n".join(f"[Source: {c['source']}]\n{c['text']}" for c in chunks)
+            or "No relevant documents found."
+        )
+
+    return search_knowledge_base
 
 
 def _system_prompt(use_case_cfg: dict, long_term_memories: list[str]) -> str:
@@ -148,40 +163,28 @@ async def invocations(request: Request) -> JSONResponse:
 
         model_kwargs: dict = {}
         if guardrail_id:
-            model_kwargs["guardrail_config"] = {
-                "guardrailIdentifier": guardrail_id,
-                "guardrailVersion": "DRAFT",
-            }
+            model_kwargs["guardrail_id"] = guardrail_id
+            model_kwargs["guardrail_version"] = "DRAFT"
 
+        retrieved: list[dict] = []
         agent = Agent(
             model=BedrockModel(model_id=model_id, **model_kwargs),
-            tools=[search_knowledge_base, *_mcp_tools],
+            tools=[_search_tool(use_case_cfg, retrieved), *_mcp_tools],
             system_prompt=_system_prompt(use_case_cfg, long_term_memories),
         )
 
         result = agent(query)
-        result_str = str(result)
 
-        # Extract sources from tool call outputs recorded in agent metrics
-        sources: list[str] = []
-        try:
-            for tool_call in getattr(result, "metrics", {}).get("toolUse", []):
-                output = json.loads(tool_call.get("output", "{}"))
-                for chunk in output.get("chunks", []):
-                    if chunk.get("source"):
-                        sources.append(chunk["source"])
-            sources = list(dict.fromkeys(sources))  # deduplicate, preserve order
-        except Exception:
-            pass
-
-        usage = getattr(result, "metrics", {})
+        sources = list(dict.fromkeys(c["source"] for c in retrieved if c.get("source")))
+        usage = getattr(result.metrics, "accumulated_usage", None) or {}
         return JSONResponse(content={
-            "answer":       result_str,
+            "answer":       str(result),
             "sources":      sources,
-            "chunks":       [],
+            "chunks":       retrieved,  # for LLM-as-Judge grounding
             "steps":        [],
-            "inputTokens":  usage.get("inputTokens",  0),
-            "outputTokens": usage.get("outputTokens", 0),
+            "inputTokens":  int(usage.get("inputTokens", 0)),
+            "outputTokens": int(usage.get("outputTokens", 0)),
+            "guardrailIntervened": result.stop_reason == "guardrail_intervened",
         })
 
     except Exception as exc:

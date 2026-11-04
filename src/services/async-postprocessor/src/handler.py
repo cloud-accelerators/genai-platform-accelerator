@@ -131,11 +131,18 @@ def handler(event: dict, context: LambdaContext) -> dict:
                              "error": runtime_result["error"]})
         return {"requestId": request_id, "status": "FAILED"}
 
+    # A guardrail block's answer is the blocked message: as on the sync path,
+    # don't judge, escalate, cache or remember it
+    guardrail_intervened = bool(runtime_result.get("guardrailIntervened"))
+    if guardrail_intervened:
+        logger.warning("guardrail_intervened", extra=dict(use_case_id=use_case_id))
+        metrics.add_metric("GuardrailIntervened", MetricUnit.Count, 1)
+
     # ── 1. Record token usage ────────────────────────────────────────────────
     _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
 
     # ── 2. Store conversation turn ───────────────────────────────────────────
-    if flags["enableConversationMemory"] and session_id and answer:
+    if flags["enableConversationMemory"] and session_id and answer and not guardrail_intervened:
         conv_store = ConversationStore(
             session_id=session_id,
             max_turns=int(os.environ.get("MAX_CONVERSATION_TURNS", "20")),
@@ -148,10 +155,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
             memory_store.store_event(session_id, user_id, query, answer)
 
     # ── 3. LLM-as-Judge ─────────────────────────────────────────────────────
-    judge_score     = 5
+    judge_score: int | None = None if guardrail_intervened else 5
     judge_reasoning = "Judge disabled"
 
-    if flags["enableLlmJudge"]:
+    if flags["enableLlmJudge"] and not guardrail_intervened:
         with tracer.provider.in_subsegment("llm-judge"):
             judge_result = _invoke(os.environ["LLM_JUDGE_FN"], {
                 "requestId":          request_id,
@@ -177,6 +184,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "sessionId":  session_id,
         "query":      query, "answer": answer, "sources": sources,
         "judgeScore": judge_score, "cacheHit": False,
+        "guardrailIntervened": guardrail_intervened,
         "modelId":    flags["activeModel"],
         "inputTokens":  runtime_result.get("inputTokens", 0),
         "outputTokens": runtime_result.get("outputTokens", 0),
@@ -185,7 +193,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     # ── 4. HITL escalation ───────────────────────────────────────────────────
     threshold = flags["judgeConfidenceThreshold"]
-    if flags["enableHitlEscalation"] and judge_score < threshold:
+    if flags["enableHitlEscalation"] and judge_score is not None and judge_score < threshold:
         logger.warning("async_hitl_escalated",
                        extra=dict(judge_score=judge_score, use_case_id=use_case_id))
         metrics.add_metric("HitlEscalationCount", MetricUnit.Count, 1)
@@ -223,7 +231,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return {"requestId": request_id, "status": "ESCALATED"}
 
     # ── 5. Cache write ───────────────────────────────────────────────────────
-    if flags["useCache"] and judge_score >= threshold:
+    if flags["useCache"] and judge_score is not None and judge_score >= threshold:
         _invoke(os.environ["SEMANTIC_CACHE_FN"], {
             "action": "store", "query": query, "answer": answer,
             "sources": sources, "judgeScore": judge_score,
@@ -239,11 +247,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "requestId": request_id, "status": "COMPLETED",
         "useCaseId": use_case_id, "sessionId": session_id or "",
         "answer": answer, "sources": sources, "judgeScore": judge_score,
+        "guardrailIntervened": guardrail_intervened,
     }
     _write_result(
         request_id, "COMPLETED",
         useCaseId=use_case_id, sessionId=session_id or "",
         answer=answer, sources=sources, judgeScore=judge_score,
+        guardrailIntervened=guardrail_intervened,
     )
 
     # ── 8. WebSocket push ────────────────────────────────────────────────────
