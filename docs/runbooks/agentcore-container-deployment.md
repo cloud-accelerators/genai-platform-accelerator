@@ -92,6 +92,8 @@ aws bedrock-agentcore-control update-agent-runtime \
   --cli-input-json file:///tmp/strands-runtime.json
 ```
 
+**Existing sessions keep the old image for a while.** AgentCore runs each session in its own microVM, and the router and dispatcher give a user the same session ID for each use case every time. A user who used the Runtime shortly before the update is sent back to their running session, on the previous image, until it has been idle for 15 minutes; a session in steady use can last up to 8 hours (the Runtime's `idleRuntimeSessionTimeout` and `maxLifetime`). New users get the new image straight away. To check an update straight after it, test as a user who hasn't used the Runtime recently, or wait 15 minutes.
+
 The Orchestration stack still owns the Runtime, so its next deploy of a real change (environment variables, role, network) applies its own settings again. Keep those changes in CDK, not in this JSON.
 
 ---

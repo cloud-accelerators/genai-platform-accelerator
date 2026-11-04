@@ -2,11 +2,12 @@
 Query Status Lambda — GET /query/{requestId} for async agent results.
 
 Polls accelerator-async-results DynamoDB for the result of an async agent
-execution started by the runtime-router (bedrock-agent or strands runtime).
+execution started by the runtime-router (bedrock-agent, strands or pipeline runtime).
 
 Response shape:
   202  {"requestId": "...", "status": "RUNNING"}
-  200  {"requestId": "...", "status": "COMPLETED", "answer": "...", "sources": [...], "judgeScore": 5}
+  200  {"requestId": "...", "status": "COMPLETED", "answer": "...", "sources": [...], "judgeScore": 5,
+        "guardrailIntervened": false}   (true: answer is the guardrail's blocked message, judgeScore null)
   200  {"requestId": "...", "status": "ESCALATED", "answer": "escalation message"}
   200  {"requestId": "...", "status": "FAILED",    "error":  "..."}
   404  if requestId not found
@@ -65,6 +66,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         response["sources"]    = item.get("sources", [])
         response["judgeScore"] = item.get("judgeScore", 0)
         response["cached"]     = False
+        response["guardrailIntervened"] = bool(item.get("guardrailIntervened", False))
     elif status == "ESCALATED":
         response["answer"]    = item.get("answer", "")
         response["escalated"] = True
