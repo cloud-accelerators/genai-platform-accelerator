@@ -5,6 +5,7 @@ import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
 import { FoundationOutputs } from "./foundation";
+import { resourceNames } from "../names";
 
 /** Resources the Security stack shares with the stacks deployed after it. */
 export interface SecurityOutputs {
@@ -29,6 +30,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: Props) {
     super(scope, id, props);
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
+    const names = resourceNames(props.config);
 
     // ── Cognito User Pool ───────────────────────────────────────────────────
     let userPool: cognito.IUserPool;
@@ -37,7 +39,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       userPool = cognito.UserPool.fromUserPoolId(this, "UserPool", props.config.cognitoUserPoolId);
     } else {
       const newPool = new cognito.UserPool(this, "UserPool", {
-        userPoolName: "accelerator-users",
+        userPoolName: names.name("users"),
         selfSignUpEnabled: false,          // Admin-provisioned only
         signInAliases: { email: true },
         mfa: cognito.Mfa.REQUIRED,
@@ -91,12 +93,12 @@ export class AcceleratorSecurityStack extends cdk.Stack {
 
     // ── WAF Web ACL ─────────────────────────────────────────────────────────
     const wafAcl = new wafv2.CfnWebACL(this, "WafAcl", {
-      name: "accelerator-waf",
+      name: names.name("waf"),
       scope: "REGIONAL",
       defaultAction: { allow: {} },
       visibilityConfig: {
         cloudWatchMetricsEnabled: true,
-        metricName: "accelerator-waf",
+        metricName: names.name("waf"),
         sampledRequestsEnabled: true,
       },
       rules: [
@@ -162,7 +164,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
     let cognitoDomain: cognito.IUserPoolDomain | undefined;
     if (props.config.networkMode === "private-alb-waf" || frontendUrls.length > 0) {
       const domainPrefix = props.config.cognitoUserPoolDomainPrefix
-        ?? `accelerator-${this.account}`;
+        ?? names.name(this.account);
       cognitoDomain = props.config.cognitoUserPoolId
         ? cognito.UserPoolDomain.fromDomainName(this, "ExistingCognitoDomain", domainPrefix)
         : (userPool as cognito.UserPool).addDomain("AlbOidcDomain", {
@@ -179,7 +181,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
     const guardrail = new cdk.CfnResource(this, "BedrockGuardrail", {
       type: "AWS::Bedrock::Guardrail",
       properties: {
-        Name: "accelerator-guardrail",
+        Name: names.name("guardrail"),
         Description: "Content policy for Accelerator AI responses",
         BlockedInputMessaging: "I cannot process this request. Please rephrase.",
         BlockedOutputsMessaging: "I cannot provide a response to this query.",
@@ -236,7 +238,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
     // (Slack, Salesforce, custom APIs) without managing credentials in Lambda env vars.
     // Add allowedResourceOauth2ReturnUrls when wiring specific OAuth providers.
     const agentWorkloadIdentity = new agentcore.WorkloadIdentity(this, "AgentWorkloadIdentity", {
-      workloadIdentityName: "accelerator-agent-identity",
+      workloadIdentityName: names.name("agent-identity"),
     });
 
     this.outputs = {
@@ -248,8 +250,8 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       cognitoDomain,
     };
 
-    new cdk.CfnOutput(this, "UserPoolId", { value: userPool.userPoolId, exportName: "accelerator-userpool-id" });
-    new cdk.CfnOutput(this, "UserPoolClientId", { value: userPoolClient.userPoolClientId, exportName: "accelerator-userpool-client-id" });
-    new cdk.CfnOutput(this, "AgentWorkloadIdentityArn", { value: agentWorkloadIdentity.workloadIdentityArn, exportName: "accelerator-agent-workload-identity" });
+    new cdk.CfnOutput(this, "UserPoolId", { value: userPool.userPoolId, exportName: names.name("userpool-id") });
+    new cdk.CfnOutput(this, "UserPoolClientId", { value: userPoolClient.userPoolClientId, exportName: names.name("userpool-client-id") });
+    new cdk.CfnOutput(this, "AgentWorkloadIdentityArn", { value: agentWorkloadIdentity.workloadIdentityArn, exportName: names.name("agent-workload-identity") });
   }
 }

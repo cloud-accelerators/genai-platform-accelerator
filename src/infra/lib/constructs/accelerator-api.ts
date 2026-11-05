@@ -9,6 +9,7 @@ import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
+import { resourceNames } from "../names";
 
 /** Props for {@link AcceleratorApi}. */
 export interface AcceleratorApiProps {
@@ -36,6 +37,7 @@ export class AcceleratorApi extends Construct {
     super(scope, id);
     const stack = cdk.Stack.of(this);
     const { config } = props;
+    const names = resourceNames(config);
 
     // ── API Gateway ──────────────────────────────────────────────────────────
     // networkMode controls endpoint type and WAF placement:
@@ -46,7 +48,7 @@ export class AcceleratorApi extends Construct {
     const { networkMode } = config;
 
     const apiLogGroup = new logs.LogGroup(this, "ApiAccessLogs", {
-      logGroupName: "/accelerator/api-access",
+      logGroupName: `/${names.prefix}/api-access`,
       retention: logs.RetentionDays.ONE_YEAR,
     });
 
@@ -58,7 +60,7 @@ export class AcceleratorApi extends Construct {
     );
 
     const api = new apigateway.RestApi(this, "AcceleratorApi", {
-      restApiName: "accelerator-api",
+      restApiName: names.name("api"),
       description: `GenAI Accelerator API (${networkMode})`,
       endpointConfiguration: networkMode === "regional-waf"
         ? { types: [apigateway.EndpointType.REGIONAL] }
@@ -147,7 +149,7 @@ export class AcceleratorApi extends Construct {
         }
         const cacheTtl = config.oidcJwksCacheTtlSeconds ?? 300;
         const oidcFn = jwtAuthorizerFunction(this, "OidcAuthorizerFn", {
-          functionName:    "accelerator-oidc-authorizer",
+          functionName:    names.name("oidc-authorizer"),
           issuerUrl:       config.oidcIssuerUrl,
           audience:        config.oidcAudience,
           cacheTtlSeconds: cacheTtl,
@@ -155,7 +157,7 @@ export class AcceleratorApi extends Construct {
         authorizationType = apigateway.AuthorizationType.CUSTOM;
         authorizer = new apigateway.TokenAuthorizer(this, "OidcAuthorizer", {
           handler: oidcFn,
-          authorizerName: "accelerator-oidc-auth",
+          authorizerName: names.name("oidc-auth"),
           identitySource: "method.request.header.Authorization",
           resultsCacheTtl: cdk.Duration.seconds(cacheTtl),
         });
@@ -168,15 +170,15 @@ export class AcceleratorApi extends Construct {
         authorizationType = apigateway.AuthorizationType.NONE;
         apiKeyRequired = true;
         const usagePlan = api.addUsagePlan("UsagePlan", {
-          name: "accelerator-usage-plan",
+          name: names.name("usage-plan"),
           throttle: { rateLimit: 100, burstLimit: 200 },
         });
         usagePlan.addApiStage({ stage: api.deploymentStage });
-        const apiKey = api.addApiKey("ApiKey", { apiKeyName: "accelerator-api-key" });
+        const apiKey = api.addApiKey("ApiKey", { apiKeyName: names.name("api-key") });
         usagePlan.addApiKey(apiKey);
         new cdk.CfnOutput(stack, "ApiKeyId", {
           value: apiKey.keyId,
-          exportName: "accelerator-api-key-id",
+          exportName: names.name("api-key-id"),
           description: "Retrieve value: aws apigateway get-api-key --api-key-id {id} --include-value",
         });
         break;
@@ -185,7 +187,7 @@ export class AcceleratorApi extends Construct {
         authorizationType = apigateway.AuthorizationType.COGNITO;
         authorizer = new apigateway.CognitoUserPoolsAuthorizer(this, "CognitoAuthorizer", {
           cognitoUserPools: [props.userPool],
-          authorizerName: "accelerator-cognito-auth",
+          authorizerName: names.name("cognito-auth"),
           identitySource: "method.request.header.Authorization",
         });
     }

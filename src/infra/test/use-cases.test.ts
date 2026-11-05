@@ -21,6 +21,8 @@ function build(config: typeof mockConfig = mockConfig): Template {
 
   const oo: OrchestrationOutputs = {
     sharedEnv: {
+      RESOURCE_PREFIX:             'accelerator',
+      INBOUND_RAG_FN:              'accelerator-inbound-rag',
       BEDROCK_MODEL_ID:            mockConfig.bedrockModelId,
       JUDGE_MODEL_ID:              mockConfig.judgeModelId,
       EMBEDDING_MODEL_ID:          mockConfig.embeddingModelId,

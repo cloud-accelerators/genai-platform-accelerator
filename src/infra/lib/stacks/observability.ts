@@ -17,6 +17,7 @@ import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { FoundationOutputs } from "./foundation";
 import { OrchestrationOutputs } from "./orchestration";
+import { resourceNames } from "../names";
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -32,10 +33,11 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
 
     const { orchestrationOutputs: oo, foundationOutputs: fo, config } = props;
+    const names = resourceNames(config);
 
     // ── SNS alert topic ─────────────────────────────────────────────────────
     const alertTopic = new sns.Topic(this, "AlertTopic", {
-      topicName: "accelerator-alerts",
+      topicName: names.name("alerts"),
       displayName: "GenAI Accelerator Platform Alerts",
     });
     alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
@@ -69,7 +71,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       metric: hitlEscalationRate,
       threshold: 10,
       evaluationPeriods: 3,
-      alarmName: "accelerator-high-hitl-rate",
+      alarmName: names.name("high-hitl-rate"),
       alarmDescription: "HITL escalation rate is high — judge may be under-confident or KB needs updating",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
@@ -81,7 +83,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       metric: judgeFailRate,
       threshold: 5,
       evaluationPeriods: 2,
-      alarmName: "accelerator-high-judge-fail-rate",
+      alarmName: names.name("high-judge-fail-rate"),
       alarmDescription: "Judge failure rate is elevated — responses are failing grounding checks. Check KB freshness and prompt quality.",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
@@ -96,7 +98,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       }),
       threshold: 1,
       evaluationPeriods: 1,
-      alarmName: "accelerator-prompt-resolve-failed",
+      alarmName: names.name("prompt-resolve-failed"),
       alarmDescription: "Bedrock Prompt Management fetch failed — use cases have fallen back to hardcoded prompts",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
@@ -110,7 +112,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       metric: oo.agentExecutionSfn.metricFailed({ period: cdk.Duration.minutes(5) }),
       threshold: 1,
       evaluationPeriods: 1,
-      alarmName: "accelerator-agent-sfn-failed",
+      alarmName: names.name("agent-sfn-failed"),
       alarmDescription: "Async agent Step Functions execution failed — requests may be silently lost until a DLQ is in place",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
@@ -120,7 +122,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       metric: oo.runtimeRouterFn.metricErrors({ period: cdk.Duration.minutes(5) }),
       threshold: 5,
       evaluationPeriods: 2,
-      alarmName: "accelerator-runtime-router-errors",
+      alarmName: names.name("runtime-router-errors"),
       alarmDescription: "Runtime router Lambda is throwing errors",
     });
     routerErrors.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
@@ -129,14 +131,14 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       metric: oo.runtimeRouterFn.metricDuration({ statistic: "p99", period: cdk.Duration.minutes(5) }),
       threshold: 30000, // 30 seconds
       evaluationPeriods: 3,
-      alarmName: "accelerator-high-p99-latency",
+      alarmName: names.name("high-p99-latency"),
       alarmDescription: "P99 end-to-end latency is above 30 seconds",
     });
     p99Latency.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
     // ── CFO Dashboard ───────────────────────────────────────────────────────
     const dashboard = new cloudwatch.Dashboard(this, "CfoDashboard", {
-      dashboardName: "accelerator-cfo-overview",
+      dashboardName: names.name("cfo-overview"),
     });
 
     dashboard.addWidgets(
@@ -194,7 +196,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     let bedrockEvalRoleArn = "";
     if (evalMode === "bedrock" || evalMode === "both") {
       const bedrockEvalRole = new iam.Role(this, "BedrockEvalRole", {
-        roleName: "accelerator-bedrock-eval-role",
+        roleName: names.name("bedrock-eval-role"),
         assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com"),
         inlinePolicies: {
           S3Access: new iam.PolicyDocument({
@@ -218,7 +220,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     }
 
     const modelEvalFn = new AcceleratorFunction(this, "ModelEvalFn", {
-      functionName: "accelerator-model-eval",
+      functionName: names.name("model-eval"),
       runtime: lambda.Runtime.PYTHON_3_12,
       handler: "src/handler.handler",
       code: serviceCode("../services/evaluation"),
@@ -271,7 +273,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     new events.Rule(this, "NightlyEvalRule", {
       schedule: events.Schedule.expression(config.evaluationSchedule),
       targets: [new targets.LambdaFunction(modelEvalFn)],
-      ruleName: "accelerator-nightly-model-eval",
+      ruleName: names.name("nightly-model-eval"),
       description: `Triggers nightly evaluation (mode: ${evalMode})`,
     });
 
@@ -286,7 +288,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       });
 
       const invocationLoggingRole = new iam.Role(this, "BedrockInvocationLoggingRole", {
-        roleName: "accelerator-bedrock-invocation-logging",
+        roleName: names.name("bedrock-invocation-logging"),
         assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com"),
         inlinePolicies: {
           CloudWatchLogs: new iam.PolicyDocument({
@@ -315,7 +317,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
       new cdk.CfnOutput(this, "BedrockInvocationLogGroupName", {
         value: invocationLogGroup.logGroupName,
-        exportName: "accelerator-bedrock-invocation-logs",
+        exportName: names.name("bedrock-invocation-logs"),
         description: "CloudWatch log group — every Bedrock request and response body",
       });
     }
@@ -339,7 +341,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         threshold: evalThresholds[metricName],
         comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
         evaluationPeriods: 1,
-        alarmName: `accelerator-eval-${metricName.toLowerCase()}-degraded`,
+        alarmName: `${names.name("eval")}-${metricName.toLowerCase()}-degraded`,
         alarmDescription: `RAG evaluation metric ${metricName} dropped below threshold`,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       });
@@ -358,7 +360,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       metric: budgetBlocked,
       threshold: 10,
       evaluationPeriods: 1,
-      alarmName: "accelerator-budget-blocked-high",
+      alarmName: names.name("budget-blocked-high"),
       alarmDescription: "Many requests being blocked by token budget — consider raising per-user or global daily limits",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
@@ -421,8 +423,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     );
 
     new cdk.CfnOutput(this, "DashboardUrl", {
-      value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home#dashboards:name=accelerator-cfo-overview`,
-      exportName: "accelerator-cfo-dashboard-url",
+      value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home#dashboards:name=${names.name("cfo-overview")}`,
+      exportName: names.name("cfo-dashboard-url"),
     });
   }
 }

@@ -15,6 +15,7 @@ import { s3VectorsAccessStatement } from "../s3vectors-iam";
 import { partitionOf } from "../partition";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
+import { resourceNames } from "../names";
 
 /** Resources the Knowledge stack shares with the stacks deployed after it. */
 export interface KnowledgeOutputs {
@@ -81,6 +82,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
 
     const { foundationOutputs: fo, config } = props;
+    const names = resourceNames(config);
     const env = {
       POWERTOOLS_SERVICE_NAME:            "accelerator",
       POWERTOOLS_LOG_LEVEL:               "INFO",
@@ -98,14 +100,14 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
 
     // ── Dead-letter queue ───────────────────────────────────────────────────
     const deadLetterQueue = new sqs.Queue(this, "DeadLetterQueue", {
-      queueName: "accelerator-dlq",
+      queueName: names.name("dlq"),
       retentionPeriod: cdk.Duration.days(14),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
     });
 
     // ── HITL escalation queue ───────────────────────────────────────────────
     const hitlQueue = new sqs.Queue(this, "HitlQueue", {
-      queueName: "accelerator-hitl",
+      queueName: names.name("hitl"),
       visibilityTimeout: cdk.Duration.seconds(300),
       retentionPeriod: cdk.Duration.days(7),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
@@ -115,7 +117,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // ── Lambda: Inbound RAG ─────────────────────────────────────────────────
     const inboundRagFn = new AcceleratorFunction(this, "InboundRagFn", {
       ...LAMBDA_DEFAULTS,
-      functionName: "accelerator-inbound-rag",
+      functionName: names.name("inbound-rag"),
       code: serviceCode("../services/inbound-rag"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -142,7 +144,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // ── Lambda: LLM-as-Judge ────────────────────────────────────────────────
     const llmJudgeFn = new AcceleratorFunction(this, "LlmJudgeFn", {
       ...LAMBDA_DEFAULTS,
-      functionName: "accelerator-llm-judge",
+      functionName: names.name("llm-judge"),
       timeout: cdk.Duration.seconds(45),
       code: serviceCode("../services/llm-judge"),
       handler: "src/handler.handler",
@@ -163,7 +165,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // ── Lambda: Quality Exception ───────────────────────────────────────────
     const qualityExceptionFn = new AcceleratorFunction(this, "QualityExceptionFn", {
       ...LAMBDA_DEFAULTS,
-      functionName: "accelerator-quality-exception",
+      functionName: names.name("quality-exception"),
       code: serviceCode("../services/quality-exception"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -178,7 +180,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     // ── Lambda: Feedback Loop ───────────────────────────────────────────────
     const feedbackLoopFn = new AcceleratorFunction(this, "FeedbackLoopFn", {
       ...LAMBDA_DEFAULTS,
-      functionName: "accelerator-feedback-loop",
+      functionName: names.name("feedback-loop"),
       code: serviceCode("../services/feedback-loop"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -239,6 +241,6 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       deadLetterQueue,
     };
 
-    new cdk.CfnOutput(this, "HitlQueueUrl", { value: hitlQueue.queueUrl, exportName: "accelerator-hitl-queue" });
+    new cdk.CfnOutput(this, "HitlQueueUrl", { value: hitlQueue.queueUrl, exportName: names.name("hitl-queue") });
   }
 }

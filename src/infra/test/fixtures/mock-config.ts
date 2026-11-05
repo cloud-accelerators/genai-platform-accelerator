@@ -2,6 +2,8 @@ import { AcceleratorConfig } from '../../lib/config';
 
 export const mockConfig: AcceleratorConfig = {
   region: 'eu-west-1',
+  // The resource names the tests check start with this
+  appName: 'accelerator',
   tags: { Project: 'GenAI-Accelerator', Application: 'GenAI-Platform', Owner: 'platform-team', CostCentre: 'platform-engineering', ManagedBy: 'CDK', DataClassification: 'Internal' },
   vpcId: 'vpc-12345678',
   privateSubnetIds: ['subnet-aaa111', 'subnet-bbb222'],

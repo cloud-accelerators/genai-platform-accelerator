@@ -97,7 +97,10 @@ export interface StrandsUseCaseProps {
   sharedUtilsLayer: lambda.ILayerVersion;
   vpc: ec2.IVpc;
   securityGroup: ec2.ISecurityGroup;
-  /** Shared environment variables — pass orchestrationOutputs.sharedEnv. */
+  /**
+   * Shared environment variables — pass orchestrationOutputs.sharedEnv. The agent's
+   * function name starts with its RESOURCE_PREFIX, and it searches through INBOUND_RAG_FN.
+   */
   sharedEnv: Record<string, string>;
 }
 
@@ -135,7 +138,12 @@ export class StrandsUseCase extends Construct {
   constructor(scope: Construct, id: string, props: StrandsUseCaseProps) {
     super(scope, id);
 
-    const fnName = `accelerator-strands-${props.useCaseId}`;
+    for (const name of ["RESOURCE_PREFIX", "INBOUND_RAG_FN"]) {
+      if (!props.sharedEnv[name]) {
+        throw new Error(`StrandsUseCase needs ${name} in sharedEnv; pass orchestrationOutputs.sharedEnv`);
+      }
+    }
+    const fnName = `${props.sharedEnv.RESOURCE_PREFIX}-strands-${props.useCaseId}`;
 
     this.lambdaFunction = new AcceleratorFunction(this, "AgentFn", {
       functionName: fnName,
@@ -179,7 +187,7 @@ export class StrandsUseCase extends Construct {
     }));
     this.lambdaFunction.addToRolePolicy(new iam.PolicyStatement({
       actions:   ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(stack)}:lambda:${stack.region}:${stack.account}:function:accelerator-inbound-rag`],
+      resources: [`arn:${partitionOf(stack)}:lambda:${stack.region}:${stack.account}:function:${props.sharedEnv.INBOUND_RAG_FN}`],
     }));
 
     // Apply agent-specific IAM policies to the auto-created role

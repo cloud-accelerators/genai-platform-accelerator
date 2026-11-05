@@ -13,6 +13,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
 import { partitionOf } from "../partition";
+import { ResourceNames, resourceNames } from "../names";
 
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
@@ -69,13 +70,14 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     super(scope, id, props);
 
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
+    const names = resourceNames(props.config);
 
     // ── VPC lookup ──────────────────────────────────────────────────────────
     const vpc = ec2.Vpc.fromLookup(this, "Vpc", { vpcId: props.config.vpcId });
 
     // ── S3 Buckets ──────────────────────────────────────────────────────────
     const knowledgeBucket = new s3.Bucket(this, "KnowledgeBucket", {
-      bucketName: `accelerator-knowledge-${this.account}-${this.region}`,
+      bucketName: names.global("knowledge", this.account, this.region),
       versioned: true,
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -86,7 +88,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     });
 
     const auditBucket = new s3.Bucket(this, "AuditBucket", {
-      bucketName: `accelerator-audit-${this.account}-${this.region}`,
+      bucketName: names.global("audit", this.account, this.region),
       versioned: true,
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -98,7 +100,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     });
 
     const feedbackBucket = new s3.Bucket(this, "FeedbackBucket", {
-      bucketName: `accelerator-feedback-${this.account}-${this.region}`,
+      bucketName: names.global("feedback", this.account, this.region),
       versioned: true,
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -108,7 +110,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // ── DynamoDB Tables ─────────────────────────────────────────────────────
     // Semantic cache: stores embedding vectors + validated responses
     const cacheTable = new dynamodb.Table(this, "SemanticCacheTable", {
-      tableName: "accelerator-semantic-cache",
+      tableName: names.name("semantic-cache"),
       partitionKey: { name: "cacheKey", type: dynamodb.AttributeType.STRING },
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
@@ -120,7 +122,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // TTL of 90 days — prevents unbounded accumulation at DynamoDB Standard pricing.
     // Export to S3 via DynamoDB Streams for long-term retention (roadmap item 23).
     const metricsTable = new dynamodb.Table(this, "MetricsTable", {
-      tableName: "accelerator-metrics",
+      tableName: names.name("metrics"),
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
       timeToLiveAttribute: "ttl",
@@ -137,7 +139,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // HITL table: pending human review items
     const hitlTable = new dynamodb.Table(this, "HitlTable", {
-      tableName: "accelerator-hitl-queue",
+      tableName: names.name("hitl-queue"),
       partitionKey: { name: "reviewId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
@@ -154,7 +156,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // restrict the blast radius; fine-grained egress rules can be added later.
     const lambdaSg = new ec2.SecurityGroup(this, "LambdaSecurityGroup", {
       vpc,
-      securityGroupName: "accelerator-lambda-sg",
+      securityGroupName: names.name("lambda-sg"),
       description: "Accelerator Lambda functions - private subnet, unrestricted egress",
       allowAllOutbound: true,
     });
@@ -247,10 +249,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       });
 
       const encPolicy = new opensearch.CfnSecurityPolicy(this, "OsEncryptionPolicy", {
-        name: "accelerator-enc-policy",
+        name: names.name("enc-policy"),
         type: "encryption",
         policy: JSON.stringify({
-          Rules: [{ ResourceType: "collection", Resource: ["collection/accelerator-kb"] }],
+          Rules: [{ ResourceType: "collection", Resource: [`collection/${names.name("kb")}`] }],
           AWSOwnedKey: true,
         }),
       });
@@ -258,16 +260,16 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       // Fn.sub injects the VPC endpoint ID at CloudFormation deploy time.
       // AllowFromPublic:false + SourceVPCEs restricts access to Lambda-in-VPC only.
       const netPolicy = new opensearch.CfnSecurityPolicy(this, "OsNetworkPolicy", {
-        name: "accelerator-net-policy",
+        name: names.name("net-policy"),
         type: "network",
         policy: cdk.Fn.sub(
-          '[{"Rules":[{"ResourceType":"collection","Resource":["collection/accelerator-kb"]},{"ResourceType":"dashboard","Resource":["collection/accelerator-kb"]}],"AllowFromPublic":false,"SourceVPCEs":["${AossVpceId}"]}]',
+          `[{"Rules":[{"ResourceType":"collection","Resource":["collection/${names.name("kb")}"]},{"ResourceType":"dashboard","Resource":["collection/${names.name("kb")}"]}],"AllowFromPublic":false,"SourceVPCEs":["\${AossVpceId}"]}]`,
           { AossVpceId: aossEndpoint.vpcEndpointId }
         ),
       });
 
       const collection = new opensearch.CfnCollection(this, "KnowledgeCollection", {
-        name: "accelerator-kb",
+        name: names.name("kb"),
         type: "VECTORSEARCH",
         description: "GenAI Accelerator knowledge base vector index",
       });
@@ -276,7 +278,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
       openSearchCollectionArn      = collection.attrArn;
       openSearchCollectionEndpoint = collection.attrCollectionEndpoint;
-      new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: collection.attrCollectionEndpoint, exportName: "accelerator-opensearch-endpoint" });
+      new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: collection.attrCollectionEndpoint, exportName: names.name("opensearch-endpoint") });
     }
 
     // ── ECR: Strands AgentCore Runtime container image ───────────────────────
@@ -284,7 +286,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // Run: docker build -t accelerator-strands-runtime ./src/services/runtimes/strands
     //      docker push {account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime:latest
     const strandsEcrRepo = new ecr.Repository(this, "StrandsRuntimeRepo", {
-      repositoryName: "accelerator-strands-runtime",
+      repositoryName: names.name("strands-runtime"),
       removalPolicy: cdk.RemovalPolicy.RETAIN,
       imageScanOnPush: true,
       lifecycleRules: [{ maxImageCount: 5, description: "Keep last 5 images" }],
@@ -295,20 +297,20 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // sessions. Complements ConversationStore (DynamoDB) which handles raw
     // short-term turn history for Bedrock Converse API context injection.
     const agentcoreMemory = new agentcore.Memory(this, "ConversationMemory", {
-      memoryName: "accelerator_conversation_memory",
+      memoryName: names.underscored("conversation_memory"),
       description: "Long-term memory extraction — user preferences and session summaries",
       expirationDuration: cdk.Duration.days(90),
       memoryStrategies: [
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SUMMARIZATION, {
-          strategyName: "accelerator_summarization",
+          strategyName: names.underscored("summarization"),
           namespaces: ["/accelerator/summaries/{sessionId}"],
         }),
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.USER_PREFERENCE, {
-          strategyName: "accelerator_user_preference",
+          strategyName: names.underscored("user_preference"),
           namespaces: ["/accelerator/preferences/{sessionId}"],
         }),
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SEMANTIC, {
-          strategyName: "accelerator_semantic",
+          strategyName: names.underscored("semantic"),
           namespaces: ["/accelerator/knowledge/{sessionId}"],
         }),
       ],
@@ -316,7 +318,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // Use-case registry: stores runtime config for each registered use case
     const useCaseRegistryTable = new dynamodb.Table(this, "UseCaseRegistryTable", {
-      tableName: "accelerator-use-case-registry",
+      tableName: names.name("use-case-registry"),
       partitionKey: { name: "useCaseId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
@@ -325,7 +327,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // Conversation history: multi-turn memory per user+useCase session
     const conversationTable = new dynamodb.Table(this, "ConversationTable", {
-      tableName: "accelerator-conversations",
+      tableName: names.name("conversations"),
       partitionKey: { name: "sessionId", type: dynamodb.AttributeType.STRING },
       sortKey:      { name: "turnIndex", type: dynamodb.AttributeType.NUMBER },
       timeToLiveAttribute: "ttl",
@@ -336,7 +338,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // Cost budget: daily token usage per user and global
     const costBudgetTable = new dynamodb.Table(this, "CostBudgetTable", {
-      tableName: "accelerator-cost-budgets",
+      tableName: names.name("cost-budgets"),
       partitionKey: { name: "budgetKey", type: dynamodb.AttributeType.STRING },
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
@@ -345,7 +347,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // Ingestion tracking: document processing status and chunk counts
     const ingestionTable = new dynamodb.Table(this, "IngestionTable", {
-      tableName: "accelerator-ingestion",
+      tableName: names.name("ingestion"),
       partitionKey: { name: "documentId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
@@ -365,12 +367,12 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // stack; wiring it from Orchestration makes Foundation depend on Orchestration,
     // which is a cycle. Orchestration attaches the ingestion Lambda as the consumer.
     const ingestionDlq = new sqs.Queue(this, "IngestionDlq", {
-      queueName: "accelerator-ingestion-dlq",
+      queueName: names.name("ingestion-dlq"),
       retentionPeriod: cdk.Duration.days(14),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
     });
     const ingestionQueue = new sqs.Queue(this, "IngestionQueue", {
-      queueName: "accelerator-ingestion-queue",
+      queueName: names.name("ingestion-queue"),
       // Visibility timeout must exceed the ingestion Lambda timeout (10 min) so the
       // message stays hidden while being processed and isn't re-queued mid-flight.
       visibilityTimeout: cdk.Duration.minutes(11),
@@ -384,7 +386,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     );
     new cdk.CfnOutput(this, "IngestionDlqUrl", {
       value: ingestionDlq.queueUrl,
-      exportName: "accelerator-ingestion-dlq-url",
+      exportName: names.name("ingestion-dlq-url"),
       description: "Check this queue for permanently failed document ingestion events",
     });
 
@@ -392,12 +394,12 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // Same pattern as ingestion: corrections/ writes on the feedback bucket go to SQS
     // here, and the feedback-loop Lambda in the Knowledge stack consumes them.
     const feedbackDlq = new sqs.Queue(this, "FeedbackDlq", {
-      queueName: "accelerator-feedback-dlq",
+      queueName: names.name("feedback-dlq"),
       retentionPeriod: cdk.Duration.days(14),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
     });
     const feedbackQueue = new sqs.Queue(this, "FeedbackQueue", {
-      queueName: "accelerator-feedback-queue",
+      queueName: names.name("feedback-queue"),
       // Must exceed the feedback-loop Lambda timeout (30 s).
       visibilityTimeout: cdk.Duration.seconds(60),
       deadLetterQueue: { queue: feedbackDlq, maxReceiveCount: 3 },
@@ -410,13 +412,13 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     );
     new cdk.CfnOutput(this, "FeedbackDlqUrl", {
       value: feedbackDlq.queueUrl,
-      exportName: "accelerator-feedback-dlq-url",
+      exportName: names.name("feedback-dlq-url"),
       description: "Check this queue for HITL corrections that failed to index",
     });
 
     // WebSocket connections: tracks active connectionIds with 24-hour TTL
     const wsConnectionsTable = new dynamodb.Table(this, "WsConnectionsTable", {
-      tableName: "accelerator-ws-connections",
+      tableName: names.name("ws-connections"),
       partitionKey: { name: "connectionId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: "ttl",
@@ -434,7 +436,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     let s3VectorBucketName = "";
     let s3VectorBucketArn: string | undefined;
     if (props.config.vectorStoreBackend === "s3vectors" || createKnowledgeBase) {
-      const vectorBucketLogicalName = `accelerator-vectors-${this.account}-${this.region}`;
+      const vectorBucketLogicalName = names.global("vectors", this.account, this.region);
       const vectorBucket = new s3vectors.CfnVectorBucket(this, "S3VectorBucket", {
         vectorBucketName: vectorBucketLogicalName,
       });
@@ -443,7 +445,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
       new cdk.CfnOutput(this, "S3VectorBucketName", {
         value: vectorBucketLogicalName,
-        exportName: "accelerator-s3-vector-bucket",
+        exportName: names.name("s3-vector-bucket"),
       });
     }
 
@@ -459,10 +461,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     }
     if (bedrockKnowledgeBaseId && !bedrockKnowledgeBaseDataSourceId) {
       throw new Error("bedrockKnowledgeBaseId needs bedrockKnowledgeBaseDataSourceId: " +
-        "the data source that points at the accelerator-knowledge bucket");
+        "the data source that points at the knowledge bucket");
     }
     if (createKnowledgeBase) {
-      const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config.embeddingModelId);
+      const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config.embeddingModelId, names);
       bedrockKnowledgeBaseId           = kb.knowledgeBaseId;
       bedrockKnowledgeBaseDataSourceId = kb.dataSourceId;
     }
@@ -497,10 +499,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     };
 
     // CloudFormation exports
-    new cdk.CfnOutput(this, "KnowledgeBucketName", { value: knowledgeBucket.bucketName, exportName: "accelerator-knowledge-bucket" });
-    new cdk.CfnOutput(this, "FeedbackBucketName", { value: feedbackBucket.bucketName, exportName: "accelerator-feedback-bucket" });
-    new cdk.CfnOutput(this, "StrandsEcrRepoUri", { value: strandsEcrRepo.repositoryUri, exportName: "accelerator-strands-ecr-uri" });
-    new cdk.CfnOutput(this, "AgentCoreMemoryId", { value: agentcoreMemory.memoryId, exportName: "accelerator-agentcore-memory-id" });
+    new cdk.CfnOutput(this, "KnowledgeBucketName", { value: knowledgeBucket.bucketName, exportName: names.name("knowledge-bucket") });
+    new cdk.CfnOutput(this, "FeedbackBucketName", { value: feedbackBucket.bucketName, exportName: names.name("feedback-bucket") });
+    new cdk.CfnOutput(this, "StrandsEcrRepoUri", { value: strandsEcrRepo.repositoryUri, exportName: names.name("strands-ecr-uri") });
+    new cdk.CfnOutput(this, "AgentCoreMemoryId", { value: agentcoreMemory.memoryId, exportName: names.name("agentcore-memory-id") });
   }
 
   /**
@@ -508,7 +510,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
    * Knowledge Base and an S3 data source on the knowledge bucket's documents/ prefix.
    */
   private createKnowledgeBase(knowledgeBucket: s3.IBucket, vectorBucketArn: string,
-                              embeddingModelId: string): { knowledgeBaseId: string; dataSourceId: string } {
+                              embeddingModelId: string,
+                              names: ResourceNames): { knowledgeBaseId: string; dataSourceId: string } {
     const dimension = EMBEDDING_DIMENSIONS[embeddingModelId];
     if (!dimension) {
       throw new Error(`No vector size known for embeddingModelId "${embeddingModelId}". ` +
@@ -520,7 +523,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // from the ones ingestion creates for the s3vectors backend.
     const index = new s3vectors.CfnIndex(this, "KnowledgeBaseIndex", {
       vectorBucketArn,
-      indexName:      "accelerator-bedrock-kb",
+      indexName:      names.name("bedrock-kb"),
       dataType:       "float32",
       dimension,
       distanceMetric: "cosine",
@@ -533,7 +536,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     });
 
     const role = new iam.Role(this, "KnowledgeBaseRole", {
-      roleName: `accelerator-knowledge-base-${this.region}`,
+      roleName: `${names.name("knowledge-base")}-${this.region}`,
       assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com", {
         conditions: {
           StringEquals: { "aws:SourceAccount": this.account },
@@ -557,7 +560,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     }));
 
     const kb = new bedrock.CfnKnowledgeBase(this, "KnowledgeBase", {
-      name: "accelerator-knowledge-base",
+      name: names.name("knowledge-base"),
       description: "AWS GenAI Accelerator knowledge base (vectorStoreBackend: bedrock-kb)",
       roleArn: role.roleArn,
       knowledgeBaseConfiguration: {
