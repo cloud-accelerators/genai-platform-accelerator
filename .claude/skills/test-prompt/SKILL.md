@@ -60,7 +60,7 @@ curl -X DELETE https://{API_ENDPOINT}/registry/hr-assistant-staging \
 ```
 
 **Option C — Golden dataset scoring of the new version:**
-The evaluation Lambda can't switch prompt versions, and if a dataset row has no `answer` it generates one without the use case's prompt. So run the golden questions against `hr-assistant-staging` (Option B), put each response in the row's `answer` field, upload the file to the `goldenDatasetS3Key` location and invoke `accelerator-evaluation` — see the `golden-dataset` skill. Restore the original dataset afterwards so the nightly run isn't scoring staging answers.
+The evaluation Lambda can't switch prompt versions, and if a dataset row has no `answer` it generates one without the use case's prompt. So run the golden questions against `hr-assistant-staging` (Option B), put each response in the row's `answer` field, upload the file to the `goldenDatasetS3Key` location and invoke `genai-accelerator-evaluation` — see the `golden-dataset` skill. Restore the original dataset afterwards so the nightly run isn't scoring staging answers.
 
 ## Interpreting results
 

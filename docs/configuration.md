@@ -43,12 +43,12 @@ The `Backup=enabled` tag is a **convention, not a trigger**. CDK applies the tag
 To wire up backup protection after deploying:
 
 1. Open **AWS Backup → Backup plans → Create backup plan**
-2. Choose **Build a new plan**, name it (e.g. `accelerator-daily`)
+2. Choose **Build a new plan**, name it (e.g. `genai-accelerator-daily`)
 3. Add a rule: daily schedule, 35-day retention (adjust to your RPO/RTO requirements)
 4. Under **Resource assignment**, choose **Tag-based** and add: key `Backup`, value `enabled`
 5. Save — AWS Backup will discover and protect all matching DynamoDB tables, S3 buckets, and other supported resources automatically
 
-AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (replayed from the table). The DynamoDB tables (`accelerator-conversations`, `accelerator-semantic-cache`, `accelerator-use-case-registry`, etc.) and the knowledge S3 bucket are the resources worth protecting.
+AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (replayed from the table). The DynamoDB tables (`genai-accelerator-conversations`, `genai-accelerator-semantic-cache`, `genai-accelerator-use-case-registry`, etc.) and the knowledge S3 bucket are the resources worth protecting.
 
 ---
 
@@ -77,7 +77,7 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 | `networkMode` | enum | `regional-waf` | Global only (infra) | API Gateway topology |
 | `enableBotControl` | boolean | `false` | Global only (infra) | Add AWS WAF Bot Control (common level) to the WAF ACL. A paid add-on (about $10/month plus per-request charges) aimed at browser traffic. When on, its `CategoryHttpLibrary` rule counts instead of blocking, so programmatic clients such as `curl`, SDKs and backend services still get through. Without it, the WAF still applies the common rule set and a per-IP rate limit |
 | `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
-| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix (default `accelerator-{account}`). Required for `private-alb-waf` or `frontendUrls` when `cognitoUserPoolId` is set |
+| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix (default `<appName>-{account}`). Required for `private-alb-waf` or `frontendUrls` when `cognitoUserPoolId` is set |
 
 | `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
 |---|---|---|---|---|
@@ -151,13 +151,13 @@ See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
 | `bedrockKnowledgeBaseId` | string | — | Global | Optional. An existing Knowledge Base to use, with `bedrock-kb` or `enableBedrockKnowledgeBase`, instead of creating one. |
 | `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
 
-**The Knowledge Base the stack creates** (`accelerator-knowledge-base`) stores its vectors in an `accelerator-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `foundation.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
+**The Knowledge Base the stack creates** (`genai-accelerator-knowledge-base`) stores its vectors in an `genai-accelerator-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `foundation.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
 
-**Using an existing Knowledge Base** instead: create it with an S3 data source on `accelerator-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Set both IDs in the config, then deploy.
+**Using an existing Knowledge Base** instead: create it with an S3 data source on `genai-accelerator-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Set both IDs in the config, then deploy.
 
 **How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
 
-**Ingestion status** in `accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console.
+**Ingestion status** in `genai-accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console.
 
 **Human corrections.** The feedback loop saves an approved correction as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
 
@@ -223,7 +223,7 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 | `judgeKnowledgeBaseId` is the deployment's own, and the filtered search finds nothing (documents not synced yet) | The chunks retrieval found |
 | The Knowledge Base search fails | The chunks retrieval found |
 
-Each fallback is logged by `accelerator-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
+Each fallback is logged by `genai-accelerator-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
 
 Independent grounding helps most with a separate Knowledge Base holding only authoritative content. Pointed at the deployment's own, it gives the use cases on it a second, independent search of their own documents.
 
@@ -348,7 +348,7 @@ Nightly quality evaluation schedule, golden dataset location, and which strategy
 | **Requires** | Nothing extra — uses existing Judge model | `EVALUATION_ROLE_ARN` (IAM role Bedrock assumes for S3 access, provisioned by CDK) |
 | **Input dataset** | Golden dataset read from `eval/golden-dataset.jsonl` at job time | Transformed from the same golden dataset; uploaded to `s3://{bucket}/bedrock-eval-input/{useCaseId}/{timestamp}/dataset.jsonl` each run |
 | **Results location** | CloudWatch namespace `GenAIAccelerator/Evaluation` + SNS alert on threshold breach | `s3://{bucket}/bedrock-eval-results/{useCaseId}/{timestamp}/` |
-| **Job name** | N/A | `accelerator-eval-{useCaseId}-{timestamp}` (timestamp format: `YYYYMMDDHHmm`) |
+| **Job name** | N/A | `genai-accelerator-eval-{useCaseId}-{timestamp}` (timestamp format: `YYYYMMDDHHmm`) |
 | **CloudWatch metrics** | Four score metrics per use case + alarms | `BedrockEvalJobsSubmitted` (count only) — Bedrock writes scores to S3, not CloudWatch; no alarms fire on Bedrock eval results |
 
 Use `"ragas"` when you want per-use-case RAG quality metrics flowing into CloudWatch dashboards. Use `"bedrock"` when you need managed evaluation for compliance or model comparison. Use `"both"` to get RAG-level diagnostics alongside managed benchmark scores.
@@ -364,7 +364,7 @@ Email addresses for CloudWatch alarm notifications and HITL review requests — 
 | Field | Type | Required | Scope | Description |
 |---|---|---|---|---|
 | `alarmEmailAddress` | string | Yes | Global | Email address subscribed to CloudWatch alarm notifications when the Observability stack deploys. Confirm the subscription email afterwards |
-| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `accelerator-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
+| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `genai-accelerator-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
 
 ---
 
@@ -422,7 +422,7 @@ To switch it on:
    ```
 
 3. Set `"agentcoreTracingEnabled": true` in `src/infra/config/env.<env>.json`.
-4. Redeploy the Orchestration stack: `cdk deploy AcceleratorOrchestration-<env> --context env=<env>`.
+4. Redeploy the Orchestration stack: `npx cdk deploy GenaiAcceleratorOrchestration-<env> --context env=<env>` (from `src/infra`; the stack name starts with your `appName`).
 
 Traces then appear in the CloudWatch console under **Application Signals → Transaction Search** and the trace map, alongside the Lambda and API Gateway traces.
 

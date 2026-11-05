@@ -31,10 +31,20 @@ def resource_prefix(config: dict) -> str:
     return name
 
 
+def stack_name(config: dict, kind: str, env: str) -> str:
+    """A stack name, such as GenaiAcceleratorFoundation-dev: appName in PascalCase, the kind and the environment.
+
+    Matches ResourceNames.stack in src/infra/lib/names.ts.
+    """
+    pascal = "".join(part[:1].upper() + part[1:] for part in resource_prefix(config).split("-"))
+    return f"{pascal}{kind}-{env}"
+
+
 class ResourceNames:
     """The names of one deployment's resources in an account and Region."""
 
     def __init__(self, config: dict, account: str, region: str):
+        self.config = config
         self.prefix = resource_prefix(config)
         self.account = account
         self.region = region
@@ -46,6 +56,10 @@ class ResourceNames:
     def bucket(self, kind: str) -> str:
         """The S3 bucket of a kind, such as "knowledge"; bucket names include the account and Region."""
         return f"{self.prefix}-{kind}-{self.account}-{self.region}"
+
+    def stack(self, kind: str, env: str) -> str:
+        """A stack name, such as GenaiAcceleratorFoundation-dev."""
+        return stack_name(self.config, kind, env)
 
     @property
     def vector_bucket(self) -> str:

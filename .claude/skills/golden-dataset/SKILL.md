@@ -10,7 +10,7 @@ Generate a golden dataset for RAGAS evaluation of a use case.
 The evaluation Lambda (`src/services/evaluation/src/handler.py`) runs nightly and
 scores RAG quality across four metrics. It is useless without a golden dataset.
 
-Golden dataset location: `s3://accelerator-knowledge-{account}-{region}/{goldenDatasetS3Key}` — the key is the
+Golden dataset location: `s3://genai-accelerator-knowledge-{account}-{region}/{goldenDatasetS3Key}` — the key is the
 `goldenDatasetS3Key` config field (default `eval/golden-dataset.jsonl`). The Lambda reads that one key; the
 `useCaseId` in its payload only labels the metrics and alerts.
 
@@ -62,7 +62,7 @@ chunks it retrieves:
 ```bash
 # Query your system and capture chunks (requires deployed stack)
 aws lambda invoke \
-  --function-name accelerator-inbound-rag \
+  --function-name genai-accelerator-inbound-rag \
   --cli-binary-format raw-in-base64-out \
   --payload "{\"query\": \"YOUR QUESTION HERE\", \"topK\": 5, \"indexName\": \"YOUR_INDEX\"}" \
   rag_result.json && \
@@ -81,7 +81,7 @@ Copy the relevant chunk text into the `contexts` array.
 
 ```bash
 aws s3 cp golden-dataset.jsonl \
-  s3://accelerator-knowledge-{ACCOUNT}-{REGION}/eval/golden-dataset.jsonl
+  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/eval/golden-dataset.jsonl
 ```
 
 If you changed `goldenDatasetS3Key`, upload to that key instead.
@@ -90,7 +90,7 @@ If you changed `goldenDatasetS3Key`, upload to that key instead.
 
 ```bash
 aws lambda invoke \
-  --function-name accelerator-evaluation \
+  --function-name genai-accelerator-evaluation \
   --cli-binary-format raw-in-base64-out \
   --payload "{\"useCaseId\": \"{USE_CASE_ID}\"}" \
   eval_result.json && cat eval_result.json

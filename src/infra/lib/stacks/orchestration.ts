@@ -183,6 +183,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const appConfigEnv = new appconfig.CfnEnvironment(this, "AppConfigEnv", {
       applicationId: appConfigApp.ref,
       name: props.tags.Environment ?? "dev",
+      // AppConfig deletion protection (on by default, 60 minutes) refuses to delete
+      // an environment or profile read in the last hour, so a teardown or replacement
+      // soon after use fails. The stack's own deletes bypass it; deletes made in the
+      // console or API are still protected.
+      deletionProtectionCheck: "BYPASS",
     });
 
     const circuitBreakerProfile = new appconfig.CfnConfigurationProfile(this, "CircuitBreakerProfile", {
@@ -190,6 +195,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       name: "circuit-breakers",
       locationUri: "hosted",
       type: "AWS.Freeform",
+      // See the environment above
+      deletionProtectionCheck: "BYPASS",
     });
 
     const circuitBreakerConfig = new appconfig.CfnHostedConfigurationVersion(this, "CircuitBreakerConfig", {

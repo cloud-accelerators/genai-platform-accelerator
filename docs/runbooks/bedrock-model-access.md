@@ -119,7 +119,7 @@ If a Lambda is failing with `AccessDeniedException`:
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
   --filter-pattern "AccessDeniedException" \
   --start-time $(( ($(date +%s) - 3600) * 1000 )) \
   | jq '.events[].message | fromjson | {modelId: .modelId, error: .message}'

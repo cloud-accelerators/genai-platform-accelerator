@@ -2,7 +2,7 @@
 
 ## What this is
 
-When LLM-as-Judge scores a response below `judgeConfidenceThreshold`, the response is held and a human review is requested via the `accelerator-hitl-workflow` Step Functions state machine. The workflow uses a `WAIT_FOR_TASK_TOKEN` pattern — it pauses indefinitely (up to 24 hours) waiting for a reviewer to approve or reject via the HITL Review API.
+When LLM-as-Judge scores a response below `judgeConfidenceThreshold`, the response is held and a human review is requested via the `genai-accelerator-hitl-workflow` Step Functions state machine. The workflow uses a `WAIT_FOR_TASK_TOKEN` pattern — it pauses indefinitely (up to 24 hours) waiting for a reviewer to approve or reject via the HITL Review API.
 
 The user whose query triggered escalation does **not** receive the low-confidence answer. They receive a message indicating their query is under review.
 
@@ -14,7 +14,7 @@ Reviewers interact via the HITL Review API (authenticated with Cognito or the pl
 
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-hitl-queue \
+  --table-name genai-accelerator-hitl-queue \
   --filter-expression "#s = :pending" \
   --expression-attribute-names '{"#s": "status"}' \
   --expression-attribute-values '{":pending": {"S": "PENDING"}}' \
@@ -63,10 +63,10 @@ Both actions send the Step Functions task token, which resumes the workflow and 
 The review step waits up to `hitlTimeoutHours` (default 24). If no decision is submitted in that time:
 
 - The workflow ends in its `HitlReviewTimeout` state (error `ReviewTimeout`)
-- The review stays `PENDING` in `accelerator-hitl-queue`, and can still be decided
+- The review stays `PENDING` in `genai-accelerator-hitl-queue`, and can still be decided
 - The original user is **not notified** — they remain waiting
 
-A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED` and an approved correction feeds the knowledge base. The API's response says `"userNotified": false`, and `accelerator-hitl-review-api` logs `hitl_review_window_expired`.
+A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED` and an approved correction feeds the knowledge base. The API's response says `"userNotified": false`, and `genai-accelerator-hitl-review-api` logs `hitl_review_window_expired`.
 
 A decision made in the first seconds after an escalation, before the workflow has saved its task token, gets `409` ("isn't ready for a decision yet") and the review stays `PENDING`; try again.
 
@@ -74,7 +74,7 @@ Find reviews older than the window that are still pending (replace the date with
 
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-hitl-queue \
+  --table-name genai-accelerator-hitl-queue \
   --filter-expression "#s = :pending AND createdAt < :cutoff" \
   --expression-attribute-names '{"#s": "status"}' \
   --expression-attribute-values '{":pending": {"S": "PENDING"}, ":cutoff": {"S": "2026-11-02T22:00:00"}}'
@@ -86,7 +86,7 @@ For expired reviews where the user still needs an answer: decide the review so t
 
 ## High HITL rate
 
-If the `accelerator-high-hitl-rate` CloudWatch alarm fires, the judge is escalating too many responses. Causes and fixes:
+If the `genai-accelerator-high-hitl-rate` CloudWatch alarm fires, the judge is escalating too many responses. Causes and fixes:
 
 | Cause | Fix |
 |---|---|
@@ -99,7 +99,7 @@ To check which use cases are triggering most escalations, query the metrics tabl
 
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-hitl-queue \
+  --table-name genai-accelerator-hitl-queue \
   --projection-expression "useCaseId, judgeScore" \
   | jq '[.Items[] | {uc: .useCaseId.S, score: .judgeScore.N}] | group_by(.uc) | map({useCase: .[0].uc, count: length, avgScore: (map(.score | tonumber) | add / length)})'
 ```
@@ -115,12 +115,12 @@ If the reviewer didn't receive the email notification:
 
 ```bash
 aws dynamodb get-item \
-  --table-name accelerator-hitl-queue \
+  --table-name genai-accelerator-hitl-queue \
   --key '{"reviewId": {"S": "REVIEW_ID_HERE"}}' \
   > /tmp/review.json
 
 aws lambda invoke \
-  --function-name accelerator-hitl-notifier \
+  --function-name genai-accelerator-hitl-notifier \
   --payload file:///tmp/review.json \
   /tmp/notifier-response.json
 ```

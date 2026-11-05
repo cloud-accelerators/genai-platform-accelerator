@@ -571,6 +571,12 @@ describe('AcceleratorOrchestrationStack', () => {
         });
     });
 
+    // AppConfig deletion protection would block a teardown within an hour of use
+    it('lets the stack delete its own AppConfig environment and profile', () => {
+      template.hasResourceProperties('AWS::AppConfig::Environment', { DeletionProtectionCheck: 'BYPASS' });
+      template.hasResourceProperties('AWS::AppConfig::ConfigurationProfile', { DeletionProtectionCheck: 'BYPASS' });
+    });
+
     it('creates circuit-breaker configuration profile', () => {
       template.hasResourceProperties('AWS::AppConfig::ConfigurationProfile', {
         Name: 'circuit-breakers',

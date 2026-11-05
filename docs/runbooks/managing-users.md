@@ -18,9 +18,9 @@ ENV=dev
 REGION=$(node -p "require('./src/infra/config/env.${ENV}.json').region")
 out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
           --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
-POOL=$(out AcceleratorSecurity-${ENV} UserPoolId)
-USER_TOPIC=$(out AcceleratorOrchestration-${ENV} UserTopicArn)
-EXPERT_TOPIC=$(out AcceleratorOrchestration-${ENV} ExpertTopicArn)
+POOL=$(out GenaiAcceleratorSecurity-${ENV} UserPoolId)
+USER_TOPIC=$(out GenaiAcceleratorOrchestration-${ENV} UserTopicArn)
+EXPERT_TOPIC=$(out GenaiAcceleratorOrchestration-${ENV} ExpertTopicArn)
 ```
 
 Then set the address of the user you're working on:

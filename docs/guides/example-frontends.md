@@ -23,15 +23,15 @@ The Cognito app client only sends a signed-in user back to URLs on its list, and
 
 `hitl-review` runs on port 5173 and `use-case-chat` on 5174. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
 
-Deploy the Security and Orchestration stacks:
+Deploy the Security and Orchestration stacks. Stack names start with your `appName` in PascalCase: `GenaiAccelerator…` for the default `genai-accelerator`.
 
 ```bash
 cd src/infra
-npx cdk deploy AcceleratorSecurity-dev AcceleratorOrchestration-dev --context env=dev
+npx cdk deploy GenaiAcceleratorSecurity-dev GenaiAcceleratorOrchestration-dev --context env=dev
 cd ../..
 ```
 
-The Security stack creates the sign-in domain (`accelerator-{account}`, or `cognitoUserPoolDomainPrefix`) and adds the URLs to the app client. Its outputs then include `CognitoHostedUiDomain`.
+The Security stack creates the sign-in domain (`<appName>-{account}`, or `cognitoUserPoolDomainPrefix`) and adds the URLs to the app client. Its outputs then include `CognitoHostedUiDomain`.
 
 ## 2. Create your user (once)
 
@@ -40,7 +40,9 @@ Sign-up is admin-only. Create a user for yourself with an address you can read: 
 ```bash
 export AWS_PAGER=""
 REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
-POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name AcceleratorSecurity-dev \
+APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-accelerator'")
+STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
+POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev \
   --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
 aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
   --username you@example.com --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true

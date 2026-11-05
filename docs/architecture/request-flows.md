@@ -55,7 +55,7 @@ sequenceDiagram
     RR->>LJ: validate(query, answer, sources)
     LJ-->>RR: {score: 4, passed: true}
     RR->>SC: store(useCaseId:hash(query), answer)
-    RR->>DDB: write audit record (accelerator-metrics)
+    RR->>DDB: write audit record (genai-accelerator-metrics)
     RR-->>GW: {requestId, answer, sources, judgeScore, sessionId}
     GW-->>C: 200 OK
 ```
@@ -119,9 +119,9 @@ sequenceDiagram
     QS-->>C: 200 {status: COMPLETED, answer, sources, judgeScore}
 ```
 
-Results are stored in `accelerator-async-results` with a 24-hour TTL. If the judge score is below threshold, `async-postprocessor` starts the HITL Workflow SFN before writing the final result.
+Results are stored in `genai-accelerator-async-results` with a 24-hour TTL. If the judge score is below threshold, `async-postprocessor` starts the HITL Workflow SFN before writing the final result.
 
-Results are written to `accelerator-async-results` regardless of delivery method, with a 24-hour TTL.
+Results are written to `genai-accelerator-async-results` regardless of delivery method, with a 24-hour TTL.
 
 ---
 

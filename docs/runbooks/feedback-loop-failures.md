@@ -5,8 +5,8 @@
 The feedback loop indexes human-reviewed corrections into the vector store (OpenSearch Serverless or S3 Vectors, per `vectorStoreBackend`), so future queries benefit from the corrected answer. The flow is:
 
 1. A HITL reviewer approves a review with a corrected answer via `PUT /hitl/{reviewId}` (`hitl-review-api`). The HITL record is set to `APPROVED`
-2. `hitl-review-api` writes the correction, including its `useCaseId`, to `s3://accelerator-feedback-{account}-{region}/corrections/{reviewId}.json`
-3. S3 sends an event to the `accelerator-feedback-queue` SQS queue (Foundation stack), which triggers the `accelerator-feedback-loop` Lambda (Knowledge stack). Failed messages are retried 3 times, then moved to `accelerator-feedback-dlq`
+2. `hitl-review-api` writes the correction, including its `useCaseId`, to `s3://genai-accelerator-feedback-{account}-{region}/corrections/{reviewId}.json`
+3. S3 sends an event to the `genai-accelerator-feedback-queue` SQS queue (Foundation stack), which triggers the `genai-accelerator-feedback-loop` Lambda (Knowledge stack). Failed messages are retried 3 times, then moved to `genai-accelerator-feedback-dlq`
 4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to an index named after the use case), and sets the HITL record to `RESOLVED`
 
 If this pipeline breaks, corrections accumulate without being indexed — the model keeps giving wrong answers even after a human reviewed the query.
@@ -19,7 +19,7 @@ If this pipeline breaks, corrections accumulate without being indexed — the mo
 
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-hitl-queue \
+  --table-name genai-accelerator-hitl-queue \
   --filter-expression "#s = :approved" \
   --expression-attribute-names '{"#s": "status"}' \
   --expression-attribute-values '{":approved": {"S": "APPROVED"}}' \
@@ -32,7 +32,7 @@ The Lambda moves each record from `APPROVED` to `RESOLVED`, so an `APPROVED` rec
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-feedback-loop \
+  --log-group-name /aws/lambda/genai-accelerator-feedback-loop \
   --filter-pattern "ERROR" \
   --start-time $(( ($(date +%s) - 86400) * 1000 )) \
   | jq '.events[].message | fromjson | {time: .timestamp, error: .message}'
@@ -44,18 +44,18 @@ aws logs filter-log-events \
 
 ### Corrections stuck in the dead-letter queue
 
-If the Lambda fails the same correction 3 times (for example it can't read the S3 object, the embedding call fails, or the HITL table update fails), SQS moves the message to `accelerator-feedback-dlq`. Vector store write errors are logged (`correction_index_error`) and counted (`CorrectionIndexErrors`) but do not fail the message.
+If the Lambda fails the same correction 3 times (for example it can't read the S3 object, the embedding call fails, or the HITL table update fails), SQS moves the message to `genai-accelerator-feedback-dlq`. Vector store write errors are logged (`correction_index_error`) and counted (`CorrectionIndexErrors`) but do not fail the message.
 
 **Check:**
 
 ```bash
 DLQ_URL=$(aws cloudformation list-exports \
-  --query "Exports[?Name=='accelerator-feedback-dlq-url'].Value" --output text)
+  --query "Exports[?Name=='genai-accelerator-feedback-dlq-url'].Value" --output text)
 aws sqs get-queue-attributes --queue-url "$DLQ_URL" \
   --attribute-names ApproximateNumberOfMessages
 ```
 
-**Fix:** once the cause is fixed, move the messages back to `accelerator-feedback-queue` with `aws sqs start-message-move-task --source-arn <dlq-arn>`, which redrives them to the original queue.
+**Fix:** once the cause is fixed, move the messages back to `genai-accelerator-feedback-queue` with `aws sqs start-message-move-task --source-arn <dlq-arn>`, which redrives them to the original queue.
 
 ### S3 trigger not firing
 
@@ -65,12 +65,12 @@ If the `hitl-review-api` writes a correction record to DynamoDB but no S3 file i
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-hitl-review-api \
+  --log-group-name /aws/lambda/genai-accelerator-hitl-review-api \
   --filter-pattern "s3" \
   --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
-**Fix:** if the S3 put is failing due to an IAM issue, check the `hitl-review-api` Lambda execution role has `s3:PutObject` on `accelerator-feedback-{account}-{region}/corrections/*`.
+**Fix:** if the S3 put is failing due to an IAM issue, check the `hitl-review-api` Lambda execution role has `s3:PutObject` on `genai-accelerator-feedback-{account}-{region}/corrections/*`.
 
 ### Vector store write failure
 
@@ -89,11 +89,11 @@ The Lambda read and embedded the correction but failed to write it to the vector
 
 ```bash
 aws lambda invoke \
-  --function-name accelerator-feedback-loop \
+  --function-name genai-accelerator-feedback-loop \
   --payload '{
     "Records": [{
       "s3": {
-        "bucket": {"name": "accelerator-feedback-{account}-{region}"},
+        "bucket": {"name": "genai-accelerator-feedback-{account}-{region}"},
         "object": {"key": "corrections/test-correction.json"}
       }
     }]
@@ -105,13 +105,13 @@ aws lambda invoke \
 
 ### Embedding model failure
 
-`get_embedding` calls the embedding model (`embeddingModelId`) for the corrected answer. If the model is throttled or unavailable, the Lambda fails the message, SQS retries it, and after 3 failures it lands in `accelerator-feedback-dlq`. The HITL record stays `APPROVED`.
+`get_embedding` calls the embedding model (`embeddingModelId`) for the corrected answer. If the model is throttled or unavailable, the Lambda fails the message, SQS retries it, and after 3 failures it lands in `genai-accelerator-feedback-dlq`. The HITL record stays `APPROVED`.
 
 **Check logs for Bedrock errors:**
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-feedback-loop \
+  --log-group-name /aws/lambda/genai-accelerator-feedback-loop \
   --filter-pattern "ThrottlingException" \
   --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
@@ -128,11 +128,11 @@ If a correction is stuck and the root cause is fixed, re-trigger it by re-upload
 REVIEW_ID="review-abc123"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 REGION=$(aws configure get region)
-BUCKET="accelerator-feedback-${ACCOUNT}-${REGION}"
+BUCKET="genai-accelerator-feedback-${ACCOUNT}-${REGION}"
 
 # Get the correction from DynamoDB
 aws dynamodb get-item \
-  --table-name accelerator-hitl-queue \
+  --table-name genai-accelerator-hitl-queue \
   --key "{\"reviewId\":{\"S\":\"${REVIEW_ID}\"}}" \
   | jq '.Item | {
       reviewId: .reviewId.S,
@@ -156,7 +156,7 @@ After the Lambda runs, the HITL record should be `RESOLVED` and the log should s
 
 ```bash
 aws s3vectors get-vectors \
-  --vector-bucket-name "accelerator-vectors-${ACCOUNT}-${REGION}" \
+  --vector-bucket-name "genai-accelerator-vectors-${ACCOUNT}-${REGION}" \
   --index-name hr-policies \
   --keys "correction-${REVIEW_ID}" \
   --return-metadata

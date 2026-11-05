@@ -41,3 +41,17 @@ describe('resource names follow appName', () => {
     expect(all).toContain('"AgentRuntimeName":"genai_sandbox_strands_agent"');
   });
 });
+
+describe('stack names follow appName', () => {
+  it.each([
+    ['genai-accelerator',  'GenaiAccelerator'],
+    ['gen-ai-accelerator', 'GenAiAccelerator'],
+    // The names stacks had before appName existed
+    ['accelerator',        'Accelerator'],
+  ])('%s gives %sFoundation-test and the rest', (appName, pascal) => {
+    const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, appName }, 'test', TEST_ENV);
+    expect(Object.values(stacks).map(s => s.stackName)).toEqual(
+      ['Foundation', 'Security', 'Knowledge', 'Orchestration', 'Observability', 'UseCases']
+        .map(kind => `${pascal}${kind}-test`));
+  });
+});

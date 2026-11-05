@@ -171,11 +171,11 @@ Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and star
 
 ```bash
 aws s3 cp ./hr-docs/ \
-  s3://accelerator-knowledge-{ACCOUNT}-{REGION}/documents/hr-assistant/ \
+  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/documents/hr-assistant/ \
   --recursive
 ```
 
-The ingestion Lambda triggers automatically on upload — it chunks, embeds (Titan Embed Text v2), and indexes into the configured vector store. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
+The ingestion Lambda triggers automatically on upload — it chunks, embeds (Titan Embed Text v2), and indexes into the configured vector store. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
 
 **2. Write your system prompt**
 
@@ -255,7 +255,7 @@ Each `strands` use case runs in one of two places, chosen by its registry record
 
 To deploy as AgentCore Runtime, build the image and push it to ECR, then update the Runtime. The full steps, including the ECR login and why `cdk deploy` alone doesn't pick up a new image, are in [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md):
 ```bash
-ECR_URI={ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/accelerator-strands-runtime
+ECR_URI={ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/genai-accelerator-strands-runtime
 aws ecr get-login-password --region {REGION} | docker login --username AWS --password-stdin $ECR_URI
 docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands
 docker push ${ECR_URI}:latest
@@ -378,7 +378,7 @@ The WebSocket API only exists where it can be secured. API Gateway can't make a 
 
 ### How to use it
 
-**Step 1 — Connect** to the WebSocket URL (exported as `AcceleratorOrchestration-{env}.WsApiUrl`), signed in the same way as the REST API:
+**Step 1 — Connect** to the WebSocket URL (exported as `GenaiAcceleratorOrchestration-{env}.WsApiUrl`), signed in the same way as the REST API:
 
 - `cognito` and `oidc` auth modes: pass the same token you send to the REST API, the Cognito ID token or your IdP's token, as the `token` query parameter. Browsers can't set headers on a WebSocket connection.
 - `iam` auth mode: sign the connection request with SigV4, as for the REST API.
@@ -422,7 +422,7 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-assistant" \
   "requestId":  "uuid",
   "useCaseId":  "research-assistant",
   "answer":     "The 2024 annual report highlights...",
-  "sources":    ["s3://accelerator-knowledge-.../annual-report-2024.pdf"],
+  "sources":    ["s3://genai-accelerator-knowledge-.../annual-report-2024.pdf"],
   "judgeScore": 4,
   "status":     "COMPLETED"
 }
@@ -517,7 +517,7 @@ A custom judge prompt must return the same JSON as the default ones: `score`, `r
 import { AcceleratorPrompt, SimpleRagUseCase } from "../constructs";
 
 const hrPrompt = new AcceleratorPrompt(this, "HrSystemPrompt", {
-  name: "accelerator-hr-assistant",
+  name: "genai-accelerator-hr-assistant",
   templateText: [
     "You are a trusted HR assistant for {{useCaseId}}.",
     "Answer ONLY from the provided HR policy documents.",
@@ -591,7 +591,7 @@ Configure in `infra/config/env.dev.json` before deploying:
 }
 ```
 
-Changes require a redeploy of the Orchestration stack (`npx cdk deploy AcceleratorOrchestration-dev --context env=dev`). For an emergency increase without a redeploy, deploy a new version of the circuit-breaker flags in AppConfig with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget`; it takes effect within about 15 seconds. See [Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase).
+Changes require a redeploy of the Orchestration stack (`npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev`). For an emergency increase without a redeploy, deploy a new version of the circuit-breaker flags in AppConfig with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget`; it takes effect within about 15 seconds. See [Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase).
 
 ### Setting a per-use-case budget
 
@@ -607,7 +607,7 @@ Omit `dailyTokenBudget` (or set it to `0`) to remove the cap.
 
 ### Monitoring usage
 
-Budget counters live in the `accelerator-cost-budgets` DynamoDB table, keyed by scope and UTC date:
+Budget counters live in the `genai-accelerator-cost-budgets` DynamoDB table, keyed by scope and UTC date:
 
 | Budget key | Scope |
 |---|---|

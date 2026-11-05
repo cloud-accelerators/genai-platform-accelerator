@@ -23,7 +23,7 @@ aws apigateway delete-api-key --api-key {KEY_ID}
 **2. Check what the key was used for:**
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
   --filter-pattern "{$.apiKeyId = \"KEY_ID\"}" \
   --start-time $(( ($(date +%s) - 604800) * 1000 )) \
   | jq '.events[].message | fromjson | {time: .timestamp, query: .query, userId: .userId}'
@@ -62,7 +62,7 @@ aws cognito-idp admin-disable-user \
 **3. Check audit log for requests made under the compromised session:**
 ```bash
 aws dynamodb query \
-  --table-name accelerator-metrics \
+  --table-name genai-accelerator-metrics \
   --index-name userId-index \
   --key-condition-expression "userId = :uid" \
   --expression-attribute-values '{":uid": {"S": "AFFECTED_USER_ID"}}' \
@@ -84,7 +84,7 @@ aws cognito-idp admin-enable-user \
 **1. Check for anomalous users in the audit log:**
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-cost-budgets \
+  --table-name genai-accelerator-cost-budgets \
   --filter-expression "begins_with(budgetKey, :prefix)" \
   --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
   | jq '.Items | sort_by(.tokensUsed.N | tonumber) | reverse | .[0:10]'
@@ -94,7 +94,7 @@ aws dynamodb scan \
 ```bash
 # Set token count to exceed per-user budget — blocks immediately
 aws dynamodb update-item \
-  --table-name accelerator-cost-budgets \
+  --table-name genai-accelerator-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"user:ABUSER_ID:$(date -u +%Y-%m-%d)\"}}" \
   --update-expression "SET tokensUsed = :max" \
   --expression-attribute-values "{\":max\":{\"N\":\"999999999\"}}"
@@ -102,7 +102,7 @@ aws dynamodb update-item \
 
 **3. For sustained abuse, add a WAF rule to block the source IP:**
 
-Go to **AWS WAF → Web ACLs → accelerator-waf → Rules → Add rule → IP set rule**.
+Go to **AWS WAF → Web ACLs → genai-accelerator-waf → Rules → Add rule → IP set rule**.
 
 ---
 
@@ -113,7 +113,7 @@ The WAF rate-based rule blocks IPs exceeding the configured threshold. Check wha
 ```bash
 aws wafv2 get-sampled-requests \
   --web-acl-arn {WAF_ACL_ARN} \
-  --rule-metric-name accelerator-rate-limit \
+  --rule-metric-name RateLimit \
   --scope REGIONAL \
   --time-window Start=$(( $(date +%s) - 3600 )),End=$(date +%s) \
   --max-items 100
@@ -130,7 +130,7 @@ If the blocked traffic is legitimate (e.g. a batch integration), temporarily rai
 **1. Check guardrail logs for prompt injection blocks:**
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
   --filter-pattern "prompt_attack" \
   --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
@@ -151,4 +151,4 @@ aws logs filter-log-events \
 1. Document what happened, when it was detected, and what actions were taken
 2. Review CloudTrail for the same period — check for IAM or config changes that coincide with the incident
 3. Rotate any credentials that were or may have been exposed (Jira tokens, Slack webhooks, API keys)
-4. Review the `accelerator-metrics` audit log for the affected time window to understand the full scope
+4. Review the `genai-accelerator-metrics` audit log for the affected time window to understand the full scope

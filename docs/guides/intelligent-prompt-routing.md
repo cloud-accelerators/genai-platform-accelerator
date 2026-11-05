@@ -55,7 +55,7 @@ const novaProfile = (id: string) =>
 
 const promptRouter = new bedrock.CfnIntelligentPromptRouter(
   this, "PromptRouter", {
-    promptRouterName: "accelerator-prompt-router",
+    promptRouterName: "genai-accelerator-prompt-router",
     description:      "Routes prompts between Nova Lite and Nova Pro",
     // Both models must be from the same family — mixing Nova and Llama is
     // rejected by Bedrock at deploy time.
@@ -106,7 +106,7 @@ The fallback doesn't have to be from the router's model family. The default Clau
 ## Step 3 — Redeploy
 
 ```bash
-cd src/infra && npx cdk deploy AcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
 ```
 
 Only the orchestration stack needs redeploying — `BEDROCK_MODEL_ID` flows into all Lambda environment variables via `sharedEnv`.
@@ -133,7 +133,7 @@ Each routed invocation emits a structured log event (values are illustrative):
 }
 ```
 
-Search for `prompt_routing_resolved` in the `accelerator-runtime-router` log group in CloudWatch Logs Insights:
+Search for `prompt_routing_resolved` in the `genai-accelerator-runtime-router` log group in CloudWatch Logs Insights:
 
 ```
 fields @timestamp, requested, invoked
@@ -144,7 +144,7 @@ fields @timestamp, requested, invoked
 
 ### Check the audit log
 
-The `accelerator-metrics` DynamoDB table records `modelId` per request. When routing is active, `modelId` shows the resolved model (e.g. Nova Lite), not the router ARN. This gives accurate per-model cost attribution in the audit trail.
+The `genai-accelerator-metrics` DynamoDB table records `modelId` per request. When routing is active, `modelId` shows the resolved model (e.g. Nova Lite), not the router ARN. This gives accurate per-model cost attribution in the audit trail.
 
 ---
 
@@ -157,7 +157,7 @@ Failure counters reset at UTC midnight. To check the current failure count:
 ```bash
 ROUTER_ARN="arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example"
 aws dynamodb get-item \
-  --table-name accelerator-cost-budgets \
+  --table-name genai-accelerator-cost-budgets \
   --key '{"budgetKey": {"S": "model-failure:'"${ROUTER_ARN}"':'"$(date -u +%Y-%m-%d)"'"}}'
 ```
 

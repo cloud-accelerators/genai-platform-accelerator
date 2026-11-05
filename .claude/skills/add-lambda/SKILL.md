@@ -70,7 +70,7 @@ Add to the appropriate stack in `src/infra/lib/stacks/`:
 ```typescript
 const myFn = new AcceleratorFunction(this, "MyFn", {
   ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS (incl. logGroupRetention) + VPC settings
-  functionName: "accelerator-{name}",
+  functionName: names.name("{name}"),   // starts with appName (lib/names.ts)
   code: serviceCode("../services/{name}"),           // lib/service-code.ts
   handler: "src/handler.handler",
   layers: [powertoolsLayer, sharedUtilsLayer(this)],   // lib/shared-utils-layer.ts
@@ -107,7 +107,7 @@ os.environ.update({
 
 def _ctx():
     ctx = MagicMock()
-    ctx.function_name = "accelerator-{name}"
+    ctx.function_name = "genai-accelerator-{name}"
     return ctx
 
 

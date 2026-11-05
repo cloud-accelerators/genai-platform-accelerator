@@ -1,6 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import { AcceleratorConfig, stackTags } from "./config";
 import { LogGroupRemovalPolicy } from "./log-group-removal";
+import { resourceNames } from "./names";
 import { AcceleratorFoundationStack } from "./stacks/foundation";
 import { AcceleratorKnowledgeStack } from "./stacks/knowledge";
 import { AcceleratorObservabilityStack } from "./stacks/observability";
@@ -35,18 +36,20 @@ export function addAcceleratorStacks(
   // Every log group in every stack is kept or deleted with its stack per config
   cdk.Aspects.of(app).add(new LogGroupRemovalPolicy(config.retainLogsOnDelete ?? false));
 
+  const names = resourceNames(config);
+
   // Project defaults to appName; Environment always comes from --context env=dev/prod
   const tags = stackTags(config, env);
 
   // ── Stack 1: Foundation ──────────────────────────────────────────────────────
-  const foundation = new AcceleratorFoundationStack(app, `AcceleratorFoundation-${env}`, {
+  const foundation = new AcceleratorFoundationStack(app, names.stack("Foundation", env), {
     env: awsEnv,
     config,
     tags,
   });
 
   // ── Stack 2: Security ────────────────────────────────────────────────────────
-  const security = new AcceleratorSecurityStack(app, `AcceleratorSecurity-${env}`, {
+  const security = new AcceleratorSecurityStack(app, names.stack("Security", env), {
     env: awsEnv,
     config,
     tags,
@@ -55,7 +58,7 @@ export function addAcceleratorStacks(
   security.addStackDependency(foundation);
 
   // ── Stack 3: Knowledge (RAG pipeline) ───────────────────────────────────────
-  const knowledge = new AcceleratorKnowledgeStack(app, `AcceleratorKnowledge-${env}`, {
+  const knowledge = new AcceleratorKnowledgeStack(app, names.stack("Knowledge", env), {
     env: awsEnv,
     config,
     tags,
@@ -65,7 +68,7 @@ export function addAcceleratorStacks(
   knowledge.addStackDependency(security);
 
   // ── Stack 4: Orchestration ───────────────────────────────────────────────────
-  const orchestration = new AcceleratorOrchestrationStack(app, `AcceleratorOrchestration-${env}`, {
+  const orchestration = new AcceleratorOrchestrationStack(app, names.stack("Orchestration", env), {
     env: awsEnv,
     config,
     tags,
@@ -76,7 +79,7 @@ export function addAcceleratorStacks(
   orchestration.addStackDependency(knowledge);
 
   // ── Stack 5: Observability ───────────────────────────────────────────────────
-  const observability = new AcceleratorObservabilityStack(app, `AcceleratorObservability-${env}`, {
+  const observability = new AcceleratorObservabilityStack(app, names.stack("Observability", env), {
     env: awsEnv,
     config,
     tags,
@@ -90,7 +93,7 @@ export function addAcceleratorStacks(
   // Deploys the agent Lambdas and registers all use cases in DynamoDB via CDK constructs.
   // Skip this stack for production deployments; register your own use cases via the
   // REST API (POST /registry) or add your own constructs alongside these examples.
-  const useCases = new AcceleratorUseCasesStack(app, `AcceleratorUseCases-${env}`, {
+  const useCases = new AcceleratorUseCasesStack(app, names.stack("UseCases", env), {
     env: awsEnv,
     config,
     tags,

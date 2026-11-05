@@ -9,7 +9,7 @@ Troubleshoot a document ingestion failure or stuck ingestion.
 
 1. Ask: which document (S3 key or filename), which use case, which environment, and which `vectorStoreBackend` (opensearch / s3vectors / bedrock-kb)
 
-The flow is: S3 PutObject under `documents/` → `accelerator-ingestion-queue` (SQS) → ingestion Lambda → vector store. Failed messages retry 3 times, then land in `accelerator-ingestion-dlq`.
+The flow is: S3 PutObject under `documents/` → `genai-accelerator-ingestion-queue` (SQS) → ingestion Lambda → vector store. Failed messages retry 3 times, then land in `genai-accelerator-ingestion-dlq`.
 2. Generate the queries below — provide as copy-pasteable blocks
 3. When the user pastes results back, diagnose and suggest the fix
 
@@ -18,7 +18,7 @@ The flow is: S3 PutObject under `documents/` → `accelerator-ingestion-queue` (
 ```bash
 # Scan for the document by S3 key (replace {KEY} with actual key)
 aws dynamodb scan \
-  --table-name accelerator-ingestion \
+  --table-name genai-accelerator-ingestion \
   --filter-expression "contains(s3Key, :key)" \
   --expression-attribute-values '{":key":{"S":"{KEY}"}}' \
   --region {REGION} \
@@ -44,17 +44,17 @@ print(f'Total: {data[\"Count\"]} records')
 
 ```
 fields @timestamp, @message, @logStream
-| filter @logStream like /accelerator-ingestion/
+| filter @logStream like /genai-accelerator-ingestion/
 | filter @message like "{FILENAME}"
 | sort @timestamp desc
 | limit 50
 ```
-Run against log group: `/aws/lambda/accelerator-ingestion`
+Run against log group: `/aws/lambda/genai-accelerator-ingestion`
 
 **Also check for errors in the last hour:**
 ```
 fields @timestamp, @message
-| filter @logStream like /accelerator-ingestion/
+| filter @logStream like /genai-accelerator-ingestion/
 | filter level = "ERROR" or @message like "ERROR" or @message like "Exception"
 | sort @timestamp desc
 | limit 20
@@ -64,18 +64,18 @@ fields @timestamp, @message
 
 ```bash
 aws s3api get-bucket-notification-configuration \
-  --bucket accelerator-knowledge-{ACCOUNT}-{REGION} \
+  --bucket genai-accelerator-knowledge-{ACCOUNT}-{REGION} \
   --region {REGION} \
   --query 'QueueConfigurations'
 ```
 
-**Expected:** a rule for prefix `documents/` pointing to `accelerator-ingestion-queue`.
-**If empty:** the notification lives in the Foundation stack — redeploy `AcceleratorFoundation-{env}`. The queue → Lambda event source mapping lives in `AcceleratorOrchestration-{env}`.
+**Expected:** a rule for prefix `documents/` pointing to `genai-accelerator-ingestion-queue`.
+**If empty:** the notification lives in the Foundation stack — redeploy `GenaiAcceleratorFoundation-{env}`. The queue → Lambda event source mapping lives in `GenaiAcceleratorOrchestration-{env}`.
 
 ```bash
 # Messages that failed 3 times
 aws sqs get-queue-attributes \
-  --queue-url $(aws sqs get-queue-url --queue-name accelerator-ingestion-dlq --query QueueUrl --output text --region {REGION}) \
+  --queue-url $(aws sqs get-queue-url --queue-name genai-accelerator-ingestion-dlq --query QueueUrl --output text --region {REGION}) \
   --attribute-names ApproximateNumberOfMessages \
   --region {REGION}
 ```
@@ -117,7 +117,7 @@ python3 src/scripts/seed_knowledge_base.py \
 
 ```bash
 aws dynamodb get-item \
-  --table-name accelerator-use-case-registry \
+  --table-name genai-accelerator-use-case-registry \
   --key '{"useCaseId":{"S":"{USE_CASE_ID}"}}' \
   --region {REGION} \
   --query 'Item.knowledgeIndexName'
@@ -136,7 +136,7 @@ The document must be uploaded to `documents/{USE_CASE_ID}/` — the prefix deter
 | No ingestion record at all | S3 prefix wrong — not under `documents/` | Re-upload to `s3://.../documents/{USE_CASE_ID}/filename` |
 | Status stuck at PROCESSING | Lambda timeout (>10 min for large PDF) | Check file size — split large PDFs or increase Lambda timeout in CDK |
 | OpenSearch connection timeout | VPC routing issue | Check Lambda security group has outbound to OpenSearch collection endpoint |
-| Messages in `accelerator-ingestion-dlq` | Same document failed 3 times | Fix the cause from the FAILED record, then re-trigger below |
+| Messages in `genai-accelerator-ingestion-dlq` | Same document failed 3 times | Fix the cause from the FAILED record, then re-trigger below |
 
 ## Re-trigger ingestion manually
 
@@ -145,8 +145,8 @@ If the S3 event was missed or the message went to the DLQ, re-trigger by copying
 ```bash
 # Re-trigger by copying object to itself (generates new PutObject event)
 aws s3 cp \
-  s3://accelerator-knowledge-{ACCOUNT}-{REGION}/documents/{USE_CASE_ID}/{FILENAME} \
-  s3://accelerator-knowledge-{ACCOUNT}-{REGION}/documents/{USE_CASE_ID}/{FILENAME} \
+  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/documents/{USE_CASE_ID}/{FILENAME} \
+  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/documents/{USE_CASE_ID}/{FILENAME} \
   --metadata-directive REPLACE \
   --region {REGION}
 ```

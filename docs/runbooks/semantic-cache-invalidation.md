@@ -2,7 +2,7 @@
 
 ## What this is
 
-The semantic cache (`accelerator-semantic-cache` DynamoDB table) stores validated answers keyed by a hash of `{namespace}:{query}` with an embedding similarity check on retrieval. Answers are scoped per use case namespace — the HR assistant cache doesn't affect contract review.
+The semantic cache (`genai-accelerator-semantic-cache` DynamoDB table) stores validated answers keyed by a hash of `{namespace}:{query}` with an embedding similarity check on retrieval. Answers are scoped per use case namespace — the HR assistant cache doesn't affect contract review.
 
 The cache is permanent — there is no TTL. A cached answer remains until explicitly removed. This means stale answers can be served to users after a knowledge base update.
 
@@ -23,7 +23,7 @@ Count cached entries per use case namespace:
 
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-semantic-cache \
+  --table-name genai-accelerator-semantic-cache \
   --projection-expression "cacheKey, useCaseId, #q, cachedAt" \
   --expression-attribute-names '{"#q": "query"}' \
   | jq '.Items | group_by(.useCaseId.S) | map({namespace: .[0].useCaseId.S, count: length})'
@@ -33,7 +33,7 @@ View specific cached entries for a use case:
 
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-semantic-cache \
+  --table-name genai-accelerator-semantic-cache \
   --filter-expression "useCaseId = :uid" \
   --expression-attribute-values '{":uid": {"S": "hr-assistant"}}' \
   --projection-expression "cacheKey, #q, cachedAt" \
@@ -48,7 +48,7 @@ There is no single-command namespace clear — DynamoDB requires deleting items 
 
 ```bash
 USE_CASE_ID="hr-assistant"
-TABLE="accelerator-semantic-cache"
+TABLE="genai-accelerator-semantic-cache"
 
 # Get all cache keys for the use case
 KEYS=$(aws dynamodb scan \
@@ -72,7 +72,7 @@ done
 ## Invalidating the entire cache
 
 ```bash
-TABLE="accelerator-semantic-cache"
+TABLE="genai-accelerator-semantic-cache"
 
 KEYS=$(aws dynamodb scan \
   --table-name ${TABLE} \

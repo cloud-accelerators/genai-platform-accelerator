@@ -100,8 +100,8 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | **Security** | WAF, Cognito, API Gateway REST, API Gateway WebSocket, Bedrock Guardrails |
 | **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, semantic-cache |
 | **Runtimes** | simple-rag *(sync)*, strands *(async via SFN)*, pipeline *(async via SFN)* |
-| **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `accelerator-agent-execution` SFN |
-| **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `accelerator-hitl-workflow` SFN |
+| **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `genai-accelerator-agent-execution` SFN |
+| **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `genai-accelerator-hitl-workflow` SFN |
 | **Knowledge** | ingestion, inbound-rag, OpenSearch Serverless, S3 |
 | **Evaluation** | evaluation Lambda, llm-judge, `eval/golden-dataset.jsonl` (RAGAS format) |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
@@ -114,15 +114,15 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 
 | Table | Purpose | Key Schema |
 |---|---|---|
-| `accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` |
-| `accelerator-metrics` | Immutable audit log per request | `pk=REQUEST#{id}` · `sk=timestamp` |
-| `accelerator-hitl-queue` | Pending human reviews | `reviewId` |
-| `accelerator-use-case-registry` | Use case configuration + runtime routing | `useCaseId` |
-| `accelerator-conversations` | Multi-turn session history | `sessionId` · `turnIndex` |
-| `accelerator-cost-budgets` | Per-use-case daily token counters | `budgetKey` (date-scoped) |
-| `accelerator-ingestion` | Document ingestion status | `documentId` |
-| `accelerator-async-results` | Async agent execution results (TTL 24 h) | `requestId` |
-| `accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24 h) | `connectionId` |
+| `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` |
+| `genai-accelerator-metrics` | Immutable audit log per request | `pk=REQUEST#{id}` · `sk=timestamp` |
+| `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
+| `genai-accelerator-use-case-registry` | Use case configuration + runtime routing | `useCaseId` |
+| `genai-accelerator-conversations` | Multi-turn session history | `sessionId` · `turnIndex` |
+| `genai-accelerator-cost-budgets` | Per-use-case daily token counters | `budgetKey` (date-scoped) |
+| `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
+| `genai-accelerator-async-results` | Async agent execution results (TTL 24 h) | `requestId` |
+| `genai-accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24 h) | `connectionId` |
 
 ---
 

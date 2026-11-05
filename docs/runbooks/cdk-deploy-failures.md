@@ -2,7 +2,7 @@
 
 ## What this is
 
-What to do when `cdk deploy` fails: finding the real error, what the stack's state means, what a failed attempt can leave behind, and fixes for errors already seen on a first deploy. Commands use `eu-west-2` and `AcceleratorOrchestration-dev`; substitute your Region and stack.
+What to do when `cdk deploy` fails: finding the real error, what the stack's state means, what a failed attempt can leave behind, and fixes for errors already seen on a first deploy. Commands use `eu-west-2` and `GenaiAcceleratorOrchestration-dev`; substitute your Region and stack.
 
 ---
 
@@ -12,7 +12,7 @@ A failed create lists many failed resources, but only the first one is the cause
 
 ```bash
 aws cloudformation describe-stack-events --region eu-west-2 \
-  --stack-name AcceleratorOrchestration-dev \
+  --stack-name GenaiAcceleratorOrchestration-dev \
   --query "StackEvents[?contains(ResourceStatus,'FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason]" \
   --output text | sort | head -3
 ```
@@ -27,7 +27,7 @@ If `cdk deploy` failed before creating anything, with "Early validation failed f
 
 ```bash
 aws cloudformation describe-stacks --region eu-west-2 \
-  --stack-name AcceleratorOrchestration-dev --query "Stacks[0].StackStatus" --output text
+  --stack-name GenaiAcceleratorOrchestration-dev --query "Stacks[0].StackStatus" --output text
 ```
 
 | State | Meaning | What to do |
@@ -42,9 +42,9 @@ To delete an empty stack (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with no re
 
 ```bash
 aws cloudformation list-stack-resources --region eu-west-2 \
-  --stack-name AcceleratorOrchestration-dev --query "length(StackResourceSummaries)"   # expect 0
-aws cloudformation delete-stack --region eu-west-2 --stack-name AcceleratorOrchestration-dev
-aws cloudformation wait stack-delete-complete --region eu-west-2 --stack-name AcceleratorOrchestration-dev
+  --stack-name GenaiAcceleratorOrchestration-dev --query "length(StackResourceSummaries)"   # expect 0
+aws cloudformation delete-stack --region eu-west-2 --stack-name GenaiAcceleratorOrchestration-dev
+aws cloudformation wait stack-delete-complete --region eu-west-2 --stack-name GenaiAcceleratorOrchestration-dev
 ```
 
 ---
@@ -57,8 +57,8 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 
 | Leftover | When | What to do |
 |---|---|---|
-| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/accelerator/api-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
-| `/aws/bedrock-agentcore/runtimes/accelerator_strands_agent-*` | Always; AgentCore creates it, not the stack | Leave it. The next Runtime gets a new ID, so there's no clash |
+| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/genai-accelerator/api-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
+| `/aws/bedrock-agentcore/runtimes/genai_accelerator_strands_agent-*` | Always; AgentCore creates it, not the stack | Leave it. The next Runtime gets a new ID, so there's no clash |
 | Foundation buckets, tables, ECR repository, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
 
 Find accelerator log groups and check one is empty before deleting it:
@@ -76,13 +76,14 @@ aws logs delete-log-group --region eu-west-2 --log-group-name <name>
 
 | Error | Cause | Fix |
 |---|---|---|
-| `Function code combined with layers exceeds the maximum allowed size of 262144000 bytes` | A Lambda's package plus layers is over 250 MB unzipped, usually from bundling a `requirements.txt` the function doesn't need | Bundle only what the handler imports. The Strands fallback Lambda ships just `handler.py` (#21). `accelerator-strands-research-assistant` is close to the limit; if it goes over, move it to a container image |
+| `Function code combined with layers exceeds the maximum allowed size of 262144000 bytes` | A Lambda's package plus layers is over 250 MB unzipped, usually from bundling a `requirements.txt` the function doesn't need | Bundle only what the handler imports. The Strands fallback Lambda ships just `handler.py` (#21). `genai-accelerator-strands-research-assistant` is close to the limit; if it goes over, move it to a container image |
 | `X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination` | `agentcoreTracingEnabled: true` in an account without CloudWatch Transaction Search | Enable Transaction Search ([Enabling AgentCore tracing](../configuration.md#enabling-agentcore-tracing)), or set the flag back to `false` |
 | `CloudWatch Logs role ARN must be set in account settings to enable logging` (on `Api/AcceleratorApi/DeploymentStage.v1`) | The account has no API Gateway CloudWatch Logs role for the Region | Set it once: [Getting Started step 4](../../README.md#4-bootstrap-cdk-and-check-account-settings-first-time-only), then retry |
 | `Resource of type 'AWS::Logs::LogGroup' with identifier '…' already exists` | A kept log group from an earlier failed attempt | Delete it if empty (Step 3) |
 | `Cannot delete export <stack>:ExportsOutput… as it is in use by <other stack>` | A code change removed a cross-stack reference. CDK deploys the exporting stack first and tries to drop the export while the deployed importing stack still uses it | Deploy the importing stack on its own first, which stops it importing the value: `cdk deploy <importing stack> --exclusively --context env=<env>`. Then deploy the exporting stack to drop the export |
 | `Cannot update export <stack>:ExportsOutput… as it is in use by <other stack>` | A value one stack exports to another changed, for example a layer or other resource that's replaced on deploy. Exports can't change while in use | Don't share changing resources between stacks: build them in each stack, as `sharedUtilsLayer(this)` does. If one is already shared, move it into the consumers, deploy each consumer with `--exclusively`, then deploy the exporting stack |
 | `TSError: ⨯ Unable to compile TypeScript` … `Cannot find module 'aws-cdk-lib'` (in `bin/app.ts`) | The shared `node_modules` at the repository root lost the CDK packages, usually because `npm ci` or `npm install` ran inside a frontend folder or `src/infra`: the repository is one npm workspace, and that reinstalls only the folder's packages | Run `npm ci` at the repository root, then run `cdk` again |
+| `Environment dev is actively being used in your Application and cannot be deleted` or `Configuration Profile circuit-breakers is actively being used` (on `AppConfigEnv` / `CircuitBreakerProfile`, when deleting or replacing the Orchestration stack) | AppConfig deletion protection, on by default in every account: it refuses to delete an environment or profile read in the last 60 minutes (`aws appconfig get-account-settings`). The circuit breaker reads them on every request. Stacks deployed before the fix set `DeletionProtectionCheck: BYPASS` on both | Wait an hour after the last request, then delete again (the teardown script skips what's already gone). Or deploy the current Orchestration stack first, which sets the bypass. Deletes made in the console or API stay protected |
 | `ExpiredToken` / `The SSO session associated with this profile has expired` | AWS SSO session expired mid-deploy | `aws sso login --profile <profile>` and deploy again; CloudFormation carries on or rolls back by itself |
 | `StackAccountRegionNotSpecified` … `Cannot retrieve value from context provider vpc-provider since account/region are not specified` (at `Vpc.fromLookup` in `foundation.ts`) | CDK found no working AWS credentials, so `CDK_DEFAULT_ACCOUNT` is empty; usually an expired SSO session or no `AWS_PROFILE` in that terminal. Nothing in the code changed | `aws sso login --profile <profile>`, check `aws sts get-caller-identity` prints your account, then deploy again |
 
@@ -109,7 +110,7 @@ A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A ba
 1. Check the access log. No entry for the request means WAF blocked it before API Gateway logged it:
 
    ```bash
-   aws logs filter-log-events --log-group-name /accelerator/api-access \
+   aws logs filter-log-events --log-group-name /genai-accelerator/api-access \
      --start-time $(date -v-10M +%s000) --query "events[].message"   # macOS date; on Linux: $(date -d '10 minutes ago' +%s000)
    ```
 

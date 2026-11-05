@@ -131,6 +131,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 | Field | What to put |
 |---|---|
+| `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
 | `vpcId` | VPC ID from your Landing Zone |
 | `privateSubnetIds` | Two private subnet IDs |
 | `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
@@ -142,7 +143,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 `env.dev.json` is infrastructure config only — VPC, model IDs, thresholds. Use cases are not defined here; they are registered at runtime via the `/registry` API (see step 6).
 
-For auth and network mode options, see [docs/configuration.md](docs/configuration.md). Do not commit `env.dev.json` — it is in `.gitignore`.
+For auth and network mode options, see [docs/configuration.md](docs/configuration.md). Resource and stack names in the docs and runbooks use the default `appName`, `genai-accelerator` (stacks `GenaiAccelerator…`); replace it with yours. Do not commit `env.dev.json` — it is in `.gitignore`.
 
 ### 3. Install dependencies
 
@@ -157,7 +158,7 @@ The repository is one npm workspace: this installs the CDK app and both example 
 ### 4. Bootstrap CDK and check account settings (first time only)
 
 ```bash
-cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
+npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
 ```
 
 The REST API writes access and execution logs, which API Gateway only allows once the account has a CloudWatch Logs role registered for the Region. It's an account-wide setting, so the stacks don't set it themselves (that's why `cdk.json` sets `@aws-cdk/aws-apigateway:disableCloudWatchRole`). Check it:
@@ -185,14 +186,14 @@ Stacks must be deployed in order — each depends on the one before it:
 
 ```bash
 cd src/infra
-cdk deploy AcceleratorFoundation-dev     --context env=dev
+npx cdk deploy GenaiAcceleratorFoundation-dev     --context env=dev
 ```
 
 The Orchestration stack's AgentCore Runtime runs the Strands agent from a container image, so push it to the ECR repository Foundation just created before going on. This needs Docker running:
 
 ```bash
 cd ../..   # back to the repository root
-ECR_URI=YOUR_ACCOUNT_ID.dkr.ecr.YOUR_REGION.amazonaws.com/accelerator-strands-runtime
+ECR_URI=YOUR_ACCOUNT_ID.dkr.ecr.YOUR_REGION.amazonaws.com/genai-accelerator-strands-runtime
 aws ecr get-login-password --region YOUR_REGION \
   | docker login --username AWS --password-stdin $ECR_URI
 docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands   # add --platform linux/arm64 on an x86 machine
@@ -203,10 +204,10 @@ docker push ${ECR_URI}:latest
 
 ```bash
 cd src/infra
-cdk deploy AcceleratorSecurity-dev       --context env=dev
-cdk deploy AcceleratorKnowledge-dev      --context env=dev
-cdk deploy AcceleratorOrchestration-dev  --context env=dev
-cdk deploy AcceleratorObservability-dev  --context env=dev
+npx cdk deploy GenaiAcceleratorSecurity-dev       --context env=dev
+npx cdk deploy GenaiAcceleratorKnowledge-dev      --context env=dev
+npx cdk deploy GenaiAcceleratorOrchestration-dev  --context env=dev
+npx cdk deploy GenaiAcceleratorObservability-dev  --context env=dev
 ```
 
 If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
@@ -226,7 +227,7 @@ aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint 
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](docs/runbooks/managing-users.md) covers adding users and subscribing them.
 
-The `AcceleratorUseCases-dev` stack is **optional** and not for production: it deploys the example use cases described in step 9.
+The `GenaiAcceleratorUseCases-dev` stack is **optional** and not for production: it deploys the example use cases described in step 9.
 
 Or use the `/deploy` skill in Claude Code for a guided walkthrough with pre-flight checks.
 
@@ -254,7 +255,7 @@ Upload to S3 under `documents/{useCaseId}/`. For `s3vectors` and `opensearch` ba
 
 ```bash
 aws s3 cp ./your-docs/ \
-  s3://accelerator-knowledge-{ACCOUNT}-{REGION}/documents/hr-assistant/ \
+  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/documents/hr-assistant/ \
   --recursive
 ```
 
@@ -294,7 +295,7 @@ python src/scripts/teardown_environment.py dev            # dry run: lists what 
 python src/scripts/teardown_environment.py dev --delete   # deletes, after you type the account ID
 ```
 
-It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables, repository and user pool, and leftover log groups. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names aren't per environment, so it removes the accelerator from the whole account and Region.
+It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables, repository and user pool, and leftover log groups. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names come from `appName`, not the environment, so it removes every deployment with that `appName` from the account and Region.
 
 ---
 
@@ -383,7 +384,7 @@ AWS-genai-accelerator/
         ├── shared/src/utils.py      ← THE key file — Logger, Tracer, Metrics,
         │                               invoke_model, ConversationStore, CostEnforcer
         ├── use-case-registry/       ← CRUD API for registered use cases
-        ├── use-cases/research-assistant/ ← Deployed Strands agent example (accelerator-strands-research-assistant Lambda)
+        ├── use-cases/research-assistant/ ← Deployed Strands agent example (genai-accelerator-strands-research-assistant Lambda)
         ├── ws-handler/              ← WebSocket $connect / $disconnect
         └── conftest.py / pytest.ini
 ```
@@ -430,7 +431,7 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
   "sessionId": "uuid",
   "runtime": "simple-rag",
   "answer": "Full-time employees receive 25 days...",
-  "sources": ["s3://accelerator-knowledge-.../hr-policy.pdf"],
+  "sources": ["s3://genai-accelerator-knowledge-.../hr-policy.pdf"],
   "judgeScore": 4,
   "cached": false,
   "guardrailIntervened": false
@@ -575,7 +576,7 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 |---|---|---|
 | 1 | ~~HITL notification wiring~~ | ✅ Done — `expertTopic` and `userTopic` SNS topics created in CDK; ARNs wired into `hitlNotifierFn`. `hitlNotificationEmail` is subscribed to the expert topic at deploy time; subscribe requesters to the `UserTopicArn` output with a `userId` filter policy (see Getting Started step 5). |
 | 2 | ~~Per-Lambda IAM roles~~ | ✅ Done — each of the 22 Lambdas now has its own auto-created role with scoped grants; `accelerator-lambda-role` removed |
-| 3 | ~~SFN failure handling for async agents~~ | ✅ Done — `accelerator-agent-failure-handler` Lambda added; SFN `addCatch` blocks route through it before the Fail state, writing `FAILED` to `asyncResultsTable` and pushing a WebSocket notification so polling clients get an error rather than hanging indefinitely. |
+| 3 | ~~SFN failure handling for async agents~~ | ✅ Done — `genai-accelerator-agent-failure-handler` Lambda added; SFN `addCatch` blocks route through it before the Fail state, writing `FAILED` to `asyncResultsTable` and pushing a WebSocket notification so polling clients get an error rather than hanging indefinitely. |
 | 4 | ~~PII scrubbing before audit log write~~ | ✅ Done — `scrub_pii()` added to `utils.py`; `write_audit_record()` scrubs `query` and `answer` through Comprehend `DetectPiiEntities` when `ENABLE_PII_SCRUBBING=true`. Enable via `enablePiiScrubbing: true` in config. |
 | 5 | ~~Idempotency key on POST /query~~ | ✅ Done — `X-Idempotency-Key` header checked against `asyncResultsTable` (5-minute TTL, keyed on `sha256(userId+key)`). Duplicate sync requests within the window return the cached response; cost and SFN executions are not duplicated. |
 | 6 | **Model lifecycle monitoring** | Bedrock retires models over time — Claude 3 Haiku reached end-of-life on 2026-09-10 and broke the default judge. The [model access runbook](docs/runbooks/bedrock-model-access.md) has a manual check, but nothing alerts anyone. Add an EventBridge rule for AWS Health notifications about Bedrock model retirements, routed to the alarm SNS topic, so the Legacy notice (at least 6 months before end-of-life) reaches operators. |
@@ -607,7 +608,7 @@ Grouped by priority band (P1, then P2, then P3). Within each band, completed ite
 | 47 | **AgentCore harness runtime** | The `bedrock-agent` runtime was removed because Bedrock Agents Classic is in maintenance mode: accounts that haven't used it in the past 12 months can't create agents, and new models aren't added ([ADR-020](docs/architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Add a runtime on the AgentCore managed harness, which defines an agent's model, instructions and tools as configuration rather than code, for config-driven agents and for teams moving from Bedrock Agents: a runtime adapter dispatched through the existing async Step Functions path, a CDK construct, registry fields and an example in the UseCases stack. Write an ADR for its design first, and check the harness is available in the deployment Regions. |
 | 23 | **Bedrock Prompt Flows runtime** | Not adopted — see [ADR-015](docs/architecture/adr/ADR-015-prompt-flows-not-adopted.md). Prompt Flows lacks step-level hooks required for LLM-as-Judge, HITL escalation, and per-step cost tracking. Revisit if AWS adds step-level callbacks. |
 
-> **Golden datasets — adopter-provided data, not a code gap.** The evaluation Lambda is fully wired. Eval metrics show `INSUFFICIENT_DATA` until you upload at least 50 curated query/answer pairs per use case to `s3://accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl` (the `goldenDatasetS3Key` config field). Use the `/golden-dataset` skill for format guidance. This is domain-specific — no accelerator-supplied content can substitute for it.
+> **Golden datasets — adopter-provided data, not a code gap.** The evaluation Lambda is fully wired. Eval metrics show `INSUFFICIENT_DATA` until you upload at least 50 curated query/answer pairs per use case to `s3://genai-accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl` (the `goldenDatasetS3Key` config field). Use the `/golden-dataset` skill for format guidance. This is domain-specific — no genai-accelerator-supplied content can substitute for it.
 
 **Completeness and polish (P3):**
 

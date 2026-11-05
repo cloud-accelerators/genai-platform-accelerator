@@ -18,7 +18,7 @@ Guardrail block events are logged by `invoke_model` in `utils.py`. Check runtime
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
   --filter-pattern "guardrail" \
   --start-time $(( ($(date +%s) - 7200) * 1000 )) \
   | jq '.events[].message | fromjson | select(.level == "WARNING")'
@@ -48,7 +48,7 @@ A legitimate query is being matched to a denied topic.
      "deniedTopics": ["medical diagnosis", "financial advice"]
    }
    ```
-   Then redeploy: `cd src/infra && npx cdk deploy AcceleratorSecurity-dev --context env=dev`
+   Then redeploy: `cd src/infra && npx cdk deploy GenaiAcceleratorSecurity-dev --context env=dev`
 
 3. **Use a per-use-case guardrail override** — register a different guardrail ID for the affected use case, with the topic removed:
    ```bash

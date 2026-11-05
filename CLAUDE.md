@@ -71,10 +71,10 @@ src/
   services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
   services/evaluation/             RAGAS-style nightly quality scoring
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution
-  services/async-postprocessor/    SFN PostProcess task — writes result to accelerator-async-results
-  services/query-status/           GET /query/{requestId} — polls accelerator-async-results for async responses
-  services/agent-failure-handler/  SFN catch state — writes FAILED to accelerator-async-results, pushes to WebSocket
-  services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in accelerator-ws-connections
+  services/async-postprocessor/    SFN PostProcess task — writes result to genai-accelerator-async-results
+  services/query-status/           GET /query/{requestId} — polls genai-accelerator-async-results for async responses
+  services/agent-failure-handler/  SFN catch state — writes FAILED to genai-accelerator-async-results, pushes to WebSocket
+  services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in genai-accelerator-ws-connections
   services/delete-session/         DELETE /sessions/{sessionId} — GDPR right-to-erasure of conversation turns
   services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc
   services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
@@ -103,16 +103,16 @@ POST /query?useCaseId=hr-assistant
           → inbound-rag (vector store kNN)
           → Bedrock invoke_model (sync or streaming, fallback_model_id supported)
           → llm-judge (Claude Haiku validates response)
-          → quality-exception → accelerator-hitl-workflow SFN (if judge score < threshold)
+          → quality-exception → genai-accelerator-hitl-workflow SFN (if judge score < threshold)
           → semantic-cache store
           → audit log (DynamoDB metrics table)
           → return {requestId, answer, sources, judgeScore, sessionId}
       → strands / pipeline runtime (ASYNC — returns 202 immediately)
-          → accelerator-agent-execution SFN: agent-dispatcher → async-postprocessor
-          → result written to accelerator-async-results (TTL 24h)
+          → genai-accelerator-agent-execution SFN: agent-dispatcher → async-postprocessor
+          → result written to genai-accelerator-async-results (TTL 24h)
           → WebSocket push (if connectionId in request) OR client polls GET /query/{requestId} until result ready
 
-accelerator-hitl-workflow SFN:
+genai-accelerator-hitl-workflow SFN:
   WriteHitlRecord → NotifyExpertAndWait (WAIT_FOR_TASK_TOKEN, 24h timeout)
     → ReviewOutcome choice → NotifyUser → Done
   hitl-review-api sends task token to SFN when reviewer submits decision
@@ -149,6 +149,7 @@ accelerator-hitl-workflow SFN:
 - Powertools layer referenced by ARN — defined once in `lib/powertools-layer.ts`; bump `POWERTOOLS_LAYER_VERSION` there when upgrading
 - Shared utils layer via `sharedUtilsLayer(this)` from `lib/shared-utils-layer.ts` — each stack builds its own copy. Never pass it (or anything that changes on every deploy) between stacks: the cross-stack export locks, and every `utils.py` change would fail to deploy
 - Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:` (from `lib/partition.ts`) so stacks also deploy to GovCloud and China
+- Never hardcode a resource name — build it with `names.name("…")` from `resourceNames(config)` (`lib/names.ts`), so every name starts with `appName`; `names.underscored(…)` where AWS allows no hyphens (AgentCore), `names.global(…)` for bucket-style names. Pass names to Lambdas as environment variables; handlers read them with no fallback
 - Tag every stack via `Object.entries(props.tags).forEach(...)` pattern
 - Lambda defaults in `LAMBDA_DEFAULTS` const — override per function only where needed
 - Create Lambdas with `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function` — it owns the `/aws/lambda/<functionName>` log group and its retention (`logGroupRetention`); the deprecated `logRetention` prop is gone
@@ -207,15 +208,15 @@ Key values:
 
 | Table | Purpose | Key |
 |---|---|---|
-| `accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
-| `accelerator-metrics` | Immutable audit log per request | `pk=REQUEST#{id}`, `sk=timestamp` |
-| `accelerator-hitl-queue` | Pending human reviews | `reviewId` |
-| `accelerator-use-case-registry` | Registered use cases + runtime config | `useCaseId` |
-| `accelerator-conversations` | Multi-turn session history | `sessionId` + `turnIndex` |
-| `accelerator-cost-budgets` | Daily token usage counters | `budgetKey` (date-scoped) |
-| `accelerator-ingestion` | Document ingestion status | `documentId` |
-| `accelerator-async-results` | Async agent execution results (TTL 24h) | `requestId` |
-| `accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |
+| `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
+| `genai-accelerator-metrics` | Immutable audit log per request | `pk=REQUEST#{id}`, `sk=timestamp` |
+| `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
+| `genai-accelerator-use-case-registry` | Registered use cases + runtime config | `useCaseId` |
+| `genai-accelerator-conversations` | Multi-turn session history | `sessionId` + `turnIndex` |
+| `genai-accelerator-cost-budgets` | Daily token usage counters | `budgetKey` (date-scoped) |
+| `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
+| `genai-accelerator-async-results` | Async agent execution results (TTL 24h) | `requestId` |
+| `genai-accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |
 
 ## Adding a new Lambda
 
@@ -258,7 +259,7 @@ curl -X POST https://{api}/registry \
 
 Upload documents — ingestion is automatic:
 ```bash
-aws s3 cp ./docs/ s3://accelerator-knowledge-{account}-{region}/documents/my-use-case/ --recursive
+aws s3 cp ./docs/ s3://genai-accelerator-knowledge-{account}-{region}/documents/my-use-case/ --recursive
 ```
 
 ## Common tasks
@@ -271,12 +272,12 @@ cd src/services && pytest .
 
 **Deploy a single stack:**
 ```bash
-cd src/infra && cdk deploy AcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
 ```
 
 **Check what CDK will change:**
 ```bash
-cd src/infra && cdk diff --all --context env=dev
+cd src/infra && npx cdk diff --all --context env=dev
 ```
 
 **Seed knowledge base manually:**
@@ -291,7 +292,7 @@ python src/scripts/seed_knowledge_base.py \
 **Test a query locally (with real AWS credentials):**
 ```bash
 aws lambda invoke \
-  --function-name accelerator-runtime-router \
+  --function-name genai-accelerator-runtime-router \
   --payload '{"body":"{\"query\":\"test\",\"useCaseId\":\"hr-assistant\"}","requestContext":{"authorizer":{"claims":{"sub":"test-user"}}}}' \
   response.json && cat response.json
 ```
