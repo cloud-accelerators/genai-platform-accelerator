@@ -35,7 +35,7 @@ def search_knowledge_base(query: str, top_k: int = 5) -> str:
     """Search the enterprise knowledge base for relevant documents."""
     lambda_client = boto3.client("lambda")
     resp = lambda_client.invoke(
-        FunctionName=os.environ.get("INBOUND_RAG_FN", "accelerator-inbound-rag"),
+        FunctionName=os.environ["INBOUND_RAG_FN"],
         Payload=json.dumps({"query": query, "topK": top_k}).encode(),
     )
     result = json.loads(resp["Payload"].read())

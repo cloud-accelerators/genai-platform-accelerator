@@ -125,6 +125,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       POWERTOOLS_LOGGER_LOG_EVENT:        "false",
       POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
       POWERTOOLS_METRICS_NAMESPACE:       "GenAIAccelerator",
+      INBOUND_RAG_FN:                     "accelerator-inbound-rag",
 
       BEDROCK_MODEL_ID:           config.bedrockModelId,
       FALLBACK_MODEL_ID:          config.fallbackModelId ?? config.judgeModelId,
@@ -321,10 +322,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       code: serviceCode("../services/runtimes/simple-rag"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: {
-        ...sharedEnv,
-        INBOUND_RAG_FN: "accelerator-inbound-rag",
-      },
+      environment: sharedEnv,
       description: "Simple RAG runtime — retrieve, ground, generate",
     });
     fo.metricsTable.grantReadWriteData(runtimeSimpleRagFn);
@@ -441,7 +439,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       executionRole: agentcoreExecutionRole,
       environmentVariables: {
         ...sharedEnv,
-        INBOUND_RAG_FN: "accelerator-inbound-rag",
         // Tool source: set AGENTCORE_GATEWAY_ID to use managed Gateway tool registry,
         // or leave blank to use MCP_SERVERS direct connections.
         // Both can coexist during migration — Gateway takes precedence when set.
@@ -602,7 +599,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       code: serviceCode("../services/evaluation"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: sharedEnv,
+      // Not in sharedEnv: the Strands AgentCore Runtime, which gets all of
+      // sharedEnv, is at its limit of 50 environment variables
+      environment: { ...sharedEnv, RESOURCE_PREFIX: "accelerator" },
       description: "RAGAS-style evaluation — faithfulness, relevancy, precision, recall",
     });
     fo.knowledgeBucket.grantRead(_evaluationFn);
@@ -736,6 +735,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       environment: {
         ...sharedEnv,
         POWERTOOLS_SERVICE_NAME: "accelerator-pipeline-executor",
+        // The runtimes a pipeline step can call
+        SIMPLE_RAG_FN: runtimeSimpleRagFn.functionName,
+        STRANDS_FN:    runtimeStrandsFn.functionName,
       },
       description: "Executes multi-agent pipelines — sequential use case chaining",
     });

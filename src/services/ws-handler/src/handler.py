@@ -26,7 +26,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import caller_id, get_dynamodb_resource, logger, metrics, tracer
 
-_WS_TABLE = os.environ.get("WS_CONNECTIONS_TABLE", "accelerator-ws-connections")
+_WS_TABLE = os.environ["WS_CONNECTIONS_TABLE"]
 
 
 @tracer.capture_lambda_handler

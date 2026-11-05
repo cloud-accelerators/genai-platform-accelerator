@@ -123,7 +123,7 @@ def _search_tool(use_case_cfg: dict, retrieved: list[dict]):
         if backend:
             payload["vectorStoreBackend"] = backend
         resp = _lambda_client.invoke(
-            FunctionName=os.environ.get("INBOUND_RAG_FN", "accelerator-inbound-rag"),
+            FunctionName=os.environ["INBOUND_RAG_FN"],
             Payload=json.dumps(payload).encode(),
         )
         chunks = json.loads(resp["Payload"].read()).get("chunks", [])

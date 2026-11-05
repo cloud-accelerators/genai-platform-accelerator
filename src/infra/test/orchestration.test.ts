@@ -371,6 +371,29 @@ describe('AcceleratorOrchestrationStack', () => {
       )).toBe(true);
     });
 
+    // The handlers read these names with no fallback, so a missing one fails at startup
+    it.each([
+      ['accelerator-runtime-router',      ['COST_BUDGET_TABLE', 'CONVERSATION_TABLE']],
+      ['accelerator-async-postprocessor', ['COST_BUDGET_TABLE', 'CONVERSATION_TABLE']],
+      ['accelerator-delete-session',      ['CONVERSATION_TABLE']],
+      ['accelerator-runtime-simple-rag',  ['INBOUND_RAG_FN', 'COST_BUDGET_TABLE']],
+      ['accelerator-agent-dispatcher',    ['RUNTIME_STRANDS_FN', 'PIPELINE_EXECUTOR_FN']],
+      ['accelerator-pipeline-executor',   ['SIMPLE_RAG_FN', 'STRANDS_FN']],
+      ['accelerator-evaluation',          ['RESOURCE_PREFIX']],
+      ['accelerator-ws-handler',          ['WS_CONNECTIONS_TABLE']],
+    ])('%s gets the resource names it needs', (functionName, names) => {
+      const fn = Object.values(template.findResources('AWS::Lambda::Function', {
+        Properties: { FunctionName: functionName },
+      }))[0] as any;
+      const variables = fn.Properties.Environment.Variables;
+      names.forEach(name => expect(variables).toHaveProperty(name));
+    });
+
+    it('the Strands AgentCore Runtime gets the retrieval function name', () => {
+      const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
+      expect(runtime.Properties.EnvironmentVariables).toHaveProperty('INBOUND_RAG_FN');
+    });
+
     it('pipeline executor can read the use case registry', () => {
       const policies = Object.values(template.findResources('AWS::IAM::Policy'))
         .filter(p => JSON.stringify(p.Properties.Roles).includes('PipelineExecutorFn'));

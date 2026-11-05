@@ -68,11 +68,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
         with tracer.provider.in_subsegment("agentcore-runtime"):
             result = _invoke_agentcore_runtime(agentcore_arn, event, session_id)
     elif runtime == "strands":
-        fn = os.environ.get("RUNTIME_STRANDS_FN", "accelerator-runtime-strands")
+        fn = os.environ["RUNTIME_STRANDS_FN"]
         with tracer.provider.in_subsegment("strands-runtime"):
             result = _invoke(fn, event)
     elif runtime == "pipeline":
-        fn = os.environ.get("PIPELINE_EXECUTOR_FN", "accelerator-pipeline-executor")
+        fn = os.environ["PIPELINE_EXECUTOR_FN"]
         with tracer.provider.in_subsegment("pipeline-runtime"):
             result = _invoke(fn, event)
     else:

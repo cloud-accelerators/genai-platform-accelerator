@@ -43,12 +43,9 @@ from pathlib import Path
 import boto3
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
+from resource_names import ResourceNames
 
 SMOKE_TEST_USE_CASES = ["smoke-test", "smoke-test-hitl", "kb-smoke-test", "smoke-test-agent"]
-# The Knowledge Base the Foundation stack creates, and its own index, which the
-# stack deletes; never deleted here
-KNOWLEDGE_BASE_NAME = "accelerator-knowledge-base"
-STACK_INDEXES = {"accelerator-bedrock-kb"}
 
 
 def default_session_id(user_id: str, use_case_id: str) -> str:
@@ -77,21 +74,24 @@ class SmokeTestCleanUp:
         self.dry_run = dry_run
         self.use_cases = use_cases
         self.config = config
+        # The Knowledge Base the Foundation stack creates, and its own index, are
+        # the stack's to delete, never this script's
+        self.names = ResourceNames(config, account, region)
         session = boto3.Session(region_name=region)
         dynamodb = session.resource("dynamodb")
-        self.registry      = dynamodb.Table("accelerator-use-case-registry")
-        self.ingestion     = dynamodb.Table("accelerator-ingestion")
-        self.reviews       = dynamodb.Table("accelerator-hitl-queue")
-        self.metrics       = dynamodb.Table("accelerator-metrics")
-        self.conversations = dynamodb.Table("accelerator-conversations")
-        self.cache         = dynamodb.Table("accelerator-semantic-cache")
+        self.registry      = dynamodb.Table(self.names.table("use-case-registry"))
+        self.ingestion     = dynamodb.Table(self.names.table("ingestion"))
+        self.reviews       = dynamodb.Table(self.names.table("hitl-queue"))
+        self.metrics       = dynamodb.Table(self.names.table("metrics"))
+        self.conversations = dynamodb.Table(self.names.table("conversations"))
+        self.cache         = dynamodb.Table(self.names.table("semantic-cache"))
         self.s3  = session.client("s3")
         self.s3vectors = session.client("s3vectors")
         self.bedrock_agent = session.client("bedrock-agent")
         self.sfn = session.client("stepfunctions")
-        self.knowledge_bucket = f"accelerator-knowledge-{account}-{region}"
-        self.feedback_bucket  = f"accelerator-feedback-{account}-{region}"
-        self.vector_bucket    = f"accelerator-vectors-{account}-{region}"
+        self.knowledge_bucket = self.names.bucket("knowledge")
+        self.feedback_bucket  = self.names.bucket("feedback")
+        self.vector_bucket    = self.names.vector_bucket
 
     # ── Discovery ────────────────────────────────────────────────────────────
 
@@ -124,7 +124,7 @@ class SmokeTestCleanUp:
                           ProjectionExpression="knowledgeIndexName")
         in_use = {r.get("knowledgeIndexName") for r in others}
         found = []
-        for name in sorted(candidates - in_use - STACK_INDEXES):
+        for name in sorted(candidates - in_use - {self.names.knowledge_base_index}):
             try:
                 self.s3vectors.get_index(vectorBucketName=self.vector_bucket, indexName=name)
                 found.append(name)
@@ -138,7 +138,7 @@ class SmokeTestCleanUp:
             return self.config["bedrockKnowledgeBaseId"], self.config.get("bedrockKnowledgeBaseDataSourceId", "")
         try:
             summaries = self.bedrock_agent.list_knowledge_bases(maxResults=100)["knowledgeBaseSummaries"]
-            kb_id = next((kb["knowledgeBaseId"] for kb in summaries if kb["name"] == KNOWLEDGE_BASE_NAME), None)
+            kb_id = next((kb["knowledgeBaseId"] for kb in summaries if kb["name"] == self.names.knowledge_base), None)
             if not kb_id:
                 return None
             sources = self.bedrock_agent.list_data_sources(knowledgeBaseId=kb_id)["dataSourceSummaries"]
