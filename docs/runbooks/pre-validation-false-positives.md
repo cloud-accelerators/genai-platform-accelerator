@@ -2,7 +2,7 @@
 
 ## What this is
 
-Every request passes through `accelerator-pre-validation` before reaching the runtime router. Two AWS services are used:
+Every request passes through `genai-accelerator-pre-validation` before reaching the runtime router. Two AWS services are used:
 
 - **Amazon Rekognition** — checks image content in multimodal requests (not applicable to text-only queries)
 - **Amazon Comprehend** — detects the query's dominant language and sentiment
@@ -19,7 +19,7 @@ Check Lambda logs:
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-pre-validation \
+  --log-group-name /aws/lambda/genai-accelerator-pre-validation \
   --filter-pattern "validation_failed" \
   --start-time $(( ($(date +%s) - 7200) * 1000 )) \
   | jq '.events[].message | fromjson'
@@ -43,7 +43,7 @@ Comprehend detects the dominant language of the query. If a query contains signi
 1. **Expand the supported language list** in the pre-validation Lambda environment:
    ```bash
    aws lambda update-function-configuration \
-     --function-name accelerator-pre-validation \
+     --function-name genai-accelerator-pre-validation \
      --environment Variables='{
        "SUPPORTED_LANGUAGES": "en,fr,de",
        ...existing vars...
@@ -67,7 +67,7 @@ If sentiment checking is enabled, highly negative sentiment may be rejected (e.g
 If sentiment rejection is genuinely needed (e.g. to block hostile queries in a consumer-facing tool), tune the threshold rather than disabling:
 ```bash
 aws lambda update-function-configuration \
-  --function-name accelerator-pre-validation \
+  --function-name genai-accelerator-pre-validation \
   --environment Variables='{
     "SENTIMENT_REJECTION_THRESHOLD": "0.95",
     ...
@@ -84,7 +84,7 @@ Invoke the Lambda directly to test a specific query:
 
 ```bash
 aws lambda invoke \
-  --function-name accelerator-pre-validation \
+  --function-name genai-accelerator-pre-validation \
   --payload '{
     "query": "What is our EBITDA target for Q4?",
     "userId": "test-user",

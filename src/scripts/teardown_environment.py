@@ -19,9 +19,9 @@ This script, in order:
 It doesn't touch the VPC, CDK bootstrap, Bedrock model access or the API
 Gateway CloudWatch Logs role; those belong to the account or Landing Zone.
 
-Resource names aren't per environment (for example ``accelerator-metrics``), so
-this removes the accelerator from the whole account and Region, whichever
-environment name you pass.
+Resource names come from the config's appName, not the environment (for example
+``genai-accelerator-metrics``), so this removes every deployment with that appName
+from the account and Region; the environment name only picks the stacks.
 
 Usage:
   python src/scripts/teardown_environment.py dev            # dry run: lists what would go
@@ -61,8 +61,8 @@ class Teardown:
     # ── Discovery ────────────────────────────────────────────────────────────
 
     def stack_name(self, short: str) -> str:
-        """Full stack name, e.g. AcceleratorFoundation-dev."""
-        return f"Accelerator{short}-{self.env}"
+        """Full stack name, e.g. GenaiAcceleratorFoundation-dev."""
+        return self.names.stack(short, self.env)
 
     def stack_exists(self, name: str) -> bool:
         """True if the stack exists and isn't already deleted."""

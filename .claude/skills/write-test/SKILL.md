@@ -44,8 +44,8 @@ def test_with_bedrock(monkeypatch):
 ```python
 def mock_invoke(fn_name, payload):
     responses = {
-        "accelerator-circuit-breaker": {"enableAI": True, "activeModel": "..."},
-        "accelerator-pre-validation":  {"valid": True},
+        "genai-accelerator-circuit-breaker": {"enableAI": True, "activeModel": "..."},
+        "genai-accelerator-pre-validation":  {"valid": True},
     }
     return responses.get(fn_name, {})
 

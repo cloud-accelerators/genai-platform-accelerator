@@ -2,7 +2,7 @@
 
 ## What this is
 
-The RAGAS evaluation Lambda (`accelerator-model-eval`) runs nightly at 02:00 UTC against a golden dataset stored in S3. It scores the RAG pipeline across four metrics and fires CloudWatch alarms if any score drops below threshold.
+The RAGAS evaluation Lambda (`genai-accelerator-model-eval`) runs nightly at 02:00 UTC against a golden dataset stored in S3. It scores the RAG pipeline across four metrics and fires CloudWatch alarms if any score drops below threshold.
 
 This is **not** the same as LLM-as-Judge, which gates individual live responses. RAGAS is systemic monitoring — it detects structural degradation in retrieval or generation quality before it becomes visible to users.
 
@@ -37,14 +37,14 @@ Score drops are often caused by a **stale golden dataset** rather than a real sy
 Check whether the dataset is still current before chasing a retrieval or generation bug:
 
 ```bash
-aws s3 cp s3://accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl - | head -20
+aws s3 cp s3://genai-accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl - | head -20
 ```
 
 If the dataset references documents that have been updated, removed, or replaced, update the dataset first and re-run the evaluation manually before drawing conclusions:
 
 ```bash
 aws lambda invoke \
-  --function-name accelerator-model-eval \
+  --function-name genai-accelerator-model-eval \
   --payload '{"useCaseId": "hr-assistant"}' \
   /tmp/eval-result.json && cat /tmp/eval-result.json
 ```
@@ -66,7 +66,7 @@ aws lambda invoke \
 **How to fix:**
 
 1. Review the system prompt for the affected use case in the registry. Add or strengthen: *"Answer only from the provided context. If the answer is not in the context, say so clearly."*
-2. Check the audit log (`accelerator-metrics` DynamoDB table) for recent responses with low judge scores — these show the actual answers being flagged.
+2. Check the audit log (`genai-accelerator-metrics` DynamoDB table) for recent responses with low judge scores — these show the actual answers being flagged.
 3. If the knowledge base has genuine gaps, add the missing documents and re-ingest.
 4. Consider lowering `maxTokens` for the use case — longer answers have more surface area for hallucination.
 
@@ -129,7 +129,7 @@ aws lambda invoke \
 1. Check the ingestion status table for failed documents:
    ```bash
    aws dynamodb scan \
-     --table-name accelerator-ingestion \
+     --table-name genai-accelerator-ingestion \
      --filter-expression "#s = :failed" \
      --expression-attribute-names '{"#s":"status"}' \
      --expression-attribute-values '{":failed":{"S":"FAILED"}}'
@@ -173,7 +173,7 @@ Each line is a JSON object:
 ```bash
 # Edit locally, then upload
 aws s3 cp ./golden-dataset.jsonl \
-  s3://accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl
+  s3://genai-accelerator-knowledge-{account}-{region}/eval/golden-dataset.jsonl
 ```
 
 ### How many items do you need?

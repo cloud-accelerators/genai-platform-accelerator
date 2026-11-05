@@ -2,7 +2,7 @@
 
 ## What this is
 
-The Strands runtime runs a use case in one of two places. A use case registered with `strandsAgentFunctionName` runs in that agent Lambda, through the `accelerator-runtime-strands` adapter. One registered without it runs in the shared AgentCore Runtime container (`accelerator_strands_agent`), whose ARN the Orchestration stack passes to the router and dispatcher as `RUNTIME_STRANDS_RUNTIME_ARN`.
+The Strands runtime runs a use case in one of two places. A use case registered with `strandsAgentFunctionName` runs in that agent Lambda, through the `genai-accelerator-runtime-strands` adapter. One registered without it runs in the shared AgentCore Runtime container (`genai_accelerator_strands_agent`), whose ARN the Orchestration stack passes to the router and dispatcher as `RUNTIME_STRANDS_RUNTIME_ARN`.
 
 This runbook covers building, pushing, and verifying the container image. You need it:
 
@@ -15,14 +15,14 @@ This runbook covers building, pushing, and verifying the container image. You ne
 
 - Docker Desktop running (`docker info` should succeed)
 - AWS CLI authenticated for your target account
-- ECR repository `accelerator-strands-runtime` exists (created by the Foundation stack)
+- ECR repository `genai-accelerator-strands-runtime` exists (created by the Foundation stack)
 
 Run everything from the repository root. The Region comes from your environment config:
 
 ```bash
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
-ECR_URI="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/accelerator-strands-runtime"
+ECR_URI="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/genai-accelerator-strands-runtime"
 ```
 
 These are shell variables and only last for the current terminal. Set them again in a new one.
@@ -44,7 +44,7 @@ docker run --rm -d \
   -p 8080:8080 \
   -e BEDROCK_MODEL_ID=eu.anthropic.claude-sonnet-4-6 \
   -e MCP_SERVERS=[] \
-  -e INBOUND_RAG_FN=accelerator-inbound-rag \
+  -e INBOUND_RAG_FN=genai-accelerator-inbound-rag \
   --name strands-test \
   ${ECR_URI}:latest
 
@@ -79,7 +79,7 @@ The CDK stack points the Runtime at the `latest` tag, so pushing a new image doe
 
 ```bash
 RUNTIME_ARN=$(aws lambda get-function-configuration \
-  --function-name accelerator-runtime-router \
+  --function-name genai-accelerator-runtime-router \
   --query 'Environment.Variables.RUNTIME_STRANDS_RUNTIME_ARN' --output text)
 RUNTIME_ID=${RUNTIME_ARN##*/}
 
@@ -104,7 +104,7 @@ Send a test request through the router to a `strands` use case registered **with
 
 ```bash
 aws lambda invoke \
-  --function-name accelerator-runtime-router \
+  --function-name genai-accelerator-runtime-router \
   --cli-binary-format raw-in-base64-out \
   --payload '{
     "body": "{\"query\": \"test query\", \"useCaseId\": \"agentcore-check\"}",
@@ -113,10 +113,10 @@ aws lambda invoke \
   /tmp/router-response.json && cat /tmp/router-response.json
 ```
 
-Then check the result in `accelerator-async-results` (or poll `GET /query/{requestId}`). Its `status` moves from `RUNNING` to `COMPLETED`, with `answer` and `sources`. `FAILED` includes an `error`:
+Then check the result in `genai-accelerator-async-results` (or poll `GET /query/{requestId}`). Its `status` moves from `RUNNING` to `COMPLETED`, with `answer` and `sources`. `FAILED` includes an `error`:
 
 ```bash
-aws dynamodb get-item --table-name accelerator-async-results \
+aws dynamodb get-item --table-name genai-accelerator-async-results \
   --key '{"requestId": {"S": "<requestId from the response>"}}' \
   --query 'Item.status.S' --output text
 ```
@@ -141,7 +141,7 @@ AgentCore Runtime does not support instant image rollback. To revert to the prev
 1. Identify the previous image digest in ECR:
    ```bash
    aws ecr describe-images \
-     --repository-name accelerator-strands-runtime \
+     --repository-name genai-accelerator-strands-runtime \
      --query 'sort_by(imageDetails, &imagePushedAt) | [-2].imageDigest' \
      --output text
    ```
@@ -166,7 +166,7 @@ If `MCP_SERVERS` in config includes servers with `${ENV_VAR}` header references,
 ```typescript
 environmentVariables: {
   ...sharedEnv,
-  INBOUND_RAG_FN: "accelerator-inbound-rag",
+  INBOUND_RAG_FN: "genai-accelerator-inbound-rag",
   MCP_SERVERS: JSON.stringify(props.config.mcpServers ?? []),
   MY_MCP_API_KEY: "arn:aws:secretsmanager:...",  // or direct value for non-secrets
 },

@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 import boto3
+from resource_names import stack_name
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 APPS = ("hitl-review", "use-case-chat")
@@ -50,8 +51,8 @@ def main() -> None:
         sys.exit(f"Set frontendUrls in {config_path.name} and deploy the Security stack first (see docs/guides/example-frontends.md)")
 
     cloudformation = boto3.client("cloudformation", region_name=config["region"])
-    security = stack_outputs(cloudformation, f"AcceleratorSecurity-{args.env}")
-    orchestration = stack_outputs(cloudformation, f"AcceleratorOrchestration-{args.env}")
+    security = stack_outputs(cloudformation, stack_name(config, "Security", args.env))
+    orchestration = stack_outputs(cloudformation, stack_name(config, "Orchestration", args.env))
     if "CognitoHostedUiDomain" not in security:
         sys.exit("The Security stack has no CognitoHostedUiDomain output yet: deploy it after setting frontendUrls")
 

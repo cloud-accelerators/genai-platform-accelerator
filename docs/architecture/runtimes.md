@@ -22,7 +22,7 @@ The Accelerator supports three runtimes, selected per use case via the `runtime`
 | **Tool / function calling** | None — single retrieval + generate cycle | Full custom tools via Strands `@tool` decorator; any tool the Lambda implements | Depends on each step's runtime |
 | **MCP support** | No — no agent loop; the pipeline is deterministic so the model never decides to call external tools | Yes — MCP servers connected at container startup (AgentCore variant); tools exposed directly to the Strands agent | Depends on each step's runtime — a step using `strands` has full MCP support |
 | **Long-term memory** | No — RAG context provides grounding; no agent loop to act on recalled memories mid-reasoning | Yes — AgentCore Memory (Summarisation, Preferences, Semantic; 90-day TTL); `longTermMemories` injected into system prompt | Depends on each step's runtime — a step using `strands` has AgentCore Memory |
-| **Conversation history** | Prior turns read from `accelerator-conversations` DynamoDB via `ConversationStore`, formatted as Bedrock Converse message objects, and prepended to the current query; new turns written back after the response; session key is a hash of `userId:useCaseId` | Prior turns read from `accelerator-conversations` DynamoDB (same as `simple-rag`) and included in the Strands Lambda payload; the Strands Lambda decides how to apply them — injecting as prior messages, summarising into the system prompt, or delegating to its own memory strategy | Not threaded across steps — each step receives the original query plus the prior step's output; individual steps still read their own `userId:useCaseId`-keyed history from DynamoDB, but no shared session is maintained across the chain |
+| **Conversation history** | Prior turns read from `genai-accelerator-conversations` DynamoDB via `ConversationStore`, formatted as Bedrock Converse message objects, and prepended to the current query; new turns written back after the response; session key is a hash of `userId:useCaseId` | Prior turns read from `genai-accelerator-conversations` DynamoDB (same as `simple-rag`) and included in the Strands Lambda payload; the Strands Lambda decides how to apply them — injecting as prior messages, summarising into the system prompt, or delegating to its own memory strategy | Not threaded across steps — each step receives the original query plus the prior step's output; individual steps still read their own `userId:useCaseId`-keyed history from DynamoDB, but no shared session is maintained across the chain |
 | **Streaming** | Yes — `converse_stream` pushes token chunks to the client WebSocket connection as they arrive; enable per-request via `connectionId` in the POST body or per-use-case via `enableStreaming: true` in the registry; requires `WS_CALLBACK_URL` in the Lambda environment | No — multi-step reasoning loop with multiple Bedrock calls makes it impossible to define a clean token boundary between intermediate reasoning and the final answer (roadmap item 35) | No — async by design; result delivered as a single payload when all steps complete (see ADR-013) |
 | **Identity / auth** | Cognito JWT validated by the API Gateway authorizer; `sub` claim passed as `userId` to key per-user cost budgets, derive the conversation session ID (`userId:useCaseId` hash), and stamp audit records | Cognito JWT validated at API Gateway plus AgentCore WorkloadIdentity provisioned per user — scopes AgentCore Memory so long-term memories are stored and retrieved per user, not shared across the use case | Cognito JWT validated at API Gateway; `userId` forwarded to each step's runtime, which applies its own identity model — a `strands` step uses WorkloadIdentity, others use the Cognito claim only |
 | **Prompt Management** | Yes — `promptId` + `promptVersion` in registry; adapter fetches the versioned template from Bedrock Prompt Management, substitutes `{{useCaseId}}`, `{{userName}}`, `{{date}}`; falls back to inline `systemPrompt` on error | Yes — adapter resolves `promptId` before invoking; Strands Lambda receives `resolvedSystemPrompt` in payload and applies it as the agent system prompt | Depends on each step's runtime |
@@ -91,7 +91,7 @@ runtime-router → SFN StartExecution → 202
     → result
   SFN: async-postprocessor
     → llm-judge
-    → accelerator-async-results DDB (TTL 24 h)
+    → genai-accelerator-async-results DDB (TTL 24 h)
     → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
 ```
 
@@ -121,7 +121,7 @@ runtime-router → SFN StartExecution → 202
     → ... → final step result
   SFN: async-postprocessor
     → llm-judge (applied to final step output)
-    → accelerator-async-results DDB (TTL 24 h)
+    → genai-accelerator-async-results DDB (TTL 24 h)
     → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
 ```
 

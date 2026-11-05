@@ -37,7 +37,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt \
-  s3://accelerator-knowledge-{account}-{region}/documents/hr-assistant/
+  s3://genai-accelerator-knowledge-{account}-{region}/documents/hr-assistant/
 ```
 
 Ingestion runs automatically within ~30 seconds. The document is chunked, embedded, and indexed into the `hr-knowledge` OpenSearch Serverless or S3 Vectors index.
@@ -88,7 +88,7 @@ Each use case searches its own [knowledge index](../guides/building-use-cases.md
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt \
-  s3://accelerator-knowledge-{account}-{region}/documents/research-assistant/
+  s3://genai-accelerator-knowledge-{account}-{region}/documents/research-assistant/
 ```
 
 ### Register the use case
@@ -187,7 +187,7 @@ The `answer` is the output of the final step (`hr-summarizer`) — a professiona
 agent-dispatcher → pipeline-executor
   → step 1: hr-assistant (simple-rag) — retrieves chunks, generates draft answer
   → step 2: hr-summarizer (simple-rag) — receives draft answer as context, reformats it
-async-postprocessor → llm-judge (on final output) → accelerator-async-results
+async-postprocessor → llm-judge (on final output) → genai-accelerator-async-results
 ```
 
 ---
@@ -205,14 +205,14 @@ async-postprocessor → llm-judge (on final output) → accelerator-async-result
 
 The stack registers `hr-assistant` and `research-assistant` itself, so don't also register them by hand from the examples above.
 
-Set `API`, `BUCKET`, `REGION` and `TOKEN` as in the [smoke test](../guides/smoke-test.md)'s "Before you start" and steps 1–2, from the repository root in the virtual environment.
+Set `API`, `APP`, `BUCKET`, `REGION` and `TOKEN` as in the [smoke test](../guides/smoke-test.md)'s "Before you start" and steps 1–2, from the repository root in the virtual environment.
 
 ### Deploy
 
 Docker must be running: the agent Lambda is bundled with its Python packages.
 
 ```bash
-cd src/infra && npx cdk deploy AcceleratorUseCases-dev --context env=dev && cd ../..
+cd src/infra && npx cdk deploy GenaiAcceleratorUseCases-dev --context env=dev && cd ../..
 ```
 
 ### Upload the sample document
@@ -223,7 +223,7 @@ The stack registers the use cases but adds no documents. `hr-assistant` and `res
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/hr-assistant/hr-policy.txt --region ${REGION}
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/research-assistant/hr-policy.txt --region ${REGION}
 sleep 60
-aws dynamodb scan --region ${REGION} --table-name accelerator-ingestion \
+aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
   --query "Items[?starts_with(s3Key.S,'documents/hr-assistant/') || starts_with(s3Key.S,'documents/research-assistant/')].[s3Key.S,status.S]" --output text
 ```
 
@@ -279,7 +279,7 @@ ask_async hr-policy-with-summary "Can I carry over unused annual leave, and how 
 Deleting the stack removes the agent Lambda, the prompt and the four registry records. The documents, indexes and the history the requests created stay; the smoke test's clean-up script removes them. Without `--delete` it only lists what it found:
 
 ```bash
-cd src/infra && npx cdk destroy AcceleratorUseCases-dev --context env=dev && cd ../..
+cd src/infra && npx cdk destroy GenaiAcceleratorUseCases-dev --context env=dev && cd ../..
 python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary
 python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --delete
 ```
@@ -288,7 +288,7 @@ python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case
 
 ## Next steps
 
-- Add your own documents: upload to `s3://accelerator-knowledge-{account}-{region}/documents/{useCaseId}/`
+- Add your own documents: upload to `s3://genai-accelerator-knowledge-{account}-{region}/documents/{useCaseId}/`
 - Register additional use cases via `POST /registry` — no redeploy needed
 - See [docs/guides/building-use-cases.md](../guides/building-use-cases.md) for the full configuration reference
 - See [docs/architecture/runtimes.md](../architecture/runtimes.md) for a side-by-side comparison of all three runtimes

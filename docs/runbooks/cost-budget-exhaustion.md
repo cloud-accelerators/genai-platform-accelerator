@@ -18,7 +18,7 @@ Check CloudWatch Logs on the runtime router:
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/accelerator-runtime-router \
+  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
   --filter-pattern "budget_exceeded" \
   --start-time $(( ($(date +%s) - 3600) * 1000 ))
 ```
@@ -36,12 +36,12 @@ To check current usage directly:
 ```bash
 # Per-user (replace USER_ID and DATE)
 aws dynamodb get-item \
-  --table-name accelerator-cost-budgets \
+  --table-name genai-accelerator-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"user:USER_ID:$(date -u +%Y-%m-%d)\"}}"
 
 # Global
 aws dynamodb get-item \
-  --table-name accelerator-cost-budgets \
+  --table-name genai-accelerator-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"global:$(date -u +%Y-%m-%d)\"}}"
 ```
 
@@ -53,7 +53,7 @@ If the global or per-user budget is exhausted and legitimate users are being blo
 
 1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appName`) → Environments → dev → Configuration profiles → circuit-breakers**
 2. Create a new hosted configuration version with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget` (whole numbers of tokens), leaving the other flags as they are
-3. Start a deployment of that version to the environment with the `accelerator-all-at-once` strategy. The circuit breaker picks it up within 15 seconds (its poll interval)
+3. Start a deployment of that version to the environment with the `genai-accelerator-all-at-once` strategy. The circuit breaker picks it up within 15 seconds (its poll interval)
 
 Or from the CLI. First save the deployed flags to `flags.json` (use your `appName` if it isn't the default):
 
@@ -61,7 +61,7 @@ Or from the CLI. First save the deployed flags to `flags.json` (use your `appNam
 APP=$(aws appconfig list-applications --query "Items[?Name=='genai-accelerator'].Id" --output text)
 ENV_ID=$(aws appconfig list-environments --application-id $APP --query "Items[?Name=='dev'].Id" --output text)
 PROFILE=$(aws appconfig list-configuration-profiles --application-id $APP --query "Items[?Name=='circuit-breakers'].Id" --output text)
-STRATEGY=$(aws appconfig list-deployment-strategies --query "Items[?Name=='accelerator-all-at-once'].Id" --output text)
+STRATEGY=$(aws appconfig list-deployment-strategies --query "Items[?Name=='genai-accelerator-all-at-once'].Id" --output text)
 DEPLOYED=$(aws appconfig list-deployments --application-id $APP --environment-id $ENV_ID \
   --query "max_by(Items, &DeploymentNumber).ConfigurationVersion" --output text)
 aws appconfig get-hosted-configuration-version --application-id $APP --configuration-profile-id $PROFILE \
@@ -84,7 +84,7 @@ Alternatively, directly update the DynamoDB counter to a lower value than the bu
 ```bash
 # Reduce global consumed tokens (use with caution — this is an audit record)
 aws dynamodb update-item \
-  --table-name accelerator-cost-budgets \
+  --table-name genai-accelerator-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"global:$(date -u +%Y-%m-%d)\"}}" \
   --update-expression "SET tokensUsed = :new" \
   --expression-attribute-values "{\":new\":{\"N\":\"0\"}}"
@@ -104,7 +104,7 @@ Update `env.dev.json` and redeploy the Orchestration stack, which deploys the ne
 ```
 
 ```bash
-cd src/infra && npx cdk deploy AcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
 ```
 
 For a specific use case hitting its per-use-case limit, update the registry:
@@ -124,7 +124,7 @@ To find which users are consuming the most tokens today:
 
 ```bash
 aws dynamodb scan \
-  --table-name accelerator-cost-budgets \
+  --table-name genai-accelerator-cost-budgets \
   --filter-expression "begins_with(budgetKey, :prefix)" \
   --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
   --projection-expression "budgetKey, tokensUsed" \
@@ -135,13 +135,13 @@ aws dynamodb scan \
 
 ## CloudWatch alarm
 
-The `accelerator-budget-blocked-high` alarm fires when the rate of budget-blocked requests is elevated. Subscribe to this alarm proactively — by the time users complain, many requests have already been rejected.
+The `genai-accelerator-budget-blocked-high` alarm fires when the rate of budget-blocked requests is elevated. Subscribe to this alarm proactively — by the time users complain, many requests have already been rejected.
 
 To check alarm state:
 
 ```bash
 aws cloudwatch describe-alarms \
-  --alarm-names accelerator-budget-blocked-high \
+  --alarm-names genai-accelerator-budget-blocked-high \
   --query 'MetricAlarms[0].StateValue'
 ```
 

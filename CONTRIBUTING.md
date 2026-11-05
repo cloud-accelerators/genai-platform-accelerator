@@ -284,8 +284,8 @@ Deploys are manual: a maintainer runs them from their own machine, with AWS cred
 
 ```bash
 cd src/infra
-cdk diff --all --context env=dev      # review what will change
-cdk deploy --all --context env=dev
+npx cdk diff --all --context env=dev      # review what will change
+npx cdk deploy --all --context env=dev
 ```
 
 **Production** — deploy only released versions, from the release tag, so production always matches a tagged release:
@@ -293,8 +293,8 @@ cdk deploy --all --context env=dev
 ```bash
 git switch --detach v0.2.0            # the release to deploy
 cd src/infra
-cdk diff --all --context env=prod     # review what will change
-cdk deploy --all --context env=prod
+npx cdk diff --all --context env=prod     # review what will change
+npx cdk deploy --all --context env=prod
 cd ../.. && git switch main
 ```
 

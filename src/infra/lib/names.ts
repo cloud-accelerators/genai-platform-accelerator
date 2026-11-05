@@ -28,6 +28,16 @@ export class ResourceNames {
     return `${this.prefix.replace(/-/g, "_")}_${suffix}`;
   }
 
+  /**
+   * A stack name: `appName` in PascalCase, the stack's kind and the environment,
+   * for example `GenaiAcceleratorFoundation-dev`. An `appName` of `accelerator`
+   * gives the names stacks had before `appName` existed (`AcceleratorFoundation-dev`).
+   */
+  stack(kind: string, env: string): string {
+    const pascal = this.prefix.split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join("");
+    return `${pascal}${kind}-${env}`;
+  }
+
   /** `<appName>-<suffix>-<account>-<region>`, for globally unique names such as S3 buckets. */
   global(suffix: string, account: string, region: string): string {
     return `${this.name(suffix)}-${account}-${region}`;

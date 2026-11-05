@@ -100,7 +100,7 @@ DynamoDB point-in-time recovery is enabled on all tables. RPO = 35 days. RTO dep
 | Network perimeter | AWS WAF (OWASP managed rules + rate limiting) on all network modes |
 | Input validation | Rekognition (image moderation), Comprehend (PII detection + language check) |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
-| Audit | Immutable per-request audit record in DynamoDB (`accelerator-metrics`); optional PII scrubbing via Comprehend |
+| Audit | Immutable per-request audit record in DynamoDB (`genai-accelerator-metrics`); optional PII scrubbing via Comprehend |
 | Network egress | VPC endpoints for S3, DynamoDB, OpenSearch Serverless, Bedrock Runtime — traffic does not traverse NAT |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |

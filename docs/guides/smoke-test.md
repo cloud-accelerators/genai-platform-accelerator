@@ -24,7 +24,7 @@ cd ~/path/to/aws-genai-accelerator
 source .venv/bin/activate
 ```
 
-Then set these, also once per terminal. They come from the stack outputs. `AWS_PAGER=""` stops the AWS CLI showing long output a screen at a time, which otherwise pauses a pasted block at a `:` prompt until you press `q`.
+Then set these, also once per terminal. `APP` is your `appName`, which starts every resource name, and `STACK` the start of every stack name (`genai-accelerator` and `GenaiAccelerator` by default); the rest come from the stack outputs. Where the text below names a resource, it shows the default `genai-accelerator-…`; yours starts with your `appName`. `AWS_PAGER=""` stops the AWS CLI showing long output a screen at a time, which otherwise pauses a pasted block at a `:` prompt until you press `q`.
 
 The command blocks have no `#` comments: zsh, the macOS default, doesn't treat `#` as a comment in commands you paste or type.
 
@@ -32,12 +32,14 @@ The command blocks have no `#` comments: zsh, the macOS default, doesn't treat `
 export AWS_PAGER=""
 ENV=dev
 REGION=$(node -p "require('./src/infra/config/env.${ENV}.json').region")
+APP=$(node -p "require('./src/infra/config/env.${ENV}.json').appName || 'genai-accelerator'")
+STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
 out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
           --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
-API=$(out AcceleratorOrchestration-${ENV} ApiEndpoint); API=${API%/}
-POOL=$(out AcceleratorSecurity-${ENV} UserPoolId)
-CLIENT=$(out AcceleratorSecurity-${ENV} UserPoolClientId)
-BUCKET=$(out AcceleratorFoundation-${ENV} KnowledgeBucketName)
+API=$(out ${STACK}Orchestration-${ENV} ApiEndpoint); API=${API%/}
+POOL=$(out ${STACK}Security-${ENV} UserPoolId)
+CLIENT=$(out ${STACK}Security-${ENV} UserPoolClientId)
+BUCKET=$(out ${STACK}Foundation-${ENV} KnowledgeBucketName)
 SECRETS=~/.accelerator; mkdir -p ${SECRETS} && chmod 700 ${SECRETS}
 ```
 
@@ -102,11 +104,11 @@ Remote staff must be on the team chat between 10:00 and 15:30 UK time, Monday to
 EOF
 aws s3 cp /tmp/smoke-test-policy.txt s3://${BUCKET}/documents/smoke-test/remote-working-policy.txt --region ${REGION}
 sleep 60
-aws dynamodb scan --region ${REGION} --table-name accelerator-ingestion \
+aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
   --query "Items[?starts_with(s3Key.S,'documents/smoke-test/')].[s3Key.S,status.S,errorMessage.S]" --output text
 ```
 
-**Expect:** status `COMPLETE`. On the `s3vectors` backend, `aws s3vectors list-indexes --vector-bucket-name accelerator-vectors-<account>-${REGION}` now includes `smoke-test`; the index is created with the first document. Uploading the same document again on a later run re-indexes it in place, replacing its old chunks.
+**Expect:** status `COMPLETE`. On the `s3vectors` backend, `aws s3vectors list-indexes --vector-bucket-name ${APP}-vectors-<account>-${REGION}` now includes `smoke-test`; the index is created with the first document. Uploading the same document again on a later run re-indexes it in place, replacing its old chunks.
 
 **Only if the deployment's `vectorStoreBackend` is `bedrock-kb`** (skip this on `s3vectors`, where there's no metadata file and the command below returns `404`): the status goes `SYNCING` (with a `bkbJobId`) then `COMPLETE`, usually within a minute, and ingestion writes a metadata file beside the document. Check it holds the use case's index name, which retrieval filters on:
 
@@ -132,7 +134,7 @@ curl -sS -X POST "${API}/query?useCaseId=smoke-test" \
 
 Then check the side effects:
 
-- **Audit record:** `aws dynamodb query --table-name accelerator-metrics --key-condition-expression "pk = :p" --expression-attribute-values '{":p":{"S":"REQUEST#<requestId>"}}'` returns the request with its token counts and judge score.
+- **Audit record:** `aws dynamodb query --table-name ${APP}-metrics --key-condition-expression "pk = :p" --expression-attribute-values '{":p":{"S":"REQUEST#<requestId>"}}'` returns the request with its token counts and judge score.
 - **Trace:** the request appears in CloudWatch → X-Ray traces with no errors or faults.
 
 A repeat of the same question from the same user continues the same session, so it skips the semantic cache by design (`cached: false`).
@@ -175,11 +177,11 @@ curl -sS -w "  HTTP %{http_code}\n" -X PUT "${API}/hitl/${REVIEW_ID}" \
 
 **Expect:** `HTTP 200` with `"status": "APPROVED"`, then within a minute:
 
-- `aws s3 ls s3://accelerator-feedback-<account>-${REGION}/corrections/` lists `${REVIEW_ID}.json`
-- the `accelerator-feedback-loop` log shows `correction_indexed` (only if the deployment's `vectorStoreBackend` is `bedrock-kb`: it shows `correction_saved_for_kb_sync` instead, `documents/smoke-test/corrections/correction-${REVIEW_ID}.txt` appears in the knowledge bucket, and ingestion syncs it to `COMPLETE` like any other document)
-- the review's status in `accelerator-hitl-queue` is `RESOLVED`
-- the `accelerator-hitl-workflow` execution for it is `SUCCEEDED`
-- the `accelerator-hitl-notifier` log shows `user_notified … approved`, and anyone subscribed to the user topic gets the outcome email
+- `aws s3 ls s3://${APP}-feedback-<account>-${REGION}/corrections/` lists `${REVIEW_ID}.json`
+- the `genai-accelerator-feedback-loop` log shows `correction_indexed` (only if the deployment's `vectorStoreBackend` is `bedrock-kb`: it shows `correction_saved_for_kb_sync` instead, `documents/smoke-test/corrections/correction-${REVIEW_ID}.txt` appears in the knowledge bucket, and ingestion syncs it to `COMPLETE` like any other document)
+- the review's status in `genai-accelerator-hitl-queue` is `RESOLVED`
+- the `genai-accelerator-hitl-workflow` execution for it is `SUCCEEDED`
+- the `genai-accelerator-hitl-notifier` log shows `user_notified … approved`, and anyone subscribed to the user topic gets the outcome email
 
 To test a rejection, escalate another question and send `{"action":"reject","reviewerNotes":"Smoke test"}`. Expect `"status": "REJECTED"` and the workflow `SUCCEEDED`, with no correction file.
 
@@ -205,7 +207,7 @@ curl -sS -w "  HTTP %{http_code}\n" -X POST "${API}/registry" \
   -d '{"useCaseId":"kb-smoke-test","displayName":"Smoke test (Knowledge Base)","runtime":"simple-rag","knowledgeIndexName":"kb-smoke-test","vectorStoreBackend":"bedrock-kb","enableSemanticCache":false,"systemPrompt":"Answer only from the provided documents. If the answer is not in them, say so."}'
 aws s3 cp /tmp/smoke-test-policy.txt "s3://${BUCKET}/documents/kb-smoke-test/remote working policy.txt" --region ${REGION}
 sleep 60
-aws dynamodb scan --region ${REGION} --table-name accelerator-ingestion \
+aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
   --query "Items[?contains(s3Key.S,'kb-smoke-test')].[s3Key.S,status.S,vectorBackend.S,errorMessage.S]" --output text
 ```
 
@@ -232,7 +234,7 @@ Skip this step unless `networkMode` is `regional-waf` and `authMode` is `cognito
 First, a connection without a token must be refused. This sends the same handshake a browser does:
 
 ```bash
-WS_URL=$(out AcceleratorOrchestration-${ENV} WsApiUrl)
+WS_URL=$(out ${STACK}Orchestration-${ENV} WsApiUrl)
 curl -s -o /dev/null -w "HTTP %{http_code}\n" --max-time 15 \
   -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" \
   -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" "https://${WS_URL#wss://}"
@@ -254,7 +256,7 @@ POST /query: HTTP 200, requestId …
 Pushed result received (0 streamed chunks first): 'Based on the provided documents, the home office allowance is…'
 ```
 
-The streamed chunk count is more than 0 if streaming is on for the use case (`enableStreaming`). The router only pushes to a connection the caller opened; a query sent with someone else's `connectionId`, or a made-up one, still gets its answer, and the `accelerator-runtime-router` log shows `ws_connection_not_owned`.
+The streamed chunk count is more than 0 if streaming is on for the use case (`enableStreaming`). The router only pushes to a connection the caller opened; a query sent with someone else's `connectionId`, or a made-up one, still gets its answer, and the `genai-accelerator-runtime-router` log shows `ws_connection_not_owned`.
 
 
 ## 9. Agent runtime on AgentCore
@@ -307,15 +309,15 @@ If you updated the container image in the last few minutes, see [the note on ses
 
 | Symptom | Likely cause | Where to look |
 |---|---|---|
-| `403 {"message":"Forbidden"}` and nothing in `/accelerator/api-access` | WAF blocked the request | WAF sampled requests ([CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden)) |
+| `403 {"message":"Forbidden"}` and nothing in `/genai-accelerator/api-access` | WAF blocked the request | WAF sampled requests ([CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden)) |
 | `403` that is in the access log | API resource policy or a missing route | Same runbook section |
 | `401 Unauthorized` | Token expired or for another pool | Rerun step 2 |
-| Ingestion `FAILED` | See `errorMessage` | `accelerator-ingestion` log; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
-| `500 "Simple RAG runtime failed"` | Usually a Bedrock permission or model access | `accelerator-runtime-simple-rag` log; [Bedrock Model Access](../runbooks/bedrock-model-access.md) for Marketplace errors |
-| `500 "Runtime accelerator-runtime-simple-rag failed"` | The runtime Lambda stopped with an unhandled error, such as a missing permission | `accelerator-runtime-simple-rag` log, the error at the end of the request |
-| `500 "An internal error occurred."` | The router failed | `accelerator-runtime-router` log, `router_unhandled_error` |
-| `escalated: true` on `smoke-test` | The judge scored below the threshold or failed | `accelerator-llm-judge` log; the review's `judgeReasoning` says which |
-| Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `accelerator-hitl-review-api` log, `hitl_review_not_applied` |
+| Ingestion `FAILED` | See `errorMessage` | `genai-accelerator-ingestion` log; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
+| `500 "Simple RAG runtime failed"` | Usually a Bedrock permission or model access | `genai-accelerator-runtime-simple-rag` log; [Bedrock Model Access](../runbooks/bedrock-model-access.md) for Marketplace errors |
+| `500 "Runtime genai-accelerator-runtime-simple-rag failed"` | The runtime Lambda stopped with an unhandled error, such as a missing permission | `genai-accelerator-runtime-simple-rag` log, the error at the end of the request |
+| `500 "An internal error occurred."` | The router failed | `genai-accelerator-runtime-router` log, `router_unhandled_error` |
+| `escalated: true` on `smoke-test` | The judge scored below the threshold or failed | `genai-accelerator-llm-judge` log; the review's `judgeReasoning` says which |
+| Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `genai-accelerator-hitl-review-api` log, `hitl_review_not_applied` |
 | Review approval returns `409 … isn't ready for a decision yet` | You approved within seconds of the escalation, before the workflow saved its task token | Wait a few seconds and approve again |
 | Guardrail check returns an ordinary answer, or `guardrailIntervened` is missing | The guardrail didn't block it, or the router predates #51 | The guardrail's prompt-attack filter in the Security stack; redeploy Orchestration |
 | Ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
@@ -324,11 +326,11 @@ If you updated the container image in the last few minutes, see [the note on ses
 | `WsApiUrl` is empty in step 8 | The deployment has no WebSocket API (a private `networkMode`, or `api-key` auth) | Skip step 8 |
 | `Connection refused: HTTP 401` in step 8 | The token expired (it lasts an hour) or is for another pool | Rerun step 2 |
 | Connected, but no reply with a `connectionId` | The deployment predates the two-way `$default` route | Redeploy Orchestration |
-| Step 9 ends `FAILED` with `Agent execution failed` | The dispatcher or postprocessor failed, often a missing permission, or the container returned an error | The `accelerator-agent-execution` execution's failed step in the Step Functions console; the `/aws/bedrock-agentcore/runtimes/accelerator_strands_agent-…` log group |
-| Step 9 ends `FAILED` with `Runtime … failed` or `AgentCore Runtime returned no result` | The runtime stopped with an unhandled error | `accelerator-agent-dispatcher` log, then the runtime's or container's log |
-| Step 9 ends `ESCALATED` | The judge scored below the threshold; with `judgeGroundingMode: "rag"` an answer without retrieved chunks always does | The review's `judgeReasoning` in `accelerator-hitl-queue`; the container log shows whether `search_knowledge_base` ran |
-| Step 9 stays `RUNNING` | The agent is still running, or the workflow failed before writing a result | The `accelerator-agent-execution` execution in the Step Functions console |
-| `No pushed result` in step 8 | The router didn't accept the connection as yours, or the push failed | `accelerator-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
+| Step 9 ends `FAILED` with `Agent execution failed` | The dispatcher or postprocessor failed, often a missing permission, or the container returned an error | The `genai-accelerator-agent-execution` execution's failed step in the Step Functions console; the `/aws/bedrock-agentcore/runtimes/genai_accelerator_strands_agent-…` log group |
+| Step 9 ends `FAILED` with `Runtime … failed` or `AgentCore Runtime returned no result` | The runtime stopped with an unhandled error | `genai-accelerator-agent-dispatcher` log, then the runtime's or container's log |
+| Step 9 ends `ESCALATED` | The judge scored below the threshold; with `judgeGroundingMode: "rag"` an answer without retrieved chunks always does | The review's `judgeReasoning` in `genai-accelerator-hitl-queue`; the container log shows whether `search_knowledge_base` ran |
+| Step 9 stays `RUNNING` | The agent is still running, or the workflow failed before writing a result | The `genai-accelerator-agent-execution` execution in the Step Functions console |
+| `No pushed result` in step 8 | The router didn't accept the connection as yours, or the push failed | `genai-accelerator-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
 
 ## Clean up
 
@@ -352,13 +354,13 @@ rm -f ${SECRETS}/smoke-test-password ${SECRETS}/smoke-test-totp ${SECRETS}/id-to
 
 ```bash
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-aws s3vectors delete-index --region ${REGION} --vector-bucket-name accelerator-vectors-${ACCOUNT}-${REGION} --index-name smoke-test
+aws s3vectors delete-index --region ${REGION} --vector-bucket-name ${APP}-vectors-${ACCOUNT}-${REGION} --index-name smoke-test
 ```
 
 With a Knowledge Base, deleting the files only removes their chunks at the next sync, so start one:
 
 ```bash
-KB_ID=$(out AcceleratorFoundation-${ENV} KnowledgeBaseId)
+KB_ID=$(out ${STACK}Foundation-${ENV} KnowledgeBaseId)
 DS_ID=$(aws bedrock-agent list-data-sources --region ${REGION} --knowledge-base-id ${KB_ID} \
           --query "dataSourceSummaries[0].dataSourceId" --output text)
 aws bedrock-agent start-ingestion-job --region ${REGION} --knowledge-base-id ${KB_ID} --data-source-id ${DS_ID}
@@ -399,14 +401,14 @@ rm -f ${SECRETS}/smoke-test-password ${SECRETS}/smoke-test-totp ${SECRETS}/id-to
 | Documents under `documents/smoke-test/` and `documents/kb-smoke-test/`, with any `.metadata.json` files | Deleted | Deleted |
 | `smoke-test` S3 Vectors index, including step 6's correction | Deleted, if you run `delete-index` | Deleted |
 | Knowledge Base chunks | Removed at the sync you start | Removed at the sync the script starts |
-| Use case records in `accelerator-use-case-registry` | Kept, inactive | Deleted |
-| Human reviews in `accelerator-hitl-queue` | Kept | Deleted; pending ones' workflows stopped first |
-| Correction files in `accelerator-feedback-<account>-<region>/corrections/` | Kept | Deleted |
-| Conversation turns in `accelerator-conversations` | Expire after 7 days | Deleted |
-| Audit records in `accelerator-metrics` | Expire after 90 days | Deleted |
-| Ingestion status records in `accelerator-ingestion` | Kept | Deleted |
-| Step 9's results in `accelerator-async-results` | Expire after 24 hours | Expire after 24 hours |
-| Cached answers in `accelerator-semantic-cache` | Expire after 24 hours | Deleted |
+| Use case records in `genai-accelerator-use-case-registry` | Kept, inactive | Deleted |
+| Human reviews in `genai-accelerator-hitl-queue` | Kept | Deleted; pending ones' workflows stopped first |
+| Correction files in `genai-accelerator-feedback-<account>-<region>/corrections/` | Kept | Deleted |
+| Conversation turns in `genai-accelerator-conversations` | Expire after 7 days | Deleted |
+| Audit records in `genai-accelerator-metrics` | Expire after 90 days | Deleted |
+| Ingestion status records in `genai-accelerator-ingestion` | Kept | Deleted |
+| Step 9's results in `genai-accelerator-async-results` | Expire after 24 hours | Expire after 24 hours |
+| Cached answers in `genai-accelerator-semantic-cache` | Expire after 24 hours | Deleted |
 | AgentCore Memory events from the conversations | Expire after 90 days | Expire after 90 days: AgentCore Memory has no per-session delete |
 | Lambda logs and X-Ray traces | Kept for the log groups' retention (1 year); traces for 30 days | Same |
 | Step Functions execution history | Kept for 90 days | Same |

@@ -27,10 +27,10 @@ interface Props extends cdk.StackProps {
  * This stack shows how to use the Accelerator CDK constructs to register
  * use cases. Copy, rename, and customise for your own use cases.
  *
- * Deploy order: this stack depends on AcceleratorOrchestration (which depends on
+ * Deploy order: this stack depends on the Orchestration stack (which depends on
  * Foundation, Security, Knowledge).
  *
- *   cdk deploy AcceleratorUseCases-dev --context env=dev
+ *   npx cdk deploy GenaiAcceleratorUseCases-dev --context env=dev   (stack names start with appName)
  */
 export class AcceleratorUseCasesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: Props) {
