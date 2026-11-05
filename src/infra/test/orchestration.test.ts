@@ -538,16 +538,11 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(flags.perUserDailyTokenBudget).toBe(mockConfig.perUserDailyTokenBudget);
     });
 
-    it('uses appConfigApplicationName when set', () => {
-      build({ appConfigApplicationName: 'genai-accelerator-sandbox' })
+    it('names the AppConfig application after appName', () => {
+      build({ appName: 'genai-sandbox' })
         .hasResourceProperties('AWS::AppConfig::Application', {
-          Name: 'genai-accelerator-sandbox',
+          Name: 'genai-sandbox',
         });
-    });
-
-    it('refuses an appConfigApplicationName longer than 64 characters', () => {
-      expect(() => build({ appConfigApplicationName: 'x'.repeat(65) }))
-        .toThrow(/appConfigApplicationName must be 1–64 characters/);
     });
 
     it('creates circuit-breaker configuration profile', () => {

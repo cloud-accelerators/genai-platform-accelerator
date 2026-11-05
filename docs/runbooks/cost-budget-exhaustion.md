@@ -51,11 +51,11 @@ aws dynamodb get-item \
 
 If the global or per-user budget is exhausted and legitimate users are being blocked, raise it in AppConfig. No CDK deploy is needed: the router checks the budgets in the circuit-breaker flags, and falls back to the deploy-time values only when the flags don't have them.
 
-1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appConfigApplicationName`) → Environments → dev → Configuration profiles → circuit-breakers**
+1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appName`) → Environments → dev → Configuration profiles → circuit-breakers**
 2. Create a new hosted configuration version with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget` (whole numbers of tokens), leaving the other flags as they are
 3. Start a deployment of that version to the environment with the `accelerator-all-at-once` strategy. The circuit breaker picks it up within 15 seconds (its poll interval)
 
-Or from the CLI. First save the deployed flags to `flags.json`:
+Or from the CLI. First save the deployed flags to `flags.json` (use your `appName` if it isn't the default):
 
 ```bash
 APP=$(aws appconfig list-applications --query "Items[?Name=='genai-accelerator'].Id" --output text)

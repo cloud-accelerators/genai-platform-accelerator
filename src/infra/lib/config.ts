@@ -106,7 +106,7 @@ export interface GuardrailConfig {
 export interface AcceleratorConfig {
   /** AWS Region to deploy into, e.g. "eu-west-1". */
   region: string;
-  /** Resource tags applied to all stacks. `Environment` is added automatically. */
+  /** Resource tags applied to all stacks. `Environment` is added automatically, and `Project` defaults to `appName`. */
   tags: Record<string, string>;
   /** VPC ID from your Landing Zone. */
   vpcId: string;
@@ -122,11 +122,12 @@ export interface AcceleratorConfig {
    */
   retainLogsOnDelete?: boolean;
   /**
-   * Name of the AppConfig application that holds the circuit-breaker flags.
-   * Default `genai-accelerator`. 1–64 characters. Changing it renames the
-   * application in place; its ID, and so the circuit breaker, are unaffected.
+   * The name of this deployment. Default `genai-accelerator`. It is the default
+   * `Project` tag (a `Project` in `tags` wins) and the name of the AppConfig
+   * application that holds the circuit-breaker flags. 2–20 characters: lowercase
+   * letters, numbers and hyphens, starting with a letter and not ending in a hyphen.
    */
-  appConfigApplicationName?: string;
+  appName?: string;
 
   // Models
   /**
@@ -384,4 +385,27 @@ export function loadConfig(env: string): AcceleratorConfig {
     throw new Error(`Config file not found: ${configPath}\nCopy env.example.json to env.${env}.json`);
   }
   return JSON.parse(fs.readFileSync(configPath, "utf-8")) as AcceleratorConfig;
+}
+
+/** `appName` when it isn't set. */
+export const DEFAULT_APP_NAME = "genai-accelerator";
+
+/** The deployment's `appName`, or the default; throws if it isn't a valid name. */
+export function appName(config: Pick<AcceleratorConfig, "appName">): string {
+  const name = config.appName ?? DEFAULT_APP_NAME;
+  if (!/^[a-z][a-z0-9-]{0,18}[a-z0-9]$/.test(name)) {
+    throw new Error(
+      `appName must be 2–20 characters: lowercase letters, numbers and hyphens, ` +
+      `starting with a letter and not ending in a hyphen. Got "${name}"`);
+  }
+  return name;
+}
+
+/** Tags for every stack: `Project` defaults to `appName`, and `Environment` is always the deploy environment. */
+export function stackTags(config: Pick<AcceleratorConfig, "appName" | "tags">, env: string): Record<string, string> {
+  return {
+    Project: appName(config),
+    ...config.tags,
+    Environment: env,
+  };
 }

@@ -7,7 +7,7 @@ import { AcceleratorKnowledgeStack } from "../lib/stacks/knowledge";
 import { AcceleratorOrchestrationStack } from "../lib/stacks/orchestration";
 import { AcceleratorObservabilityStack } from "../lib/stacks/observability";
 import { AcceleratorUseCasesStack } from "../lib/stacks/use-cases";
-import { loadConfig } from "../lib/config";
+import { loadConfig, stackTags } from "../lib/config";
 import { LogGroupRemovalPolicy } from "../lib/log-group-removal";
 
 const app = new cdk.App();
@@ -23,10 +23,8 @@ const awsEnv: cdk.Environment = {
   region: config.region ?? process.env.CDK_DEFAULT_REGION ?? "eu-west-1",
 };
 
-const tags = {
-  ...config.tags,
-  Environment: env,   // always accurate — derived from --context env=dev/prod
-};
+// Project defaults to appName; Environment always comes from --context env=dev/prod
+const tags = stackTags(config, env);
 
 // ── Stack 1: Foundation ──────────────────────────────────────────────────────
 const foundation = new AcceleratorFoundationStack(app, `AcceleratorFoundation-${env}`, {
