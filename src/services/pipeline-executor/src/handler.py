@@ -36,8 +36,8 @@ from utils import (
 _lambda_client = get_runtime_lambda_client()
 
 RUNTIME_FN_MAP = {
-    "simple-rag": os.environ.get("SIMPLE_RAG_FN", "accelerator-runtime-simple-rag"),
-    "strands":    os.environ.get("STRANDS_FN",    "accelerator-runtime-strands"),
+    "simple-rag": os.environ["SIMPLE_RAG_FN"],
+    "strands":    os.environ["STRANDS_FN"],
 }
 
 

@@ -26,7 +26,7 @@ from strands import Agent, tool
 from strands.models import BedrockModel
 from utils import get_lambda_client, knowledge_index, logger, metrics, tracer
 
-INBOUND_RAG_FN  = os.environ.get("INBOUND_RAG_FUNCTION_NAME", "accelerator-inbound-rag")
+INBOUND_RAG_FN  = os.environ["INBOUND_RAG_FN"]
 BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
 DEFAULT_INDEX   = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 RAG_TOP_K       = int(os.environ.get("RAG_TOP_K", "5"))

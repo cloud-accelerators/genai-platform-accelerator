@@ -35,24 +35,9 @@ from pathlib import Path
 
 import boto3
 from botocore.exceptions import ClientError, WaiterError
+from resource_names import KEPT_BUCKET_KINDS, KEPT_TABLE_KINDS, ResourceNames
 
 STACKS = ["UseCases", "Observability", "Orchestration", "Knowledge", "Security", "Foundation"]
-TABLES = [
-    "accelerator-semantic-cache", "accelerator-metrics", "accelerator-hitl-queue",
-    "accelerator-use-case-registry", "accelerator-conversations", "accelerator-cost-budgets",
-    "accelerator-ingestion", "accelerator-ws-connections",
-]
-BUCKET_KINDS = ["knowledge", "audit", "feedback"]
-ECR_REPOSITORY = "accelerator-strands-runtime"
-# Indexes the Foundation stack owns, for the Knowledge Base it creates. CloudFormation
-# deletes them before the bucket, so the script leaves them alone.
-STACK_INDEXES = {"accelerator-bedrock-kb"}
-KNOWLEDGE_BASE_NAME = "accelerator-knowledge-base"
-USER_POOL_NAME = "accelerator-users"
-LOG_GROUP_PREFIXES = [
-    "/aws/lambda/accelerator-", "/aws/states/accelerator-", "/accelerator/",
-    "/aws/bedrock-agentcore/runtimes/accelerator_strands_agent-",
-]
 
 
 class Teardown:
@@ -61,6 +46,7 @@ class Teardown:
     def __init__(self, env: str, region: str, account: str, config: dict, dry_run: bool):
         self.env, self.region, self.account, self.dry_run = env, region, account, dry_run
         self.config = config
+        self.names = ResourceNames(config, account, region)
         session = boto3.Session(region_name=region)
         self.cfn = session.client("cloudformation")
         self.s3 = session.resource("s3")
@@ -101,23 +87,23 @@ class Teardown:
         pool_id = self.stack_output("Security", "UserPoolId")
         if not pool_id:
             pools = self.cognito.list_user_pools(MaxResults=60)["UserPools"]
-            matches = [p["Id"] for p in pools if p["Name"] == USER_POOL_NAME]
+            matches = [p["Id"] for p in pools if p["Name"] == self.names.user_pool]
             pool_id = matches[0] if len(matches) == 1 else None
         return pool_id
 
     def rest_api_ids(self) -> list[str]:
-        """IDs of REST APIs named accelerator-api, for their execution log groups."""
+        """IDs of the deployment's REST APIs, for their execution log groups."""
         apis = self.apigw.get_rest_apis(limit=500)["items"]
-        return [a["id"] for a in apis if a["name"] == "accelerator-api"]
+        return [a["id"] for a in apis if a["name"] == self.names.rest_api]
 
     def vector_bucket(self) -> str:
         """The S3 Vectors bucket name the Foundation stack uses."""
-        return f"accelerator-vectors-{self.account}-{self.region}"
+        return self.names.vector_bucket
 
     def vector_indexes(self) -> list[str]:
         """Names of the indexes ingestion created in the S3 Vectors bucket, or [] if it doesn't exist.
 
-        Leaves out STACK_INDEXES: CloudFormation deletes those with the stack.
+        Leaves out the Knowledge Base's index: CloudFormation deletes it with the stack.
         """
         names, token = [], None
         while True:
@@ -129,7 +115,7 @@ class Teardown:
             except ClientError:
                 return names
             names += [i["indexName"] for i in page.get("indexes", [])
-                      if i["indexName"] not in STACK_INDEXES]
+                      if i["indexName"] != self.names.knowledge_base_index]
             token = page.get("nextToken")
             if not token:
                 return names
@@ -140,11 +126,11 @@ class Teardown:
             summaries = self.bedrock_agent.list_knowledge_bases(maxResults=100)["knowledgeBaseSummaries"]
         except ClientError:
             return None
-        return next((kb["knowledgeBaseId"] for kb in summaries if kb["name"] == KNOWLEDGE_BASE_NAME), None)
+        return next((kb["knowledgeBaseId"] for kb in summaries if kb["name"] == self.names.knowledge_base), None)
 
     def existing_buckets(self) -> list[str]:
         """The kept S3 buckets that exist."""
-        names = [f"accelerator-{k}-{self.account}-{self.region}" for k in BUCKET_KINDS]
+        names = [self.names.bucket(k) for k in KEPT_BUCKET_KINDS]
         found = []
         for name in names:
             try:
@@ -157,7 +143,7 @@ class Teardown:
     def existing_tables(self) -> list[str]:
         """The kept DynamoDB tables that exist."""
         found = []
-        for name in TABLES:
+        for name in (self.names.table(k) for k in KEPT_TABLE_KINDS):
             try:
                 self.dynamodb.describe_table(TableName=name)
                 found.append(name)
@@ -168,7 +154,7 @@ class Teardown:
     def ecr_exists(self) -> bool:
         """True if the Strands ECR repository exists."""
         try:
-            self.ecr.describe_repositories(repositoryNames=[ECR_REPOSITORY])
+            self.ecr.describe_repositories(repositoryNames=[self.names.ecr_repository])
             return True
         except ClientError:
             return False
@@ -180,7 +166,7 @@ class Teardown:
         resources): their log groups are named after the stack and outlive it.
         """
         prefixes = (
-            LOG_GROUP_PREFIXES
+            self.names.log_group_prefixes
             + [f"/aws/lambda/{self.stack_name(s)}-" for s in STACKS]
             + [f"API-Gateway-Execution-Logs_{i}/" for i in api_ids]
         )
@@ -250,7 +236,7 @@ class Teardown:
             print(f"  Knowledge Base:    {knowledge_base}, with its index; deleted with the Foundation stack")
         print(f"  S3 buckets:        {', '.join(buckets) or 'none'}")
         print(f"  DynamoDB tables:   {len(tables)}")
-        print(f"  ECR repository:    {ECR_REPOSITORY if ecr else 'none'}")
+        print(f"  ECR repository:    {self.names.ecr_repository if ecr else 'none'}")
         if self.config.get("cognitoUserPoolId"):
             print("  Cognito user pool: kept (config uses an existing pool)")
         else:
@@ -275,8 +261,8 @@ class Teardown:
         for name in self.existing_tables():
             self.delete_table(name)
         if self.ecr_exists():
-            self.ecr.delete_repository(repositoryName=ECR_REPOSITORY, force=True)
-            print(f"  deleted ECR repository {ECR_REPOSITORY}")
+            self.ecr.delete_repository(repositoryName=self.names.ecr_repository, force=True)
+            print(f"  deleted ECR repository {self.names.ecr_repository}")
         if pool_id:
             try:
                 self.cognito.delete_user_pool(UserPoolId=pool_id)

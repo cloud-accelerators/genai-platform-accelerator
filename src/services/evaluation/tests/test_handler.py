@@ -118,3 +118,24 @@ def test_handler_does_not_alert_when_all_metrics_pass():
         result = handler.handler({"useCaseId": "hr-assistant"}, _ctx())
     assert result["ragasAlerts"] == []
     sns.publish.assert_not_called()
+
+
+# ── Bedrock evaluation job names ─────────────────────────────────────────────
+
+def test_eval_names_start_with_the_resource_prefix(monkeypatch):
+    from handler import _bedrock_eval_names
+    monkeypatch.setenv("RESOURCE_PREFIX", "genai-sandbox")
+    job, dataset = _bedrock_eval_names("hr-assistant", "202611051200")
+    assert job == "genai-sandbox-eval-hr-assistant-202611051200"
+    assert dataset == "genai-sandbox-hr-assistant"
+
+
+def test_eval_job_name_fits_bedrock_limits_for_any_use_case_id(monkeypatch):
+    import re
+
+    from handler import _bedrock_eval_names
+    monkeypatch.setenv("RESOURCE_PREFIX", "genai-accelerator")
+    job, dataset = _bedrock_eval_names("Contract_Review-" + "x" * 80, "202611051200")
+    assert len(job) <= 63 and len(dataset) <= 63
+    assert re.fullmatch(r"[a-z0-9](-*[a-z0-9]){0,62}", job)
+    assert job.endswith("-202611051200")

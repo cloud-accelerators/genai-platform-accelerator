@@ -1,0 +1,81 @@
+"""Names of the resources a deployment creates, for the scripts that find them.
+
+The CDK stacks give these resources fixed names that all start with the
+deployment's resource prefix. The scripts build every name here, so none of
+them assumes a particular prefix.
+"""
+
+# Every resource name starts with this, as the CDK stacks name them
+RESOURCE_PREFIX = "accelerator"
+
+# The DynamoDB tables the Foundation stack keeps when it's deleted
+KEPT_TABLE_KINDS = [
+    "semantic-cache", "metrics", "hitl-queue", "use-case-registry",
+    "conversations", "cost-budgets", "ingestion", "ws-connections",
+]
+# The S3 buckets the Foundation stack keeps when it's deleted
+KEPT_BUCKET_KINDS = ["knowledge", "audit", "feedback"]
+
+
+def resource_prefix(config: dict) -> str:
+    """The start of every resource name in the deployment this config describes."""
+    return RESOURCE_PREFIX
+
+
+class ResourceNames:
+    """The names of one deployment's resources in an account and Region."""
+
+    def __init__(self, config: dict, account: str, region: str):
+        self.prefix = resource_prefix(config)
+        self.account = account
+        self.region = region
+
+    def table(self, kind: str) -> str:
+        """The DynamoDB table of a kind, such as "metrics"."""
+        return f"{self.prefix}-{kind}"
+
+    def bucket(self, kind: str) -> str:
+        """The S3 bucket of a kind, such as "knowledge"; bucket names include the account and Region."""
+        return f"{self.prefix}-{kind}-{self.account}-{self.region}"
+
+    @property
+    def vector_bucket(self) -> str:
+        """The S3 Vectors bucket."""
+        return self.bucket("vectors")
+
+    @property
+    def knowledge_base(self) -> str:
+        """The Bedrock Knowledge Base the Foundation stack creates."""
+        return f"{self.prefix}-knowledge-base"
+
+    @property
+    def knowledge_base_index(self) -> str:
+        """The Knowledge Base's own S3 Vectors index, which the Foundation stack owns."""
+        return f"{self.prefix}-bedrock-kb"
+
+    @property
+    def user_pool(self) -> str:
+        """The Cognito user pool the Security stack creates."""
+        return f"{self.prefix}-users"
+
+    @property
+    def ecr_repository(self) -> str:
+        """The ECR repository for the Strands container."""
+        return f"{self.prefix}-strands-runtime"
+
+    @property
+    def rest_api(self) -> str:
+        """The REST API."""
+        return f"{self.prefix}-api"
+
+    @property
+    def log_group_prefixes(self) -> list[str]:
+        """The starts of the log groups the stacks and AgentCore create.
+
+        AgentCore Runtime names allow no hyphens, so its log groups use underscores.
+        """
+        underscored = self.prefix.replace("-", "_")
+        return [
+            f"/aws/lambda/{self.prefix}-", f"/aws/states/{self.prefix}-", f"/{self.prefix}/",
+            f"/aws/bedrock-agentcore/runtimes/{underscored}_strands_agent-",
+        ]

@@ -279,7 +279,7 @@ def _record_model_failure(model_id: str) -> None:
     try:
         import time
         table = get_dynamodb_resource().Table(
-            os.environ.get("COST_BUDGET_TABLE", "accelerator-cost-budgets")
+            os.environ["COST_BUDGET_TABLE"]
         )
         key = f"model-failure:{model_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
         table.update_item(
@@ -299,7 +299,7 @@ def get_model_failure_count(model_id: str) -> int:
     """
     try:
         table = get_dynamodb_resource().Table(
-            os.environ.get("COST_BUDGET_TABLE", "accelerator-cost-budgets")
+            os.environ["COST_BUDGET_TABLE"]
         )
         key = f"model-failure:{model_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
         resp = table.get_item(Key={"budgetKey": key})
@@ -586,7 +586,7 @@ class ConversationStore:
         self.max_turns  = max_turns
         self._ttl_secs  = ttl_days * 86400
         self._table     = get_dynamodb_resource().Table(
-            os.environ.get("CONVERSATION_TABLE", "accelerator-conversations")
+            os.environ["CONVERSATION_TABLE"]
         )
 
     @classmethod
@@ -1096,7 +1096,7 @@ class CostEnforcer:
     """
     def __init__(self):
         self._table = get_dynamodb_resource().Table(
-            os.environ.get("COST_BUDGET_TABLE", "accelerator-cost-budgets")
+            os.environ["COST_BUDGET_TABLE"]
         )
         self._global_budget  = int(os.environ.get("GLOBAL_DAILY_TOKEN_BUDGET", "5000000"))
         self._per_user_budget = int(os.environ.get("PER_USER_DAILY_TOKEN_BUDGET", "100000"))

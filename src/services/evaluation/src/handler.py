@@ -30,6 +30,7 @@ Bedrock evaluation results are written to s3://{bucket}/bedrock-eval-results/.
 
 import json
 import os
+import re
 import sys
 from datetime import UTC, datetime
 
@@ -272,6 +273,20 @@ def run_evaluation(dataset: list[dict], use_case_id: str) -> dict:
 # ── Bedrock Model Evaluation (managed async) ──────────────────────────────────
 
 @tracer.capture_method
+def _bedrock_eval_names(use_case_id: str, timestamp: str) -> tuple[str, str]:
+    """The evaluation job and dataset names, within Bedrock's 63-character limits.
+
+    Both start with RESOURCE_PREFIX, like every other resource the deployment
+    names. The job name allows only lowercase letters, numbers and hyphens.
+    """
+    prefix = os.environ["RESOURCE_PREFIX"]
+    safe_id = re.sub(r"[^a-z0-9-]+", "-", use_case_id.lower()).strip("-") or "use-case"
+    head, tail = f"{prefix}-eval-", f"-{timestamp}"
+    job_name = head + safe_id[:63 - len(head) - len(tail)].rstrip("-") + tail
+    dataset_name = f"{prefix}-{use_case_id}"[:63]
+    return job_name, dataset_name
+
+
 def submit_bedrock_evaluation(dataset: list[dict], use_case_id: str, bucket: str) -> str:
     """Transform the golden dataset to Bedrock QA format and submit an evaluation job.
 
@@ -314,7 +329,7 @@ def submit_bedrock_evaluation(dataset: list[dict], use_case_id: str, bucket: str
     logger.info("bedrock_eval_dataset_uploaded",
                 extra=dict(key=input_key, items=len(bedrock_items)))
 
-    job_name = f"accelerator-eval-{use_case_id}-{timestamp}"
+    job_name, dataset_name = _bedrock_eval_names(use_case_id, timestamp)
     response = bedrock_client.create_evaluation_job(
         jobName=job_name,
         jobDescription=f"Automated evaluation for use case: {use_case_id}",
@@ -325,7 +340,7 @@ def submit_bedrock_evaluation(dataset: list[dict], use_case_id: str, bucket: str
                     {
                         "taskType": "QuestionAndAnswer",
                         "dataset": {
-                            "name": f"accelerator-{use_case_id}",
+                            "name": dataset_name,
                             "datasetLocation": {
                                 "s3Uri": f"s3://{bucket}/{input_key}",
                             },
