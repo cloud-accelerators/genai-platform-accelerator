@@ -24,7 +24,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig } from "../config";
+import { AcceleratorConfig, appName } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -170,12 +170,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     };
 
     // ── AppConfig — Circuit Breakers ─────────────────────────────────────────
-    const appConfigApplicationName = config.appConfigApplicationName ?? "genai-accelerator";
-    if (appConfigApplicationName.length < 1 || appConfigApplicationName.length > 64) {
-      throw new Error(`appConfigApplicationName must be 1–64 characters, got "${appConfigApplicationName}"`);
-    }
     const appConfigApp = new appconfig.CfnApplication(this, "AppConfigApp", {
-      name: appConfigApplicationName,
+      name: appName(config),
       description: "GenAI Accelerator runtime configuration and circuit breakers",
     });
 
