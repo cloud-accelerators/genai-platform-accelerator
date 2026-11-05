@@ -3,6 +3,8 @@
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 os.environ.setdefault("COST_BUDGET_TABLE",            "accelerator-cost-budgets")
 os.environ.setdefault("GLOBAL_DAILY_TOKEN_BUDGET",    "1000")
 os.environ.setdefault("PER_USER_DAILY_TOKEN_BUDGET",  "100")
@@ -52,3 +54,33 @@ def test_allows_first_use():
     enforcer        = _make_enforcer(user_tokens=0, global_tokens=0)
     allowed, reason = enforcer.check_budget("new-user")
     assert allowed is True
+
+
+# ── Budgets from the AppConfig flags ─────────────────────────────────────────
+
+def test_flag_budgets_override_the_env_budgets():
+    enforcer = _make_enforcer(user_tokens=150, global_tokens=1500)
+    allowed, _ = enforcer.check_budget("user-a", global_budget=2000, per_user_budget=200)
+    assert allowed is True
+
+
+def test_lower_flag_budget_blocks_sooner():
+    enforcer = _make_enforcer(user_tokens=60, global_tokens=0)
+    allowed, reason = enforcer.check_budget("user-a", per_user_budget=50)
+    assert allowed is False
+    assert "user daily" in reason
+
+
+def test_whole_float_flag_budget_is_used():
+    enforcer = _make_enforcer(user_tokens=150, global_tokens=0)
+    allowed, _ = enforcer.check_budget("user-a", per_user_budget=200.0)
+    assert allowed is True
+
+
+@pytest.mark.parametrize("bad", [0, -5, "200", True, 150.5, [200]])
+def test_invalid_flag_budget_falls_back_to_the_env_budget(bad):
+    enforcer = _make_enforcer(user_tokens=100, global_tokens=0)
+    with patch("utils.logger") as logger:
+        allowed, _ = enforcer.check_budget("user-a", per_user_budget=bad)
+    assert allowed is False  # the env budget of 100 applies
+    assert logger.warning.call_args_list[0].args == ("budget_override_invalid",)

@@ -204,6 +204,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         activeModel:          config.bedrockModelId,
         fallbackModel:        config.fallbackModelId ?? config.judgeModelId,
         maintenanceMode:      false,
+        // The router checks these, so they can be raised here without a deploy
+        globalDailyTokenBudget:  config.globalDailyTokenBudget,
+        perUserDailyTokenBudget: config.perUserDailyTokenBudget,
       }),
     });
 

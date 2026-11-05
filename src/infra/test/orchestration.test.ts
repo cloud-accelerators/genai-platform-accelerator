@@ -531,6 +531,13 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    it('puts the daily token budgets in the circuit-breaker flags', () => {
+      const [version] = Object.values(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
+      const flags = JSON.parse((version as any).Properties.Content);
+      expect(flags.globalDailyTokenBudget).toBe(mockConfig.globalDailyTokenBudget);
+      expect(flags.perUserDailyTokenBudget).toBe(mockConfig.perUserDailyTokenBudget);
+    });
+
     it('uses appConfigApplicationName when set', () => {
       build({ appConfigApplicationName: 'genai-accelerator-sandbox' })
         .hasResourceProperties('AWS::AppConfig::Application', {

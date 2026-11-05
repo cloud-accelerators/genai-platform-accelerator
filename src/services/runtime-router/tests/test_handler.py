@@ -125,6 +125,18 @@ def test_returns_429_when_budget_exceeded(monkeypatch):
     result = handler.handler(_api_event("q"), _ctx())
     assert result["statusCode"] == 429
 
+def test_budget_check_uses_the_budgets_from_the_flags(monkeypatch):
+    import handler
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (False, "blocked")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    flags = {**_circuit_ok(), "globalDailyTokenBudget": 9000000, "perUserDailyTokenBudget": 250000}
+    monkeypatch.setattr("handler._invoke",
+                        lambda fn, payload: flags if fn == os.environ["CIRCUIT_BREAKER_FN"] else {})
+    handler.handler(_api_event("q"), _ctx())
+    kwargs = mock_enforcer.check_budget.call_args.kwargs
+    assert kwargs == {"global_budget": 9000000, "per_user_budget": 250000}
+
 # ── Idempotency key ───────────────────────────────────────────────────────────
 
 def _api_event_with_idem_key(query: str, key: str, use_case_id: str = "default") -> dict:

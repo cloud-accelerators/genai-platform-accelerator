@@ -1102,15 +1102,33 @@ class CostEnforcer:
         import time
         return int(time.time()) + 90000  # 25 hours
 
-    def check_budget(self, user_id: str) -> tuple[bool, str]:
+    @staticmethod
+    def _budget(override: Any, default: int, name: str) -> int:
+        """Use a budget from the circuit-breaker flags if it's a positive whole number."""
+        if override is None:
+            return default
+        whole = (isinstance(override, int) and not isinstance(override, bool)) or (
+            isinstance(override, float) and override.is_integer())
+        if not whole or override <= 0:
+            logger.warning("budget_override_invalid",
+                           extra=dict(name=name, value=override, default=default))
+            return default
+        return int(override)
+
+    def check_budget(self, user_id: str, global_budget: Any = None,
+                     per_user_budget: Any = None) -> tuple[bool, str]:
         """
         Returns (allowed: bool, reason: str).
 
-        Call BEFORE invoking any LLM.
+        Call BEFORE invoking any LLM. global_budget and per_user_budget come from
+        the circuit-breaker flags, so they can be raised in AppConfig without a
+        deploy; when missing or invalid, the deploy-time env vars apply.
         """
+        per_user = self._budget(per_user_budget, self._per_user_budget, "perUserDailyTokenBudget")
+        global_  = self._budget(global_budget,   self._global_budget,   "globalDailyTokenBudget")
         for key, budget, label in [
-            (self._today_key(f"user:{user_id}"), self._per_user_budget, "user daily"),
-            (self._today_key("global"),          self._global_budget,   "global daily"),
+            (self._today_key(f"user:{user_id}"), per_user, "user daily"),
+            (self._today_key("global"),          global_,  "global daily"),
         ]:
             try:
                 resp  = self._table.get_item(Key={"budgetKey": key})
