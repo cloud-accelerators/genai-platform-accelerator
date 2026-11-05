@@ -1010,7 +1010,13 @@ class S3VectorStore(VectorStore):
                 returnDistance=True,
             )
         except Exception as exc:
-            logger.warning("s3vectors_query_error", extra=dict(error=str(exc)))
+            # The index is created with its first document, so a use case with no
+            # documents (such as a pipeline step that only rewrites) has none yet
+            if (isinstance(exc, ClientError)
+                    and exc.response["Error"]["Code"] in self._INDEX_NOT_FOUND_CODES):
+                logger.info("s3vectors_query_no_index", extra=dict(index=index_name))
+            else:
+                logger.exception("s3vectors_query_error", extra=dict(index=index_name))
             return [], []
 
         chunks, sources = [], []

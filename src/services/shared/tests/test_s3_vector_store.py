@@ -90,3 +90,22 @@ def test_fallback_delete_failure_returns_zero():
 
     assert store.delete_by_document("hr-policies", "doc-1") == 0
     client.delete_vectors.assert_not_called()
+
+
+def test_query_with_no_index_yet_returns_nothing_without_an_error():
+    store, client = _store(index_exists=True)
+    client.query_vectors.side_effect = ClientError(
+        {"Error": {"Code": "NotFoundException"}}, "QueryVectors")
+    with patch("utils.logger") as logger:
+        assert store.query("hr-summarizer", [0.1] * 1024, 5) == ([], [])
+    logger.exception.assert_not_called()
+    logger.info.assert_called_once_with("s3vectors_query_no_index", extra={"index": "hr-summarizer"})
+
+
+def test_query_logs_other_errors_with_the_index():
+    store, client = _store(index_exists=True)
+    client.query_vectors.side_effect = ClientError(
+        {"Error": {"Code": "AccessDeniedException"}}, "QueryVectors")
+    with patch("utils.logger") as logger:
+        assert store.query("hr-assistant", [0.1] * 1024, 5) == ([], [])
+    logger.exception.assert_called_once_with("s3vectors_query_error", extra={"index": "hr-assistant"})
