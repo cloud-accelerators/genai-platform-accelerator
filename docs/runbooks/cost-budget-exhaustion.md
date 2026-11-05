@@ -20,7 +20,7 @@ Check CloudWatch Logs on the runtime router:
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-runtime-router \
   --filter-pattern "budget_exceeded" \
-  --start-time $(date -u -d '1 hour ago' +%s000)
+  --start-time $(( ($(date +%s) - 3600) * 1000 ))
 ```
 
 The log entry includes `key`, `used`, and `budget` fields. The key format tells you which budget was hit:
@@ -49,11 +49,35 @@ aws dynamodb get-item \
 
 ## Immediate relief — emergency budget increase
 
-If the global budget is exhausted and legitimate users are being blocked, update the AppConfig flags to temporarily raise limits without a CDK deploy:
+If the global or per-user budget is exhausted and legitimate users are being blocked, raise it in AppConfig. No CDK deploy is needed: the router checks the budgets in the circuit-breaker flags, and falls back to the deploy-time values only when the flags don't have them.
 
 1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appConfigApplicationName`) → Environments → dev → Configuration profiles → circuit-breakers**
-2. Edit the hosted configuration and add or update `globalDailyTokenBudget`
-3. Deploy the new version — the circuit breaker Lambda picks it up within 15 seconds (its poll interval)
+2. Create a new hosted configuration version with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget` (whole numbers of tokens), leaving the other flags as they are
+3. Start a deployment of that version to the environment with the `accelerator-all-at-once` strategy. The circuit breaker picks it up within 15 seconds (its poll interval)
+
+Or from the CLI. First save the deployed flags to `flags.json`:
+
+```bash
+APP=$(aws appconfig list-applications --query "Items[?Name=='genai-accelerator'].Id" --output text)
+ENV_ID=$(aws appconfig list-environments --application-id $APP --query "Items[?Name=='dev'].Id" --output text)
+PROFILE=$(aws appconfig list-configuration-profiles --application-id $APP --query "Items[?Name=='circuit-breakers'].Id" --output text)
+STRATEGY=$(aws appconfig list-deployment-strategies --query "Items[?Name=='accelerator-all-at-once'].Id" --output text)
+DEPLOYED=$(aws appconfig list-deployments --application-id $APP --environment-id $ENV_ID \
+  --query "max_by(Items, &DeploymentNumber).ConfigurationVersion" --output text)
+aws appconfig get-hosted-configuration-version --application-id $APP --configuration-profile-id $PROFILE \
+  --version-number $DEPLOYED flags.json
+```
+
+Edit the budgets in `flags.json`, then create a version from it and deploy it:
+
+```bash
+VERSION=$(aws appconfig create-hosted-configuration-version --application-id $APP --configuration-profile-id $PROFILE \
+  --content-type application/json --content fileb://flags.json new-version.json --query VersionNumber --output text)
+aws appconfig start-deployment --application-id $APP --environment-id $ENV_ID --configuration-profile-id $PROFILE \
+  --configuration-version $VERSION --deployment-strategy-id $STRATEGY
+```
+
+A version deployed this way stays in place until a CDK deploy changes the flags (for example a new model ID or budget in `env.dev.json`), which deploys the stack's version over it. Make the change permanent in config too (below).
 
 Alternatively, directly update the DynamoDB counter to a lower value than the budget limit, giving users headroom until midnight:
 
@@ -62,7 +86,7 @@ Alternatively, directly update the DynamoDB counter to a lower value than the bu
 aws dynamodb update-item \
   --table-name accelerator-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"global:$(date -u +%Y-%m-%d)\"}}" \
-  --update-expression "SET tokenCount = :new" \
+  --update-expression "SET tokensUsed = :new" \
   --expression-attribute-values "{\":new\":{\"N\":\"0\"}}"
 ```
 
@@ -72,7 +96,7 @@ aws dynamodb update-item \
 
 ## Permanent fix — raise the budget in config
 
-Update `env.dev.json` and redeploy the orchestration stack:
+Update `env.dev.json` and redeploy the Orchestration stack, which deploys the new budgets in the flags:
 
 ```json
 "globalDailyTokenBudget": 10000000,
@@ -80,13 +104,13 @@ Update `env.dev.json` and redeploy the orchestration stack:
 ```
 
 ```bash
-cd infra && cdk deploy AcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy AcceleratorOrchestration-dev --context env=dev
 ```
 
 For a specific use case hitting its per-use-case limit, update the registry:
 
 ```bash
-curl -X PATCH https://{api}/registry/{useCaseId} \
+curl -X PUT https://{api}/registry/{useCaseId} \
   -H "Authorization: Bearer {token}" \
   -H "Content-Type: application/json" \
   -d '{"dailyTokenBudget": 1000000}'
@@ -103,8 +127,8 @@ aws dynamodb scan \
   --table-name accelerator-cost-budgets \
   --filter-expression "begins_with(budgetKey, :prefix)" \
   --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
-  --projection-expression "budgetKey, tokenCount" \
-  | jq '.Items | sort_by(.tokenCount.N | tonumber) | reverse | .[0:10]'
+  --projection-expression "budgetKey, tokensUsed" \
+  | jq '.Items | sort_by(.tokensUsed.N | tonumber) | reverse | .[0:10]'
 ```
 
 ---

@@ -253,7 +253,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         # ── 2. Cost Enforcement ──────────────────────────────────────────────
         with tracer.provider.in_subsegment("cost-check"):
-            allowed, reason = _cost_enforcer.check_budget(user_id)
+            # Budgets in the AppConfig flags win over the deploy-time env vars,
+            # so they can be raised during an incident without a deploy
+            allowed, reason = _cost_enforcer.check_budget(
+                user_id,
+                global_budget=global_flags.get("globalDailyTokenBudget"),
+                per_user_budget=global_flags.get("perUserDailyTokenBudget"),
+            )
         if not allowed:
             metrics.add_metric("BudgetBlocked", MetricUnit.Count, 1)
             return error(reason, 429)

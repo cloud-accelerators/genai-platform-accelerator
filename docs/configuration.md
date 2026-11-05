@@ -18,7 +18,7 @@ VPC, subnet, and region configuration required by all stacks — these fields mu
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `region` | string | Yes | AWS region to deploy into (e.g. `eu-west-1`) |
-| `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Application`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Environment` is added automatically. See the Tags section below for `Backup` setup requirements. |
+| `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Project` names the deployment for cost reports; add `Application` too only if your tagging policy needs the workload's ID from an application inventory as well, and remove keys your organisation doesn't use. `Environment` is added automatically. See the Tags section below for `Backup` setup requirements. |
 | `vpcId` | string | Yes | VPC ID from your Landing Zone |
 | `privateSubnetIds` | string[] | Yes | Two private subnet IDs for Lambda and ALB placement |
 | `availabilityZones` | string[] | Yes | AZs matching the subnets (e.g. `["eu-west-1a","eu-west-1b"]`) |
@@ -31,7 +31,7 @@ Tags are applied at deploy time but don't appear in Cost Explorer until activate
 
 1. Deploy the stack first — a tag must exist on at least one resource before AWS will offer it for activation
 2. Open **AWS Billing → Cost allocation tags → User-defined** in the target account
-3. Select and activate: `Project`, `Application`, `CostCentre`, `CriticalityLevel`, `DataClassification`, `Environment`, `Owner`, `Team`
+3. Select and activate: `Project`, `CostCentre`, `CriticalityLevel`, `DataClassification`, `Environment`, `Owner`, `Team`
 4. Allow up to 24 hours for tags to appear in Cost Explorer
 
 > `ManagedBy` is informational; there is no cost-analysis value in activating it. Activation is forward-only — historical spend before activation is not retroactively attributed.
@@ -304,8 +304,8 @@ Daily token budgets at global, per-user, and per-use-case level, with a CloudWat
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day |
-| `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day |
+| `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)) |
+| `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day. Can be raised in AppConfig without a deploy, like `globalDailyTokenBudget` |
 | `costAlertThresholdUsd` | number | `50` | Global | CloudWatch alarm threshold for estimated daily spend (USD) |
 | *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
 
