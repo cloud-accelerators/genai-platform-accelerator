@@ -96,7 +96,7 @@ For very large caches (> 1,000 items), use AWS CLI's batch-write-item with 25-it
 
 To prevent the cache from serving stale answers during a knowledge base update, disable it via AppConfig without a CDK deploy:
 
-1. Go to **AWS AppConfig → Applications → accelerator → feature-flags**
+1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appConfigApplicationName`) → Configuration profiles → circuit-breakers**
 2. Set `enableSemanticCache: false`
 3. Deploy the new configuration
 

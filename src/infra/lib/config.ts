@@ -121,6 +121,12 @@ export interface AcceleratorConfig {
    * production to keep logs after a stack is deleted.
    */
   retainLogsOnDelete?: boolean;
+  /**
+   * Name of the AppConfig application that holds the circuit-breaker flags.
+   * Default `genai-accelerator`. 1–64 characters. Changing it renames the
+   * application in place; its ID, and so the circuit breaker, are unaffected.
+   */
+  appConfigApplicationName?: string;
 
   // Models
   /**

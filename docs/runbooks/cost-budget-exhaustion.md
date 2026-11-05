@@ -51,7 +51,7 @@ aws dynamodb get-item \
 
 If the global budget is exhausted and legitimate users are being blocked, update the AppConfig flags to temporarily raise limits without a CDK deploy:
 
-1. Go to **AWS AppConfig → Applications → accelerator → Environments → dev → Configuration profiles → feature-flags**
+1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appConfigApplicationName`) → Environments → dev → Configuration profiles → circuit-breakers**
 2. Edit the hosted configuration and add or update `globalDailyTokenBudget`
 3. Deploy the new version — the circuit breaker Lambda picks it up within 15 seconds (its poll interval)
 
