@@ -187,7 +187,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       type: "AWS.Freeform",
     });
 
-    new appconfig.CfnHostedConfigurationVersion(this, "CircuitBreakerConfig", {
+    const circuitBreakerConfig = new appconfig.CfnHostedConfigurationVersion(this, "CircuitBreakerConfig", {
       applicationId: appConfigApp.ref,
       configurationProfileId: circuitBreakerProfile.ref,
       contentType: "application/json",
@@ -201,6 +201,27 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         fallbackModel:        config.fallbackModelId ?? config.judgeModelId,
         maintenanceMode:      false,
       }),
+    });
+
+    // A configuration version is only served once it's deployed to the environment;
+    // without a deployment the circuit breaker gets "Deployment not found" and falls
+    // back to its built-in defaults. All at once with no bake time, so a stack deploy
+    // doesn't wait on it. A change to the flags creates a new version and deployment.
+    const allAtOnce = new appconfig.CfnDeploymentStrategy(this, "AppConfigAllAtOnce", {
+      name: "accelerator-all-at-once",
+      deploymentDurationInMinutes: 0,
+      finalBakeTimeInMinutes: 0,
+      growthFactor: 100,
+      replicateTo: "NONE",
+    });
+
+    new appconfig.CfnDeployment(this, "CircuitBreakerDeployment", {
+      applicationId: appConfigApp.ref,
+      environmentId: appConfigEnv.ref,
+      configurationProfileId: circuitBreakerProfile.ref,
+      configurationVersion: circuitBreakerConfig.ref,
+      deploymentStrategyId: allAtOnce.ref,
+      description: "Circuit-breaker flags from the stack config",
     });
 
     // ── Lambda: Circuit Breaker ──────────────────────────────────────────────
@@ -220,6 +241,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "Reads AppConfig flags — active model, feature toggles, kill switch",
     });
     fo.metricsTable.grantReadWriteData(circuitBreakerFn);
+    // Reads today's model-failure counter to decide when to promote the fallback model
+    fo.costBudgetTable.grantReadData(circuitBreakerFn);
     circuitBreakerFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AppConfigAccess",
       actions: [
@@ -582,6 +605,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.knowledgeBucket.grantRead(_evaluationFn);
     fo.metricsTable.grantReadWriteData(_evaluationFn);
     fo.cacheTable.grantReadData(_evaluationFn);
+    // invoke_model counts Bedrock failures in the cost-budgets table for failover
+    fo.costBudgetTable.grantWriteData(_evaluationFn);
     _evaluationFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
@@ -685,6 +710,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock-agentcore:CreateEvent"],
       resources: [fo.agentcoreMemoryArn],
     }));
+    // Counts the agent's tokens against the user, use case and global daily budgets,
+    // as the router does for sync turns
+    fo.costBudgetTable.grantWriteData(asyncPostprocessorFn);
     fo.cacheTable.grantReadWriteData(asyncPostprocessorFn);
     asyncResultsTable.grantReadWriteData(asyncPostprocessorFn);
     asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({

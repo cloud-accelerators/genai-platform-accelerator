@@ -52,6 +52,7 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
     OPENSEARCH_ENDPOINT: outputs.openSearchCollectionEndpoint ?? "",
     CACHE_TABLE: outputs.cacheTable.tableName,
     METRICS_TABLE: outputs.metricsTable.tableName,
+    COST_BUDGET_TABLE: outputs.costBudgetTable.tableName,
     HITL_TABLE: outputs.hitlTable.tableName,
     USE_CASE_REGISTRY_TABLE: outputs.useCaseRegistryTable.tableName,
     VECTOR_STORE_BACKEND: config.vectorStoreBackend ?? "s3vectors",
@@ -150,6 +151,8 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       description: "Validates AI response against source documents using a second model",
     });
     fo.metricsTable.grantReadWriteData(llmJudgeFn);
+    // invoke_model counts Bedrock failures in the cost-budgets table for failover
+    fo.costBudgetTable.grantWriteData(llmJudgeFn);
     hitlQueue.grantSendMessages(llmJudgeFn);
     llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",

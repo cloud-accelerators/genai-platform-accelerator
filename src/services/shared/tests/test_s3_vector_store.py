@@ -68,6 +68,21 @@ def test_fallback_delete_repeats_until_no_chunks_are_left():
     assert client.delete_vectors.call_count == 2
 
 
+def test_fallback_delete_with_no_index_yet_returns_zero_without_an_error():
+    store, client = _store(index_exists=False)
+    with patch("utils.logger") as logger:
+        assert store.delete_by_document("hr-policies", "doc-1") == 0
+    client.query_vectors.assert_not_called()
+    logger.exception.assert_not_called()
+
+
+def test_fallback_delete_logs_other_get_index_errors():
+    store, client = _store(index_exists=False, error_code="AccessDeniedException")
+    with patch("utils.logger") as logger:
+        assert store.delete_by_document("hr-policies", "doc-1") == 0
+    logger.exception.assert_called_once()
+
+
 def test_fallback_delete_failure_returns_zero():
     store, client = _store(index_exists=True)
     client.query_vectors.side_effect = ClientError(
