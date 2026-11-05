@@ -882,6 +882,10 @@ class S3VectorStore(VectorStore):
     ]
     # Fallback delete stops after this many 100-chunk queries (10,000 chunks)
     _FALLBACK_MAX_ROUNDS = 100
+    # Error codes S3 Vectors may return for a missing index
+    _INDEX_NOT_FOUND_CODES = frozenset({
+        "NotFoundException", "ResourceNotFoundException", "NoSuchVectorIndex", "404",
+    })
 
     def __init__(self) -> None:
         self._client = get_s3vectors_client()
@@ -899,9 +903,7 @@ class S3VectorStore(VectorStore):
                 indexName=index_name,
             )
         except ClientError as exc:
-            code = exc.response["Error"]["Code"]
-            # S3 Vectors returns NotFoundException for a missing index
-            if code in ("NotFoundException", "ResourceNotFoundException", "NoSuchVectorIndex", "404"):
+            if exc.response["Error"]["Code"] in self._INDEX_NOT_FOUND_CODES:
                 self._client.create_index(
                     vectorBucketName=self._bucket,
                     indexName=index_name,
@@ -957,7 +959,16 @@ class S3VectorStore(VectorStore):
         # delete them, 100 (the topK limit) at a time until none are left. The query
         # vector only has to be valid: a cosine index rejects an all-zero vector.
         try:
-            index = self._client.get_index(vectorBucketName=self._bucket, indexName=index_name)
+            try:
+                index = self._client.get_index(vectorBucketName=self._bucket, indexName=index_name)
+            except ClientError as exc:
+                # The index is created with its first document, so it doesn't exist
+                # yet when that document's old chunks are cleared: nothing to delete
+                if exc.response["Error"]["Code"] in self._INDEX_NOT_FOUND_CODES:
+                    logger.info("s3vectors_delete_no_index",
+                                extra=dict(doc_id=doc_id, index=index_name))
+                    return 0
+                raise
             dimension   = index["index"]["dimension"]
             unit_vector = [1.0] + [0.0] * (dimension - 1)
             deleted = 0

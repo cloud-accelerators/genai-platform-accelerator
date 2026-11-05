@@ -355,6 +355,22 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    // The cost-budgets table holds the daily token counters and the model-failure
+    // counters the circuit breaker reads to promote the fallback model
+    it.each([
+      ['CircuitBreakerFn',      'dynamodb:GetItem'],
+      ['AsyncPostprocessorFn',  'dynamodb:UpdateItem'],
+      ['EvaluationFn',          'dynamodb:UpdateItem'],
+    ])('%s can use the cost-budgets table (%s)', (fn, action) => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes(fn));
+      const statements = policies.flatMap(p => p.Properties.PolicyDocument.Statement);
+      expect(statements.some(s =>
+        JSON.stringify(s.Action).includes(action)
+        && JSON.stringify(s.Resource).includes('accelerator-cost-budgets'),
+      )).toBe(true);
+    });
+
     it('pipeline executor can read the use case registry', () => {
       const policies = Object.values(template.findResources('AWS::IAM::Policy'))
         .filter(p => JSON.stringify(p.Properties.Roles).includes('PipelineExecutorFn'));
@@ -518,6 +534,21 @@ describe('AcceleratorOrchestrationStack', () => {
     it('creates circuit-breaker configuration profile', () => {
       template.hasResourceProperties('AWS::AppConfig::ConfigurationProfile', {
         Name: 'circuit-breakers',
+      });
+    });
+
+    // Without a deployment, StartConfigurationSession fails with "Deployment not found"
+    it('deploys the circuit-breaker flags to the environment straight away', () => {
+      const [versionId] = Object.keys(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
+      const [strategyId] = Object.keys(template.findResources('AWS::AppConfig::DeploymentStrategy'));
+      template.hasResourceProperties('AWS::AppConfig::Deployment', {
+        ConfigurationVersion: { Ref: versionId },
+        DeploymentStrategyId: { Ref: strategyId },
+      });
+      template.hasResourceProperties('AWS::AppConfig::DeploymentStrategy', {
+        DeploymentDurationInMinutes: 0,
+        FinalBakeTimeInMinutes: 0,
+        GrowthFactor: 100,
       });
     });
   });

@@ -70,8 +70,10 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
     lambdaSg:             {} as any,
     executeApiVpcEndpointId: 'vpce-mock',
     vpc:                  {} as any,
+    costBudgetTable: dynamodb.Table.fromTableName(
+      helperStack, 'CostTable', 'accelerator-cost-budgets',
+    ) as unknown as dynamodb.Table,
     conversationTable:    {} as any,
-    costBudgetTable:      {} as any,
     ingestionTable:       {} as any,
     ingestionQueue:       {} as any,
     feedbackQueue: sqs.Queue.fromQueueArn(
@@ -230,6 +232,23 @@ describe('AcceleratorKnowledgeStack', () => {
           Variables: Match.objectLike({ HITL_QUEUE_URL: Match.anyValue() }),
         },
       });
+    });
+
+    // invoke_model counts Bedrock failures there, which the circuit breaker reads
+    it('llm-judge can record model failures in the cost-budgets table', () => {
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-llm-judge',
+        Environment: {
+          Variables: Match.objectLike({ COST_BUDGET_TABLE: 'accelerator-cost-budgets' }),
+        },
+      });
+      const policies = Object.values(knowledgeTemplate.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('LlmJudgeFn'));
+      const statements = policies.flatMap(p => p.Properties.PolicyDocument.Statement);
+      expect(statements.some(s =>
+        JSON.stringify(s.Action).includes('dynamodb:UpdateItem')
+        && JSON.stringify(s.Resource).includes('accelerator-cost-budgets'),
+      )).toBe(true);
     });
 
     it('Lambdas get the vector store backend, bucket and registry table', () => {
