@@ -99,7 +99,7 @@ Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenB
 
 ## ✅ Prerequisites
 
-- AWS account with an existing Landing Zone (VPC, IAM Identity Center, CloudTrail)
+- AWS account with an existing Landing Zone (VPC, IAM Identity Center, CloudTrail), with a separate account for each environment (dev, prod). Resource names don't include the environment, so two environments in one account and Region clash unless each has its own `appName` (see [One account per environment](docs/configuration.md#one-account-per-environment))
 - Node.js 20.11+ and Python 3.12+
 - AWS CDK v2: `npm install -g aws-cdk`
 - AWS CLI configured with credentials for your target account
