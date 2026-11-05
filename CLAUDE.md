@@ -182,10 +182,10 @@ accelerator-hitl-workflow SFN:
 - If you add a Lambda, update the directory map in the README
 - If you add an API endpoint, update the API reference table in the README
 - If you change a Getting Started step (install, deploy order, config field), update the relevant README section
-- If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update the **Configuration reference** table in the README — include the field name, type, default, and a one-line description
-- If you add a new option to an enum config field (`authMode`, `networkMode`, `vectorStoreBackend`), update the relevant comparison table in the README
+- If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update its section's table in `docs/configuration.md` — field name, type, default, scope where the table has one, and a description — and add it to `env.example.json`. Only fields every deployer must fill in also go in the README's Getting Started step 2 table
+- If you add a new option to an enum config field (`authMode`, `networkMode`, `vectorStoreBackend`), update the relevant comparison table in `docs/configuration.md`
 - If you add an ADR, add a row to the ADR table in the README and update the project structure's ADR file list
-- Never leave a config field undocumented — the README Configuration reference is the single source of truth for deployers
+- Never leave a config field undocumented — `docs/configuration.md` is the single source of truth for deployers
 
 ## Environment config (src/infra/config/env.dev.json)
 
