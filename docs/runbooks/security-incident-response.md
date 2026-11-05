@@ -25,7 +25,7 @@ aws apigateway delete-api-key --api-key {KEY_ID}
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-runtime-router \
   --filter-pattern "{$.apiKeyId = \"KEY_ID\"}" \
-  --start-time $(date -u -d '7 days ago' +%s000) \
+  --start-time $(( ($(date +%s) - 604800) * 1000 )) \
   | jq '.events[].message | fromjson | {time: .timestamp, query: .query, userId: .userId}'
 ```
 
@@ -87,7 +87,7 @@ aws dynamodb scan \
   --table-name accelerator-cost-budgets \
   --filter-expression "begins_with(budgetKey, :prefix)" \
   --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
-  | jq '.Items | sort_by(.tokenCount.N | tonumber) | reverse | .[0:10]'
+  | jq '.Items | sort_by(.tokensUsed.N | tonumber) | reverse | .[0:10]'
 ```
 
 **2. Temporarily block a specific user by exhausting their budget:**
@@ -96,7 +96,7 @@ aws dynamodb scan \
 aws dynamodb update-item \
   --table-name accelerator-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"user:ABUSER_ID:$(date -u +%Y-%m-%d)\"}}" \
-  --update-expression "SET tokenCount = :max" \
+  --update-expression "SET tokensUsed = :max" \
   --expression-attribute-values "{\":max\":{\"N\":\"999999999\"}}"
 ```
 
@@ -115,7 +115,7 @@ aws wafv2 get-sampled-requests \
   --web-acl-arn {WAF_ACL_ARN} \
   --rule-metric-name accelerator-rate-limit \
   --scope REGIONAL \
-  --time-window Start=$(date -u -d '1 hour ago' +%s),End=$(date -u +%s) \
+  --time-window Start=$(( $(date +%s) - 3600 )),End=$(date +%s) \
   --max-items 100
 ```
 
@@ -132,7 +132,7 @@ If the blocked traffic is legitimate (e.g. a batch integration), temporarily rai
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-runtime-router \
   --filter-pattern "prompt_attack" \
-  --start-time $(date -u -d '24 hours ago' +%s000)
+  --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
 **2. Review affected queries in the audit log** — look for queries containing unusual instruction patterns.

@@ -121,7 +121,7 @@ If a Lambda is failing with `AccessDeniedException`:
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-runtime-router \
   --filter-pattern "AccessDeniedException" \
-  --start-time $(date -u -d '1 hour ago' +%s000) \
+  --start-time $(( ($(date +%s) - 3600) * 1000 )) \
   | jq '.events[].message | fromjson | {modelId: .modelId, error: .message}'
 ```
 

@@ -34,7 +34,7 @@ The Lambda moves each record from `APPROVED` to `RESOLVED`, so an `APPROVED` rec
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-feedback-loop \
   --filter-pattern "ERROR" \
-  --start-time $(date -u -d '24 hours ago' +%s000) \
+  --start-time $(( ($(date +%s) - 86400) * 1000 )) \
   | jq '.events[].message | fromjson | {time: .timestamp, error: .message}'
 ```
 
@@ -67,7 +67,7 @@ If the `hitl-review-api` writes a correction record to DynamoDB but no S3 file i
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-hitl-review-api \
   --filter-pattern "s3" \
-  --start-time $(date -u -d '24 hours ago' +%s000)
+  --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
 **Fix:** if the S3 put is failing due to an IAM issue, check the `hitl-review-api` Lambda execution role has `s3:PutObject` on `accelerator-feedback-{account}-{region}/corrections/*`.
@@ -113,7 +113,7 @@ aws lambda invoke \
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-feedback-loop \
   --filter-pattern "ThrottlingException" \
-  --start-time $(date -u -d '24 hours ago' +%s000)
+  --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
 **Fix:** once the model is available, redrive the DLQ (see above) or re-trigger the correction manually (see below).

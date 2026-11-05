@@ -104,7 +104,7 @@ aws lambda invoke \
 
 1. Reduce `ragTopK` for the use case via the registry API (no redeployment needed):
    ```bash
-   curl -X PATCH https://{api}/registry/hr-assistant \
+   curl -X PUT https://{api}/registry/hr-assistant \
      -H "Authorization: Bearer {token}" \
      -d '{"ragTopK": 3}'
    ```

@@ -30,7 +30,7 @@ Prompt routing is optimised for English prompts only.
 
 ## Prerequisites
 
-- Accelerator deployed (`cdk deploy --all --context env=dev`)
+- Accelerator deployed (`npx cdk deploy --all --context env=dev`)
 - Both router models available in your account and Region (see [Bedrock Model Access](../runbooks/bedrock-model-access.md))
 - A router created in CDK (steps below)
 
@@ -106,7 +106,7 @@ The fallback doesn't have to be from the router's model family. The default Clau
 ## Step 3 — Redeploy
 
 ```bash
-cd src/infra && cdk deploy AcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy AcceleratorOrchestration-dev --context env=dev
 ```
 
 Only the orchestration stack needs redeploying — `BEDROCK_MODEL_ID` flows into all Lambda environment variables via `sharedEnv`.
