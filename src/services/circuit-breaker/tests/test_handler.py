@@ -51,3 +51,48 @@ class TestApplyModelFailover:
         assert result["activeModel"] == "fallback"
         assert result["enableAI"] is True
         assert result["maintenanceMode"] is False
+
+
+class TestGetFlags:
+    """AppConfig rejects a poll made before NextPollIntervalInSeconds ("Request too early")."""
+
+    def _setup(self, monkeypatch, clock: list[float]):
+        import io
+        from unittest.mock import MagicMock
+
+        import handler
+        for name, value in [("APPCONFIG_APP_ID", "app"), ("APPCONFIG_ENV_ID", "env"),
+                            ("APPCONFIG_PROFILE_ID", "profile")]:
+            monkeypatch.setenv(name, value)
+        client = MagicMock()
+        client.start_configuration_session.return_value = {"InitialConfigurationToken": "t0"}
+        client.get_latest_configuration.side_effect = lambda **_: {
+            "NextPollConfigurationToken": "t1",
+            "NextPollIntervalInSeconds":  15,
+            "Configuration": io.BytesIO(b'{"activeModel": "from-appconfig"}'),
+        }
+        monkeypatch.setattr(handler, "_appconfig", client)
+        monkeypatch.setattr(handler, "_session_token", None)
+        monkeypatch.setattr(handler, "_cached_config", None)
+        monkeypatch.setattr(handler, "_next_poll_at", 0.0)
+        monkeypatch.setattr(handler.time, "monotonic", lambda: clock[0])
+        return handler, client
+
+    def test_calls_within_the_poll_interval_reuse_the_cached_flags(self, monkeypatch):
+        clock = [1000.0]
+        handler, client = self._setup(monkeypatch, clock)
+
+        assert handler._get_flags()["activeModel"] == "from-appconfig"
+        clock[0] += 5
+        assert handler._get_flags()["activeModel"] == "from-appconfig"
+        assert client.get_latest_configuration.call_count == 1
+
+    def test_polls_again_once_the_interval_has_passed(self, monkeypatch):
+        clock = [1000.0]
+        handler, client = self._setup(monkeypatch, clock)
+
+        handler._get_flags()
+        clock[0] += 15
+        handler._get_flags()
+        assert client.get_latest_configuration.call_count == 2
+        client.get_latest_configuration.assert_called_with(ConfigurationToken="t1")
