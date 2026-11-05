@@ -1,12 +1,16 @@
 """Names of the resources a deployment creates, for the scripts that find them.
 
 The CDK stacks give these resources fixed names that all start with the
-deployment's resource prefix. The scripts build every name here, so none of
-them assumes a particular prefix.
+deployment's appName (default genai-accelerator), as lib/names.ts builds them.
+The scripts build every name here, from the same config.
 """
 
-# Every resource name starts with this, as the CDK stacks name them
-RESOURCE_PREFIX = "accelerator"
+import re
+
+# appName when the config doesn't set one; the same default and rules as
+# appName() in src/infra/lib/config.ts
+DEFAULT_APP_NAME = "genai-accelerator"
+_APP_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,18}[a-z0-9]$")
 
 # The DynamoDB tables the Foundation stack keeps when it's deleted
 KEPT_TABLE_KINDS = [
@@ -18,8 +22,13 @@ KEPT_BUCKET_KINDS = ["knowledge", "audit", "feedback"]
 
 
 def resource_prefix(config: dict) -> str:
-    """The start of every resource name in the deployment this config describes."""
-    return RESOURCE_PREFIX
+    """The start of every resource name in the deployment this config describes: its appName."""
+    name = config.get("appName", DEFAULT_APP_NAME)
+    if not _APP_NAME_PATTERN.match(name):
+        raise ValueError(
+            "appName must be 2–20 characters: lowercase letters, numbers and hyphens, "
+            f'starting with a letter and not ending in a hyphen. Got "{name}"')
+    return name
 
 
 class ResourceNames:

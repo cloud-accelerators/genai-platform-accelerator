@@ -12,6 +12,7 @@ import {
   StrandsUseCase,
   MultiAgentPipeline,
 } from "../constructs";
+import { resourceNames } from "../names";
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -37,6 +38,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
 
     const { foundationOutputs: fo, orchestrationOutputs: oo } = props;
+    const names = resourceNames(props.config);
 
     const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
       this, "PowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
@@ -56,7 +58,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // at runtime.
     // ─────────────────────────────────────────────────────────────────────────
     const hrSystemPrompt = new AcceleratorPrompt(this, "HrSystemPrompt", {
-      name: "accelerator-hr-assistant",
+      name: names.name("hr-assistant"),
       description: "System prompt for the HR Policy Assistant use case",
       templateText: [
         "You are a trusted HR assistant for {{useCaseId}}.",

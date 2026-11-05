@@ -122,10 +122,12 @@ export interface AcceleratorConfig {
    */
   retainLogsOnDelete?: boolean;
   /**
-   * The name of this deployment. Default `genai-accelerator`. It is the default
-   * `Project` tag (a `Project` in `tags` wins) and the name of the AppConfig
-   * application that holds the circuit-breaker flags. 2–20 characters: lowercase
-   * letters, numbers and hyphens, starting with a letter and not ending in a hyphen.
+   * The name of this deployment. Default `genai-accelerator`. Every resource name
+   * starts with it (see lib/names.ts), it is the default `Project` tag (a `Project`
+   * in `tags` wins), and it names the AppConfig application that holds the
+   * circuit-breaker flags. 2–20 characters: lowercase letters, numbers and hyphens,
+   * starting with a letter and not ending in a hyphen. Choose it before the first
+   * deploy: changing it replaces every named resource.
    */
   appName?: string;
 

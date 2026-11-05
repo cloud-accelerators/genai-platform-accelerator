@@ -1,0 +1,43 @@
+import { Template } from 'aws-cdk-lib/assertions';
+import { addAcceleratorStacks } from '../lib/accelerator-app';
+import { createTestApp, TEST_ENV } from './fixtures/stack-builder';
+import { mockConfig } from './fixtures/mock-config';
+
+// Names that aren't per-deployment AWS resource names: the S3 Vectors default
+// index and the Knowledge Base data source (both inside one deployment's own
+// store), the Powertools service name and AgentCore Memory namespaces
+const NOT_RESOURCE_NAMES = [
+  /"accelerator-knowledge"/g,
+  /"POWERTOOLS_SERVICE_NAME":"accelerator"/g,
+  /\/accelerator\/(summaries|preferences|knowledge)\/\{sessionId\}/g,
+];
+
+function templates(appName: string, overrides = {}): Record<string, string> {
+  const app = createTestApp();
+  const stacks = addAcceleratorStacks(app, { ...mockConfig, ...overrides, appName }, 'test', TEST_ENV);
+  return Object.fromEntries(Object.entries(stacks).map(
+    ([key, stack]) => [key, JSON.stringify(Template.fromStack(stack).toJSON())]));
+}
+
+describe('resource names follow appName', () => {
+  // Both vector store backends and the private network mode add their own named resources
+  it.each([
+    ['s3vectors with a Knowledge Base', { vectorStoreBackend: 's3vectors', enableBedrockKnowledgeBase: true }],
+    ['opensearch', { vectorStoreBackend: 'opensearch' }],
+  ])('no stack names anything accelerator-* with another appName (%s)', (_label, overrides) => {
+    for (const [stack, json] of Object.entries(templates('genai-sandbox', overrides))) {
+      const rest = NOT_RESOURCE_NAMES.reduce((text, pattern) => text.replace(pattern, ''), json);
+      const found = rest.match(/[^"]{0,40}accelerator[-_][^"]{0,40}/g) ?? [];
+      expect({ stack, found }).toEqual({ stack, found: [] });
+    }
+  });
+
+  it('names resources after appName', () => {
+    const all = Object.values(templates('genai-sandbox')).join('\n');
+    expect(all).toContain('"TableName":"genai-sandbox-metrics"');
+    expect(all).toContain('"FunctionName":"genai-sandbox-runtime-router"');
+    expect(all).toContain('genai-sandbox-knowledge-123456789012-eu-west-1');
+    // AgentCore names allow no hyphens
+    expect(all).toContain('"AgentRuntimeName":"genai_sandbox_strands_agent"');
+  });
+});

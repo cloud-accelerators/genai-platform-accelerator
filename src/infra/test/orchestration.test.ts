@@ -389,9 +389,12 @@ describe('AcceleratorOrchestrationStack', () => {
       names.forEach(name => expect(variables).toHaveProperty(name));
     });
 
-    it('the Strands AgentCore Runtime gets the retrieval function name', () => {
+    // AgentCore allows 50 environment variables, so the Runtime gets only what the container reads
+    it('the Strands AgentCore Runtime gets only the variables its container reads', () => {
       const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
-      expect(runtime.Properties.EnvironmentVariables).toHaveProperty('INBOUND_RAG_FN');
+      expect(Object.keys(runtime.Properties.EnvironmentVariables).sort()).toEqual([
+        'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'DEFAULT_INDEX', 'INBOUND_RAG_FN', 'LOG_LEVEL', 'MCP_SERVERS',
+      ]);
     });
 
     it('pipeline executor can read the use case registry', () => {
@@ -549,7 +552,7 @@ describe('AcceleratorOrchestrationStack', () => {
 
   describe('AppConfig', () => {
     it('names the AppConfig application genai-accelerator by default', () => {
-      template.hasResourceProperties('AWS::AppConfig::Application', {
+      build({ appName: undefined }).hasResourceProperties('AWS::AppConfig::Application', {
         Name: 'genai-accelerator',
       });
     });

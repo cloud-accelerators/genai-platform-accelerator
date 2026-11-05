@@ -35,6 +35,7 @@ import { SecurityOutputs } from "./security";
 import { KnowledgeOutputs } from "./knowledge";
 import { AcceleratorApi } from "../constructs/accelerator-api";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
+import { resourceNames } from "../names";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -80,6 +81,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
 
     const { foundationOutputs: fo, securityOutputs: so, knowledgeOutputs: ko, config } = props;
+    const names = resourceNames(config);
 
     const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
       this, "PowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
@@ -110,7 +112,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // Stores in-progress and completed results for strands and pipeline
     // executions that bypass the 29-second API GW integration timeout.
     const asyncResultsTable = new dynamodb.Table(this, "AsyncResultsTable", {
-      tableName: "accelerator-async-results",
+      tableName: names.name("async-results"),
       partitionKey: { name: "requestId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: "ttl",
@@ -125,7 +127,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       POWERTOOLS_LOGGER_LOG_EVENT:        "false",
       POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
       POWERTOOLS_METRICS_NAMESPACE:       "GenAIAccelerator",
-      INBOUND_RAG_FN:                     "accelerator-inbound-rag",
+      // Start of every resource name; the Lambdas name anything they create with it
+      RESOURCE_PREFIX:                    names.prefix,
+      INBOUND_RAG_FN:                     names.name("inbound-rag"),
 
       BEDROCK_MODEL_ID:           config.bedrockModelId,
       FALLBACK_MODEL_ID:          config.fallbackModelId ?? config.judgeModelId,
@@ -212,7 +216,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // back to its built-in defaults. All at once with no bake time, so a stack deploy
     // doesn't wait on it. A change to the flags creates a new version and deployment.
     const allAtOnce = new appconfig.CfnDeploymentStrategy(this, "AppConfigAllAtOnce", {
-      name: "accelerator-all-at-once",
+      name: names.name("all-at-once"),
       deploymentDurationInMinutes: 0,
       finalBakeTimeInMinutes: 0,
       growthFactor: 100,
@@ -231,7 +235,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Circuit Breaker ──────────────────────────────────────────────
     const circuitBreakerFn = new AcceleratorFunction(this, "CircuitBreakerFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-circuit-breaker",
+      functionName: names.name("circuit-breaker"),
       timeout: cdk.Duration.seconds(5),
       code: serviceCode("../services/circuit-breaker"),
       handler: "src/handler.handler",
@@ -260,7 +264,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Pre-Validation ───────────────────────────────────────────────
     const preValidationFn = new AcceleratorFunction(this, "PreValidationFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-pre-validation",
+      functionName: names.name("pre-validation"),
       code: serviceCode("../services/pre-validation"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -285,7 +289,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Semantic Cache ───────────────────────────────────────────────
     const semanticCacheFn = new AcceleratorFunction(this, "SemanticCacheFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-semantic-cache",
+      functionName: names.name("semantic-cache"),
       code: serviceCode("../services/semantic-cache"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -303,7 +307,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Use-Case Registry ────────────────────────────────────────────
     const useCaseRegistryFn = new AcceleratorFunction(this, "UseCaseRegistryFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-use-case-registry",
+      functionName: names.name("use-case-registry"),
       code: serviceCode("../services/use-case-registry"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -316,7 +320,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Runtime — Simple RAG ─────────────────────────────────────────
     const runtimeSimpleRagFn = new AcceleratorFunction(this, "RuntimeSimpleRagFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-runtime-simple-rag",
+      functionName: names.name("runtime-simple-rag"),
       timeout: cdk.Duration.seconds(60),
       memorySize: 1024,
       code: serviceCode("../services/runtimes/simple-rag"),
@@ -342,7 +346,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     runtimeSimpleRagFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
 
     // ── Lambda: Runtime — Strands (Lambda fallback) ───────────────────────────
@@ -350,7 +354,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // that set strandsAgentFunctionName to a specific Lambda ARN.
     const runtimeStrandsFn = new AcceleratorFunction(this, "RuntimeStrandsFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-runtime-strands",
+      functionName: names.name("runtime-strands"),
       timeout: cdk.Duration.minutes(10),
       memorySize: 1024,
       // handler.py only needs the runtime, Powertools and the shared utils layer.
@@ -386,13 +390,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
 
     // ── AgentCore Execution Role ─────────────────────────────────────────────
     // Dedicated role assumed by the AgentCore Runtime container (not a Lambda role).
     const agentcoreExecutionRole = new iam.Role(this, "AgentCoreExecutionRole", {
-      roleName: "accelerator-agentcore-execution",
+      roleName: names.name("agentcore-execution"),
       assumedBy: new iam.ServicePrincipal("bedrock-agentcore.amazonaws.com"),
     });
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
@@ -421,7 +425,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
       sid: "InvokeLambdaTools",
       actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
     fo.strandsEcrRepo.grantPull(agentcoreExecutionRole);
 
@@ -432,13 +436,18 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // Build: docker build -t accelerator-strands-runtime ./src/services/runtimes/strands
     //        docker push {account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime:latest
     const strandsAgentcoreRuntime = new agentcore.Runtime(this, "StrandsAgentCoreRuntime", {
-      runtimeName: "accelerator_strands_agent",
+      runtimeName: names.underscored("strands_agent"),
       agentRuntimeArtifact: agentcore.AgentRuntimeArtifact.fromEcrRepository(
         fo.strandsEcrRepo, "latest"
       ),
       executionRole: agentcoreExecutionRole,
+      // Only what the container reads: AgentCore allows 50 environment variables,
+      // fewer than sharedEnv will hold as it grows
       environmentVariables: {
-        ...sharedEnv,
+        BEDROCK_MODEL_ID: sharedEnv.BEDROCK_MODEL_ID,
+        DEFAULT_INDEX:    sharedEnv.DEFAULT_INDEX,
+        INBOUND_RAG_FN:   sharedEnv.INBOUND_RAG_FN,
+        LOG_LEVEL:        sharedEnv.LOG_LEVEL,
         // Tool source: set AGENTCORE_GATEWAY_ID to use managed Gateway tool registry,
         // or leave blank to use MCP_SERVERS direct connections.
         // Both can coexist during migration — Gateway takes precedence when set.
@@ -473,7 +482,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Runtime Router (replaces old orchestrator) ───────────────────
     const runtimeRouterFn = new AcceleratorFunction(this, "RuntimeRouterFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-runtime-router",
+      functionName: names.name("runtime-router"),
       timeout: cdk.Duration.seconds(60),
       memorySize: 1024,
       code: serviceCode("../services/runtime-router"),
@@ -488,8 +497,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         RUNTIME_STRANDS_FN:           runtimeStrandsFn.functionName,
         RUNTIME_STRANDS_RUNTIME_ARN:  strandsAgentcoreRuntime.agentRuntimeArn,
         AGENTCORE_MEMORY_ID:          fo.agentcoreMemoryId,
-        LLM_JUDGE_FN:                 "accelerator-llm-judge",
-        QUALITY_EXCEPTION_FN:         "accelerator-quality-exception",
+        LLM_JUDGE_FN:                 names.name("llm-judge"),
+        QUALITY_EXCEPTION_FN:         names.name("quality-exception"),
       },
       description: "Runtime router — resolves use case and dispatches to correct runtime",
     });
@@ -509,7 +518,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
     runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreRuntimeInvoke",
@@ -524,7 +533,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: HITL Review API ───────────────────────────────────────────────
     const hitlReviewApiFn = new AcceleratorFunction(this, "HitlReviewApiFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-hitl-review-api",
+      functionName: names.name("hitl-review-api"),
       code: serviceCode("../services/hitl-review-api"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -543,7 +552,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Document Ingestion ────────────────────────────────────────────
     const ingestionFn = new AcceleratorFunction(this, "IngestionFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-ingestion",
+      functionName: names.name("ingestion"),
       timeout: cdk.Duration.minutes(10),
       memorySize: 2048,
       code: serviceCode("../services/ingestion", {
@@ -593,15 +602,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Evaluation ────────────────────────────────────────────────────
     const _evaluationFn = new AcceleratorFunction(this, "EvaluationFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-evaluation",
+      functionName: names.name("evaluation"),
       timeout: cdk.Duration.minutes(15),
       memorySize: 1024,
       code: serviceCode("../services/evaluation"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      // Not in sharedEnv: the Strands AgentCore Runtime, which gets all of
-      // sharedEnv, is at its limit of 50 environment variables
-      environment: { ...sharedEnv, RESOURCE_PREFIX: "accelerator" },
+      environment: sharedEnv,
       description: "RAGAS-style evaluation — faithfulness, relevancy, precision, recall",
     });
     fo.knowledgeBucket.grantRead(_evaluationFn);
@@ -621,19 +628,19 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // asked: each message carries a userId attribute, so subscribe requesters
     // post-deploy with a filter policy (UserTopicArn output, see README).
     const expertTopic = new sns.Topic(this, "ExpertNotificationTopic", {
-      topicName: "accelerator-hitl-expert",
+      topicName: names.name("hitl-expert"),
       displayName: "Accelerator HITL Expert Review Requests",
     });
     expertTopic.addSubscription(new snsSubscriptions.EmailSubscription(config.hitlNotificationEmail));
     const userTopic = new sns.Topic(this, "UserNotificationTopic", {
-      topicName: "accelerator-hitl-user",
+      topicName: names.name("hitl-user"),
       displayName: "Accelerator HITL User Notifications",
     });
 
     // ── Lambda: HITL Notifier ─────────────────────────────────────────────────
     const hitlNotifierFn = new AcceleratorFunction(this, "HitlNotifierFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-hitl-notifier",
+      functionName: names.name("hitl-notifier"),
       code: serviceCode("../services/hitl-notifier"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -656,7 +663,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Agent Dispatcher (SFN task — dispatches to runtime Lambda/AgentCore) ──
     const agentDispatcherFn = new AcceleratorFunction(this, "AgentDispatcherFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-agent-dispatcher",
+      functionName: names.name("agent-dispatcher"),
       timeout: cdk.Duration.minutes(12),
       memorySize: 1024,
       code: serviceCode("../services/agent-dispatcher"),
@@ -674,7 +681,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
     agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreRuntimeInvoke",
@@ -689,7 +696,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Async Postprocessor (SFN task — judge, cache, audit, result) ─
     const asyncPostprocessorFn = new AcceleratorFunction(this, "AsyncPostprocessorFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-async-postprocessor",
+      functionName: names.name("async-postprocessor"),
       timeout: cdk.Duration.minutes(3),
       memorySize: 512,
       code: serviceCode("../services/async-postprocessor"),
@@ -697,8 +704,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
-        LLM_JUDGE_FN:          "accelerator-llm-judge",
-        SEMANTIC_CACHE_FN:     "accelerator-semantic-cache",
+        LLM_JUDGE_FN:          names.name("llm-judge"),
+        SEMANTIC_CACHE_FN:     names.name("semantic-cache"),
         AGENTCORE_MEMORY_ID:   fo.agentcoreMemoryId,
       },
       description: "SFN task: LLM-judge, HITL escalation, cache write, audit after async agent run",
@@ -720,13 +727,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
 
     // ── Lambda: Pipeline Executor ─────────────────────────────────────────────
     const pipelineExecutorFn = new AcceleratorFunction(this, "PipelineExecutorFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-pipeline-executor",
+      functionName: names.name("pipeline-executor"),
       handler: "src/handler.handler",
       timeout: cdk.Duration.minutes(14),
       memorySize: 512,
@@ -734,7 +741,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
-        POWERTOOLS_SERVICE_NAME: "accelerator-pipeline-executor",
+        POWERTOOLS_SERVICE_NAME: names.name("pipeline-executor"),
         // The runtimes a pipeline step can call
         SIMPLE_RAG_FN: runtimeSimpleRagFn.functionName,
         STRANDS_FN:    runtimeStrandsFn.functionName,
@@ -748,13 +755,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     pipelineExecutorFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:accelerator-*`],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
 
     // ── Lambda: Query Status (GET /query/{requestId} polling) ─────────────────
     const queryStatusFn = new AcceleratorFunction(this, "QueryStatusFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-query-status",
+      functionName: names.name("query-status"),
       code: serviceCode("../services/query-status"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -767,7 +774,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── Lambda: Delete Session (GDPR Article 17 right-to-erasure) ────────────
     const deleteSessionFn = new AcceleratorFunction(this, "DeleteSessionFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-delete-session",
+      functionName: names.name("delete-session"),
       code: serviceCode("../services/delete-session"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -782,7 +789,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // clients receive a FAILED status instead of hanging indefinitely on PENDING.
     const agentFailureHandlerFn = new AcceleratorFunction(this, "AgentFailureHandlerFn", {
       ...vpcLambdaDefaults,
-      functionName: "accelerator-agent-failure-handler",
+      functionName: names.name("agent-failure-handler"),
       code: serviceCode("../services/agent-failure-handler"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -802,7 +809,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     //     → ReviewOutcome  (Choice — approved? → NotifyUser → Done | rejected → NotifyUser)
     //
     const sfnHitlLogGroup = new logs.LogGroup(this, "HitlSfnLogGroup", {
-      logGroupName: `/aws/states/accelerator-hitl-workflow`,
+      logGroupName: `/aws/states/${names.name("hitl-workflow")}`,
       retention: logs.RetentionDays.ONE_YEAR,
     });
 
@@ -886,7 +893,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
           .next(notifyExpertAndWait)
           .next(reviewOutcome),
       ),
-      stateMachineName: "accelerator-hitl-workflow",
+      stateMachineName: names.name("hitl-workflow"),
       stateMachineType: sfn.StateMachineType.STANDARD,
       logs: { destination: sfnHitlLogGroup, level: sfn.LogLevel.ERROR },
       tracingEnabled: true,
@@ -901,7 +908,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     //     → PostProcess  (async-postprocessor Lambda — judge, HITL, cache, audit, store)
     //
     const sfnAgentLogGroup = new logs.LogGroup(this, "AgentExecSfnLogGroup", {
-      logGroupName: `/aws/states/accelerator-agent-execution`,
+      logGroupName: `/aws/states/${names.name("agent-execution")}`,
       retention: logs.RetentionDays.ONE_YEAR,
     });
 
@@ -951,7 +958,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
           .next(postProcess)
           .next(agentExecComplete),
       ),
-      stateMachineName: "accelerator-agent-execution",
+      stateMachineName: names.name("agent-execution"),
       stateMachineType: sfn.StateMachineType.STANDARD,
       logs: { destination: sfnAgentLogGroup, level: sfn.LogLevel.ERROR },
       tracingEnabled: true,
@@ -1014,13 +1021,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     if (config.networkMode === "regional-waf" && config.authMode !== "api-key") {
       const wsHandlerFn = new AcceleratorFunction(this, "WsHandlerFn", {
         ...vpcLambdaDefaults,
-        functionName: "accelerator-ws-handler",
+        functionName: names.name("ws-handler"),
         handler: "src/handler.handler",
         code: serviceCode("../services/ws-handler"),
         layers: [powertoolsLayer, sharedUtilsLayer(this)],
         environment: {
           ...sharedEnv,
-          POWERTOOLS_SERVICE_NAME: "accelerator-ws-handler",
+          POWERTOOLS_SERVICE_NAME: names.name("ws-handler"),
           WS_CONNECTIONS_TABLE: fo.wsConnectionsTable.tableName,
         },
         description: "WebSocket lifecycle handler — connect, disconnect, default routes",
@@ -1035,7 +1042,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         ? new apigwv2Authorizers.WebSocketIamAuthorizer()
         : new apigwv2Authorizers.WebSocketLambdaAuthorizer("WsConnectAuthorizer",
             jwtAuthorizerFunction(this, "WsAuthorizerFn", {
-              functionName: "accelerator-ws-authorizer",
+              functionName: names.name("ws-authorizer"),
               issuerUrl: config.authMode === "oidc"
                 ? config.oidcIssuerUrl!
                 : `https://cognito-idp.${this.region}.${this.urlSuffix}/${so.userPool.userPoolId}`,
@@ -1047,7 +1054,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
             { identitySource: ["route.request.querystring.token"] });
 
       const wsApi = new apigwv2.WebSocketApi(this, "WebSocketApi", {
-        apiName: "accelerator-ws",
+        apiName: names.name("ws"),
         connectRouteOptions: {
           integration: new apigwv2Integrations.WebSocketLambdaIntegration("WsConnect", wsHandlerFn),
           authorizer: connectAuthorizer,
@@ -1086,7 +1093,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       agentFailureHandlerFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
       runtimeSimpleRagFn.addEnvironment("WS_CALLBACK_URL", wsStage.callbackUrl);
 
-      new cdk.CfnOutput(this, "WsApiUrl", { value: wsStage.url, exportName: "accelerator-ws-url" });
+      new cdk.CfnOutput(this, "WsApiUrl", { value: wsStage.url, exportName: names.name("ws-url") });
       wsApiUrl = wsStage.url;
     }
 
@@ -1152,7 +1159,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
       const albSg = new ec2.SecurityGroup(this, "AlbSg", {
         vpc: fo.vpc,
-        securityGroupName: "accelerator-alb-sg",
+        securityGroupName: names.name("alb-sg"),
         description: "Accelerator internal ALB — WAF entry point",
         allowAllOutbound: false,
       });
@@ -1166,7 +1173,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         internetFacing: false,
         vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
         securityGroup: albSg,
-        loadBalancerName: "accelerator-internal-alb",
+        // A load balancer name allows 32 characters, so the suffix is short
+        loadBalancerName: names.name("alb"),
       });
 
       // Attach WAF to the ALB
@@ -1260,7 +1268,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       albDnsName = alb.loadBalancerDnsName;
       new cdk.CfnOutput(this, "AlbDnsName", {
         value: alb.loadBalancerDnsName,
-        exportName: "accelerator-alb-dns",
+        exportName: names.name("alb-dns"),
         description: "Internal ALB DNS — client entry point when networkMode=private-alb-waf",
       });
     }
@@ -1281,15 +1289,15 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     };
 
     new cdk.CfnOutput(this, "RouterFnArn",  { value: runtimeRouterFn.functionArn });
-    new cdk.CfnOutput(this, "ApiEndpoint",  { value: api.url, exportName: "accelerator-api-url" });
+    new cdk.CfnOutput(this, "ApiEndpoint",  { value: api.url, exportName: names.name("api-url") });
     new cdk.CfnOutput(this, "ExpertTopicArn", {
       value: expertTopic.topicArn,
-      exportName: "accelerator-hitl-expert-topic",
+      exportName: names.name("hitl-expert-topic"),
       description: "Subscribe reviewer emails: aws sns subscribe --topic-arn <arn> --protocol email --notification-endpoint reviewer@yourorg.com",
     });
     new cdk.CfnOutput(this, "UserTopicArn", {
       value: userTopic.topicArn,
-      exportName: "accelerator-hitl-user-topic",
+      exportName: names.name("hitl-user-topic"),
       description: "Subscribe user notification email addresses to this topic post-deploy",
     });
   }
