@@ -278,7 +278,7 @@ Once the repository is public, GitHub's own code scanning (CodeQL) and secret sc
 
 ## Deploying
 
-Deploys are manual: a maintainer runs them from their own machine, with AWS credentials for the target account. There are no deploy jobs in CI. For a first deploy into an account, follow **Getting started** in `README.md`, which covers bootstrapping, stack order and one-off steps.
+Deploys are manual: a maintainer runs them from their own machine, with AWS credentials for the target account. There are no deploy jobs in CI. Each environment has its own AWS account, so `env.dev.json` and `env.prod.json` point at different accounts, and you switch credentials (`AWS_PROFILE`) along with `--context env=` ([One account per environment](docs/configuration.md#one-account-per-environment)). For a first deploy into an account, follow **Getting started** in `README.md`, which covers bootstrapping, stack order and one-off steps.
 
 **Dev** — to try a branch in real AWS before merging it:
 
