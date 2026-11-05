@@ -27,7 +27,7 @@ Deploy the Security and Orchestration stacks:
 
 ```bash
 cd src/infra
-cdk deploy AcceleratorSecurity-dev AcceleratorOrchestration-dev --context env=dev
+npx cdk deploy AcceleratorSecurity-dev AcceleratorOrchestration-dev --context env=dev
 cd ../..
 ```
 

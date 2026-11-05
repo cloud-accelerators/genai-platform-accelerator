@@ -16,7 +16,7 @@ There is no dashboard alert for failover activation. Check CloudWatch Logs for t
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-circuit-breaker \
   --filter-pattern "model_circuit_breaker_activated" \
-  --start-time $(date -u -d '24 hours ago' +%s000)
+  --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
 Or query the failure counter directly:
@@ -72,16 +72,14 @@ The circuit breaker reads the counter on every request. Deleting the item resets
 
 **Step 3 — verify:**
 
-Send a test request and check that the response metadata shows the primary model:
+Ask the circuit breaker which model it now returns. `activeModel` should be your `bedrockModelId` again:
 
 ```bash
-aws lambda invoke \
-  --function-name accelerator-runtime-router \
-  --payload '{"body":"{\"query\":\"test\",\"useCaseId\":\"hr-assistant\"}","requestContext":{"authorizer":{"claims":{"sub":"test-user"}}}}' \
-  /tmp/test-response.json && cat /tmp/test-response.json
+aws lambda invoke --function-name accelerator-circuit-breaker \
+  --cli-binary-format raw-in-base64-out --payload '{}' /tmp/flags.json && cat /tmp/flags.json
 ```
 
-Check CloudWatch Logs for `accelerator-circuit-breaker` — you should see `appconfig_refreshed` and no `model_circuit_breaker_activated` within the next few requests.
+The query response doesn't say which model answered. Each request's audit record does: `modelId` in `accelerator-metrics` (`pk = REQUEST#<requestId>`) is the model that served it. The `accelerator-circuit-breaker` log should show no `model_circuit_breaker_activated` from now on. It only logs `appconfig_refreshed` when a Lambda instance starts or the flags change, so don't wait for that.
 
 ---
 
@@ -90,7 +88,7 @@ Check CloudWatch Logs for `accelerator-circuit-breaker` — you should see `appc
 If the circuit breaker is firing too aggressively (primary model has transient spikes), raise `modelFailoverThreshold` in `env.dev.json` and redeploy:
 
 ```bash
-cd infra && cdk deploy AcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy AcceleratorOrchestration-dev --context env=dev
 ```
 
 If it is not firing when it should (users experiencing errors before failover kicks in), lower the threshold. Default is 5; 2–3 is appropriate for high-availability use cases.

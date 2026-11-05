@@ -17,14 +17,14 @@ Both approaches write to the same DynamoDB registry table and are interchangeabl
 
 ## CDK constructs
 
-Three constructs in [infra/lib/constructs/](../../infra/lib/constructs/) wrap the three runtimes. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
+Three constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the three runtimes. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
 
 **Import them:**
 ```typescript
 import { SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline } from "../constructs";
 ```
 
-See [infra/lib/stacks/use-cases.ts](../../infra/lib/stacks/use-cases.ts) for a working example of all three.
+See [infra/lib/stacks/use-cases.ts](../../src/infra/lib/stacks/use-cases.ts) for a working example of all three.
 
 ### `SimpleRagUseCase`
 
@@ -591,7 +591,7 @@ Configure in `infra/config/env.dev.json` before deploying:
 }
 ```
 
-Changes require a CDK redeployment (`cdk deploy AcceleratorOrchestration-dev`). For an emergency increase without a redeploy, update `globalDailyTokenBudget` in the AppConfig hosted configuration — the Lambda picks up the change within 60 seconds.
+Changes require a redeploy of the Orchestration stack (`npx cdk deploy AcceleratorOrchestration-dev --context env=dev`). For an emergency increase without a redeploy, deploy a new version of the circuit-breaker flags in AppConfig with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget`; it takes effect within about 15 seconds. See [Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase).
 
 ### Setting a per-use-case budget
 

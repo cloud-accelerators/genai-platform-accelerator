@@ -21,7 +21,7 @@ Check Lambda logs:
 aws logs filter-log-events \
   --log-group-name /aws/lambda/accelerator-pre-validation \
   --filter-pattern "validation_failed" \
-  --start-time $(date -u -d '2 hours ago' +%s000) \
+  --start-time $(( ($(date +%s) - 7200) * 1000 )) \
   | jq '.events[].message | fromjson'
 ```
 

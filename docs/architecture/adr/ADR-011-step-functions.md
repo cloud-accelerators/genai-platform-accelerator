@@ -167,5 +167,4 @@ For the 29-second timeout problem, the router could fire-and-forget a Lambda inv
 
 ## Related
 
-- [ADR-001: CDK TypeScript + Python Lambdas](ADR-001-cdk-python.md)
-- [ADR-005: HITL Human Review Design](ADR-005-hitl-design.md)
+- [ADR-001: Infrastructure as Code — AWS CDK (TypeScript)](ADR-001-iac-choice.md)
