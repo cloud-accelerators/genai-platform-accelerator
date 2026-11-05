@@ -23,6 +23,7 @@ VPC, subnet, and region configuration required by all stacks — these fields mu
 | `privateSubnetIds` | string[] | Yes | Two private subnet IDs for Lambda and ALB placement |
 | `availabilityZones` | string[] | Yes | AZs matching the subnets (e.g. `["eu-west-1a","eu-west-1b"]`) |
 | `retainLogsOnDelete` | boolean | No (default `false`) | Keep CloudWatch log groups when their stack is deleted. With `false`, every log group the stacks create (Lambda, Step Functions, API access, Bedrock invocation logs) is deleted with its stack, so a failed first deploy or a destroy and redeploy doesn't fail on a log group that already exists. Set `true` in production to keep logs after a stack is deleted; a retried first deploy then needs any leftover log groups deleted first. Log groups that AgentCore creates itself aren't managed by the stacks and are always kept. |
+| `appConfigApplicationName` | string | No (default `genai-accelerator`) | Name of the AWS AppConfig application that holds the circuit-breaker flags (profile `circuit-breakers`, one environment named after the `Environment` tag). 1–64 characters. Changing it renames the application in place; the circuit breaker finds it by ID, so nothing else changes. |
 
 ### Activating cost allocation tags
 

@@ -170,8 +170,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     };
 
     // ── AppConfig — Circuit Breakers ─────────────────────────────────────────
+    const appConfigApplicationName = config.appConfigApplicationName ?? "genai-accelerator";
+    if (appConfigApplicationName.length < 1 || appConfigApplicationName.length > 64) {
+      throw new Error(`appConfigApplicationName must be 1–64 characters, got "${appConfigApplicationName}"`);
+    }
     const appConfigApp = new appconfig.CfnApplication(this, "AppConfigApp", {
-      name: "accelerator",
+      name: appConfigApplicationName,
       description: "GenAI Accelerator runtime configuration and circuit breakers",
     });
 

@@ -525,10 +525,22 @@ describe('AcceleratorOrchestrationStack', () => {
   });
 
   describe('AppConfig', () => {
-    it('creates AppConfig application named accelerator', () => {
+    it('names the AppConfig application genai-accelerator by default', () => {
       template.hasResourceProperties('AWS::AppConfig::Application', {
-        Name: 'accelerator',
+        Name: 'genai-accelerator',
       });
+    });
+
+    it('uses appConfigApplicationName when set', () => {
+      build({ appConfigApplicationName: 'genai-accelerator-sandbox' })
+        .hasResourceProperties('AWS::AppConfig::Application', {
+          Name: 'genai-accelerator-sandbox',
+        });
+    });
+
+    it('refuses an appConfigApplicationName longer than 64 characters', () => {
+      expect(() => build({ appConfigApplicationName: 'x'.repeat(65) }))
+        .toThrow(/appConfigApplicationName must be 1–64 characters/);
     });
 
     it('creates circuit-breaker configuration profile', () => {
