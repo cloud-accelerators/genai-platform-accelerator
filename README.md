@@ -563,12 +563,12 @@ The three places where sensitive values do exist:
 | API Gateway API key (`authMode=api-key`) | AWS-managed | Only the key ID is emitted as a CloudFormation output. The key value is retrieved post-deploy: `aws apigateway get-api-key --api-key-id {id} --include-value`. Never stored in code or config files. |
 | OIDC issuer URL and audience (`authMode=oidc`) | `env.dev.json` → Lambda env var | Not truly secret (both are public OIDC metadata), but appear as plaintext Lambda environment variables. |
 
-The platform has **no pattern for external credentials** — credentials needed to call systems outside AWS (CRMs, ticketing, third-party APIs). See roadmap item 9 in the [requirements](docs/requirements.md).
+The platform has **no pattern for external credentials** — credentials needed to call systems outside AWS (CRMs, ticketing, third-party APIs). See FR-45 in the [requirements](docs/requirements.md).
 
-All data at rest (DynamoDB, S3, OpenSearch Serverless) uses AWS-managed encryption keys by default. For regulated workloads requiring customer-managed KMS keys, see roadmap item 29 in the [requirements](docs/requirements.md).
+All data at rest (DynamoDB, S3, OpenSearch Serverless) uses AWS-managed encryption keys by default. For regulated workloads requiring customer-managed KMS keys, see FR-58 in the [requirements](docs/requirements.md).
 
 ---
 
 ## 🗺️ Requirements and roadmap
 
-What's built and what's still to do, with priorities and status, is in the [Requirements Specification](docs/requirements.md). Roadmap item numbers (such as #13) are kept there, so earlier references still lead to the right item.
+What's built and what's still to do, with priorities and status, is in the [Requirements Specification](docs/requirements.md). Each requirement has a permanent ID, such as FR-40 or NFR-5, to refer to it by.

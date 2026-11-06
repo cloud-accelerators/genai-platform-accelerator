@@ -25,7 +25,7 @@ Bedrock Agent event stream is already token-granular, so each chunk is
 forwarded to the WebSocket connection as it arrives. `WS_CALLBACK_URL`
 must be set in the Lambda environment (wired in CDK alongside the other
 runtimes). See ADR-013 for the decision not to support streaming in the
-`pipeline` runtime. `strands` streaming is on the roadmap (roadmap item 35, [requirements](../../requirements.md)).
+`pipeline` runtime. `strands` streaming is on the roadmap (FR-71 in the [requirements](../../requirements.md)).
 
 ## Alternatives rejected
 
