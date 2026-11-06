@@ -13,7 +13,7 @@ Foundation looks up an existing VPC and creates, whatever the configuration, gat
 
 Several are often unused:
 
-- Rekognition is called only by pre-validation, and Comprehend only by pre-validation and PII scrubbing; both can be off.
+- Rekognition is called only by pre-validation's image check, which no request can reach yet: `POST /query` has no image field (FR-81). Comprehend is called only by pre-validation and PII scrubbing, which can both be off.
 - `execute-api` is needed only when the REST API is private (`private`, `private-alb-waf`); in `regional-waf` it's unused.
 
 The Orchestration Lambdas, and the agent Lambdas of `strands` use cases, run in the VPC's private subnets with a shared security group. That has two further costs:
@@ -31,7 +31,7 @@ For a `regional-waf` deployment, the VPC buys little: the API is public behind A
 |---|---|
 | Bedrock Runtime | Always, while the Lambdas are in the VPC |
 | Textract | Always, while the Lambdas are in the VPC (ingestion extracts text from PDFs) |
-| Rekognition | `enablePreValidation` is on |
+| Rekognition | Image input is on (FR-81); until it's built, never |
 | Comprehend | `enablePreValidation` or `enablePiiScrubbing` is on |
 | `execute-api` | `networkMode` is `private` or `private-alb-waf` |
 | OpenSearch Serverless | Unchanged: when it's the backend |
@@ -63,7 +63,7 @@ Moving a live deployment from `"vpc"` to `"public"` removes the security group t
 
 **Positive:**
 
-- A `regional-waf` dev deployment with pre-validation and PII scrubbing off saves about $45/month from Part A alone (Rekognition, Comprehend and `execute-api`), and with `"public"`, all about $73/month of endpoints and the NAT.
+- Every `regional-waf` deployment saves about $30/month from Part A alone (Rekognition and `execute-api`), and one with pre-validation and PII scrubbing off about $45/month (Comprehend too), and with `"public"`, all about $73/month of endpoints and the NAT.
 - With `"public"`, deploys and deletions no longer wait for Lambda to release network interfaces.
 - Production keeps today's network design by default.
 
