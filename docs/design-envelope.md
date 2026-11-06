@@ -48,7 +48,7 @@ These are the parameters the platform is designed and tested for. Operating outs
 | Concurrent users | 100 – 2,000 | API Gateway + Lambda scale horizontally; the constraint is Bedrock throughput |
 | Use cases registered | Up to 50 | DynamoDB lookup per request; no meaningful limit in practice |
 | Document chunks per index | Up to ~500k | S3 Vectors (default) and OpenSearch Serverless both scale past this; with OpenSearch Serverless, cost rises with index size |
-| Semantic cache entries | Up to ~5,000 | O(n) DynamoDB scan — degrades past this; ADR-002 documents migration to OpenSearch kNN |
+| Semantic cache entries | Up to ~5,000 | O(n) DynamoDB scan — degrades past this; ADR-002 documents migration to kNN (FR-78) |
 | Conversation turns | Up to 20 (configurable) | Controlled by `maxConversationTurns`; longer histories increase Bedrock input token cost |
 | Global daily token budget (`globalDailyTokenBudget`) | 5,000,000 (configurable) | Enforced by `CostEnforcer`; split across use-cases via `dailyTokenBudget` per use case |
 | Per-user daily token budget (`perUserDailyTokenBudget`) | 100,000 (configurable) | Enforced per `sub` claim; prevents runaway per-user usage |
@@ -88,7 +88,7 @@ The default vector store, S3 Vectors, isn't listed; check its current SLA.
 
 **No multi-region HA is built in.** A regional outage of Bedrock, the vector store or another service the platform uses will degrade or stop query processing. The automatic model failover feature (ADR-010) handles *model-level* failures, and the default `eu.` inference profiles route model calls across EU Regions (ADR-017), but nothing else fails over to another Region.
 
-DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit), use-case registry and conversations tables, so each can be restored to any second in the last 35 days. The HITL review queue doesn't have it yet (FR-50 in the [requirements](requirements.md)). RTO depends on your restoration procedure (not automated).
+DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit), use-case registry and conversations tables, so each can be restored to any second in the last 35 days. The HITL review queue doesn't have it yet (FR-50 in the [requirements](requirements.md)). RTO depends on your restoration procedure, which isn't written or automated yet (FR-77).
 
 ---
 
