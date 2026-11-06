@@ -29,7 +29,7 @@ An AWS enterprise GenAI platform that provides a governed, multi-use-case AI fra
 | Not designed for | Why / alternative |
 |---|---|
 | Fine-tuning or pre-training models | Bedrock Custom Model Jobs or SageMaker serve this |
-| Frontend / UX | The platform is a pure REST API — you bring the UI |
+| Frontend / UX | The platform is a pure REST API — you bring the UI or client application |
 | Real-time streaming data ingestion | Document ingestion is S3-triggered batch only |
 | Multi-region active-active | Single-region; no cross-region DR built in |
 | ETL / data lake pipelines | Bring your own ingestion pipeline to the S3 landing zone |
