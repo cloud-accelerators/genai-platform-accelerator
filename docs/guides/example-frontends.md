@@ -1,6 +1,6 @@
 # Example frontends
 
-The repository has two small React apps in `src/frontend/` that show how a browser UI calls the API. They're examples to copy from, not production systems: the platform is a REST API and you bring your own UI. This guide explains what each does and how to run them on your machine against a deployment.
+The repository has two small React apps in `src/frontend/` that show how a browser UI calls the API. They're examples to copy from, not production systems: the platform is a REST API and you bring your own UI or client application. This guide explains what each does and how to run them on your machine against a deployment.
 
 | App | For | What it does |
 |---|---|---|

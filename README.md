@@ -26,7 +26,7 @@ Most enterprise GenAI projects follow the same early path: a raw Bedrock call wr
 
 **What you still need to build:**
 
-- Your UI — the platform is a pure REST API; the `src/frontend/` examples show how to call it but are not production systems
+- Your UI or client application — the platform is a pure REST API; the `src/frontend/` examples show how to call it but are not production systems
 - The actual use cases — system prompts, knowledge bases, evaluation datasets
 - Any client-specific integrations (data sources, auth providers, downstream systems)
 - Production hardening for your specific scale and compliance requirements
