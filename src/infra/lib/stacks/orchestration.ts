@@ -283,8 +283,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     preValidationFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "PreValidation",
       actions: [
-        "textract:DetectDocumentText",
-        "textract:AnalyzeDocument",
         "rekognition:DetectModerationLabels",
         "rekognition:DetectText",
         "comprehend:DetectDominantLanguage",
@@ -585,6 +583,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     if (fo.s3VectorBucketArn) {
       ingestionFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
     }
+    // Scanned PDFs, which have no text layer, are read with Textract OCR
+    ingestionFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "TextractOcr",
+      actions: ["textract:DetectDocumentText"],
+      resources: ["*"],
+    }));
     ingestionFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockEmbed",
       actions: ["bedrock:InvokeModel"],

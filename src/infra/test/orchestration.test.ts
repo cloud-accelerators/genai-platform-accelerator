@@ -196,6 +196,11 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(actions('accelerator-hitl-review-api')).toEqual(expect.arrayContaining(['s3:PutObject']));
     });
 
+    test('ingestion can call Textract for scanned PDFs, and pre-validation, which never does, cannot', () => {
+      expect(actions('accelerator-ingestion')).toContain('textract:DetectDocumentText');
+      expect(actions('accelerator-pre-validation').filter(a => a.startsWith('textract:'))).toEqual([]);
+    });
+
     test('the router can read and write AgentCore Memory', () => {
       expect(actions('accelerator-runtime-router')).toEqual(
         expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));
