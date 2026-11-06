@@ -553,7 +553,7 @@ Operational runbooks: [docs/runbooks/](docs/runbooks/)
 
 ## 🔒 Security and secrets
 
-The platform is designed to avoid application-level secrets wherever possible by using IAM roles throughout. Every AWS service call — Bedrock, DynamoDB, OpenSearch (SigV4), S3, SQS, SNS, AppConfig, AgentCore — is authenticated via the Lambda execution role.
+The platform is designed to avoid application-level secrets wherever possible by using IAM roles throughout. Every AWS service call — Bedrock, DynamoDB, S3, S3 Vectors, OpenSearch Serverless (SigV4), SQS, SNS, AppConfig, AgentCore — is authenticated via the Lambda execution role.
 
 The three places where sensitive values do exist:
 

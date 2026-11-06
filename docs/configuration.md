@@ -1,6 +1,6 @@
 # Configuration reference
 
-The Accelerator's configuration is split across two layers. Infrastructure configuration — networking, model IDs, thresholds, and feature flags — lives in `infra/config/env.dev.json` and is read at CDK deploy time. Use-case configuration — runtime selection, knowledge index, system prompt, and per-use-case overrides — is registered at runtime via `POST /registry` and never requires a redeploy. This document covers the infrastructure layer only. For use-case registration fields see the [API reference](../README.md#api-reference).
+The Accelerator's configuration is split across two layers. Infrastructure configuration — networking, model IDs, thresholds, and feature flags — lives in `src/infra/config/env.<env>.json` and is read at CDK deploy time. Use-case configuration — runtime selection, knowledge index, system prompt, and per-use-case overrides — is registered at runtime via `POST /registry` and never requires a redeploy. This document covers the infrastructure layer only. For use-case registration fields see [Building use cases](guides/building-use-cases.md) and the README [API reference](../README.md#-api-reference).
 
 All fields live in `src/infra/config/env.dev.json` (copy from `env.example.json`). TypeScript types are in [infra/lib/config.ts](../src/infra/lib/config.ts).
 
@@ -306,13 +306,13 @@ Streaming needs a WebSocket connection, so it only happens when the deployment h
 
 ## Cost controls
 
-Daily token budgets at global, per-user, and per-use-case level, with a CloudWatch alarm that fires when estimated spend crosses a USD threshold.
+Daily token budgets at global, per-user, and per-use-case level. There's no spend alarm yet: `costAlertThresholdUsd` is reserved for the dollar-threshold alarm that FR-47 in the [requirements](requirements.md) will add.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)) |
 | `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day. Can be raised in AppConfig without a deploy, like `globalDailyTokenBudget` |
-| `costAlertThresholdUsd` | number | `50` | Global | CloudWatch alarm threshold for estimated daily spend (USD) |
+| `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until FR-47 adds the alarm |
 | *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
 
 ---
