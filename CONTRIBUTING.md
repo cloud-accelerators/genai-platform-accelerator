@@ -376,7 +376,7 @@ These must happen in the **same commit** as the code change, never after:
 - Commit secrets, model IDs, account IDs, or ARNs to any file tracked by git
 - Commit `src/infra/config/env.*.json` (already in `.gitignore`)
 - Add `print()` statements to Lambda handlers — use `logger.info/warning/error`
-- Leave `# TODO` comments without a matching roadmap item in `docs/requirements.md`
+- Leave `# TODO` comments without a matching requirement (FR-n) in `docs/requirements.md`
 - Push without running the verification gate
 - Merge a PR that has failing CI jobs
 - Bump a `version` field or edit `CHANGELOG.md` by hand — merge the release PR instead

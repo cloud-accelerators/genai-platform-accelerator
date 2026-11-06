@@ -85,7 +85,7 @@ src/
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
-docs/requirements.md               Requirements spec — what's built, what's still to do (roadmap #N)
+docs/requirements.md               Requirements spec — what's built, what's still to do (FR-n / NFR-n IDs)
 docs/architecture/adr/             ADRs 001–020 (see docs/architecture/adr/)
 docs/architecture/                 Architecture diagrams (Mermaid) — overview, request flows, data flows
 ```
@@ -124,7 +124,7 @@ genai-accelerator-hitl-workflow SFN:
 - **CDK TypeScript for infra, Python for Lambdas** — type-safe cross-stack refs, Bedrock SDK is Python-first
 - **Bedrock Converse API** — model-agnostic, works with Claude/Titan/Llama/Mistral without code changes
 - **Runtime strategy pattern** — simple-rag / strands / pipeline are pluggable, router doesn't care which runs
-- **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` is the agent runtime, and an AgentCore harness runtime is planned (roadmap #47). Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
+- **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` is the agent runtime, and an AgentCore harness runtime is planned (FR-41 in `docs/requirements.md`). Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
 - **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
 - **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count

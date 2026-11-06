@@ -9,11 +9,11 @@ unguessable without knowing both values, so possessing it implies ownership.
 
 Note: AgentCore long-term memory (extracted summaries/preferences) is NOT
 deleted here because the AgentCore Memory API does not yet expose a per-session
-delete operation. Track this gap at roadmap item 50.
+delete operation. Tracked as FR-39 in docs/requirements.md.
 
 Audit records in accelerator-metrics are also not scrubbed here — they expire
 via the 90-day TTL set in write_audit_record(). PII scrubbing before the
-audit write (enablePiiScrubbing) is roadmap item 4.
+audit write (enablePiiScrubbing) is FR-28.
 """
 
 import os

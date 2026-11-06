@@ -120,7 +120,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // Metrics table: per-request cost + quality tracking
     // TTL of 90 days — prevents unbounded accumulation at DynamoDB Standard pricing.
-    // Export to S3 via DynamoDB Streams for long-term retention (roadmap item 49).
+    // Export to S3 via DynamoDB Streams for long-term retention (FR-64, docs/requirements.md).
     const metricsTable = new dynamodb.Table(this, "MetricsTable", {
       tableName: names.name("metrics"),
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },

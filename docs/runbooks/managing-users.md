@@ -4,7 +4,7 @@ How to add, change and remove the people who use a deployment with `authMode: "c
 
 The user pool has no self sign-up and requires MFA with an authenticator app. Every user is created by an administrator.
 
-**Every signed-in user can do everything.** The API checks only that a caller is signed in, so any user can ask questions, approve or reject reviews, and change use cases. Reviewer and admin roles are roadmap item 41 in the [requirements](../requirements.md); until then, only add people you'd trust with all three.
+**Every signed-in user can do everything.** The API checks only that a caller is signed in, so any user can ask questions, approve or reject reviews, and change use cases. Reviewer and admin roles are FR-36 in the [requirements](../requirements.md); until then, only add people you'd trust with all three.
 
 ---
 
