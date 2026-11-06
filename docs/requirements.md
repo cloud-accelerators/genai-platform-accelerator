@@ -269,8 +269,8 @@ Priority scale and description format as in [7. Functional Requirements](#7-func
 |---|---|
 | Branching, commits, releases, verification gate, PRs, documentation sync | [CONTRIBUTING](../CONTRIBUTING.md) |
 | Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
-| Running the tests | README [Running tests](../README.md#-running-tests) |
-| Deploying, removing a deployment | README [Getting started](../README.md#-getting-started), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
+| Running the tests | [README — Running tests](../README.md#-running-tests) |
+| Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
 | Checking a deployment end to end | [Smoke test](guides/smoke-test.md) |
 | Planned CI/CD | [CONTRIBUTING — CI/CD pipeline](../CONTRIBUTING.md#cicd-pipeline) (FR-42) |
 
