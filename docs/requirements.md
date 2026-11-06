@@ -19,7 +19,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
-**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: reprioritising a requirement moves its row, and its ID stays. A new requirement takes the next free number, now FR-75; a removed one moves to §13 and its ID isn't reused.
+**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: reprioritising a requirement moves its row, and its ID stays. A new requirement takes the next free number, now FR-75; a removed one moves to [13. Explicitly Out of Scope](#13-explicitly-out-of-scope-for-now) and its ID isn't reused.
 
 ## Glossary
 
@@ -148,7 +148,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 
 | FR&nbsp;No | Title | Description | Priority | Status |
 |---|---|---|---|---|
-| FR-1 | Single query endpoint | **Must:** answer every use case through one authenticated endpoint, `POST /query?useCaseId=…`, applying the same checks (§5.1) before dispatching to the use case's runtime. **Why:** clients integrate once, and no use case can skip authentication, budgets, guardrails or the audit log by having an entry point of its own. | Critical | Done |
+| FR-1 | Single query endpoint | **Must:** answer every use case through one authenticated endpoint, `POST /query?useCaseId=…`, applying the same checks (see [5.1 Request pipeline](#51-request-pipeline-phase-a)) before dispatching to the use case's runtime. **Why:** clients integrate once, and no use case can skip authentication, budgets, guardrails or the audit log by having an entry point of its own. | Critical | Done |
 | FR-2 | Use case registry | **Must:** let administrators add, change and retire use cases at runtime through `/registry`, validating each against what the deployment supports. **Why:** a new use case should take minutes, not a release; validation stops one pointing at a runtime or backend that doesn't exist. | Critical | Done |
 | FR-3 | `simple-rag` runtime | **Must:** answer questions from a use case's own documents, with conversation context and optional token streaming, within the API Gateway timeout. **Why:** document Q&A is the most common enterprise use case, and answering from the use case's documents rather than the model's memory is what makes an answer checkable. | Critical | Done |
 | FR-4 | `strands` runtime | **Must:** run tool-using agents, in the shared AgentCore Runtime container or a use case's own agent Lambda, with knowledge search, MCP or AgentCore Gateway tools, and per-user long-term memory ([AgentCore](architecture/agentcore.md)). **Why:** some tasks need several steps across several systems; AgentCore gives agents session isolation and identity without the platform running servers (ADR-006, ADR-012). | High | Done |
@@ -160,7 +160,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-10 | Stale chunk clean-up | **Must:** replace a document's earlier chunks when it's uploaded again. **Why:** old chunks would be retrieved alongside the new version and give contradictory answers. | High | Done |
 | FR-11 | Pluggable vector stores | **Must:** store and search vectors in S3 Vectors (default), OpenSearch Serverless or an Amazon Bedrock Knowledge Base, chosen by configuration. **Why:** needs differ: S3 Vectors is pay-per-use for small deployments, OpenSearch Serverless suits large indexes, and a Knowledge Base gives AWS-managed parsing and sync (ADR-007, ADR-019). | Critical | Done |
 | FR-12 | Per-use-case backend | **Must:** let each use case use any backend the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)). **Why:** one deployment can serve a use case that needs a Knowledge Base alongside others on the cheaper default. OpenSearch Serverless stays deployment-wide because its collection has a fixed cost. | Medium | Done |
-| FR-13 | Semantic cache | **Must:** answer a question from a stored answer when it's close enough to one already asked of the same use case (§5.3). **Why:** repeat questions are common, and a cached answer costs no tokens and returns in milliseconds; scoping the cache to the use case stops one domain's answers reaching another (ADR-002). | High | Done |
+| FR-13 | Semantic cache | **Must:** answer a question from a stored answer when it's close enough to one already asked of the same use case (see [5.3 Cache and sessions](#53-cache-and-sessions-phase-a)). **Why:** repeat questions are common, and a cached answer costs no tokens and returns in milliseconds; scoping the cache to the use case stops one domain's answers reaching another (ADR-002). | High | Done |
 | FR-14 | Conversation memory | **Must:** keep each user's conversation with each use case so follow-up questions have context, and give agent runtimes long-term memory across sessions. **Why:** users ask follow-ups ("and for part-time staff?") that make no sense on their own. | High | Done |
 | FR-15 | LLM-as-Judge | **Must:** score every answer from 1 to 5 against its sources before it's returned, using a separate, cheaper model. **Why:** models can answer confidently without support from the sources; scoring each answer is what lets a doubtful one go to a person instead of the user. | Critical | Done |
 | FR-16 | Use-case-scoped judge grounding | **Must:** when the judge grounds against a Knowledge Base, limit it to the use case's own documents ([judge grounding](configuration.md#judge-grounding-source)). **Why:** grounding against other use cases' documents could pass an answer that its own sources don't support. | Medium | Done |
@@ -240,7 +240,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 
 ## 8. Non-Functional Requirements
 
-Priority scale and description format as in §7. The targets and limits behind these are in the [design envelope](design-envelope.md).
+Priority scale and description format as in [7. Functional Requirements](#7-functional-requirements). The targets and limits behind these are in the [design envelope](design-envelope.md).
 
 | NFR&nbsp;No | Title | Description | Priority | Status |
 |---|---|---|---|---|
