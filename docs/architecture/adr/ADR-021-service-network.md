@@ -1,0 +1,84 @@
+# ADR-021: Conditional VPC Endpoints and a Public Service Network
+
+**Date:** 2026-11-06  
+**Status:** Proposed  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-40 in the [requirements](../../requirements.md)
+
+---
+
+## Context
+
+Foundation looks up an existing VPC and creates, whatever the configuration, gateway endpoints for S3 and DynamoDB and five interface endpoints: Bedrock Runtime, API Gateway (`execute-api`), Rekognition, Comprehend and Textract, plus OpenSearch Serverless when it's the backend. Each interface endpoint costs about $15/month in two Availability Zones, so the five cost about $73/month before any traffic. That's the largest fixed cost of a dev deployment.
+
+Several are often unused:
+
+- Rekognition is called only by pre-validation, and Comprehend only by pre-validation and PII scrubbing; both can be off.
+- `execute-api` is needed only when the REST API is private (`private`, `private-alb-waf`); in `regional-waf` it's unused.
+
+The Orchestration Lambdas, and the agent Lambdas of `strands` use cases, run in the VPC's private subnets with a shared security group. That has two further costs:
+
+- Lambda creates network interfaces in the subnets, and releasing them makes a failed Orchestration deploy or a stack deletion wait 10–40 minutes.
+- The private subnets need a NAT or other egress, because many services the Lambdas call have no endpoint here: AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, and the Knowledge Base and Prompt Management APIs.
+
+For a `regional-waf` deployment, the VPC buys little: the API is public behind AWS WAF, and most service calls already leave through the NAT. The Knowledge and Observability Lambdas, and the AgentCore Runtime, already run outside the VPC.
+
+## Decision
+
+### Part A — create interface endpoints only when they're used
+
+| Endpoint | Created when |
+|---|---|
+| Bedrock Runtime | Always, while the Lambdas are in the VPC |
+| Textract | Always, while the Lambdas are in the VPC (ingestion extracts text from PDFs) |
+| Rekognition | `enablePreValidation` is on |
+| Comprehend | `enablePreValidation` or `enablePiiScrubbing` is on |
+| `execute-api` | `networkMode` is `private` or `private-alb-waf` |
+| OpenSearch Serverless | Unchanged: when it's the backend |
+
+The S3 and DynamoDB gateway endpoints stay, since they're free.
+
+### Part B — a `serviceNetwork` setting
+
+A new setting, `serviceNetwork: "vpc" | "public"`, defaults to `"vpc"`, today's behaviour.
+
+With `"public"`:
+
+- the Lambdas run outside any VPC, with no security group and no network interfaces
+- no VPC is looked up and no endpoints are created, so `vpcId` and the subnet settings become optional
+- the VPC Lambda defaults become the plain Lambda defaults.
+
+`"public"` is outbound only: it changes how the Lambdas reach AWS services, not how clients reach the API. The API keeps AWS WAF and its auth mode, exactly as in `regional-waf`.
+
+Synth refuses `"public"` with combinations that need a VPC:
+
+- `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside the VPC
+- the `opensearch` backend, whose collection is reachable only through its VPC endpoint.
+
+### Switching an existing deployment
+
+Moving a live deployment from `"vpc"` to `"public"` removes the security group that Foundation exports to Orchestration. A CloudFormation export can't be removed while it's imported, so deploy Orchestration (and UseCases) first, which stops importing it, then Foundation. The configuration docs and the deploy-failures runbook will say so.
+
+## Consequences
+
+**Positive:**
+
+- A `regional-waf` dev deployment with pre-validation and PII scrubbing off saves about $45/month from Part A alone (Rekognition, Comprehend and `execute-api`), and with `"public"`, all about $73/month of endpoints and the NAT.
+- With `"public"`, deploys and deletions no longer wait for Lambda to release network interfaces.
+- Production keeps today's network design by default.
+
+**Negative:**
+
+- With `"public"`, Lambda traffic to AWS services goes over AWS's public endpoints instead of through the VPC. It's still TLS and IAM-signed, but an organisation whose policy requires traffic to stay in its VPC must keep `"vpc"`.
+- Two network shapes to test. CDK tests cover both, and the smoke test runs against whichever is deployed.
+- Part A ties endpoint creation to feature flags: turning on pre-validation later creates its endpoints in the same deploy, which is what's wanted, but makes that deploy slower.
+
+**Not decided here:**
+
+- A deployment with no internet egress at all, with endpoints for every service used, is FR-75. It's the opposite trade-off to this ADR, and would be a separate option.
+
+## Alternatives considered
+
+- **Remove the VPC entirely.** Rejected: organisations that require private networking, and the private network modes and OpenSearch Serverless, need it.
+- **Make every endpoint optional with its own setting.** Rejected: more settings to get wrong, when each endpoint's need already follows from settings that exist.
+- **Name the setting `lambdaNetwork`, `useVpc`, `egressMode` or `serviceAccess`.** Considered and rejected on 2026-11-04 in favour of `serviceNetwork`, which says what it controls: the network the platform's services run in.

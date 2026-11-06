@@ -150,3 +150,4 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | [ADR-018](adr/ADR-018-agent-skills.md) | Agent Skills in Strands Runtime (Proposed) |
 | [ADR-019](adr/ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend |
 | [ADR-020](adr/ADR-020-bedrock-agent-runtime-legacy.md) | Remove the bedrock-agent Runtime |
+| [ADR-021](adr/ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network |
