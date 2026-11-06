@@ -81,7 +81,7 @@ Each part of the contract has one home, and this document doesn't repeat it:
 
 | Contract | Defined in |
 |---|---|
-| API: endpoints, request and response shapes, async and WebSocket behaviour, idempotency | README [API reference](../README.md#-api-reference) |
+| API: endpoints, request and response shapes, async and WebSocket behaviour, idempotency | [README — API reference](../README.md#-api-reference) |
 | Deployment configuration: every `AcceleratorConfig` field, its default and the mode comparisons | [Configuration](configuration.md) |
 | Use case registry fields and the runtime contract | [Building use cases](guides/building-use-cases.md), [Runtimes](architecture/runtimes.md) |
 | Stores and their keys | [Architecture overview](architecture/README.md) (DynamoDB tables) |
@@ -182,7 +182,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-32 | Per-deployment naming | **Must:** start every resource and stack name with the deployment's `appName`. **Why:** names must follow the organisation's naming standard and never collide with other workloads in the account. | High | Done |
 | FR-33 | Example use cases | **Must:** provide one working example use case per runtime, through the API or the optional UseCases stack ([examples](examples/getting-started.md)). **Why:** a new team learns the platform fastest from something that runs. | Medium | Done |
 | FR-34 | Example frontends | **Must:** provide a chat UI and a reviewer UI that show how to call the API ([example frontends](guides/example-frontends.md)). **Why:** the platform is an API; the examples show sign-in, polling and WebSocket handling. They're references, not production UIs. | Low | Done |
-| FR-35 | Claude Code skills | **Must:** provide Claude Code skills for the common extension tasks (README [Claude Code skills](../README.md#-claude-code-skills)). **Why:** they carry the conventions, so adding a use case, Lambda or runtime follows the patterns without explaining the codebase each time. | Low | Done |
+| FR-35 | Claude Code skills | **Must:** provide Claude Code skills for the common extension tasks ([README — Claude Code skills](../README.md#-claude-code-skills)). **Why:** they carry the conventions, so adding a use case, Lambda or runtime follows the patterns without explaining the codebase each time. | Low | Done |
 
 ### Phase B — Before first real users
 
@@ -269,8 +269,8 @@ Priority scale and description format as in [7. Functional Requirements](#7-func
 |---|---|
 | Branching, commits, releases, verification gate, PRs, documentation sync | [CONTRIBUTING](../CONTRIBUTING.md) |
 | Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
-| Running the tests | README [Running tests](../README.md#-running-tests) |
-| Deploying, removing a deployment | README [Getting started](../README.md#-getting-started), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
+| Running the tests | [README — Running tests](../README.md#-running-tests) |
+| Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
 | Checking a deployment end to end | [Smoke test](guides/smoke-test.md) |
 | Planned CI/CD | [CONTRIBUTING — CI/CD pipeline](../CONTRIBUTING.md#cicd-pipeline) (FR-42) |
 
