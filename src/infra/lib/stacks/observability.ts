@@ -101,7 +101,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     // Agent execution Step Functions failure alarm.
     // Fires when an async strands / pipeline SFN execution fails
     // (not HITL escalation — that is a successful execution). Until a DLQ is in
-    // place (roadmap item 16) this is the only signal that requests are being lost.
+    // place (roadmap item 48) this is the only signal that requests are being lost.
     const sfnFailAlarm = new cloudwatch.Alarm(this, "AgentSfnFailed", {
       metric: oo.agentExecutionSfn.metricFailed({ period: cdk.Duration.minutes(5) }),
       threshold: 1,
