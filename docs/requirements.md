@@ -19,7 +19,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
-**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: reprioritising a requirement moves its row, and its ID stays. A new requirement takes the next free number, now FR-75; a removed one moves to [13. Explicitly Out of Scope](#13-explicitly-out-of-scope-for-now) and its ID isn't reused.
+**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: reprioritising a requirement moves its row, and its ID stays. A new requirement takes the next free number, now FR-75; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
 
 ## Glossary
 
@@ -263,9 +263,7 @@ Priority scale and description format as in [7. Functional Requirements](#7-func
 | NFR-17 | Decisions documented | **Must:** record every non-obvious structural or technology decision as an ADR when it's made ([ADRs](architecture/adr/)). **Why:** later maintainers need the reasons, not just the result. | Medium | Done |
 | NFR-18 | Docs in sync | **Must:** change the docs in the same commit as the code they describe, with [configuration.md](configuration.md) the single source for config fields ([sync rules](../CONTRIBUTING.md#documentation-sync-rules)). **Why:** deployers act on the docs, and stale docs cause failed deploys. | Medium | Done |
 
-## 9–12. Ways of Working, Testing, Deployment and Git
-
-These already have homes, and stay there:
+## 9. Ways of Working, Testing, Deployment and Git
 
 | Topic | Where |
 |---|---|
@@ -276,7 +274,7 @@ These already have homes, and stay there:
 | Checking a deployment end to end | [Smoke test](guides/smoke-test.md) |
 | Planned CI/CD | [CONTRIBUTING — CI/CD pipeline](../CONTRIBUTING.md#cicd-pipeline) (FR-42) |
 
-## 13. Explicitly Out of Scope (for now)
+## 10. Explicitly Out of Scope (for now)
 
 The design envelope's [What it is not](design-envelope.md#what-it-is-not) and [Explicitly out of scope](design-envelope.md#explicitly-out-of-scope) lists hold the standing exclusions: fine-tuning, a production frontend, real-time streaming ingestion, multi-cloud and so on. These items were considered and dropped:
 
