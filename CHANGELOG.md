@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.2.0...v0.3.0) (2026-11-06)
+
+
+### Features
+
+* add appName to name the deployment, replacing appConfigApplicationName ([#108](https://github.com/porteri101/aws-genai-accelerator/issues/108)) ([9579147](https://github.com/porteri101/aws-genai-accelerator/commit/9579147b83550f9d1435b4593520c5dcb5756603))
+* let the daily token budgets be raised in AppConfig and use one Project tag ([#105](https://github.com/porteri101/aws-genai-accelerator/issues/105)) ([3192750](https://github.com/porteri101/aws-genai-accelerator/commit/3192750c625e56233cd07ee221b3d1eef367b205))
+* make the AppConfig application name configurable ([#104](https://github.com/porteri101/aws-genai-accelerator/issues/104)) ([6664e98](https://github.com/porteri101/aws-genai-accelerator/commit/6664e98e4c3c29040baa93708e1d433ff06f3ddf))
+* name every resource after appName ([#111](https://github.com/porteri101/aws-genai-accelerator/issues/111)) ([ba7f0af](https://github.com/porteri101/aws-genai-accelerator/commit/ba7f0aff16001bcdefc93d0af45cee1bd115d24b))
+* name the stacks after appName and update the docs for the new names ([#112](https://github.com/porteri101/aws-genai-accelerator/issues/112)) ([a371ce8](https://github.com/porteri101/aws-genai-accelerator/commit/a371ce82e3e323f74686408753335fe0c2d57e92))
+
+
+### Bug Fixes
+
+* delete the log groups of CDK's own Lambdas in the teardown script ([#99](https://github.com/porteri101/aws-genai-accelerator/issues/99)) ([c64067b](https://github.com/porteri101/aws-genai-accelerator/commit/c64067b083ff41c353440cd05aaeedd7c152f050))
+* grant the cost-budgets table where it's used and deploy the AppConfig flags ([#102](https://github.com/porteri101/aws-genai-accelerator/issues/102)) ([e4c7cb1](https://github.com/porteri101/aws-genai-accelerator/commit/e4c7cb14a9136d24b142b320fb89c1e5e4100524))
+* make the custom-metric alarms and dashboard widgets see their metrics ([#114](https://github.com/porteri101/aws-genai-accelerator/issues/114)) ([62722b9](https://github.com/porteri101/aws-genai-accelerator/commit/62722b95b8669dbc833b9e2718ca83168927e757))
+* stop the circuit breaker polling AppConfig before the interval it allows ([#103](https://github.com/porteri101/aws-genai-accelerator/issues/103)) ([9517bba](https://github.com/porteri101/aws-genai-accelerator/commit/9517bba5ba3cba6c7a2eb2a4c27a80e83f867108))
+* treat a missing S3 Vectors index as no results when querying ([#106](https://github.com/porteri101/aws-genai-accelerator/issues/106)) ([f04646d](https://github.com/porteri101/aws-genai-accelerator/commit/f04646dc63a10cf530f6a750969a0c07cf6e08d4))
+
 ## [0.2.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.1.2...v0.2.0) (2026-11-04)
 
 
