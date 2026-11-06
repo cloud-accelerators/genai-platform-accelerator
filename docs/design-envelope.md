@@ -176,7 +176,7 @@ The following are design decisions, not gaps — the platform will not grow to c
 
 - **Model fine-tuning or RLHF** — the platform is inference-only
 - **Batch inference / asynchronous bulk processing** — Bedrock Batch Inference is a separate surface
-- **Vector stores beyond S3 Vectors, OpenSearch Serverless and Amazon Bedrock Knowledge Bases** — no support for Pinecone, pgvector, or self-managed Elasticsearch
+- **Shipping vector stores beyond S3 Vectors, OpenSearch Serverless and Amazon Bedrock Knowledge Bases** — the platform doesn't include Pinecone, pgvector, self-managed Elasticsearch or others. Use them through a Bedrock Knowledge Base on that store (FR-80 in the [requirements](requirements.md)), or add a backend through the vector store interface (FR-79)
 - **Identity provider management** — the platform integrates with your IdP, it does not operate one
 - **Multi-tenant data isolation at the storage layer** — use-case namespacing is logical (index name + cache namespace), not physical storage isolation
 - **Query quota management beyond daily token budgets** — no per-minute rate limiting at the application layer (WAF handles network-layer rate limiting)
