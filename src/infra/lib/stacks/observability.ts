@@ -18,6 +18,7 @@ import { bedrockModelResources } from "../bedrock-iam";
 import { FoundationOutputs } from "./foundation";
 import { OrchestrationOutputs } from "./orchestration";
 import { resourceNames } from "../names";
+import { EVAL_METRICS_NAMESPACE, METRICS_NAMESPACE, METRICS_SERVICE, platformDimensions } from "../metrics";
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -43,28 +44,24 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
 
     // ── CloudWatch metrics (custom namespace) ───────────────────────────────
-    const ns = "GenAIAccelerator";
+    const ns = METRICS_NAMESPACE;
 
-    const hitlEscalationRate = new cloudwatch.Metric({
-      namespace: ns, metricName: "HitlEscalationCount",
-      statistic: "Sum", period: cdk.Duration.minutes(5),
-    });
-    const cacheHitRate = new cloudwatch.Metric({
-      namespace: ns, metricName: "CacheHitCount",
-      statistic: "Sum", period: cdk.Duration.minutes(5),
-    });
-    const judgeFailRate = new cloudwatch.Metric({
-      namespace: ns, metricName: "JudgeFailCount",
-      statistic: "Sum", period: cdk.Duration.minutes(5),
-    });
-    const inputTokens = new cloudwatch.Metric({
-      namespace: ns, metricName: "InputTokens",
-      statistic: "Sum", period: cdk.Duration.hours(1),
-    });
-    const outputTokens = new cloudwatch.Metric({
-      namespace: ns, metricName: "OutputTokens",
-      statistic: "Sum", period: cdk.Duration.hours(1),
-    });
+    // The platform-wide series: the service dimension only. Each count below
+    // has one publisher there, so nothing is counted twice: HitlEscalationCount
+    // from quality-exception (every escalation, sync or async), CacheHitCount
+    // from semantic-cache, JudgeFailCount from llm-judge. The router's and the
+    // async postprocessor's copies carry UseCaseId too, so they stay separate.
+    const platformMetric = (metricName: string, period: cdk.Duration) =>
+      new cloudwatch.Metric({
+        namespace: ns, metricName, dimensionsMap: platformDimensions,
+        statistic: "Sum", period,
+      });
+
+    const hitlEscalationRate = platformMetric("HitlEscalationCount", cdk.Duration.minutes(5));
+    const cacheHitRate       = platformMetric("CacheHitCount", cdk.Duration.minutes(5));
+    const judgeFailRate      = platformMetric("JudgeFailCount", cdk.Duration.minutes(5));
+    const inputTokens        = platformMetric("InputTokens", cdk.Duration.hours(1));
+    const outputTokens       = platformMetric("OutputTokens", cdk.Duration.hours(1));
 
     // ── Alarms ──────────────────────────────────────────────────────────────
     const hitlAlarm = new cloudwatch.Alarm(this, "HighHitlEscalation", {
@@ -77,8 +74,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
     hitlAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
-    // Judge fail rate alarm — triggers when judge scores drop below threshold
-    // JudgeFailCount is dimensionless so this aggregates across all use cases.
+    // Judge fail rate alarm — triggers when judge scores drop below threshold.
+    // JudgeFailCount has no UseCaseId, so this aggregates across all use cases.
     const judgeFailAlarm = new cloudwatch.Alarm(this, "HighJudgeFailRate", {
       metric: judgeFailRate,
       threshold: 5,
@@ -92,10 +89,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     // Prompt resolve failure alarm — Bedrock Prompt Management unavailable or throttled.
     // Falls back to hardcoded defaults silently; this alarm makes the degradation visible.
     const promptResolveFailAlarm = new cloudwatch.Alarm(this, "PromptResolveFailed", {
-      metric: new cloudwatch.Metric({
-        namespace: ns, metricName: "PromptResolveFailed",
-        statistic: "Sum", period: cdk.Duration.minutes(5),
-      }),
+      metric: platformMetric("PromptResolveFailed", cdk.Duration.minutes(5)),
       threshold: 1,
       evaluationPeriods: 1,
       alarmName: names.name("prompt-resolve-failed"),
@@ -187,6 +181,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     // ── Scheduled evaluation (nightly) ──────────────────────────────────────
     const evalMode = config.evaluationMode ?? "ragas";
+    // The evaluation scores' Environment dimension, which the alarms below match
+    const environment = props.tags.Environment ?? "dev";
     const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
       this, "EvalPowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
     );
@@ -236,9 +232,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         ALERT_TOPIC_ARN:     alertTopic.topicArn,
         EVALUATION_MODE:     evalMode,
         EVALUATION_ROLE_ARN: bedrockEvalRoleArn,
-        ENVIRONMENT:         props.tags.Environment ?? "dev",
-        POWERTOOLS_SERVICE_NAME:       "accelerator",
-        POWERTOOLS_METRICS_NAMESPACE:  "GenAIAccelerator",
+        ENVIRONMENT:         environment,
+        POWERTOOLS_SERVICE_NAME:       METRICS_SERVICE,
+        POWERTOOLS_METRICS_NAMESPACE:  METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL:          "INFO",
       },
       logGroupRetention: logs.RetentionDays.THREE_MONTHS,
@@ -324,10 +320,15 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
 
     // ── Evaluation quality alarms ────────────────────────────────────────────
-    const evalNs = "GenAIAccelerator/Evaluation";
+    // The evaluation Lambda publishes each score twice: per use case (UseCaseId
+    // and Environment) and for the whole environment (Environment only). The
+    // alarms watch the second with Minimum, so the lowest score of any use case
+    // evaluated that day counts. Scores and thresholds are 0–1, matching
+    // THRESHOLDS in the evaluation Lambda.
+    const evalNs = EVAL_METRICS_NAMESPACE;
     const evalMetrics = ["Faithfulness","AnswerRelevancy","ContextPrecision","ContextRecall"];
     const evalThresholds: Record<string, number> = {
-      Faithfulness: 75, AnswerRelevancy: 70, ContextPrecision: 65, ContextRecall: 65,
+      Faithfulness: 0.75, AnswerRelevancy: 0.70, ContextPrecision: 0.65, ContextRecall: 0.65,
     };
 
     evalMetrics.forEach(metricName => {
@@ -335,7 +336,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         metric: new cloudwatch.Metric({
           namespace: evalNs,
           metricName,
-          statistic: "Average",
+          dimensionsMap: { Environment: environment },
+          statistic: "Minimum",
           period: cdk.Duration.hours(24),
         }),
         threshold: evalThresholds[metricName],
@@ -349,12 +351,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
 
     // ── Budget blocked alarm ─────────────────────────────────────────────────
-    const budgetBlocked = new cloudwatch.Metric({
-      namespace: ns,
-      metricName: "BudgetBlocked",
-      statistic: "Sum",
-      period: cdk.Duration.hours(1),
-    });
+    const budgetBlocked = platformMetric("BudgetBlocked", cdk.Duration.hours(1));
 
     const budgetBlockedAlarm = new cloudwatch.Alarm(this, "BudgetBlockedHigh", {
       metric: budgetBlocked,
@@ -388,7 +385,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     // ── Dashboard row 4: per-use-case quality ────────────────────────────────
     // JudgeScore is emitted with a UseCaseId dimension — use SEARCH to aggregate
-    // all use cases into a single graph for quality trend monitoring.
+    // all use cases into a single graph for quality trend monitoring. The schema
+    // must list every dimension, service included, or SEARCH matches nothing.
     dashboard.addWidgets(
       new cloudwatch.TextWidget({
         markdown: "## Per-Use-Case Quality (JudgeScore avg — higher is better)",
@@ -400,7 +398,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         title: "Judge Score by Use Case (avg, 1h)",
         left: [
           new cloudwatch.MathExpression({
-            expression: `SEARCH('{${ns},UseCaseId} MetricName="JudgeScore"', 'Average', 3600)`,
+            expression: `SEARCH('{${ns},UseCaseId,service} MetricName="JudgeScore"', 'Average', 3600)`,
             label: "JudgeScore",
             period: cdk.Duration.hours(1),
           }),
@@ -413,7 +411,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         title: "Document Ingestion by Use Case (chunks indexed, 1h)",
         left: [
           new cloudwatch.MathExpression({
-            expression: `SEARCH('{${ns},UseCaseId} MetricName="ChunksIndexed"', 'Sum', 3600)`,
+            expression: `SEARCH('{${ns},UseCaseId,service} MetricName="ChunksIndexed"', 'Sum', 3600)`,
             label: "ChunksIndexed",
             period: cdk.Duration.hours(1),
           }),

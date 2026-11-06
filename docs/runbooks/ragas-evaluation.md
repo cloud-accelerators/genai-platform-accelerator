@@ -24,7 +24,7 @@ This is **not** the same as LLM-as-Judge, which gates individual live responses.
 | `ContextPrecision` | < 0.65 | `GenAIAccelerator/Evaluation` |
 | `ContextRecall` | < 0.65 | `GenAIAccelerator/Evaluation` |
 
-Each alarm has a `UseCaseId` dimension — alerts are scoped per use case. Check which use case is affected before investigating.
+Scores are on a 0–1 scale. The Lambda publishes each score twice: per use case (`UseCaseId` and `Environment` dimensions), and for the whole environment (`Environment` only). The alarms watch the environment-wide score with the `Minimum` statistic, so they fire when any use case evaluated that day falls below its threshold. The alarm doesn't say which use case it was: the Lambda's own email does, or check the per-use-case metrics below before investigating.
 
 When a threshold is breached you will receive two emails: one from the Lambda directly (with full score JSON), one from CloudWatch (with a metric graph link). Both go to `alarmEmailAddress` in your config.
 
@@ -193,7 +193,7 @@ CloudWatch metrics are retained for 15 months. To view score trends for a use ca
 
 ```
 Namespace:  GenAIAccelerator/Evaluation
-Dimensions: UseCaseId = hr-assistant
+Dimensions: UseCaseId = hr-assistant, Environment = dev
 Metrics:    Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall
 ```
 

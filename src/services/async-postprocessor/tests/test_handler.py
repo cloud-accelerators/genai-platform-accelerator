@@ -140,6 +140,23 @@ def test_low_judge_score_triggers_hitl_escalation(monkeypatch):
     assert sfn_input["judgeScore"] == 1
 
 
+def test_metrics_are_per_use_case(monkeypatch):
+    """The platform-wide escalation count comes from quality-exception alone."""
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_fail())
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.get_sfn_client"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem, \
+         patch.object(handler.metrics, "add_dimension") as add_dimension:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(_base_event(), _ctx())
+
+    add_dimension.assert_called_once_with(name="UseCaseId", value="hr-assistant")
+
+
 def test_escalated_request_is_audited(monkeypatch):
     import handler
     monkeypatch.setattr("handler._cost_enforcer", MagicMock())

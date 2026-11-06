@@ -128,19 +128,22 @@ describe('AcceleratorObservabilityStack', () => {
   });
 
   describe('CloudWatch alarms', () => {
-    it('creates accelerator-high-hitl-rate alarm with threshold 10', () => {
-      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
-        AlarmName:  'accelerator-high-hitl-rate',
-        Threshold:  10,
-        MetricName: 'HitlEscalationCount',
-        Namespace:  'GenAIAccelerator',
-      });
-    });
+    // Powertools adds service=<POWERTOOLS_SERVICE_NAME> to every metric, and an
+    // alarm only sees a series whose dimensions match its own exactly
+    const service = [{ Name: 'service', Value: 'accelerator' }];
 
-    it('creates accelerator-high-judge-fail-rate alarm', () => {
+    it.each([
+      ['accelerator-high-hitl-rate',        'HitlEscalationCount', 10],
+      ['accelerator-high-judge-fail-rate',  'JudgeFailCount',      5],
+      ['accelerator-prompt-resolve-failed', 'PromptResolveFailed', 1],
+      ['accelerator-budget-blocked-high',   'BudgetBlocked',       10],
+    ])('%s watches %s on the service dimension', (alarmName, metricName, threshold) => {
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
-        AlarmName: 'accelerator-high-judge-fail-rate',
-        Threshold: 5,
+        AlarmName:  alarmName,
+        Threshold:  threshold,
+        MetricName: metricName,
+        Namespace:  'GenAIAccelerator',
+        Dimensions: service,
       });
     });
 
@@ -151,27 +154,38 @@ describe('AcceleratorObservabilityStack', () => {
       });
     });
 
-    it('creates accelerator-budget-blocked-high alarm', () => {
+    it.each([
+      ['Faithfulness',     0.75],
+      ['AnswerRelevancy',  0.70],
+      ['ContextPrecision', 0.65],
+      ['ContextRecall',    0.65],
+    ])('the %s evaluation alarm watches the lowest environment-wide score, on 0–1', (metricName, threshold) => {
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
-        AlarmName: 'accelerator-budget-blocked-high',
-        Threshold: 10,
+        AlarmName:          `accelerator-eval-${metricName.toLowerCase()}-degraded`,
+        Namespace:          'GenAIAccelerator/Evaluation',
+        MetricName:         metricName,
+        Dimensions:         [{ Name: 'Environment', Value: 'test' }],
+        Statistic:          'Minimum',
+        Threshold:          threshold,
+        ComparisonOperator: 'LessThanThreshold',
+        TreatMissingData:   'notBreaching',
       });
     });
 
-    it('creates 4 RAG evaluation quality alarms', () => {
-      const alarmNames = [
-        'accelerator-eval-faithfulness-degraded',
-        'accelerator-eval-answerrelevancy-degraded',
-        'accelerator-eval-contextprecision-degraded',
-        'accelerator-eval-contextrecall-degraded',
-      ];
-      for (const name of alarmNames) {
-        template.hasResourceProperties('AWS::CloudWatch::Alarm', {
-          AlarmName:           name,
-          ComparisonOperator:  'LessThanThreshold',
-          TreatMissingData:    'notBreaching',
-        });
-      }
+    it('evaluation Lambda publishes the Environment the alarms watch', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-model-eval',
+        Environment: { Variables: Match.objectLike({ ENVIRONMENT: 'test' }) },
+      });
+    });
+  });
+
+  describe('CloudWatch dashboard metrics', () => {
+    it('SEARCH widgets list the service dimension in their schema', () => {
+      const [dashboard] = Object.values(template.findResources('AWS::CloudWatch::Dashboard'));
+      const body = JSON.stringify(dashboard.Properties.DashboardBody);
+      expect(body).toContain('{GenAIAccelerator,UseCaseId,service}');
+      expect(body).not.toContain('{GenAIAccelerator,UseCaseId}');
     });
   });
 });

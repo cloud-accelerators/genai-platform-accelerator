@@ -120,6 +120,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
                     runtime_result.get("outputTokens", 0))
 
     logger.append_keys(request_id=request_id, use_case_id=use_case_id, runtime=runtime)
+    # Per-use-case metrics, like the router's. quality-exception publishes the
+    # platform-wide HitlEscalationCount, so this copy mustn't share its series.
+    metrics.add_dimension(name="UseCaseId", value=use_case_id)
 
     if runtime_result.get("error"):
         _write_result(request_id, "FAILED",

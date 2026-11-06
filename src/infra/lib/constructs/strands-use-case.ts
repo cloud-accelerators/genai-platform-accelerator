@@ -10,6 +10,7 @@ import { bedrockModelResources } from "../bedrock-iam";
 import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
 import { AcceleratorFunction } from "./accelerator-function";
+import { METRICS_SERVICE } from "../metrics";
 
 /** Props for {@link StrandsUseCase}. */
 export interface StrandsUseCaseProps {
@@ -168,7 +169,7 @@ export class StrandsUseCase extends Construct {
       layers:       [props.powertoolsLayer, props.sharedUtilsLayer],
       environment:  {
         ...props.sharedEnv,
-        POWERTOOLS_SERVICE_NAME: fnName,
+        POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
         ...props.environment,
       },
     });

@@ -138,6 +138,7 @@ genai-accelerator-hitl-workflow SFN:
 - Use `@tracer.capture_method` on significant helper functions
 - Log with `logger.info/warning/error/exception` — never `print()`
 - Metrics via `metrics.add_metric("Name", MetricUnit.Count, value)` — these flow to CloudWatch automatically
+- Powertools adds a `service` dimension to every metric, and the alarms select on it, so every Lambda (and the Strands container) uses `POWERTOOLS_SERVICE_NAME: METRICS_SERVICE` from `lib/metrics.ts`, never its own name. A metric an alarm counts across the platform has one publisher without `UseCaseId`; other copies get `metrics.add_dimension(name="UseCaseId", …)`
 - Use `logger.append_keys(request_id=..., use_case_id=...)` at the top of each handler for correlation
 - Return `success(body)` or `error(message, status_code)` from API handlers — never raw dicts
 - All boto3 clients initialised at module level (reused across warm invocations)

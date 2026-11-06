@@ -55,3 +55,19 @@ describe('stack names follow appName', () => {
         .map(kind => `${pascal}${kind}-test`));
   });
 });
+
+describe('metrics service name', () => {
+  // The alarms select on the service dimension, so a function with another
+  // POWERTOOLS_SERVICE_NAME would be invisible to them
+  it('every Lambda and the AgentCore Runtime publish as service "accelerator"', () => {
+    const all = Object.values(templates('genai-sandbox')).join('\n');
+    const values = [...all.matchAll(/"POWERTOOLS_SERVICE_NAME":("[^"]*"|\{[^}]*\})/g)].map(m => m[1]);
+    expect(values.length).toBeGreaterThan(20);
+    expect(new Set(values)).toEqual(new Set(['"accelerator"']));
+
+    const runtime = JSON.stringify(Template.fromStack(addAcceleratorStacks(
+      createTestApp(), mockConfig, 'test', TEST_ENV).orchestration)
+      .findResources('AWS::BedrockAgentCore::Runtime'));
+    expect(runtime).toContain('"POWERTOOLS_SERVICE_NAME":"accelerator"');
+  });
+});

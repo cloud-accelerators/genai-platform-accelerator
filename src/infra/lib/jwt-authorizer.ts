@@ -5,6 +5,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "./constructs/accelerator-function";
 import { POWERTOOLS_LAYER_ARN } from "./powertools-layer";
 import { serviceCode } from "./service-code";
+import { METRICS_SERVICE } from "./metrics";
 
 /** Settings for {@link jwtAuthorizerFunction}. */
 export interface JwtAuthorizerProps {
@@ -48,7 +49,7 @@ export function jwtAuthorizerFunction(scope: Construct, id: string, props: JwtAu
       lambda.LayerVersion.fromLayerVersionArn(scope, `${id}PowertoolsLayer`, POWERTOOLS_LAYER_ARN(stack)),
     ],
     environment: {
-      POWERTOOLS_SERVICE_NAME: "accelerator",
+      POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
       POWERTOOLS_LOG_LEVEL:    "INFO",
       OIDC_ISSUER_URL:         props.issuerUrl,
       OIDC_AUDIENCE:           props.audience,
