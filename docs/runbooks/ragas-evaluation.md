@@ -109,7 +109,7 @@ aws lambda invoke \
      -d '{"ragTopK": 3}'
    ```
 2. If chunk size is the issue, re-ingest with a smaller `chunkSize` in config. This requires re-uploading documents to S3 to trigger re-ingestion.
-3. Audit what is indexed — check the OpenSearch index for documents that should not be in this use case's namespace and remove them.
+3. Audit what is indexed — check the use case's index in its vector store (S3 Vectors, OpenSearch Serverless or Knowledge Base) for documents that should not be in it and remove them.
 
 ---
 
@@ -165,7 +165,7 @@ Each line is a JSON object:
 |---|---|---|
 | `question` | Yes | A question a real user would ask |
 | `ground_truth` | Yes | The correct answer a human expert would give |
-| `contexts` | Yes | The document chunks that should be retrieved for this question — use actual chunks from OpenSearch, not the raw document |
+| `contexts` | Yes | The document chunks that should be retrieved for this question — use actual chunks from the use case's vector store (S3 Vectors or OpenSearch Serverless), not the raw document |
 | `answer` | No | If omitted, the Lambda generates one at runtime. Include a pre-generated answer to freeze what is being evaluated (useful for regression testing after a model upgrade) |
 
 ### Updating the dataset

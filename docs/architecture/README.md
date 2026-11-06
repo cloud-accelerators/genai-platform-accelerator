@@ -45,7 +45,7 @@ flowchart TB
         ORCH["Orchestration Layer\nruntime-router · circuit-breaker\ncost-enforcer · pre-validation"]
         RT["Runtime Layer\nsimple-rag · strands · pipeline"]
         QUAL["Quality Layer\nllm-judge · HITL SFN · semantic-cache"]
-        STORE["Storage Layer\nDynamoDB · S3 · OpenSearch"]
+        STORE["Storage Layer\nDynamoDB · S3 · S3 Vectors or OpenSearch Serverless"]
     end
 
     subgraph AWS ["AWS Managed Services"]

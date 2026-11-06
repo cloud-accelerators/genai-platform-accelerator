@@ -139,7 +139,7 @@ aws logs filter-log-events \
 
 **3. If a knowledge base document has been poisoned** (injected content in an uploaded document):
 - Remove the document from S3
-- Delete and re-create the OpenSearch index for the affected use case
+- Delete the affected use case's index in its vector store (S3 Vectors or OpenSearch Serverless), which ingestion re-creates; for a Knowledge Base use case, start a sync after removing the document
 - Re-ingest clean documents
 
 **4. Tighten guardrails** if injection attempts are ongoing — ensure `enableGrounding: true` in guardrail config, which provides some protection against instruction injection via retrieved context.

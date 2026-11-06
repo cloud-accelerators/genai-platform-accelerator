@@ -102,7 +102,7 @@ Boundary rules:
 ### 5.2 Answer quality (Phase A)
 - Every answer is judged unless judging is off for the use case. A score below the use case's `judgeConfidenceThreshold` (default 3) escalates it to human review.
 - An answer the guardrail blocked is returned as the guardrail's message, with `guardrailIntervened: true` and no score. It isn't judged, escalated, cached or kept in the conversation, but it is audited.
-- Reviewers have 24 hours to decide (the Step Functions task-token timeout).
+- Reviewers have `hitlTimeoutHours` to decide, 24 hours by default (the Step Functions task-token timeout).
 
 ### 5.3 Cache and sessions (Phase A)
 - Cached answers are scoped to one use case and matched at `similarityThreshold` (default 0.92); they last 24 hours.
@@ -146,7 +146,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 
 ### Phase A — Core platform (built)
 
-| FR&nbsp;No | Title | Description | Priority | Status |
+| FR&nbsp;No&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Title | Description | Priority | Status |
 |---|---|---|---|---|
 | FR-1 | Single query endpoint | **Must:** answer every use case through one authenticated endpoint, `POST /query?useCaseId=…`, applying the same checks (see [5.1 Request pipeline](#51-request-pipeline-phase-a)) before dispatching to the use case's runtime. **Why:** clients integrate once, and no use case can skip authentication, budgets, guardrails or the audit log by having an entry point of its own. | Critical | Done |
 | FR-2 | Use case registry | **Must:** let administrators add, change and retire use cases at runtime through `/registry`, validating each against what the deployment supports. **Why:** a new use case should take minutes, not a release; validation stops one pointing at a runtime or backend that doesn't exist. | Critical | Done |
@@ -164,7 +164,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-14 | Conversation memory | **Must:** keep each user's conversation with each use case so follow-up questions have context, and give agent runtimes long-term memory across sessions. **Why:** users ask follow-ups ("and for part-time staff?") that make no sense on their own. | High | Done |
 | FR-15 | LLM-as-Judge | **Must:** score every answer from 1 to 5 against its sources before it's returned, using a separate, cheaper model. **Why:** models can answer confidently without support from the sources; scoring each answer is what lets a doubtful one go to a person instead of the user. | Critical | Done |
 | FR-16 | Use-case-scoped judge grounding | **Must:** when the judge grounds against a Knowledge Base, limit it to the use case's own documents ([judge grounding](configuration.md#judge-grounding-source)). **Why:** grounding against other use cases' documents could pass an answer that its own sources don't support. | Medium | Done |
-| FR-17 | Human review | **Must:** send an answer scored below the use case's threshold to a reviewer, wait up to 24 hours for an approve-or-reject decision, and index an approved correction into the use case's knowledge. **Why:** some answers need a person to vouch for them, and each correction improves the next answer to the same question; the workflow waits without holding a Lambda (ADR-011). | Critical | Done |
+| FR-17 | Human review | **Must:** send an answer scored below the use case's threshold to a reviewer, wait up to `hitlTimeoutHours` (default 24 hours) for an approve-or-reject decision, and index an approved correction into the use case's knowledge. **Why:** some answers need a person to vouch for them, and each correction improves the next answer to the same question; the workflow waits without holding a Lambda (ADR-011). | Critical | Done |
 | FR-18 | Review notifications | **Must:** email reviewers about each escalation, and send outcomes to the users subscribed to them. **Why:** a review queue nobody knows about isn't reviewed within the 24 hours. | High | Done |
 | FR-19 | Guardrails | **Must:** apply a Bedrock Guardrail to every question and answer: denied topics, PII, competitor names, prompt attacks and grounding. A blocked request is returned as a refusal, not an answer. **Why:** content policy has to hold for every use case and model, whatever the system prompt says. | Critical | Done |
 | FR-20 | Pre-validation | **Must:** check a request before any model call: moderate images with Rekognition, and detect PII and language with Comprehend. **Why:** refusing an unsuitable request before inference avoids paying for it, and stops PII reaching the model. | Medium | Done |
@@ -186,7 +186,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 
 ### Phase B — Before first real users
 
-| FR&nbsp;No | Title | Description | Priority | Status |
+| FR&nbsp;No&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Title | Description | Priority | Status |
 |---|---|---|---|---|
 | FR-36 | Reviewer and admin roles | **Must:** let only reviewers decide reviews, and only administrators change use cases, in every auth mode. **Why:** today any signed-in user can do both, so a user could approve their own escalated answer, which then feeds the knowledge base, or rewrite a system prompt. **Gap:** add Cognito groups (for example `reviewers` and `admins`) in the Security stack, check `cognito:groups` in the review API and the registry, and give the `iam`, `oidc` and `api-key` modes an equivalent. | Critical | Not&nbsp;started |
 | FR-37 | Model lifecycle alerts | **Must:** warn operators well before a configured model is retired. **Why:** a retired model makes every call fail (Claude 3 Haiku's end of life on 2026-09-10 broke the default judge), and Bedrock gives at least 6 months' notice that nobody sees today. **Gap:** only a manual check in the [model access runbook](runbooks/bedrock-model-access.md). Approach: an EventBridge rule sending AWS Health notifications about Bedrock model retirements to the alarm topic. | High | Not&nbsp;started |
@@ -195,7 +195,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 
 ### Phase C — Architecture improvements
 
-| FR&nbsp;No | Title | Description | Priority | Status |
+| FR&nbsp;No&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Title | Description | Priority | Status |
 |---|---|---|---|---|
 | FR-40 | Conditional VPC endpoints and a public service network | **Must:** create only the network resources the deployment's settings use, and let a deployment run its Lambdas outside a VPC where it needs no private network. **Why:** idle cost should follow what's switched on. Five interface endpoints cost about $73/month whatever the config, the largest fixed cost of a dev deployment, and Lambda network interfaces make a failed deploy or a deletion wait 10–40 minutes. **Gap:** the endpoints are created unconditionally. Agreed approach (2026-11-04): create each only when used (Rekognition with pre-validation, Comprehend with pre-validation or PII scrubbing, execute-api in private modes), and add `serviceNetwork: "vpc" \| "public"` (default `vpc`); `public` refuses the private network modes and OpenSearch Serverless. ADR-021 comes first. | High | Not&nbsp;started |
 | FR-41 | AgentCore harness runtime | **Must:** run agents defined entirely by configuration (model, instructions and tools) on the AgentCore managed harness. **Why:** many agents need no custom code, and teams moving from Bedrock Agents, now in maintenance mode, need a configuration-driven equivalent (ADR-020). **Gap:** a runtime adapter on the existing async path, a CDK construct, registry fields and an example. ADR first; check the harness is available in the deployment Regions. | High | Not&nbsp;started |
@@ -204,7 +204,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-44 | Per-user request rate limiting | **Must:** limit how many requests each user can make per minute. **Why:** daily token budgets don't stop a burst that uses up the model quota, or the platform's capacity, for everyone else. **Gap:** a WAF rate-based rule keyed on the JWT `sub` claim. | Medium | Not&nbsp;started |
 | FR-45 | External credentials pattern | **Must:** give use cases one standard, secure way to use credentials for systems outside AWS, such as CRMs, ticketing and third-party APIs. **Why:** without one, each integration invents its own, and secrets end up in environment variables or code. **Gap:** `get_secret(name)` in `utils.py`, backed by Secrets Manager, and a convention for using it. | Medium | Not&nbsp;started |
 | FR-46 | Evaluation model comparison | **Must:** score a candidate model against the golden dataset before it replaces the live one. **Why:** today evaluation uses only the live `bedrockModelId`, so switching models is untested until users see the answers. **Gap:** an optional `evaluationModelId`. | Medium | Not&nbsp;started |
-| FR-47 | Cost dashboard | **Must:** show estimated spend in dollars, and alert at a dollar threshold. **Why:** token counts don't tell a budget holder what the platform costs. **Gap:** a dashboard widget and an AWS Budgets alarm. | Medium | Not&nbsp;started |
+| FR-47 | Cost dashboard | **Must:** show estimated spend in dollars, and alert at a dollar threshold. **Why:** token counts don't tell a budget holder what the platform costs. **Gap:** a dashboard widget and an AWS Budgets alarm. The `costAlertThresholdUsd` setting already exists for the alarm's threshold, but nothing reads it yet. | Medium | Not&nbsp;started |
 | FR-48 | Per-use-case review routing | **Must:** send each use case's escalations to its own reviewers. **Why:** HR, legal and finance answers need different experts, and one shared address shows every reviewer everything. **Gap:** all escalations go to `hitlNotificationEmail`; route them with SNS filter policies on `useCaseId`. | Medium | Not&nbsp;started |
 | FR-49 | Hybrid search and reranking | **Must:** find chunks by exact terms as well as meaning, and rank them before they reach the model. **Why:** vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful chunks. **Gap:** retrieval is kNN only; add BM25 alongside it, and Bedrock Rerank. | Medium | Not&nbsp;started |
 | FR-50 | Point-in-time recovery on the review queue | **Must:** make the review queue recoverable to any point in the last 35 days. **Why:** it holds pending reviews and reviewers' decisions; losing it loses work nobody can recreate. **Gap:** the semantic cache, metrics, registry and conversations tables have point-in-time recovery, the HITL queue doesn't. Consider the ingestion table too. | Medium | Not&nbsp;started |
@@ -215,7 +215,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 
 ### Phase D — Completeness and polish
 
-| FR&nbsp;No | Title | Description | Priority | Status |
+| FR&nbsp;No&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Title | Description | Priority | Status |
 |---|---|---|---|---|
 | FR-55 | Reasoning-model support | **Must:** work with reasoning models, which return a reasoning block before the answer. **Why:** choosing a model is meant to be configuration (NFR-9), but these models fail today. **Gap:** `invoke_model` reads the first content block as text; pick the first text block instead, and check streaming handles reasoning deltas. | Medium | Not&nbsp;started |
 | FR-56 | Structured judge output | **Must:** get the judge's verdict in a form that always parses. **Why:** a reply with invalid JSON (trailing commas, single quotes) breaks the judge, so the answer is misjudged or escalated for no reason. **Gap:** on models that support forced tool use, define the verdict as a tool with a JSON schema; keep the current parser as the fallback. | Medium | Not&nbsp;started |
@@ -242,7 +242,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 
 Priority scale and description format as in [7. Functional Requirements](#7-functional-requirements). The targets and limits behind these are in the [design envelope](design-envelope.md).
 
-| NFR&nbsp;No | Title | Description | Priority | Status |
+| NFR&nbsp;No&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Title | Description | Priority | Status |
 |---|---|---|---|---|
 | NFR-1 | Least privilege | **Must:** give every component only the access it uses: each Lambda its own role with scoped grants, and Bedrock access limited to the configured models and inference profiles. **Why:** a compromised or faulty component should be able to reach as little as possible. | Critical | Done |
 | NFR-2 | Protected entry point | **Must:** protect every entry point against common web exploits and excessive traffic, and require sign-in (Cognito with MFA by default). **Why:** the API is the platform's attack surface, and every request it accepts costs money. **Gap:** AWS WAF guards the REST API in every network mode, but the WebSocket API can't have WAF and has no throttling (FR-43). | Critical | Partial |

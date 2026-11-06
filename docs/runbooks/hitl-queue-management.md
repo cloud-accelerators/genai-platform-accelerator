@@ -2,7 +2,7 @@
 
 ## What this is
 
-When LLM-as-Judge scores a response below `judgeConfidenceThreshold`, the response is held and a human review is requested via the `genai-accelerator-hitl-workflow` Step Functions state machine. The workflow uses a `WAIT_FOR_TASK_TOKEN` pattern — it pauses indefinitely (up to 24 hours) waiting for a reviewer to approve or reject via the HITL Review API.
+When LLM-as-Judge scores a response below `judgeConfidenceThreshold`, the response is held and a human review is requested via the `genai-accelerator-hitl-workflow` Step Functions state machine. The workflow uses a `WAIT_FOR_TASK_TOKEN` pattern — it pauses (up to `hitlTimeoutHours`, 24 hours by default) waiting for a reviewer to approve or reject via the HITL Review API.
 
 The user whose query triggered escalation does **not** receive the low-confidence answer. They receive a message indicating their query is under review.
 
@@ -108,22 +108,31 @@ aws dynamodb scan \
 
 ## Resending a missed notification
 
-If the reviewer didn't receive the email notification:
-
-1. Check SES sending status — the `hitlNotificationEmail` domain must be verified in SES
-2. Manually invoke the notifier Lambda with the review record:
+Expert notifications are SNS email to the `genai-accelerator-hitl-expert` topic; there's no SES to set up. If the reviewer didn't get one, first check their subscription is confirmed:
 
 ```bash
-aws dynamodb get-item \
-  --table-name genai-accelerator-hitl-queue \
-  --key '{"reviewId": {"S": "REVIEW_ID_HERE"}}' \
-  > /tmp/review.json
-
-aws lambda invoke \
-  --function-name genai-accelerator-hitl-notifier \
-  --payload file:///tmp/review.json \
-  /tmp/notifier-response.json
+export AWS_PAGER=""
+EXPERT_TOPIC=$(aws cloudformation describe-stacks --stack-name GenaiAcceleratorOrchestration-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='ExpertTopicArn'].OutputValue" --output text)
+aws sns list-subscriptions-by-topic --topic-arn ${EXPERT_TOPIC} \
+  --query 'Subscriptions[].[Endpoint,SubscriptionArn]' --output text
 ```
+
+**Expect:** the reviewer's address with a subscription ARN. `PendingConfirmation` means they never clicked the link in AWS's confirmation email; ask them to, or subscribe them again with `aws sns subscribe --topic-arn ${EXPERT_TOPIC} --protocol email --notification-endpoint ADDRESS`. A new subscription only gets later notifications.
+
+To send the notification for a review again, invoke the notifier as the workflow does, with the review's own record. The record holds the workflow's task token, so the review can still be decided as usual. This only works while the review is `PENDING` and its workflow is still waiting:
+
+```bash
+REVIEW_ID=REVIEW_ID_HERE
+aws dynamodb get-item --table-name genai-accelerator-hitl-queue \
+  --key "{\"reviewId\": {\"S\": \"${REVIEW_ID}\"}}" --output json > /tmp/review.json
+python3 -c 'import json; i=json.load(open("/tmp/review.json"))["Item"]; v=lambda k: str(list(i[k].values())[0]) if k in i else ""; print(json.dumps({"action": "notify_expert", **{k: v(k) for k in ("reviewId", "taskToken", "useCaseId", "query", "draftAnswer", "judgeScore", "judgeReasoning")}}))' > /tmp/notify.json
+aws lambda invoke --function-name genai-accelerator-hitl-notifier \
+  --cli-binary-format raw-in-base64-out --payload file:///tmp/notify.json /tmp/notifier-response.json
+cat /tmp/notifier-response.json
+```
+
+**Expect:** `{"status": "notified", …}` and a new "Expert review needed" email. Pending reviews are also listed by `GET /hitl` and in the reviewer UI, whether or not the email arrived.
 
 ---
 

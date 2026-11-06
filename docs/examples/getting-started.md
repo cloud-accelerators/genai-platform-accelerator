@@ -6,7 +6,7 @@ Prerequisites for all examples:
 - The five core stacks deployed (README, Getting Started step 5)
 - `API_ENDPOINT` and `TOKEN` set in your shell (see README Getting Started)
 
-> **Optional shortcut:** the `AcceleratorUseCases` stack registers similar `simple-rag`, `strands` and `pipeline` examples from CDK code. See [4. Try the examples with the UseCases stack](#4-try-the-examples-with-the-usecases-stack). Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
+> **Optional shortcut:** the optional UseCases stack (`GenaiAcceleratorUseCases-<env>` by default) registers similar `simple-rag`, `strands` and `pipeline` examples from CDK code. See [4. Try the examples with the UseCases stack](#4-try-the-examples-with-the-usecases-stack). Use it for a quick demo only — do not deploy it in production. The manual registration steps below show how to do the same thing via the API.
 
 ---
 
@@ -194,7 +194,7 @@ async-postprocessor → llm-judge (on final output) → genai-accelerator-async-
 
 ## 4. Try the examples with the UseCases stack
 
-**What it shows:** the CDK constructs at work. The optional `AcceleratorUseCases` stack registers four use cases from code instead of API calls, and deploys the Strands agent Lambda one of them needs:
+**What it shows:** the CDK constructs at work. The optional UseCases stack registers four use cases from code instead of API calls, and deploys the Strands agent Lambda one of them needs:
 
 | Use case | Runtime | What it does |
 |---|---|---|
