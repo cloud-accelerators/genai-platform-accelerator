@@ -16,6 +16,7 @@ import { partitionOf } from "../partition";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
 import { resourceNames } from "../names";
+import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 
 /** Resources the Knowledge stack shares with the stacks deployed after it. */
 export interface KnowledgeOutputs {
@@ -69,7 +70,7 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
     RAG_TOP_K: String(config.ragTopK),
     MAX_TOKENS: String(config.maxTokens),
     LOG_LEVEL: "INFO",
-    POWERTOOLS_SERVICE_NAME: "accelerator",
+    POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
   };
 }
 
@@ -84,12 +85,12 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     const { foundationOutputs: fo, config } = props;
     const names = resourceNames(config);
     const env = {
-      POWERTOOLS_SERVICE_NAME:            "accelerator",
+      POWERTOOLS_SERVICE_NAME:            METRICS_SERVICE,
       POWERTOOLS_LOG_LEVEL:               "INFO",
       LOG_LEVEL:                          "INFO",
       POWERTOOLS_LOGGER_LOG_EVENT:        "false",
       POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
-      POWERTOOLS_METRICS_NAMESPACE:       "GenAIAccelerator",
+      POWERTOOLS_METRICS_NAMESPACE:       METRICS_NAMESPACE,
       ...sharedEnv(config, fo),
     };
 

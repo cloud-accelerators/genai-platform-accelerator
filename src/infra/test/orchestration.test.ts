@@ -394,6 +394,7 @@ describe('AcceleratorOrchestrationStack', () => {
       const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
       expect(Object.keys(runtime.Properties.EnvironmentVariables).sort()).toEqual([
         'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'DEFAULT_INDEX', 'INBOUND_RAG_FN', 'LOG_LEVEL', 'MCP_SERVERS',
+        'POWERTOOLS_SERVICE_NAME',
       ]);
     });
 

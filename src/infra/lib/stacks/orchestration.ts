@@ -36,6 +36,7 @@ import { KnowledgeOutputs } from "./knowledge";
 import { AcceleratorApi } from "../constructs/accelerator-api";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
+import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -121,12 +122,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // ── Shared env vars ──────────────────────────────────────────────────────
     const sharedEnv: Record<string, string> = {
-      POWERTOOLS_SERVICE_NAME:            "accelerator",
+      POWERTOOLS_SERVICE_NAME:            METRICS_SERVICE,
       POWERTOOLS_LOG_LEVEL:               "INFO",
       LOG_LEVEL:                          "INFO",
       POWERTOOLS_LOGGER_LOG_EVENT:        "false",
       POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
-      POWERTOOLS_METRICS_NAMESPACE:       "GenAIAccelerator",
+      POWERTOOLS_METRICS_NAMESPACE:       METRICS_NAMESPACE,
       // Start of every resource name; the Lambdas name anything they create with it
       RESOURCE_PREFIX:                    names.prefix,
       INBOUND_RAG_FN:                     names.name("inbound-rag"),
@@ -455,6 +456,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         DEFAULT_INDEX:    sharedEnv.DEFAULT_INDEX,
         INBOUND_RAG_FN:   sharedEnv.INBOUND_RAG_FN,
         LOG_LEVEL:        sharedEnv.LOG_LEVEL,
+        // The service dimension on its metrics, which the alarms select on
+        POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
         // Tool source: set AGENTCORE_GATEWAY_ID to use managed Gateway tool registry,
         // or leave blank to use MCP_SERVERS direct connections.
         // Both can coexist during migration — Gateway takes precedence when set.
@@ -748,7 +751,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         ...sharedEnv,
-        POWERTOOLS_SERVICE_NAME: names.name("pipeline-executor"),
         // The runtimes a pipeline step can call
         SIMPLE_RAG_FN: runtimeSimpleRagFn.functionName,
         STRANDS_FN:    runtimeStrandsFn.functionName,
@@ -1034,7 +1036,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         layers: [powertoolsLayer, sharedUtilsLayer(this)],
         environment: {
           ...sharedEnv,
-          POWERTOOLS_SERVICE_NAME: names.name("ws-handler"),
           WS_CONNECTIONS_TABLE: fo.wsConnectionsTable.tableName,
         },
         description: "WebSocket lifecycle handler — connect, disconnect, default routes",

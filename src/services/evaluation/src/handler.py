@@ -23,7 +23,8 @@ Golden dataset format (JSONL in S3):
   {"question": "...", "ground_truth": "...", "contexts": ["...", "..."]}
   (contexts are optional for Bedrock mode; required for RAGAS context metrics)
 
-RAGAS metrics published as CloudWatch custom metrics per use case.
+RAGAS metrics published as CloudWatch custom metrics per use case, and
+for the whole environment, which the alarms watch.
 SNS alert sent if any RAGAS metric drops below threshold.
 Bedrock evaluation results are written to s3://{bucket}/bedrock-eval-results/.
 """
@@ -425,20 +426,23 @@ def handler(event: dict, context: LambdaContext) -> dict:
         logger.info("ragas_evaluation_complete", extra=dict(scores=scores))
 
         cw = boto3.client("cloudwatch")
+        environment = {"Name": "Environment", "Value": os.environ.get("ENVIRONMENT", "dev")}
         for metric_name, value in scores.items():
+            datum = {
+                "MetricName": metric_name.replace("_", " ").title().replace(" ", ""),
+                "Value":      value,
+                "Unit":       "None",
+                "Timestamp":  now,
+            }
+            # Per use case for trends, and for the whole environment, which
+            # the alarms watch: they can't list use cases registered at runtime
             cw.put_metric_data(
                 Namespace="GenAIAccelerator/Evaluation",
-                MetricData=[{
-                    "MetricName": metric_name.replace("_", " ").title().replace(" ", ""),
-                    "Value":      value,
-                    "Unit":       "None",
-                    "Timestamp":  now,
-                    "Dimensions": [
-                        {"Name": "UseCaseId", "Value": use_case_id},
-                        {"Name": "Environment",
-                         "Value": os.environ.get("ENVIRONMENT", "dev")},
-                    ],
-                }]
+                MetricData=[
+                    {**datum, "Dimensions": [{"Name": "UseCaseId", "Value": use_case_id},
+                                             environment]},
+                    {**datum, "Dimensions": [environment]},
+                ],
             )
             metrics.add_metric(f"Eval_{metric_name}", MetricUnit.Count,
                                int(value * 100))

@@ -120,6 +120,29 @@ def test_handler_does_not_alert_when_all_metrics_pass():
     sns.publish.assert_not_called()
 
 
+def test_handler_publishes_scores_per_use_case_and_per_environment():
+    import handler
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(GOLDEN_JSONL)}
+    cw = MagicMock()
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.score_faithfulness", return_value=0.8), \
+         patch("handler.score_answer_relevancy", return_value=0.8), \
+         patch("handler.score_context_precision", return_value=0.8), \
+         patch("handler.score_context_recall", return_value=0.8), \
+         patch("handler.get_sns_client", return_value=MagicMock()), \
+         patch("boto3.client", return_value=cw):
+        handler.handler({"useCaseId": "hr-assistant"}, _ctx())
+
+    data = [d for call in cw.put_metric_data.call_args_list
+            for d in call.kwargs["MetricData"] if d["MetricName"] == "Faithfulness"]
+    # 0–1, like the alarm thresholds
+    assert {d["Value"] for d in data} == {0.8}
+    assert sorted(len(d["Dimensions"]) for d in data) == [1, 2]
+    assert [d["Dimensions"] for d in data if len(d["Dimensions"]) == 1] == [
+        [{"Name": "Environment", "Value": "test"}]]
+
+
 # ── Bedrock evaluation job names ─────────────────────────────────────────────
 
 def test_eval_names_start_with_the_resource_prefix(monkeypatch):
