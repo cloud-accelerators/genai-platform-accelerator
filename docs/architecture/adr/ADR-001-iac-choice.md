@@ -1,6 +1,6 @@
 # ADR-001: Infrastructure as Code — AWS CDK (TypeScript)
 
-**Date:** 2026-09-15  
+**Date:** 15-09-2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering
 

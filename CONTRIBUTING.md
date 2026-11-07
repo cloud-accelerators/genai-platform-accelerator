@@ -369,6 +369,8 @@ These must happen in the **same commit** as the code change, never after:
 | A requirement delivered, or partly delivered | Its status in `docs/requirements.md` |
 | A requirement added, removed or reprioritised, or a new ADR | `docs/requirements.md`: the requirement, plus a new version and revision-history row |
 
+**Dates.** Write dates in the documentation in UK format, `dd-mm-yyyy` (for example 07-11-2026). Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the hyphens as `&#8209;` (a non-breaking hyphen).
+
 ---
 
 ## What not to do

@@ -1,6 +1,6 @@
 # ADR-017: Default Models via EU Cross-Region Inference Profiles
 
-**Date:** 2026-09-30  
+**Date:** 30-09-2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** NFR-12 in the [requirements](../../requirements.md)
@@ -58,8 +58,8 @@ Rejected. Scoping `foundation-model` ARNs to the configured model IDs would need
 - Default deployments process inference only in EU Regions (Frankfurt, Stockholm, Milan, Spain, Ireland, Paris for eu-west-1 as the source Region).
 - The IAM policies allow invoking any foundation model through any profile or Region. Organisations that need to restrict models should use an SCP or permission boundary that denies `bedrock:InvokeModel*` on unwanted model ARNs.
 - The Bedrock Agent example (`BedrockAgentUseCase`) also defaults to `eu.anthropic.claude-sonnet-4-6`; its role gets `bedrock:GetInferenceProfile` as well.
-- **Model retirement is now an operational task.** Defaults were checked on 2026-09-30, but Bedrock will retire these models too. The checks and the replacement checklist are in [Bedrock Model Access](../../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time). Claude Haiku 4.5 is the closest to retirement (end-of-life no sooner than 16 October 2026) and is the only current Haiku.
-- No current Claude model supports Intelligent Prompt Routing (see the 2026-09-30 update in [ADR-016](ADR-016-intelligent-prompt-routing.md)).
+- **Model retirement is now an operational task.** Defaults were checked on 30-09-2026, but Bedrock will retire these models too. The checks and the replacement checklist are in [Bedrock Model Access](../../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time). Claude Haiku 4.5 is the closest to retirement (end-of-life no sooner than 16 October 2026) and is the only current Haiku.
+- No current Claude model supports Intelligent Prompt Routing (see the 30-09-2026 update in [ADR-016](ADR-016-intelligent-prompt-routing.md)).
 
 ---
 

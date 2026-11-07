@@ -189,6 +189,7 @@ genai-accelerator-hitl-workflow SFN:
 - If you add a new option to an enum config field (`authMode`, `networkMode`, `vectorStoreBackend`), update the relevant comparison table in `docs/configuration.md`
 - If you add an ADR, add its row (status, date, summary) to the ADR index `docs/architecture/adr/README.md`, and update the ADR range in the README's project structure and in this file's directory map
 - Never leave a config field undocumented — `docs/configuration.md` is the single source of truth for deployers
+- Write dates in docs as `dd-mm-yyyy` (UK format); leave dates in code, config and API examples, and in the generated `CHANGELOG.md`, as they are (see "Dates" in `CONTRIBUTING.md`)
 
 ## Environment config (src/infra/config/env.dev.json)
 
