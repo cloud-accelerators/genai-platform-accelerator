@@ -106,6 +106,43 @@ def test_create_replaces_a_deregistered_use_case_but_not_an_active_one(monkeypat
     assert kwargs["ExpressionAttributeValues"] == {":inactive": False}
     assert kwargs["Item"]["active"] is True
 
+# ── list ──────────────────────────────────────────────────────────────────────
+
+def test_list_reads_every_scan_page(monkeypatch):
+    # A scan returns at most 1 MB, so use cases past the first page must not be lost
+    import json
+
+    import handler
+    mock_table = MagicMock()
+    mock_table.scan.side_effect = [
+        {"Items": [{"useCaseId": "b", "displayName": "Beta"}], "LastEvaluatedKey": {"useCaseId": "b"}},
+        {"Items": [{"useCaseId": "a", "displayName": "Alpha"}]},
+    ]
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    body = json.loads(handler.list_use_cases()["body"])
+
+    assert body["count"] == 2
+    assert mock_table.scan.call_count == 2
+    assert mock_table.scan.call_args_list[1].kwargs["ExclusiveStartKey"] == {"useCaseId": "b"}
+    assert [uc["useCaseId"] for uc in body["useCases"]] == ["a", "b"]
+
+def test_list_sorts_by_display_name_then_id(monkeypatch):
+    import json
+
+    import handler
+    mock_table = MagicMock()
+    mock_table.scan.return_value = {"Items": [
+        {"useCaseId": "z-no-name"},
+        {"useCaseId": "hr", "displayName": "hr Assistant"},
+        {"useCaseId": "fin", "displayName": "Finance Assistant"},
+    ]}
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    body = json.loads(handler.list_use_cases()["body"])
+
+    assert [uc["useCaseId"] for uc in body["useCases"]] == ["fin", "hr", "z-no-name"]
+
 # ── vectorStoreBackend ────────────────────────────────────────────────────────
 # A use case may choose any backend the deployment created: its default, S3
 # Vectors when the bucket exists, Bedrock KB when a Knowledge Base is configured.
