@@ -2,7 +2,8 @@
 
 **Date:** 2026-11-03  
 **Status:** Accepted  
-**Deciders:** Platform Engineering
+**Deciders:** Platform Engineering  
+**Requirements:** FR-11 and FR-12 in the [requirements](../../requirements.md)
 
 ---
 

@@ -6,6 +6,26 @@ An architecture decision record (ADR) captures one significant design decision: 
 
 Each record keeps the decision as it was made, with dated updates or amendments added when it changes. An ADR isn't deleted or renumbered; a decision that's replaced outright gets a new ADR that says which one it replaces.
 
+## Proposed, not built
+
+Design work that's agreed but waiting to be built, tracked by its requirements. When one is built, its status becomes **Accepted** and it leaves this table.
+
+| ADR | Decision | Requirements |
+|---|---|---|
+| [ADR-018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 (Phase D) |
+| [ADR-021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | FR-40 (Phase C, next in the order of work) |
+| [ADR-022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | FR-88 to FR-99 (Phases B and C) |
+
+## Decisions not to do something
+
+These records rule something out. Read the reasons before proposing it again.
+
+| ADR | Ruled out |
+|---|---|
+| [ADR-013](ADR-013-pipeline-streaming-not-supported.md) | Token streaming in the `pipeline` runtime |
+| [ADR-015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows as a way to chain steps |
+| [ADR-020](ADR-020-bedrock-agent-runtime-legacy.md) | Bedrock Agents (Classic) as a runtime, now removed |
+
 ## Index
 
 | ADR | Decision | Status | Date | Summary |
@@ -16,7 +36,7 @@ Each record keeps the decision as it was made, with dated updates or amendments 
 | [ADR-004](ADR-004-streaming-approach.md) | Streaming via API Gateway WebSockets | Accepted | 2026-09-15 | A WebSocket API beside the REST API streams `simple-rag` answers token by token, for use cases with `enableStreaming`. |
 | [ADR-005](ADR-005-ragas-evaluation.md) | RAGAS-Style Evaluation Using LLM-as-Evaluator | Accepted | 2026-09-15 | Nightly evaluation scores faithfulness, answer relevancy, context precision and context recall with the judge model as grader, and alarms when a score drops. Bedrock Model Evaluation is the alternative mode. |
 | [ADR-006](ADR-006-agentcore-integration.md) | Amazon Bedrock AgentCore Integration | Accepted | 2026-09-15 | `strands` agents run in an AgentCore Runtime container, with AgentCore Memory for long-term memory and AgentCore Identity for the agent's workload identity. A use case can still name its own agent Lambda. |
-| [ADR-007](ADR-007-s3-vectors-pluggable-store.md) | S3 Vectors as a Pluggable Alternative Vector Store | Accepted | 2026-09-15 | A `VectorStore` interface lets the deployment choose OpenSearch Serverless or S3 Vectors, and OpenSearch Serverless is created only when chosen. The record names OpenSearch Serverless as the default; S3 Vectors has since become the default. |
+| [ADR-007](ADR-007-s3-vectors-pluggable-store.md) | S3 Vectors as a Pluggable Alternative Vector Store | Accepted | 2026-09-15 | A `VectorStore` interface lets the deployment choose OpenSearch Serverless or S3 Vectors, and OpenSearch Serverless is created only when chosen. S3 Vectors has since become the default (update 2026-11-07). |
 | [ADR-008](ADR-008-network-mode.md) | Configurable Network Topology (`networkMode`) | Accepted | 2026-09-15 | `networkMode` chooses a Regional API behind AWS WAF (`regional-waf`, default), a private API (`private`), or a private API behind an internal load balancer with WAF (`private-alb-waf`). Updates through 2026-11-03 cover reachability and the WebSocket API. |
 | [ADR-009](ADR-009-pluggable-auth.md) | Pluggable API Authentication (`authMode`) | Accepted | 2026-09-15 | `authMode` chooses how callers sign in: Cognito (default), any OIDC identity provider, IAM SigV4, or API keys. |
 | [ADR-010](ADR-010-model-failover.md) | Automatic Model Failover | Accepted | 2026-09-15 | A failed model call is retried by the SDK, then on the fallback model; after `modelFailoverThreshold` failures the circuit breaker makes the fallback the primary for every request. |
@@ -35,7 +55,7 @@ Each record keeps the decision as it was made, with dated updates or amendments 
 
 ## Adding an ADR
 
-1. Copy the layout of a recent record: Context, Decision, Consequences (positive, negative, not decided here) and Alternatives considered.
+1. Copy the layout of a recent record: a header with **Date**, **Status**, **Deciders** and the **Requirement** it links to, then Context, Decision, Consequences (positive, negative, not decided here) and Alternatives considered.
 2. Take the next number, and name the file `ADR-NNN-short-title.md`.
 3. Start it as **Proposed** if the work isn't built yet, and link the requirement that tracks it.
-4. In the same change, add its row to this index, update the ADR range in the README's project structure and in `CLAUDE.md`, and give the requirements spec a new version (see [Documentation sync rules](../../../CONTRIBUTING.md#documentation-sync-rules)).
+4. In the same change, add its row to this index (and to Proposed, not built, or Decisions not to do something, if it belongs there), update the ADR range in the README's project structure and in `CLAUDE.md`, and give the requirements spec a new version (see [Documentation sync rules](../../../CONTRIBUTING.md#documentation-sync-rules)).

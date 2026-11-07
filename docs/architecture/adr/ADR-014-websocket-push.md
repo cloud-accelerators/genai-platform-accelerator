@@ -1,7 +1,9 @@
-# ADR-014 — WebSocket Push for Async Agent Results
+# ADR-014: WebSocket Push for Async Agent Results
 
+**Date:** 2026-09-15  
 **Status:** Accepted  
-**Date:** 2026-09-15
+**Deciders:** Platform Engineering  
+**Requirement:** FR-8 in the [requirements](../../requirements.md)
 
 ---
 

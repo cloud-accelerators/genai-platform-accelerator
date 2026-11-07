@@ -1,7 +1,11 @@
 # ADR-002: Semantic Cache Implementation
 
-**Date**: 2026-09-15  
-**Status**: Accepted, with noted migration path
+**Date:** 2026-09-15  
+**Status:** Accepted, with noted migration path  
+**Deciders:** Platform Engineering  
+**Requirements:** FR-13 and FR-78 in the [requirements](../../requirements.md)
+
+---
 
 ## Context
 

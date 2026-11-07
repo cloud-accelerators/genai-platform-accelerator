@@ -1,7 +1,11 @@
 # ADR-003: Chunking Strategy — Semantic by Default
 
-**Date**: 2026-09-15  
-**Status**: Accepted
+**Date:** 2026-09-15  
+**Status:** Accepted  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-9 in the [requirements](../../requirements.md)
+
+---
 
 ## Context
 

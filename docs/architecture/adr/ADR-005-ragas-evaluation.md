@@ -1,7 +1,11 @@
 # ADR-005: RAGAS-Style Evaluation Using LLM-as-Evaluator
 
-**Date**: 2026-09-15  
-**Status**: Accepted
+**Date:** 2026-09-15  
+**Status:** Accepted  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-25 in the [requirements](../../requirements.md)
+
+---
 
 ## Context
 

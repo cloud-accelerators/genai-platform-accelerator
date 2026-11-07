@@ -1,8 +1,9 @@
-# ADR-008 — Configurable Network Topology (`networkMode`)
+# ADR-008: Configurable Network Topology (`networkMode`)
 
-**Status:** Accepted  
 **Date:** 2026-09-15  
-**Deciders:** Platform team
+**Status:** Accepted  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-31 in the [requirements](../../requirements.md)
 
 ---
 

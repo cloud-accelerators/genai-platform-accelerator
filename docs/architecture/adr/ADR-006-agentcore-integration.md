@@ -1,7 +1,9 @@
 # ADR-006: Amazon Bedrock AgentCore Integration
 
+**Date:** 2026-09-15  
 **Status:** Accepted  
-**Date:** 2026-09-15
+**Deciders:** Platform Engineering  
+**Requirements:** FR-4 and FR-14 in the [requirements](../../requirements.md)
 
 ---
 
