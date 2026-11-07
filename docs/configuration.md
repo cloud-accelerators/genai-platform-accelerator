@@ -339,7 +339,7 @@ Nightly quality evaluation schedule, golden dataset location, and which strategy
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for nightly evaluation |
-| `goldenDatasetS3Key` | string | `eval/golden-dataset.jsonl` | Global | S3 key of the golden dataset (JSONL: `question`, `ground_truth`, `contexts`) |
+| `goldenDatasetS3Key` | string | `eval/golden-dataset.jsonl` | Global | S3 key of the golden dataset (JSONL: `question`, `ground_truth`, `contexts`). One dataset for the whole deployment; per-use-case datasets are FR-25 |
 | `evaluationMode` | `"ragas"` \| `"bedrock"` \| `"both"` \| `"disabled"` | `"ragas"` | Global | Which evaluation strategy to run nightly |
 | `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
 | `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Adds ~100–300 ms per audit write. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas. |
