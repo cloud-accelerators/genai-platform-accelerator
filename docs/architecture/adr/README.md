@@ -10,7 +10,7 @@ Each record keeps the decision as it was made, with dated updates or amendments 
 
 Design work that's agreed but waiting to be built, tracked by its requirements. When one is built, its status becomes **Accepted** and it leaves this table.
 
-| ADR | Decision | Requirements |
+| ADR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Decision | Requirements |
 |---|---|---|
 | [ADR-018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 (Phase D) |
 | [ADR-021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | FR-40 (Phase C, next in the order of work) |
@@ -20,7 +20,7 @@ Design work that's agreed but waiting to be built, tracked by its requirements. 
 
 These records rule something out. Read the reasons before proposing it again.
 
-| ADR | Ruled out |
+| ADR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Ruled out |
 |---|---|
 | [ADR-013](ADR-013-pipeline-streaming-not-supported.md) | Token streaming in the `pipeline` runtime |
 | [ADR-015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows as a way to chain steps |
@@ -28,7 +28,7 @@ These records rule something out. Read the reasons before proposing it again.
 
 ## Index
 
-| ADR | Decision | Status | Date | Summary |
+| ADR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Decision | Status | Date&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Summary |
 |---|---|---|---|---|
 | [ADR-001](ADR-001-iac-choice.md) | Infrastructure as Code — AWS CDK (TypeScript) | Accepted | 2026-09-15 | Infrastructure is AWS CDK in TypeScript, chosen over SAM and Terraform for typed cross-stack references and secure L2 defaults. Lambdas stay in Python. |
 | [ADR-002](ADR-002-semantic-cache.md) | Semantic Cache Implementation | Accepted | 2026-09-15 | The cache stores answers in DynamoDB and finds a match by scanning the use case's entries and comparing embeddings, which is fine up to about 5,000 entries; moving lookups to a vector index is FR-78. Amended 2026-11-04 so each entry records its use case and lookups stay within it. |
