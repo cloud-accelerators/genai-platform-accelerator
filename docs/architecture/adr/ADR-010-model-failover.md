@@ -1,8 +1,9 @@
-# ADR-010 — Automatic Model Failover
+# ADR-010: Automatic Model Failover
 
-**Status:** Accepted  
 **Date:** 2026-09-15  
-**Authors:** Platform Team
+**Status:** Accepted  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-22 in the [requirements](../../requirements.md)
 
 ---
 

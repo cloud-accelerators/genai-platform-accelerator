@@ -1,8 +1,9 @@
-# ADR-012 — MCP Support in Strands Runtime
+# ADR-012: MCP Support in Strands Runtime
 
-**Status:** Accepted  
 **Date:** 2026-09-15  
-**Deciders:** Platform team
+**Status:** Accepted  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-4 in the [requirements](../../requirements.md)
 
 ---
 

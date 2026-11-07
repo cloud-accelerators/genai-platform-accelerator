@@ -2,7 +2,8 @@
 
 **Date:** 2026-11-04  
 **Status:** Accepted, amended 2026-11-04 (runtime removed)  
-**Deciders:** Platform Engineering
+**Deciders:** Platform Engineering  
+**Requirement:** FR-41 in the [requirements](../../requirements.md)
 
 ---
 

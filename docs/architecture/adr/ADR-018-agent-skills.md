@@ -1,8 +1,9 @@
-# ADR-018 — Agent Skills in Strands Runtime
+# ADR-018: Agent Skills in Strands Runtime
 
-**Status:** Proposed  
 **Date:** 2026-10-04  
-**Deciders:** Platform team
+**Status:** Proposed  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-73 in the [requirements](../../requirements.md)
 
 ---
 

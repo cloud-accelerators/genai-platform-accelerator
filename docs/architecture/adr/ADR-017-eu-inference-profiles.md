@@ -2,7 +2,8 @@
 
 **Date:** 2026-09-30  
 **Status:** Accepted  
-**Deciders:** Platform Engineering
+**Deciders:** Platform Engineering  
+**Requirement:** NFR-12 in the [requirements](../../requirements.md)
 
 ---
 

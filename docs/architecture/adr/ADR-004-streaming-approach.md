@@ -1,7 +1,11 @@
 # ADR-004: Streaming via API Gateway WebSockets
 
-**Date**: 2026-09-15  
-**Status**: Accepted
+**Date:** 2026-09-15  
+**Status:** Accepted  
+**Deciders:** Platform Engineering  
+**Requirements:** FR-3 and FR-8 in the [requirements](../../requirements.md)
+
+---
 
 ## Context
 

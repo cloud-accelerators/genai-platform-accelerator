@@ -1,7 +1,9 @@
 # ADR-007: S3 Vectors as a Pluggable Alternative Vector Store
 
+**Date:** 2026-09-15  
 **Status:** Accepted  
-**Date:** 2026-09-15
+**Deciders:** Platform Engineering  
+**Requirement:** FR-11 in the [requirements](../../requirements.md)
 
 ---
 
@@ -39,6 +41,15 @@ with two implementations:
 The active backend is selected via the `VECTOR_STORE_BACKEND` environment variable:
 - `"opensearch"` (default) — no behaviour change from before this ADR
 - `"s3vectors"` — routes all indexing and retrieval through S3 Vectors
+
+*Update 2026-11-07:* the default is now `s3vectors`, not `opensearch` as written above
+and in the diagram below. It has been the configuration default since the repository's
+first commit (2026-10-02). S3 Vectors has no minimum cost, which suits dev and smaller
+deployments; OpenSearch Serverless remains the choice for high-volume production use. The backend is now set by
+`vectorStoreBackend` in config, and a third backend, Amazon Bedrock Knowledge Bases, was
+added, with each use case able to choose its own (ADR-019). `BedrockAgentUseCase` and the
+IT Service Desk example, mentioned in the 2026-09-30 update below, were removed with the
+`bedrock-agent` runtime (ADR-020).
 
 ### RAG retrieval and ingestion paths
 
