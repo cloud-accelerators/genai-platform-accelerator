@@ -310,7 +310,7 @@ AWS-genai-accelerator/
 ├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
 ├── docs/
 │   ├── architecture/                ← Overview, request flows, data flows, AgentCore features
-│   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-021)
+│   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-022)
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
 │   ├── requirements.md              ← Requirements, what's built and what's still to do
@@ -528,7 +528,7 @@ Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use
 Configuration reference: [docs/configuration.md](docs/configuration.md)
 - All `env.dev.json` fields with types, defaults, and descriptions
 
-Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-021)
+Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-022)
 
 Operational runbooks: [docs/runbooks/](docs/runbooks/)
 
