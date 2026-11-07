@@ -363,7 +363,7 @@ These must happen in the **same commit** as the code change, never after:
 | New Lambda added | README directory map |
 | New API endpoint | README API reference table |
 | Config field added or changed | Its table in `docs/configuration.md` and `env.example.json` (plus README Getting Started step 2 if every deployer must set it) |
-| New ADR | README ADR table + `docs/architecture/adr/` file list |
+| New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in the README's project structure and in `CLAUDE.md` |
 | New CDK stack or stack renamed | README Getting Started deploy steps |
 | Workflow or convention changed | `CONTRIBUTING.md` |
 | A requirement delivered, or partly delivered | Its status in `docs/requirements.md` |

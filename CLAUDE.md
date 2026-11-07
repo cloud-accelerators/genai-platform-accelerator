@@ -187,7 +187,7 @@ genai-accelerator-hitl-workflow SFN:
 - If you change a Getting Started step (install, deploy order, config field), update the relevant README section
 - If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update its section's table in `docs/configuration.md` — field name, type, default, scope where the table has one, and a description — and add it to `env.example.json`. Only fields every deployer must fill in also go in the README's Getting Started step 2 table
 - If you add a new option to an enum config field (`authMode`, `networkMode`, `vectorStoreBackend`), update the relevant comparison table in `docs/configuration.md`
-- If you add an ADR, add a row to the ADR table in the README and update the project structure's ADR file list
+- If you add an ADR, add its row (status, date, summary) to the ADR index `docs/architecture/adr/README.md`, and update the ADR range in the README's project structure and in this file's directory map
 - Never leave a config field undocumented — `docs/configuration.md` is the single source of truth for deployers
 
 ## Environment config (src/infra/config/env.dev.json)

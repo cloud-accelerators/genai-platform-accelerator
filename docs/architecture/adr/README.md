@@ -1,0 +1,41 @@
+# Architecture Decision Records
+
+An architecture decision record (ADR) captures one significant design decision: the problem, what was decided, the alternatives and the consequences. Together they explain why the AWS GenAI Accelerator is built the way it is. Read them before changing a part of the platform they cover, and write one for any non-obvious structural or technology decision when it's made (NFR-17 in the [requirements](../../requirements.md)).
+
+**Statuses:** **Accepted** — decided, and built unless the record says otherwise. **Proposed** — written up and agreed in principle, not yet built; the linked requirement tracks the work.
+
+Each record keeps the decision as it was made, with dated updates or amendments added when it changes. An ADR isn't deleted or renumbered; a decision that's replaced outright gets a new ADR that says which one it replaces.
+
+## Index
+
+| ADR | Decision | Status | Date | Summary |
+|---|---|---|---|---|
+| [ADR-001](ADR-001-iac-choice.md) | Infrastructure as Code — AWS CDK (TypeScript) | Accepted | 2026-09-15 | Infrastructure is AWS CDK in TypeScript, chosen over SAM and Terraform for typed cross-stack references and secure L2 defaults. Lambdas stay in Python. |
+| [ADR-002](ADR-002-semantic-cache.md) | Semantic Cache Implementation | Accepted | 2026-09-15 | The cache stores answers in DynamoDB and finds a match by scanning the use case's entries and comparing embeddings, which is fine up to about 5,000 entries; moving lookups to a vector index is FR-78. Amended 2026-11-04 so each entry records its use case and lookups stay within it. |
+| [ADR-003](ADR-003-chunking-strategy.md) | Chunking Strategy — Semantic by Default | Accepted | 2026-09-15 | Documents are split at sentence boundaries by default; a use case can choose `fixed` or `hierarchical` chunks instead. |
+| [ADR-004](ADR-004-streaming-approach.md) | Streaming via API Gateway WebSockets | Accepted | 2026-09-15 | A WebSocket API beside the REST API streams `simple-rag` answers token by token, for use cases with `enableStreaming`. |
+| [ADR-005](ADR-005-ragas-evaluation.md) | RAGAS-Style Evaluation Using LLM-as-Evaluator | Accepted | 2026-09-15 | Nightly evaluation scores faithfulness, answer relevancy, context precision and context recall with the judge model as grader, and alarms when a score drops. Bedrock Model Evaluation is the alternative mode. |
+| [ADR-006](ADR-006-agentcore-integration.md) | Amazon Bedrock AgentCore Integration | Accepted | 2026-09-15 | `strands` agents run in an AgentCore Runtime container, with AgentCore Memory for long-term memory and AgentCore Identity for the agent's workload identity. A use case can still name its own agent Lambda. |
+| [ADR-007](ADR-007-s3-vectors-pluggable-store.md) | S3 Vectors as a Pluggable Alternative Vector Store | Accepted | 2026-09-15 | A `VectorStore` interface lets the deployment choose OpenSearch Serverless or S3 Vectors, and OpenSearch Serverless is created only when chosen. The record names OpenSearch Serverless as the default; S3 Vectors has since become the default. |
+| [ADR-008](ADR-008-network-mode.md) | Configurable Network Topology (`networkMode`) | Accepted | 2026-09-15 | `networkMode` chooses a Regional API behind AWS WAF (`regional-waf`, default), a private API (`private`), or a private API behind an internal load balancer with WAF (`private-alb-waf`). Updates through 2026-11-03 cover reachability and the WebSocket API. |
+| [ADR-009](ADR-009-pluggable-auth.md) | Pluggable API Authentication (`authMode`) | Accepted | 2026-09-15 | `authMode` chooses how callers sign in: Cognito (default), any OIDC identity provider, IAM SigV4, or API keys. |
+| [ADR-010](ADR-010-model-failover.md) | Automatic Model Failover | Accepted | 2026-09-15 | A failed model call is retried by the SDK, then on the fallback model; after `modelFailoverThreshold` failures the circuit breaker makes the fallback the primary for every request. |
+| [ADR-011](ADR-011-step-functions.md) | Step Functions for HITL Orchestration and Async Agent Execution | Accepted | 2026-09-15 | Human review and agent runs are Step Functions workflows. Review waits up to 24 hours on a task token without holding a Lambda, and agents return `202` at once to avoid API Gateway's 29-second limit. |
+| [ADR-012](ADR-012-mcp-support.md) | MCP Support in Strands Runtime | Accepted | 2026-09-15 | The Strands container connects to MCP servers from config at startup and gives their tools to every agent; a server that fails to connect is logged and skipped. |
+| [ADR-013](ADR-013-pipeline-streaming-not-supported.md) | Pipeline Runtime Does Not Support Token Streaming | Accepted | 2026-09-15 | `pipeline` answers arrive whole, by WebSocket push or polling, once every step has finished. |
+| [ADR-014](ADR-014-websocket-push.md) | WebSocket Push for Async Agent Results | Accepted | 2026-09-15 | A finished agent result is pushed to the caller's WebSocket connection when one is open; the results table stays the source of truth, and polling is the fallback. |
+| [ADR-015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows Not Adopted | Accepted | 2026-09-15 | Bedrock Prompt Flows were rejected; the `pipeline` runtime stays the only way to chain steps. |
+| [ADR-016](ADR-016-intelligent-prompt-routing.md) | Bedrock Intelligent Prompt Routing | Accepted | 2026-09-15 | A Bedrock prompt router can be the model, with no code change; responses and metrics report the model Bedrock actually used. |
+| [ADR-017](ADR-017-eu-inference-profiles.md) | Default Models via EU Cross-Region Inference Profiles | Accepted | 2026-09-30 | Default models are called through EU cross-Region inference profiles, keeping inference in EU Regions, with data residency preferred over the newest model. |
+| [ADR-018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | Proposed | 2026-10-04 | Agent Skills, folders of instructions shipped in the Strands container, chosen per use case in the registry, with no script execution. FR-73. |
+| [ADR-019](ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend | Accepted | 2026-11-03 | A Bedrock Knowledge Base is a backend each use case can choose. One Knowledge Base serves them all, kept apart by a metadata filter, and ingestion runs the sync. |
+| [ADR-020](ADR-020-bedrock-agent-runtime-legacy.md) | Remove the bedrock-agent Runtime | Accepted | 2026-11-04 | The `bedrock-agent` runtime was removed because Bedrock Agents Classic is in maintenance mode; `strands` is the agent runtime, and an AgentCore harness runtime is planned (FR-41). |
+| [ADR-021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | Proposed | 2026-11-06 | VPC interface endpoints are created only when a feature uses them, and `serviceNetwork: "public"` can run the Lambdas outside a VPC, cutting idle cost. FR-40. |
+| [ADR-022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | Proposed | 2026-11-07 | Each use case declares its audience (internal or external) and data class, and the platform applies the controls each needs, so staff and customer use cases can share a deployment. FR-88 to FR-99. |
+
+## Adding an ADR
+
+1. Copy the layout of a recent record: Context, Decision, Consequences (positive, negative, not decided here) and Alternatives considered.
+2. Take the next number, and name the file `ADR-NNN-short-title.md`.
+3. Start it as **Proposed** if the work isn't built yet, and link the requirement that tracks it.
+4. In the same change, add its row to this index, update the ADR range in the README's project structure and in `CLAUDE.md`, and give the requirements spec a new version (see [Documentation sync rules](../../../CONTRIBUTING.md#documentation-sync-rules)).
