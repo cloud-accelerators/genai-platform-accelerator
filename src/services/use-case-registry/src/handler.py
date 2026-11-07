@@ -116,10 +116,23 @@ def _validate(body: dict) -> str | None:
 
 @tracer.capture_method
 def list_use_cases() -> dict:
+    """Return every active use case, sorted by display name.
+
+    A scan returns at most 1 MB per call, so it follows LastEvaluatedKey until
+    the table is read; otherwise use cases past the first page would be missing.
+    """
     table = _table()
-    resp  = table.scan(FilterExpression="active = :t",
-                       ExpressionAttributeValues={":t": True})
-    items = sorted(resp.get("Items", []), key=lambda x: x.get("name", ""))
+    kwargs: dict = {"FilterExpression": "active = :t",
+                    "ExpressionAttributeValues": {":t": True}}
+    items: list = []
+    while True:
+        resp = table.scan(**kwargs)
+        items.extend(resp.get("Items", []))
+        if "LastEvaluatedKey" not in resp:
+            break
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    items.sort(key=lambda x: (str(x.get("displayName") or x.get("useCaseId", "")).lower(),
+                              x.get("useCaseId", "")))
     return success({"useCases": items, "count": len(items)})
 
 
