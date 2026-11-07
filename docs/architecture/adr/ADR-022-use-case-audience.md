@@ -3,7 +3,7 @@
 **Date:** 2026-11-07  
 **Status:** Proposed  
 **Deciders:** Platform Engineering  
-**Requirements:** FR-88 to FR-96 and NFR-19 in the [requirements](../../requirements.md); NFR-7 restated
+**Requirements:** FR-88 to FR-96, FR-98, FR-99 and NFR-19 in the [requirements](../../requirements.md); NFR-7 restated
 
 ---
 
@@ -57,6 +57,8 @@ The registry refuses a use case whose settings contradict its class, and the rou
 | Guardrail | Optional | Required, with prompt-attack filtering on | Required |
 | Semantic cache | Shared within the use case | Shared within the use case | Per user, or off; a shared cache is refused (FR-92) |
 | Rate limits | Deployment defaults | Per-user (FR-44) and per-use-case (FR-89) limits required | As its audience |
+| Review routing | Use case's own reviewers (FR-48) | Required: never the shared address | As its audience |
+| AI disclosure (FR-98) | Optional | Required | As its audience |
 | Deployment baseline | None | None | `special-category` is refused unless the deployment has a customer-managed key (FR-58), audit PII scrubbing on and content-free review emails (FR-95) |
 
 ### 3. One deployment can accept more than one identity provider
