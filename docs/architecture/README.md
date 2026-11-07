@@ -128,27 +128,4 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 
 ## Architecture Decision Records
 
-| ADR | Title |
-|---|---|
-| [ADR-001](adr/ADR-001-iac-choice.md) | Infrastructure as Code — AWS CDK (TypeScript) |
-| [ADR-002](adr/ADR-002-semantic-cache.md) | Semantic Cache Implementation |
-| [ADR-003](adr/ADR-003-chunking-strategy.md) | Chunking Strategy — Semantic by Default |
-| [ADR-004](adr/ADR-004-streaming-approach.md) | Streaming via API Gateway WebSockets |
-| [ADR-005](adr/ADR-005-ragas-evaluation.md) | RAGAS-Style Evaluation Using LLM-as-Evaluator |
-| [ADR-006](adr/ADR-006-agentcore-integration.md) | Amazon Bedrock AgentCore Integration |
-| [ADR-007](adr/ADR-007-s3-vectors-pluggable-store.md) | S3 Vectors as Pluggable Alternative Vector Store |
-| [ADR-008](adr/ADR-008-network-mode.md) | Configurable Network Topology (`networkMode`) |
-| [ADR-009](adr/ADR-009-pluggable-auth.md) | Pluggable API Authentication (`authMode`) |
-| [ADR-010](adr/ADR-010-model-failover.md) | Automatic Model Failover |
-| [ADR-011](adr/ADR-011-step-functions.md) | Step Functions for HITL Orchestration and Async Agent Execution |
-| [ADR-012](adr/ADR-012-mcp-support.md) | MCP Support in Strands Runtime |
-| [ADR-013](adr/ADR-013-pipeline-streaming-not-supported.md) | Pipeline Runtime Does Not Support Token Streaming |
-| [ADR-014](adr/ADR-014-websocket-push.md) | WebSocket Push for Async Agent Results |
-| [ADR-015](adr/ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows Not Adopted |
-| [ADR-016](adr/ADR-016-intelligent-prompt-routing.md) | Bedrock Intelligent Prompt Routing |
-| [ADR-017](adr/ADR-017-eu-inference-profiles.md) | Default Models via EU Cross-Region Inference Profiles |
-| [ADR-018](adr/ADR-018-agent-skills.md) | Agent Skills in Strands Runtime (Proposed) |
-| [ADR-019](adr/ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend |
-| [ADR-020](adr/ADR-020-bedrock-agent-runtime-legacy.md) | Remove the bedrock-agent Runtime |
-| [ADR-021](adr/ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network |
-| [ADR-022](adr/ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment |
+The [ADR index](adr/README.md) lists every architecture decision record with its status, date and a summary of what it decided.
