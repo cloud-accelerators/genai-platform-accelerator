@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Design Envelope
 
-**Version:** 1.2 — 2026-11-07
+**Version:** 1.3 — 2026-11-07
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.
@@ -82,7 +82,7 @@ These are the parameters the platform is designed for. They haven't been load-te
 |---|---|---|
 | Query rate | 20 requests a second sustained, bursts to 100 | About 2,000 active users each asking a question every two minutes. The API stage throttle (100 a second, burst 200) is the ceiling today, hardcoded (FR-88). See [From users to load](#from-users-to-load) |
 | Active users | 100 – 2,000 | API Gateway + Lambda scale horizontally; the constraint is Bedrock throughput and the account's Lambda concurrency. Registered users can be many more |
-| Use cases registered | Up to 50 | DynamoDB lookup per request; no meaningful limit in practice |
+| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own (FR-97). More use cases also fill the shared semantic cache faster (FR-78), and nightly evaluation scores one dataset, not each use case (FR-25) |
 | Document chunks per index | Up to ~500k | S3 Vectors (default) and OpenSearch Serverless both scale past this; with OpenSearch Serverless, cost rises with index size |
 | Semantic cache entries | Up to ~5,000 | O(n) DynamoDB scan — degrades past this; ADR-002 documents migration to kNN (FR-78) |
 | Conversation turns | Up to 20 (configurable) | Controlled by `maxConversationTurns`; longer histories increase Bedrock input token cost |
@@ -208,6 +208,7 @@ Costs are dominated by Bedrock inference. The largest fixed costs are the VPC in
 | DynamoDB | PAY_PER_REQUEST — negligible at enterprise query volumes |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
 | API Gateway | $3.50/million API calls |
+| CloudWatch metrics | Some metrics carry a use case dimension, so the custom-metric charge grows with each use case |
 | Semantic cache | Reduces repeat-query Bedrock cost by ~80% at >50% cache hit rate |
 
 A deployment with moderate usage (50k queries/day, 40% cache hit rate) typically runs **$500–$2,000/month** depending on model choice and document index size. Use the `globalDailyTokenBudget` config to cap spend.
