@@ -8,7 +8,7 @@ For the architectural rationale and the interaction with model failover (ADR-010
 
 ## Check model support first
 
-Prompt routing only works with the models AWS lists as supported, and that list moves more slowly than new model releases. **As of 2026-09-30:**
+Prompt routing only works with the models AWS lists as supported, and that list moves more slowly than new model releases. **As of 30-09-2026:**
 
 - **No current Claude model supports prompt routing.** The Claude models on the supported list (Claude 3 Haiku, 3.5 Haiku, 3.5 Sonnet) have all been retired, and the model cards for Claude Haiku 4.5, Sonnet 4.6 and Sonnet 5.5 list Intelligent Prompt Routing as not supported. The Accelerator's default models can't be used in a router.
 - **In eu-west-1 the only supported pair still available is Amazon Nova Lite + Nova Pro**, through their EU cross-Region inference profiles.

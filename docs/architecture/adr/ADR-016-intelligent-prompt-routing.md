@@ -1,6 +1,6 @@
 # ADR-016: Bedrock Intelligent Prompt Routing
 
-**Date:** 2026-09-15  
+**Date:** 15-09-2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-24 in the [requirements](../../requirements.md)
@@ -77,7 +77,7 @@ Rejected. If the routing profile ARN is broken or unavailable, keying the counte
 - Audit log entries and token cost attribution reflect the resolved model, giving accurate per-model cost visibility.
 - The `PromptRoutingResolved` CloudWatch metric allows operators to observe how often routing selects a model other than the default.
 
-### Update 2026-09-30: model support
+### Update 30-09-2026: model support
 
 AWS's list of models supported by prompt routing has not kept up with new releases. Every Claude model on it has since been retired, and the model cards for Claude Haiku 4.5, Sonnet 4.6 and Sonnet 5.5 list prompt routing as not supported — so the Accelerator's default models can't be used in a router. In eu-west-1 the only supported pair still available is Amazon Nova Lite + Nova Pro, through their EU inference profiles. The decision above still stands: routing remains an opt-in config value, and the guide now shows the Nova pair and says to check model support first. IAM for routers (`prompt-router/*`, `default-prompt-router/*`) was added to `bedrockModelResources()` at the same time.
 

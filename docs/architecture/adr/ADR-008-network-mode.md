@@ -1,6 +1,6 @@
 # ADR-008: Configurable Network Topology (`networkMode`)
 
-**Date:** 2026-09-15  
+**Date:** 15-09-2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-31 in the [requirements](../../requirements.md)
@@ -25,7 +25,7 @@ Introduce a `networkMode` configuration parameter with three values:
 
 | Value | Topology |
 |---|---|
-| `regional-waf` | REGIONAL API Gateway + WAF WebACL on the API stage (no `sourceVpce` resource policy; see the 2026-11-02 update under Consequences) |
+| `regional-waf` | REGIONAL API Gateway + WAF WebACL on the API stage (no `sourceVpce` resource policy; see the 02-11-2026 update under Consequences) |
 | `private` | PRIVATE API Gateway + no WAF + `sourceVpce` resource policy |
 | `private-alb-waf` | PRIVATE API Gateway + internal ALB + WAF on ALB + Cognito OIDC at ALB listener |
 
@@ -99,11 +99,11 @@ Costs:
 ## Consequences
 
 - `security.ts` conditionally sets `EndpointType.REGIONAL` or `EndpointType.PRIVATE` and conditionally creates a `CfnWebACLAssociation` only for `regional-waf`.
-- **Update (2026-09-30):** the REST API, its WAF association and the authorizer moved from `security.ts` into the `AcceleratorApi` construct (`src/infra/lib/constructs/accelerator-api.ts`), which `orchestration.ts` creates. API routes integrate with Orchestration's Lambdas, so keeping the API in Security made the two stacks depend on each other and `cdk synth` failed. Security still owns Cognito, the WAF ACL and the Cognito domain. The endpoint-type and WAF-association logic described above is unchanged.
+- **Update (30-09-2026):** the REST API, its WAF association and the authorizer moved from `security.ts` into the `AcceleratorApi` construct (`src/infra/lib/constructs/accelerator-api.ts`), which `orchestration.ts` creates. API routes integrate with Orchestration's Lambdas, so keeping the API in Security made the two stacks depend on each other and `cdk synth` failed. Security still owns Cognito, the WAF ACL and the Cognito domain. The endpoint-type and WAF-association logic described above is unchanged.
 - `security.ts` conditionally creates a Cognito hosted domain (or references an existing one via `cognitoUserPoolDomainPrefix`) for `private-alb-waf`, and exports it as `cognitoDomain` on `SecurityOutputs`.
 - `orchestration.ts` conditionally creates the internal ALB, WAF association, ALB Cognito client, Lambda target groups, and HTTPS listener only when `networkMode === "private-alb-waf"`.
 - The API Gateway resource policy (DENY non-VPC + ALLOW all) applies to the two private modes only.
-- **Update (2026-11-02):** `regional-waf` no longer has the `sourceVpce` resource policy. The first dev deploy showed that it made the default mode unreachable: requests from outside the VPC were denied by the policy, and a REGIONAL API can't be called through an execute-api VPC endpoint, so requests from inside the VPC couldn't satisfy it either. `regional-waf` is now a public endpoint protected by the WAF WebACL and the authorizer (Cognito with MFA by default), which matches its description as the lowest-friction mode. The Context's requirement that the API be reachable only from the corporate network is met by `private` and `private-alb-waf`.
-- **Update (2026-11-03):** the WebSocket API (async result push, ADR-014) is only created with `regional-waf`. API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so in `private` and `private-alb-waf` it would have been the one internet-facing endpoint of an otherwise private deployment, with no WAF. Clients of private deployments poll `GET /query/{requestId}` through the private REST API instead.
-- **Update (2026-11-03):** the execute-api VPC endpoint has private DNS only in the private modes. Private DNS makes every `*.execute-api` address in the VPC resolve to the endpoint, which only serves private APIs, so in `regional-waf` the Lambdas' calls to the public WebSocket API's `@connections` endpoint were refused with `403` and no result was ever pushed. `regional-waf` doesn't use the endpoint for its REST API, so private DNS is off there and those calls go out through the NAT.
+- **Update (02-11-2026):** `regional-waf` no longer has the `sourceVpce` resource policy. The first dev deploy showed that it made the default mode unreachable: requests from outside the VPC were denied by the policy, and a REGIONAL API can't be called through an execute-api VPC endpoint, so requests from inside the VPC couldn't satisfy it either. `regional-waf` is now a public endpoint protected by the WAF WebACL and the authorizer (Cognito with MFA by default), which matches its description as the lowest-friction mode. The Context's requirement that the API be reachable only from the corporate network is met by `private` and `private-alb-waf`.
+- **Update (03-11-2026):** the WebSocket API (async result push, ADR-014) is only created with `regional-waf`. API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so in `private` and `private-alb-waf` it would have been the one internet-facing endpoint of an otherwise private deployment, with no WAF. Clients of private deployments poll `GET /query/{requestId}` through the private REST API instead.
+- **Update (03-11-2026):** the execute-api VPC endpoint has private DNS only in the private modes. Private DNS makes every `*.execute-api` address in the VPC resolve to the endpoint, which only serves private APIs, so in `regional-waf` the Lambdas' calls to the public WebSocket API's `@connections` endpoint were refused with `403` and no result was ever pushed. `regional-waf` doesn't use the endpoint for its REST API, so private DNS is off there and those calls go out through the NAT.
 - Switching `networkMode` is a destructive CDK change (API Gateway endpoint type cannot be updated in-place). Plan for stack replacement or blue/green if changing mode on a live deployment.

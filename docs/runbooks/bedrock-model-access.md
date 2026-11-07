@@ -19,7 +19,7 @@ A failed model call surfaces as a 500 error to the user with no helpful explanat
 
 The defaults are set in `src/infra/config/env.example.json`. Your deployed values are in `src/infra/config/env.<env>.json`.
 
-These defaults were checked against the Bedrock model lifecycle on **2026-09-30**. They are a starting point, not a guarantee. See [Model lifecycle](#model-lifecycle--models-are-retired-over-time) below.
+These defaults were checked against the Bedrock model lifecycle on **30-09-2026**. They are a starting point, not a guarantee. See [Model lifecycle](#model-lifecycle--models-are-retired-over-time) below.
 
 ---
 

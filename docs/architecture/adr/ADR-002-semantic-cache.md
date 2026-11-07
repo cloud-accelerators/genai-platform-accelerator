@@ -1,6 +1,6 @@
 # ADR-002: Semantic Cache Implementation
 
-**Date:** 2026-09-15  
+**Date:** 15-09-2026  
 **Status:** Accepted, with noted migration path  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-13 and FR-78 in the [requirements](../../requirements.md)
@@ -67,7 +67,7 @@ flowchart TB
     Hit -->|"no"| Continue --> Store
 ```
 
-**Amended 2026-11-04.** Testing in dev found that the lookup never applied the
+**Amended 04-11-2026.** Testing in dev found that the lookup never applied the
 namespace filter shown above: entries didn't record their use case, so a
 question could be answered from another use case's cached answer and documents.
 Entries now store their `namespace` (the use case ID), and the lookup scans only

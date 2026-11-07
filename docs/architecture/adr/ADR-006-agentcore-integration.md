@@ -1,6 +1,6 @@
 # ADR-006: Amazon Bedrock AgentCore Integration
 
-**Date:** 2026-09-15  
+**Date:** 15-09-2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-4 and FR-14 in the [requirements](../../requirements.md)
@@ -41,7 +41,7 @@ inside a 15-minute Lambda timeout with no built-in session management.
 `RUNTIME_STRANDS_RUNTIME_ID` when the env var is set; it falls back to the
 Lambda adapter when the ECR image has not been pushed yet.
 
-**Amended 2026-11-04:** the first test in AWS showed the container was never
+**Amended 04-11-2026:** the first test in AWS showed the container was never
 reached. The AgentCore call used the wrong parameter names, and the env var was
 always set, so a use case's own `strandsAgentFunctionName` was ignored. The
 choice is now per use case: with `strandsAgentFunctionName` it runs in that
@@ -110,7 +110,7 @@ agent-to-service authentication, a different concern.
   until after their first session is processed.
 - The alpha CDK package (`@aws-cdk/aws-bedrock-agentcore-alpha`) may have
   breaking changes. Pin to a specific version in production.
-  *Update 2026-09-30:* resolved — migrated to the stable
+  *Update 30-09-2026:* resolved — migrated to the stable
   `aws-cdk-lib/aws-bedrockagentcore` module and removed the alpha dependency.
   The only API change was `ManagedMemoryStrategy` `name` → `strategyName`.
 

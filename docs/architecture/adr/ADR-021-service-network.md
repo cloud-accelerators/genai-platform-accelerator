@@ -1,6 +1,6 @@
 # ADR-021: Conditional VPC Endpoints and a Public Service Network
 
-**Date:** 2026-11-06  
+**Date:** 06-11-2026  
 **Status:** Proposed  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-40 in the [requirements](../../requirements.md)
@@ -81,4 +81,4 @@ Moving a live deployment from `"vpc"` to `"public"` removes the security group t
 
 - **Remove the VPC entirely.** Rejected: organisations that require private networking, and the private network modes and OpenSearch Serverless, need it.
 - **Make every endpoint optional with its own setting.** Rejected: more settings to get wrong, when each endpoint's need already follows from settings that exist.
-- **Name the setting `lambdaNetwork`, `useVpc`, `egressMode` or `serviceAccess`.** Considered and rejected on 2026-11-04 in favour of `serviceNetwork`, which says what it controls: the network the platform's services run in.
+- **Name the setting `lambdaNetwork`, `useVpc`, `egressMode` or `serviceAccess`.** Considered and rejected on 04-11-2026 in favour of `serviceNetwork`, which says what it controls: the network the platform's services run in.

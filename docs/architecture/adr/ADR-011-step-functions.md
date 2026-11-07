@@ -1,6 +1,6 @@
 # ADR-011: Step Functions for HITL Orchestration and Async Agent Execution
 
-**Date:** 2026-09-15  
+**Date:** 15-09-2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-6 and FR-17 in the [requirements](../../requirements.md)
@@ -81,7 +81,7 @@ PostProcess (async-postprocessor Lambda)
 Done
 ```
 
-*Update 2026-09-30:* the `pipeline` runtime uses this same workflow. The router
+*Update 30-09-2026:* the `pipeline` runtime uses this same workflow. The router
 treats `pipeline` as an async runtime, and `DispatchAgent` routes it to the
 `pipeline-executor` Lambda. There is no separate pipeline state machine and no
 sync fallback for `pipeline`.
@@ -139,7 +139,7 @@ For the 29-second timeout problem, the router could fire-and-forget a Lambda inv
 ### Positive
 
 - **Visible state:** AWS Console Step Functions view shows exactly where each HITL review is in the workflow.
-- **Timeout enforcement:** task timeout `hitlTimeoutHours` (default 24 h). Reviews that expire fail cleanly. (A 2-hour heartbeat timeout was removed on 2026-11-03: with no heartbeats sent, it ended every review after 2 hours.)
+- **Timeout enforcement:** task timeout `hitlTimeoutHours` (default 24 h). Reviews that expire fail cleanly. (A 2-hour heartbeat timeout was removed on 03-11-2026: with no heartbeats sent, it ended every review after 2 hours.)
 - **Fixed notification loop:** resolved notification is an explicit SFN state, not a missing SQS message.
 - **No API GW timeout for agents:** async path returns 202 in < 50 ms.
 - **Reduced Lambda count for HITL flow:** quality-exception is now a pure data writer; hitlNotifier handles both expert and user notifications as direct SFN invocations.

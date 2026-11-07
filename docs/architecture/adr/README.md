@@ -10,52 +10,52 @@ Each record keeps the decision as it was made, with dated updates or amendments 
 
 Design work that's agreed but waiting to be built, tracked by its requirements. When one is built, its status becomes **Accepted** and it leaves this table.
 
-| ADR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Decision | Requirements |
+| ADR | Decision | Requirements |
 |---|---|---|
-| [ADR-018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 (Phase D) |
-| [ADR-021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | FR-40 (Phase C, next in the order of work) |
-| [ADR-022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | FR-88 to FR-99 (Phases B and C) |
+| [ADR&#8209;018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 (Phase D) |
+| [ADR&#8209;021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | FR-40 (Phase C, next in the order of work) |
+| [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | FR-88 to FR-99 (Phases B and C) |
 
 ## Decisions not to do something
 
 These records rule something out. Read the reasons before proposing it again.
 
-| ADR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Ruled out |
+| ADR | Ruled out |
 |---|---|
-| [ADR-013](ADR-013-pipeline-streaming-not-supported.md) | Token streaming in the `pipeline` runtime |
-| [ADR-015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows as a way to chain steps |
-| [ADR-020](ADR-020-bedrock-agent-runtime-legacy.md) | Bedrock Agents (Classic) as a runtime, now removed |
+| [ADR&#8209;013](ADR-013-pipeline-streaming-not-supported.md) | Token streaming in the `pipeline` runtime |
+| [ADR&#8209;015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows as a way to chain steps |
+| [ADR&#8209;020](ADR-020-bedrock-agent-runtime-legacy.md) | Bedrock Agents (Classic) as a runtime, now removed |
 
 ## Index
 
-| ADR&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Decision | Status | Date&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Summary |
+| ADR | Decision | Status | Date | Summary |
 |---|---|---|---|---|
-| [ADR-001](ADR-001-iac-choice.md) | Infrastructure as Code — AWS CDK (TypeScript) | Accepted | 2026-09-15 | Infrastructure is AWS CDK in TypeScript, chosen over SAM and Terraform for typed cross-stack references and secure L2 defaults. Lambdas stay in Python. |
-| [ADR-002](ADR-002-semantic-cache.md) | Semantic Cache Implementation | Accepted | 2026-09-15 | The cache stores answers in DynamoDB and finds a match by scanning the use case's entries and comparing embeddings, which is fine up to about 5,000 entries; moving lookups to a vector index is FR-78. Amended 2026-11-04 so each entry records its use case and lookups stay within it. |
-| [ADR-003](ADR-003-chunking-strategy.md) | Chunking Strategy — Semantic by Default | Accepted | 2026-09-15 | Documents are split at sentence boundaries by default; a use case can choose `fixed` or `hierarchical` chunks instead. |
-| [ADR-004](ADR-004-streaming-approach.md) | Streaming via API Gateway WebSockets | Accepted | 2026-09-15 | A WebSocket API beside the REST API streams `simple-rag` answers token by token, for use cases with `enableStreaming`. |
-| [ADR-005](ADR-005-ragas-evaluation.md) | RAGAS-Style Evaluation Using LLM-as-Evaluator | Accepted | 2026-09-15 | Nightly evaluation scores faithfulness, answer relevancy, context precision and context recall with the judge model as grader, and alarms when a score drops. Bedrock Model Evaluation is the alternative mode. |
-| [ADR-006](ADR-006-agentcore-integration.md) | Amazon Bedrock AgentCore Integration | Accepted | 2026-09-15 | `strands` agents run in an AgentCore Runtime container, with AgentCore Memory for long-term memory and AgentCore Identity for the agent's workload identity. A use case can still name its own agent Lambda. |
-| [ADR-007](ADR-007-s3-vectors-pluggable-store.md) | S3 Vectors as a Pluggable Alternative Vector Store | Accepted | 2026-09-15 | A `VectorStore` interface lets the deployment choose OpenSearch Serverless or S3 Vectors, and OpenSearch Serverless is created only when chosen. S3 Vectors has since become the default (update 2026-11-07). |
-| [ADR-008](ADR-008-network-mode.md) | Configurable Network Topology (`networkMode`) | Accepted | 2026-09-15 | `networkMode` chooses a Regional API behind AWS WAF (`regional-waf`, default), a private API (`private`), or a private API behind an internal load balancer with WAF (`private-alb-waf`). Updates through 2026-11-03 cover reachability and the WebSocket API. |
-| [ADR-009](ADR-009-pluggable-auth.md) | Pluggable API Authentication (`authMode`) | Accepted | 2026-09-15 | `authMode` chooses how callers sign in: Cognito (default), any OIDC identity provider, IAM SigV4, or API keys. |
-| [ADR-010](ADR-010-model-failover.md) | Automatic Model Failover | Accepted | 2026-09-15 | A failed model call is retried by the SDK, then on the fallback model; after `modelFailoverThreshold` failures the circuit breaker makes the fallback the primary for every request. |
-| [ADR-011](ADR-011-step-functions.md) | Step Functions for HITL Orchestration and Async Agent Execution | Accepted | 2026-09-15 | Human review and agent runs are Step Functions workflows. Review waits up to 24 hours on a task token without holding a Lambda, and agents return `202` at once to avoid API Gateway's 29-second limit. |
-| [ADR-012](ADR-012-mcp-support.md) | MCP Support in Strands Runtime | Accepted | 2026-09-15 | The Strands container connects to MCP servers from config at startup and gives their tools to every agent; a server that fails to connect is logged and skipped. |
-| [ADR-013](ADR-013-pipeline-streaming-not-supported.md) | Pipeline Runtime Does Not Support Token Streaming | Accepted | 2026-09-15 | `pipeline` answers arrive whole, by WebSocket push or polling, once every step has finished. |
-| [ADR-014](ADR-014-websocket-push.md) | WebSocket Push for Async Agent Results | Accepted | 2026-09-15 | A finished agent result is pushed to the caller's WebSocket connection when one is open; the results table stays the source of truth, and polling is the fallback. |
-| [ADR-015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows Not Adopted | Accepted | 2026-09-15 | Bedrock Prompt Flows were rejected; the `pipeline` runtime stays the only way to chain steps. |
-| [ADR-016](ADR-016-intelligent-prompt-routing.md) | Bedrock Intelligent Prompt Routing | Accepted | 2026-09-15 | A Bedrock prompt router can be the model, with no code change; responses and metrics report the model Bedrock actually used. |
-| [ADR-017](ADR-017-eu-inference-profiles.md) | Default Models via EU Cross-Region Inference Profiles | Accepted | 2026-09-30 | Default models are called through EU cross-Region inference profiles, keeping inference in EU Regions, with data residency preferred over the newest model. |
-| [ADR-018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | Proposed | 2026-10-04 | Agent Skills, folders of instructions shipped in the Strands container, chosen per use case in the registry, with no script execution. FR-73. |
-| [ADR-019](ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend | Accepted | 2026-11-03 | A Bedrock Knowledge Base is a backend each use case can choose. One Knowledge Base serves them all, kept apart by a metadata filter, and ingestion runs the sync. |
-| [ADR-020](ADR-020-bedrock-agent-runtime-legacy.md) | Remove the bedrock-agent Runtime | Accepted | 2026-11-04 | The `bedrock-agent` runtime was removed because Bedrock Agents Classic is in maintenance mode; `strands` is the agent runtime, and an AgentCore harness runtime is planned (FR-41). |
-| [ADR-021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | Proposed | 2026-11-06 | VPC interface endpoints are created only when a feature uses them, and `serviceNetwork: "public"` can run the Lambdas outside a VPC, cutting idle cost. FR-40. |
-| [ADR-022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | Proposed | 2026-11-07 | Each use case declares its audience (internal or external) and data class, and the platform applies the controls each needs, so staff and customer use cases can share a deployment. FR-88 to FR-99. |
+| [ADR&#8209;001](ADR-001-iac-choice.md) | Infrastructure as Code — AWS CDK (TypeScript) | Accepted | 15&#8209;09&#8209;2026 | Infrastructure is AWS CDK in TypeScript, chosen over SAM and Terraform for typed cross-stack references and secure L2 defaults. Lambdas stay in Python. |
+| [ADR&#8209;002](ADR-002-semantic-cache.md) | Semantic Cache Implementation | Accepted | 15&#8209;09&#8209;2026 | The cache stores answers in DynamoDB and finds a match by scanning the use case's entries and comparing embeddings, which is fine up to about 5,000 entries; moving lookups to a vector index is FR-78. Amended 04-11-2026 so each entry records its use case and lookups stay within it. |
+| [ADR&#8209;003](ADR-003-chunking-strategy.md) | Chunking Strategy — Semantic by Default | Accepted | 15&#8209;09&#8209;2026 | Documents are split at sentence boundaries by default; a use case can choose `fixed` or `hierarchical` chunks instead. |
+| [ADR&#8209;004](ADR-004-streaming-approach.md) | Streaming via API Gateway WebSockets | Accepted | 15&#8209;09&#8209;2026 | A WebSocket API beside the REST API streams `simple-rag` answers token by token, for use cases with `enableStreaming`. |
+| [ADR&#8209;005](ADR-005-ragas-evaluation.md) | RAGAS-Style Evaluation Using LLM-as-Evaluator | Accepted | 15&#8209;09&#8209;2026 | Nightly evaluation scores faithfulness, answer relevancy, context precision and context recall with the judge model as grader, and alarms when a score drops. Bedrock Model Evaluation is the alternative mode. |
+| [ADR&#8209;006](ADR-006-agentcore-integration.md) | Amazon Bedrock AgentCore Integration | Accepted | 15&#8209;09&#8209;2026 | `strands` agents run in an AgentCore Runtime container, with AgentCore Memory for long-term memory and AgentCore Identity for the agent's workload identity. A use case can still name its own agent Lambda. |
+| [ADR&#8209;007](ADR-007-s3-vectors-pluggable-store.md) | S3 Vectors as a Pluggable Alternative Vector Store | Accepted | 15&#8209;09&#8209;2026 | A `VectorStore` interface lets the deployment choose OpenSearch Serverless or S3 Vectors, and OpenSearch Serverless is created only when chosen. S3 Vectors has since become the default (update 07-11-2026). |
+| [ADR&#8209;008](ADR-008-network-mode.md) | Configurable Network Topology (`networkMode`) | Accepted | 15&#8209;09&#8209;2026 | `networkMode` chooses a Regional API behind AWS WAF (`regional-waf`, default), a private API (`private`), or a private API behind an internal load balancer with WAF (`private-alb-waf`). Updates through 03-11-2026 cover reachability and the WebSocket API. |
+| [ADR&#8209;009](ADR-009-pluggable-auth.md) | Pluggable API Authentication (`authMode`) | Accepted | 15&#8209;09&#8209;2026 | `authMode` chooses how callers sign in: Cognito (default), any OIDC identity provider, IAM SigV4, or API keys. |
+| [ADR&#8209;010](ADR-010-model-failover.md) | Automatic Model Failover | Accepted | 15&#8209;09&#8209;2026 | A failed model call is retried by the SDK, then on the fallback model; after `modelFailoverThreshold` failures the circuit breaker makes the fallback the primary for every request. |
+| [ADR&#8209;011](ADR-011-step-functions.md) | Step Functions for HITL Orchestration and Async Agent Execution | Accepted | 15&#8209;09&#8209;2026 | Human review and agent runs are Step Functions workflows. Review waits up to 24 hours on a task token without holding a Lambda, and agents return `202` at once to avoid API Gateway's 29-second limit. |
+| [ADR&#8209;012](ADR-012-mcp-support.md) | MCP Support in Strands Runtime | Accepted | 15&#8209;09&#8209;2026 | The Strands container connects to MCP servers from config at startup and gives their tools to every agent; a server that fails to connect is logged and skipped. |
+| [ADR&#8209;013](ADR-013-pipeline-streaming-not-supported.md) | Pipeline Runtime Does Not Support Token Streaming | Accepted | 15&#8209;09&#8209;2026 | `pipeline` answers arrive whole, by WebSocket push or polling, once every step has finished. |
+| [ADR&#8209;014](ADR-014-websocket-push.md) | WebSocket Push for Async Agent Results | Accepted | 15&#8209;09&#8209;2026 | A finished agent result is pushed to the caller's WebSocket connection when one is open; the results table stays the source of truth, and polling is the fallback. |
+| [ADR&#8209;015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows Not Adopted | Accepted | 15&#8209;09&#8209;2026 | Bedrock Prompt Flows were rejected; the `pipeline` runtime stays the only way to chain steps. |
+| [ADR&#8209;016](ADR-016-intelligent-prompt-routing.md) | Bedrock Intelligent Prompt Routing | Accepted | 15&#8209;09&#8209;2026 | A Bedrock prompt router can be the model, with no code change; responses and metrics report the model Bedrock actually used. |
+| [ADR&#8209;017](ADR-017-eu-inference-profiles.md) | Default Models via EU Cross-Region Inference Profiles | Accepted | 30&#8209;09&#8209;2026 | Default models are called through EU cross-Region inference profiles, keeping inference in EU Regions, with data residency preferred over the newest model. |
+| [ADR&#8209;018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | Proposed | 04&#8209;10&#8209;2026 | Agent Skills, folders of instructions shipped in the Strands container, chosen per use case in the registry, with no script execution. FR-73. |
+| [ADR&#8209;019](ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend | Accepted | 03&#8209;11&#8209;2026 | A Bedrock Knowledge Base is a backend each use case can choose. One Knowledge Base serves them all, kept apart by a metadata filter, and ingestion runs the sync. |
+| [ADR&#8209;020](ADR-020-bedrock-agent-runtime-legacy.md) | Remove the bedrock-agent Runtime | Accepted | 04&#8209;11&#8209;2026 | The `bedrock-agent` runtime was removed because Bedrock Agents Classic is in maintenance mode; `strands` is the agent runtime, and an AgentCore harness runtime is planned (FR-41). |
+| [ADR&#8209;021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | Proposed | 06&#8209;11&#8209;2026 | VPC interface endpoints are created only when a feature uses them, and `serviceNetwork: "public"` can run the Lambdas outside a VPC, cutting idle cost. FR-40. |
+| [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | Proposed | 07&#8209;11&#8209;2026 | Each use case declares its audience (internal or external) and data class, and the platform applies the controls each needs, so staff and customer use cases can share a deployment. FR-88 to FR-99. |
 
 ## Adding an ADR
 
 1. Copy the layout of a recent record: a header with **Date**, **Status**, **Deciders** and the **Requirement** it links to, then Context, Decision, Consequences (positive, negative, not decided here) and Alternatives considered.
-2. Take the next number, and name the file `ADR-NNN-short-title.md`.
+2. Take the next number, and name the file `ADR-NNN-short-title.md`. Write its date as `dd-mm-yyyy`.
 3. Start it as **Proposed** if the work isn't built yet, and link the requirement that tracks it.
-4. In the same change, add its row to this index (and to Proposed, not built, or Decisions not to do something, if it belongs there), update the ADR range in the README's project structure and in `CLAUDE.md`, and give the requirements spec a new version (see [Documentation sync rules](../../../CONTRIBUTING.md#documentation-sync-rules)).
+4. In the same change, add its row to this index, and to *Proposed, not built* or *Decisions not to do something* if it belongs there. Write the hyphens in its ADR number and date as `&#8209;` so those columns don't wrap. Then update the ADR range in the README's project structure and in `CLAUDE.md`, and give the requirements spec a new version (see [Documentation sync rules](../../../CONTRIBUTING.md#documentation-sync-rules)).
