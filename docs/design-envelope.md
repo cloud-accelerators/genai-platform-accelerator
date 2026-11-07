@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Design Envelope
 
-**Version:** 1.3 — 2026-11-07
+**Version:** 1.4 — 2026-11-07
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.
@@ -63,6 +63,10 @@ Each use case has an audience: **internal** (the organisation's staff) or **exte
 | Only the deployment's own web origins | CORS allows any origin (FR-94) |
 | Agent tools read only the signed-in user's own records | No pattern for acting as the user (FR-93) |
 | Mobile apps keep working across releases | No stated API compatibility rule (FR-96) |
+| Escalations go only to that use case's reviewers | Every escalation goes to one reviewer address (FR-48) |
+| The user gets their reviewed answer | Only users an administrator subscribed hear the outcome (FR-59) |
+| Users are told they're talking to an AI | No disclosure text or AI-generated flag in the response (FR-98) |
+| A customer closing their account has all their data erased | Only one session at a time can be deleted (FR-29, FR-99) |
 
 ### When to use a separate deployment
 
