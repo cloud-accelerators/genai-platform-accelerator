@@ -86,7 +86,7 @@ src/
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
 docs/requirements.md               Requirements spec — what's built, what's still to do (FR-n / NFR-n IDs)
-docs/architecture/adr/             ADRs 001–021 (see docs/architecture/adr/)
+docs/architecture/adr/             ADRs 001–022 (see docs/architecture/adr/)
 docs/architecture/                 Architecture diagrams (Mermaid) — overview, request flows, data flows
 ```
 
