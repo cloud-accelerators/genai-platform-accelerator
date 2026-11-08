@@ -8,7 +8,7 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 ## 🎯 What it is
 
-Organisations want AI assistants that answer questions from their own documents (HR policies, contracts, product manuals), but building each one from scratch is slow, and the quick versions are often insecure, costly to run and impossible to audit.
+Organisations want AI assistants that answer questions from their own documents or carry out tasks in their own systems, such as an HR assistant for staff or a product help assistant for customers, but building each one from scratch is slow, and the quick versions are often insecure, costly to run and impossible to audit.
 
 The AWS GenAI Accelerator is a shared foundation you install once in your own AWS account. Each new assistant then plugs into it and gets the same protections automatically: only approved people can use it, spending is capped, every answer is checked before anyone sees it, doubtful answers go to a human expert, and there's a record of what was asked and answered.
 
@@ -55,6 +55,7 @@ Each box is described in [docs/architecture/](docs/architecture/), with request 
 - The actual use cases — system prompts, knowledge bases, evaluation datasets
 - Any client-specific integrations (data sources, auth providers, downstream systems)
 - Production hardening for your specific scale and compliance requirements
+- Before a customer-facing use case: the extra controls in [ADR-022](docs/architecture/adr/ADR-022-use-case-audience.md), such as a customer sign-in kept apart from staff sign-in, caching per user, telling users they're talking to AI, and erasing all of a user's data. They're designed but not built yet; the [requirements](docs/requirements.md#2-phasing--priorities) list them
 
 **Who it is for:**
 
