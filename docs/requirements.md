@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.16 — 07-11-2026
+**Version:** 1.17 — 08-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -23,6 +23,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.14 | 07-11-2026 | NFR-7 raised from 50 to 200 use cases, limited by operating them rather than storage; FR-25 (nightly evaluation) set to Partial, since it scores one dataset, not each use case; added FR-97 (delegated use case administration) |
 | 1.15 | 07-11-2026 | Gaps for external use cases (ADR-022): added FR-98 (AI disclosure) and FR-99 (erasing all of a user's data); FR-48 and FR-59 raised to High, with FR-59 moved to Phase C; FR-52 raised to Medium; FR-60 covers targets per audience |
 | 1.16 | 07-11-2026 | Rows in every table put in ID order; no requirement added, removed or reprioritised |
+| 1.17 | 08-11-2026 | FR-27 no longer calls the audit log immutable: records expire after 90 days and the platform's Lambdas can change them. Tamper-proof records stay FR-57; no requirement added, removed or reprioritised |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -187,7 +188,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-24 | Intelligent prompt routing | **Must:** accept a Bedrock prompt router as the model, for the models AWS supports ([guide](guides/intelligent-prompt-routing.md)). **Why:** sending simple prompts to a cheaper model cuts cost without changing any use case (ADR-016). | Low | Done |
 | FR-25 | Nightly evaluation | **Must:** score each use case every night against its own golden dataset, with RAGAS-style metrics or Bedrock Model Evaluation, and alarm when scores drop. **Why:** answer quality drifts as documents, prompts and models change, and nobody notices until users complain (ADR-005). Deployers supply the golden datasets; until they do, the alarms have no data. **Gap:** the evaluation reads one dataset for the whole deployment (`goldenDatasetS3Key`), and the nightly rule runs it once, labelled `default`; the `useCaseId` in a manual run only labels the metrics. Add a dataset per use case (for example `eval/{useCaseId}/golden-dataset.jsonl`) and run every active use case that has one each night, in parallel or spread across the night so a large registry fits. | Medium | Partial |
 | FR-26 | Idempotent queries | **Must:** return the first response when the same user repeats an `X-Idempotency-Key` within 5 minutes. **Why:** a client retrying after a timeout shouldn't pay for the same answer twice, or audit it twice. | Medium | Done |
-| FR-27 | Audit log | **Must:** keep an immutable record of every request: user, use case, question, answer, sources, tokens, judge score, guardrail and cache outcome. **Why:** an organisation must be able to show what the system said, to whom, and on what basis. | Critical | Done |
+| FR-27 | Audit log | **Must:** keep a record of every request: user, use case, question, answer, sources, tokens, judge score, guardrail and cache outcome. **Why:** an organisation must be able to show what the system said, to whom, and on what basis. Records expire after 90 days (longer retention is FR-64) and the platform's Lambdas can update or delete them; tamper-proof records are FR-57. | Critical | Done |
 | FR-28 | PII scrubbing in the audit log | **Must:** remove PII from the question and answer before the audit write, when `enablePiiScrubbing` is on. **Why:** the audit log is kept for 90 days and read by operators; it shouldn't become a store of personal data. | High | Done |
 | FR-29 | Session erasure | **Must:** delete everything kept about a user's session when they ask (GDPR Article 17), through `DELETE /sessions/{sessionId}`. **Why:** users have a legal right to erasure. **Gap:** conversation turns are deleted, but AgentCore Memory isn't (FR-39). | High | Partial |
 | FR-30 | Auth modes | **Must:** authenticate every call with the deployment's chosen method: Cognito with MFA, any OIDC issuer, IAM SigV4 or API keys. **Why:** an enterprise already has an identity provider, and service-to-service callers need sign-in without a person (ADR-009). | Critical | Done |
@@ -309,7 +310,7 @@ Priority scale and description format as in [7. Functional Requirements](#7-func
 | Branching, commits, releases, verification gate, PRs, documentation sync | [CONTRIBUTING](../CONTRIBUTING.md) |
 | Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
 | Running the tests | [README — Running tests](../README.md#-running-tests) |
-| Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
+| Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
 | Checking a deployment end to end | [Smoke test](guides/smoke-test.md) |
 | Planned CI/CD | [CONTRIBUTING — CI/CD pipeline](../CONTRIBUTING.md#cicd-pipeline) (FR-42) |
 

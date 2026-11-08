@@ -9,7 +9,7 @@ Provides:
   get_model_failure_count    — read today's failure counter (used by circuit breaker)
   invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error
   invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
-  write_audit_record         — immutable audit log
+  write_audit_record         — per-request audit record (90-day expiry)
   ConversationStore          — DynamoDB short-term session memory (raw turns)
   AgentCoreMemoryStore       — AgentCore long-term memory (extracted facts/prefs)
   VectorStore                — abstract backend (OpenSearch or S3 Vectors)

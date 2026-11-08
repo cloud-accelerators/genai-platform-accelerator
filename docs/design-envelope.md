@@ -22,7 +22,7 @@ One deployment can serve the organisation's own staff and its customers side by 
 - Bedrock Guardrails enforcing topic denials, PII handling, and competitor blocking
 - Per-use-case daily token budgets, automatic model failover, and circuit-breaking
 - Nightly RAGAS-style evaluation against a golden dataset
-- Immutable audit log (DynamoDB) + structured observability (CloudWatch EMF + X-Ray)
+- Per-request audit log (DynamoDB) + structured observability (CloudWatch EMF + X-Ray)
 
 ---
 
@@ -160,7 +160,7 @@ DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit
 | Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and throttling is FR-43 |
 | Input validation | Rekognition (image moderation), Comprehend (PII detection + language check) |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
-| Audit | Immutable per-request audit record in DynamoDB (`genai-accelerator-metrics`); optional PII scrubbing via Comprehend |
+| Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records (FR-57) |
 | Network egress | Gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime, API Gateway (`execute-api`), Rekognition, Comprehend and Textract, plus OpenSearch Serverless when it's the backend. Calls to other AWS services — for example AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
