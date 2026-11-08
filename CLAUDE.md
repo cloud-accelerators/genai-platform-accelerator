@@ -212,7 +212,7 @@ Key values:
 | Table | Purpose | Key |
 |---|---|---|
 | `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
-| `genai-accelerator-metrics` | Immutable audit log per request | `pk=REQUEST#{id}`, `sk=timestamp` |
+| `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
 | `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
 | `genai-accelerator-use-case-registry` | Registered use cases + runtime config | `useCaseId` |
 | `genai-accelerator-conversations` | Multi-turn session history | `sessionId` + `turnIndex` |

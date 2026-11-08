@@ -21,7 +21,7 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 | **Long-running agents** | API Gateway 29 s timeout kills the request | Step Functions async execution returns 202 immediately; client receives result via WebSocket push or polling |
 | **Model failures** | First throttle or outage is a 5xx to the user | Automatic fallback model retry within the invocation; circuit breaker promotes fallback globally when failure count exceeds threshold |
 | **Security** | Manually wired (if at all) | WAF, Cognito MFA, Bedrock Guardrails (PII redaction, topic deny, prompt injection, grounding), Rekognition + Comprehend pre-validation |
-| **Audit trail** | None | Immutable per-request DynamoDB record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
+| **Audit trail** | None | Per-request DynamoDB audit record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
 | **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 h to approve/correct; corrections re-indexed into the vector store |
 | **Retrieval quality** | Fixed chunking, no evaluation | Semantic sentence-boundary chunking; nightly RAGAS faithfulness/relevancy scoring against a golden dataset; CloudWatch alarms on degradation |
 | **Developer experience** | Write everything from scratch | All operations work via standard AWS CLI and CDK commands; optional Claude Code skills available for common tasks (`/add-use-case`, `/deploy`, `/debug-request`, `/troubleshoot-ingestion`) |
@@ -115,7 +115,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | Table | Purpose | Key Schema |
 |---|---|---|
 | `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` |
-| `genai-accelerator-metrics` | Immutable audit log per request | `pk=REQUEST#{id}` · `sk=timestamp` |
+| `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}` · `sk=timestamp` |
 | `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
 | `genai-accelerator-use-case-registry` | Use case configuration + runtime routing | `useCaseId` |
 | `genai-accelerator-conversations` | Multi-turn session history | `sessionId` · `turnIndex` |
