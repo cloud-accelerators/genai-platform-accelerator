@@ -18,21 +18,36 @@ So this isn't a RAG demo or a single chatbot: it's a governed platform for many 
 
 ```mermaid
 flowchart TB
-    C["<b>Client applications</b><br/>your UI · REST API · WebSocket"]
-    S["<b>Security</b><br/>AWS WAF · Cognito sign-in · Bedrock Guardrails"]
-    R["<b>Runtime router</b><br/>budget check · semantic cache · picks the use case's runtime"]
-    subgraph RT ["Runtimes — chosen per use case"]
+    subgraph L1 ["Client applications"]
         direction LR
-        RAG["Simple RAG"]
-        ST["Strands agent"]
-        P["Pipeline"]
+        c1["Your UI"] ~~~ c2["REST API"] ~~~ c3["WebSocket"]
     end
-    K["<b>Knowledge and models</b><br/>Amazon Bedrock · vector store · AgentCore Memory"]
-    Q["<b>Answer checks</b><br/>LLM-as-Judge · human review"]
-    C --> S --> R --> RT
-    RT --> K
-    RT --> Q
-    X["<b>Across every use case</b><br/>cost controls · audit records · nightly evaluation · observability"]
+    subgraph L2 ["Security"]
+        direction LR
+        s1["AWS WAF"] ~~~ s2["Cognito sign-in"] ~~~ s3["Bedrock Guardrails"]
+    end
+    subgraph L3 ["Runtime router"]
+        direction LR
+        r1["Budget check"] ~~~ r2["Semantic cache"] ~~~ r3["Use case registry"]
+    end
+    subgraph L4 ["Runtimes — chosen per use case"]
+        direction LR
+        t1["Simple RAG"] ~~~ t2["Strands agent"] ~~~ t3["Pipeline"]
+    end
+    subgraph L5 ["Knowledge and models"]
+        direction LR
+        k1["Amazon Bedrock"] ~~~ k2["Vector store"] ~~~ k3["AgentCore Memory"]
+    end
+    subgraph L6 ["Checks and records"]
+        direction LR
+        q1["LLM-as-Judge"] ~~~ q2["Human review"] ~~~ q3["Audit record"]
+    end
+    subgraph L7 ["Across every use case"]
+        direction LR
+        x1["Cost controls"] ~~~ x2["Nightly evaluation"] ~~~ x3["Observability"]
+    end
+    L1 --> L2 --> L3 --> L4 --> L5 --> L6
+    L6 ~~~ L7
 ```
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
