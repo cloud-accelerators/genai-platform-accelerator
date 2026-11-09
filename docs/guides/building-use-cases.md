@@ -310,6 +310,8 @@ Step 3 (summariser)
 
 Chunks from **all** steps are passed to the LLM-as-Judge — grounding is verified across the full pipeline.
 
+A `simple-rag` step also searches its own knowledge index. A step with nothing in its index, such as a formatting step, gets only the earlier steps' context, so it works from their output rather than being told no documents were found.
+
 **Constraints:**
 - Nested pipelines are not allowed
 - Each step must be an existing registered use case with runtime `simple-rag` or `strands`
