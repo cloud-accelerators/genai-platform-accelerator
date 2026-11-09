@@ -81,7 +81,7 @@ src/
 
   frontend/hitl-review/            Human reviewer UI (React/Vite)
   frontend/use-case-chat/          Example chat UI (React/Vite) — sign in and chat with any registered use case
-  tests/system/                    System tests against a deployed environment (smoke, network)
+  tests/                           Tests against a deployed environment: system/ (smoke, network, use_cases) and optional load/
   scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_smoke_test.py, websocket_check.py, frontend_config.py, teardown_environment.py)
   eval/                            Golden dataset for RAGAS evaluation
 
@@ -181,7 +181,7 @@ genai-accelerator-hitl-workflow SFN:
 - Run all Lambda tests: `cd src/services && pytest .`
 - Run a single Lambda's tests: `cd src/services && pytest runtime-router/tests/`
 - Developer script tests live in `src/scripts/tests/`; run them from the repo root with `pytest src/scripts/tests`
-- System tests run against a deployed environment and live in `src/tests/system/` (`smoke/`, `network/`); run with `pytest src/tests/system --env dev`. A change in what a deployment does adds or updates one, and a bug found on a deployment gets one; see `docs/guides/testing.md` for naming and fixtures
+- System tests run against a deployed environment and live in `src/tests/system/` (`smoke/`, `network/`, `use_cases/`), with shared setup in `src/tests/conftest.py`; run with `pytest src/tests/system --env dev -v -rs`. Optional load tests live apart in `src/tests/load/` (`-m costly`). Every question counts against the test user's daily token budget. A change in what a deployment does adds or updates one, and a bug found on a deployment gets one; see `docs/guides/testing.md` for naming and fixtures
 
 ### README.md
 - Keep `README.md` in sync with any changes that affect the product name, description, project structure, API surface, or Getting Started steps

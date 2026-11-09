@@ -362,7 +362,7 @@ aws-genai-accelerator/
     │   ├── tests/                   ← Unit tests for the scripts (pytest, mocked AWS clients)
     │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
     │
-    ├── tests/system/                ← System tests against a deployed environment: smoke and network checks (pytest)
+    ├── tests/                       ← Tests against a deployed environment (pytest): system/ (smoke, network, use_cases) and optional load/
     │
     └── services/
         ├── agent-dispatcher/        ← SFN task: dispatches to the strands or pipeline runtime
@@ -486,7 +486,7 @@ No AWS credentials required — all AWS services are mocked with `unittest.mock`
 pytest src/tests/system --env dev -v -rs
 ```
 
-The [testing guide](docs/guides/testing.md) covers every kind of test, how to run it, and what a change needs to come with.
+Load tests, which send many requests at once, are optional and live apart in `src/tests/load/` (run with `-m costly`). The [testing guide](docs/guides/testing.md) covers every kind of test, how to run it, the test user's token budget, and what a change needs to come with.
 
 ### Debugging locally
 

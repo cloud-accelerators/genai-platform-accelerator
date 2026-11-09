@@ -1,0 +1,83 @@
+"""Smoke: a low-scored answer goes to human review, and a decision finishes it (smoke test guide, step 6).
+
+system-test-hitl has a judge threshold of 6, above the top score of 5, so every
+answer escalates.
+"""
+
+import time
+
+import pytest
+
+CORRECTION = "The home office allowance is 340 pounds, claimed through the Copperfield expenses portal."
+
+
+def _escalate_and_find_review(api, question: str) -> tuple[dict, dict]:
+    """Ask the always-escalating use case; return the answer and its pending review."""
+    result = api.ask("system-test-hitl", question)
+    assert result.get("escalated") is True, result
+    for _ in range(20):
+        _, queue = api.call("GET", "/hitl")
+        review = next((i for i in queue.get("items", []) if i.get("requestId") == result.get("requestId")), None)
+        if review:
+            return result, review
+        time.sleep(3)
+    pytest.fail(f"no review was opened for request {result.get('requestId')}")
+
+
+def _decide(api, review_id: str, decision: dict) -> tuple[int, dict]:
+    """Send a reviewer's decision, retrying while the review isn't ready.
+
+    The review record is written a moment before its workflow stores the
+    callback token, and the API answers 409 until then, as a reviewer's UI sees.
+    """
+    for _ in range(20):
+        status, body = api.call("PUT", f"/hitl/{review_id}", decision)
+        if status != 409:
+            return status, body
+        time.sleep(3)
+    return status, body
+
+
+def _wait_for_status(api, review_id: str, wanted: str, timeout: int = 120) -> dict:
+    deadline = time.monotonic() + timeout
+    item: dict = {}
+    while time.monotonic() < deadline:
+        _, item = api.call("GET", f"/hitl/{review_id}")
+        if item.get("status") == wanted:
+            break
+        time.sleep(5)
+    return item
+
+
+@pytest.fixture(scope="module")
+def approved(api, test_use_cases, test_documents):
+    _, review = _escalate_and_find_review(api, "How much is the home office allowance?")
+    status, body = _decide(api, review["reviewId"], {
+        "action": "approve", "correctedAnswer": CORRECTION, "reviewerNotes": "System test"})
+    return review, status, body
+
+
+def test_low_score_answer_is_escalated_for_review(approved):
+    review, _, _ = approved
+    assert review["useCaseId"] == "system-test-hitl"
+
+
+def test_approval_is_recorded(approved):
+    _, status, body = approved
+    assert status == 200, body
+    assert body.get("status") == "APPROVED", body
+
+
+def test_approved_correction_reaches_the_feedback_loop(approved, api, deployment):
+    review, _, _ = approved
+    s3 = deployment.session.client("s3")
+    s3.head_object(Bucket=deployment.names.bucket("feedback"), Key=f"corrections/{review['reviewId']}.json")
+    item = _wait_for_status(api, review["reviewId"], "RESOLVED")
+    assert item.get("status") == "RESOLVED", f"the feedback loop didn't index the correction: {item.get('status')}"
+
+
+def test_rejection_finishes_the_review(api, test_use_cases, test_documents):
+    _, review = _escalate_and_find_review(api, "When must remote staff be on the team chat?")
+    status, body = _decide(api, review["reviewId"], {"action": "reject", "reviewerNotes": "System test"})
+    assert status == 200, body
+    assert body.get("status") == "REJECTED", body
