@@ -17,7 +17,7 @@
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
     "audit-ci": "^7.1.0",
-    "aws-cdk": "^2.1147.0",
+    "aws-cdk": "^2.1148.0",
     "eslint": "^8.0.0",
     "eslint-plugin-jsdoc": "^50.8.0",
     "jest": "^29.7.0",
