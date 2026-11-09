@@ -120,6 +120,6 @@ If the cache exists but is never being hit, likely causes:
 | Cause | Check | Fix |
 |---|---|---|
 | `similarityThreshold` too high | Check config — default 0.92, legal use cases may be set at 0.97+ | Lower threshold for general use cases |
-| Multi-turn queries exempt | Expected — cache is skipped for queries with `sessionId` | No action needed |
+| Follow-up questions exempt | Expected — the cache is skipped once the conversation has turns (a cached answer counts as one) | No action needed |
 | Embeddings incompatible | `embeddingModelId` changed since cache was populated | Clear cache and re-populate |
 | Use case has `enableSemanticCache: false` | Check registry entry for the use case | Update registry entry |
