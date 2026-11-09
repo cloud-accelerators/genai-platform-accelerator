@@ -2,6 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorKnowledgeStack } from '../lib/stacks/knowledge';
 import { FoundationOutputs } from '../lib/stacks/foundation';
@@ -66,10 +67,17 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
     // Foundation passes the KB through: an existing one from config, or one it created
     bedrockKnowledgeBaseId:           configOverrides.bedrockKnowledgeBaseId,
     bedrockKnowledgeBaseDataSourceId: configOverrides.bedrockKnowledgeBaseDataSourceId,
+    // The Lambdas' VPC and security group (serviceNetwork "vpc")
+    vpc: ec2.Vpc.fromVpcAttributes(helperStack, 'Vpc', {
+      vpcId:             mockConfig.vpcId!,
+      availabilityZones: mockConfig.availabilityZones!,
+      privateSubnetIds:  mockConfig.privateSubnetIds!,
+    }),
+    lambdaSg: ec2.SecurityGroup.fromSecurityGroupId(
+      helperStack, 'LambdaSg', 'sg-mocksg123456',
+    ) as unknown as ec2.SecurityGroup,
     // Unused by AcceleratorKnowledgeStack:
-    lambdaSg:             {} as any,
     executeApiVpcEndpointId: 'vpce-mock',
-    vpc:                  {} as any,
     costBudgetTable: dynamodb.Table.fromTableName(
       helperStack, 'CostTable', 'accelerator-cost-budgets',
     ) as unknown as dynamodb.Table,

@@ -16,6 +16,7 @@ import { partitionOf } from "../partition";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
 import { resourceNames } from "../names";
+import { lambdaNetwork } from "../lambda-network";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 
 /** Resources the Knowledge stack shares with the stacks deployed after it. */
@@ -83,6 +84,9 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
 
     const { foundationOutputs: fo, config } = props;
+    // In the VPC with serviceNetwork "vpc", like Orchestration: these Lambdas
+    // read document chunks, questions and answers (ADR-021, FR-101)
+    const lambdaDefaults = { ...LAMBDA_DEFAULTS, ...lambdaNetwork(fo.vpc, fo.lambdaSg) };
     const names = resourceNames(config);
     const env = {
       POWERTOOLS_SERVICE_NAME:            METRICS_SERVICE,
@@ -117,7 +121,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
 
     // ── Lambda: Inbound RAG ─────────────────────────────────────────────────
     const inboundRagFn = new AcceleratorFunction(this, "InboundRagFn", {
-      ...LAMBDA_DEFAULTS,
+      ...lambdaDefaults,
       functionName: names.name("inbound-rag"),
       code: serviceCode("../services/inbound-rag"),
       handler: "src/handler.handler",
@@ -144,7 +148,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
 
     // ── Lambda: LLM-as-Judge ────────────────────────────────────────────────
     const llmJudgeFn = new AcceleratorFunction(this, "LlmJudgeFn", {
-      ...LAMBDA_DEFAULTS,
+      ...lambdaDefaults,
       functionName: names.name("llm-judge"),
       timeout: cdk.Duration.seconds(45),
       code: serviceCode("../services/llm-judge"),
@@ -165,7 +169,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
 
     // ── Lambda: Quality Exception ───────────────────────────────────────────
     const qualityExceptionFn = new AcceleratorFunction(this, "QualityExceptionFn", {
-      ...LAMBDA_DEFAULTS,
+      ...lambdaDefaults,
       functionName: names.name("quality-exception"),
       code: serviceCode("../services/quality-exception"),
       handler: "src/handler.handler",
@@ -180,7 +184,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
 
     // ── Lambda: Feedback Loop ───────────────────────────────────────────────
     const feedbackLoopFn = new AcceleratorFunction(this, "FeedbackLoopFn", {
-      ...LAMBDA_DEFAULTS,
+      ...lambdaDefaults,
       functionName: names.name("feedback-loop"),
       code: serviceCode("../services/feedback-loop"),
       handler: "src/handler.handler",

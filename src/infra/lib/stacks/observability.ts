@@ -18,6 +18,7 @@ import { bedrockModelResources } from "../bedrock-iam";
 import { FoundationOutputs } from "./foundation";
 import { OrchestrationOutputs } from "./orchestration";
 import { resourceNames } from "../names";
+import { lambdaNetwork } from "../lambda-network";
 import { EVAL_METRICS_NAMESPACE, METRICS_NAMESPACE, METRICS_SERVICE, platformDimensions } from "../metrics";
 
 interface Props extends cdk.StackProps {
@@ -222,6 +223,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       code: serviceCode("../services/evaluation"),
       timeout: cdk.Duration.minutes(15),
       memorySize: 512,
+      // In the VPC with serviceNetwork "vpc": it reads golden-dataset answers (FR-101)
+      ...lambdaNetwork(fo.vpc, fo.lambdaSg),
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
         BEDROCK_MODEL_ID:    config.bedrockModelId,

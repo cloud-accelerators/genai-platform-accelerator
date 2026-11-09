@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.18 — 09-11-2026
+**Version:** 1.19 — 09-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -25,12 +25,13 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.16 | 07-11-2026 | Rows in every table put in ID order; no requirement added, removed or reprioritised |
 | 1.17 | 08-11-2026 | FR-27 no longer calls the audit log immutable: records expire after 90 days and the platform's Lambdas can change them. Tamper-proof records stay FR-57; no requirement added, removed or reprioritised |
 | 1.18 | 09-11-2026 | Added FR-100 (caller identity behind the internal ALB): in `private-alb-waf`, every user signed in at the ALB counts as one caller. FR-31 set to Partial |
+| 1.19 | 09-11-2026 | Added FR-101 (every Lambda and the AgentCore Runtime in the VPC): `serviceNetwork: "vpc"` left the Knowledge and Observability Lambdas and the AgentCore Runtime outside it |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
-**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-101; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
+**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-102; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
 
 **Order.** Rows in every table are in ID order, so a new requirement is always the last row of its phase's table, and a requirement that changes phase goes to its place by ID in the new table. A change of priority doesn't move a row. The revision history names the IDs each version adds; [2. Phasing & Priorities](#2-phasing--priorities) says what comes first.
 
@@ -246,6 +247,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-98 | AI disclosure | **Must:** let each use case carry a disclosure text for its users, and mark every answer in the API response as AI-generated, or as reviewed by a person when it comes from human review. **Why:** the EU AI Act (Article 50) requires that people are told when they're interacting with an AI system, unless it's obvious; check the current application dates. Meeting it is the deployer's duty, mostly in the UI, but the client needs the platform to say what each answer is, and external users are the ones least likely to know. **Gap:** no disclosure field on the use case, and nothing in the response says whether an answer is AI-generated or reviewed. Add both, and show them in the example chat UI. | Medium | Not&nbsp;started |
 | FR-99 | Erasing all of a user's data | **Must:** delete everything kept about one user, across every use case, when they ask or close their account: every session's conversation turns, AgentCore Memory, their review records and questions, async results and, once FR-92 exists, their per-user cache entries; and anonymise or keep their audit records under a documented retention rule. **Why:** GDPR Article 17 gives users a right to erasure of all their data, not one conversation at a time. For staff a departure goes through HR processes; for customers, closing an account is a routine request, and today an operator would have to find the user in several stores by hand. **Gap:** only one session can be deleted (FR-29). Add an operator endpoint or script keyed on the user's `sub`, with a report of what was deleted. Related to FR-39 and FR-86. | High | Not&nbsp;started |
 | FR-100 | Caller identity behind the internal ALB | **Must:** identify each user signed in at the `private-alb-waf` internal ALB, as API Gateway requests are identified in every `authMode`. **Why:** the ALB signs users in with Cognito and calls the Lambdas directly, but `caller_id()` reads the caller only from API Gateway's request context, so every ALB user counts as one `anonymous` caller: they share conversation sessions and per-user token budgets, and session deletion can't tell them apart. **Gap:** read and verify the ALB's signed `x-amzn-oidc-data` header in `caller_id()`. `authMode` has no effect on the ALB route, which always uses Cognito. The mode has never been deployed, so test it end to end with this. | High | Not&nbsp;started |
+| FR-101 | Every Lambda and the AgentCore Runtime in the VPC | **Must:** with `serviceNetwork: "vpc"`, run every Lambda and the AgentCore Runtime in the VPC's private subnets, except the authorizers. **Why:** `"vpc"` is chosen to keep service traffic off public endpoints, but the Knowledge Lambdas, which read document chunks, questions and answers, the evaluation Lambda and the Strands agent ran outside the VPC; and `inbound-rag` and `feedback-loop` couldn't reach an OpenSearch Serverless collection, which accepts traffic only through its VPC endpoint. The authorizers stay outside: they handle only tokens and fetch the identity provider's signing keys from the internet (ADR-009). Built as an amendment to [ADR-021](architecture/adr/ADR-021-service-network.md). | High | Done |
 
 ### Phase D — Completeness and polish
 

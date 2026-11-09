@@ -81,6 +81,7 @@ Moving a live deployment from `"vpc"` to `"public"` removes the security group t
 
 - **Update (09-11-2026):** Part A is built. Comprehend's endpoint follows the CDK settings at deploy time: if pre-validation is off then and later turned on through AppConfig, its Comprehend calls leave through the NAT until a deploy with it on. Part B isn't built yet, so the status stays Proposed.
 - **Update (09-11-2026):** Part B is built, so the status is Accepted. The checks run at synth, in `serviceNetwork()` in `config.ts`. With `"vpc"` the templates are unchanged. The steps for switching a live deployment are in the [configuration reference](../../configuration.md#switching-an-existing-deployment).
+- **Amendment (09-11-2026):** `"vpc"` now covers every Lambda in every stack and the AgentCore Runtime, not just the Orchestration and UseCases Lambdas (FR-101). The Knowledge Lambdas read document chunks, questions and answers, and the private modes are chosen to keep that traffic off public endpoints, so leaving them out undercut the setting. The authorizers stay outside the VPC: they handle only tokens and fetch the identity provider's signing keys from the internet (ADR-009). The Knowledge and Observability stacks now import the security group too, so switching from `"vpc"` to `"public"` deploys four stacks before Foundation. It also lets `inbound-rag` and `feedback-loop` reach an OpenSearch Serverless collection, which accepts traffic only through its VPC endpoint.
 
 ## Alternatives considered
 

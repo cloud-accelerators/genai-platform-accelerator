@@ -109,10 +109,10 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 
 | `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
 |---|---|---|---|---|
-| `vpc` | In the private subnets of `vpcId`, with one shared security group | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
+| `vpc` | Every Lambda and the AgentCore Runtime, except the authorizers, in the private subnets of `vpcId`, with one shared security group | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
 | `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev, sandbox and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
 
-With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The Knowledge and Observability Lambdas and the AgentCore Runtime run outside the VPC with either setting.
+With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
 
 ### Choosing a combination
 
@@ -138,12 +138,21 @@ Typical choices:
 
 ### Switching an existing deployment
 
-**From `vpc` to `public`:** Foundation stops creating the security group that the Orchestration and UseCases stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those two stacks on their own first, which moves their Lambdas out of the VPC, then Foundation, which deletes the security group and endpoints. The first deploy can take a while, because Lambda releases each function's network interfaces:
+**From `vpc` to `public`:** Foundation stops creating the security group that the Knowledge, Orchestration, Observability and UseCases stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those four stacks on their own first, which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the security group and endpoints:
 
 ```bash
-npx cdk deploy GenaiAcceleratorOrchestration-dev GenaiAcceleratorUseCases-dev --exclusively --context env=dev
+npx cdk deploy GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev GenaiAcceleratorUseCases-dev --exclusively --context env=dev
 npx cdk deploy GenaiAcceleratorFoundation-dev --context env=dev
 ```
+
+Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for a long time. Lambda deletes each function's VPC network interfaces in the background, and CloudFormation can't delete the security group until they're gone; it retries about every 20 minutes. If the stack events show `resource sg-… has a dependent object`, list what still uses the group:
+
+```bash
+aws ec2 describe-network-interfaces --filters Name=group-id,Values=SG_ID \
+  --query 'NetworkInterfaces[].[NetworkInterfaceId,Status,Description]' --output text
+```
+
+Interfaces described as `AWS Lambda VPC ENI-…` with status `available` are detached and safe to delete with `aws ec2 delete-network-interface --network-interface-id ENI_ID`. The next retry then deletes the security group.
 
 **From `public` to `vpc`:** set the VPC fields and deploy as usual (`npx cdk deploy --all --context env=dev`). Foundation deploys first and creates what the other stacks need.
 
