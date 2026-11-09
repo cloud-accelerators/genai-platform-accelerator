@@ -9,7 +9,8 @@ account:
 The fixtures here find the deployment from its config and stack outputs, refuse
 to run while any stack is deploying (or against prod without --allow-prod),
 sign in the test user, register the test use cases and upload the test
-documents. See docs/guides/testing.md.
+documents. When the tests finish, everything the test use cases left behind is
+deleted, unless you pass --keep. See docs/guides/testing.md.
 """
 
 import json
@@ -29,6 +30,7 @@ from botocore.exceptions import ClientError
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src" / "scripts"))
+from clean_up_smoke_test import SmokeTestCleanUp  # noqa: E402
 from get_test_token import get_id_token  # noqa: E402
 from resource_names import ResourceNames, stack_name  # noqa: E402
 
@@ -43,6 +45,8 @@ POLL_SECONDS = 3
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--env", help="the environment to test, as in src/infra/config/env.<env>.json")
     parser.addoption("--allow-prod", action="store_true", help="allow running against prod")
+    parser.addoption("--keep", action="store_true",
+                     help="keep the test use cases and what they left behind, to look at a failed run")
 
 
 # ── The deployment ────────────────────────────────────────────────────────────
@@ -179,8 +183,14 @@ def api(deployment: Deployment, token: str) -> Api:
 # ── Test use cases and documents ──────────────────────────────────────────────
 
 @pytest.fixture(scope="session")
-def test_use_cases(api: Api) -> list[str]:
-    """Register the test use cases in data/use-cases.json, updating any already registered."""
+def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: Api):
+    """Register the test use cases in data/use-cases.json, updating any already registered.
+
+    When the tests finish, deletes everything the test use cases left behind
+    (registry records, documents, index, audit and ingestion records,
+    conversation turns, cached answers and reviews), unless --keep is passed.
+    The test user is kept.
+    """
     ids = []
     for use_case in json.loads((DATA / "use-cases.json").read_text()):
         status, body = api.call("POST", "/registry", use_case)
@@ -189,11 +199,15 @@ def test_use_cases(api: Api) -> list[str]:
             status, body = api.call("PUT", f"/registry/{use_case['useCaseId']}", fields)
         assert status in (200, 201), f"registering {use_case['useCaseId']}: HTTP {status} {body}"
         ids.append(use_case["useCaseId"])
-    return ids
+    yield ids
+    if request.config.getoption("--keep"):
+        return
+    SmokeTestCleanUp(deployment.config["region"], deployment.names.account, deployment.config,
+                     dry_run=False, use_cases=ids).run()
 
 
 @pytest.fixture(scope="session")
-def test_documents(deployment: Deployment) -> dict[str, dict]:
+def test_documents(deployment: Deployment, test_use_cases: list[str]) -> dict[str, dict]:
     """Upload the test documents to the system-test use case and wait for ingestion.
 
     Returns each document's ingestion record, by file name.

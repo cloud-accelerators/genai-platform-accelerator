@@ -53,12 +53,15 @@ The tests won't run while any stack is deploying, or against `prod` unless you a
 
 ### What they leave behind
 
-The smoke tests register their own use cases, `system-test`, `system-test-agent` and `system-test-pipeline`, updating them to the definitions in `data/use-cases.json` on each run, and upload their documents to `documents/system-test/` in the knowledge bucket. Each question starts a fresh conversation, so runs don't affect each other. Remove it all with:
+Nothing, unless you ask. The smoke tests register their own use cases, `system-test`, `system-test-agent` and `system-test-pipeline` (from `data/use-cases.json`), and upload their documents to `documents/system-test/` in the knowledge bucket. Each question starts a fresh conversation, so runs don't affect each other. When the tests finish, everything those use cases left behind is deleted: their registry records, documents and vector index, and the audit records, ingestion records, conversation turns, cached answers and reviews their requests created. The test user stays, so the next run doesn't set up MFA again.
+
+To look at what a failed run left, add `--keep`. Clean up afterwards with the [smoke test clean-up script](smoke-test.md#clean-up), naming the test use cases:
 
 ```bash
-python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-agent --use-case system-test-pipeline
 python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-agent --use-case system-test-pipeline --delete
 ```
+
+AgentCore Memory events, logs and traces aren't deleted; they expire on their own.
 
 ### Markers
 
