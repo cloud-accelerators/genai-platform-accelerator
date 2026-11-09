@@ -92,7 +92,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 These are rough, illustrative estimates to help you plan, not a quote. Your bill depends on your Region, traffic and configuration; use the [AWS Pricing Calculator](https://calculator.aws/) for your own figures.
 
-**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: the VPC, subnets and any NAT gateway (they come from your Landing Zone), data transfer, and storage of retained CloudWatch logs. The 5 VPC interface endpoints are created in every network mode today (making them optional is FR-40 in the [requirements](docs/requirements.md)).
+**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: the VPC, subnets and any NAT gateway (they come from your Landing Zone), data transfer, and storage of retained CloudWatch logs. VPC interface endpoints are created only for the features a deployment uses ([ADR-021](docs/architecture/adr/ADR-021-service-network.md)). The tables assume `regional-waf` with pre-validation on, which creates three: add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off.
 
 ### Dev / learning (S3 Vectors, low traffic)
 
@@ -104,11 +104,11 @@ These are rough, illustrative estimates to help you plan, not a quote. Your bill
 | S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
 | DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
 | AWS WAF | ~$7 | $5 WebACL + $2 rules. Add ~$10 if you turn on Bot Control (`enableBotControl`) |
-| VPC interface endpoints | ~$73 | 5 endpoints (Bedrock, execute-api, Rekognition, Comprehend, Textract) × 2 AZs — fixed, whatever the traffic |
+| VPC interface endpoints | ~$44 | 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs — fixed, whatever the traffic |
 | Bedrock Guardrails + Comprehend pre-validation | $2–10 | Per query — a few tenths of a cent each |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
-| **Total** | **~$95–140/month** | |
+| **Total** | **~$66–111/month** | |
 
 ### Small production (S3 Vectors, ~5,000 queries/day)
 
@@ -119,10 +119,10 @@ These are rough, illustrative estimates to help you plan, not a quote. Your bill
 | Amazon Bedrock (Claude Haiku — judge) | $10–30 | |
 | S3 Vectors | $2–10 | |
 | DynamoDB + WAF + API Gateway + Lambda | ~$30 | |
-| VPC interface endpoints | ~$73 | Fixed |
+| VPC interface endpoints | ~$44 | Fixed |
 | Bedrock Guardrails + Comprehend pre-validation | $300–550 | Guardrails ~$0.002–0.003 per query (content, topic, PII and grounding checks on input and output) + Comprehend ~$0.0006 per query |
 | CloudWatch | $5–15 | |
-| **Total** | **~$540–1,100/month** | |
+| **Total** | **~$510–1,070/month** | |
 
 Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
 

@@ -161,7 +161,7 @@ DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit
 | Input validation | Rekognition (image moderation), Comprehend (PII detection + language check) |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
 | Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records (FR-57) |
-| Network egress | Gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime, API Gateway (`execute-api`), Rekognition, Comprehend and Textract, plus OpenSearch Serverless when it's the backend. Calls to other AWS services — for example AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
+| Network egress | Gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
 
@@ -208,7 +208,7 @@ Costs are dominated by Bedrock inference. The largest fixed costs are the VPC in
 | Bedrock inference | Model rate × input/output tokens. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for the configured model (default Claude Sonnet 4.6) |
 | S3 Vectors (default) | Pay per GB stored, per request and per query — small at enterprise internal volumes |
 | OpenSearch Serverless (if chosen) | $0.24/OCU-hour (min 2 OCUs = ~$345/month with data) |
-| VPC interface endpoints | ~$73/month for the five created today, whatever the traffic (FR-40 makes them conditional) |
+| VPC interface endpoints | ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three a default deployment creates, ~$58/month in the private network modes |
 | DynamoDB | PAY_PER_REQUEST — negligible at enterprise query volumes |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
 | API Gateway | $3.50/million API calls |
