@@ -8,46 +8,61 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 ## 🎯 What it is
 
-Organisations want AI assistants that answer questions from their own documents or carry out tasks in their own systems, such as an HR assistant for staff or a product help assistant for customers, but building each one from scratch is slow, and the quick versions are often insecure, costly to run and impossible to audit.
+The AWS GenAI Accelerator is a ready-made backend for AI assistants, which you deploy into your own AWS account. Your applications send it a question; it finds the answer in your organisation's documents, or works through a task with an AI agent, checks the answer, and sends it back.
 
-The AWS GenAI Accelerator is a shared foundation you install once in your own AWS account. Each new assistant then plugs into it and gets the same protections automatically: only approved people can use it, spending is capped, every answer is checked before anyone sees it, doubtful answers go to a human expert, and there's a record of what was asked and answered.
+**An example.** Your HR team uploads its policy documents and registers an "HR assistant": a name, a few lines of instructions for the AI, and where its documents are. No code and no redeploy. A member of staff then asks, in your intranet or chat app, "How many days of annual leave do I get?". The Accelerator:
 
-So this isn't a RAG demo or a single chatbot: it's a governed platform for many GenAI use cases. Retrieval (RAG), agents and prompt chaining are execution patterns that run on it. The platform underneath gives every use case the same security, identity, cost controls, evaluation, observability and audit, so a new use case is a registration, not a new build, and your effort goes into what differentiates the engagement: the use cases, the knowledge bases and the evaluation criteria.
+1. checks who they are, and that they haven't used up their daily allowance
+2. searches the HR documents for the relevant passages
+3. has an AI model (on Amazon Bedrock) write an answer from those passages
+4. has a second AI model check the answer against the documents
+5. returns the answer with its sources, or, if the check fails, sends it to an HR expert to review first
+6. records what was asked and answered.
+
+The next assistant, say product help for customers or a contracts assistant for legal, is another registration on the same foundation.
+
+**Why not call an AI model directly?** A working prototype is quick. What takes the time is everything around it: who's allowed to use it, keeping spend under control, catching wrong answers, sending doubtful ones to a person, keeping a record, and seeing when something breaks. The Accelerator builds that once, and every assistant gets it automatically.
+
+**What it isn't.** It isn't a chat app: it's an API, and you build the screens your users see (example apps are included to start from). And it isn't a hosted service: it runs in your AWS account, and you own and operate it.
 
 > **This is an accelerator.** It compresses the first few weeks of an enterprise GenAI project into a working foundation. You will adapt the runtimes, tune the security patterns to your compliance posture, and build the actual use cases yourself. The architecture is opinionated because that is what makes it useful — but no starting point is the right answer for every engagement. Treat it as a reference, not a prescription — swap, remove, or extend any layer to fit your compliance posture, scale requirements, and organisational constraints.
 
 ```mermaid
 flowchart TB
-    subgraph L1 ["Client applications"]
+    subgraph APPS ["Your applications"]
         direction LR
-        c1["Your UI"] ~~~ c2["REST API"] ~~~ c3["WebSocket"]
+        c1["Web or intranet app"] ~~~ c2["Chat app"] ~~~ c3["Other systems"]
     end
-    subgraph L2 ["Security"]
-        direction LR
-        s1["AWS WAF"] ~~~ s2["Cognito sign-in"] ~~~ s3["Bedrock Guardrails"]
+    subgraph ACC ["AWS GenAI Accelerator, in your AWS account"]
+        direction TB
+        subgraph L1 ["Entry and sign-in"]
+            direction LR
+            s1["REST and WebSocket API"] ~~~ s2["AWS WAF"] ~~~ s3["Cognito or your IdP"]
+        end
+        subgraph L2 ["Runtime router"]
+            direction LR
+            r1["Budget check"] ~~~ r2["Semantic cache"] ~~~ r3["Use case registry"]
+        end
+        subgraph L3 ["Runtimes, chosen per use case"]
+            direction LR
+            t1["Simple RAG"] ~~~ t2["Strands agent"] ~~~ t3["Pipeline"]
+        end
+        subgraph L4 ["Knowledge and models"]
+            direction LR
+            k1["Amazon Bedrock"] ~~~ k2["Vector store"] ~~~ k3["AgentCore Memory"]
+        end
+        subgraph L5 ["Checks"]
+            direction LR
+            q1["Bedrock Guardrails"] ~~~ q2["LLM-as-Judge"] ~~~ q3["Human review"]
+        end
+        subgraph L6 ["Across every use case"]
+            direction LR
+            x1["Cost controls"] ~~~ x2["Nightly evaluation"] ~~~ x3["Observability and audit"]
+        end
+        L1 --> L2 --> L3 --> L4 --> L5
+        L5 ~~~ L6
     end
-    subgraph L3 ["Runtime router"]
-        direction LR
-        r1["Budget check"] ~~~ r2["Semantic cache"] ~~~ r3["Use case registry"]
-    end
-    subgraph L4 ["Runtimes — chosen per use case"]
-        direction LR
-        t1["Simple RAG"] ~~~ t2["Strands agent"] ~~~ t3["Pipeline"]
-    end
-    subgraph L5 ["Knowledge and models"]
-        direction LR
-        k1["Amazon Bedrock"] ~~~ k2["Vector store"] ~~~ k3["AgentCore Memory"]
-    end
-    subgraph L6 ["Checks and records"]
-        direction LR
-        q1["LLM-as-Judge"] ~~~ q2["Human review"] ~~~ q3["Audit record"]
-    end
-    subgraph L7 ["Across every use case"]
-        direction LR
-        x1["Cost controls"] ~~~ x2["Nightly evaluation"] ~~~ x3["Observability"]
-    end
-    L1 --> L2 --> L3 --> L4 --> L5 --> L6
-    L6 ~~~ L7
+    APPS --> L1
 ```
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
