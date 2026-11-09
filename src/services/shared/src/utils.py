@@ -7,7 +7,7 @@ Provides:
   invoke_model_stream        — Bedrock streaming (yields chunks); same failover behaviour
   get_embedding              — Titan embedding
   get_model_failure_count    — read today's failure counter (used by circuit breaker)
-  invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error
+  invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error, a throttle is retried
   invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
   write_audit_record         — per-request audit record (90-day expiry)
   ConversationStore          — DynamoDB short-term session memory (raw turns)
@@ -84,10 +84,16 @@ def get_comprehend_client():      return boto3.client("comprehend")
 # ── Runtime invocation ────────────────────────────────────────────────────────
 # Agent runs can take minutes. boto3's defaults wait 60 s for a reply and then
 # retry, which would start the same agent run again, so calls to runtimes wait
-# up to 15 minutes (the Lambda maximum) and are never retried.
+# up to 15 minutes (the Lambda maximum) and are never retried by boto3.
+# Throttling is the exception: the service refuses the call before the run
+# starts, so _retry_throttled() tries again with back-off.
 _RUNTIME_INVOKE_CONFIG = Config(
     read_timeout=900, connect_timeout=10, retries={"total_max_attempts": 1},
 )
+# Lambda's and AgentCore's errors for "too many calls right now"
+_THROTTLE_ERROR_CODES = {"TooManyRequestsException", "ThrottlingException"}
+_THROTTLE_MAX_ATTEMPTS = 5
+_THROTTLE_BASE_DELAY_SECS = 0.5
 
 def get_runtime_lambda_client():
     return boto3.client("lambda", config=_RUNTIME_INVOKE_CONFIG)
@@ -104,6 +110,26 @@ def _runtime_error(message: str) -> dict:
     return {"error": message, "answer": "", "sources": [], "chunks": []}
 
 
+def _retry_throttled(call, target: str):
+    """Run `call`, retrying a throttling error with back-off: 0.5, 1, 2 and 4 s plus jitter.
+
+    Safe because a throttled invoke never started the run. Any other error, or
+    a throttle on the last attempt, is raised.
+    """
+    for attempt in range(1, _THROTTLE_MAX_ATTEMPTS + 1):
+        try:
+            return call()
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code")
+            if code not in _THROTTLE_ERROR_CODES or attempt == _THROTTLE_MAX_ATTEMPTS:
+                raise
+            delay = _THROTTLE_BASE_DELAY_SECS * 2 ** (attempt - 1)
+            logger.warning("runtime_invoke_throttled", extra={
+                "target": target, "error_code": code, "attempt": attempt, "retry_in_secs": delay})
+            metrics.add_metric(name="RuntimeInvokeThrottled", unit=MetricUnit.Count, value=1)
+            _time.sleep(delay + random.uniform(0, delay / 2))
+
+
 def invoke_runtime_lambda(client, fn_name: str, payload: dict) -> dict:
     """Invoke a runtime Lambda and return its result.
 
@@ -111,11 +137,11 @@ def invoke_runtime_lambda(client, fn_name: str, payload: dict) -> dict:
     and a runtime-contract error is returned instead, so the request ends as
     FAILED rather than the error payload being judged as an answer.
     """
-    resp = client.invoke(
+    resp = _retry_throttled(lambda: client.invoke(
         FunctionName=fn_name,
         InvocationType="RequestResponse",
         Payload=json.dumps(payload).encode(),
-    )
+    ), fn_name)
     raw = resp["Payload"].read()
     result = json.loads(raw) if raw else {}
     if resp.get("FunctionError"):
@@ -149,7 +175,7 @@ def invoke_agentcore_runtime(client, runtime_arn: str, payload: dict,
     }
     if user_id:
         kwargs["runtimeUserId"] = user_id
-    response = client.invoke_agent_runtime(**kwargs)
+    response = _retry_throttled(lambda: client.invoke_agent_runtime(**kwargs), runtime_arn)
     body = response["response"].read()
     status = response.get("statusCode", 200)
     if status >= 400 or not body:
