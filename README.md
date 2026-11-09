@@ -8,24 +8,7 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 ## 🎯 What it is
 
-The AWS GenAI Accelerator is a ready-made backend for AI assistants, which you deploy into your own AWS account. Your applications send it a question; it finds the answer in your organisation's documents, or works through a task with an AI agent, checks the answer, and sends it back.
-
-**An example.** Your HR team uploads its policy documents and registers an "HR assistant": a name, a few lines of instructions for the AI, and where its documents are. No code and no redeploy. A member of staff then asks, in your intranet or chat app, "How many days of annual leave do I get?". The Accelerator:
-
-1. checks who they are, and that they haven't used up their daily allowance
-2. searches the HR documents for the relevant passages
-3. has an AI model (on Amazon Bedrock) write an answer from those passages
-4. has a second AI model check the answer against the documents
-5. returns the answer with its sources, or, if the check fails, sends it to an HR expert to review first
-6. records what was asked and answered.
-
-The next assistant, say product help for customers or a contracts assistant for legal, is another registration on the same foundation.
-
-**Why not call an AI model directly?** A working prototype is quick. What takes the time is everything around it: who's allowed to use it, keeping spend under control, catching wrong answers, sending doubtful ones to a person, keeping a record, and seeing when something breaks. The Accelerator builds that once, and every assistant gets it automatically.
-
-**What it isn't.** It isn't a chat app: it's an API, and you build the screens your users see (example apps are included to start from). And it isn't a hosted service: it runs in your AWS account, and you own and operate it.
-
-> **This is an accelerator.** It compresses the first few weeks of an enterprise GenAI project into a working foundation. You will adapt the runtimes, tune the security patterns to your compliance posture, and build the actual use cases yourself. The architecture is opinionated because that is what makes it useful — but no starting point is the right answer for every engagement. Treat it as a reference, not a prescription — swap, remove, or extend any layer to fit your compliance posture, scale requirements, and organisational constraints.
+The AWS GenAI Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically.
 
 ```mermaid
 flowchart TB
@@ -33,7 +16,7 @@ flowchart TB
         direction LR
         c1["Web or intranet app"] ~~~ c2["Chat app"] ~~~ c3["Other systems"]
     end
-    subgraph ACC ["AWS GenAI Accelerator, in your AWS account"]
+    subgraph ACC ["AWS GenAI Accelerator"]
         direction TB
         subgraph L1 ["Entry and sign-in"]
             direction LR
@@ -55,7 +38,7 @@ flowchart TB
             direction LR
             q1["Bedrock Guardrails"] ~~~ q2["LLM-as-Judge"] ~~~ q3["Human review"]
         end
-        subgraph L6 ["Across every use case"]
+        subgraph L6 ["Across every assistant"]
             direction LR
             x1["Cost controls"] ~~~ x2["Nightly evaluation"] ~~~ x3["Observability and audit"]
         end
@@ -67,17 +50,26 @@ flowchart TB
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
 
-**What it gives you out of the box:**
+### The foundational layers
 
-- **Three runtimes** — simple RAG (answers questions from your documents), Strands (an AI agent that reasons and calls tools, including MCP tool servers) and Pipeline (prompt chaining — sequential use cases where each step's output feeds the next) — switchable per use case without redeployment
-- **Enterprise security** — AWS WAF (web application firewall), Cognito sign-in with MFA, Bedrock Guardrails (topic deny, PII handling, prompt injection protection, grounding checks)
-- **Cost controls** — per-user, per-use-case and global daily token budgets enforced before any LLM spend
-- **Quality assurance** — an LLM-as-Judge (a second, cheaper model) scores every response before delivery; low-confidence answers escalate to human review (HITL, human in the loop)
-- **Conversation memory** — multi-turn sessions scoped per user × use case
-- **Streaming responses** — tokens streamed via WebSocket as they're generated
-- **Smart document ingestion** — upload documents to S3 and they're split into chunks, embedded and indexed automatically, with PDF/DOCX extraction (S3 Vectors, OpenSearch Serverless, or Amazon Bedrock Knowledge Bases)
-- **Nightly quality evaluation** — [RAGAS](https://github.com/explodinggradients/ragas)-style metrics (the open-source framework for scoring RAG quality) or Bedrock Model Evaluation, with CloudWatch alerts on score degradation
-- **Full observability** — request tracing (AWS X-Ray) across API Gateway, every Lambda and the Step Functions workflows (the AgentCore agent [optionally](docs/configuration.md#enabling-agentcore-tracing)), CloudWatch metrics per use case, and an audit record of every request (see [Security and secrets](#-security-and-secrets))
+| Layer | What it provides | Why you want it |
+|---|---|---|
+| **Entry and sign-in** | One REST and WebSocket API for every assistant, behind AWS WAF, with sign-in through Cognito (with MFA) or your own identity provider, or IAM and API keys for other systems. Answers can stream over the WebSocket as they're written | Only approved people and systems can reach any assistant, and there's one front door to secure and monitor instead of one per assistant |
+| **Runtime router** | For every request: a check against the user's and the assistant's daily token budget, a semantic cache that answers repeated questions, and the registry that holds each assistant's settings | Spend is capped before any AI model is called, repeated questions cost almost nothing, and a new assistant is a registration through the API, with no code or redeploy |
+| **Runtimes** | Three ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
+| **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF and Word files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), and AgentCore Memory for conversations | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation |
+| **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores every answer against its sources, and human review for low-scoring answers | Wrong or unsafe answers are caught before users see them, and experts' corrections are fed back into the assistant's knowledge |
+| **Across every assistant** | Daily token budgets per user, per assistant and overall; nightly quality evaluation ([RAGAS](https://github.com/explodinggradients/ragas)-style or Bedrock Model Evaluation) with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security and secrets](#-security-and-secrets)) | You can see what each assistant costs and how good its answers are, notice when quality drops, and show who asked what |
+
+### Why a platform
+
+Without one, each team that builds an assistant has to rebuild the same things: sign-in, spending limits, answer checking, human review, audit and monitoring. That's slow, every assistant ends up doing it differently, and nobody can see across them. With the platform, those layers are built once and work the same way for every assistant, so teams spend their time on what makes their assistant useful: its instructions, its documents and the questions it's tested with.
+
+**An example.** HR uploads its policy documents and registers an "HR assistant" with a name, instructions for the AI and where its documents are. When a member of staff asks "How many days of annual leave do I get?" from your intranet, the platform checks who they are and their daily allowance, searches the HR documents, has an AI model write the answer, has a second model check it against the documents, and returns it with its sources. If the check fails, an HR expert reviews it first. Every step is recorded.
+
+**What it isn't.** It isn't a chat app: it's an API, and you build the screens your users see (example apps are included to start from). And it isn't a hosted service: it runs in your AWS account, and you own and operate it.
+
+> **This is an accelerator.** It compresses the first few weeks of an enterprise GenAI project into a working foundation. You will adapt the runtimes, tune the security patterns to your compliance posture, and build the actual use cases yourself. The architecture is opinionated because that is what makes it useful — but no starting point is the right answer for every engagement. Treat it as a reference, not a prescription — swap, remove, or extend any layer to fit your compliance posture, scale requirements, and organisational constraints.
 
 **What you still need to build:**
 
