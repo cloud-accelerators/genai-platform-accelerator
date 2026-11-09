@@ -1,7 +1,7 @@
 # ADR-021: Conditional VPC Endpoints and a Public Service Network
 
 **Date:** 06-11-2026  
-**Status:** Proposed  
+**Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-40 in the [requirements](../../requirements.md)
 
@@ -80,6 +80,7 @@ Moving a live deployment from `"vpc"` to `"public"` removes the security group t
 ## Updates
 
 - **Update (09-11-2026):** Part A is built. Comprehend's endpoint follows the CDK settings at deploy time: if pre-validation is off then and later turned on through AppConfig, its Comprehend calls leave through the NAT until a deploy with it on. Part B isn't built yet, so the status stays Proposed.
+- **Update (09-11-2026):** Part B is built, so the status is Accepted. The checks run at synth, in `serviceNetwork()` in `config.ts`. With `"vpc"` the templates are unchanged. The steps for switching a live deployment are in the [configuration reference](../../configuration.md#switching-an-existing-deployment).
 
 ## Alternatives considered
 

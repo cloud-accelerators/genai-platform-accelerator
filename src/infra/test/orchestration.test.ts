@@ -35,9 +35,9 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
 
   const fo: FoundationOutputs = {
     vpc: ec2.Vpc.fromVpcAttributes(foundationHelper, 'VPC', {
-      vpcId:             mockConfig.vpcId,
-      availabilityZones: mockConfig.availabilityZones,
-      privateSubnetIds:  mockConfig.privateSubnetIds,
+      vpcId:             mockConfig.vpcId!,
+      availabilityZones: mockConfig.availabilityZones!,
+      privateSubnetIds:  mockConfig.privateSubnetIds!,
     }),
     lambdaSg: ec2.SecurityGroup.fromSecurityGroupId(
       foundationHelper, 'LambdaSg', 'sg-mocksg123456',
@@ -125,6 +125,12 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
     feedbackLoopFn:     {} as any,
     deadLetterQueue:    {} as any,
   };
+
+  // serviceNetwork "public": Foundation creates no VPC or security group
+  if (configOverrides.serviceNetwork === 'public') {
+    fo.vpc = undefined;
+    fo.lambdaSg = undefined;
+  }
 
   const orchStack = new AcceleratorOrchestrationStack(app, 'TestOrchestration', {
     config: { ...mockConfig, ...configOverrides },
@@ -713,5 +719,25 @@ describe('AcceleratorOrchestrationStack with Bedrock Knowledge Bases', () => {
 
   it('gives ingestion no Knowledge Base sync access without a Knowledge Base', () => {
     expect(ingestionStatements(build())).toEqual([]);
+  });
+});
+
+describe('AcceleratorOrchestrationStack service network (ADR-021)', () => {
+  // The WebSocket authorizer only checks tokens, so it runs outside the VPC in both
+  const vpcConfigs = (template: Template) =>
+    Object.values(template.findResources('AWS::Lambda::Function'))
+      .filter((fn: any) => fn.Properties.FunctionName !== 'accelerator-ws-authorizer')
+      .map((fn: any) => fn.Properties.VpcConfig);
+
+  it('runs every other Lambda in the VPC by default', () => {
+    const configs = vpcConfigs(build());
+    expect(configs.length).toBeGreaterThan(15);
+    expect(configs.every(c => c?.SubnetIds?.length === 2 && c.SecurityGroupIds?.length === 1)).toBe(true);
+  });
+
+  it('runs every Lambda outside a VPC with serviceNetwork public', () => {
+    const configs = vpcConfigs(build({ serviceNetwork: 'public' }));
+    expect(configs.length).toBeGreaterThan(15);
+    expect(configs.every(c => c === undefined)).toBe(true);
   });
 });

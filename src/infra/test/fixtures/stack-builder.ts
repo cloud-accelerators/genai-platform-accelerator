@@ -23,9 +23,9 @@ export function createTestApp(): cdk.App {
       {
         name: 'Private',
         type: 'Private',
-        subnets: mockConfig.privateSubnetIds.map((subnetId, i) => ({
+        subnets: mockConfig.privateSubnetIds!.map((subnetId, i) => ({
           subnetId,
-          availabilityZone: mockConfig.availabilityZones[i],
+          availabilityZone: mockConfig.availabilityZones![i],
           routeTableId: ['rtb-aaa111', 'rtb-bbb222'][i],
         })),
       },

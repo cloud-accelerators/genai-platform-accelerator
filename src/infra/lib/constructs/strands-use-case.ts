@@ -11,6 +11,7 @@ import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
 import { AcceleratorFunction } from "./accelerator-function";
 import { METRICS_SERVICE } from "../metrics";
+import { lambdaNetwork } from "../lambda-network";
 
 /** Props for {@link StrandsUseCase}. */
 export interface StrandsUseCaseProps {
@@ -96,8 +97,10 @@ export interface StrandsUseCaseProps {
   registryTable: dynamodb.ITable;
   powertoolsLayer: lambda.ILayerVersion;
   sharedUtilsLayer: lambda.ILayerVersion;
-  vpc: ec2.IVpc;
-  securityGroup: ec2.ISecurityGroup;
+  /** The VPC to run the agent in (`fo.vpc`); leave out, with `securityGroup`, for `serviceNetwork: "public"`. */
+  vpc?: ec2.IVpc;
+  /** The Lambdas' shared security group (`fo.lambdaSg`); set exactly when `vpc` is. */
+  securityGroup?: ec2.ISecurityGroup;
   /**
    * Shared environment variables — pass orchestrationOutputs.sharedEnv. The agent's
    * function name starts with its RESOURCE_PREFIX, and it searches through INBOUND_RAG_FN.
@@ -163,9 +166,7 @@ export class StrandsUseCase extends Construct {
       memorySize:   1024,
       architecture: lambda.Architecture.ARM_64,
       logGroupRetention: logs.RetentionDays.ONE_YEAR,
-      vpc:          props.vpc,
-      vpcSubnets:   { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      securityGroups: [props.securityGroup],
+      ...lambdaNetwork(props.vpc, props.securityGroup),
       layers:       [props.powertoolsLayer, props.sharedUtilsLayer],
       environment:  {
         ...props.sharedEnv,

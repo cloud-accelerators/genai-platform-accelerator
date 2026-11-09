@@ -36,6 +36,7 @@ import { KnowledgeOutputs } from "./knowledge";
 import { AcceleratorApi } from "../constructs/accelerator-api";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
+import { lambdaNetwork } from "../lambda-network";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
@@ -88,14 +89,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       this, "PowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
     );
 
-    // All Lambda functions run inside the Landing Zone VPC in private subnets.
-    // VPC endpoints (Bedrock, S3, DynamoDB, execute-api, aoss) are provisioned in
-    // the Foundation stack so Lambdas never traverse the public internet.
+    // With serviceNetwork "vpc" (default) the Lambdas run in the Landing Zone
+    // VPC's private subnets, reaching AWS services through Foundation's VPC
+    // endpoints and the NAT; with "public" they run outside any VPC (ADR-021).
     const vpcLambdaDefaults = {
       ...LAMBDA_DEFAULTS,
-      vpc: fo.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      securityGroups: [fo.lambdaSg],
+      ...lambdaNetwork(fo.vpc, fo.lambdaSg),
     };
 
     // ── REST API ─────────────────────────────────────────────────────────────
@@ -1169,19 +1168,23 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         );
       }
 
+      // serviceNetwork() refuses "public" with this mode, so the VPC is always set
+      const vpc = fo.vpc;
+      if (!vpc) throw new Error("networkMode private-alb-waf needs serviceNetwork vpc");
+
       const albSg = new ec2.SecurityGroup(this, "AlbSg", {
-        vpc: fo.vpc,
+        vpc,
         securityGroupName: names.name("alb-sg"),
         description: "Accelerator internal ALB — WAF entry point",
         allowAllOutbound: false,
       });
-      albSg.addIngressRule(ec2.Peer.ipv4(fo.vpc.vpcCidrBlock), ec2.Port.tcp(443), "HTTPS from VPC");
-      albSg.addIngressRule(ec2.Peer.ipv4(fo.vpc.vpcCidrBlock), ec2.Port.tcp(80),  "HTTP redirect from VPC");
+      albSg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(443), "HTTPS from VPC");
+      albSg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(80),  "HTTP redirect from VPC");
       // Needs outbound 443 to reach Cognito OIDC endpoints (and API GW) via NAT/VPC endpoints
       albSg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), "HTTPS outbound");
 
       const alb = new elbv2.ApplicationLoadBalancer(this, "InternalAlb", {
-        vpc: fo.vpc,
+        vpc,
         internetFacing: false,
         vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
         securityGroup: albSg,
@@ -1212,15 +1215,15 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
       // Lambda target groups
       const routerTg   = new elbv2.ApplicationTargetGroup(this, "RouterTg",   {
-        vpc: fo.vpc, targetType: elbv2.TargetType.LAMBDA,
+        vpc, targetType: elbv2.TargetType.LAMBDA,
         targets: [new elbv2Targets.LambdaTarget(runtimeRouterFn)],
       });
       const registryTg = new elbv2.ApplicationTargetGroup(this, "RegistryTg", {
-        vpc: fo.vpc, targetType: elbv2.TargetType.LAMBDA,
+        vpc, targetType: elbv2.TargetType.LAMBDA,
         targets: [new elbv2Targets.LambdaTarget(useCaseRegistryFn)],
       });
       const hitlTg     = new elbv2.ApplicationTargetGroup(this, "HitlTg",     {
-        vpc: fo.vpc, targetType: elbv2.TargetType.LAMBDA,
+        vpc, targetType: elbv2.TargetType.LAMBDA,
         targets: [new elbv2Targets.LambdaTarget(hitlReviewApiFn)],
       });
 

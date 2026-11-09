@@ -13,15 +13,15 @@ All fields live in `src/infra/config/env.dev.json` (copy from `env.example.json`
 
 ## Infrastructure
 
-VPC, subnet, and region configuration required by all stacks — these fields must match your Landing Zone before deploying.
+Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`, the default ([Service network](#service-network)).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `region` | string | Yes | AWS region to deploy into (e.g. `eu-west-1`) |
 | `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Project` names the deployment for cost reports and defaults to `appName`, so set it here only to use a different value; add `Application` too only if your tagging policy needs the workload's ID from an application inventory as well, and remove keys your organisation doesn't use. `Environment` is always added from the environment you deploy (`--context env=`), overriding any value here. Other keys have no defaults. See the Tags section below for `Backup` setup requirements. |
-| `vpcId` | string | Yes | VPC ID from your Landing Zone |
-| `privateSubnetIds` | string[] | Yes | Two private subnet IDs for Lambda and ALB placement |
-| `availabilityZones` | string[] | Yes | AZs matching the subnets (e.g. `["eu-west-1a","eu-west-1b"]`) |
+| `vpcId` | string | With `serviceNetwork: "vpc"` | VPC ID from your Landing Zone |
+| `privateSubnetIds` | string[] | With `serviceNetwork: "vpc"` | Two private subnet IDs for Lambda and ALB placement |
+| `availabilityZones` | string[] | With `serviceNetwork: "vpc"` | AZs matching the subnets (e.g. `["eu-west-1a","eu-west-1b"]`) |
 | `retainLogsOnDelete` | boolean | No (default `false`) | Keep CloudWatch log groups when their stack is deleted. With `false`, every log group the stacks create (Lambda, Step Functions, API access, Bedrock invocation logs) is deleted with its stack, so a failed first deploy or a destroy and redeploy doesn't fail on a log group that already exists. Set `true` in production to keep logs after a stack is deleted; a retried first deploy then needs any leftover log groups deleted first. Log groups that AgentCore creates itself aren't managed by the stacks and are always kept. |
 | `appName` | string | No (default `genai-accelerator`) | The name of this deployment. Every resource name starts with it (`genai-accelerator-metrics`, `genai-accelerator-runtime-router`, `genai-accelerator-knowledge-<account>-<region>`; `genai_accelerator_…` where AWS allows no hyphens, such as AgentCore), it is the default `Project` tag (a `Project` in `tags` wins), and it names the AWS AppConfig application that holds the circuit-breaker flags. 2–20 characters: lowercase letters, numbers and hyphens, starting with a letter and not ending in a hyphen; the limit keeps bucket and load balancer names within AWS limits. Two deployments in the same account and Region need different values. **Choose it before the first deploy:** changing it later makes CloudFormation replace every named resource, and the kept tables and buckets stay behind under the old name with their data. To change it, run `teardown_environment.py` with the old value, then deploy with the new one. It also starts the default Cognito domain prefix (`<appName>-<account>`), which must not contain `aws`, `amazon` or `cognito`. |
 
@@ -98,6 +98,32 @@ The WebSocket API (pushed async results and streamed tokens) isn't created in th
 In `regional-waf`, AWS WAF protects the REST API but not the WebSocket API, which is reachable from the internet. What protects it is the `$connect` sign-in (the same JWT or SigV4 signing as the REST API), the router only pushing results to the caller's own connection, and its one client route, `$default`, which only replies with the connection ID. WAF's rate-based rules don't cover connection attempts. The stack sets no throttling on the WebSocket stage, so only API Gateway's account-wide limit applies.
 
 ---
+
+## Service network
+
+Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](architecture/adr/ADR-021-service-network.md)). It doesn't change how clients reach the API: that's `networkMode`.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `serviceNetwork` | enum | `vpc` | Global only (infra) | Run the Lambdas in the VPC's private subnets (`vpc`) or outside any VPC (`public`) |
+
+| `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
+|---|---|---|---|---|
+| `vpc` | In the private subnets of `vpcId`, with one shared security group | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
+| `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev, sandbox and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
+
+With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The Knowledge and Observability Lambdas and the AgentCore Runtime run outside the VPC with either setting.
+
+### Switching an existing deployment
+
+**From `vpc` to `public`:** Foundation stops creating the security group that the Orchestration and UseCases stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those two stacks on their own first, which moves their Lambdas out of the VPC, then Foundation, which deletes the security group and endpoints. The first deploy can take a while, because Lambda releases each function's network interfaces:
+
+```bash
+npx cdk deploy GenaiAcceleratorOrchestration-dev GenaiAcceleratorUseCases-dev --exclusively --context env=dev
+npx cdk deploy GenaiAcceleratorFoundation-dev --context env=dev
+```
+
+**From `public` to `vpc`:** set the VPC fields and deploy as usual (`npx cdk deploy --all --context env=dev`). Foundation deploys first and creates what the other stacks need.
 
 ## Auth mode
 

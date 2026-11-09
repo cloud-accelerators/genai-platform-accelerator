@@ -108,12 +108,20 @@ export interface AcceleratorConfig {
   region: string;
   /** Resource tags applied to all stacks. `Environment` is added automatically, and `Project` defaults to `appName`. */
   tags: Record<string, string>;
-  /** VPC ID from your Landing Zone. */
-  vpcId: string;
-  /** Two private subnet IDs for Lambda and ALB placement. */
-  privateSubnetIds: string[];
-  /** AZs matching the subnets, e.g. ["eu-west-1a", "eu-west-1b"]. */
-  availabilityZones: string[];
+  /**
+   * Where the platform's Lambdas run (ADR-021). `vpc` (default): in the private
+   * subnets of `vpcId`, reaching AWS services through VPC endpoints and the VPC's
+   * NAT. `public`: outside any VPC, reaching AWS services over their public
+   * endpoints, with no VPC, security group or endpoints; refused with the private
+   * network modes and the `opensearch` backend. Doesn't change how clients reach the API.
+   */
+  serviceNetwork?: "vpc" | "public";
+  /** VPC ID from your Landing Zone. Required when `serviceNetwork` is `vpc`. */
+  vpcId?: string;
+  /** Two private subnet IDs for Lambda and ALB placement. Required when `serviceNetwork` is `vpc`. */
+  privateSubnetIds?: string[];
+  /** AZs matching the subnets, e.g. ["eu-west-1a", "eu-west-1b"]. Required when `serviceNetwork` is `vpc`. */
+  availabilityZones?: string[];
   /**
    * Keep CloudWatch log groups when their stack is deleted. Default `false`: log
    * groups are deleted with their stack, so a failed first deploy or a destroy
@@ -401,6 +409,33 @@ export function appName(config: Pick<AcceleratorConfig, "appName">): string {
       `starting with a letter and not ending in a hyphen. Got "${name}"`);
   }
   return name;
+}
+
+/**
+ * The deployment's `serviceNetwork`, or the default `vpc`; throws for a
+ * combination that needs a VPC it won't have, or a `vpc` deployment with no `vpcId`.
+ */
+export function serviceNetwork(
+  config: Pick<AcceleratorConfig, "serviceNetwork" | "vpcId" | "networkMode" | "vectorStoreBackend">,
+): "vpc" | "public" {
+  const network = config.serviceNetwork ?? "vpc";
+  if (network !== "vpc" && network !== "public") {
+    throw new Error(`serviceNetwork must be "vpc" or "public". Got "${network}"`);
+  }
+  if (network === "vpc" && !config.vpcId) {
+    throw new Error('vpcId is required when serviceNetwork is "vpc"');
+  }
+  if (network === "public" && config.networkMode !== "regional-waf") {
+    throw new Error(
+      `serviceNetwork "public" needs networkMode "regional-waf": a ${config.networkMode} ` +
+      `API is reachable only inside a VPC`);
+  }
+  if (network === "public" && config.vectorStoreBackend === "opensearch") {
+    throw new Error(
+      'serviceNetwork "public" can\'t use vectorStoreBackend "opensearch": the collection ' +
+      "is reachable only through its VPC endpoint");
+  }
+  return network;
 }
 
 /** Tags for every stack: `Project` defaults to `appName`, and `Environment` is always the deploy environment. */
