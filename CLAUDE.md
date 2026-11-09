@@ -179,6 +179,7 @@ genai-accelerator-hitl-workflow SFN:
 - Install dev dependencies (once): `pip install -r requirements-dev.txt`
 - Run all Lambda tests: `cd src/services && pytest .`
 - Run a single Lambda's tests: `cd src/services && pytest runtime-router/tests/`
+- Developer script tests live in `src/scripts/tests/`; run them from the repo root with `pytest src/scripts/tests`
 
 ### README.md
 - Keep `README.md` in sync with any changes that affect the product name, description, project structure, API surface, or Getting Started steps

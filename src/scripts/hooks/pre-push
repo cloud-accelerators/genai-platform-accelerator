@@ -35,6 +35,7 @@ fi
 ruff check src/
 pip install -q -r requirements-dev.txt
 (cd src/services && pytest . -q --tb=short)
+pytest src/scripts/tests -q --tb=short -p no:cacheprovider
 (cd src/infra && npm test --silent)
 (cd src/frontend/hitl-review && npm test --silent && npm run build --silent)
 (cd src/frontend/use-case-chat && npm test --silent && npm run build --silent)

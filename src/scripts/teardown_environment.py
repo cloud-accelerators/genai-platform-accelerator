@@ -8,13 +8,23 @@ exists". The S3 Vectors bucket can't be deleted while it holds indexes, and
 some log groups are created by AWS services rather than the stacks.
 
 This script, in order:
-  1. deletes the stacks, newest first (UseCases → Foundation), waiting for each;
+  1. stops running Step Functions executions, such as answers waiting for human
+     review, because a state machine with running executions is slow to delete
+  2. deletes the stacks, newest first (UseCases → Foundation), waiting for each;
      the S3 Vectors indexes ingestion created are deleted just before
      Foundation (the stack deletes its own Knowledge Base and index)
-  2. empties and deletes the kept S3 buckets (every object version)
-  3. deletes the kept DynamoDB tables and the ECR repository
-  4. deletes the Cognito user pool, only if the stack created it
-  5. deletes leftover accelerator log groups
+  3. empties and deletes the kept S3 buckets (every object version)
+  4. deletes the kept DynamoDB tables and the ECR repository
+  5. deletes the Cognito user pool, only if the stack created it
+  6. deletes leftover accelerator log groups
+  7. deletes the Lambda security group if an earlier run left it behind
+
+With serviceNetwork "vpc", the Lambdas' security group can't be deleted while
+AWS still holds network interfaces in it. The script deletes detached Lambda
+interfaces itself. AgentCore Runtime's can stay attached for up to 8 hours
+after the runtime is deleted, so if they're still there the script leaves the
+group behind and says so; run it again later to delete it. See
+docs/runbooks/teardown-failures.md.
 
 It doesn't touch the VPC, CDK bootstrap, Bedrock model access or the API
 Gateway CloudWatch Logs role; those belong to the account or Landing Zone.
@@ -57,6 +67,9 @@ class Teardown:
         self.logs = session.client("logs")
         self.apigw = session.client("apigateway")
         self.bedrock_agent = session.client("bedrock-agent")
+        self.ec2 = session.client("ec2")
+        self.sfn = session.client("stepfunctions")
+        self.left_behind: list[str] = []   # what this run couldn't delete, and why
 
     # ── Discovery ────────────────────────────────────────────────────────────
 
@@ -159,6 +172,29 @@ class Teardown:
         except ClientError:
             return False
 
+    def running_executions(self) -> list[str]:
+        """ARNs of running executions of the deployment's state machines."""
+        machines = [m["stateMachineArn"]
+                    for page in self.sfn.get_paginator("list_state_machines").paginate()
+                    for m in page["stateMachines"] if m["name"] in self.names.state_machines]
+        arns = []
+        for machine in machines:
+            for page in self.sfn.get_paginator("list_executions").paginate(
+                    stateMachineArn=machine, statusFilter="RUNNING"):
+                arns += [e["executionArn"] for e in page["executions"]]
+        return arns
+
+    def lambda_security_groups(self) -> list[str]:
+        """IDs of security groups with the Lambdas' security group name, in any VPC."""
+        groups = self.ec2.describe_security_groups(
+            Filters=[{"Name": "group-name", "Values": [self.names.lambda_security_group]}])["SecurityGroups"]
+        return [g["GroupId"] for g in groups]
+
+    def interfaces_in(self, group_id: str) -> list[dict]:
+        """The network interfaces that use a security group."""
+        return self.ec2.describe_network_interfaces(
+            Filters=[{"Name": "group-id", "Values": [group_id]}])["NetworkInterfaces"]
+
     def log_groups(self, api_ids: list[str]) -> list[str]:
         """Accelerator log groups, including API Gateway execution logs for the APIs.
 
@@ -179,22 +215,107 @@ class Teardown:
 
     # ── Deletion ─────────────────────────────────────────────────────────────
 
-    def delete_stack(self, short: str) -> None:
-        """Delete one stack and wait; stop with the first failure reason if it fails."""
-        name = self.stack_name(short)
-        if not self.stack_exists(name):
-            return
-        print(f"Deleting stack {name} (VPC Lambdas can take 10–40 minutes to release network interfaces)...")
-        self.cfn.delete_stack(StackName=name)
+    def stop_executions(self, arns: list[str]) -> None:
+        """Stop running executions, so their state machines delete promptly."""
+        for arn in arns:
+            try:
+                self.sfn.stop_execution(executionArn=arn, cause="Deployment teardown")
+                print(f"  stopped execution {arn.rsplit(':', 1)[-1]}")
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] != "ExecutionDoesNotExist":
+                    raise
+
+    def delete_detached_lambda_interfaces(self, group_id: str) -> None:
+        """Delete the Lambda network interfaces in a group that Lambda has detached but not yet deleted."""
+        for eni in self.interfaces_in(group_id):
+            if eni["Status"] == "available" and eni.get("Description", "").startswith("AWS Lambda VPC ENI-"):
+                try:
+                    self.ec2.delete_network_interface(NetworkInterfaceId=eni["NetworkInterfaceId"])
+                    print(f"  deleted detached Lambda network interface {eni['NetworkInterfaceId']}")
+                except ClientError as exc:   # Lambda deleted it first
+                    if exc.response["Error"]["Code"] != "InvalidNetworkInterfaceID.NotFound":
+                        raise
+
+    def holders(self, group_id: str) -> str:
+        """Who still holds network interfaces in a group, such as "2 AgentCore Runtime"."""
+        kinds: dict[str, int] = {}
+        for eni in self.interfaces_in(group_id):
+            if eni.get("InterfaceType") == "agentic_ai":
+                kind = "AgentCore Runtime"
+            elif eni.get("Description", "").startswith("AWS Lambda VPC ENI-"):
+                kind = f"Lambda ({eni['Status']})"
+            else:
+                kind = eni.get("InterfaceType") or "other"
+            kinds[kind] = kinds.get(kind, 0) + 1
+        return ", ".join(f"{n} {kind}" for kind, n in kinds.items())
+
+    def wait_for_delete(self, name: str) -> list[dict]:
+        """Wait for a stack deletion; return the resources that failed to delete, or [] if it's gone."""
         try:
             self.cfn.get_waiter("stack_delete_complete").wait(
                 StackName=name, WaiterConfig={"Delay": 30, "MaxAttempts": 180})
+            return []
         except WaiterError:
+            status = self.cfn.describe_stacks(StackName=name)["Stacks"][0]["StackStatus"]
+            if status != "DELETE_FAILED":
+                return [{"LogicalResourceId": name, "ResourceStatusReason": f"still {status} after 90 minutes"}]
             events = self.cfn.describe_stack_events(StackName=name)["StackEvents"]
-            failed = [e for e in events if e["ResourceStatus"] == "DELETE_FAILED"]
-            reason = failed[0].get("ResourceStatusReason", "") if failed else "unknown"
-            sys.exit(f"Stack {name} didn't delete: {reason}\nFix it and run this script again; it skips what's already gone.")
+            latest: dict[str, dict] = {}
+            for event in events:   # newest first, so the first event per resource is its state
+                latest.setdefault(event["LogicalResourceId"], event)
+            return [e for e in latest.values()
+                    if e["ResourceStatus"] == "DELETE_FAILED" and e["LogicalResourceId"] != name]
+
+    def delete_stack(self, short: str) -> None:
+        """Delete one stack and wait; stop with the failure reason if it fails.
+
+        The one failure it handles is Foundation's Lambda security group, still
+        held by network interfaces: it deletes detached Lambda ones and retries,
+        and if AgentCore Runtime still holds some, it finishes deleting the
+        stack without the group, which a later run deletes.
+        """
+        name = self.stack_name(short)
+        if not self.stack_exists(name):
+            return
+        print(f"Deleting stack {name} (with serviceNetwork vpc, this waits for AWS to release network interfaces)...")
+        self.cfn.delete_stack(StackName=name)
+        failed = self.wait_for_delete(name)
+        held_group = (short == "Foundation" and failed
+                      and all(e["LogicalResourceId"].startswith("LambdaSecurityGroup") for e in failed))
+        if held_group:
+            for group_id in self.lambda_security_groups():
+                self.delete_detached_lambda_interfaces(group_id)
+            if not any(self.interfaces_in(g) for g in self.lambda_security_groups()):
+                print(f"  retrying {name} now the security group's network interfaces are gone...")
+                self.cfn.delete_stack(StackName=name)
+                failed = self.wait_for_delete(name)
+            else:
+                retained = [e["LogicalResourceId"] for e in failed]
+                print(f"  the Lambda security group is still held; deleting {name} without it...")
+                self.cfn.delete_stack(StackName=name, RetainResources=retained)
+                failed = self.wait_for_delete(name)
+        if failed:
+            reason = failed[0].get("ResourceStatusReason", "unknown")
+            sys.exit(f"Stack {name} didn't delete: {failed[0]['LogicalResourceId']}: {reason}\n"
+                     "See docs/runbooks/teardown-failures.md, then run this script again; it skips what's already gone.")
         print(f"  deleted {name}")
+
+    def delete_leftover_security_groups(self) -> None:
+        """Delete the Lambda security group if a stack deletion left it behind, once nothing holds it."""
+        if self.stack_exists(self.stack_name("Foundation")):
+            return
+        for group_id in self.lambda_security_groups():
+            self.delete_detached_lambda_interfaces(group_id)
+            holders = self.holders(group_id)
+            if holders:
+                self.left_behind.append(
+                    f"security group {group_id} ({self.names.lambda_security_group}), still held by {holders} "
+                    "network interfaces. AWS releases AgentCore Runtime's within about 8 hours of the runtime "
+                    "being deleted; then run this script again to delete the group. Until then, a deploy with "
+                    'serviceNetwork "vpc" fails because the name is taken; "public" is unaffected')
+                continue
+            self.ec2.delete_security_group(GroupId=group_id)
+            print(f"  deleted security group {group_id}")
 
     def delete_vector_indexes(self) -> None:
         """Delete every index in the S3 Vectors bucket so the stack can delete the bucket."""
@@ -228,9 +349,16 @@ class Teardown:
         tables = self.existing_tables()
         ecr = self.ecr_exists()
         log_groups = self.log_groups(api_ids)
+        executions = self.running_executions()
+        groups = self.lambda_security_groups()
 
         print(f"\nAccount {self.account}, Region {self.region}, environment '{self.env}':")
+        print(f"  running executions: {len(executions)} (stopped first, including answers waiting for review)")
         print(f"  stacks:            {', '.join(stacks) or 'none'}")
+        if groups and self.stack_name("Foundation") not in stacks:
+            for group_id in groups:
+                print(f"  left-behind security group: {group_id}"
+                      + (f", still held by {h} network interfaces" if (h := self.holders(group_id)) else ""))
         print(f"  vector indexes:    {', '.join(indexes) or 'none'}")
         if knowledge_base:
             print(f"  Knowledge Base:    {knowledge_base}, with its index; deleted with the Foundation stack")
@@ -251,6 +379,7 @@ class Teardown:
         if answer.strip() != self.account:
             sys.exit("Account ID didn't match; nothing deleted.")
 
+        self.stop_executions(executions)
         for short in STACKS:
             if short == "Foundation":
                 self.delete_vector_indexes()
@@ -272,9 +401,12 @@ class Teardown:
         for name in self.log_groups(api_ids):
             self.logs.delete_log_group(logGroupName=name)
             print(f"  deleted log group {name}")
+        self.delete_leftover_security_groups()
 
         print("\nDone. Kept on purpose: the VPC, CDK bootstrap, Bedrock model access and the API Gateway "
               "CloudWatch Logs role. Redeploy with the README's Getting Started steps.")
+        for item in self.left_behind:
+            print(f"\nLeft behind: {item}. See docs/runbooks/teardown-failures.md.")
 
 
 def main() -> None:
