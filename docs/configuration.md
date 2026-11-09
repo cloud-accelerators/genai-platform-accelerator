@@ -106,13 +106,24 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `serviceNetwork` | enum | `vpc` | Global only (infra) | Run the Lambdas in the VPC's private subnets (`vpc`) or outside any VPC (`public`) |
+| `agentcoreInVpc` | boolean | `true` | Global only (infra) | With `serviceNetwork: "vpc"`, run the Strands agent's AgentCore Runtime in the VPC too. Set `false` to run it on AgentCore's public network while the Lambdas stay in the VPC ([below](#keeping-the-agent-out-of-the-vpc)). Ignored with `public`, where `true` is refused |
 
 | `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
 |---|---|---|---|---|
-| `vpc` | Every Lambda and the AgentCore Runtime, except the authorizers, in the private subnets of `vpcId`, with one shared security group | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
+| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`, with one shared security group | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
 | `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev, sandbox and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
 
 With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
+
+### Keeping the agent out of the VPC
+
+`agentcoreInVpc: false` runs the AgentCore Runtime on AgentCore's public network, as it ran before FR-101, while every Lambda stays in the VPC. Its traffic to AWS services then uses their public endpoints (TLS, IAM-signed). It applies to the whole deployment: every use case that runs on the shared AgentCore Runtime gets the same network, while Strands use cases with their own agent Lambda follow `serviceNetwork`. Turn it off when:
+
+- AgentCore doesn't support the Availability Zone of one of your subnets, so the Orchestration deploy fails on the Runtime
+- you tear down and redeploy `vpc` environments often: AgentCore can hold the security group for up to 8 hours after a teardown ([Teardown and Network Clean-up Failures](runbooks/teardown-failures.md))
+- the agent's tools are on the internet, such as public MCP servers, so its traffic would leave through the NAT anyway.
+
+Changing it on a live deployment updates the Runtime in place.
 
 ### Choosing a combination
 

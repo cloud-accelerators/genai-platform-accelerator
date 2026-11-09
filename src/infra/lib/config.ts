@@ -116,6 +116,15 @@ export interface AcceleratorConfig {
    * network modes and the `opensearch` backend. Doesn't change how clients reach the API.
    */
   serviceNetwork?: "vpc" | "public";
+  /**
+   * Run the Strands agent's AgentCore Runtime in the VPC too, with `serviceNetwork`
+   * `vpc` (FR-102). Default `true`. Set `false` to run it on AgentCore's public
+   * network while the Lambdas stay in the VPC: for subnets in Availability Zones
+   * AgentCore doesn't support, to avoid AgentCore holding the security group for up
+   * to 8 hours after a teardown, or for an agent whose tools are on the internet.
+   * Ignored with `public`, where setting it `true` is refused.
+   */
+  agentcoreInVpc?: boolean;
   /** VPC ID from your Landing Zone. Required when `serviceNetwork` is `vpc`. */
   vpcId?: string;
   /** Two private subnet IDs for Lambda and ALB placement. Required when `serviceNetwork` is `vpc`. */
@@ -416,7 +425,7 @@ export function appName(config: Pick<AcceleratorConfig, "appName">): string {
  * combination that needs a VPC it won't have, or a `vpc` deployment with no `vpcId`.
  */
 export function serviceNetwork(
-  config: Pick<AcceleratorConfig, "serviceNetwork" | "vpcId" | "networkMode" | "vectorStoreBackend">,
+  config: Pick<AcceleratorConfig, "serviceNetwork" | "vpcId" | "networkMode" | "vectorStoreBackend" | "agentcoreInVpc">,
 ): "vpc" | "public" {
   const network = config.serviceNetwork ?? "vpc";
   if (network !== "vpc" && network !== "public") {
@@ -434,6 +443,9 @@ export function serviceNetwork(
     throw new Error(
       'serviceNetwork "public" can\'t use vectorStoreBackend "opensearch": the collection ' +
       "is reachable only through its VPC endpoint");
+  }
+  if (network === "public" && config.agentcoreInVpc === true) {
+    throw new Error('agentcoreInVpc can\'t be true with serviceNetwork "public": there\'s no VPC to run it in');
   }
   return network;
 }
