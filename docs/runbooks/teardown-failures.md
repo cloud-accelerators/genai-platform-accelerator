@@ -15,6 +15,7 @@ Commands use `eu-west-2`, the default `appName` (`genai-accelerator`) and the `d
 - It **stops running Step Functions executions** first, such as answers waiting for human review, so the state machines delete promptly.
 - It **deletes detached Lambda network interfaces** in the security group when the group's deletion fails, and retries.
 - If **AgentCore Runtime still holds interfaces** in the group, it finishes deleting the Foundation stack without the group, removes everything else, and ends by saying the group was left behind and why.
+- If an **earlier run already failed** on the group and AgentCore still holds it, it skips straight to deleting the stack without it.
 - On a **later run**, it deletes a left-behind group once nothing holds it.
 
 ---

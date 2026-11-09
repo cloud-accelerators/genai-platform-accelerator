@@ -202,7 +202,7 @@ Then check the account has an API Gateway CloudWatch Logs role for the Region, o
 
 ### 5. Deploy
 
-Deploy Foundation first, push the Strands agent's container image to the ECR repository it creates, then deploy the remaining stacks in order. On an x86 machine, add `--platform linux/arm64` to `docker build`.
+Deploy Foundation first, push the Strands agent's container image to the ECR repository it creates, then deploy the remaining stacks in order. If the image isn't there, the Orchestration deploy stops early, at `StrandsImageCheck`. On an x86 machine, add `--platform linux/arm64` to `docker build`.
 
 ```bash
 cd src/infra

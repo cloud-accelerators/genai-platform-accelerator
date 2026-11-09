@@ -403,7 +403,30 @@ export function loadConfig(env: string): AcceleratorConfig {
   if (!fs.existsSync(configPath)) {
     throw new Error(`Config file not found: ${configPath}\nCopy env.example.json to env.${env}.json`);
   }
-  return JSON.parse(fs.readFileSync(configPath, "utf-8")) as AcceleratorConfig;
+  const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+  checkNoQuotedBooleans(config);
+  return config as AcceleratorConfig;
+}
+
+/**
+ * Throws if any setting, at any depth, is the text "true" or "false" instead of
+ * a JSON true or false. JavaScript treats the text "false" as true, so a quoted
+ * "false" would silently turn a setting on.
+ */
+export function checkNoQuotedBooleans(value: unknown, path = ""): void {
+  if (typeof value === "string" && /^(true|false)$/i.test(value.trim())) {
+    throw new Error(
+      `${path} is the text "${value}", not ${value.trim().toLowerCase()}. ` +
+      `Remove the quotes in env.<env>.json: ${path.split(".").pop()?.replace(/\[\d+\]$/, "")}: ${value.trim().toLowerCase()}`);
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => checkNoQuotedBooleans(item, `${path}[${i}]`));
+  } else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      if (key.startsWith("_")) continue;   // _comment fields are free text
+      checkNoQuotedBooleans(child, path ? `${path}.${key}` : key);
+    }
+  }
 }
 
 /** `appName` when it isn't set. */

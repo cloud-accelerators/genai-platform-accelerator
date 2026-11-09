@@ -67,7 +67,7 @@ aws ecr get-login-password --region ${REGION} \
 docker push ${ECR_URI}:latest
 ```
 
-On a first deploy, stop here and carry on with the stack deploy order. The rest of this runbook is for updating an image that's already running.
+On a first deploy, stop here and carry on with the stack deploy order. If the image isn't in the repository, the Orchestration deploy fails early at `StrandsImageCheck` with `ImageNotFoundException`; push it and deploy again. The rest of this runbook is for updating an image that's already running.
 
 ---
 

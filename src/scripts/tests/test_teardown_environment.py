@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 from botocore.exceptions import ClientError, WaiterError
@@ -37,7 +37,8 @@ def teardown() -> Teardown:
     t.names = ResourceNames(CONFIG, t.account, t.region)
     t.cfn, t.ec2, t.sfn = MagicMock(), MagicMock(), MagicMock()
     t.left_behind = []
-    t.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "DELETE_FAILED"}]}
+    t.status = "CREATE_COMPLETE"   # the stack's status, as describe_stacks reports it
+    t.cfn.describe_stacks.side_effect = lambda **_: {"Stacks": [{"StackStatus": t.status}]}
     t.ec2.describe_security_groups.return_value = {"SecurityGroups": [{"GroupId": SG}]}
     return t
 
@@ -46,10 +47,19 @@ def failed_event(logical_id: str, reason: str = "resource sg-0123 has a dependen
     return {"LogicalResourceId": logical_id, "ResourceStatus": "DELETE_FAILED", "ResourceStatusReason": reason}
 
 
-def waiter_fails_then_succeeds(teardown: Teardown, failures: int) -> MagicMock:
-    """Make the delete waiter fail `failures` times, then succeed."""
+def waiter_fails_then_succeeds(teardown: Teardown, failures: int, status: str = "DELETE_FAILED") -> MagicMock:
+    """Make the delete waiter fail `failures` times, leaving the stack in `status`, then succeed."""
+    attempts = {"n": 0}
+
+    def wait(**_):
+        attempts["n"] += 1
+        if attempts["n"] <= failures:
+            teardown.status = status
+            raise WaiterError("w", "failed", {})
+        teardown.status = "DELETE_COMPLETE"
+
     waiter = MagicMock()
-    waiter.wait.side_effect = [WaiterError("w", "failed", {})] * failures + [None]
+    waiter.wait.side_effect = wait
     teardown.cfn.get_waiter.return_value = waiter
     return waiter
 
@@ -128,10 +138,25 @@ class TestDeleteFoundationWithHeldSecurityGroup:
             teardown.delete_stack("Orchestration")
 
     def test_stops_when_the_wait_runs_out(self, teardown):
-        waiter_fails_then_succeeds(teardown, failures=1)
-        teardown.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "DELETE_IN_PROGRESS"}]}
+        waiter_fails_then_succeeds(teardown, failures=1, status="DELETE_IN_PROGRESS")
         with pytest.raises(SystemExit, match="still DELETE_IN_PROGRESS"):
             teardown.delete_stack("Foundation")
+
+    def test_goes_straight_to_leaving_the_group_when_an_earlier_run_failed_on_it(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=0)
+        teardown.status = "DELETE_FAILED"
+        self.setup_events(teardown, failed_event("LambdaSecurityGroup0BD9FC99"))
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [agentcore_eni("eni-1")]}
+        teardown.delete_stack("Foundation")
+        assert teardown.cfn.delete_stack.call_args_list == [
+            call(StackName=FOUNDATION, RetainResources=["LambdaSecurityGroup0BD9FC99"])]
+
+    def test_retries_an_earlier_failure_for_any_other_reason(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=0)
+        teardown.status = "DELETE_FAILED"
+        self.setup_events(teardown, failed_event("KnowledgeBucketD7C8B00D", "bucket not empty"))
+        teardown.delete_stack("Foundation")
+        assert teardown.cfn.delete_stack.call_args_list == [call(StackName=FOUNDATION)]
 
     def test_uses_the_latest_event_per_resource(self, teardown):
         waiter_fails_then_succeeds(teardown, failures=1)
@@ -165,7 +190,7 @@ class TestLeftoverSecurityGroup:
         assert "8 hours" in teardown.left_behind[0]
 
     def test_leaves_a_live_deployments_group_alone(self, teardown):
-        teardown.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "UPDATE_COMPLETE"}]}
+        teardown.status = "UPDATE_COMPLETE"
         teardown.delete_leftover_security_groups()
         teardown.ec2.describe_security_groups.assert_not_called()
         teardown.ec2.delete_security_group.assert_not_called()
