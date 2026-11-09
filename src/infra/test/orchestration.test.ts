@@ -724,6 +724,25 @@ describe('AcceleratorOrchestrationStack with Bedrock Knowledge Bases', () => {
   });
 });
 
+describe('AcceleratorOrchestrationStack Step Functions throttle retries', () => {
+  // A throttled Lambda task never started, so retrying it is safe; without the
+  // retry one throttle failed the request or left it showing RUNNING
+  const template = build();
+  // Each definition is a Fn::Join of JSON text and tokens (ARNs inside string
+  // values); swapping each token for "X" gives JSON that parses
+  const states: Record<string, any> = Object.assign({}, ...Object.values(
+    template.findResources('AWS::StepFunctions::StateMachine')).map((sm: any) => {
+    const parts = sm.Properties.DefinitionString['Fn::Join'][1];
+    return JSON.parse(parts.map((p: unknown) => (typeof p === 'string' ? p : 'X')).join('')).States;
+  }));
+
+  it.each(['DispatchAgent', 'PostProcess', 'WriteAgentFailure', 'WriteHitlRecord',
+    'NotifyExpertAndWait', 'NotifyUserApproved', 'NotifyUserRejected'])('%s retries a Lambda throttle', (task) => {
+    const retry = (states[task].Retry ?? []).find((r: any) => r.ErrorEquals.includes('Lambda.TooManyRequestsException'));
+    expect(retry).toMatchObject({ IntervalSeconds: 1, BackoffRate: 2, MaxAttempts: 5, JitterStrategy: 'FULL' });
+  });
+});
+
 describe('AcceleratorOrchestrationStack Strands image check', () => {
   const template = build();
 
