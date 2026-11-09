@@ -246,20 +246,44 @@ describe('AcceleratorFoundationStack', () => {
     });
   });
 
-  describe('execute-api VPC endpoint private DNS', () => {
-    // Private DNS sends every *.execute-api address in the VPC to the endpoint,
-    // which blocks the Lambdas' WebSocket pushes in regional-waf mode
-    const executeApiEndpoint = (t: Template) => Object.values(t.findResources('AWS::EC2::VPCEndpoint'))
-      .find((r: any) => JSON.stringify(r.Properties.ServiceName).includes('execute-api')) as any;
+  describe('Interface VPC endpoints (ADR-021)', () => {
+    const services = (t: Template) => Object.values(t.findResources('AWS::EC2::VPCEndpoint'))
+      .filter((r: any) => r.Properties.VpcEndpointType === 'Interface')
+      .map((r: any) => JSON.stringify(r.Properties.ServiceName).match(/\.([a-z-]+)"/)![1])
+      .sort();
 
-    it('is off with regional-waf, so pushes reach the public WebSocket API', () => {
-      expect(executeApiEndpoint(template).Properties.PrivateDnsEnabled).toBe(false);
+    it('creates Bedrock Runtime, Textract and Comprehend by default (pre-validation is on)', () => {
+      expect(services(template)).toEqual(['bedrock-runtime', 'comprehend', 'textract']);
     });
 
-    it('is on with the private network modes, which need it to reach the private API', () => {
-      const privateTemplate = buildStack({ ...mockConfig, networkMode: 'private' });
-      expect(executeApiEndpoint(privateTemplate).Properties.PrivateDnsEnabled).toBe(true);
+    it('never creates Rekognition until requests can carry an image (FR-81)', () => {
+      const all = buildStack({ ...mockConfig, networkMode: 'private', enablePiiScrubbing: true });
+      expect(services(all)).not.toContain('rekognition');
     });
+
+    it('skips Comprehend when pre-validation and PII scrubbing are both off', () => {
+      const t = buildStack({ ...mockConfig, enablePreValidation: false, enablePiiScrubbing: false });
+      expect(services(t)).toEqual(['bedrock-runtime', 'textract']);
+    });
+
+    it('creates Comprehend for PII scrubbing alone', () => {
+      const t = buildStack({ ...mockConfig, enablePreValidation: false, enablePiiScrubbing: true });
+      expect(services(t)).toContain('comprehend');
+    });
+
+    it('skips execute-api with regional-waf, whose private DNS would block WebSocket pushes', () => {
+      expect(services(template)).not.toContain('execute-api');
+    });
+
+    it.each(['private', 'private-alb-waf'] as const)(
+      'creates execute-api with private DNS in %s mode, which needs it to reach the API',
+      (networkMode) => {
+        const t = buildStack({ ...mockConfig, networkMode });
+        const endpoint = Object.values(t.findResources('AWS::EC2::VPCEndpoint'))
+          .find((r: any) => JSON.stringify(r.Properties.ServiceName).includes('execute-api')) as any;
+        expect(endpoint.Properties.PrivateDnsEnabled).toBe(true);
+      },
+    );
   });
 
   describe('Bedrock Knowledge Base — bedrock-kb backend', () => {

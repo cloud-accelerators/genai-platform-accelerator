@@ -91,6 +91,8 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 | `private` | PRIVATE | None (LZ handles it) | No — clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
 | `private-alb-waf` | PRIVATE | On internal ALB | No — clients poll `GET /query/{requestId}` | Fully private + WAF required |
 
+The private modes also create the execute-api VPC endpoint (~$15/month), which `regional-waf` doesn't need.
+
 The WebSocket API (pushed async results and streamed tokens) isn't created in the private modes because API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it would be the deployment's one internet-facing endpoint. See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale.
 
 In `regional-waf`, AWS WAF protects the REST API but not the WebSocket API, which is reachable from the internet. What protects it is the `$connect` sign-in (the same JWT or SigV4 signing as the REST API), the router only pushing results to the caller's own connection, and its one client route, `$default`, which only replies with the connection ID. WAF's rate-based rules don't cover connection attempts. The stack sets no throttling on the WebSocket stage, so only API Gateway's account-wide limit applies.
@@ -261,7 +263,7 @@ Pre-validation gates, the LLM-as-Judge confidence threshold, and when to escalat
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. |
+| `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
 | `enableLlmJudge` | boolean | `true` | Global → per-use-case | Run LLM-as-Judge validation on every response |
 | `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | Minimum judge score (1–5) before HITL escalation is triggered |
 | `enableHitlEscalation` | boolean | `true` | Global → per-use-case | Escalate low-confidence responses to human review queue |
@@ -342,7 +344,7 @@ Nightly quality evaluation schedule, golden dataset location, and which strategy
 | `goldenDatasetS3Key` | string | `eval/golden-dataset.jsonl` | Global | S3 key of the golden dataset (JSONL: `question`, `ground_truth`, `contexts`). One dataset for the whole deployment; per-use-case datasets are FR-25 |
 | `evaluationMode` | `"ragas"` \| `"bedrock"` \| `"both"` \| `"disabled"` | `"ragas"` | Global | Which evaluation strategy to run nightly |
 | `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
-| `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Adds ~100–300 ms per audit write. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas. |
+| `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Adds ~100–300 ms per audit write. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas, and creates the Comprehend VPC endpoint (~$15/month) if pre-validation hasn't. |
 
 ### RAGAS vs Bedrock Model Evaluation
 

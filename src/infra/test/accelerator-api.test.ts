@@ -7,7 +7,10 @@ import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
 import { TEST_ENV } from './fixtures/stack-builder';
 
-function build(overrides: Partial<AcceleratorConfig> = {}): { template: Template; construct: AcceleratorApi } {
+function build(
+  overrides: Partial<AcceleratorConfig> = {},
+  executeApiVpcEndpointId: string | null = 'vpce-mock',
+): { template: Template; construct: AcceleratorApi } {
   const app = new cdk.App();
   const stack = new cdk.Stack(app, 'TestApi', { env: TEST_ENV });
   const userPool = new cognito.UserPool(stack, 'Pool');
@@ -15,7 +18,7 @@ function build(overrides: Partial<AcceleratorConfig> = {}): { template: Template
     config: { ...mockConfig, ...overrides },
     userPool,
     wafAclArn: 'arn:aws:wafv2:eu-west-1:123456789012:regional/webacl/accelerator-waf/abc',
-    executeApiVpcEndpointId: 'vpce-mock',
+    executeApiVpcEndpointId: executeApiVpcEndpointId ?? undefined,
   });
   // Orchestration normally adds the routes; one route satisfies CDK's
   // "authorizer must be attached" and "API must have a method" checks.
@@ -99,6 +102,14 @@ describe('AcceleratorApi', () => {
         })]),
       }),
     });
+  });
+
+  it('regional-waf needs no execute-api VPC endpoint (Foundation creates none)', () => {
+    expect(() => build({}, null)).not.toThrow();
+  });
+
+  it('private mode refuses to build without the execute-api VPC endpoint', () => {
+    expect(() => build({ networkMode: 'private' }, null)).toThrow(/execute-api VPC endpoint/);
   });
 
   it('iam mode uses SigV4 with no authorizer', () => {

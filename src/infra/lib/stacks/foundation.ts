@@ -27,7 +27,8 @@ export interface FoundationOutputs {
   openSearchCollectionArn?: string;
   openSearchCollectionEndpoint?: string;
   lambdaSg: ec2.SecurityGroup;
-  executeApiVpcEndpointId: string;
+  /** Set only in the private network modes, which are the only ones that create the endpoint. */
+  executeApiVpcEndpointId?: string;
   vpc: ec2.IVpc;
   useCaseRegistryTable: dynamodb.Table;
   conversationTable: dynamodb.Table;
@@ -172,62 +173,40 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       service: ec2.GatewayVpcEndpointAwsService.DYNAMODB,
     });
 
-    // Bedrock — Lambdas call this for inference and embeddings
-    new ec2.InterfaceVpcEndpoint(this, "BedrockRuntimeVpcEndpoint", {
-      vpc,
-      service: new ec2.InterfaceVpcEndpointService(
-        `com.amazonaws.${this.region}.bedrock-runtime`, 443
-      ),
-      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      securityGroups: [lambdaSg],
-      privateDnsEnabled: true,
-    });
+    // Interface endpoints cost about $15/month each in two AZs, so each is
+    // created only when a setting uses it (ADR-021). Without one, calls to that
+    // service leave through the NAT instead.
+    const interfaceEndpoint = (id: string, service: string) =>
+      new ec2.InterfaceVpcEndpoint(this, id, {
+        vpc,
+        service: new ec2.InterfaceVpcEndpointService(`com.amazonaws.${this.region}.${service}`, 443),
+        subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+        securityGroups: [lambdaSg],
+        privateDnsEnabled: true,
+      });
 
-    // execute-api — required for private API Gateway; also used by internal callers.
-    // Private DNS sends every *.execute-api address in the VPC to this endpoint,
-    // which only serves private APIs, so it's on only in the private network
-    // modes. With regional-waf it would block the Lambdas' calls to the public
-    // WebSocket API's @connections endpoint (403), so pushed results never arrive.
-    const executeApiEndpoint = new ec2.InterfaceVpcEndpoint(this, "ExecuteApiVpcEndpoint", {
-      vpc,
-      service: new ec2.InterfaceVpcEndpointService(
-        `com.amazonaws.${this.region}.execute-api`, 443
-      ),
-      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      securityGroups: [lambdaSg],
-      privateDnsEnabled: props.config.networkMode !== "regional-waf",
-    });
+    // Bedrock (inference and embeddings) and Textract (ingestion's PDF text
+    // extraction) are used by every deployment.
+    interfaceEndpoint("BedrockRuntimeVpcEndpoint", "bedrock-runtime");
+    interfaceEndpoint("TextractVpcEndpoint", "textract");
 
-    // Pre-validation services — Rekognition, Comprehend, Textract.
-    // Without these endpoints, pre-validation traffic exits via NAT Gateway and
-    // document content (potentially PII) traverses the public internet path.
-    new ec2.InterfaceVpcEndpoint(this, "RekognitionVpcEndpoint", {
-      vpc,
-      service: new ec2.InterfaceVpcEndpointService(
-        `com.amazonaws.${this.region}.rekognition`, 443
-      ),
-      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      securityGroups: [lambdaSg],
-      privateDnsEnabled: true,
-    });
-    new ec2.InterfaceVpcEndpoint(this, "ComprehendVpcEndpoint", {
-      vpc,
-      service: new ec2.InterfaceVpcEndpointService(
-        `com.amazonaws.${this.region}.comprehend`, 443
-      ),
-      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      securityGroups: [lambdaSg],
-      privateDnsEnabled: true,
-    });
-    new ec2.InterfaceVpcEndpoint(this, "TextractVpcEndpoint", {
-      vpc,
-      service: new ec2.InterfaceVpcEndpointService(
-        `com.amazonaws.${this.region}.textract`, 443
-      ),
-      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      securityGroups: [lambdaSg],
-      privateDnsEnabled: true,
-    });
+    // execute-api is needed only by a private API, which is reachable only
+    // through it. regional-waf gets no endpoint: its private DNS would also send
+    // the Lambdas' calls to the public WebSocket API's @connections endpoint to
+    // it, which serves only private APIs (403), so pushed results never arrive.
+    const executeApiEndpoint = props.config.networkMode === "regional-waf"
+      ? undefined
+      : interfaceEndpoint("ExecuteApiVpcEndpoint", "execute-api");
+
+    // Comprehend is called by pre-validation (language and PII checks) and PII
+    // scrubbing of the audit log. Keeping it in the VPC keeps query text off the
+    // NAT path when either is on.
+    if ((props.config.enablePreValidation ?? true) || (props.config.enablePiiScrubbing ?? false)) {
+      interfaceEndpoint("ComprehendVpcEndpoint", "comprehend");
+    }
+
+    // No Rekognition endpoint: pre-validation's image check can't be reached
+    // until requests can carry an image (FR-81), which should add it back.
 
     // ── OpenSearch Serverless (optional vector store for RAG) ───────────────
     // Created only when vectorStoreBackend === "opensearch". A collection bills a
@@ -480,7 +459,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       openSearchCollectionArn,
       openSearchCollectionEndpoint,
       lambdaSg,
-      executeApiVpcEndpointId: executeApiEndpoint.vpcEndpointId,
+      executeApiVpcEndpointId: executeApiEndpoint?.vpcEndpointId,
       vpc,
       useCaseRegistryTable,
       conversationTable,

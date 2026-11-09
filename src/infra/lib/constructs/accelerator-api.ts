@@ -16,7 +16,8 @@ export interface AcceleratorApiProps {
   config: AcceleratorConfig;
   userPool: cognito.IUserPool;
   wafAclArn: string;
-  executeApiVpcEndpointId: string;
+  /** The execute-api VPC endpoint. Required in the private network modes, unused in `regional-waf`. */
+  executeApiVpcEndpointId?: string;
 }
 
 /**
@@ -52,19 +53,22 @@ export class AcceleratorApi extends Construct {
       retention: logs.RetentionDays.ONE_YEAR,
     });
 
-    const executeApiEndpoint = ec2.InterfaceVpcEndpoint.fromInterfaceVpcEndpointAttributes(
-      this, "ExecuteApiEndpointRef", {
-        vpcEndpointId: props.executeApiVpcEndpointId,
-        port: 443,
-      }
-    );
+    const executeApiVpcEndpointId = props.executeApiVpcEndpointId;
+    if (networkMode !== "regional-waf" && !executeApiVpcEndpointId) {
+      throw new Error(`networkMode ${networkMode} needs the execute-api VPC endpoint, but none was passed`);
+    }
 
     const api = new apigateway.RestApi(this, "AcceleratorApi", {
       restApiName: names.name("api"),
       description: `GenAI Accelerator API (${networkMode})`,
       endpointConfiguration: networkMode === "regional-waf"
         ? { types: [apigateway.EndpointType.REGIONAL] }
-        : { types: [apigateway.EndpointType.PRIVATE], vpcEndpoints: [executeApiEndpoint] },
+        : {
+          types: [apigateway.EndpointType.PRIVATE],
+          vpcEndpoints: [ec2.InterfaceVpcEndpoint.fromInterfaceVpcEndpointAttributes(
+            this, "ExecuteApiEndpointRef", { vpcEndpointId: executeApiVpcEndpointId!, port: 443 },
+          )],
+        },
       // Private modes: deny requests not via the execute-api VPC endpoint. The ALLOW
       // statement is required; private APIs need both DENY and ALLOW evaluated.
       // regional-waf has no resource policy: a REGIONAL API can't be reached through
@@ -79,7 +83,7 @@ export class AcceleratorApi extends Construct {
             resources: ["execute-api:/*"],
             conditions: {
               StringNotEquals: {
-                "aws:sourceVpce": props.executeApiVpcEndpointId,
+                "aws:sourceVpce": executeApiVpcEndpointId,
               },
             },
           }),

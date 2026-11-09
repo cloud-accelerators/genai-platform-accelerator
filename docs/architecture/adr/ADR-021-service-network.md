@@ -77,6 +77,10 @@ Moving a live deployment from `"vpc"` to `"public"` removes the security group t
 
 - A deployment with no internet egress at all, with endpoints for every service used, is FR-75. It's the opposite trade-off to this ADR, and would be a separate option.
 
+## Updates
+
+- **Update (09-11-2026):** Part A is built. Comprehend's endpoint follows the CDK settings at deploy time: if pre-validation is off then and later turned on through AppConfig, its Comprehend calls leave through the NAT until a deploy with it on. Part B isn't built yet, so the status stays Proposed.
+
 ## Alternatives considered
 
 - **Remove the VPC entirely.** Rejected: organisations that require private networking, and the private network modes and OpenSearch Serverless, need it.
