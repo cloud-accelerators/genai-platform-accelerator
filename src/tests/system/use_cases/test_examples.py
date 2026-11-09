@@ -40,7 +40,12 @@ def test_hr_summarizer_answers_as_a_standalone_use_case(api):
 
 
 def test_pipeline_chains_retrieval_and_formatting(api):
-    result = api.ask("hr-policy-with-summary", CARRY_OVER)
+    # The use case keeps its cache on; a cached answer joins the conversation,
+    # so asking again in it runs the pipeline
+    session = uuid.uuid4().hex
+    result = api.ask("hr-policy-with-summary", CARRY_OVER, session_id=session)
+    if result.get("cached"):
+        result = api.ask("hr-policy-with-summary", CARRY_OVER, session_id=session)
     assert result["status"] == "COMPLETED", result
     assert _answered(result) and "5" in result["answer"], result.get("answer")
 
