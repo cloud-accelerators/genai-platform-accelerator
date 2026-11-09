@@ -79,3 +79,62 @@ def test_agentcore_error_status_or_empty_body_is_an_error():
         result = invoke_agentcore_runtime(client, RUNTIME_ARN, {}, "s" * 32)
         assert result["error"] == "AgentCore Runtime returned no result"
         assert result["answer"] == ""
+
+
+# ── Throttling ────────────────────────────────────────────────────────────────
+
+def _throttle(code: str = "TooManyRequestsException"):
+    from botocore.exceptions import ClientError
+    return ClientError({"Error": {"Code": code, "Message": "Rate Exceeded."}}, "Invoke")
+
+
+def _no_sleep(monkeypatch) -> list:
+    sleeps: list = []
+    monkeypatch.setattr("utils._time.sleep", sleeps.append)
+    return sleeps
+
+
+def test_runtime_lambda_throttle_is_retried_with_back_off(monkeypatch):
+    from utils import invoke_runtime_lambda
+    sleeps = _no_sleep(monkeypatch)
+    ok = _lambda_client({"answer": "ok"}).invoke.return_value
+    client = MagicMock()
+    client.invoke.side_effect = [_throttle(), _throttle(), ok]
+    assert invoke_runtime_lambda(client, "fn", {}) == {"answer": "ok"}
+    assert client.invoke.call_count == 3
+    assert len(sleeps) == 2 and sleeps[0] < sleeps[1]
+
+
+def test_runtime_lambda_throttle_that_never_clears_is_raised(monkeypatch):
+    import pytest
+    from botocore.exceptions import ClientError
+    from utils import invoke_runtime_lambda
+    _no_sleep(monkeypatch)
+    client = MagicMock()
+    client.invoke.side_effect = _throttle()
+    with pytest.raises(ClientError):
+        invoke_runtime_lambda(client, "fn", {})
+    assert client.invoke.call_count == 5
+
+
+def test_runtime_lambda_other_errors_are_not_retried(monkeypatch):
+    # A read timeout or access error may mean the run started; never run it twice
+    import pytest
+    from botocore.exceptions import ClientError
+    from utils import invoke_runtime_lambda
+    sleeps = _no_sleep(monkeypatch)
+    client = MagicMock()
+    client.invoke.side_effect = _throttle("AccessDeniedException")
+    with pytest.raises(ClientError):
+        invoke_runtime_lambda(client, "fn", {})
+    assert client.invoke.call_count == 1 and sleeps == []
+
+
+def test_agentcore_throttle_is_retried(monkeypatch):
+    from utils import invoke_agentcore_runtime
+    _no_sleep(monkeypatch)
+    ok = _agentcore_client(json.dumps({"answer": "ok"}).encode()).invoke_agent_runtime.return_value
+    client = MagicMock()
+    client.invoke_agent_runtime.side_effect = [_throttle("ThrottlingException"), ok]
+    assert invoke_agentcore_runtime(client, RUNTIME_ARN, {}, "s" * 32) == {"answer": "ok"}
+    assert client.invoke_agent_runtime.call_count == 2

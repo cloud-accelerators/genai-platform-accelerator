@@ -101,7 +101,7 @@ These are the parameters the platform is designed for. They haven't been load-te
 Size a deployment by requests a second, not users:
 
 1. **Requests a second** = active users in the busiest hour × questions per user in that hour ÷ 3,600.
-2. **Lambda concurrency** ≈ requests a second × seconds per answer × 2–3, because a sync query keeps the runtime router and the runtime running throughout, and retrieval and the judge part of the time. Compare it with the account's Lambda concurrent executions quota: 1,000 by default, often lower in a new account.
+2. **Lambda concurrency** ≈ requests a second × seconds per answer × 2–3, because a sync query keeps the runtime router and the runtime running throughout, and retrieval and the judge part of the time. Compare it with the account's Lambda concurrent executions quota: 1,000 by default, and as low as 10 in a new account. At the quota, a runtime or pipeline step that Lambda refuses is retried for about 8 seconds (counted by the `RuntimeInvokeThrottled` metric); if it's still refused, that request fails, so raise the quota rather than rely on the retry.
 3. **Model tokens a minute** ≈ requests a second × 60 × (1 − cache hit rate) × tokens per answer, counting the judge's call as well as the answer's. Compare it with the account's Bedrock tokens-per-minute and requests-per-minute quotas for each configured model and inference profile.
 
 Both quotas can be raised through Service Quotas; ask well before go-live, since an increase isn't immediate.
