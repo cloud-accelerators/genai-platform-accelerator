@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.20 — 09-11-2026
+**Version:** 1.21 — 09-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -27,12 +27,13 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.18 | 09-11-2026 | Added FR-100 (caller identity behind the internal ALB): in `private-alb-waf`, every user signed in at the ALB counts as one caller. FR-31 set to Partial |
 | 1.19 | 09-11-2026 | Added FR-101 (every Lambda and the AgentCore Runtime in the VPC): `serviceNetwork: "vpc"` left the Knowledge and Observability Lambdas and the AgentCore Runtime outside it |
 | 1.20 | 09-11-2026 | Added FR-102 (keeping the AgentCore Runtime out of the VPC) and FR-103 (each use case choosing its agent's network) |
+| 1.21 | 09-11-2026 | Added FR-104 (private and custom models) |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
-**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-104; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
+**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-105; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
 
 **Order.** Rows in every table are in ID order, so a new requirement is always the last row of its phase's table, and a requirement that changes phase goes to its place by ID in the new table. A change of priority doesn't move a row. The revision history names the IDs each version adds; [2. Phasing & Priorities](#2-phasing--priorities) says what comes first.
 
@@ -283,6 +284,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-86 | Users' access to their own data | **Must:** let a user get a copy of the data held about them: conversation turns, audit records, reviews of their questions and AgentCore Memory. **Why:** GDPR Article 15 gives users a right of access, which the deployer must answer within a month; today an operator would have to query several stores by hand. **Gap:** erasure exists for conversations (FR-29), but nothing exports a user's data. Add an endpoint or an operator script that collects it. | Medium | Not&nbsp;started |
 | FR-87 | Cost per use case | **Must:** report the estimated cost of each use case per day and per month, from its token use and the model's price, for chargeback. **Why:** a shared platform is usually paid for by the teams that use it, and each business owner needs to see what their use case costs. **Gap:** every audit record already holds the use case, model and token counts, but nothing turns them into cost. Add a report (a dashboard or a scheduled export) with configurable model prices. FR-47 is the related alarm on total spend. | Medium | Not&nbsp;started |
 | FR-103 | Each use case choosing its agent's network | **Must:** let a use case choose whether its agent runs on an AgentCore Runtime in the VPC or on the public network, with `agentcoreInVpc` (FR-102) as the deployment default. **Why:** a deployment has one shared AgentCore Runtime, so every use case on it gets the same network; one that handles sensitive data and one that calls public tools can't each have what suits it. **Gap:** deploy a second Runtime from the same image on the other network, add a registry field to choose between them, and have the agent dispatcher pick the matching one. Build only when a deployment needs both. | Low | Not&nbsp;started |
+| FR-104 | Private and custom models | **Must:** let a deployment answer, and judge answers, with a model of its own: first one hosted by Bedrock (Custom Model Import, such as a fine-tuned Llama, Mistral or Qwen, or a Bedrock Marketplace model); later one on its own endpoint in AWS (SageMaker, or vLLM on EKS or EC2); last, one outside AWS. **Why:** some organisations can't send their data to a third-party model, need a model they fine-tuned, or must run models on infrastructure they control. **Gap:** the platform calls models only through the Bedrock Converse API with Bedrock model IDs. A Bedrock-hosted model needs its ARN accepted as `bedrockModelId` or `judgeModelId`, IAM for it, and a check that it supports Converse, tool use and streaming. An endpoint of your own needs a model provider interface beside Bedrock (inference, streaming, token counts for budgets, failover), with an ADR, and Bedrock Guardrails applied through the standalone ApplyGuardrail API. Training a model stays out of scope ([design envelope](design-envelope.md#what-it-is-not)). | Low | Not&nbsp;started |
 
 ## 8. Non-Functional Requirements
 
