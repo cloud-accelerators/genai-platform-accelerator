@@ -57,7 +57,8 @@ def _build_messages(query: str, context_text: str,
     History is injected as prior turns; current query appends at end.
     `step_context` is a pipeline's earlier steps and this step's task. It goes
     with the documents, outside guardContent, so the guardrail doesn't check
-    the platform's own instructions as user input.
+    the platform's own instructions as user input. An empty `context_text`
+    leaves the documents block out.
     """
     messages = list(history)  # prior turns: [{role, content: [{text}]}, ...]
     # Only the question goes in guardContent, so the guardrail anonymises PII the
@@ -67,7 +68,7 @@ def _build_messages(query: str, context_text: str,
     messages.append({
         "role": "user",
         "content": [
-            {"text": f"Context documents:\n{context_text}\n\n"},
+            *([{"text": f"Context documents:\n{context_text}\n\n"}] if context_text else []),
             *([{"text": f"{step_context}\n\n"}] if step_context else []),
             {"guardContent": {"text": {"text": f"Question: {query}"}}},
         ],
@@ -123,9 +124,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
         metrics.add_metric("RAGChunksRetrieved", MetricUnit.Count, len(chunks))
 
         # For hierarchical chunks, prefer parent context when available
-        context_text = _build_context(chunks)
-        messages     = _build_messages(query, context_text, history,
-                                       event.get("stepContext") or "")
+        step_context = event.get("stepContext") or ""
+        # A pipeline step with nothing in its own index, such as a formatting
+        # step, works from the earlier steps alone. Telling it "No relevant
+        # documents found" as well made it refuse when the conversation history
+        # held the same question, so the documents block is left out.
+        context_text = _build_context(chunks) if chunks or not step_context else ""
+        messages     = _build_messages(query, context_text, history, step_context)
 
         # Inference — streaming or sync
         if enable_streaming and connection_id:

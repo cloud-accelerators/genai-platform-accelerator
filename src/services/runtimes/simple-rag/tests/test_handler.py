@@ -137,6 +137,42 @@ def test_build_messages_keeps_pipeline_step_context_out_of_the_guarded_question(
     assert "guardContent" not in content[1]
     assert content[2]["guardContent"]["text"]["text"] == "Question: Can I carry over leave?"
 
+def test_build_messages_leaves_out_an_empty_documents_block():
+    import handler
+    content = handler._build_messages("Can I carry over leave?", "", [],
+                                      "--- Context from previous steps ---\nDraft\n---")[-1]["content"]
+    assert len(content) == 2
+    assert "Context documents" not in content[0]["text"]
+    assert "Context from previous steps" in content[0]["text"]
+
+def _content_sent(monkeypatch, rag_response, step_context=""):
+    """The user message the handler sends to the model."""
+    import handler
+    captured = {}
+    def fake_invoke(**kwargs):
+        captured["messages"] = kwargs["messages"]
+        return MODEL_RESPONSE
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: rag_response)
+    event = {**_event(), "stepContext": step_context}
+    with patch("handler.invoke_model", side_effect=fake_invoke):
+        handler.handler(event, _ctx())
+    return " ".join(part.get("text", "") for part in captured["messages"][-1]["content"])
+
+def test_pipeline_step_without_documents_works_from_the_earlier_steps(monkeypatch):
+    # "No relevant documents found" next to the draft made a formatting step refuse
+    sent = _content_sent(monkeypatch, {"chunks": [], "sources": []},
+                         step_context="--- Context from previous steps ---\nDraft answer\n---")
+    assert "No relevant documents" not in sent
+    assert "Draft answer" in sent
+
+def test_pipeline_step_with_documents_still_gets_them(monkeypatch):
+    sent = _content_sent(monkeypatch, RAG_RESPONSE, step_context="--- Context from previous steps ---\nDraft\n---")
+    assert "Context documents" in sent and "Draft" in sent
+
+def test_use_case_without_documents_is_still_told_none_were_found(monkeypatch):
+    # Outside a pipeline, the placeholder is what makes the model say it doesn't know
+    assert "No relevant documents found" in _content_sent(monkeypatch, {"chunks": [], "sources": []})
+
 def test_build_messages_with_no_history():
     import handler
     messages = handler._build_messages("Single question?", "Context", [])
