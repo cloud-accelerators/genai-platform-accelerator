@@ -135,8 +135,9 @@ cd src/infra && npm run lint
 # 3. Python lint
 ruff check src/
 
-# 4. Python unit tests
+# 4. Python unit tests (Lambdas, then the scripts)
 cd src/services && pytest . -v --tb=short
+pytest src/scripts/tests -v --tb=short
 
 # 5. CDK unit tests
 cd src/infra && npm test
@@ -203,6 +204,7 @@ fi
 ruff check src/
 pip install -q -r requirements-dev.txt
 (cd src/services && pytest . -q --tb=short)
+pytest src/scripts/tests -q --tb=short -p no:cacheprovider
 (cd src/infra && npm test --silent)
 (cd src/frontend/hitl-review && npm test --silent && npm run build --silent)
 (cd src/frontend/use-case-chat && npm test --silent && npm run build --silent)
@@ -262,7 +264,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 | Job | What it does |
 |---|---|
 | `lint` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` |
-| `test` | `pytest src/services/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
+| `test` | `pytest src/services/` and `pytest src/scripts/tests/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
 | `security` | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit`, plus [Semgrep](https://semgrep.dev) (static analysis of the TypeScript and Python) and [gitleaks](https://github.com/gitleaks/gitleaks) (secrets committed by mistake) |
 | `synth` | `cdk synth --context env=ci` against the example config, with [cdk-nag](https://github.com/cdklabs/cdk-nag) `AwsSolutionsChecks` applied — any unsuppressed finding fails the job |
 

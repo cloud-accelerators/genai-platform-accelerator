@@ -1,0 +1,171 @@
+"""Tests for teardown_environment.py: the stuck-resource handling, with mocked AWS clients."""
+
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from botocore.exceptions import ClientError, WaiterError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from resource_names import ResourceNames  # noqa: E402
+from teardown_environment import Teardown  # noqa: E402
+
+CONFIG = {"appName": "gen-ai-accelerator"}
+FOUNDATION = "GenAiAcceleratorFoundation-dev"
+SG = "sg-0123"
+
+
+def client_error(code: str) -> ClientError:
+    return ClientError({"Error": {"Code": code, "Message": code}}, "op")
+
+
+def lambda_eni(eni_id: str, status: str) -> dict:
+    return {"NetworkInterfaceId": eni_id, "Status": status, "InterfaceType": "lambda",
+            "Description": "AWS Lambda VPC ENI-gen-ai-accelerator-pre-validation"}
+
+
+def agentcore_eni(eni_id: str) -> dict:
+    return {"NetworkInterfaceId": eni_id, "Status": "in-use", "InterfaceType": "agentic_ai", "Description": ""}
+
+
+@pytest.fixture
+def teardown() -> Teardown:
+    """A Teardown with every AWS client mocked."""
+    t = Teardown.__new__(Teardown)
+    t.env, t.region, t.account, t.dry_run, t.config = "dev", "eu-west-2", "123456789012", False, CONFIG
+    t.names = ResourceNames(CONFIG, t.account, t.region)
+    t.cfn, t.ec2, t.sfn = MagicMock(), MagicMock(), MagicMock()
+    t.left_behind = []
+    t.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "DELETE_FAILED"}]}
+    t.ec2.describe_security_groups.return_value = {"SecurityGroups": [{"GroupId": SG}]}
+    return t
+
+
+def failed_event(logical_id: str, reason: str = "resource sg-0123 has a dependent object") -> dict:
+    return {"LogicalResourceId": logical_id, "ResourceStatus": "DELETE_FAILED", "ResourceStatusReason": reason}
+
+
+def waiter_fails_then_succeeds(teardown: Teardown, failures: int) -> MagicMock:
+    """Make the delete waiter fail `failures` times, then succeed."""
+    waiter = MagicMock()
+    waiter.wait.side_effect = [WaiterError("w", "failed", {})] * failures + [None]
+    teardown.cfn.get_waiter.return_value = waiter
+    return waiter
+
+
+class TestStopExecutions:
+    def test_stops_each_running_execution(self, teardown):
+        teardown.stop_executions(["arn:x:execution:sm:a", "arn:x:execution:sm:b"])
+        assert teardown.sfn.stop_execution.call_count == 2
+
+    def test_ignores_an_execution_that_already_ended(self, teardown):
+        teardown.sfn.stop_execution.side_effect = client_error("ExecutionDoesNotExist")
+        teardown.stop_executions(["arn:x:execution:sm:a"])   # no exception
+
+    def test_finds_running_executions_of_the_deployments_state_machines_only(self, teardown):
+        machines, executions = MagicMock(), MagicMock()
+        machines.paginate.return_value = [{"stateMachines": [
+            {"name": "gen-ai-accelerator-hitl-workflow", "stateMachineArn": "arn:hitl"},
+            {"name": "someone-elses-workflow", "stateMachineArn": "arn:other"}]}]
+        executions.paginate.return_value = [{"executions": [{"executionArn": "arn:hitl:exec1"}]}]
+        teardown.sfn.get_paginator.side_effect = lambda op: machines if op == "list_state_machines" else executions
+        assert teardown.running_executions() == ["arn:hitl:exec1"]
+        executions.paginate.assert_called_once_with(stateMachineArn="arn:hitl", statusFilter="RUNNING")
+
+
+class TestDetachedLambdaInterfaces:
+    def test_deletes_only_detached_lambda_interfaces(self, teardown):
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [
+            lambda_eni("eni-detached", "available"), lambda_eni("eni-attached", "in-use"), agentcore_eni("eni-ac")]}
+        teardown.delete_detached_lambda_interfaces(SG)
+        teardown.ec2.delete_network_interface.assert_called_once_with(NetworkInterfaceId="eni-detached")
+
+    def test_ignores_one_lambda_deleted_first(self, teardown):
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [lambda_eni("eni-1", "available")]}
+        teardown.ec2.delete_network_interface.side_effect = client_error("InvalidNetworkInterfaceID.NotFound")
+        teardown.delete_detached_lambda_interfaces(SG)   # no exception
+
+    def test_names_what_holds_the_group(self, teardown):
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [
+            agentcore_eni("eni-1"), agentcore_eni("eni-2"), lambda_eni("eni-3", "in-use")]}
+        assert teardown.holders(SG) == "2 AgentCore Runtime, 1 Lambda (in-use)"
+
+
+class TestDeleteFoundationWithHeldSecurityGroup:
+    def setup_events(self, teardown, *events):
+        teardown.cfn.describe_stack_events.return_value = {"StackEvents": list(events)}
+
+    def test_deletes_without_the_group_while_agentcore_holds_it(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        self.setup_events(teardown, failed_event("LambdaSecurityGroup0BD9FC99"))
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [agentcore_eni("eni-1")]}
+        teardown.delete_stack("Foundation")
+        assert teardown.cfn.delete_stack.call_args_list[-1].kwargs == {
+            "StackName": FOUNDATION, "RetainResources": ["LambdaSecurityGroup0BD9FC99"]}
+
+    def test_retries_normally_once_the_lambda_interfaces_are_cleared(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        self.setup_events(teardown, failed_event("LambdaSecurityGroup0BD9FC99"))
+        teardown.ec2.describe_network_interfaces.side_effect = [
+            {"NetworkInterfaces": [lambda_eni("eni-1", "available")]},   # cleared here
+            {"NetworkInterfaces": []},                                    # then nothing holds the group
+        ]
+        teardown.delete_stack("Foundation")
+        teardown.ec2.delete_network_interface.assert_called_once_with(NetworkInterfaceId="eni-1")
+        assert teardown.cfn.delete_stack.call_args_list[-1].kwargs == {"StackName": FOUNDATION}
+
+    def test_stops_on_any_other_failure(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        self.setup_events(teardown, failed_event("KnowledgeBucketD7C8B00D", "bucket not empty"))
+        with pytest.raises(SystemExit, match="KnowledgeBucketD7C8B00D: bucket not empty"):
+            teardown.delete_stack("Foundation")
+
+    def test_a_held_group_in_another_stack_is_not_skipped(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        self.setup_events(teardown, failed_event("LambdaSecurityGroup0BD9FC99"))
+        with pytest.raises(SystemExit):
+            teardown.delete_stack("Orchestration")
+
+    def test_stops_when_the_wait_runs_out(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        teardown.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "DELETE_IN_PROGRESS"}]}
+        with pytest.raises(SystemExit, match="still DELETE_IN_PROGRESS"):
+            teardown.delete_stack("Foundation")
+
+    def test_uses_the_latest_event_per_resource(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        # newest first: the bucket failed before but has since deleted
+        self.setup_events(teardown,
+                          failed_event("LambdaSecurityGroup0BD9FC99"),
+                          {"LogicalResourceId": "KnowledgeBucketD7C8B00D", "ResourceStatus": "DELETE_COMPLETE"},
+                          failed_event("KnowledgeBucketD7C8B00D", "bucket not empty"))
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [agentcore_eni("eni-1")]}
+        teardown.delete_stack("Foundation")
+        assert teardown.cfn.delete_stack.call_args_list[-1].kwargs["RetainResources"] == ["LambdaSecurityGroup0BD9FC99"]
+
+
+class TestLeftoverSecurityGroup:
+    def no_foundation(self, teardown):
+        teardown.cfn.describe_stacks.side_effect = client_error("ValidationError")
+
+    def test_deletes_it_once_nothing_holds_it(self, teardown):
+        self.no_foundation(teardown)
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": []}
+        teardown.delete_leftover_security_groups()
+        teardown.ec2.delete_security_group.assert_called_once_with(GroupId=SG)
+        assert teardown.left_behind == []
+
+    def test_reports_it_while_agentcore_holds_it(self, teardown):
+        self.no_foundation(teardown)
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [agentcore_eni("eni-1")]}
+        teardown.delete_leftover_security_groups()
+        teardown.ec2.delete_security_group.assert_not_called()
+        assert "held by 1 AgentCore Runtime" in teardown.left_behind[0]
+        assert "8 hours" in teardown.left_behind[0]
+
+    def test_leaves_a_live_deployments_group_alone(self, teardown):
+        teardown.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "UPDATE_COMPLETE"}]}
+        teardown.delete_leftover_security_groups()
+        teardown.ec2.describe_security_groups.assert_not_called()
+        teardown.ec2.delete_security_group.assert_not_called()

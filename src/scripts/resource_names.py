@@ -77,6 +77,16 @@ class ResourceNames:
         return f"{self.prefix}-bedrock-kb"
 
     @property
+    def state_machines(self) -> list[str]:
+        """The Step Functions state machines the Orchestration stack creates."""
+        return [f"{self.prefix}-hitl-workflow", f"{self.prefix}-agent-execution"]
+
+    @property
+    def lambda_security_group(self) -> str:
+        """The security group the Foundation stack creates with serviceNetwork "vpc"."""
+        return f"{self.prefix}-lambda-sg"
+
+    @property
     def user_pool(self) -> str:
         """The Cognito user pool the Security stack creates."""
         return f"{self.prefix}-users"

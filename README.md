@@ -285,7 +285,7 @@ python src/scripts/teardown_environment.py dev            # dry run: lists what 
 python src/scripts/teardown_environment.py dev --delete   # deletes, after you type the account ID
 ```
 
-What it deletes and keeps: [Removing a deployment](docs/guides/deployment.md#removing-a-deployment).
+What it deletes and keeps: [Removing a deployment](docs/guides/deployment.md#removing-a-deployment). If it stalls or leaves the security group behind: [Teardown and Network Clean-up Failures](docs/runbooks/teardown-failures.md).
 
 ---
 
@@ -318,7 +318,7 @@ aws-genai-accelerator/
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
 │   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
 │   ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
-│   └── runbooks/                    ← Operational runbooks (14 topics)
+│   └── runbooks/                    ← Operational runbooks (15 topics)
 │
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
@@ -353,6 +353,7 @@ aws-genai-accelerator/
     │   ├── hooks/pre-push           ← The verification gate, run before every push (see CONTRIBUTING)
     │   ├── seed_knowledge_base.py   ← Manual KB seeding CLI
     │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
+    │   ├── tests/                   ← Unit tests for the scripts (pytest, mocked AWS clients)
     │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
     │
     └── services/
@@ -511,7 +512,7 @@ Deploying and removing a deployment: [docs/guides/deployment.md](docs/guides/dep
 
 Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-022)
 
-Operational runbooks: [docs/runbooks/](docs/runbooks/README.md) — 14 runbooks for what goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents and failed deploys.
+Operational runbooks: [docs/runbooks/](docs/runbooks/README.md) — 15 runbooks for what goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns.
 
 ---
 
