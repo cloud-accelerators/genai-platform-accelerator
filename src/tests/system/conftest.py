@@ -1,0 +1,238 @@
+"""
+Shared setup for the system tests, which run against a deployed environment.
+
+Run them from the repository root, with AWS credentials for the deployment's
+account:
+
+    pytest src/tests/system/smoke --env dev -v
+
+The fixtures here find the deployment from its config and stack outputs, refuse
+to run while any stack is deploying (or against prod without --allow-prod),
+sign in the test user, register the test use cases and upload the test
+documents. See docs/guides/testing.md.
+"""
+
+import json
+import secrets
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+import boto3
+import pytest
+from botocore.exceptions import ClientError
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "src" / "scripts"))
+from get_test_token import get_id_token  # noqa: E402
+from resource_names import ResourceNames, stack_name  # noqa: E402
+
+DATA = Path(__file__).parent / "data"
+SECRETS = Path.home() / ".accelerator"
+TEST_USER = "smoke-test@example.com"
+CORE_STACKS = ["Foundation", "Security", "Knowledge", "Orchestration"]
+ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases"]
+POLL_SECONDS = 3
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--env", help="the environment to test, as in src/infra/config/env.<env>.json")
+    parser.addoption("--allow-prod", action="store_true", help="allow running against prod")
+
+
+# ── The deployment ────────────────────────────────────────────────────────────
+
+@dataclass
+class Deployment:
+    """One deployed environment: its config, names, stack outputs and an AWS session."""
+
+    env: str
+    config: dict
+    names: ResourceNames
+    session: boto3.Session
+    stacks: dict[str, str]                 # stack kind -> status
+    outputs: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def service_network(self) -> str:
+        return self.config.get("serviceNetwork", "vpc")
+
+    def stack(self, kind: str) -> str:
+        return stack_name(self.config, kind, self.env)
+
+
+@pytest.fixture(scope="session")
+def deployment(request: pytest.FixtureRequest) -> Deployment:
+    env = request.config.getoption("--env")
+    if not env:
+        pytest.exit("Pass the environment to test, e.g. --env dev", returncode=4)
+    if env == "prod" and not request.config.getoption("--allow-prod"):
+        pytest.exit("Refusing to run against prod without --allow-prod", returncode=4)
+    config_path = REPO / "src" / "infra" / "config" / f"env.{env}.json"
+    if not config_path.exists():
+        pytest.exit(f"No config at {config_path}", returncode=4)
+    config = json.loads(config_path.read_text())
+    session = boto3.Session(region_name=config["region"])
+    account = session.client("sts").get_caller_identity()["Account"]
+    cfn = session.client("cloudformation")
+
+    stacks: dict[str, str] = {}
+    outputs: dict[str, str] = {}
+    for kind in ALL_STACKS:
+        try:
+            stack = cfn.describe_stacks(StackName=stack_name(config, kind, env))["Stacks"][0]
+        except ClientError:
+            continue
+        stacks[kind] = stack["StackStatus"]
+        outputs.update({o["OutputKey"]: o["OutputValue"] for o in stack.get("Outputs", [])})
+
+    busy = [k for k, s in stacks.items() if s.endswith("_IN_PROGRESS")]
+    if busy:
+        pytest.exit(f"Stacks still deploying: {', '.join(busy)}. Wait for them to finish.", returncode=4)
+    missing = [k for k in CORE_STACKS if k not in stacks or stacks[k] in ("ROLLBACK_COMPLETE", "DELETE_COMPLETE")]
+    if missing:
+        pytest.exit(f"Not deployed: {', '.join(missing)}", returncode=4)
+
+    return Deployment(env, config, ResourceNames(config, account, config["region"]), session, stacks, outputs)
+
+
+# ── Signing in ────────────────────────────────────────────────────────────────
+
+@pytest.fixture(scope="session")
+def token(deployment: Deployment) -> str:
+    """An ID token for the test user, created on first use, as in smoke test guide steps 1 and 2."""
+    if deployment.config.get("authMode", "cognito") != "cognito":
+        pytest.skip("the test user sign-in supports authMode cognito only")
+    pool, client = deployment.outputs["UserPoolId"], deployment.outputs["UserPoolClientId"]
+    region = deployment.config["region"]
+    idp = deployment.session.client("cognito-idp")
+    SECRETS.mkdir(mode=0o700, exist_ok=True)
+    password_file = SECRETS / "smoke-test-password"
+    if not password_file.exists():
+        password_file.write_text(f"T{secrets.token_hex(12)}!a9")
+        password_file.chmod(0o600)
+    password = password_file.read_text().strip()
+    try:
+        idp.admin_get_user(UserPoolId=pool, Username=TEST_USER)
+    except idp.exceptions.UserNotFoundException:
+        idp.admin_create_user(UserPoolId=pool, Username=TEST_USER, MessageAction="SUPPRESS", UserAttributes=[
+            {"Name": "email", "Value": TEST_USER}, {"Name": "email_verified", "Value": "true"}])
+        idp.admin_set_user_password(UserPoolId=pool, Username=TEST_USER, Password=password, Permanent=True)
+    return get_id_token(pool, client, TEST_USER, password, str(SECRETS / "smoke-test-totp"), region)
+
+
+# ── Calling the API ───────────────────────────────────────────────────────────
+
+class Api:
+    """The deployment's REST API, signed in as the test user."""
+
+    def __init__(self, url: str, token: str | None):
+        self.url, self.token = url.rstrip("/"), token
+
+    def call(self, method: str, path: str, body: dict | None = None, token: str | None = "default") -> tuple[int, dict]:
+        """Send one request; returns the HTTP status and the JSON body. Pass token=None to send no token."""
+        bearer = self.token if token == "default" else token
+        headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {bearer}"} if bearer else {})}
+        request = urllib.request.Request(self.url + path, method=method, headers=headers,
+                                         data=json.dumps(body).encode() if body is not None else None)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 — the deployment's own API
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            raw = exc.read() or b"{}"
+            try:
+                return exc.code, json.loads(raw)
+            except json.JSONDecodeError:
+                return exc.code, {"error": raw.decode(errors="replace")}
+
+    def ask(self, use_case: str, question: str, timeout: int = 240) -> dict:
+        """Ask a question in a fresh conversation and return the final result.
+
+        Waits for an async answer (202) by polling GET /query/{requestId}. The
+        result carries "httpStatus", and "status" is "sync" for a sync answer.
+        """
+        status, body = self.call("POST", f"/query?useCaseId={use_case}",
+                                 {"query": question, "sessionId": uuid.uuid4().hex})
+        if status != 202:
+            return {**body, "httpStatus": status, "status": body.get("status", "sync")}
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            time.sleep(POLL_SECONDS)
+            poll_status, result = self.call("GET", f"/query/{body['requestId']}")
+            if poll_status >= 500:   # a throttled status check; ask again
+                continue
+            if result.get("status") not in ("RUNNING", "PENDING"):
+                return {**result, "httpStatus": poll_status}
+        return {"status": "TIMED_OUT", "httpStatus": 0, "requestId": body.get("requestId")}
+
+
+@pytest.fixture(scope="session")
+def api(deployment: Deployment, token: str) -> Api:
+    return Api(deployment.outputs["ApiEndpoint"], token)
+
+
+# ── Test use cases and documents ──────────────────────────────────────────────
+
+@pytest.fixture(scope="session")
+def test_use_cases(api: Api) -> list[str]:
+    """Register the test use cases in data/use-cases.json, updating any already registered."""
+    ids = []
+    for use_case in json.loads((DATA / "use-cases.json").read_text()):
+        status, body = api.call("POST", "/registry", use_case)
+        if status == 409:   # already registered: bring it up to this definition
+            fields = {k: v for k, v in use_case.items() if k != "useCaseId"}
+            status, body = api.call("PUT", f"/registry/{use_case['useCaseId']}", fields)
+        assert status in (200, 201), f"registering {use_case['useCaseId']}: HTTP {status} {body}"
+        ids.append(use_case["useCaseId"])
+    return ids
+
+
+@pytest.fixture(scope="session")
+def test_documents(deployment: Deployment) -> dict[str, dict]:
+    """Upload the test documents to the system-test use case and wait for ingestion.
+
+    Returns each document's ingestion record, by file name.
+    """
+    s3 = deployment.session.client("s3")
+    table = deployment.session.resource("dynamodb").Table(deployment.names.table("ingestion"))
+    bucket = deployment.outputs["KnowledgeBucketName"]
+    files = {p.name: f"documents/system-test/{p.name}" for p in (DATA / "documents").iterdir()}
+    uploaded_at = datetime.now(UTC).isoformat()
+    for name, key in files.items():
+        s3.upload_file(str(DATA / "documents" / name), bucket, key)
+
+    records: dict[str, dict] = {}
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline and len(records) < len(files):
+        time.sleep(5)
+        for item in table.scan()["Items"]:
+            name = next((n for n, k in files.items() if item.get("s3Key") == k), None)
+            finished = item.get("completedAt") or item.get("failedAt") or ""
+            if name and item.get("status") in ("COMPLETE", "FAILED") and finished >= uploaded_at:
+                records[name] = item
+    return records
+
+
+# ── Skipping what a deployment doesn't have ───────────────────────────────────
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Skip the costly and disruptive tests unless they're selected by marker."""
+    selected = config.getoption("-m") or ""
+    for item in items:
+        for marker in ("costly", "disruptive"):
+            if marker in item.keywords and marker not in selected:
+                item.add_marker(pytest.mark.skip(reason=f"{marker}: run with -m {marker}"))
+
+
+@pytest.fixture(autouse=True)
+def _skip_unsupported(request: pytest.FixtureRequest) -> None:
+    """Skip a test whose marker names a feature this deployment doesn't have."""
+    if "websocket" in request.keywords:
+        config = request.getfixturevalue("deployment").config
+        if config.get("networkMode", "regional-waf") != "regional-waf" or config.get("authMode", "cognito") == "api-key":
+            pytest.skip("this deployment has no WebSocket API")

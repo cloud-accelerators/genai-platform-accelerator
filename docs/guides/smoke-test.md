@@ -1,6 +1,6 @@
 # End-to-end smoke test
 
-A step-by-step check that a deployment works from sign-in to answer, and through human review. Run it after a first deploy, and after changes to the API, the runtimes, the shared utilities or permissions. It takes about 15 minutes and costs a few cents in Bedrock calls.
+A step-by-step check that a deployment works from sign-in to answer, and through human review. Most of these steps also run automatically as [system tests](testing.md#system-tests): `pytest src/tests/system/smoke --env dev -v`. This guide explains what each step checks, and what to look at when one fails. Run it after a first deploy, and after changes to the API, the runtimes, the shared utilities or permissions. It takes about 15 minutes and costs a few cents in Bedrock calls.
 
 It uses a dedicated test user and two test use cases, `smoke-test` and `smoke-test-hitl`, and cleans them up at the end. If the deployment has a Bedrock Knowledge Base (`vectorStoreBackend: "bedrock-kb"` or `enableBedrockKnowledgeBase: true`), step 7 adds a third, `kb-smoke-test`, on the Knowledge Base. Step 8 checks the WebSocket API, where the deployment has one. Step 9 checks the asynchronous agent path with a fourth use case, `smoke-test-agent`, which runs in the Strands container on AgentCore Runtime. Commands assume the `dev` environment and a zsh or bash shell, run from the repository root in the project's virtual environment (see [Before you start](#before-you-start)).
 
