@@ -1,4 +1,6 @@
-import { appName, serviceNetwork, stackTags } from '../lib/config';
+import * as fs from 'fs';
+import * as path from 'path';
+import { appName, checkNoQuotedBooleans, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -94,6 +96,30 @@ describe('lambdaNetwork', () => {
 
   it('refuses a VPC without a security group', () => {
     expect(() => lambdaNetwork(vpc)).toThrow(/both the VPC and the security group/);
+  });
+});
+
+describe('checkNoQuotedBooleans', () => {
+  it('refuses a true/false setting written as text, naming it', () => {
+    expect(() => checkNoQuotedBooleans({ agentcoreInVpc: 'false' }))
+      .toThrow(/agentcoreInVpc is the text "false", not false/);
+  });
+
+  it('checks nested settings too', () => {
+    expect(() => checkNoQuotedBooleans({ guardrail: { enableGrounding: 'TRUE' } }))
+      .toThrow(/guardrail.enableGrounding is the text "TRUE"/);
+  });
+
+  it('accepts real true and false, other text, and _comment fields', () => {
+    expect(() => checkNoQuotedBooleans({
+      agentcoreInVpc: false, enablePiiScrubbing: true, appName: 'genai', tags: { Owner: 'me' },
+      _agentcoreInVpc_comment: 'set false to keep the agent off the VPC',
+    })).not.toThrow();
+  });
+
+  it('accepts the example config', () => {
+    const example = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/env.example.json'), 'utf-8'));
+    expect(() => checkNoQuotedBooleans(example)).not.toThrow();
   });
 });
 

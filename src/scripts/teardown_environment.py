@@ -249,6 +249,15 @@ class Teardown:
             kinds[kind] = kinds.get(kind, 0) + 1
         return ", ".join(f"{n} {kind}" for kind, n in kinds.items())
 
+    def failed_resources(self, name: str) -> list[dict]:
+        """The resources whose latest event in a stack is DELETE_FAILED."""
+        events = self.cfn.describe_stack_events(StackName=name)["StackEvents"]
+        latest: dict[str, dict] = {}
+        for event in events:   # newest first, so the first event per resource is its state
+            latest.setdefault(event["LogicalResourceId"], event)
+        return [e for e in latest.values()
+                if e["ResourceStatus"] == "DELETE_FAILED" and e["LogicalResourceId"] != name]
+
     def wait_for_delete(self, name: str) -> list[dict]:
         """Wait for a stack deletion; return the resources that failed to delete, or [] if it's gone."""
         try:
@@ -259,12 +268,13 @@ class Teardown:
             status = self.cfn.describe_stacks(StackName=name)["Stacks"][0]["StackStatus"]
             if status != "DELETE_FAILED":
                 return [{"LogicalResourceId": name, "ResourceStatusReason": f"still {status} after 90 minutes"}]
-            events = self.cfn.describe_stack_events(StackName=name)["StackEvents"]
-            latest: dict[str, dict] = {}
-            for event in events:   # newest first, so the first event per resource is its state
-                latest.setdefault(event["LogicalResourceId"], event)
-            return [e for e in latest.values()
-                    if e["ResourceStatus"] == "DELETE_FAILED" and e["LogicalResourceId"] != name]
+            return self.failed_resources(name)
+
+    @staticmethod
+    def only_security_group_failed(short: str, failed: list[dict]) -> bool:
+        """True if Foundation failed to delete only because of its Lambda security group."""
+        return (short == "Foundation" and bool(failed)
+                and all(e["LogicalResourceId"].startswith("LambdaSecurityGroup") for e in failed))
 
     def delete_stack(self, short: str) -> None:
         """Delete one stack and wait; stop with the failure reason if it fails.
@@ -272,16 +282,21 @@ class Teardown:
         The one failure it handles is Foundation's Lambda security group, still
         held by network interfaces: it deletes detached Lambda ones and retries,
         and if AgentCore Runtime still holds some, it finishes deleting the
-        stack without the group, which a later run deletes.
+        stack without the group, which a later run deletes. If an earlier
+        attempt already failed that way, it goes straight to that step.
         """
         name = self.stack_name(short)
         if not self.stack_exists(name):
             return
-        print(f"Deleting stack {name} (with serviceNetwork vpc, this waits for AWS to release network interfaces)...")
-        self.cfn.delete_stack(StackName=name)
-        failed = self.wait_for_delete(name)
-        held_group = (short == "Foundation" and failed
-                      and all(e["LogicalResourceId"].startswith("LambdaSecurityGroup") for e in failed))
+        status = self.cfn.describe_stacks(StackName=name)["Stacks"][0]["StackStatus"]
+        failed = self.failed_resources(name) if status == "DELETE_FAILED" else []
+        if self.only_security_group_failed(short, failed):
+            print(f"Stack {name} already failed to delete on its Lambda security group...")
+        else:
+            print(f"Deleting stack {name} (with serviceNetwork vpc, this waits for AWS to release network interfaces)...")
+            self.cfn.delete_stack(StackName=name)
+            failed = self.wait_for_delete(name)
+        held_group = self.only_security_group_failed(short, failed)
         if held_group:
             for group_id in self.lambda_security_groups():
                 self.delete_detached_lambda_interfaces(group_id)

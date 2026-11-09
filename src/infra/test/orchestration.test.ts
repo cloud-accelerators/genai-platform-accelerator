@@ -169,7 +169,9 @@ describe('AcceleratorOrchestrationStack', () => {
 
   describe('X-Ray tracing', () => {
     test('every Lambda has active tracing', () => {
-      const fns = Object.values(template.findResources('AWS::Lambda::Function'));
+      // CDK's own custom resource handler has no function name and no tracing setting
+      const fns = Object.values(template.findResources('AWS::Lambda::Function'))
+        .filter((fn: any) => fn.Properties.FunctionName);
       expect(fns.length).toBeGreaterThan(0);
       for (const fn of fns) {
         expect(fn.Properties.TracingConfig).toEqual({ Mode: 'Active' });
@@ -722,11 +724,29 @@ describe('AcceleratorOrchestrationStack with Bedrock Knowledge Bases', () => {
   });
 });
 
+describe('AcceleratorOrchestrationStack Strands image check', () => {
+  const template = build();
+
+  it('looks up the latest image in the Strands repository', () => {
+    const [check] = Object.values(template.findResources('Custom::AcceleratorStrandsImageCheck')) as any[];
+    const create = JSON.stringify(check.Properties.Create);
+    expect(create).toContain('describeImages');
+    expect(create).toContain('latest');
+  });
+
+  it('runs before the AgentCore Runtime is created', () => {
+    const [runtime] = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime')) as any[];
+    const checkId = Object.keys(template.findResources('Custom::AcceleratorStrandsImageCheck'))[0];
+    expect(runtime.DependsOn).toContain(checkId);
+  });
+});
+
 describe('AcceleratorOrchestrationStack service network (ADR-021)', () => {
-  // The WebSocket authorizer only checks tokens, so it runs outside the VPC in both
+  // The WebSocket authorizer only checks tokens, so it runs outside the VPC in both;
+  // CDK's own custom resource handlers have no function name and are left out too
   const vpcConfigs = (template: Template) =>
     Object.values(template.findResources('AWS::Lambda::Function'))
-      .filter((fn: any) => fn.Properties.FunctionName !== 'accelerator-ws-authorizer')
+      .filter((fn: any) => fn.Properties.FunctionName && fn.Properties.FunctionName !== 'accelerator-ws-authorizer')
       .map((fn: any) => fn.Properties.VpcConfig);
 
   it('runs every other Lambda in the VPC by default', () => {
