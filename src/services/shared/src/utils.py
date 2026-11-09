@@ -111,7 +111,10 @@ def _runtime_error(message: str) -> dict:
 
 
 def _retry_throttled(call, target: str):
-    """Run `call`, retrying a throttling error with back-off: 0.5, 1, 2 and 4 s plus jitter.
+    """Run `call`, retrying a throttling error with back-off of 0.5, 1, 2 and 4 s.
+
+    Each wait adds a random extra of up to half again, so calls throttled
+    together spread out while every wait keeps a minimum: 7.5 to 11 s in all.
 
     Safe because a throttled invoke never started the run. Any other error, or
     a throttle on the last attempt, is raised.
