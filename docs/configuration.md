@@ -93,7 +93,7 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 
 The private modes also create the execute-api VPC endpoint (~$15/month), which `regional-waf` doesn't need.
 
-The WebSocket API (pushed async results and streamed tokens) isn't created in the private modes because API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it would be the deployment's one internet-facing endpoint. See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale.
+The WebSocket API (pushed async results and streamed tokens) isn't created in the private modes because API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it would be the deployment's one internet-facing endpoint. See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale. For how each mode combines with `serviceNetwork`, see [Choosing a combination](#choosing-a-combination).
 
 In `regional-waf`, AWS WAF protects the REST API but not the WebSocket API, which is reachable from the internet. What protects it is the `$connect` sign-in (the same JWT or SigV4 signing as the REST API), the router only pushing results to the caller's own connection, and its one client route, `$default`, which only replies with the connection ID. WAF's rate-based rules don't cover connection attempts. The stack sets no throttling on the WebSocket stage, so only API Gateway's account-wide limit applies.
 
@@ -113,6 +113,28 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 | `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev, sandbox and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
 
 With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The Knowledge and Observability Lambdas and the AgentCore Runtime run outside the VPC with either setting.
+
+### Choosing a combination
+
+`networkMode` decides how clients reach the API, and `serviceNetwork` how the Lambdas reach AWS services. Four of the six combinations work:
+
+| `networkMode` | With `serviceNetwork: "vpc"` (default) | With `serviceNetwork: "public"` |
+|---|---|---|
+| `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
+| `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |
+| `private-alb-waf` | As `private`, plus AWS WAF on an internal ALB. Needs `albCertificateArn`. Any vector store | Refused at synth |
+
+WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge Bases and S3 Vectors work in every combination.
+
+Typical choices:
+
+| Scenario | `networkMode` | `serviceNetwork` | Why |
+|---|---|---|---|
+| Trying it out, a dev or sandbox account, or no Landing Zone VPC | `regional-waf` | `public` | Lowest cost: no VPC endpoints or NAT, and deletions don't wait for network interfaces |
+| Staff or customer app used over the internet, where policy keeps service traffic in your VPC | `regional-waf` | `vpc` | Clients reach the API directly; the Lambdas reach AWS through your VPC endpoints and egress |
+| Internal tool used only from your corporate network (VPN, Direct Connect or Transit Gateway into the VPC), with WAF handled by your network | `private` | `vpc` | The API has no internet-facing endpoint |
+| As above, where WAF must sit in front of the API | `private-alb-waf` | `vpc` | The internal ALB carries the WAF and Cognito sign-in |
+| High-throughput retrieval on OpenSearch Serverless | any | `vpc` | The collection is reachable only through its VPC endpoint |
 
 ### Switching an existing deployment
 
