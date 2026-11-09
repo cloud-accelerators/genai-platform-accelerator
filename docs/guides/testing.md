@@ -27,41 +27,83 @@ Unit tests are fast and catch logic errors. System tests catch what only a real 
 
 ## System tests
 
+System tests check a deployed environment as a whole: real sign-in, Bedrock, IAM, networking and quotas, with nothing mocked. They live in `src/tests/system/`, in one folder per purpose, and share their setup:
+
 ```
 src/tests/system/
-  conftest.py      finds the deployment, signs in the test user, registers the test use cases,
-                   uploads the test documents
+  conftest.py      shared setup: finds the deployment, signs in, registers the test use cases,
+                   uploads the test documents, cleans up afterwards
   pytest.ini       markers and settings
   data/            the test use cases and documents, including a scanned PDF
-  smoke/           after every deploy: sign-in, each runtime, ingestion, guardrails, WebSocket
-  network/         the deployment matches serviceNetwork and agentcoreInVpc
+  smoke/           the essentials, after every deploy
+  network/         the deployment's network matches its settings
 ```
+
+### The groups
+
+| Group | What it checks | When to run it | Time and cost | Changes the deployment? |
+|---|---|---|---|---|
+| `smoke/` | Sign-in and its refusals; simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore; a pipeline; ingestion of a text file and a scanned PDF; a guardrail block; the WebSocket API | After every deploy | About a minute; a few cents in Bedrock calls | Yes, for the run: it registers test use cases and uploads documents, then deletes them ([clean-up](#test-data-and-clean-up)) |
+| `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; a security group left behind by a teardown | After changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
 
 ### Running them
 
 From the repository root, in the virtual environment, with AWS credentials for the deployment's account:
 
 ```bash
+pytest src/tests/system --env dev -v
 pytest src/tests/system/smoke --env dev -v
 pytest src/tests/system/network --env dev -v
-pytest src/tests/system --env dev -v
 ```
 
-`--env` picks `src/infra/config/env.<env>.json`; everything else (API address, user pool, bucket, stack names) comes from the deployment's stack outputs. The smoke tests take about a minute and cost a few cents in Bedrock calls; the network tests only read, and take seconds.
+`--env` picks `src/infra/config/env.<env>.json`; everything else (API address, user pool, bucket, stack names) comes from the deployment's stack outputs.
 
-The tests won't run while any stack is deploying, or against `prod` unless you add `--allow-prod`. They sign in as the smoke test user, `smoke-test@example.com`, creating it on first use, and keep its password and MFA secret in `~/.accelerator`, as the [smoke test guide](smoke-test.md) does.
+### Before they run
 
-### What they leave behind
+- **They refuse** to run while any stack is deploying, or against `prod` unless you add `--allow-prod`.
+- **Tests that call the API sign in as the test user**, `smoke-test@example.com`, the same user as the [smoke test guide](smoke-test.md). It's created on first use, and its password and MFA secret are kept in `~/.accelerator` so later runs sign in without setting up MFA again.
 
-Nothing, unless you ask. The smoke tests register their own use cases, `system-test`, `system-test-agent` and `system-test-pipeline` (from `data/use-cases.json`), and upload their documents to `documents/system-test/` in the knowledge bucket. Each question starts a fresh conversation, so runs don't affect each other. When the tests finish, everything those use cases left behind is deleted: their registry records, documents and vector index, and the audit records, ingestion records, conversation turns, cached answers and reviews their requests created. The test user stays, so the next run doesn't set up MFA again.
+### Test data and clean-up
 
-To look at what a failed run left, add `--keep`. Clean up afterwards with the [smoke test clean-up script](smoke-test.md#clean-up), naming the test use cases:
+Tests that ask questions register their own use cases, `system-test`, `system-test-agent` and `system-test-pipeline` (defined in `data/use-cases.json`), and upload the documents in `data/documents/` to `documents/system-test/` in the knowledge bucket. If the use cases already exist, they're updated to those definitions. Each question starts a fresh conversation, so runs don't affect each other, and the use cases have the semantic cache off, so every run exercises the runtimes. Today that's the smoke tests; the network tests create nothing.
+
+**After the last test, the run cleans up automatically, even when tests fail.** It runs the [smoke test clean-up script](smoke-test.md#full-clean-up) for the three test use cases:
+
+| Left by a run | After the run |
+|---|---|
+| The test use cases' registry records | Deleted |
+| Their documents in `documents/system-test/` and the `system-test` S3 Vectors index | Deleted |
+| Ingestion status records for those documents | Deleted |
+| Audit records, conversation turns and cached answers from their requests | Deleted |
+| Human reviews their requests opened, and correction files | Deleted; pending reviews' workflows are stopped first |
+| Async results from agent and pipeline requests | Expire after 24 hours |
+| AgentCore Memory events | Expire after 90 days: AgentCore Memory has no per-session delete |
+| Lambda logs, X-Ray traces and Step Functions history | Kept for their retention periods |
+| The test user and its files in `~/.accelerator` | Kept, so the next run doesn't set up MFA again |
+
+**To keep what a run created,** for example to look into a failure, add `--keep`:
 
 ```bash
+pytest src/tests/system/smoke --env dev -v --keep
+```
+
+**To clean up by hand,** after `--keep` or when a run didn't finish (stopped with Ctrl-C, or the machine slept), run the clean-up script for the test use cases. The first command lists what's left; the second deletes it:
+
+```bash
+python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-agent --use-case system-test-pipeline
 python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-agent --use-case system-test-pipeline --delete
 ```
 
-AgentCore Memory events, logs and traces aren't deleted; they expire on their own.
+**To remove the test user as well,** delete it from the user pool and remove its local files. It's shared with the smoke test guide, so the next run of either creates it again and sets up MFA:
+
+```bash
+REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
+APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-accelerator'")
+STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
+POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username smoke-test@example.com
+rm -f ~/.accelerator/smoke-test-password ~/.accelerator/smoke-test-totp ~/.accelerator/id-token
+```
 
 ### Markers
 
@@ -76,7 +118,10 @@ Tests for a feature a deployment doesn't have skip themselves, and tests that co
 
 ### When one fails
 
-Each test is named for what it proves, and smoke tests name the [smoke test guide](smoke-test.md) step they automate. That step explains what's being checked and what to look at when it fails; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) and the [runbooks](../runbooks/README.md) go further.
+Each test is named for what it proves, so the failure line says what broke.
+
+- **`smoke/`:** each file's docstring names the [smoke test guide](smoke-test.md) step it automates. That step explains what's being checked and what to look at; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) and the [runbooks](../runbooks/README.md) go further. Add `--keep` and rerun to look at what the failing run created.
+- **`network/`:** the failure message says what doesn't match the settings and what to do. A security group left behind by a teardown is covered by [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).
 
 ---
 
