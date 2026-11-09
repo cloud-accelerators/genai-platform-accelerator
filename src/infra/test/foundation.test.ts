@@ -256,7 +256,7 @@ describe('AcceleratorFoundationStack', () => {
       expect(services(template)).toEqual(['bedrock-runtime', 'comprehend', 'textract']);
     });
 
-    it('never creates Rekognition until requests can carry an image (FR-81)', () => {
+    it('never creates Rekognition until requests can carry an image', () => {
       const all = buildStack({ ...mockConfig, networkMode: 'private', enablePiiScrubbing: true });
       expect(services(all)).not.toContain('rekognition');
     });

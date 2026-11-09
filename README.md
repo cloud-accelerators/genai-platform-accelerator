@@ -547,14 +547,14 @@ The three places where sensitive values do exist:
 | API Gateway API key (`authMode=api-key`) | AWS-managed | Only the key ID is emitted as a CloudFormation output. The key value is retrieved post-deploy: `aws apigateway get-api-key --api-key-id {id} --include-value`. Never stored in code or config files. |
 | OIDC issuer URL and audience (`authMode=oidc`) | `env.dev.json` → Lambda env var | Not truly secret (both are public OIDC metadata), but appear as plaintext Lambda environment variables. |
 
-The platform has **no pattern for external credentials** — credentials needed to call systems outside AWS (CRMs, ticketing, third-party APIs). See FR-45 in the [requirements](docs/requirements.md).
+The platform has **no pattern for external credentials** — credentials needed to call systems outside AWS (CRMs, ticketing, third-party APIs). It's planned; see the [requirements](docs/requirements.md).
 
-**Audit records.** Every request writes an audit record (user, use case, question, answer, sources, tokens, judge score, guardrail and cache outcome) to the `genai-accelerator-metrics` DynamoDB table, which has point-in-time recovery. Records expire after 90 days. They are not tamper-proof: the platform's Lambdas have read and write access to the table, and nothing stops an update or delete. Tamper-proof records are FR-57 and longer retention FR-64 in the [requirements](docs/requirements.md); until then, treat the table as an operational record, not evidence.
+**Audit records.** Every request writes an audit record (user, use case, question, answer, sources, tokens, judge score, guardrail and cache outcome) to the `genai-accelerator-metrics` DynamoDB table, which has point-in-time recovery. Records expire after 90 days. They are not tamper-proof: the platform's Lambdas have read and write access to the table, and nothing stops an update or delete. Tamper-proof records and longer retention are planned (see the [requirements](docs/requirements.md)); until then, treat the table as an operational record, not evidence.
 
-All data at rest (DynamoDB, S3, OpenSearch Serverless) uses AWS-managed encryption keys by default. For regulated workloads requiring customer-managed KMS keys, see FR-58 in the [requirements](docs/requirements.md).
+All data at rest (DynamoDB, S3, OpenSearch Serverless) uses AWS-managed encryption keys by default. Customer-managed KMS keys, which regulated workloads may require, aren't supported yet; they're in the [requirements](docs/requirements.md).
 
 ---
 
 ## 🗺️ Requirements and roadmap
 
-What's built and what's still to do, with priorities and status, is in the [Requirements Specification](docs/requirements.md). Each requirement has a permanent ID, such as FR-40 or NFR-5, to refer to it by.
+What's built and what's still to do, with priorities and status, is in the [Requirements Specification](docs/requirements.md). Each requirement has a permanent ID to refer to it by.

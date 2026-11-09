@@ -82,7 +82,7 @@ describe('serviceNetwork public (ADR-021)', () => {
   });
 });
 
-describe('serviceNetwork vpc (ADR-021, FR-101)', () => {
+describe('serviceNetwork vpc (ADR-021)', () => {
   // Every platform Lambda in every stack runs in the VPC, except the authorizers,
   // which handle only tokens and fetch signing keys from the internet (ADR-009).
   // CDK's own custom resource handlers have no function name and are left out.

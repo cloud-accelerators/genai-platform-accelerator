@@ -99,7 +99,7 @@ The fallback doesn't have to be from the router's model family. The default Clau
 }
 ```
 
-`bedrockModelId` no longer needs to be set in `env.dev.json` when using the CDK approach — the router ARN is wired directly from `promptRouter.attrPromptRouterArn` into `BEDROCK_MODEL_ID` in the stack (see Step 1). If you created the router via the console instead, set `bedrockModelId` to the router ARN here.
+`bedrockModelId` doesn't need to be set in `env.dev.json` when using the CDK approach — the router ARN is wired directly from `promptRouter.attrPromptRouterArn` into `BEDROCK_MODEL_ID` in the stack (see Step 1). If you created the router via the console instead, set `bedrockModelId` to the router ARN here.
 
 ---
 

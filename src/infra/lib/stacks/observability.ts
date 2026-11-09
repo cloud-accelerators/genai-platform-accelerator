@@ -101,8 +101,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     // Agent execution Step Functions failure alarm.
     // Fires when an async strands / pipeline SFN execution fails
-    // (not HITL escalation — that is a successful execution). Until a DLQ is in
-    // place (FR-66, docs/requirements.md) this is the only signal that requests are being lost.
+    // (not HITL escalation — that is a successful execution). With no dead-letter
+    // queue yet, this is the only signal that requests are being lost.
     const sfnFailAlarm = new cloudwatch.Alarm(this, "AgentSfnFailed", {
       metric: oo.agentExecutionSfn.metricFailed({ period: cdk.Duration.minutes(5) }),
       threshold: 1,
@@ -223,7 +223,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       code: serviceCode("../services/evaluation"),
       timeout: cdk.Duration.minutes(15),
       memorySize: 512,
-      // In the VPC with serviceNetwork "vpc": it reads golden-dataset answers (FR-101)
+      // In the VPC with serviceNetwork "vpc": it reads golden-dataset answers
       ...lambdaNetwork(fo.vpc, fo.lambdaSg),
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {

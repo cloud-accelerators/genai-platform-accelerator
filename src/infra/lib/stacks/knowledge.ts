@@ -85,7 +85,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
 
     const { foundationOutputs: fo, config } = props;
     // In the VPC with serviceNetwork "vpc", like Orchestration: these Lambdas
-    // read document chunks, questions and answers (ADR-021, FR-101)
+    // read document chunks, questions and answers (ADR-021)
     const lambdaDefaults = { ...LAMBDA_DEFAULTS, ...lambdaNetwork(fo.vpc, fo.lambdaSg) };
     const names = resourceNames(config);
     const env = {

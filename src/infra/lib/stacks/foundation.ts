@@ -125,7 +125,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // Metrics table: per-request cost + quality tracking
     // TTL of 90 days — prevents unbounded accumulation at DynamoDB Standard pricing.
-    // Export to S3 via DynamoDB Streams for long-term retention (FR-64, docs/requirements.md).
+    // Longer retention, such as an export to S3, isn't built yet.
     const metricsTable = new dynamodb.Table(this, "MetricsTable", {
       tableName: names.name("metrics"),
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
@@ -577,7 +577,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     }
 
     // No Rekognition endpoint: pre-validation's image check can't be reached
-    // until requests can carry an image (FR-81), which should add it back.
+    // until requests can carry an image; add it back then.
 
     return {
       vpc,
