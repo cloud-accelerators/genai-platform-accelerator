@@ -52,21 +52,21 @@ Each use case has an audience: **internal** (the organisation's staff) or **exte
 | Data in answers | Usually general | General, personal, or special-category (such as health) |
 | What it needs | Access limited to the right staff groups | Its own sign-in, rate limits that can't be shared out by IP, a guardrail, a per-user cache for personal answers, and for health data the controls in [Regulated data](#regulated-data) |
 
-[ADR-022](architecture/adr/ADR-022-use-case-audience.md) (Proposed) makes the audience and data class something each use case declares, with the platform applying the controls each needs. Until it's built, an external use case can run only with care:
+[ADR-022](architecture/adr/ADR-022-use-case-audience.md) (Proposed) makes the audience and data class something each use case declares, with the platform applying the controls each needs. Until it's built, an external use case can run only with care. Each gap below is tracked in the [requirements](requirements.md):
 
 | Needed for external use cases | Today |
 |---|---|
-| Only allowed users reach a use case | Any signed-in user can query any use case (FR-83) |
-| Customers and staff sign in through different identity providers | One identity provider per deployment (FR-91) |
-| Personal answers aren't shared | The semantic cache is shared by every user of a use case; turn it off for personal use cases (FR-92) |
-| Rate limits per user and per use case | Per-IP only, hardcoded at 1,000 requests in 5 minutes, which blocks a portal backend that calls from one IP (FR-44, FR-88, FR-89) |
-| Only the deployment's own web origins | CORS allows any origin (FR-94) |
-| Agent tools read only the signed-in user's own records | No pattern for acting as the user (FR-93) |
-| Mobile apps keep working across releases | No stated API compatibility rule (FR-96) |
-| Escalations go only to that use case's reviewers | Every escalation goes to one reviewer address (FR-48) |
-| The user gets their reviewed answer | Only users an administrator subscribed hear the outcome (FR-59) |
-| Users are told they're talking to an AI | No disclosure text or AI-generated flag in the response (FR-98) |
-| A customer closing their account has all their data erased | Only one session at a time can be deleted (FR-29, FR-99) |
+| Only allowed users reach a use case | Any signed-in user can query any use case |
+| Customers and staff sign in through different identity providers | One identity provider per deployment |
+| Personal answers aren't shared | The semantic cache is shared by every user of a use case; turn it off for personal use cases |
+| Rate limits per user and per use case | Per-IP only, hardcoded at 1,000 requests in 5 minutes, which blocks a portal backend that calls from one IP |
+| Only the deployment's own web origins | CORS allows any origin |
+| Agent tools read only the signed-in user's own records | No pattern for acting as the user |
+| Mobile apps keep working across releases | No stated API compatibility rule |
+| Escalations go only to that use case's reviewers | Every escalation goes to one reviewer address |
+| The user gets their reviewed answer | Only users an administrator subscribed hear the outcome |
+| Users are told they're talking to an AI | No disclosure text or AI-generated flag in the response |
+| A customer closing their account has all their data erased | Only one session at a time can be deleted |
 
 ### When to use a separate deployment
 
@@ -80,15 +80,15 @@ Mixing audiences is supported, not required. Use a separate deployment, in its o
 
 ## Scale envelope
 
-These are the parameters the platform is designed for. They haven't been load-tested yet (FR-76). Operating outside them requires architectural changes (documented where relevant).
+These are the parameters the platform is designed for. They haven't been load-tested yet. Operating outside them requires architectural changes (documented where relevant).
 
 | Dimension | Design target | Notes |
 |---|---|---|
-| Query rate | 20 requests a second sustained, bursts to 100 | About 2,000 active users each asking a question every two minutes. The API stage throttle (100 a second, burst 200) is the ceiling today, hardcoded (FR-88). See [From users to load](#from-users-to-load) |
+| Query rate | 20 requests a second sustained, bursts to 100 | About 2,000 active users each asking a question every two minutes. The API stage throttle (100 a second, burst 200) is the ceiling today, hardcoded. See [From users to load](#from-users-to-load) |
 | Active users | 100 – 2,000 | API Gateway + Lambda scale horizontally; the constraint is Bedrock throughput and the account's Lambda concurrency. Registered users can be many more |
-| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own (FR-97). More use cases also fill the shared semantic cache faster (FR-78), and nightly evaluation scores one dataset, not each use case (FR-25) |
+| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own. More use cases also fill the shared semantic cache faster, and nightly evaluation scores one dataset, not each use case |
 | Document chunks per index | Up to ~500k | S3 Vectors (default) and OpenSearch Serverless both scale past this; with OpenSearch Serverless, cost rises with index size |
-| Semantic cache entries | Up to ~5,000 | O(n) DynamoDB scan — degrades past this; ADR-002 documents migration to kNN (FR-78) |
+| Semantic cache entries | Up to ~5,000 | O(n) DynamoDB scan — degrades past this; ADR-002 documents migration to kNN |
 | Conversation turns | Up to 20 (configurable) | Controlled by `maxConversationTurns`; longer histories increase Bedrock input token cost |
 | Global daily token budget (`globalDailyTokenBudget`) | 5,000,000 (configurable) | Enforced by `CostEnforcer`; split across use-cases via `dailyTokenBudget` per use case |
 | Per-user daily token budget (`perUserDailyTokenBudget`) | 100,000 (configurable) | Enforced per `sub` claim; prevents runaway per-user usage |
@@ -146,7 +146,7 @@ The default vector store, S3 Vectors, isn't listed; check its current SLA.
 
 **No multi-region HA is built in.** A regional outage of Bedrock, the vector store or another service the platform uses will degrade or stop query processing. The automatic model failover feature (ADR-010) handles *model-level* failures, and the default `eu.` inference profiles route model calls across EU Regions (ADR-017), but nothing else fails over to another Region.
 
-DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit), use-case registry and conversations tables, so each can be restored to any second in the last 35 days. The HITL review queue doesn't have it yet (FR-50 in the [requirements](requirements.md)). RTO depends on your restoration procedure, which isn't written or automated yet (FR-77).
+DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit), use-case registry and conversations tables, so each can be restored to any second in the last 35 days. The HITL review queue doesn't have it yet. RTO depends on your restoration procedure, which isn't written or automated yet.
 
 ---
 
@@ -157,10 +157,10 @@ DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit
 | Control | Implementation |
 |---|---|
 | Authentication | Cognito JWT, OIDC (any JWKS IdP), IAM SigV4, or API keys — selectable per deployment |
-| Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and throttling is FR-43 |
+| Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and the stage has no throttling of its own |
 | Input validation | Rekognition (image moderation), Comprehend (PII detection + language check) |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
-| Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records (FR-57) |
+| Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |
 | Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
@@ -190,12 +190,12 @@ The platform is designed to sit on top of an existing AWS Landing Zone. The foll
 A use case whose answers hold health or other special-category data needs more than the defaults. Before accepting one:
 
 - **Agreements:** for HIPAA, accept the AWS Business Associate Addendum in AWS Artifact, and use only HIPAA-eligible services. Check each service the deployment uses against AWS's HIPAA eligible services list; newer ones, such as S3 Vectors and AgentCore, may not be on it yet.
-- **Keys:** use customer-managed KMS keys (FR-58).
-- **Where the data goes:** turn on audit PII scrubbing and turn the semantic cache off (or per user, FR-92). Review emails include the question and draft answer, so keep human review off until they carry only a link (FR-95).
-- **Retention:** audit records expire after 90 days, shorter than most health-record rules (FR-64).
+- **Keys:** use customer-managed KMS keys, which the stacks don't support yet.
+- **Where the data goes:** turn on audit PII scrubbing and turn the semantic cache off (a per-user cache isn't built yet). Review emails include the question and draft answer, so keep human review off until they carry only a link.
+- **Retention:** audit records expire after 90 days, shorter than most health-record rules.
 - **Clinical safety:** in the UK, a patient-facing assistant needs a clinical safety case (DCB0129 and DCB0160) and the NHS DSP Toolkit; whether it counts as a medical device is the deployer's assessment.
 
-FR-95 makes this a checked baseline and a full guide.
+A checked baseline and a full guide are planned (see the [requirements](requirements.md)).
 
 ---
 
@@ -248,10 +248,10 @@ The following are design decisions, not gaps — the platform will not grow to c
 
 - **Model fine-tuning or RLHF** — the platform is inference-only
 - **Batch inference / asynchronous bulk processing** — Bedrock Batch Inference is a separate surface
-- **Shipping vector stores beyond S3 Vectors, OpenSearch Serverless and Amazon Bedrock Knowledge Bases** — the platform doesn't include Pinecone, pgvector, self-managed Elasticsearch or others. Use them through a Bedrock Knowledge Base on that store (FR-80 in the [requirements](requirements.md)), or add a backend through the vector store interface (FR-79)
+- **Shipping vector stores beyond S3 Vectors, OpenSearch Serverless and Amazon Bedrock Knowledge Bases** — the platform doesn't include Pinecone, pgvector, self-managed Elasticsearch or others. Using them through a Bedrock Knowledge Base on that store, or adding a backend through a vector store extension point, is planned
 - **Identity provider management** — the platform integrates with your IdP, it does not operate one
 - **Multi-tenant data isolation at the storage layer** — use-case namespacing is logical (index name + cache namespace), not physical storage isolation. Give each customer organisation with its own documents its own use case
-- **A quota service beyond budgets and rate limits** — daily token budgets plus per-minute limits per user (FR-44) and per use case (FR-89) are the limits the platform will have; no tiers, plans or billing
+- **A quota service beyond budgets and rate limits** — daily token budgets, plus planned per-minute limits per user and per use case, are the limits the platform will have; no tiers, plans or billing
 - **Cross-account document ingestion** — the S3 trigger assumes documents land in the same account
 
 ---

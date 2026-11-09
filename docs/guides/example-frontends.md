@@ -81,7 +81,7 @@ To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "ht
 
 ## Things to know
 
-- **Anyone signed in can review.** The review UI shows the queue to every user in the pool, and the API lets any of them approve or reject. Reviewer and admin roles are FR-36 in the [requirements](../requirements.md).
+- **Anyone signed in can review.** The review UI shows the queue to every user in the pool, and the API lets any of them approve or reject. Reviewer and admin roles aren't built yet.
 - **Sessions last an hour.** The apps keep the ID token, not a refresh token, so you sign in again when it expires.
 - **Errors show the API's message**, for example `409: This review isn't ready for a decision yet` when a review is opened within seconds of being escalated.
 

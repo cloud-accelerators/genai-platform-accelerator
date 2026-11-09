@@ -118,7 +118,7 @@ export interface AcceleratorConfig {
   serviceNetwork?: "vpc" | "public";
   /**
    * Run the Strands agent's AgentCore Runtime in the VPC too, with `serviceNetwork`
-   * `vpc` (FR-102). Default `true`. Set `false` to run it on AgentCore's public
+   * `vpc`. Default `true`. Set `false` to run it on AgentCore's public
    * network while the Lambdas stay in the VPC: for subnets in Availability Zones
    * AgentCore doesn't support, to avoid AgentCore holding the security group for up
    * to 8 hours after a teardown, or for an agent whose tools are on the internet.

@@ -117,7 +117,7 @@ With `public`, Lambda traffic to AWS services goes over the services' public end
 
 ### Keeping the agent out of the VPC
 
-`agentcoreInVpc: false` runs the AgentCore Runtime on AgentCore's public network, as it ran before FR-101, while every Lambda stays in the VPC. Its traffic to AWS services then uses their public endpoints (TLS, IAM-signed). It applies to the whole deployment: every use case that runs on the shared AgentCore Runtime gets the same network, while Strands use cases with their own agent Lambda follow `serviceNetwork`. Turn it off when:
+`agentcoreInVpc: false` runs the AgentCore Runtime on AgentCore's public network while every Lambda stays in the VPC. Its traffic to AWS services then uses their public endpoints (TLS, IAM-signed). It applies to the whole deployment: every use case that runs on the shared AgentCore Runtime gets the same network, while Strands use cases with their own agent Lambda follow `serviceNetwork`. Turn it off when:
 
 - AgentCore doesn't support the Availability Zone of one of your subnets, so the Orchestration deploy fails on the Runtime
 - you tear down and redeploy `vpc` environments often: AgentCore can hold the security group for up to 8 hours after a teardown ([Teardown and Network Clean-up Failures](runbooks/teardown-failures.md))
@@ -133,7 +133,7 @@ Changing it on a live deployment updates the Runtime in place.
 |---|---|---|
 | `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
 | `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |
-| `private-alb-waf` | As `private`, plus AWS WAF and Cognito sign-in on an internal ALB. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually ([FR-100](requirements.md)) | Refused at synth |
+| `private-alb-waf` | As `private`, plus AWS WAF and Cognito sign-in on an internal ALB. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually | Refused at synth |
 
 WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge Bases and S3 Vectors work in every combination.
 
@@ -190,7 +190,7 @@ The Lambdas use the caller's identity for per-user token budgets, conversation s
 | WebSocket push (with `regional-waf`) | Yes | Yes | Yes | No: clients poll `GET /query/{requestId}` |
 | Example frontends and `frontendUrls` | Yes | No | No | No |
 
-**With `networkMode: "private-alb-waf"`**, browser users sign in with Cognito at the internal ALB, whatever `authMode` is, and the ALB calls the Lambdas directly. They aren't yet identified individually: every user who comes through the ALB counts as one caller, sharing sessions and budgets (FR-100 in the [requirements](requirements.md)). `authMode` still applies to callers that reach the private API Gateway through its VPC endpoint.
+**With `networkMode: "private-alb-waf"`**, browser users sign in with Cognito at the internal ALB, whatever `authMode` is, and the ALB calls the Lambdas directly. They aren't yet identified individually: every user who comes through the ALB counts as one caller, sharing sessions and budgets. `authMode` still applies to callers that reach the private API Gateway through its VPC endpoint.
 
 ### Choosing a mode
 
@@ -388,13 +388,13 @@ Streaming needs a WebSocket connection, so it only happens when the deployment h
 
 ## Cost controls
 
-Daily token budgets at global, per-user, and per-use-case level. There's no spend alarm yet: `costAlertThresholdUsd` is reserved for the dollar-threshold alarm that FR-47 in the [requirements](requirements.md) will add.
+Daily token budgets at global, per-user, and per-use-case level. There's no spend alarm yet: `costAlertThresholdUsd` is reserved for a planned dollar-threshold alarm.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)) |
 | `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day. Can be raised in AppConfig without a deploy, like `globalDailyTokenBudget` |
-| `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until FR-47 adds the alarm |
+| `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until the alarm is built |
 | *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
 
 ---
@@ -421,7 +421,7 @@ Nightly quality evaluation schedule, golden dataset location, and which strategy
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for nightly evaluation |
-| `goldenDatasetS3Key` | string | `eval/golden-dataset.jsonl` | Global | S3 key of the golden dataset (JSONL: `question`, `ground_truth`, `contexts`). One dataset for the whole deployment; per-use-case datasets are FR-25 |
+| `goldenDatasetS3Key` | string | `eval/golden-dataset.jsonl` | Global | S3 key of the golden dataset (JSONL: `question`, `ground_truth`, `contexts`). One dataset for the whole deployment; per-use-case datasets aren't supported yet |
 | `evaluationMode` | `"ragas"` \| `"bedrock"` \| `"both"` \| `"disabled"` | `"ragas"` | Global | Which evaluation strategy to run nightly |
 | `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
 | `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Adds ~100–300 ms per audit write. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas, and creates the Comprehend VPC endpoint (~$15/month) if pre-validation hasn't. |
