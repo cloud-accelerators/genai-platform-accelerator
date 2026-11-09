@@ -122,7 +122,7 @@ With `public`, Lambda traffic to AWS services goes over the services' public end
 |---|---|---|
 | `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
 | `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |
-| `private-alb-waf` | As `private`, plus AWS WAF on an internal ALB. Needs `albCertificateArn`. Any vector store | Refused at synth |
+| `private-alb-waf` | As `private`, plus AWS WAF and Cognito sign-in on an internal ALB. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually ([FR-100](requirements.md)) | Refused at synth |
 
 WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge Bases and S3 Vectors work in every combination.
 
@@ -167,7 +167,26 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 | `iam` | SigV4-signed requests | SigV4-signed connection request | AWS-native M2M — other Lambdas, ECS, CI pipelines |
 | `api-key` | API Gateway usage plans + API keys | No WebSocket API: an API key identifies no individual user, so clients poll | Partner integrations, simple M2M without AWS credentials |
 
-Every mode passes the caller's identity to the Lambdas, which use it for per-user token budgets, conversation sessions and WebSocket connection ownership. In `api-key` mode everyone holding the key counts as one caller.
+### What each mode supports
+
+The Lambdas use the caller's identity for per-user token budgets, conversation sessions, session deletion and WebSocket connection ownership, so what a mode can identify decides what works:
+
+| | `cognito` | `oidc` | `iam` | `api-key` |
+|---|---|---|---|---|
+| Each caller identified (own budget, own sessions) | Yes, per user | Yes, per user | Yes, per IAM role or user | No: everyone holding the key is one caller |
+| WebSocket push (with `regional-waf`) | Yes | Yes | Yes | No: clients poll `GET /query/{requestId}` |
+| Example frontends and `frontendUrls` | Yes | No | No | No |
+
+**With `networkMode: "private-alb-waf"`**, browser users sign in with Cognito at the internal ALB, whatever `authMode` is, and the ALB calls the Lambdas directly. They aren't yet identified individually: every user who comes through the ALB counts as one caller, sharing sessions and budgets (FR-100 in the [requirements](requirements.md)). `authMode` still applies to callers that reach the private API Gateway through its VPC endpoint.
+
+### Choosing a mode
+
+| Scenario | `authMode` | Why |
+|---|---|---|
+| Staff or customers signing in to a web app, with no identity provider to reuse | `cognito` | The stacks create the user pool, and the example frontends work with it |
+| Staff who already sign in with Entra ID, Okta, Auth0, Ping or Keycloak, including SAML providers through their OIDC endpoint | `oidc` | Users keep one sign-in, and the IdP stays where accounts are managed |
+| Another AWS workload calling the API: a Lambda, an ECS service or a CI pipeline | `iam` | Requests are signed with the workload's IAM role, so there's no secret to store or rotate |
+| An outside partner's system with no AWS credentials | `api-key` | The simplest to hand over, but everyone using a key is one caller, with one budget and shared sessions |
 
 **SAML enterprises:** SAML is not used directly for API authentication — use `authMode=oidc` instead. Every major SAML IdP (Okta, Entra ID, Ping, Keycloak) also exposes an OIDC endpoint; the OIDC authorizer validates those tokens without any SAML assertions reaching the Accelerator.
 
