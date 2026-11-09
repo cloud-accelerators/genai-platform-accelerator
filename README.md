@@ -483,7 +483,7 @@ No AWS credentials required — all AWS services are mocked with `unittest.mock`
 **System tests** run against a deployed environment: sign-in, each runtime, ingestion, guardrails, the WebSocket API and the network shape. They need AWS credentials and a deployment:
 
 ```bash
-pytest src/tests/system --env dev -v
+pytest src/tests/system --env dev -v -rs
 ```
 
 The [testing guide](docs/guides/testing.md) covers every kind of test, how to run it, and what a change needs to come with.

@@ -51,10 +51,12 @@ src/tests/system/
 From the repository root, in the virtual environment, with AWS credentials for the deployment's account:
 
 ```bash
-pytest src/tests/system --env dev -v
-pytest src/tests/system/smoke --env dev -v
-pytest src/tests/system/network --env dev -v
+pytest src/tests/system --env dev -v -rs
+pytest src/tests/system/smoke --env dev -v -rs
+pytest src/tests/system/network --env dev -v -rs
 ```
+
+`-v` lists each test and its result. `-rs` adds a short block at the end listing every skipped test and why, such as `this deployment has no WebSocket API`; the last line counts them (`16 passed, 2 skipped`).
 
 `--env` picks `src/infra/config/env.<env>.json`; everything else (API address, user pool, bucket, stack names) comes from the deployment's stack outputs.
 
@@ -107,7 +109,7 @@ rm -f ~/.accelerator/smoke-test-password ~/.accelerator/smoke-test-totp ~/.accel
 
 ### Markers
 
-Tests for a feature a deployment doesn't have skip themselves, and tests that cost more or change the deployment only run when you ask:
+Tests for a feature a deployment doesn't have skip themselves, saying why (shown with `-rs`), and tests that cost more or change the deployment only run when you ask:
 
 | Marker | Meaning |
 |---|---|
