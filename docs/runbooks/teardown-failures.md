@@ -99,6 +99,6 @@ A stopped review workflow is lost, so on a deployment with real users, resolve p
 
 ## Planning ahead
 
-- **Allow up to 8 hours** after tearing down a `"vpc"` deployment before you can deploy `"vpc"` again with the same `appName`. Deploy `"public"` meanwhile, or use another `appName`.
+- **Allow up to 8 hours** after tearing down a `"vpc"` deployment before you can deploy `"vpc"` again with the same `appName`. Deploy `"public"` meanwhile, or use another `appName`. An environment you tear down often can avoid the wait with `agentcoreInVpc: false`, which keeps the agent off the VPC ([Keeping the agent out of the VPC](../configuration.md#keeping-the-agent-out-of-the-vpc)).
 - **Resolve test reviews** before a teardown. The smoke test approves its own; queries you send by hand can leave reviews waiting.
 - Dev and sandbox deployments on `"public"` have no network interfaces, so none of this applies to them.

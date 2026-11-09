@@ -62,6 +62,16 @@ describe('serviceNetwork', () => {
       .toThrow(/can't use vectorStoreBackend "opensearch"/);
   });
 
+  it('refuses agentcoreInVpc true with public, which has no VPC', () => {
+    expect(() => serviceNetwork({ ...base, serviceNetwork: 'public', agentcoreInVpc: true }))
+      .toThrow(/agentcoreInVpc can't be true/);
+  });
+
+  it('allows agentcoreInVpc false with public, and either value with vpc', () => {
+    expect(serviceNetwork({ ...base, serviceNetwork: 'public', agentcoreInVpc: false })).toBe('public');
+    expect(serviceNetwork({ ...base, agentcoreInVpc: false })).toBe('vpc');
+  });
+
   it('refuses an unknown value', () => {
     expect(() => serviceNetwork({ ...base, serviceNetwork: 'none' as never })).toThrow(/must be "vpc" or "public"/);
   });

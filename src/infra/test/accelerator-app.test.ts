@@ -106,6 +106,17 @@ describe('serviceNetwork vpc (ADR-021, FR-101)', () => {
     expect(inside).toBeGreaterThan(20);
   });
 
+  it('runs the AgentCore Runtime on the public network with agentcoreInVpc false, keeping the Lambdas in the VPC', () => {
+    const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, agentcoreInVpc: false }, 'test', TEST_ENV);
+    const orchestration = Template.fromStack(stacks.orchestration);
+    orchestration.hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
+      NetworkConfiguration: { NetworkMode: 'PUBLIC' },
+    });
+    orchestration.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-runtime-router', VpcConfig: Match.objectLike({ SubnetIds: mockConfig.privateSubnetIds }),
+    });
+  });
+
   it('runs the AgentCore Runtime in the VPC with the Lambdas\' security group', () => {
     const stacks = addAcceleratorStacks(createTestApp(), mockConfig, 'test', TEST_ENV);
     Template.fromStack(stacks.orchestration).hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
