@@ -20,6 +20,7 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 | **Repeated queries** | Full LLM round-trip every time | Semantic cache returns validated answers sub-millisecond; reduces Bedrock spend by 30–70% for stable knowledge bases |
 | **Long-running agents** | API Gateway 29 s timeout kills the request | Step Functions async execution returns 202 immediately; client receives result via WebSocket push or polling |
 | **Model failures** | First throttle or outage is a 5xx to the user | Automatic fallback model retry within the invocation; circuit breaker promotes fallback globally when failure count exceeds threshold |
+| **Throttling** | A busy moment fails requests | Throttled calls between the platform's own components are retried with exponential back-off and jitter, and only where a retry can't do the work twice ([Retries and back-off](data-flows.md#retries-and-back-off)) |
 | **Security** | Manually wired (if at all) | WAF, Cognito MFA, Bedrock Guardrails (PII redaction, topic deny, prompt injection, grounding), Rekognition + Comprehend pre-validation |
 | **Audit trail** | None | Per-request DynamoDB audit record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
 | **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 h to approve/correct; corrections re-indexed into the vector store |

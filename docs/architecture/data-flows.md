@@ -83,6 +83,23 @@ flowchart TB
 
 ---
 
+## Retries and back-off
+
+Every retry backs off exponentially with random jitter, so calls that failed together don't all retry at the same moment. What's retried depends on whether a second attempt could do the work twice:
+
+| Where | Retried | Back-off | Not retried, and why |
+|---|---|---|---|
+| Model calls (Bedrock) | Throttling and service errors | 3 attempts (boto3 standard mode), then up to 1 s of jitter and the fallback model; the circuit breaker promotes the fallback for everyone after repeated failures | — |
+| Calls to a runtime: the router, agent dispatcher and pipeline executor calling a runtime Lambda or the AgentCore Runtime | Throttling only (`TooManyRequestsException`, `ThrottlingException`), counted by the `RuntimeInvokeThrottled` metric | 5 attempts: 0.5, 1, 2 and 4 s plus jitter, about 8 s in all | Timeouts and other errors: the run may already have started, and an agent run must never start twice |
+| Step Functions Lambda tasks (agent execution and human review) | Throttling (`Lambda.TooManyRequestsException`), plus Lambda's own service errors | 5 retries: 1, 2, 4, 8 and 16 s with full jitter, about 30 s in all | Errors from the task's own code: they go to the failure step, which records the request as `FAILED` |
+| Other AWS calls from the Lambdas (DynamoDB, S3, retrieval and the judge) | Throttling and transient errors | boto3's default retries | — |
+| Document ingestion and the feedback loop (SQS) | Any failure | The message reappears after the queue's visibility timeout | After 3 attempts it moves to the queue's dead-letter queue |
+| The API itself (API Gateway) | Nothing on the server | — | If the router can't start, for example at the account's Lambda concurrency quota, the client gets `500`. Clients should retry `429` and `5xx` with exponential back-off, sending the same `X-Idempotency-Key` on a sync `POST /query` so a retry isn't answered twice |
+
+Retries cover brief bursts. Sustained load beyond the account's quotas still fails requests, so size the quotas for it ([From users to load](../design-envelope.md#from-users-to-load)).
+
+---
+
 ## Vector Store Backends
 
 Ingestion, `inbound-rag` and the feedback loop use the use case's backend: its `vectorStoreBackend` registry field, or else the deployment's `VECTOR_STORE_BACKEND`. A use case can choose any backend the deployment created ([per-use-case backends](../configuration.md#per-use-case-backends)). S3 Vectors and OpenSearch Serverless go through the `VectorStore` abstraction in `utils.py`; for Bedrock Knowledge Bases, Bedrock does the chunking, embedding and search.
