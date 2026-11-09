@@ -201,14 +201,14 @@ A checked baseline and a full guide are planned (see the [requirements](requirem
 
 ## Cost model (indicative)
 
-Costs are dominated by Bedrock inference. The largest fixed costs are the VPC interface endpoints and, if you choose it, OpenSearch Serverless; the default vector store, S3 Vectors, is pay-per-use. Semantic caching significantly reduces Bedrock spend for repetitive queries.
+Costs are dominated by Bedrock inference. The largest fixed costs are the VPC interface endpoints, with `serviceNetwork: "vpc"`, and OpenSearch Serverless if you choose it; the default vector store, S3 Vectors, is pay-per-use. Semantic caching significantly reduces Bedrock spend for repetitive queries.
 
 | Component | Typical cost driver |
 |---|---|
 | Bedrock inference | Model rate × input/output tokens. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for the configured model (default Claude Sonnet 4.6) |
 | S3 Vectors (default) | Pay per GB stored, per request and per query — small at enterprise internal volumes |
 | OpenSearch Serverless (if chosen) | $0.24/OCU-hour (min 2 OCUs = ~$345/month with data) |
-| VPC interface endpoints | ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three a default deployment creates, ~$58/month in the private network modes |
+| VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three a default deployment creates, ~$58/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
 | DynamoDB | PAY_PER_REQUEST — negligible at enterprise query volumes |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
 | API Gateway | $3.50/million API calls |
