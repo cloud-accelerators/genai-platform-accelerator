@@ -171,7 +171,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: env,
-      description: "First state of the HITL SFN — writes review item to DynamoDB",
+      description: "First state of the HITL SFN - writes review item to DynamoDB",
     });
     fo.hitlTable.grantReadWriteData(qualityExceptionFn);
     fo.metricsTable.grantReadWriteData(qualityExceptionFn);

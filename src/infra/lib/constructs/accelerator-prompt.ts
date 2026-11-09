@@ -166,7 +166,7 @@ export class AcceleratorPrompt extends Construct {
  * Usage:
  *   const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
  *     promptArn:   hrPrompt.promptArn,
- *     description: "v2 — added language instruction",
+ *     description: "v2 - added language instruction",
  *   });
  *
  *   // Update the use case to use the new version:

@@ -253,7 +253,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         APPCONFIG_ENV_ID:     appConfigEnv.ref,
         APPCONFIG_PROFILE_ID: circuitBreakerProfile.ref,
       },
-      description: "Reads AppConfig flags — active model, feature toggles, kill switch",
+      description: "Reads AppConfig flags - active model, feature toggles, kill switch",
     });
     fo.metricsTable.grantReadWriteData(circuitBreakerFn);
     // Reads today's model-failure counter to decide when to promote the fallback model
@@ -299,7 +299,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: { ...sharedEnv, CACHE_TTL_SECONDS: String(config.semanticCacheTtlSeconds ?? 86400) },
-      description: "Namespace-aware embedding cache — scoped per use case",
+      description: "Namespace-aware embedding cache - scoped per use case",
     });
     fo.cacheTable.grantReadWriteData(semanticCacheFn);
     fo.metricsTable.grantReadWriteData(semanticCacheFn);
@@ -332,7 +332,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "Simple RAG runtime — retrieve, ground, generate",
+      description: "Simple RAG runtime - retrieve, ground, generate",
     });
     fo.metricsTable.grantReadWriteData(runtimeSimpleRagFn);
     fo.conversationTable.grantReadWriteData(runtimeSimpleRagFn);
@@ -372,7 +372,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "Strands Lambda adapter — fallback when AgentCore Runtime image not yet deployed",
+      description: "Strands Lambda adapter - fallback when AgentCore Runtime image not yet deployed",
     });
     fo.metricsTable.grantReadWriteData(runtimeStrandsFn);
     asyncResultsTable.grantReadWriteData(runtimeStrandsFn);
@@ -466,7 +466,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // Off by default: the trace delivery fails unless the account has
       // CloudWatch Transaction Search enabled (see docs/configuration.md)
       tracingEnabled: config.agentcoreTracingEnabled ?? false,
-      description: "Strands agent on AgentCore Runtime — multi-step reasoning, tool-heavy workflows",
+      description: "Strands agent on AgentCore Runtime - multi-step reasoning, tool-heavy workflows",
     });
 
     // AgentCore Gateway IAM — grant when gateway ID is provided so the Runtime
@@ -507,7 +507,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         LLM_JUDGE_FN:                 names.name("llm-judge"),
         QUALITY_EXCEPTION_FN:         names.name("quality-exception"),
       },
-      description: "Runtime router — resolves use case and dispatches to correct runtime",
+      description: "Runtime router - resolves use case and dispatches to correct runtime",
     });
     fo.metricsTable.grantReadWriteData(runtimeRouterFn);
     fo.useCaseRegistryTable.grantReadData(runtimeRouterFn);
@@ -545,7 +545,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "REST API for human reviewers — list, approve, reject",
+      description: "REST API for human reviewers - list, approve, reject",
     });
     fo.hitlTable.grantReadWriteData(hitlReviewApiFn);
     fo.metricsTable.grantReadWriteData(hitlReviewApiFn);
@@ -573,7 +573,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "S3-triggered document ingestion — chunking, embedding, OpenSearch indexing",
+      description: "S3-triggered document ingestion - chunking, embedding, OpenSearch indexing",
     });
     fo.knowledgeBucket.grantRead(ingestionFn);
     fo.ingestionTable.grantReadWriteData(ingestionFn);
@@ -622,7 +622,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "RAGAS-style evaluation — faithfulness, relevancy, precision, recall",
+      description: "RAGAS-style evaluation - faithfulness, relevancy, precision, recall",
     });
     fo.knowledgeBucket.grantRead(_evaluationFn);
     fo.metricsTable.grantReadWriteData(_evaluationFn);
@@ -758,7 +758,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         SIMPLE_RAG_FN: runtimeSimpleRagFn.functionName,
         STRANDS_FN:    runtimeStrandsFn.functionName,
       },
-      description: "Executes multi-agent pipelines — sequential use case chaining",
+      description: "Executes multi-agent pipelines - sequential use case chaining",
     });
     fo.metricsTable.grantReadWriteData(pipelineExecutorFn);
     // Each step's use case is read from the registry
@@ -791,7 +791,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "GDPR Article 17 — deletes all conversation turns for a session",
+      description: "GDPR Article 17 - deletes all conversation turns for a session",
     });
     fo.conversationTable.grantReadWriteData(deleteSessionFn);
     fo.metricsTable.grantReadWriteData(deleteSessionFn);
@@ -1041,7 +1041,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
           ...sharedEnv,
           WS_CONNECTIONS_TABLE: fo.wsConnectionsTable.tableName,
         },
-        description: "WebSocket lifecycle handler — connect, disconnect, default routes",
+        description: "WebSocket lifecycle handler - connect, disconnect, default routes",
       });
       fo.wsConnectionsTable.grantReadWriteData(wsHandlerFn);
       fo.metricsTable.grantReadWriteData(wsHandlerFn);
@@ -1175,7 +1175,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       const albSg = new ec2.SecurityGroup(this, "AlbSg", {
         vpc,
         securityGroupName: names.name("alb-sg"),
-        description: "Accelerator internal ALB — WAF entry point",
+        description: "Accelerator internal ALB - WAF entry point",
         allowAllOutbound: false,
       });
       albSg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(443), "HTTPS from VPC");
@@ -1284,7 +1284,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       new cdk.CfnOutput(this, "AlbDnsName", {
         value: alb.loadBalancerDnsName,
         exportName: names.name("alb-dns"),
-        description: "Internal ALB DNS — client entry point when networkMode=private-alb-waf",
+        description: "Internal ALB DNS - client entry point when networkMode=private-alb-waf",
       });
     }
 

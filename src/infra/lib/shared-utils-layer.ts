@@ -33,6 +33,6 @@ export function sharedUtilsLayer(scope: Construct): lambda.ILayerVersion {
     }),
     compatibleRuntimes: [lambda.Runtime.PYTHON_3_12],
     compatibleArchitectures: [lambda.Architecture.ARM_64],
-    description: "Accelerator shared utilities — Logger, Tracer, invoke_model, ConversationStore, CostEnforcer",
+    description: "Accelerator shared utilities - Logger, Tracer, invoke_model, ConversationStore, CostEnforcer",
   });
 }
