@@ -1,10 +1,11 @@
 """
-Shared setup for the system tests, which run against a deployed environment.
+Shared setup for the system and load tests, which run against a deployed environment.
 
 Run them from the repository root, with AWS credentials for the deployment's
 account:
 
-    pytest src/tests/system/smoke --env dev -v
+    pytest src/tests/system --env dev -v -rs
+    pytest src/tests/load --env dev -v -rs -m costly
 
 The fixtures here find the deployment from its config and stack outputs, refuse
 to run while any stack is deploying (or against prod without --allow-prod),
@@ -13,6 +14,7 @@ documents. When the tests finish, everything the test use cases left behind is
 deleted, unless you pass --keep. See docs/guides/testing.md.
 """
 
+import base64
 import json
 import secrets
 import sys
@@ -28,7 +30,7 @@ import boto3
 import pytest
 from botocore.exceptions import ClientError
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src" / "scripts"))
 from clean_up_smoke_test import SmokeTestCleanUp  # noqa: E402
 from get_test_token import get_id_token  # noqa: E402
@@ -40,6 +42,9 @@ TEST_USER = "smoke-test@example.com"
 CORE_STACKS = ["Foundation", "Security", "Knowledge", "Orchestration"]
 ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases"]
 POLL_SECONDS = 3
+# Tokens the test user must have left today before a run starts
+MIN_TOKENS_TO_START = 20_000
+BUDGET_REPORT = pytest.StashKey[tuple[int, int, int]]()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -130,6 +135,56 @@ def token(deployment: Deployment) -> str:
     return get_id_token(pool, client, TEST_USER, password, str(SECRETS / "smoke-test-totp"), region)
 
 
+# ── The test user's token budget ──────────────────────────────────────────────
+
+def _user_budget(deployment: Deployment) -> int:
+    """The per-user daily token budget the deployment applies: AppConfig's deployed value, else the config's."""
+    try:
+        data = deployment.session.client("appconfigdata")
+        session = data.start_configuration_session(
+            ApplicationIdentifier=deployment.names.prefix, EnvironmentIdentifier=deployment.env,
+            ConfigurationProfileIdentifier="circuit-breakers")
+        flags = json.loads(data.get_latest_configuration(
+            ConfigurationToken=session["InitialConfigurationToken"])["Configuration"].read())
+        return int(flags["perUserDailyTokenBudget"])
+    except Exception:  # noqa: BLE001 — fall back to the deploy-time setting
+        return int(deployment.config.get("perUserDailyTokenBudget", 100_000))
+
+
+@pytest.fixture(scope="session")
+def token_budget(request: pytest.FixtureRequest, deployment: Deployment, token: str):
+    """Stop before the run if the test user is nearly out of today's tokens, and report what the run used.
+
+    Budgets are per user per UTC day, counted in the cost-budgets table under
+    user:<user id>:<date>; every question the tests ask counts against it.
+    """
+    payload = token.split(".")[1]
+    user_id = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+    table = deployment.session.resource("dynamodb").Table(deployment.names.table("cost-budgets"))
+    key = f"user:{user_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
+
+    def used() -> int:
+        return int(table.get_item(Key={"budgetKey": key}).get("Item", {}).get("tokensUsed", 0))
+
+    limit, before = _user_budget(deployment), used()
+    if limit - before < MIN_TOKENS_TO_START:
+        pytest.exit(
+            f"The test user has {max(limit - before, 0):,} of its {limit:,} tokens left today (UTC), too few for a run. "
+            "Raise perUserDailyTokenBudget (docs/runbooks/cost-budget-exhaustion.md) or run again after midnight UTC.",
+            returncode=4)
+    yield
+    after = used()
+    request.config.stash[BUDGET_REPORT] = (after - before, max(limit - after, 0), limit)
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Config) -> None:
+    """Say how many of the test user's tokens the run used."""
+    report = config.stash.get(BUDGET_REPORT, None)
+    if report:
+        run, left, limit = report
+        terminalreporter.write_line(f"Token budget: this run used {run:,} tokens; {left:,} of {limit:,} left today (UTC)")
+
+
 # ── Calling the API ───────────────────────────────────────────────────────────
 
 class Api:
@@ -138,8 +193,13 @@ class Api:
     def __init__(self, url: str, token: str | None):
         self.url, self.token = url.rstrip("/"), token
 
-    def call(self, method: str, path: str, body: dict | None = None, token: str | None = "default") -> tuple[int, dict]:
-        """Send one request; returns the HTTP status and the JSON body. Pass token=None to send no token."""
+    def call(self, method: str, path: str, body: dict | None = None, token: str | None = "default",
+             budget_refusal_expected: bool = False) -> tuple[int, dict]:
+        """Send one request; returns the HTTP status and the JSON body. Pass token=None to send no token.
+
+        A refusal because the test user's daily token budget is used up fails
+        the test with that reason, unless the test expects it.
+        """
         bearer = self.token if token == "default" else token
         headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {bearer}"} if bearer else {})}
         request = urllib.request.Request(self.url + path, method=method, headers=headers,
@@ -150,18 +210,24 @@ class Api:
         except urllib.error.HTTPError as exc:
             raw = exc.read() or b"{}"
             try:
-                return exc.code, json.loads(raw)
+                result = exc.code, json.loads(raw)
             except json.JSONDecodeError:
-                return exc.code, {"error": raw.decode(errors="replace")}
+                result = exc.code, {"error": raw.decode(errors="replace")}
+            if exc.code == 429 and "budget" in str(result[1]).lower() and not budget_refusal_expected:
+                pytest.fail(f"The test user's daily token budget is used up ({result[1].get('error')}). "
+                            "Raise perUserDailyTokenBudget in AppConfig (docs/runbooks/cost-budget-exhaustion.md) "
+                            "or run again tomorrow.", pytrace=False)
+            return result
 
-    def ask(self, use_case: str, question: str, timeout: int = 240) -> dict:
-        """Ask a question in a fresh conversation and return the final result.
+    def ask(self, use_case: str, question: str, timeout: int = 240, session_id: str | None = None) -> dict:
+        """Ask a question and return the final result.
 
-        Waits for an async answer (202) by polling GET /query/{requestId}. The
-        result carries "httpStatus", and "status" is "sync" for a sync answer.
+        Starts a fresh conversation unless `session_id` continues one. Waits for
+        an async answer (202) by polling GET /query/{requestId}. The result
+        carries "httpStatus", and "status" is "sync" for a sync answer.
         """
         status, body = self.call("POST", f"/query?useCaseId={use_case}",
-                                 {"query": question, "sessionId": uuid.uuid4().hex})
+                                 {"query": question, "sessionId": session_id or uuid.uuid4().hex})
         if status != 202:
             return {**body, "httpStatus": status, "status": body.get("status", "sync")}
         deadline = time.monotonic() + timeout
@@ -176,7 +242,7 @@ class Api:
 
 
 @pytest.fixture(scope="session")
-def api(deployment: Deployment, token: str) -> Api:
+def api(deployment: Deployment, token: str, token_budget: None) -> Api:
     return Api(deployment.outputs["ApiEndpoint"], token)
 
 
@@ -250,3 +316,11 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
         config = request.getfixturevalue("deployment").config
         if config.get("networkMode", "regional-waf") != "regional-waf" or config.get("authMode", "cognito") == "api-key":
             pytest.skip("this deployment has no WebSocket API")
+    if "example_use_cases" in request.keywords:
+        deployment = request.getfixturevalue("deployment")
+        if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
+            pytest.skip("the UseCases stack isn't deployed")
+        listing = deployment.session.client("s3").list_objects_v2(
+            Bucket=deployment.outputs["KnowledgeBucketName"], Prefix="documents/hr-assistant/", MaxKeys=1)
+        if not listing.get("KeyCount"):
+            pytest.skip("no example documents in documents/hr-assistant/; upload them as in docs/examples/getting-started.md")

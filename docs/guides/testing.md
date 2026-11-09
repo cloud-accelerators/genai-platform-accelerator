@@ -10,6 +10,7 @@ How the Accelerator is tested: what each kind of test checks, where it lives, ho
 |---|---|---|---|---|
 | **Unit** | One Lambda, stack, construct, script or UI component on its own, with AWS mocked | Next to the code it tests (below) | No | The [verification gate](../../CONTRIBUTING.md#verification-gate), before every push |
 | **System** | The whole deployed platform, with nothing mocked: real sign-in, Bedrock, IAM, networking and quotas | `src/tests/system/` | Yes, and a deployment | You, after a deploy |
+| **Load** | Many requests at once: they all finish, and throttled calls are retried | `src/tests/load/` | Yes, and a deployment | You, occasionally ([optional](#load-tests-optional)) |
 
 Unit tests are fast and catch logic errors. System tests catch what only a real deployment shows: permissions, networking, quotas, model behaviour and how the services fit together. Integration tests, running several services together against mocked or local AWS, aren't used: the services this platform depends on most (Bedrock, AgentCore, S3 Vectors) can't be emulated well, and most problems found so far only showed in a real deployment. `src/tests/integration/` is kept free for them if that changes, and `src/tests/ui/` for browser tests of the example frontends.
 
@@ -27,24 +28,28 @@ Unit tests are fast and catch logic errors. System tests catch what only a real 
 
 ## System tests
 
-System tests check a deployed environment as a whole: real sign-in, Bedrock, IAM, networking and quotas, with nothing mocked. They live in `src/tests/system/`, in one folder per purpose, and share their setup:
+System tests check a deployed environment as a whole: real sign-in, Bedrock, IAM, networking and quotas, with nothing mocked. They live in `src/tests/system/`, in one folder per purpose, and share their setup with the [load tests](#load-tests-optional):
 
 ```
-src/tests/system/
-  conftest.py      shared setup: finds the deployment, signs in, registers the test use cases,
-                   uploads the test documents, cleans up afterwards
+src/tests/
+  conftest.py      shared setup: finds the deployment, signs in, checks the token budget, registers
+                   the test use cases, uploads the test documents, cleans up afterwards
   pytest.ini       markers and settings
   data/            the test use cases and documents, including a scanned PDF
-  smoke/           the essentials, after every deploy
-  network/         the deployment's network matches its settings
+  system/
+    smoke/         the essentials, after every deploy
+    network/       the deployment's network matches its settings
+    use_cases/     the example use cases, when the UseCases stack is deployed
+  load/            many requests at once; optional
 ```
 
 ### The groups
 
 | Group | What it checks | When to run it | Time and cost | Changes the deployment? |
 |---|---|---|---|---|
-| `smoke/` | Sign-in and its refusals; simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore; a pipeline; ingestion of a text file and a scanned PDF; a guardrail block; the WebSocket API | After every deploy | About a minute; a few cents in Bedrock calls | Yes, for the run: it registers test use cases and uploads documents, then deletes them ([clean-up](#test-data-and-clean-up)) |
-| `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; a security group left behind by a teardown | After changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
+| `smoke/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, and an agent whose Lambda is missing ending `FAILED`; a pipeline; ingestion of a text file and a scanned PDF; guardrails blocking a prompt attack and a denied topic; human review (escalate, approve, the correction reaching the feedback loop, reject); the WebSocket API | After every deploy | About a minute | Yes, for the run: it registers test use cases and uploads documents, then deletes them ([clean-up](#test-data-and-clean-up)) |
+| `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; a security group left behind by a teardown | After changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
+| `use_cases/` | The example use cases are registered and each answers through its runtime; the pipeline chains, including a repeated question in one conversation | After deploying the UseCases stack | About a minute | Its requests leave records against the example use cases ([below](#test-data-and-clean-up)) |
 
 ### Running them
 
@@ -64,12 +69,23 @@ pytest src/tests/system/network --env dev -v -rs
 
 - **They refuse** to run while any stack is deploying, or against `prod` unless you add `--allow-prod`.
 - **Tests that call the API sign in as the test user**, `smoke-test@example.com`, the same user as the [smoke test guide](smoke-test.md). It's created on first use, and its password and MFA secret are kept in `~/.accelerator` so later runs sign in without setting up MFA again.
+- **They check the test user's token budget.** See below.
+
+### The token budget
+
+Every question the tests ask counts against the test user's daily token budget, `perUserDailyTokenBudget` (100,000 by default), like any other user's. "Daily" is a UTC day: the counter starts again at midnight UTC. A few test runs, or one [load test](#load-tests-optional), can use it up.
+
+- **Before a run,** the tests read what the test user has left. With fewer than 20,000 tokens left, they stop at once, saying so, instead of failing test by test.
+- **After a run,** the last line says what it used, for example `Token budget: this run used 18,400 tokens; 61,600 of 100,000 left today (UTC)`.
+- **The limit they read** is the one the deployment applies: AppConfig's deployed value, or `env.<env>.json` if AppConfig can't be read.
+
+For a dev or test deployment, raise the budget so a day of testing fits: set `perUserDailyTokenBudget` in AppConfig for an immediate change, and in `env.<env>.json` so the next deploy keeps it ([Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md)). Keep production's at the value you chose for real users.
 
 ### Test data and clean-up
 
-Tests that ask questions register their own use cases, `system-test`, `system-test-agent` and `system-test-pipeline` (defined in `data/use-cases.json`), and upload the documents in `data/documents/` to `documents/system-test/` in the knowledge bucket. If the use cases already exist, they're updated to those definitions. Each question starts a fresh conversation, so runs don't affect each other, and the use cases have the semantic cache off, so every run exercises the runtimes. Today that's the smoke tests; the network tests create nothing.
+Tests that ask questions register their own use cases, `system-test`, `system-test-hitl`, `system-test-agent`, `system-test-pipeline` and `system-test-broken-agent` (defined in `data/use-cases.json`), and upload the documents in `data/documents/` to `documents/system-test/` in the knowledge bucket. If the use cases already exist, they're updated to those definitions. Each question starts a fresh conversation, so runs don't affect each other, and the use cases have the semantic cache off, so every run exercises the runtimes. The smoke and load tests use them; the network tests create nothing. The `use_cases/` tests ask the example use cases instead, so their audit records and conversation turns stay with those use cases, as any user's would, and expire on the usual schedule.
 
-**After the last test, the run cleans up automatically, even when tests fail.** It runs the [smoke test clean-up script](smoke-test.md#full-clean-up) for the three test use cases:
+**After the last test, the run cleans up automatically, even when tests fail.** It runs the [smoke test clean-up script](smoke-test.md#full-clean-up) for the test use cases:
 
 | Left by a run | After the run |
 |---|---|
@@ -92,8 +108,8 @@ pytest src/tests/system/smoke --env dev -v --keep
 **To clean up by hand,** after `--keep` or when a run didn't finish (stopped with Ctrl-C, or the machine slept), run the clean-up script for the test use cases. The first command lists what's left; the second deletes it:
 
 ```bash
-python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-agent --use-case system-test-pipeline
-python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-agent --use-case system-test-pipeline --delete
+python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-hitl --use-case system-test-agent --use-case system-test-pipeline --use-case system-test-broken-agent
+python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-hitl --use-case system-test-agent --use-case system-test-pipeline --use-case system-test-broken-agent --delete
 ```
 
 **To remove the test user as well,** delete it from the user pool and remove its local files. It's shared with the smoke test guide, so the next run of either creates it again and sets up MFA:
@@ -115,6 +131,7 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 |---|---|
 | `agentcore` | Needs the Strands container on AgentCore Runtime |
 | `websocket` | Needs the WebSocket API; skipped with `networkMode` other than `regional-waf`, or `authMode: "api-key"` |
+| `example_use_cases` | Needs the UseCases stack and its example documents in `documents/hr-assistant/` |
 | `costly` | Sends many requests; runs only with `-m costly` |
 | `disruptive` | Changes the live deployment for a moment; runs only with `-m disruptive` |
 
@@ -123,14 +140,35 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 Each test is named for what it proves, so the failure line says what broke.
 
 - **`smoke/`:** each file's docstring names the [smoke test guide](smoke-test.md) step it automates. That step explains what's being checked and what to look at; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) and the [runbooks](../runbooks/README.md) go further. Add `--keep` and rerun to look at what the failing run created.
+- **`use_cases/`:** check the example documents are in `documents/hr-assistant/` ([getting started](../examples/getting-started.md)); the tests check behaviour, not exact figures, so they work with your own documents too.
 - **`network/`:** the failure message says what doesn't match the settings and what to do. A security group left behind by a teardown is covered by [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).
+
+---
+
+## Load tests (optional)
+
+`src/tests/load/` sends many requests at once and checks they all finish, with none left showing `RUNNING`; with a low Lambda concurrency quota it also exercises the [retries and back-off](../architecture/data-flows.md#retries-and-back-off) for real. It's **not part of the routine system tests**: it sits outside `src/tests/system/`, so running the system tests never includes it, and it's marked `costly`, so it only runs when you ask:
+
+```bash
+pytest src/tests/load --env dev -v -rs -m costly
+```
+
+Run it occasionally: after changing the retry code or the account's Lambda quota, or before a release. One run sends eight pipelines, about 24 model calls, which uses a good share of the test user's [daily token budget](#the-token-budget). With the account's Lambda concurrency quota at 100 or more, every request must complete; with a new account's low quota, some can fail, but none may be left without a final status.
+
+---
+
+## Not covered yet
+
+- **A document that fails to ingest.** Ingestion retries a failed document for over 30 minutes before its dead-letter queue, outliving a test run and its clean-up, so there's no test that uploads one.
+- **Exhausted budgets** returning `429`, and **one user's requests and sessions refused to another**: they need a way to set a small budget on a test use case, and checks the router doesn't make yet.
+- **Forcing throttling on purpose** with a short concurrency limit on one function, for the back-off: AWS doesn't allow it while the account's Lambda concurrency quota is below the default.
 
 ---
 
 ## Writing tests
 
 - **Unit tests** follow "Tests" in [CLAUDE.md](../../CLAUDE.md): next to the code, AWS mocked, no credentials.
-- **System tests** go in the folder for their purpose (`smoke/`, `network/`), one file per area (`test_<area>.py`). Name each test for what it proves, as a sentence: `test_prompt_injection_is_blocked`, `test_says_so_when_documents_dont_cover_the_question`. A smoke test's module docstring names the smoke test guide step it automates.
+- **System tests** go in the folder for their purpose (`smoke/`, `network/`, `use_cases/`), and load tests in `src/tests/load/`, one file per area (`test_<area>.py`). Name each test for what it proves, as a sentence: `test_prompt_injection_is_blocked`, `test_says_so_when_documents_dont_cover_the_question`. A smoke test's module docstring names the smoke test guide step it automates.
 - Use the fixtures in `conftest.py` (`deployment`, `api`, `test_use_cases`, `test_documents`) rather than calling AWS or the API directly, and `api.ask()` for questions: it starts a fresh conversation and waits for async answers.
 - Mark a test with the feature it needs, so it skips where that feature isn't deployed.
 

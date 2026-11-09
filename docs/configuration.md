@@ -388,7 +388,7 @@ Streaming needs a WebSocket connection, so it only happens when the deployment h
 
 ## Cost controls
 
-Daily token budgets at global, per-user, and per-use-case level. There's no spend alarm yet: `costAlertThresholdUsd` is reserved for a planned dollar-threshold alarm.
+Daily token budgets at global, per-user, and per-use-case level. A day is a UTC day: each counter starts again at midnight UTC, which isn't midnight local time in every Region or season. There's no spend alarm yet: `costAlertThresholdUsd` is reserved for a planned dollar-threshold alarm.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

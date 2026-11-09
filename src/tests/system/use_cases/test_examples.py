@@ -1,0 +1,54 @@
+"""Example use cases answer, each through its own runtime.
+
+These use the example documents in documents/hr-assistant/, which differ between
+deployments, so they check behaviour rather than exact figures: the carry-over
+rule (5 days) is in both the README's sample policy and typical replacements.
+"""
+
+import uuid
+
+import pytest
+
+pytestmark = pytest.mark.example_use_cases
+
+REFUSALS = ("don't have access", "do not have access", "unable to provide", "no relevant documents",
+            "not have the relevant", "escalated for expert review")
+CARRY_OVER = "How many unused days of annual leave can I carry over?"
+
+
+def _answered(result: dict) -> bool:
+    answer = (result.get("answer") or "").lower()
+    return bool(answer) and not any(r in answer for r in REFUSALS)
+
+
+def test_hr_assistant_answers_from_its_documents(api):
+    result = api.ask("hr-assistant", CARRY_OVER)
+    assert result["httpStatus"] == 200, result
+    assert _answered(result), result.get("answer")
+    assert any(s.startswith("documents/hr-assistant/") for s in result.get("sources", [])), result.get("sources")
+
+
+def test_research_assistant_strands_lambda_agent_answers(api):
+    result = api.ask("research-assistant", "Summarise what the knowledge base covers in two sentences.")
+    assert result["status"] == "COMPLETED", result
+
+
+def test_hr_summarizer_answers_as_a_standalone_use_case(api):
+    result = api.ask("hr-summarizer", CARRY_OVER)
+    assert result["httpStatus"] == 200, result
+    assert result.get("answer"), result
+
+
+def test_pipeline_chains_retrieval_and_formatting(api):
+    result = api.ask("hr-policy-with-summary", CARRY_OVER)
+    assert result["status"] == "COMPLETED", result
+    assert _answered(result) and "5" in result["answer"], result.get("answer")
+
+
+def test_repeated_question_in_a_conversation_still_formats(api):
+    # The formatting step once refused when the history held the same question
+    session = uuid.uuid4().hex
+    first = api.ask("hr-policy-with-summary", CARRY_OVER, session_id=session)
+    second = api.ask("hr-policy-with-summary", CARRY_OVER, session_id=session)
+    assert first["status"] == "COMPLETED" and second["status"] == "COMPLETED", (first, second)
+    assert _answered(second) and "5" in second["answer"], second.get("answer")
