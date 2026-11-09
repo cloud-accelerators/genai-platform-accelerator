@@ -453,6 +453,22 @@ def test_cached_answer_is_pushed_to_the_callers_connection(monkeypatch):
     assert pushed and pushed[0][0] == "conn-1" and pushed[0][1]["cached"] is True
 
 
+
+def test_cached_answer_is_kept_in_the_conversation(monkeypatch):
+    # Otherwise a follow-up question loses its context and is answered from the cache again
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("unused", blocked=False))
+    invoke = handler._invoke
+    monkeypatch.setattr("handler._invoke", lambda fn, p: (
+        {"hit": True, "answer": "25 days.", "sources": ["policy.txt"]}
+        if fn == os.environ["SEMANTIC_CACHE_FN"] else invoke(fn, p)))
+
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+
+    assert json.loads(result["body"])["cached"] is True
+    appended = [c.args for c in calls["conv_store"].append.call_args_list]
+    assert appended == [("user", "how much leave?"), ("assistant", "25 days.")]
+
 def _cache_test(monkeypatch, judge: dict) -> list:
     """A cache-enabled simple-rag request with the given judge verdict; returns cache stores."""
     import handler

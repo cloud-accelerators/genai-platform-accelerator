@@ -397,6 +397,12 @@ Daily token budgets at global, per-user, and per-use-case level. A day is a UTC 
 | `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until the alarm is built |
 | *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
 
+**Who counts as a user.** The per-user budget follows the caller's identity, which depends on `authMode` ([What each mode supports](#what-each-mode-supports)): with `cognito` or `oidc` each person who signs in has their own budget, with `iam` each IAM role or user, and with `api-key` everyone holding a key shares one. So when an application's backend calls the API for many people with one key or role, they all share one per-user budget: raise `perUserDailyTokenBudget` to suit it, and rely on the per-use-case and global budgets. Budgets for each customer organisation, and per-person budgets behind one backend, aren't built yet ([requirements](requirements.md)).
+
+**What a refusal covers.** Each budget refuses only its own scope with a `429`: a user who reaches theirs is refused until midnight UTC while everyone else carries on; a use case's budget refuses that use case for everyone; the global budget refuses every request. A request is checked before any model call and counted after it, so the request that crosses a budget still completes, and requests running at the same time can each take it a little further over. Nothing warns before a budget runs out yet.
+
+**Sizing.** What a question costs depends mostly on how much text it sends the model: the retrieved chunks (`ragTopK` × `chunkSize`), the conversation history and the answer. With the defaults, a simple-rag question over real documents is roughly 3,000–5,000 tokens, so the default 100,000 per user is about 20–30 questions a day; each pipeline step and each agent tool call adds about as much again, and a cached answer costs nothing. Set `globalDailyTokenBudget` to the questions you expect across everyone in a day times that cost, with headroom, then adjust from real usage in the audit records (`inputTokens`, `outputTokens`) and the budget counters ([Monitoring usage](guides/building-use-cases.md#monitoring-usage)).
+
 ---
 
 ## Guardrails

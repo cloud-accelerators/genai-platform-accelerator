@@ -46,9 +46,12 @@ def test_pipeline_chains_retrieval_and_formatting(api):
 
 
 def test_repeated_question_in_a_conversation_still_formats(api):
-    # The formatting step once refused when the history held the same question
+    # The formatting step once refused when the history held the same question.
+    # The first answer may come from the cache; it still joins the conversation,
+    # so the second skips the cache and runs the pipeline.
     session = uuid.uuid4().hex
     first = api.ask("hr-policy-with-summary", CARRY_OVER, session_id=session)
+    assert _answered(first), first
     second = api.ask("hr-policy-with-summary", CARRY_OVER, session_id=session)
-    assert first["status"] == "COMPLETED" and second["status"] == "COMPLETED", (first, second)
+    assert second["status"] == "COMPLETED", second
     assert _answered(second) and "5" in second["answer"], second.get("answer")

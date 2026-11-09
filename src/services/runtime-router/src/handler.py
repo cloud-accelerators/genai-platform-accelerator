@@ -194,6 +194,18 @@ def _effective_flags(use_case: dict, global_flags: dict) -> dict:
     }
 
 
+def _save_turn(conv_store: ConversationStore | None, memory_store: AgentCoreMemoryStore,
+               session_id: str | None, user_id: str, query: str, answer: str) -> None:
+    """Add the question and answer to the conversation, when the use case keeps one."""
+    if not conv_store:
+        return
+    with tracer.provider.in_subsegment("save-conversation"):
+        conv_store.append("user",      query)
+        conv_store.append("assistant", answer)
+    if memory_store.is_enabled() and session_id:
+        memory_store.store_event(session_id, user_id, query, answer)
+
+
 @tracer.capture_lambda_handler
 @logger.inject_lambda_context(log_event=False)
 @metrics.log_metrics(capture_cold_start_metric=True)
@@ -367,6 +379,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 # waiting on its WebSocket gets every answer the same way
                 if connection_id and os.environ.get("WS_CALLBACK_URL"):
                     _push_ws_result(connection_id, os.environ["WS_CALLBACK_URL"], cached_payload)
+                # Keep it in the conversation, so a follow-up has the context
+                _save_turn(conv_store, memory_store, session_id, user_id,
+                           query, cache_result["answer"])
                 return success(cached_payload)
             metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
 
@@ -471,12 +486,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
         _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
 
         # ── 9. Store conversation turn ───────────────────────────────────────
-        if conv_store and answer and not guardrail_intervened:
-            with tracer.provider.in_subsegment("save-conversation"):
-                conv_store.append("user",      query)
-                conv_store.append("assistant", answer)
-            if memory_store.is_enabled() and session_id:
-                memory_store.store_event(session_id, user_id, query, answer)
+        if answer and not guardrail_intervened:
+            _save_turn(conv_store, memory_store, session_id, user_id, query, answer)
 
         # ── 10. LLM-as-Judge ─────────────────────────────────────────────────
         judge_score     = 5

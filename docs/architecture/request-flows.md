@@ -60,7 +60,7 @@ sequenceDiagram
     GW-->>C: 200 OK
 ```
 
-**Cache hit:** if step 11 returns a hit (cosine similarity ≥ `similarityThreshold`), steps 12–21 are skipped and the cached answer is returned directly. Multi-turn sessions skip the cache entirely to preserve session continuity.
+**Cache hit:** if step 11 returns a hit (cosine similarity ≥ `similarityThreshold`), steps 12–21 are skipped and the cached answer is returned directly. It's still added to the conversation, so a follow-up question keeps its context. A question in a conversation that already has turns skips the cache, so its answer can use that context.
 
 **Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN (see section 3 below), writes the audit record with `escalated: true` and the model's draft as `answer`, and returns an escalation message instead of the draft. The async post-processor does the same for the agent runtimes.
 

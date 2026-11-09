@@ -2,13 +2,13 @@
 
 ## What this is
 
-The platform enforces two daily token budgets via `CostEnforcer` in `utils.py`, checked on every request before any Bedrock call is made:
+The platform enforces three daily token budgets via `CostEnforcer` in `utils.py`, checked on every request before any Bedrock call is made:
 
 - **Per-user** (`perUserDailyTokenBudget`) — tokens consumed by one user across all use cases today
 - **Global** (`globalDailyTokenBudget`) — tokens consumed by all users across all use cases today
 - **Per-use-case** (`dailyTokenBudget` in use case config) — optional, per-use-case ceiling
 
-When any budget is exhausted, the request is rejected with an HTTP 429 and the message: *"Your [user daily / global daily] token budget has been reached. Try again tomorrow."* All budgets reset at UTC midnight.
+When any budget is exhausted, the request is rejected with an HTTP 429 and the message *"Your user daily token budget has been reached. Try again tomorrow."*, *"Your global daily token budget has been reached. Try again tomorrow."* or *"The '{useCaseId}' daily token budget has been reached. Try again tomorrow."* Only the budget's own scope is refused: one user, one use case, or, for the global budget, everyone. All budgets reset at UTC midnight. With `api-key`, or a backend calling for many people with one IAM role, everyone behind the key or role is one user ([who counts as a user](../configuration.md#cost-controls)).
 
 ---
 
