@@ -1,5 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { Match, Template } from 'aws-cdk-lib/assertions';
 import { addAcceleratorStacks } from '../lib/accelerator-app';
 import { createTestApp, TEST_ENV } from './fixtures/stack-builder';
 import { mockConfig } from './fixtures/mock-config';
@@ -73,6 +73,47 @@ describe('serviceNetwork public (ADR-021)', () => {
       expect({ stack: stack.stackName, inVpc }).toEqual({ stack: stack.stackName, inVpc: [] });
       template.resourceCountIs('AWS::EC2::SecurityGroup', 0);
     }
+  });
+
+  it('runs the AgentCore Runtime on the public network', () => {
+    Template.fromStack(stacks.orchestration).hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
+      NetworkConfiguration: { NetworkMode: 'PUBLIC' },
+    });
+  });
+});
+
+describe('serviceNetwork vpc (ADR-021, FR-101)', () => {
+  // Every platform Lambda in every stack runs in the VPC, except the authorizers,
+  // which handle only tokens and fetch signing keys from the internet (ADR-009).
+  // CDK's own custom resource handlers have no function name and are left out.
+  const AUTHORIZERS = ['accelerator-ws-authorizer', 'accelerator-oidc-authorizer'];
+
+  it.each([
+    ['cognito', {}],
+    ['oidc', { authMode: 'oidc', oidcIssuerUrl: 'https://login.example.com/v2.0', oidcAudience: 'api' }],
+  ] as [string, Partial<AcceleratorConfig>][])('puts every platform Lambda but the authorizers in the VPC (%s)', (_label, overrides) => {
+    const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, ...overrides }, 'test', TEST_ENV);
+    const outside: string[] = [];
+    let inside = 0;
+    for (const stack of Object.values(stacks)) {
+      for (const fn of Object.values(Template.fromStack(stack).findResources('AWS::Lambda::Function')) as any[]) {
+        const name = fn.Properties.FunctionName;
+        if (!name || AUTHORIZERS.includes(name)) continue;
+        if (fn.Properties.VpcConfig?.SubnetIds?.length === 2) inside++; else outside.push(name);
+      }
+    }
+    expect(outside).toEqual([]);
+    expect(inside).toBeGreaterThan(20);
+  });
+
+  it('runs the AgentCore Runtime in the VPC with the Lambdas\' security group', () => {
+    const stacks = addAcceleratorStacks(createTestApp(), mockConfig, 'test', TEST_ENV);
+    Template.fromStack(stacks.orchestration).hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
+      NetworkConfiguration: {
+        NetworkMode: 'VPC',
+        NetworkModeConfig: { Subnets: mockConfig.privateSubnetIds, SecurityGroups: [Match.anyValue()] },
+      },
+    });
   });
 });
 
