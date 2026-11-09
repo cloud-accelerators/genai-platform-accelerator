@@ -69,7 +69,7 @@ Add to the appropriate stack in `src/infra/lib/stacks/`:
 
 ```typescript
 const myFn = new AcceleratorFunction(this, "MyFn", {
-  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS (incl. logGroupRetention) + VPC settings
+  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS (incl. logGroupRetention) + VPC settings (none with serviceNetwork public)
   functionName: names.name("{name}"),   // starts with appName (lib/names.ts)
   code: serviceCode("../services/{name}"),           // lib/service-code.ts
   handler: "src/handler.handler",

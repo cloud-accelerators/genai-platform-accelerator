@@ -87,7 +87,7 @@ new StrandsUseCase(this, "ResearchAssistant", {
   registryTable:    fo.useCaseRegistryTable,
   powertoolsLayer,
   sharedUtilsLayer: sharedUtilsLayer(this),
-  vpc:              fo.vpc,
+  vpc:              fo.vpc,         // both unset with serviceNetwork "public"
   securityGroup:    fo.lambdaSg,
   sharedEnv:        oo.sharedEnv,
 });

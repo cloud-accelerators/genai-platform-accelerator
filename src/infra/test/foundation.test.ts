@@ -21,9 +21,9 @@ function buildStack(config: typeof mockConfig = mockConfig): Template {
       {
         name: 'Private',
         type: 'Private',
-        subnets: mockConfig.privateSubnetIds.map((subnetId, i) => ({
+        subnets: mockConfig.privateSubnetIds!.map((subnetId, i) => ({
           subnetId,
-          availabilityZone: mockConfig.availabilityZones[i],
+          availabilityZone: mockConfig.availabilityZones![i],
           routeTableId: ['rtb-aaa111', 'rtb-bbb222'][i],
         })),
       },
@@ -284,6 +284,31 @@ describe('AcceleratorFoundationStack', () => {
         expect(endpoint.Properties.PrivateDnsEnabled).toBe(true);
       },
     );
+  });
+
+  describe('serviceNetwork public (ADR-021)', () => {
+    const publicConfig = { ...mockConfig, serviceNetwork: 'public' as const, vpcId: undefined };
+
+    it('creates no security group or VPC endpoints', () => {
+      const t = buildStack(publicConfig);
+      t.resourceCountIs('AWS::EC2::SecurityGroup', 0);
+      t.resourceCountIs('AWS::EC2::VPCEndpoint', 0);
+    });
+
+    it('shares no VPC or security group with the other stacks', () => {
+      const app = new cdk.App();
+      const stack = new AcceleratorFoundationStack(app, 'PublicFoundation', {
+        config: publicConfig, tags: {}, env: { account: ACCOUNT, region: REGION },
+      });
+      expect(stack.outputs.vpc).toBeUndefined();
+      expect(stack.outputs.lambdaSg).toBeUndefined();
+      expect(stack.outputs.executeApiVpcEndpointId).toBeUndefined();
+    });
+
+    it('refuses the opensearch backend, whose collection needs a VPC endpoint', () => {
+      expect(() => buildStack({ ...publicConfig, vectorStoreBackend: 'opensearch' }))
+        .toThrow(/can't use vectorStoreBackend "opensearch"/);
+    });
   });
 
   describe('Bedrock Knowledge Base — bedrock-kb backend', () => {

@@ -161,7 +161,7 @@ DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit
 | Input validation | Rekognition (image moderation), Comprehend (PII detection + language check) |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
 | Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records (FR-57) |
-| Network egress | Gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
+| Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
 
@@ -225,7 +225,7 @@ You must have the following before deploying:
 
 | Pre-requisite | Notes |
 |---|---|
-| AWS Landing Zone | An existing VPC with private subnets and NAT (or equivalent egress), required in every network mode today; FR-40 would make it optional for `regional-waf` |
+| AWS Landing Zone | An existing VPC with private subnets and NAT (or equivalent egress), unless the deployment uses `serviceNetwork: "public"`, which needs no VPC and is allowed only with `regional-waf` and without OpenSearch Serverless |
 | Lambda and Bedrock quotas | Lambda concurrent executions and Bedrock tokens and requests per minute big enough for the expected load — see [From users to load](#from-users-to-load). Raise them through Service Quotas |
 | Bedrock model access | Models are enabled on first call, but Claude needs Anthropic's one-time use-case form and an admin with AWS Marketplace permissions to make that first call. Check the configured models are still Active — see [Bedrock Model Access](runbooks/bedrock-model-access.md) |
 | CDK bootstrap | `cdk bootstrap aws://{account}/{region}` in the target account |

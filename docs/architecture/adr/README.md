@@ -13,7 +13,6 @@ Design work that's agreed but waiting to be built, tracked by its requirements. 
 | ADR | Decision | Requirements |
 |---|---|---|
 | [ADR&#8209;018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 (Phase D) |
-| [ADR&#8209;021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | FR-40 (Phase C, next in the order of work; Part A, conditional endpoints, is built) |
 | [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | FR-88 to FR-99 (Phases B and C) |
 
 ## Decisions not to do something
@@ -50,7 +49,7 @@ These records rule something out. Read the reasons before proposing it again.
 | [ADR&#8209;018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | Proposed | 04&#8209;10&#8209;2026 | Agent Skills, folders of instructions shipped in the Strands container, chosen per use case in the registry, with no script execution. FR-73. |
 | [ADR&#8209;019](ADR-019-bedrock-knowledge-bases-backend.md) | Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend | Accepted | 03&#8209;11&#8209;2026 | A Bedrock Knowledge Base is a backend each use case can choose. One Knowledge Base serves them all, kept apart by a metadata filter, and ingestion runs the sync. |
 | [ADR&#8209;020](ADR-020-bedrock-agent-runtime-legacy.md) | Remove the bedrock-agent Runtime | Accepted | 04&#8209;11&#8209;2026 | The `bedrock-agent` runtime was removed because Bedrock Agents Classic is in maintenance mode; `strands` is the agent runtime, and an AgentCore harness runtime is planned (FR-41). |
-| [ADR&#8209;021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | Proposed | 06&#8209;11&#8209;2026 | VPC interface endpoints are created only when a feature uses them, and `serviceNetwork: "public"` can run the Lambdas outside a VPC, cutting idle cost. FR-40. |
+| [ADR&#8209;021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | Accepted | 06&#8209;11&#8209;2026 | VPC interface endpoints are created only when a feature uses them, and `serviceNetwork: "public"` can run the Lambdas outside a VPC, cutting idle cost. FR-40. |
 | [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | Proposed | 07&#8209;11&#8209;2026 | Each use case declares its audience (internal or external) and data class, and the platform applies the controls each needs, so staff and customer use cases can share a deployment. FR-88 to FR-99. |
 
 ## Adding an ADR

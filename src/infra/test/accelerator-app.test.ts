@@ -1,3 +1,4 @@
+import * as cdk from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { addAcceleratorStacks } from '../lib/accelerator-app';
 import { createTestApp, TEST_ENV } from './fixtures/stack-builder';
@@ -53,6 +54,24 @@ describe('stack names follow appName', () => {
     expect(Object.values(stacks).map(s => s.stackName)).toEqual(
       ['Foundation', 'Security', 'Knowledge', 'Orchestration', 'Observability', 'UseCases']
         .map(kind => `${pascal}${kind}-test`));
+  });
+});
+
+describe('serviceNetwork public (ADR-021)', () => {
+  // No VPC lookup context: a public deployment must synthesise without one
+  const app = new cdk.App();
+  const stacks = addAcceleratorStacks(
+    app, { ...mockConfig, serviceNetwork: 'public', vpcId: undefined, privateSubnetIds: undefined,
+      availabilityZones: undefined }, 'test', TEST_ENV);
+
+  it('builds every stack with no Lambda in a VPC and no security group', () => {
+    for (const stack of Object.values(stacks)) {
+      const template = Template.fromStack(stack);
+      const inVpc = Object.values(template.findResources('AWS::Lambda::Function'))
+        .filter((fn: any) => fn.Properties.VpcConfig);
+      expect({ stack: stack.stackName, inVpc }).toEqual({ stack: stack.stackName, inVpc: [] });
+      template.resourceCountIs('AWS::EC2::SecurityGroup', 0);
+    }
   });
 });
 

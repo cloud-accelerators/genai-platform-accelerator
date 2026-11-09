@@ -92,7 +92,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 These are rough, illustrative estimates to help you plan, not a quote. Your bill depends on your Region, traffic and configuration; use the [AWS Pricing Calculator](https://calculator.aws/) for your own figures.
 
-**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: the VPC, subnets and any NAT gateway (they come from your Landing Zone), data transfer, and storage of retained CloudWatch logs. VPC interface endpoints are created only for the features a deployment uses ([ADR-021](docs/architecture/adr/ADR-021-service-network.md)). The tables assume `regional-waf` with pre-validation on, which creates three: add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off.
+**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: the VPC, subnets and any NAT gateway (they come from your Landing Zone), data transfer, and storage of retained CloudWatch logs. VPC interface endpoints are created only for the features a deployment uses ([ADR-021](docs/architecture/adr/ADR-021-service-network.md)). The tables assume `regional-waf` with pre-validation on, which creates three: add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off. With `serviceNetwork: "public"` there are no endpoints, and the deployment needs no NAT.
 
 ### Dev / learning (S3 Vectors, low traffic)
 
@@ -166,8 +166,8 @@ Open `env.dev.json` and fill in the infrastructure config:
 | Field | What to put |
 |---|---|
 | `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
-| `vpcId` | VPC ID from your Landing Zone |
-| `privateSubnetIds` | Two private subnet IDs |
+| `vpcId` | VPC ID from your Landing Zone. Not needed with `serviceNetwork: "public"`, which runs the Lambdas outside any VPC ([service network](docs/configuration.md#service-network)) |
+| `privateSubnetIds` | Two private subnet IDs. Not needed with `serviceNetwork: "public"` |
 | `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
 | `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
 | `alarmEmailAddress` | Where platform alerts go |

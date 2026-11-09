@@ -1,4 +1,7 @@
-import { appName, stackTags } from '../lib/config';
+import { appName, serviceNetwork, stackTags } from '../lib/config';
+import { lambdaNetwork } from '../lib/lambda-network';
+import * as cdk from 'aws-cdk-lib';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
 
 describe('appName', () => {
   it('defaults to genai-accelerator', () => {
@@ -33,3 +36,54 @@ describe('stackTags', () => {
     expect(stackTags({} as never, 'dev')).toEqual({ Project: 'genai-accelerator', Environment: 'dev' });
   });
 });
+
+describe('serviceNetwork', () => {
+  const base = { vpcId: 'vpc-1', networkMode: 'regional-waf', vectorStoreBackend: 's3vectors' } as const;
+
+  it('defaults to vpc', () => {
+    expect(serviceNetwork(base)).toBe('vpc');
+  });
+
+  it('needs vpcId with vpc', () => {
+    expect(() => serviceNetwork({ ...base, vpcId: undefined })).toThrow(/vpcId is required/);
+  });
+
+  it('allows public with regional-waf and no vpcId', () => {
+    expect(serviceNetwork({ ...base, serviceNetwork: 'public', vpcId: undefined })).toBe('public');
+  });
+
+  it.each(['private', 'private-alb-waf'] as const)('refuses public with networkMode %s', (networkMode) => {
+    expect(() => serviceNetwork({ ...base, serviceNetwork: 'public', networkMode }))
+      .toThrow(/needs networkMode "regional-waf"/);
+  });
+
+  it('refuses public with the opensearch backend', () => {
+    expect(() => serviceNetwork({ ...base, serviceNetwork: 'public', vectorStoreBackend: 'opensearch' }))
+      .toThrow(/can't use vectorStoreBackend "opensearch"/);
+  });
+
+  it('refuses an unknown value', () => {
+    expect(() => serviceNetwork({ ...base, serviceNetwork: 'none' as never })).toThrow(/must be "vpc" or "public"/);
+  });
+});
+
+describe('lambdaNetwork', () => {
+  const stack = new cdk.Stack();
+  const vpc = new ec2.Vpc(stack, 'Vpc');
+  const sg = new ec2.SecurityGroup(stack, 'Sg', { vpc });
+
+  it('is empty without a VPC', () => {
+    expect(lambdaNetwork()).toEqual({});
+  });
+
+  it('places the Lambda in the private subnets with the security group', () => {
+    expect(lambdaNetwork(vpc, sg)).toEqual({
+      vpc, vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }, securityGroups: [sg],
+    });
+  });
+
+  it('refuses a VPC without a security group', () => {
+    expect(() => lambdaNetwork(vpc)).toThrow(/both the VPC and the security group/);
+  });
+});
+

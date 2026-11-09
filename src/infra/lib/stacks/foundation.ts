@@ -11,7 +11,7 @@ import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as bedrock from "aws-cdk-lib/aws-bedrock";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
-import { AcceleratorConfig } from "../config";
+import { AcceleratorConfig, serviceNetwork } from "../config";
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
 
@@ -26,10 +26,12 @@ export interface FoundationOutputs {
   // OpenSearch Serverless (only set when vectorStoreBackend === "opensearch")
   openSearchCollectionArn?: string;
   openSearchCollectionEndpoint?: string;
-  lambdaSg: ec2.SecurityGroup;
+  /** The Lambdas' shared security group; unset with `serviceNetwork: "public"`. */
+  lambdaSg?: ec2.SecurityGroup;
   /** Set only in the private network modes, which are the only ones that create the endpoint. */
   executeApiVpcEndpointId?: string;
-  vpc: ec2.IVpc;
+  /** The Landing Zone VPC the Lambdas run in; unset with `serviceNetwork: "public"`. */
+  vpc?: ec2.IVpc;
   useCaseRegistryTable: dynamodb.Table;
   conversationTable: dynamodb.Table;
   wsConnectionsTable: dynamodb.Table;
@@ -73,8 +75,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
     const names = resourceNames(props.config);
 
-    // ── VPC lookup ──────────────────────────────────────────────────────────
-    const vpc = ec2.Vpc.fromLookup(this, "Vpc", { vpcId: props.config.vpcId });
+    // ── Service network (ADR-021) ───────────────────────────────────────────
+    // With "public" the Lambdas run outside any VPC: no lookup, security group
+    // or endpoints. serviceNetwork() refuses settings that need a VPC.
+    const network = serviceNetwork(props.config) === "vpc" ? this.vpcNetwork(props.config, names) : undefined;
 
     // ── S3 Buckets ──────────────────────────────────────────────────────────
     const knowledgeBucket = new s3.Bucket(this, "KnowledgeBucket", {
@@ -152,62 +156,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
-    // ── Lambda security group ────────────────────────────────────────────────
-    // All Lambda functions share this SG. Unrestricted egress — private subnets
-    // restrict the blast radius; fine-grained egress rules can be added later.
-    const lambdaSg = new ec2.SecurityGroup(this, "LambdaSecurityGroup", {
-      vpc,
-      securityGroupName: names.name("lambda-sg"),
-      description: "Accelerator Lambda functions - private subnet, unrestricted egress",
-      allowAllOutbound: true,
-    });
-
-    // ── VPC endpoints ────────────────────────────────────────────────────────
-    // Gateway endpoints (no hourly cost)
-    new ec2.GatewayVpcEndpoint(this, "S3VpcEndpoint", {
-      vpc,
-      service: ec2.GatewayVpcEndpointAwsService.S3,
-    });
-    new ec2.GatewayVpcEndpoint(this, "DynamoDbVpcEndpoint", {
-      vpc,
-      service: ec2.GatewayVpcEndpointAwsService.DYNAMODB,
-    });
-
-    // Interface endpoints cost about $15/month each in two AZs, so each is
-    // created only when a setting uses it (ADR-021). Without one, calls to that
-    // service leave through the NAT instead.
-    const interfaceEndpoint = (id: string, service: string) =>
-      new ec2.InterfaceVpcEndpoint(this, id, {
-        vpc,
-        service: new ec2.InterfaceVpcEndpointService(`com.amazonaws.${this.region}.${service}`, 443),
-        subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-        securityGroups: [lambdaSg],
-        privateDnsEnabled: true,
-      });
-
-    // Bedrock (inference and embeddings) and Textract (ingestion's PDF text
-    // extraction) are used by every deployment.
-    interfaceEndpoint("BedrockRuntimeVpcEndpoint", "bedrock-runtime");
-    interfaceEndpoint("TextractVpcEndpoint", "textract");
-
-    // execute-api is needed only by a private API, which is reachable only
-    // through it. regional-waf gets no endpoint: its private DNS would also send
-    // the Lambdas' calls to the public WebSocket API's @connections endpoint to
-    // it, which serves only private APIs (403), so pushed results never arrive.
-    const executeApiEndpoint = props.config.networkMode === "regional-waf"
-      ? undefined
-      : interfaceEndpoint("ExecuteApiVpcEndpoint", "execute-api");
-
-    // Comprehend is called by pre-validation (language and PII checks) and PII
-    // scrubbing of the audit log. Keeping it in the VPC keeps query text off the
-    // NAT path when either is on.
-    if ((props.config.enablePreValidation ?? true) || (props.config.enablePiiScrubbing ?? false)) {
-      interfaceEndpoint("ComprehendVpcEndpoint", "comprehend");
-    }
-
-    // No Rekognition endpoint: pre-validation's image check can't be reached
-    // until requests can carry an image (FR-81), which should add it back.
-
     // ── OpenSearch Serverless (optional vector store for RAG) ───────────────
     // Created only when vectorStoreBackend === "opensearch". A collection bills a
     // minimum of 2 OCUs (~$350/month) from the moment it exists, even when empty,
@@ -217,15 +165,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     if (props.config.vectorStoreBackend === "opensearch") {
       // Interface endpoint for OpenSearch Serverless — required by the
       // network policy below (AllowFromPublic: false + SourceVPCEs).
-      const aossEndpoint = new ec2.InterfaceVpcEndpoint(this, "AossVpcEndpoint", {
-        vpc,
-        service: new ec2.InterfaceVpcEndpointService(
-          `com.amazonaws.${this.region}.aoss`, 443
-        ),
-        subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-        securityGroups: [lambdaSg],
-        privateDnsEnabled: true,
-      });
+      if (!network) throw new Error("vectorStoreBackend opensearch needs serviceNetwork vpc");
+      const aossEndpoint = network.interfaceEndpoint("AossVpcEndpoint", "aoss");
 
       const encPolicy = new opensearch.CfnSecurityPolicy(this, "OsEncryptionPolicy", {
         name: names.name("enc-policy"),
@@ -277,7 +218,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // short-term turn history for Bedrock Converse API context injection.
     const agentcoreMemory = new agentcore.Memory(this, "ConversationMemory", {
       memoryName: names.underscored("conversation_memory"),
-      description: "Long-term memory extraction — user preferences and session summaries",
+      description: "Long-term memory extraction - user preferences and session summaries",
       expirationDuration: cdk.Duration.days(90),
       memoryStrategies: [
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SUMMARIZATION, {
@@ -458,9 +399,9 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       hitlTable,
       openSearchCollectionArn,
       openSearchCollectionEndpoint,
-      lambdaSg,
-      executeApiVpcEndpointId: executeApiEndpoint?.vpcEndpointId,
-      vpc,
+      lambdaSg: network?.lambdaSg,
+      executeApiVpcEndpointId: network?.executeApiVpcEndpointId,
+      vpc: network?.vpc,
       useCaseRegistryTable,
       conversationTable,
       costBudgetTable,
@@ -573,5 +514,76 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     new cdk.CfnOutput(this, "KnowledgeBaseId", { value: kb.attrKnowledgeBaseId });
     return { knowledgeBaseId: kb.attrKnowledgeBaseId, dataSourceId: dataSource.attrDataSourceId };
+  }
+
+  /**
+   * Looks up the Landing Zone VPC and creates the Lambdas' security group and
+   * the VPC endpoints the settings use. Only with `serviceNetwork: "vpc"`.
+   */
+  private vpcNetwork(config: AcceleratorConfig, names: ResourceNames) {
+    const vpc = ec2.Vpc.fromLookup(this, "Vpc", { vpcId: config.vpcId });
+
+    // ── Lambda security group ────────────────────────────────────────────────
+    // All Lambda functions share this SG. Unrestricted egress — private subnets
+    // restrict the blast radius; fine-grained egress rules can be added later.
+    const lambdaSg = new ec2.SecurityGroup(this, "LambdaSecurityGroup", {
+      vpc,
+      securityGroupName: names.name("lambda-sg"),
+      description: "Accelerator Lambda functions - private subnet, unrestricted egress",
+      allowAllOutbound: true,
+    });
+
+    // ── VPC endpoints ────────────────────────────────────────────────────────
+    // Gateway endpoints (no hourly cost)
+    new ec2.GatewayVpcEndpoint(this, "S3VpcEndpoint", {
+      vpc,
+      service: ec2.GatewayVpcEndpointAwsService.S3,
+    });
+    new ec2.GatewayVpcEndpoint(this, "DynamoDbVpcEndpoint", {
+      vpc,
+      service: ec2.GatewayVpcEndpointAwsService.DYNAMODB,
+    });
+
+    // Interface endpoints cost about $15/month each in two AZs, so each is
+    // created only when a setting uses it (ADR-021). Without one, calls to that
+    // service leave through the NAT instead.
+    const interfaceEndpoint = (id: string, service: string) =>
+      new ec2.InterfaceVpcEndpoint(this, id, {
+        vpc,
+        service: new ec2.InterfaceVpcEndpointService(`com.amazonaws.${this.region}.${service}`, 443),
+        subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+        securityGroups: [lambdaSg],
+        privateDnsEnabled: true,
+      });
+
+    // Bedrock (inference and embeddings) and Textract (ingestion's PDF text
+    // extraction) are used by every deployment.
+    interfaceEndpoint("BedrockRuntimeVpcEndpoint", "bedrock-runtime");
+    interfaceEndpoint("TextractVpcEndpoint", "textract");
+
+    // execute-api is needed only by a private API, which is reachable only
+    // through it. regional-waf gets no endpoint: its private DNS would also send
+    // the Lambdas' calls to the public WebSocket API's @connections endpoint to
+    // it, which serves only private APIs (403), so pushed results never arrive.
+    const executeApiEndpoint = config.networkMode === "regional-waf"
+      ? undefined
+      : interfaceEndpoint("ExecuteApiVpcEndpoint", "execute-api");
+
+    // Comprehend is called by pre-validation (language and PII checks) and PII
+    // scrubbing of the audit log. Keeping it in the VPC keeps query text off the
+    // NAT path when either is on.
+    if ((config.enablePreValidation ?? true) || (config.enablePiiScrubbing ?? false)) {
+      interfaceEndpoint("ComprehendVpcEndpoint", "comprehend");
+    }
+
+    // No Rekognition endpoint: pre-validation's image check can't be reached
+    // until requests can carry an image (FR-81), which should add it back.
+
+    return {
+      vpc,
+      lambdaSg,
+      interfaceEndpoint,
+      executeApiVpcEndpointId: executeApiEndpoint?.vpcEndpointId,
+    };
   }
 }
