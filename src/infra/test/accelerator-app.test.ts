@@ -3,6 +3,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { addAcceleratorStacks } from '../lib/accelerator-app';
 import { createTestApp, TEST_ENV } from './fixtures/stack-builder';
 import { mockConfig } from './fixtures/mock-config';
+import { AcceleratorConfig } from '../lib/config';
 
 // Names that aren't per-deployment AWS resource names: the S3 Vectors default
 // index and the Knowledge Base data source (both inside one deployment's own
@@ -88,5 +89,33 @@ describe('metrics service name', () => {
       createTestApp(), mockConfig, 'test', TEST_ENV).orchestration)
       .findResources('AWS::BedrockAgentCore::Runtime'));
     expect(runtime).toContain('"POWERTOOLS_SERVICE_NAME":"accelerator"');
+  });
+});
+
+describe('template text is ASCII', () => {
+  // CloudFormation stores non-ASCII characters in a template as "?", so an em dash
+  // in a description shows as "?" in the console and as a change in every cdk diff.
+  // The one exception is kept because changing it would replace the published
+  // prompt version, which the hr-assistant registry entry points to.
+  const ALLOWED = new Set(['v1 — initial release']);
+
+  it.each([
+    ['default settings', {}],
+    ['every optional feature', {
+      networkMode: 'private-alb-waf', albCertificateArn: 'arn:aws:acm:eu-west-1:123456789012:certificate/x',
+      vectorStoreBackend: 'opensearch', enableBedrockKnowledgeBase: true, enableInvocationLogging: true,
+    }],
+  ] as [string, Partial<AcceleratorConfig>][])('has no non-ASCII strings outside the allowed list (%s)', (_label, overrides) => {
+    const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, ...overrides }, 'test', TEST_ENV);
+    const found: string[] = [];
+    const walk = (value: unknown, path: string): void => {
+      if (typeof value === 'string') {
+        if ([...value].some(c => c.charCodeAt(0) > 127) && !ALLOWED.has(value)) found.push(`${path}: ${value.slice(0, 60)}`);
+      } else if (value && typeof value === 'object') {
+        for (const [key, child] of Object.entries(value)) walk(child, `${path}.${key}`);
+      }
+    };
+    for (const [name, stack] of Object.entries(stacks)) walk(Template.fromStack(stack).toJSON(), name);
+    expect(found).toEqual([]);
   });
 });

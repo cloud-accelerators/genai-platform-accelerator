@@ -69,7 +69,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       threshold: 10,
       evaluationPeriods: 3,
       alarmName: names.name("high-hitl-rate"),
-      alarmDescription: "HITL escalation rate is high — judge may be under-confident or KB needs updating",
+      alarmDescription: "HITL escalation rate is high - judge may be under-confident or KB needs updating",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     hitlAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
@@ -81,7 +81,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       threshold: 5,
       evaluationPeriods: 2,
       alarmName: names.name("high-judge-fail-rate"),
-      alarmDescription: "Judge failure rate is elevated — responses are failing grounding checks. Check KB freshness and prompt quality.",
+      alarmDescription: "Judge failure rate is elevated - responses are failing grounding checks. Check KB freshness and prompt quality.",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     judgeFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
@@ -93,7 +93,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       threshold: 1,
       evaluationPeriods: 1,
       alarmName: names.name("prompt-resolve-failed"),
-      alarmDescription: "Bedrock Prompt Management fetch failed — use cases have fallen back to hardcoded prompts",
+      alarmDescription: "Bedrock Prompt Management fetch failed - use cases have fallen back to hardcoded prompts",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     promptResolveFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
@@ -107,7 +107,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       threshold: 1,
       evaluationPeriods: 1,
       alarmName: names.name("agent-sfn-failed"),
-      alarmDescription: "Async agent Step Functions execution failed — requests may be silently lost until a DLQ is in place",
+      alarmDescription: "Async agent Step Functions execution failed - requests may be silently lost until a DLQ is in place",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     sfnFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
@@ -137,7 +137,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     dashboard.addWidgets(
       new cloudwatch.TextWidget({
-        markdown: "# GenAI Accelerator — Platform Health",
+        markdown: "# GenAI Accelerator - Platform Health",
         width: 24, height: 1,
       })
     );
@@ -238,7 +238,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         POWERTOOLS_LOG_LEVEL:          "INFO",
       },
       logGroupRetention: logs.RetentionDays.THREE_MONTHS,
-      description: `Nightly evaluation (mode: ${evalMode}) — RAGAS metrics and/or Bedrock Model Evaluation`,
+      description: `Nightly evaluation (mode: ${evalMode}) - RAGAS metrics and/or Bedrock Model Evaluation`,
     });
     fo.knowledgeBucket.grantRead(modelEvalFn);
     fo.metricsTable.grantReadWriteData(modelEvalFn);
@@ -314,7 +314,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       new cdk.CfnOutput(this, "BedrockInvocationLogGroupName", {
         value: invocationLogGroup.logGroupName,
         exportName: names.name("bedrock-invocation-logs"),
-        description: "CloudWatch log group — every Bedrock request and response body",
+        description: "CloudWatch log group - every Bedrock request and response body",
       });
     }
 
@@ -358,7 +358,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       threshold: 10,
       evaluationPeriods: 1,
       alarmName: names.name("budget-blocked-high"),
-      alarmDescription: "Many requests being blocked by token budget — consider raising per-user or global daily limits",
+      alarmDescription: "Many requests being blocked by token budget - consider raising per-user or global daily limits",
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     budgetBlockedAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
@@ -366,13 +366,13 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     // ── Dashboard row 3: cost + budget ──────────────────────────────────────
     dashboard.addWidgets(
       new cloudwatch.GraphWidget({
-        title: "Token Budget — Blocked Requests (hourly)",
+        title: "Token Budget - Blocked Requests (hourly)",
         left: [budgetBlocked],
         leftAnnotations: [{ value: 10, label: "Alarm threshold", color: "#ff0000" }],
         width: 12, height: 6,
       }),
       new cloudwatch.GraphWidget({
-        title: "Agent SFN Executions — Started vs Failed",
+        title: "Agent SFN Executions - Started vs Failed",
         left: [
           oo.agentExecutionSfn.metricStarted({ period: cdk.Duration.minutes(5) }),
         ],
@@ -389,7 +389,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     // must list every dimension, service included, or SEARCH matches nothing.
     dashboard.addWidgets(
       new cloudwatch.TextWidget({
-        markdown: "## Per-Use-Case Quality (JudgeScore avg — higher is better)",
+        markdown: "## Per-Use-Case Quality (JudgeScore avg - higher is better)",
         width: 24, height: 1,
       }),
     );

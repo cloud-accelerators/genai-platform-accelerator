@@ -11,7 +11,7 @@ Steps 4 and 6 include checks marked **only if the deployment's `vectorStoreBacke
 ## Before you start
 
 - All stacks are deployed (Foundation, Security, Knowledge, Orchestration, Observability).
-- The Lambdas can reach AWS: a NAT or the equivalent egress is running.
+- The Lambdas can reach AWS: with `serviceNetwork: "vpc"` (the default), a NAT or the equivalent egress is running. With `"public"` there's nothing to check.
 - The Strands container image is in ECR and the AgentCore Runtime is updated to it, for step 9 (README, Getting Started step 5; [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md)).
 - The Claude models are enabled in the account ([Bedrock Model Access](../runbooks/bedrock-model-access.md#first-time-model-access)).
 - To check the email steps, the subscriptions for `alarmEmailAddress` and `hitlNotificationEmail` are confirmed (README, Getting Started step 5).
