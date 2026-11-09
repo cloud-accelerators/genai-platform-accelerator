@@ -741,6 +741,29 @@ describe('AcceleratorOrchestrationStack Step Functions throttle retries', () => 
     const retry = (states[task].Retry ?? []).find((r: any) => r.ErrorEquals.includes('Lambda.TooManyRequestsException'));
     expect(retry).toMatchObject({ IntervalSeconds: 1, BackoffRate: 2, MaxAttempts: 5, JitterStrategy: 'FULL' });
   });
+
+  const TASKS = ['DispatchAgent', 'PostProcess', 'WriteAgentFailure', 'WriteHitlRecord',
+    'NotifyExpertAndWait', 'NotifyUserApproved', 'NotifyUserRejected'];
+  const AFTER_START = ['Lambda.ClientExecutionTimeoutException', 'Lambda.SdkClientException'];
+  const retriedErrors = (task: string): string[] => (states[task].Retry ?? []).flatMap((r: any) => r.ErrorEquals);
+
+  it.each(TASKS)('%s backs off with full jitter on every retry', (task) => {
+    const retries = states[task].Retry ?? [];
+    expect(retries.length).toBe(2);
+    for (const r of retries) expect(r).toMatchObject({ BackoffRate: 2, JitterStrategy: 'FULL' });
+  });
+
+  it.each(['DispatchAgent', 'PostProcess', 'WriteHitlRecord'])(
+    '%s never retries errors that can follow a started run', (task) => {
+      const errors = retriedErrors(task);
+      for (const e of AFTER_START) expect(errors).not.toContain(e);
+      expect(errors).toEqual(expect.arrayContaining(['Lambda.ServiceException', 'Lambda.AWSLambdaException']));
+    });
+
+  it.each(['WriteAgentFailure', 'NotifyExpertAndWait', 'NotifyUserApproved', 'NotifyUserRejected'])(
+    '%s, safe to repeat, retries every Lambda service error', (task) => {
+      expect(retriedErrors(task)).toEqual(expect.arrayContaining(AFTER_START));
+    });
 });
 
 describe('AcceleratorOrchestrationStack Strands image check', () => {

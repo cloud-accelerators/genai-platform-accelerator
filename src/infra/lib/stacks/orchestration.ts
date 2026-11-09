@@ -67,18 +67,34 @@ interface Props extends cdk.StackProps {
   knowledgeOutputs: KnowledgeOutputs;
 }
 
+/** Lambda service errors raised before a task's function runs, so always safe to retry. */
+const LAMBDA_ERRORS_BEFORE_RUN = ["Lambda.ServiceException", "Lambda.AWSLambdaException"];
+/** Lambda errors that can come after the function has started running. */
+const LAMBDA_ERRORS_MAYBE_AFTER_RUN = ["Lambda.ClientExecutionTimeoutException", "Lambda.SdkClientException"];
+
 /**
- * Retries a Step Functions Lambda task that Lambda throttled, with back-off of
- * 1, 2, 4, 8 and 16 s plus jitter. A throttled task never started, so running it
- * again is safe; without this, one throttle at the account's concurrency limit
- * failed the request, or left it showing RUNNING when the failure task was throttled too.
+ * Retries for a Step Functions Lambda task, in place of CDK's default, with full
+ * jitter so tasks that failed together don't retry together:
+ * - throttles: a random wait of up to 1, 2, 4, 8 and 16 s. A throttled task never
+ *   started, so this is always safe.
+ * - Lambda service errors: a random wait of up to 2, 4, 8, 16, 32 and 64 s, the
+ *   same timings as CDK's default. Errors that can follow a started run are only
+ *   retried when `safeToRepeat`, so an agent run is never started twice.
+ * The task must set `retryOnServiceExceptions: false`.
  */
-function retryThrottles<T extends sfn.TaskStateBase>(task: T): T {
+function retryLambdaTask<T extends sfn.TaskStateBase>(task: T, { safeToRepeat }: { safeToRepeat: boolean }): T {
   task.addRetry({
     errors: ["Lambda.TooManyRequestsException"],
     interval: cdk.Duration.seconds(1),
     backoffRate: 2,
     maxAttempts: 5,
+    jitterStrategy: sfn.JitterType.FULL,
+  });
+  task.addRetry({
+    errors: safeToRepeat ? [...LAMBDA_ERRORS_BEFORE_RUN, ...LAMBDA_ERRORS_MAYBE_AFTER_RUN] : LAMBDA_ERRORS_BEFORE_RUN,
+    interval: cdk.Duration.seconds(2),
+    backoffRate: 2,
+    maxAttempts: 6,
     jitterStrategy: sfn.JitterType.FULL,
   });
   return task;
@@ -871,15 +887,18 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       retention: logs.RetentionDays.ONE_YEAR,
     });
 
-    const writeHitlRecord = retryThrottles(new sfnTasks.LambdaInvoke(this, "WriteHitlRecord", {
+    // Not safe to repeat once started: each run creates a new review record
+    const writeHitlRecord = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "WriteHitlRecord", {
       lambdaFunction: ko.qualityExceptionFn,
+      retryOnServiceExceptions: false,
       payloadResponseOnly: true,
       resultPath: "$.hitlRecord",
       comment: "Write HITL review item to DynamoDB and return reviewId",
-    }));
+    }), { safeToRepeat: false });
 
-    const notifyExpertAndWait = retryThrottles(new sfnTasks.LambdaInvoke(this, "NotifyExpertAndWait", {
+    const notifyExpertAndWait = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "NotifyExpertAndWait", {
       lambdaFunction: hitlNotifierFn,
+      retryOnServiceExceptions: false,
       integrationPattern: sfn.IntegrationPattern.WAIT_FOR_TASK_TOKEN,
       payload: sfn.TaskInput.fromObject({
         "action":          "notify_expert",
@@ -897,11 +916,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       taskTimeout: sfn.Timeout.duration(cdk.Duration.hours(config.hitlTimeoutHours ?? 24)),
       resultPath: "$.reviewDecision",
       comment: "Store task token in DDB, email expert, then pause until send_task_success",
-    }));
+    }), { safeToRepeat: true });
 
     // Two separate notify-user states — CDK states can only have one Next target
-    const notifyUserApproved = retryThrottles(new sfnTasks.LambdaInvoke(this, "NotifyUserApproved", {
+    const notifyUserApproved = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "NotifyUserApproved", {
       lambdaFunction: hitlNotifierFn,
+      retryOnServiceExceptions: false,
       payload: sfn.TaskInput.fromObject({
         "action":     "notify_user",
         "reviewId.$": "$.hitlRecord.reviewId",
@@ -911,10 +931,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       }),
       resultPath: sfn.JsonPath.DISCARD,
       comment: "Email user with approved/corrected answer",
-    }));
+    }), { safeToRepeat: true });
 
-    const notifyUserRejected = retryThrottles(new sfnTasks.LambdaInvoke(this, "NotifyUserRejected", {
+    const notifyUserRejected = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "NotifyUserRejected", {
       lambdaFunction: hitlNotifierFn,
+      retryOnServiceExceptions: false,
       payload: sfn.TaskInput.fromObject({
         "action":     "notify_user",
         "reviewId.$": "$.hitlRecord.reviewId",
@@ -924,7 +945,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       }),
       resultPath: sfn.JsonPath.DISCARD,
       comment: "Email user that their question could not be answered",
-    }));
+    }), { safeToRepeat: true });
 
     const hitlApproved = new sfn.Succeed(this, "HitlReviewApproved");
     const hitlRejected = new sfn.Succeed(this, "HitlReviewRejected");
@@ -970,20 +991,24 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       retention: logs.RetentionDays.ONE_YEAR,
     });
 
-    const dispatchAgent = retryThrottles(new sfnTasks.LambdaInvoke(this, "DispatchAgent", {
+    // Not safe to repeat once started: it would run the agent twice
+    const dispatchAgent = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "DispatchAgent", {
       lambdaFunction: agentDispatcherFn,
+      retryOnServiceExceptions: false,
       payloadResponseOnly: true,
       resultPath: "$.runtimeResult",
       taskTimeout: sfn.Timeout.duration(cdk.Duration.minutes(12)),
       comment: "Call the agent runtime (strands or pipeline) and wait for the result",
-    }));
+    }), { safeToRepeat: false });
 
-    const postProcess = retryThrottles(new sfnTasks.LambdaInvoke(this, "PostProcess", {
+    // Not safe to repeat once started: it could open a second human review
+    const postProcess = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "PostProcess", {
       lambdaFunction: asyncPostprocessorFn,
+      retryOnServiceExceptions: false,
       payloadResponseOnly: true,
       resultPath: sfn.JsonPath.DISCARD,
       comment: "Run LLM judge, escalate to HITL if needed, write cache + audit, store result",
-    }));
+    }), { safeToRepeat: false });
 
     const agentExecComplete = new sfn.Succeed(this, "AgentExecComplete");
     const agentExecFailed   = new sfn.Fail(this, "AgentExecFailed", {
@@ -994,11 +1019,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // WriteAgentFailure records the terminal FAILED status to asyncResultsTable
     // and pushes a WebSocket notification before the SFN execution is marked failed.
     // Without this, polling clients hang indefinitely on the initial PENDING status.
-    const writeAgentFailure = retryThrottles(new sfnTasks.LambdaInvoke(this, "WriteAgentFailure", {
+    const writeAgentFailure = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "WriteAgentFailure", {
       lambdaFunction: agentFailureHandlerFn,
+      retryOnServiceExceptions: false,
       resultPath: sfn.JsonPath.DISCARD,
       comment: "Write FAILED to asyncResultsTable and push WebSocket error notification",
-    }));
+    }), { safeToRepeat: true });
     writeAgentFailure.next(agentExecFailed);
 
     dispatchAgent.addCatch(writeAgentFailure, {
