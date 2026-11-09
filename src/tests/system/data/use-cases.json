@@ -1,0 +1,28 @@
+[
+  {
+    "useCaseId": "system-test",
+    "displayName": "System test",
+    "runtime": "simple-rag",
+    "knowledgeIndexName": "system-test",
+    "enableSemanticCache": false,
+    "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
+  },
+  {
+    "useCaseId": "system-test-agent",
+    "displayName": "System test (agent)",
+    "runtime": "strands",
+    "knowledgeIndexName": "system-test",
+    "enableSemanticCache": false,
+    "systemPrompt": "Search the knowledge base before answering, and answer only from what it returns. If the answer is not there, say so."
+  },
+  {
+    "useCaseId": "system-test-pipeline",
+    "displayName": "System test (pipeline)",
+    "runtime": "pipeline",
+    "enableSemanticCache": false,
+    "pipeline": [
+      {"stepId": "answer", "useCaseId": "system-test", "description": "Answer the question from the documents"},
+      {"stepId": "shorten", "useCaseId": "system-test", "description": "Rewrite the answer in at most two sentences, keeping every figure"}
+    ]
+  }
+]

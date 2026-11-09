@@ -158,6 +158,8 @@ cd src/infra && npm run security:audit
 
 `npm run security:audit` runs [audit-ci](https://github.com/IBM/audit-ci) and fails on high or critical advisories in production dependencies. Advisories that can't be fixed yet are allowlisted in `src/infra/audit-ci.jsonc`; each entry needs a comment saying why it's safe and when to remove it.
 
+The gate runs unit tests only. System tests need AWS and a deployment, so they run separately after a deploy ([testing guide](docs/guides/testing.md)).
+
 All eight gates must pass. Do not use `--no-verify` unless you understand exactly why the gate fails and have a plan to fix it in the next commit.
 
 ---
@@ -226,7 +228,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 3. **PR description** must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
    - `## Why` — motivation, tied to an ADR or architecture decision where applicable
-   - `## Validation` — exact commands run and their actual results (e.g. test counts, pass/fail), not just "tests pass"
+   - `## Validation` — exact commands run and their actual results (e.g. test counts, pass/fail), not just "tests pass". For a change in what a deployment does, include the [system tests](docs/guides/testing.md#system-tests) run on dev and their result
    - `## Risks / manual checks` — new dependencies, anything deliberately not wired up yet, manual verification steps
 4. **Self-review** the diff before requesting merge — check for hardcoded values, missing env vars, incomplete TODOs
 5. No force-push to `main`
@@ -369,6 +371,8 @@ These must happen in the **same commit** as the code change, never after:
 | New CDK stack or stack renamed | README Getting Started deploy steps |
 | Workflow or convention changed | `CONTRIBUTING.md` |
 | A requirement delivered, or partly delivered | Its status in `docs/requirements.md` |
+| What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
+| A bug found on a deployment fixed | A test that would have caught it |
 | A requirement added, removed or reprioritised, or a new ADR | `docs/requirements.md`: the requirement, plus a new version and revision-history row |
 
 **Dates.** Write dates in the documentation in UK format, `dd-mm-yyyy` (for example 07-11-2026). Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the hyphens as `&#8209;` (a non-breaking hyphen).

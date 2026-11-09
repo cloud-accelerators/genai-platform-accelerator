@@ -323,6 +323,7 @@ aws-genai-accelerator/
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
 │   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
 │   ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
+│   ├── guides/testing.md            ← Unit and system tests: where they live, how to run them, what a change needs
 │   └── runbooks/                    ← Operational runbooks (15 topics)
 │
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
@@ -360,6 +361,8 @@ aws-genai-accelerator/
     │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
     │   ├── tests/                   ← Unit tests for the scripts (pytest, mocked AWS clients)
     │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
+    │
+    ├── tests/system/                ← System tests against a deployed environment: smoke and network checks (pytest)
     │
     └── services/
         ├── agent-dispatcher/        ← SFN task: dispatches to the strands or pipeline runtime
@@ -476,6 +479,14 @@ npm run test:use-case-chat
 ```
 
 No AWS credentials required — all AWS services are mocked with `unittest.mock`.
+
+**System tests** run against a deployed environment: sign-in, each runtime, ingestion, guardrails, the WebSocket API and the network shape. They need AWS credentials and a deployment:
+
+```bash
+pytest src/tests/system --env dev -v
+```
+
+The [testing guide](docs/guides/testing.md) covers every kind of test, how to run it, and what a change needs to come with.
 
 ### Debugging locally
 
