@@ -184,10 +184,10 @@ genai-accelerator-hitl-workflow SFN:
 - System tests run against a deployed environment and live in `src/tests/system/` (`smoke/`, `network/`, `use_cases/`), with shared setup in `src/tests/conftest.py`; run with `pytest src/tests/system --env dev -v -rs`. Optional load tests live apart in `src/tests/load/` (`-m costly`). Every question counts against the test user's daily token budget. A change in what a deployment does adds or updates one, and a bug found on a deployment gets one; see `docs/guides/testing.md` for naming and fixtures
 
 ### README.md
-- Keep `README.md` in sync with any changes that affect the product name, description, project structure, API surface, or Getting Started steps
+- Keep `README.md` in sync with any changes that affect the product name, description, project structure, or Getting Started steps
 - Product display name is **AWS GenAI Accelerator** — use this exact string in the README title and any user-facing copy
 - If you add a Lambda, update the directory map in the README
-- If you add an API endpoint, update the API reference table in the README
+- If you add an API endpoint, update its table in `docs/api-reference.md`
 - If you change a Getting Started step (install, deploy order, config field), update the relevant README section
 - If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update its section's table in `docs/configuration.md` — field name, type, default, scope where the table has one, and a description — and add it to `env.example.json`. Only fields every deployer must fill in also go in the README's Getting Started step 2 table
 - If you add a new option to an enum config field (`authMode`, `networkMode`, `vectorStoreBackend`), update the relevant comparison table in `docs/configuration.md`
