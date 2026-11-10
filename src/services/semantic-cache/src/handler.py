@@ -40,7 +40,8 @@ def lookup(query: str, namespace: str = "default",
     """Find the closest cached answer in this namespace (use case), if close enough.
 
     Only entries stored for the same namespace are compared, so one use case is
-    never answered from another's documents.
+    never answered from another's documents. Expired entries are skipped too:
+    DynamoDB deletes them some time after their ttl, often days later.
     """
     threshold = similarity_threshold if similarity_threshold is not None else SIMILARITY_THRESHOLD
     table     = get_dynamodb_resource().Table(os.environ["CACHE_TABLE"])
@@ -48,7 +49,8 @@ def lookup(query: str, namespace: str = "default",
 
     best_score, best_item = 0.0, None
     kwargs: dict = {
-        "FilterExpression": Attr("namespace").eq(namespace) & Attr("embedding").exists(),
+        "FilterExpression": (Attr("namespace").eq(namespace) & Attr("embedding").exists()
+                             & Attr("ttl").gt(int(time.time()))),
         "ProjectionExpression": "cacheKey, embedding, answer, sources, judgeScore",
     }
     scanned = 0

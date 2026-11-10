@@ -358,7 +358,7 @@ Caches validated answers by embedding similarity within each use case, so semant
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `enableSemanticCache` | boolean | `true` | Global → per-use-case | Cache validated answers by embedding similarity, scoped per use case namespace |
-| `semanticCacheTtlSeconds` | number | `86400` | Global | How long cache entries are retained (seconds). Lower for fast-changing data (news, market data). `86400` = 24 h. |
+| `semanticCacheTtlSeconds` | number | `86400` | Global | How long a cached answer can be served (seconds), from when it's stored. Lower for fast-changing data (news, market data). `86400` = 24 h. An expired answer is never served; DynamoDB deletes it from the table some time later, often days later. |
 
 ---
 

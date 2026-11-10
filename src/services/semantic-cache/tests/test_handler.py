@@ -103,3 +103,47 @@ def test_store_records_the_namespace(cache_table):
     handler, table = cache_table
     key = handler.store("q", "a", [], 5, "hr-assistant")["cacheKey"]
     assert table.get_item(Key={"cacheKey": key})["Item"]["namespace"] == "hr-assistant"
+
+
+# ── Expiry (moto: the real FilterExpression runs) ─────────────────────────────
+
+def _put(handler, table, key: str, answer: str, ttl: int | None) -> None:
+    item = {"cacheKey": key, "query": "q", "answer": answer, "namespace": "hr-assistant",
+            "embedding": [handler.Decimal("0.1"), handler.Decimal("0.2"), handler.Decimal("0.3")]}
+    if ttl is not None:
+        item["ttl"] = ttl
+    table.put_item(Item=item)
+
+
+def test_an_expired_answer_is_never_served(cache_table):
+    # DynamoDB deletes expired items some time after their ttl, often days later
+    handler, table = cache_table
+    _put(handler, table, "expired", "stale answer", int(handler.time.time()) - 60)
+    assert handler.lookup("q", "hr-assistant")["hit"] is False
+
+
+def test_an_unexpired_answer_is_served(cache_table):
+    handler, table = cache_table
+    _put(handler, table, "fresh", "fresh answer", int(handler.time.time()) + 3600)
+    assert handler.lookup("q", "hr-assistant")["answer"] == "fresh answer"
+
+
+def test_the_fresh_answer_wins_over_an_expired_copy(cache_table):
+    handler, table = cache_table
+    _put(handler, table, "expired", "stale answer", int(handler.time.time()) - 60)
+    _put(handler, table, "fresh", "fresh answer", int(handler.time.time()) + 3600)
+    assert handler.lookup("q", "hr-assistant")["answer"] == "fresh answer"
+
+
+def test_an_entry_without_a_ttl_never_matches(cache_table):
+    handler, table = cache_table
+    _put(handler, table, "no-ttl", "answer with no expiry", None)
+    assert handler.lookup("q", "hr-assistant")["hit"] is False
+
+
+def test_store_sets_a_ttl_the_lookup_accepts(cache_table):
+    handler, table = cache_table
+    key = handler.store("q", "a", [], 5, "hr-assistant")["cacheKey"]
+    ttl = int(table.get_item(Key={"cacheKey": key})["Item"]["ttl"])
+    assert ttl > handler.time.time()
+    assert handler.lookup("q", "hr-assistant")["hit"] is True
