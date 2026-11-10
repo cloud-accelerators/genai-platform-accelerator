@@ -35,7 +35,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.26 | 10-11-2026 | Glossary adds RAGAS; no requirement added, removed or reprioritised |
 | 1.27 | 10-11-2026 | FR-25's approach adds deciding between the platform's own metric prompts and the RAGAS library; glossary's RAGAS entry says what the evaluation checks as built |
 | 1.28 | 10-11-2026 | FR-25's approach: one evaluation engine by default, the other offered as an `evaluationMode` value only for a concrete need |
-| 1.29 | 10-11-2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes); requirement numbers taken out of the glossary and sections 6, 9 and 10 |
+| 1.29 | 10-11-2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes); requirement numbers taken out of the glossary and sections 6, 9 and 10; glossary rewritten in plain English, adding RAG |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -47,24 +47,27 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 
 ## Glossary
 
-- **Use case**: one registered application of the platform — a system prompt, a runtime, a knowledge index and its settings — identified by `useCaseId` and stored in the registry. Registered at runtime through `POST /registry`, with no deploy.
-- **Runtime**: how a use case answers. `simple-rag` (retrieve, then answer, synchronously), `strands` (an agent with tools, asynchronously) or `pipeline` (use cases chained in sequence, asynchronously).
-- **Runtime router**: the entry point for every query; runs the checks below, then dispatches to the use case's runtime.
-- **Sync / async**: `simple-rag` answers in the response; `strands` and `pipeline` return `202` and a `requestId`, and the answer is polled from `GET /query/{requestId}` or pushed over the WebSocket.
-- **Judge**: the LLM-as-Judge that scores every answer from 1 to 5 against its sources before it's returned.
-- **HITL (human in the loop)**: escalation of an answer scored below the use case's `judgeConfidenceThreshold` to a human reviewer, who approves (optionally with a corrected answer) or rejects it.
-- **Correction**: an approved reviewer answer, indexed back into the use case's knowledge by the feedback loop.
-- **Semantic cache**: stored answers matched by embedding similarity, scoped to one use case (its **namespace**).
-- **Audience and data class**: what a use case declares about who uses it (`internal` staff or `external` customers, partners or the public) and what its answers hold (`general`, `personal` or `special-category`), which decides the controls the platform applies to it (ADR-022).
-- **Session**: one user's conversation with one use case; its turns give multi-turn context.
-- **Token budget**: a daily limit on tokens — global, per user and per use case — checked before any model call.
-- **Circuit breaker / failover**: AppConfig feature flags, including the switch to the fallback model after repeated model failures.
-- **Guardrail**: the Amazon Bedrock Guardrail applied to questions and answers (topic denial, PII, prompt attacks, grounding).
-- **Pre-validation**: Rekognition and Comprehend checks on a request before it reaches a model.
-- **Vector store backend**: where a use case's chunks live — S3 Vectors (default), OpenSearch Serverless or an Amazon Bedrock Knowledge Base. A use case's **knowledge index** names its index within it.
-- **Golden dataset**: curated questions and expected answers for a use case, scored by the nightly evaluation.
-- **RAGAS** (Retrieval Augmented Generation Assessment): an open-source framework ([RAGAS](https://github.com/explodinggradients/ragas)) for scoring the answers of an assistant that searches its documents before answering. A second AI model marks each answer on four metrics: whether search found the passages the answer needs (context recall), whether the passages found are relevant (context precision), whether the answer sticks to them (faithfulness), and whether it addresses the question (answer relevancy). The nightly evaluation computes these four metrics with its own prompts, not the RAGAS library, and as built it scores the golden dataset's own passages rather than a live search (ADR-005).
-- **`appName`**: the deployment's name; it starts every resource and stack name. One deployment per AWS account.
+Each term is explained in plain English. Where the requirements use a technical name for it, that name is in brackets.
+
+- **Use case**: one assistant built on the platform, such as an HR helpdesk or a contract reviewer. Each has its own instructions, documents and settings, and can be added or changed without redeploying the platform. Most rules in this document apply per use case, so it's the unit everything else is described in.
+- **RAG (retrieval-augmented generation)**: answering a question by first searching a set of documents, then having the AI model write the answer from what it found. It keeps answers based on your own material rather than the model's general knowledge, and lets each answer show its sources.
+- **Runtime**: the way a use case works out its answers. Simple RAG searches its documents and answers straight away; a Strands agent works in steps and can use tools, such as other systems, to reach an answer; a pipeline passes a question through several use cases in turn, each building on the last. It lets each use case work the way it needs to without new code.
+- **Runtime router**: the single front door every question passes through. It checks who's asking, whether they're within budget and whether the question is acceptable, then hands it to the right use case. Because there's only one way in, every check happens on every question.
+- **Immediate and delayed answers (sync and async)**: a Simple RAG use case answers within the same request, like loading a web page. Agents and pipelines can take longer than a web request is allowed to wait, so the app gets a reference number straight away and the answer follows when it's ready, either sent to the app or collected by it. Apps that use both kinds of use case have to handle both.
+- **Judge**: a second AI model that marks every answer from 1 to 5 against the documents it came from, before the user sees it. It catches answers the sources don't support.
+- **Human review (HITL, human in the loop)**: when the judge's mark is too low, the answer goes to a human expert, who approves it, corrects it or rejects it. People handle the answers the AI isn't sure about.
+- **Correction**: a better answer written by a reviewer. It's added to the use case's documents, so the same question gets the right answer next time.
+- **Semantic cache**: a store of answers already given, matched by meaning rather than exact wording, so "how much holiday do I get?" can reuse the answer to "what's my annual leave?". Each use case has its own. Repeat questions are answered almost instantly, at no AI model cost.
+- **Audience and data class**: two labels each use case carries: who it's for (staff, or customers, partners and the public) and how sensitive its answers are (general, personal, or special-category data such as health). They decide which protections the platform applies, so a customer-facing or health assistant gets stricter controls than a staff FAQ (ADR-022).
+- **Session**: one person's conversation with one use case. It lets the assistant understand a follow-up question, such as "and for part-time staff?", in the light of what was asked before.
+- **Token budget**: a daily limit on how much AI model use is allowed, overall, per person and per use case. AI models are paid for by the amount of text they read and write, counted in tokens, so budgets stop one person or assistant running up an unexpected bill.
+- **Circuit breaker and failover**: switches that change how the platform behaves without a redeploy. The main one moves to a backup AI model when the usual one keeps failing, so a problem with one model doesn't stop the service.
+- **Guardrail**: rules checked on every question and answer: topics that are off limits, personal details to hide, attempts to trick the AI into ignoring its instructions, and answers the documents don't back up. It's a safety net that works the same way for every use case.
+- **Pre-validation**: quick checks on a question before any AI model sees it, such as whether it's in a supported language. It turns away unsuitable questions before they cost anything.
+- **Vector store and knowledge index**: where a use case's documents are kept so they can be searched by meaning, not just by matching words. Documents are split into short passages, each stored with a numeric summary of its meaning; a use case's knowledge index is its own section of the store. How well this search works limits how good the answers can be. The platform can use one of three AWS services for it: S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases.
+- **Golden dataset**: an exam paper for a use case: questions and their correct answers, written by someone who knows its documents. The nightly evaluation marks against it, to spot answer quality slipping over time.
+- **RAGAS** (short for Retrieval Augmented Generation Assessment): a widely used, open-source way of marking an assistant's answers against a golden dataset, with a second AI model as the marker. It scores four things: did the search find what the correct answer needs, was what it found relevant, does the answer stick to what was found, and does it address the question. The platform calculates its own version of these four scores. As built, it marks answers the AI model gives from the passages written in the golden dataset, rather than from a live search of the use case's documents (ADR-005).
+- **Deployment name (`appName`)**: the name of one installation of the platform. Every part of the installation is named after it, which keeps installations apart and makes their parts easy to find. Each AWS account holds one installation.
 
 ## 1. Vision
 
