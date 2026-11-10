@@ -106,7 +106,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 **Deploying it**
 - [Getting started](#-getting-started), below: the steps in order
-- [Deployment guide](docs/guides/deployment.md): account settings, stack order, after the deploy, removing a deployment
+- [Deployment guide](docs/guides/deployment.md): account settings, stack order, after the deploy (alert emails, golden dataset), removing a deployment
 - [Configuration reference](docs/configuration.md): every `env.dev.json` field, with network, auth and vector store options compared
 - [Smoke test](docs/guides/smoke-test.md): an end-to-end check after a deploy
 
