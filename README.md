@@ -10,11 +10,9 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 The AWS GenAI Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically.
 
-![AWS GenAI Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes chosen per use case (Simple RAG, Strands agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, nightly evaluation, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
+![AWS GenAI Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes, per use case (Simple RAG, Strands agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, a nightly evaluation of the AI model's answers, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
-
-> **This is an accelerator:** a working starting point that you adapt, not a finished product. Swap, remove or extend any layer to fit your compliance posture, scale and organisation, and build your own assistants on it.
 
 ### The foundational layers
 
@@ -35,7 +33,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 **An example.** HR uploads its policy documents and registers an "HR assistant" with a name, instructions for the AI and where its documents are. When a member of staff asks "How many days of annual leave do I get?" from your intranet, the platform checks who they are and their daily allowance, searches the HR documents, has an AI model write the answer, has a second model check it against the documents, and returns it with its sources. If the check fails, an HR expert reviews it first. Every step is recorded.
 
-**What it isn't.** It isn't a chat app: it's an API, and you build the screens your users see (example apps are included to start from). And it isn't a hosted service: it runs in your AWS account, and you own and operate it.
+**What it isn't.** It isn't a chat app: it's an API, and you build the screens your users see (example apps are included to start from). And it isn't a hosted service: it runs in your AWS account, and you own and operate it. Nor is it a finished product: it's a working starting point that you adapt, swapping, removing or extending any layer to fit your compliance needs, scale and organisation.
 
 **What you still need to build:**
 
