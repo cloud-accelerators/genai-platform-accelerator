@@ -108,6 +108,27 @@ describe('AcceleratorObservabilityStack', () => {
         },
       });
     });
+
+    it('has the embedding model, which answer relevancy needs', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-model-eval',
+        Environment: {
+          Variables: Match.objectLike({ EMBEDDING_MODEL_ID: mockConfig.embeddingModelId }),
+        },
+      });
+    });
+
+    it('can publish its scores, to the evaluation namespace only', () => {
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([Match.objectLike({
+            Sid: 'PublishEvaluationScores',
+            Action: 'cloudwatch:PutMetricData',
+            Condition: { StringEquals: { 'cloudwatch:namespace': 'GenAIAccelerator/Evaluation' } },
+          })]),
+        },
+      });
+    });
   });
 
   describe('EventBridge scheduled rule', () => {

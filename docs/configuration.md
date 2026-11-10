@@ -437,14 +437,14 @@ Nightly quality evaluation schedule, golden dataset location, and which strategy
 |---|---|---|
 | **Runs** | Synchronously inside Lambda, nightly | Asynchronously — job submits and Bedrock completes it in minutes; Lambda does not wait |
 | **Metrics** | faithfulness, answer relevancy, context precision, context recall | `Builtin.Correctness`, `Builtin.Completeness`, `Builtin.Helpfulness`, `Builtin.NotHarmful`, `Builtin.NotRefused` |
-| **Best for** | RAG-specific quality trending, custom thresholds, understanding retrieval gaps | Model comparisons, compliance sign-off, lower operational overhead |
+| **Best for** | Trending how well the model answers from the dataset's passages, with alarms and custom thresholds. It doesn't query your use cases, so it doesn't measure their retrieval ([what the scores measure](runbooks/ragas-evaluation.md#what-the-scores-measure)) | Model comparisons, compliance sign-off, lower operational overhead |
 | **Requires** | Nothing extra — uses existing Judge model | `EVALUATION_ROLE_ARN` (IAM role Bedrock assumes for S3 access, provisioned by CDK) |
 | **Input dataset** | Golden dataset read from `eval/golden-dataset.jsonl` at job time | Transformed from the same golden dataset; uploaded to `s3://{bucket}/bedrock-eval-input/{useCaseId}/{timestamp}/dataset.jsonl` each run |
 | **Results location** | CloudWatch namespace `GenAIAccelerator/Evaluation` + SNS alert on threshold breach | `s3://{bucket}/bedrock-eval-results/{useCaseId}/{timestamp}/` |
 | **Job name** | N/A | `genai-accelerator-eval-{useCaseId}-{timestamp}` (timestamp format: `YYYYMMDDHHmm`) |
-| **CloudWatch metrics** | Four score metrics per use case + alarms | `BedrockEvalJobsSubmitted` (count only) — Bedrock writes scores to S3, not CloudWatch; no alarms fire on Bedrock eval results |
+| **CloudWatch metrics** | Four score metrics, labelled with the run's `useCaseId` and for the whole environment, + alarms | `BedrockEvalJobsSubmitted` (count only) — Bedrock writes scores to S3, not CloudWatch; no alarms fire on Bedrock eval results |
 
-Use `"ragas"` when you want per-use-case RAG quality metrics flowing into CloudWatch dashboards. Use `"bedrock"` when you need managed evaluation for compliance or model comparison. Use `"both"` to get RAG-level diagnostics alongside managed benchmark scores.
+Use `"ragas"` when you want answer quality scores and alarms in CloudWatch. Use `"bedrock"` when you need managed evaluation for compliance or model comparison. Use `"both"` to get both.
 
 > **Note:** Bedrock Model Evaluation results are written to S3 only — they do not flow back into CloudWatch. To view scores after a job completes, browse to `s3://{bucket}/bedrock-eval-results/` in the console or use `aws s3 ls`. If you need threshold-based alerting on evaluation quality, use `"ragas"` or `"both"`.
 

@@ -8,7 +8,10 @@ Generate a golden dataset for RAGAS evaluation of a use case.
 ## What this is for
 
 The evaluation Lambda (`src/services/evaluation/src/handler.py`) runs nightly and
-scores RAG quality across four metrics. It is useless without a golden dataset.
+scores four metrics. It is useless without a golden dataset. It doesn't query the
+use cases: it answers each question from the dataset's own `contexts` and scores
+that, so it tracks the model's answer quality, not retrieval. See "What the scores
+measure" in `docs/runbooks/ragas-evaluation.md` before telling the user what a score means.
 
 Golden dataset location: `s3://genai-accelerator-knowledge-{account}-{region}/{goldenDatasetS3Key}` — the key is the
 `goldenDatasetS3Key` config field (default `eval/golden-dataset.jsonl`). The Lambda reads that one key; the
@@ -89,8 +92,8 @@ If you changed `goldenDatasetS3Key`, upload to that key instead.
 ### Step 5 — Run evaluation immediately (don't wait for nightly)
 
 ```bash
-aws lambda invoke \
-  --function-name genai-accelerator-evaluation \
+aws lambda invoke --cli-read-timeout 900 \
+  --function-name genai-accelerator-model-eval \
   --cli-binary-format raw-in-base64-out \
   --payload "{\"useCaseId\": \"{USE_CASE_ID}\"}" \
   eval_result.json && cat eval_result.json
@@ -125,9 +128,9 @@ Expected output (with `evaluationMode` = `ragas`):
 
 | Metric | Alert threshold | Meaning if below |
 |---|---|---|
-| faithfulness | 0.75 | Responses citing things not in documents |
-| answer_relevancy | 0.70 | Responses not addressing the question |
-| context_precision | 0.65 | Retrieving too much irrelevant content |
-| context_recall | 0.65 | Missing key context at retrieval time |
+| faithfulness | 0.75 | The model's answers claim things the dataset's passages don't support |
+| answer_relevancy | 0.70 | The model's answers don't address the question |
+| context_precision | 0.65 | The dataset's passages are mostly irrelevant to its questions |
+| context_recall | 0.65 | The dataset's passages lack what its correct answers need |
 
 To adjust thresholds, edit the `THRESHOLDS` dict in `src/services/evaluation/src/handler.py`.

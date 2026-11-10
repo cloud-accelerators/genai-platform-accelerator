@@ -11,7 +11,9 @@ The fixtures here find the deployment from its config and stack outputs, refuse
 to run while any stack is deploying (or against prod without --allow-prod),
 sign in the test user, register the test use cases and upload the test
 documents. When the tests finish, everything the test use cases left behind is
-deleted, unless you pass --keep. See docs/guides/testing.md.
+deleted, unless you pass --keep. With the UseCases stack deployed, they also
+upload the sample documents the example use cases need, if their folders are
+empty, and keep them. See docs/guides/testing.md.
 """
 
 import base64
@@ -278,24 +280,59 @@ def test_documents(deployment: Deployment, test_use_cases: list[str]) -> dict[st
 
     Returns each document's ingestion record, by file name.
     """
+    files = {p.name: f"documents/system-test/{p.name}" for p in (DATA / "documents").iterdir()}
+    return _upload_and_ingest(deployment, {name: (DATA / "documents" / name, key) for name, key in files.items()})
+
+
+def _upload_and_ingest(deployment: Deployment, files: dict[str, tuple[Path, str]]) -> dict[str, dict]:
+    """Upload files to the knowledge bucket and wait up to 5 minutes for ingestion to finish.
+
+    ``files`` maps a name to its local path and S3 key. Returns each file's
+    ingestion record, by name; a file still ingesting at the deadline is missing.
+    """
     s3 = deployment.session.client("s3")
     table = deployment.session.resource("dynamodb").Table(deployment.names.table("ingestion"))
     bucket = deployment.outputs["KnowledgeBucketName"]
-    files = {p.name: f"documents/system-test/{p.name}" for p in (DATA / "documents").iterdir()}
     uploaded_at = datetime.now(UTC).isoformat()
-    for name, key in files.items():
-        s3.upload_file(str(DATA / "documents" / name), bucket, key)
+    for path, key in files.values():
+        s3.upload_file(str(path), bucket, key)
 
     records: dict[str, dict] = {}
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline and len(records) < len(files):
         time.sleep(5)
         for item in table.scan()["Items"]:
-            name = next((n for n, k in files.items() if item.get("s3Key") == k), None)
+            name = next((n for n, (_, k) in files.items() if item.get("s3Key") == k), None)
             finished = item.get("completedAt") or item.get("failedAt") or ""
             if name and item.get("status") in ("COMPLETE", "FAILED") and finished >= uploaded_at:
                 records[name] = item
     return records
+
+
+# The example use cases' document folders, and the sample document getting-started.md uploads to each
+EXAMPLE_DOCUMENT_FOLDERS = ["hr-assistant", "research-assistant"]
+SAMPLE_DOCUMENT = REPO / "docs" / "examples" / "sample-documents" / "hr-policy.txt"
+
+
+@pytest.fixture(scope="session")
+def example_documents(deployment: Deployment) -> None:
+    """Upload the sample HR policy to each example use case folder that's empty, as getting-started.md does.
+
+    A folder that already holds documents is left alone, so your own
+    documents are never replaced. What this uploads is kept after the run,
+    like documents you upload yourself.
+    """
+    s3 = deployment.session.client("s3")
+    bucket = deployment.outputs["KnowledgeBucketName"]
+    empty = [f for f in EXAMPLE_DOCUMENT_FOLDERS
+             if not s3.list_objects_v2(Bucket=bucket, Prefix=f"documents/{f}/", MaxKeys=1).get("KeyCount")]
+    if not empty:
+        return
+    files = {f: (SAMPLE_DOCUMENT, f"documents/{f}/{SAMPLE_DOCUMENT.name}") for f in empty}
+    records = _upload_and_ingest(deployment, files)
+    not_ingested = {f: records.get(f, {}).get("status", "still ingesting") for f in empty
+                    if records.get(f, {}).get("status") != "COMPLETE"}
+    assert not not_ingested, f"the sample document didn't ingest for the example use cases: {not_ingested}"
 
 
 # ── Skipping what a deployment doesn't have ───────────────────────────────────
@@ -320,7 +357,4 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
         deployment = request.getfixturevalue("deployment")
         if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
             pytest.skip("the UseCases stack isn't deployed")
-        listing = deployment.session.client("s3").list_objects_v2(
-            Bucket=deployment.outputs["KnowledgeBucketName"], Prefix="documents/hr-assistant/", MaxKeys=1)
-        if not listing.get("KeyCount"):
-            pytest.skip("no example documents in documents/hr-assistant/; upload them as in docs/examples/getting-started.md")
+        request.getfixturevalue("example_documents")

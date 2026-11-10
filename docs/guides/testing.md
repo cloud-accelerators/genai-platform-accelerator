@@ -61,7 +61,7 @@ src/tests/
 |---|---|---|---|---|
 | `smoke/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, and an agent whose Lambda is missing ending `FAILED`; a pipeline; ingestion of a text file and a scanned PDF; guardrails blocking a prompt attack and a denied topic; human review (escalate, approve, the correction reaching the feedback loop, reject); the WebSocket API | After every deploy | About a minute | Yes, for the run: it registers test use cases and uploads documents, then deletes them ([clean-up](#test-data-and-clean-up)) |
 | `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; security groups left behind by a teardown, skipped while AgentCore still holds them | After changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
-| `use_cases/` | The example use cases are registered and each answers through its runtime; the pipeline chains, including a repeated question in one conversation | After deploying the UseCases stack | About a minute | Its requests leave records against the example use cases ([below](#test-data-and-clean-up)) |
+| `use_cases/` | The example use cases are registered and each answers through its runtime; the pipeline chains, including a repeated question in one conversation; the nightly evaluation scores every metric and publishes the scores its alarms watch | After deploying the UseCases stack | About two minutes; the evaluation makes about 50 model calls, a few cents, outside the test user's budget | Its requests leave records against the example use cases, and it uploads sample documents and a golden dataset where there are none ([below](#test-data-and-clean-up)) |
 
 ### Running them
 
@@ -95,7 +95,7 @@ For a dev or test deployment, raise the budget so a day of testing fits: set `pe
 
 ### Test data and clean-up
 
-Tests that ask questions register their own use cases, `system-test`, `system-test-hitl`, `system-test-agent`, `system-test-pipeline` and `system-test-broken-agent` (defined in `data/use-cases.json`), and upload the documents in `data/documents/` to `documents/system-test/` in the knowledge bucket. If the use cases already exist, they're updated to those definitions. Each question starts a fresh conversation, so runs don't affect each other, and the use cases have the semantic cache off, so every run exercises the runtimes. The smoke and load tests use them; the network tests create nothing. The `use_cases/` tests ask the example use cases instead, so their audit records and conversation turns stay with those use cases, as any user's would, and expire on the usual schedule.
+Tests that ask questions register their own use cases, `system-test`, `system-test-hitl`, `system-test-agent`, `system-test-pipeline` and `system-test-broken-agent` (defined in `data/use-cases.json`), and upload the documents in `data/documents/` to `documents/system-test/` in the knowledge bucket. If the use cases already exist, they're updated to those definitions. Each question starts a fresh conversation, so runs don't affect each other, and the use cases have the semantic cache off, so every run exercises the runtimes. The smoke and load tests use them; the network tests create nothing. The `use_cases/` tests ask the example use cases instead, so their audit records and conversation turns stay with those use cases, as any user's would, and expire on the usual schedule. If `documents/hr-assistant/` or `documents/research-assistant/` is empty, they first upload the sample HR policy to it, as [getting started](../examples/getting-started.md) does; if there's no golden dataset, they upload the sample one from `src/eval/`. Both are kept, like files you upload yourself, and the tests never replace files already there. The evaluation test also adds a day's scores to the evaluation metrics, as the nightly run does.
 
 **After the last test, the run cleans up automatically, even when tests fail.** It runs the [smoke test clean-up script](smoke-test.md#full-clean-up) for the test use cases:
 
@@ -143,7 +143,7 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 |---|---|
 | `agentcore` | Needs the Strands container on AgentCore Runtime |
 | `websocket` | Needs the WebSocket API; skipped with `networkMode` other than `regional-waf`, or `authMode: "api-key"` |
-| `example_use_cases` | Needs the UseCases stack and its example documents in `documents/hr-assistant/` |
+| `example_use_cases` | Needs the UseCases stack. Uploads the sample documents to its empty document folders |
 | `costly` | Sends many requests; runs only with `-m costly` |
 | `disruptive` | Changes the live deployment for a moment; runs only with `-m disruptive` |
 
@@ -152,7 +152,7 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 Each test is named for what it proves, so the failure line says what broke.
 
 - **`smoke/`:** each file's docstring names the [smoke test guide](smoke-test.md) step it automates. That step explains what's being checked and what to look at; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) and the [runbooks](../runbooks/README.md) go further. Add `--keep` and rerun to look at what the failing run created.
-- **`use_cases/`:** check the example documents are in `documents/hr-assistant/` ([getting started](../examples/getting-started.md)); the tests check behaviour, not exact figures, so they work with your own documents too.
+- **`use_cases/`:** the tests check behaviour, not exact figures, so they work with your own documents in place of the sample ones. For the evaluation tests, see [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md): a metric scored 0 means its scoring failed, so look for errors in the `model-eval` Lambda's log.
 - **`network/`:** the failure message says what doesn't match the settings and what to do. Security groups left behind by a teardown are covered by [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).
 
 ---
