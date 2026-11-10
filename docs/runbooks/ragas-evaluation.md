@@ -2,7 +2,7 @@
 
 ## What RAGAS is
 
-[RAGAS](https://github.com/explodinggradients/ragas) is an open-source method for checking the quality of answers from a retrieval-augmented (RAG) assistant, one that searches its documents and then answers from what it found. It works like an exam: a **golden dataset** holds questions, the correct answers, and the passages each answer comes from. The questions are put to the assistant, and a second AI model marks the results on four metrics:
+[RAGAS](https://github.com/explodinggradients/ragas) (Retrieval Augmented Generation Assessment) is an open-source framework for checking the quality of answers from an assistant that searches its documents before answering. It works like an exam: a **golden dataset** holds questions, the correct answers, and the passages each answer comes from. The questions are put to the assistant, and a second AI model marks the results on four metrics:
 
 | Metric | Question it answers |
 |---|---|
@@ -11,7 +11,7 @@
 | Faithfulness | Does the answer stick to those passages, or make things up? |
 | Answer relevancy | Does the answer address the question asked? |
 
-Run every night against the same questions, falling scores show quality drifting before users notice. The platform computes these four metrics itself, prompting its judge model, rather than using the RAGAS library ([ADR-005](../architecture/adr/ADR-005-ragas-evaluation.md)). How its evaluation differs from asking the live assistants is under [What the scores measure](#what-the-scores-measure).
+Run every night against the same questions, falling scores show quality drifting before users notice. The platform computes these four metrics with its own prompts to its judge model, rather than using the RAGAS library; [ADR-005](../architecture/adr/ADR-005-ragas-evaluation.md) explains why and what that costs. How its evaluation differs from asking the live assistants is under [What the scores measure](#what-the-scores-measure).
 
 ## What this is
 
