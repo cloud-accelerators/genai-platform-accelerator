@@ -83,6 +83,6 @@ For the router specifically:
 
 ## Do NOT test
 
-- CDK stacks — those have their own Jest tests in `src/infra/test/`
+- CDK stacks — those have their own Jest tests in `src/infra/tests/`
 - Actual Bedrock model quality — that's what evaluation/ is for
 - DynamoDB data consistency — use moto if you need realistic DDB behaviour

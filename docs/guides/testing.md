@@ -20,9 +20,9 @@ Unit tests are fast and catch logic errors. System tests catch what only a real 
 |---|---|---|
 | Lambdas | `src/services/<lambda>/tests/` | `cd src/services && pytest .` |
 | Shared utilities | `src/services/shared/tests/` | as above |
-| CDK stacks and constructs | `src/infra/test/` | `cd src/infra && npm test` |
+| CDK stacks and constructs | `src/infra/tests/` | `cd src/infra && npm test` |
 | Developer scripts | `src/scripts/tests/` | `pytest src/scripts/tests` |
-| Example frontends | `src/frontend/<app>/src/test/` | `npm run test:hitl-review`, `npm run test:use-case-chat` |
+| Example frontends | `src/frontend/<app>/src/tests/` | `npm run test:hitl-review`, `npm run test:use-case-chat` |
 
 Run the Python tests with the repository's virtual environment active (`source .venv/bin/activate`, once per shell), after installing the test dependencies once with `pip install -r requirements-dev.txt`. Run the frontend tests from the repository root, after `npm ci` there. To run one Lambda's tests, name its folder: `cd src/services && pytest runtime-router/tests/`.
 
