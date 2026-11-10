@@ -1,0 +1,10 @@
+# The Strands container's direct dependencies, with the versions we accept.
+# requirements.txt pins these and everything they pull in to exact versions;
+# regenerate it after changing this file (see the AgentCore Container
+# Deployment runbook, "Updating packages and the base image").
+strands-agents>=0.1.0
+strands-agents-tools>=0.1.0
+mcp>=1.0.0
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+httpx>=0.27.0

@@ -153,6 +153,7 @@ cd src/infra && npx cdk synth --context env=ci
 # 8. Security checks
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
+pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
 cd src/infra && npm run security:audit
 ```
 
@@ -212,6 +213,7 @@ pytest src/scripts/tests -q --tb=short -p no:cacheprovider
 (cd src/frontend/use-case-chat && npm test --silent && npm run build --silent)
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
+pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
 (cd src/infra && npm run security:audit)
 
 echo "✓ All gates passed."

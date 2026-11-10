@@ -27,15 +27,16 @@ Build the image and check it starts and its health check passes:
 docker build -t strands-test ./src/services/runtimes/strands
 docker run --rm -d -p 8080:8080 \
   -e BEDROCK_MODEL_ID=eu.anthropic.claude-sonnet-4-6 \
-  -e MCP_SERVERS=[] \
+  -e 'MCP_SERVERS=[]' \
   -e INBOUND_RAG_FN=genai-accelerator-inbound-rag \
+  -e AWS_DEFAULT_REGION=eu-west-2 \
   --name strands-test strands-test
 sleep 5
 curl http://localhost:8080/ping
 docker stop strands-test
 ```
 
-Expected response: `{"status": "healthy"}`
+Expected response: `{"status": "healthy"}`. The container needs a Region to start, which AgentCore sets in production; without `AWS_DEFAULT_REGION` it exits with `NoRegionError`.
 
 ---
 
@@ -164,8 +165,43 @@ Drop the `--query` line to see each finding, with its CVE, package and severity.
 
 ### Fix a finding
 
-- **In a Python package:** raise its version in `src/services/runtimes/strands/requirements.txt` and deploy the Orchestration stack. The changed file gives the image a new tag, so it's rebuilt and rolled out.
-- **In the base image:** a fixed `python:3.12-slim` is only picked up when the image is rebuilt, and CDK rebuilds it only when something in `src/services/runtimes/strands` changes, because the tag is a hash of those files, not of the base image. So a base image fix doesn't reach the Runtime on its own. To roll one out, change the `FROM` line in the `Dockerfile`, for example to a newer patch version (`python:3.12.N-slim`) or a newer image digest (`python:3.12-slim@sha256:…`), and deploy the Orchestration stack.
+- **In a Python package:** regenerate the pinned package list with a fixed version, as in [Updating packages and the base image](#updating-packages-and-the-base-image), and deploy the Orchestration stack.
+- **In the base image:** move the `Dockerfile` to a newer base image, as in the same section, and deploy the Orchestration stack. A fixed base image is never picked up on its own: the `FROM` line pins an exact version and digest, and the image's tag is a hash of the agent's folder, so only a change to that line rebuilds it.
+
+---
+
+## Updating packages and the base image
+
+The image's inputs are pinned, so it only changes when you change them:
+
+| File | Holds | Changed by |
+|---|---|---|
+| `Dockerfile`, `FROM` line | The base image: an exact Python version and image digest | Hand |
+| `requirements.in` | The agent's direct packages, with the version ranges it accepts | Hand |
+| `requirements.txt` | Every package in the image, at exact versions | Generated from `requirements.in`; don't edit by hand |
+
+The verification gate audits `requirements.txt` with `pip-audit`, so it checks exactly what the image installs.
+
+**To move to a newer base image,** look up the latest patch release of Python 3.12 and its digest:
+
+```bash
+docker run --rm python:3.12-slim python --version
+docker buildx imagetools inspect python:3.12-slim
+```
+
+Put both in the `Dockerfile`'s `FROM` line, as `python:3.12.N-slim@sha256:DIGEST`, using the top-level `Digest`, which covers every platform. Then regenerate `requirements.txt`, below, since a new Python version can change which package versions install.
+
+**To update packages,** change `requirements.in` if needed, then regenerate `requirements.txt` inside the pinned base image, keeping its header:
+
+```bash
+cd src/services/runtimes/strands
+BASE=$(sed -n 's/^FROM //p' Dockerfile)
+{ sed -n '1,4p' requirements.txt; docker run --rm --platform linux/arm64 -v "$PWD":/w -w /w "$BASE" sh -c 'pip install -q -r requirements.in && pip freeze'; } > requirements.new
+mv requirements.new requirements.txt
+git diff requirements.txt
+```
+
+`pip` installs the newest versions `requirements.in` allows. To change only one package, edit its line in `requirements.txt` instead and check the result builds. Either way, run the Strands unit tests and the gate's `pip-audit`, test the image locally (Step 1), and deploy the Orchestration stack: the changed files give the image a new tag, so it's rebuilt and rolled out.
 
 ---
 
