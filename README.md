@@ -143,9 +143,8 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 - AWS account with an existing Landing Zone (VPC, IAM Identity Center, CloudTrail), with a separate account for each environment (dev, prod). The VPC, with private subnets and a NAT or other egress, isn't needed with `serviceNetwork: "public"` ([service network](docs/configuration.md#service-network)). Resource names don't include the environment, so two environments in one account and Region clash unless each has its own `appName` (see [One account per environment](docs/configuration.md#one-account-per-environment))
 - Node.js 20.11+ and Python 3.12+
-- AWS CDK v2: `npm install -g aws-cdk`
 - AWS CLI configured with credentials for your target account
-- Docker, to build the Strands agent's container image
+- Docker, running when you deploy: CDK builds some Lambda packages and the Strands agent's container image in it
 - Bedrock models enabled once in the target account — see [Bedrock Model Access](docs/runbooks/bedrock-model-access.md#first-time-model-access)
 - *Optional:* VS Code with the Claude Code extension, to use the project's [Claude Code skills](#-claude-code-skills)
 
@@ -153,7 +152,7 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 ## 🚀 Getting started
 
-These are the steps in order. The [deployment guide](docs/guides/deployment.md) explains the account settings, ordering and follow-up behind them; if a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
+These are the steps in order. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
 
 ### 1. Clone
 
@@ -186,34 +185,34 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 ### 3. Install dependencies
 
-From the repository root (not a sub-folder — see [why](docs/guides/deployment.md#installing-dependencies)):
+From the repository root (not a sub-folder — see [why](docs/guides/deployment.md#installing-dependencies)). `npm ci` also installs the CDK command-line tool, which you run as `npx cdk`; the Python environment is for the scripts and tests:
 
 ```bash
 npm ci
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
 ```
 
 ### 4. Bootstrap CDK (first time only)
 
 ```bash
+cd src/infra
 npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
 ```
 
-Then check the account has an API Gateway CloudWatch Logs role for the Region, or the Orchestration deploy fails: see [API Gateway CloudWatch Logs role](docs/guides/deployment.md#api-gateway-cloudwatch-logs-role).
+Then check the account has an API Gateway CloudWatch Logs role for the Region, or the Orchestration deploy fails, and that Bedrock model access is set up: see [Once per account and Region](docs/guides/deployment.md#once-per-account-and-region).
 
 ### 5. Deploy
 
-Deploy the stacks in order, with Docker running. The Orchestration deploy builds the Strands agent's container image and pushes it for you. AgentCore runs ARM64 images, so on an x86 machine Docker needs ARM64 emulation, which Docker Desktop includes.
+With Docker running, deploy the five stacks. `cdk deploy` packages the code, builds the Strands agent's container image, uploads them and has CloudFormation create each stack in order ([what it does for you](docs/guides/deployment.md#what-cdk-deploy-does-for-you)). A first deploy takes about 20–30 minutes.
 
 ```bash
 cd src/infra
-npx cdk deploy GenaiAcceleratorFoundation-dev     --context env=dev
-npx cdk deploy GenaiAcceleratorSecurity-dev       --context env=dev
-npx cdk deploy GenaiAcceleratorKnowledge-dev      --context env=dev
-npx cdk deploy GenaiAcceleratorOrchestration-dev  --context env=dev
-npx cdk deploy GenaiAcceleratorObservability-dev  --context env=dev
+npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev
 ```
 
-Then confirm the subscription emails sent to `alarmEmailAddress` and `hitlNotificationEmail`, and subscribe users to their review outcomes: see [After the deploy](docs/guides/deployment.md#after-the-deploy-notification-emails). Upload a golden dataset for the nightly evaluation too: see [the golden dataset](docs/guides/deployment.md#after-the-deploy-the-golden-dataset).
+Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails, get a token, upload a golden dataset, and run the system tests. To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
 
 ### 6. Register your first use case
 
