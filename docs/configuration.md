@@ -447,6 +447,8 @@ Nightly quality evaluation schedule, golden dataset location, and which strategy
 
 Use `"ragas"` when you want answer quality scores and alarms in CloudWatch. Use `"bedrock"` when you need managed evaluation for compliance or model comparison. Use `"both"` to get both.
 
+`"ragas"` is the tested default. `"bedrock"` and `"both"` haven't been run against a deployment yet, so check the first job's results in S3 before relying on them.
+
 > **Note:** Bedrock Model Evaluation results are written to S3 only — they do not flow back into CloudWatch. To view scores after a job completes, browse to `s3://{bucket}/bedrock-eval-results/` in the console or use `aws s3 ls`. If you need threshold-based alerting on evaluation quality, use `"ragas"` or `"both"`.
 
 ---

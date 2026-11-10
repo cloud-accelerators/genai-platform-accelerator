@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Design Envelope
 
-**Version:** 1.6 — 10-11-2026
+**Version:** 1.7 — 10-11-2026
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.
@@ -197,7 +197,7 @@ Optional pre-requisites (features degrade gracefully without them):
 
 | Optional | Feature affected |
 |---|---|
-| Golden dataset in S3 | Nightly RAGAS evaluation — alarms remain `INSUFFICIENT_DATA` without it |
+| Golden dataset in S3 | Nightly RAGAS evaluation. Without it, each run skips and the evaluation alarms show OK, so quality is unmonitored without any sign of it |
 | A Strands agent Lambda of your own | A `strands` use case runs in the shared AgentCore container unless it names its own agent Lambda (`strandsAgentFunctionName`), which must exist first |
 
 ---
