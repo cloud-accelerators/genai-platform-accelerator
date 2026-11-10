@@ -61,7 +61,7 @@ Each box is described in [docs/architecture/](docs/architecture/), with request 
 | **Runtimes** | Three ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
 | **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF and Word files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), and AgentCore Memory for conversations | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation |
 | **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores every answer against its sources, and human review for low-scoring answers | Wrong or unsafe answers are caught before users see them, and experts' corrections are fed back into the assistant's knowledge |
-| **Across every assistant** | Daily token budgets per user, per assistant and overall; nightly quality evaluation ([RAGAS](https://github.com/explodinggradients/ragas)-style or Bedrock Model Evaluation) with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security and secrets](#-security-and-secrets)) | You can see what each assistant costs and how good its answers are, notice when quality drops, and show who asked what |
+| **Across every assistant** | Daily token budgets per user, per assistant and overall; nightly quality evaluation ([RAGAS](https://github.com/explodinggradients/ragas)-style or Bedrock Model Evaluation) with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can see what each assistant costs and how good its answers are, notice when quality drops, and show who asked what |
 
 ### Why a platform
 
@@ -73,7 +73,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 **What you still need to build:**
 
-- Your UI or client application — the platform is a pure REST API; the `src/frontend/` examples show how to call it but are not production systems
+- Your UI or client application — the platform is an API (REST and WebSocket); the `src/frontend/` examples show how to call it but are not production systems
 - The actual use cases — system prompts, knowledge bases, evaluation datasets
 - Any client-specific integrations (data sources, auth providers, downstream systems)
 - Production hardening for your specific scale and compliance requirements
@@ -95,52 +95,41 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 ---
 
+## 📚 Documentation
+
+**Deciding whether it fits**
+- [Design Envelope](docs/design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
+- [Security](docs/security.md): built-in controls, what your Landing Zone provides, secrets, audit records, gaps and regulated data
+- [Running costs](docs/running-costs.md): rough monthly costs for dev and small production
+- [Requirements](docs/requirements.md): what's built and what's planned, with priorities and a permanent ID for each requirement
+- [Architecture](docs/architecture/README.md): overview, [request flows](docs/architecture/request-flows.md), [data flows](docs/architecture/data-flows.md), [AgentCore features](docs/architecture/agentcore.md) and the [decision records (ADRs)](docs/architecture/adr/README.md)
+
+**Deploying it**
+- [Getting started](#-getting-started), below: the steps in order
+- [Deployment guide](docs/guides/deployment.md): account settings, stack order, after the deploy, removing a deployment
+- [Configuration reference](docs/configuration.md): every `env.dev.json` field, with network, auth and vector store options compared
+- [Smoke test](docs/guides/smoke-test.md): an end-to-end check after a deploy
+
+**Building on it**
+- [Example use cases](docs/examples/getting-started.md): one per runtime, with a sample HR policy
+- [Building use cases](docs/guides/building-use-cases.md): CDK constructs, choosing a runtime, WebSocket push, the judge, prompts and versioning
+- [API reference](docs/api-reference.md): endpoints, response shapes, async results, idempotency
+- [Example frontends](docs/guides/example-frontends.md): the example chat and reviewer UIs, and running them against a deployment
+- [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): using a Bedrock prompt router as the model
+
+**Running it**
+- [Runbooks](docs/runbooks/README.md): 15 runbooks for what goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns
+
+**Changing it**
+- [CONTRIBUTING.md](CONTRIBUTING.md): branching, commits, the verification gate and pull requests
+- [Testing guide](docs/guides/testing.md): unit, system and load tests, and what a change needs
+- [Claude Code skills](#-claude-code-skills), below
+
+---
+
 ## 💰 Running costs
 
-These are rough, illustrative estimates to help you plan, not a quote. Your bill depends on your Region, traffic and configuration; use the [AWS Pricing Calculator](https://calculator.aws/) for your own figures.
-
-**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: data transfer, and storage of retained CloudWatch logs.
-
-**Service network.** The biggest fixed cost depends on [`serviceNetwork`](docs/configuration.md#service-network):
-
-- **`public`**: the Lambdas run outside any VPC. No VPC endpoints, and no NAT needed. The cheapest choice for dev and sandboxes.
-- **`vpc`** (the default): VPC interface endpoints are created for the features in use, about $15/month each. With `regional-waf` and pre-validation on that's three (~$44/month): add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off. The private subnets also need a NAT or other egress from your Landing Zone, which isn't counted here: a NAT gateway is about $36/month plus data.
-
-### Dev / learning (S3 Vectors, low traffic, `public` or `vpc`)
-
-| Service | Est. monthly cost | Notes |
-|---|---|---|
-| Amazon Bedrock (Claude Sonnet) | $5–30 | ~500–3,000 queries/month at ~2K tokens each |
-| Amazon Bedrock (Titan Embeddings) | <$1 | Ingestion + cache lookups |
-| Amazon Bedrock (Claude Haiku — judge) | $1–5 | One judge call per query |
-| S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
-| DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
-| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add ~$10 if you turn on Bot Control (`enableBotControl`) |
-| VPC interface endpoints | $0 or ~$44 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
-| Bedrock Guardrails + Comprehend pre-validation | $2–10 | Per query — a few tenths of a cent each |
-| API Gateway + Lambda | <$1 | Per-request pricing at low volume |
-| CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
-| **Total** | **~$22–67/month with `public`, ~$66–111 with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
-
-### Small production (S3 Vectors, ~5,000 queries/day, `vpc`)
-
-| Service | Est. monthly cost | Notes |
-|---|---|---|
-| Amazon Bedrock (Claude Sonnet) | $100–400 | Highly dependent on query length and max tokens |
-| Amazon Bedrock (Titan Embeddings) | $2–5 | |
-| Amazon Bedrock (Claude Haiku — judge) | $10–30 | |
-| S3 Vectors | $2–10 | |
-| DynamoDB + WAF + API Gateway + Lambda | ~$30 | |
-| VPC interface endpoints | ~$44 | Fixed. None with `public` |
-| Bedrock Guardrails + Comprehend pre-validation | $300–550 | Guardrails ~$0.002–0.003 per query (content, topic, PII and grounding checks on input and output) + Comprehend ~$0.0006 per query |
-| CloudWatch | $5–15 | |
-| **Total** | **~$510–1,070/month** | |
-
-Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
-
-### Cost controls built in
-
-Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenBudget` per use case) are enforced before any Bedrock call — a 429 is returned when the budget is exhausted. See the [configuration reference](docs/configuration.md#cost-controls) for all budget fields.
+A rough guide, not a quote: about $22–67/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$66–111 with `vpc`, plus a NAT or other egress), and ~$510–1,070/month for small production at ~5,000 queries/day. OpenSearch Serverless adds at least ~$350/month. Token budgets cap spend before any model is called. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
 
 ---
 
@@ -315,6 +304,8 @@ aws-genai-accelerator/
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
 │   ├── requirements.md              ← Requirements, what's built and what's still to do
+│   ├── running-costs.md             ← Rough monthly costs for dev and small production
+│   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
 │   │   ├── getting-started.md       ← One example use case per runtime, registered through the API
 │   │   ├── sample-documents/        ← Sample HR policy the examples and smoke test upload
@@ -420,41 +411,6 @@ The [testing guide](docs/guides/testing.md) covers every kind of test: one-time 
 
 ---
 
-## 🏗️ Architecture and further reading
-
-Is this accelerator right for your team? Read the [Design Envelope](docs/design-envelope.md) — scale limits, latency targets, security posture, pre-requisites, and what the platform explicitly does not own.
-
-What's built and what's planned, with priorities: [Requirements Specification](docs/requirements.md)
-
-Full architecture documentation and Mermaid diagrams: [docs/architecture/](docs/architecture/)
-
-- [Overview](docs/architecture/README.md) — system context diagram, CDK stack dependencies, component map, DynamoDB tables
-- [Request Flows](docs/architecture/request-flows.md) — sync query, async query, and HITL escalation sequence diagrams
-- [Data Flows](docs/architecture/data-flows.md) — document ingestion pipeline, RAG retrieval path, nightly evaluation pipeline
-- [AgentCore features](docs/architecture/agentcore.md) — Runtime, Memory, Identity, Gateway switching guide, Code Interpreter, Browser
-
-Example use cases: [docs/examples/getting-started.md](docs/examples/getting-started.md)
-- One minimal deployable example per runtime (`simple-rag`, `strands`, `pipeline`)
-- Sample HR policy document included — upload and query immediately after deploy
-
-Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md)
-- CDK constructs (`SimpleRagUseCase`, `StrandsUseCase`, `MultiAgentPipeline`)
-- Runtime selection guide, WebSocket push, LLM-as-Judge, prompt management, versioning
-
-Configuration reference: [docs/configuration.md](docs/configuration.md)
-- All `env.dev.json` fields with types, defaults, and descriptions
-
-API reference: [docs/api-reference.md](docs/api-reference.md)
-- Every endpoint, the query response, async results and WebSocket push, idempotency
-
-Deploying and removing a deployment: [docs/guides/deployment.md](docs/guides/deployment.md)
-
-Architecture Decision Records: [docs/architecture/adr/](docs/architecture/adr/) (ADR-001 through ADR-022)
-
-Operational runbooks: [docs/runbooks/](docs/runbooks/README.md) — 15 runbooks for what goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns.
-
----
-
 ## ⚡ Claude Code skills
 
 Using Claude Code is optional: nothing in the platform depends on it. If you do use it, the repository is set up as a worked example of Claude Code speeding up work on a CDK/Lambda codebase. It reads `CLAUDE.md` for the architecture and conventions, and the [skills](https://code.claude.com/docs/en/skills) in `.claude/skills/` handle common extension tasks without you explaining the codebase each time. Type `/` to list them, or describe the task and Claude Code picks the matching skill.
@@ -474,26 +430,6 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ---
 
-## 🔒 Security and secrets
+## 🔒 Security
 
-The platform is designed to avoid application-level secrets wherever possible by using IAM roles throughout. Every AWS service call — Bedrock, DynamoDB, S3, S3 Vectors, OpenSearch Serverless (SigV4), SQS, SNS, AppConfig, AgentCore — is authenticated via the Lambda execution role.
-
-The three places where sensitive values do exist:
-
-| What | Storage | Notes |
-|---|---|---|
-| Deployment config (`env.dev.json`) | Local disk only | Never committed. Contains infra IDs and email addresses — not credentials, but sensitive enough to keep out of source control. |
-| API Gateway API key (`authMode=api-key`) | AWS-managed | Only the key ID is emitted as a CloudFormation output. The key value is retrieved post-deploy: `aws apigateway get-api-key --api-key-id {id} --include-value`. Never stored in code or config files. |
-| OIDC issuer URL and audience (`authMode=oidc`) | `env.dev.json` → Lambda env var | Not truly secret (both are public OIDC metadata), but appear as plaintext Lambda environment variables. |
-
-The platform has **no pattern for external credentials** — credentials needed to call systems outside AWS (CRMs, ticketing, third-party APIs). It's planned; see the [requirements](docs/requirements.md).
-
-**Audit records.** Every request writes an audit record (user, use case, question, answer, sources, tokens, judge score, guardrail and cache outcome) to the `genai-accelerator-metrics` DynamoDB table, which has point-in-time recovery. Records expire after 90 days. They are not tamper-proof: the platform's Lambdas have read and write access to the table, and nothing stops an update or delete. Tamper-proof records and longer retention are planned (see the [requirements](docs/requirements.md)); until then, treat the table as an operational record, not evidence.
-
-All data at rest (DynamoDB, S3, OpenSearch Serverless) uses AWS-managed encryption keys by default. Customer-managed KMS keys, which regulated workloads may require, aren't supported yet; they're in the [requirements](docs/requirements.md).
-
----
-
-## 🗺️ Requirements and roadmap
-
-What's built and what's still to do, with priorities and status, is in the [Requirements Specification](docs/requirements.md). Each requirement has a permanent ID to refer to it by.
+Every AWS service call is authenticated by the Lambdas' IAM roles, so the platform stores no AWS credentials. [Security](docs/security.md) covers the built-in controls, what your Landing Zone is expected to provide, where sensitive values are kept, audit records, what isn't provided yet (such as customer-managed KMS keys) and regulated data.

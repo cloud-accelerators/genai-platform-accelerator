@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Design Envelope
 
-**Version:** 1.4 — 07-11-2026
+**Version:** 1.5 — 10-11-2026
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.
@@ -50,7 +50,7 @@ Each use case has an audience: **internal** (the organisation's staff) or **exte
 | Example | HR assistant: staff ask about leave and policy, from the intranet | Patient assistant: a healthcare provider's patients ask about services and their own appointments, from its portal and mobile app |
 | Users | Hundreds to thousands of staff, signed in through the workforce identity provider | Many more registered users, signed in through a customer identity provider, but few active at once |
 | Data in answers | Usually general | General, personal, or special-category (such as health) |
-| What it needs | Access limited to the right staff groups | Its own sign-in, rate limits that can't be shared out by IP, a guardrail, a per-user cache for personal answers, and for health data the controls in [Regulated data](#regulated-data) |
+| What it needs | Access limited to the right staff groups | Its own sign-in, rate limits that can't be shared out by IP, a guardrail, a per-user cache for personal answers, and for health data the controls in [Regulated data](security.md#regulated-data) |
 
 [ADR-022](architecture/adr/ADR-022-use-case-audience.md) (Proposed) makes the audience and data class something each use case declares, with the platform applying the controls each needs. Until it's built, an external use case can run only with care. Each gap below is tracked in the [requirements](requirements.md):
 
@@ -152,50 +152,9 @@ DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit
 
 ## Security posture
 
-### Built into the platform
+The platform builds in sign-in (Cognito, OIDC, IAM or API keys), AWS WAF, input checks, Bedrock Guardrails, an audit record of every request and least-privilege IAM roles. It relies on your Landing Zone for CloudTrail, AWS Config, SCPs, Security Hub, GuardDuty and the network baseline. The main gaps for regulated workloads: no customer-managed KMS keys, audit records that aren't tamper-proof and are kept for 90 days, and no pattern for credentials to systems outside AWS.
 
-| Control | Implementation |
-|---|---|
-| Authentication | Cognito JWT, OIDC (any JWKS IdP), IAM SigV4, or API keys — selectable per deployment |
-| Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and the stage has no throttling of its own |
-| Input validation | Rekognition (image moderation), Comprehend (PII detection + language check) |
-| Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
-| Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |
-| Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
-| IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
-| Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
-
-### Assumed from your Landing Zone
-
-The platform is designed to sit on top of an existing AWS Landing Zone. The following controls are **not duplicated** — they are expected to exist at the organisation level:
-
-- CloudTrail organisation-level logging
-- AWS Config rules for baseline resource compliance
-- Service Control Policies (SCPs) for account-level guardrails
-- Network baseline: VPC, subnets, NACLs, and any Transit Gateway or Direct Connect routing
-- Security Hub standards (FSBP, CIS)
-- GuardDuty threat detection
-
-### Explicitly not provided
-
-| Gap | Notes |
-|---|---|
-| Customer-managed KMS | Default uses AWS-owned/managed keys on DynamoDB, S3, S3 Vectors and OpenSearch Serverless. Add CMK per table/bucket if HIPAA or GDPR key control is required |
-| HIPAA / PCI / FedRAMP compliance | The platform provides supporting controls — you are responsible for the full compliance posture. See [Regulated data](#regulated-data) |
-| Network-level DLP | Content inspection at the network layer is outside scope |
-| CloudFormation Guard rules | Compliance enforcement is expected from your Landing Zone's Config rules and SCPs |
-
-### Regulated data
-
-A use case whose answers hold health or other special-category data needs more than the defaults. Before accepting one:
-
-- **Agreements:** for HIPAA, accept the AWS Business Associate Addendum in AWS Artifact, and use only HIPAA-eligible services. Check each service the deployment uses against AWS's HIPAA eligible services list; newer ones, such as S3 Vectors and AgentCore, may not be on it yet.
-- **Keys:** use customer-managed KMS keys, which the stacks don't support yet.
-- **Where the data goes:** turn on audit PII scrubbing and turn the semantic cache off (a per-user cache isn't built yet). Review emails include the question and draft answer, so keep human review off until they carry only a link.
-- **Retention:** audit records expire after 90 days, shorter than most health-record rules.
-- **Clinical safety:** in the UK, a patient-facing assistant needs a clinical safety case (DCB0129 and DCB0160) and the NHS DSP Toolkit; whether it counts as a medical device is the deployer's assessment.
-
-A checked baseline and a full guide are planned (see the [requirements](requirements.md)).
+The full detail, including what regulated data needs, is in [Security](security.md).
 
 ---
 
@@ -263,4 +222,5 @@ The following are design decisions, not gaps — the platform will not grow to c
 | [CLAUDE.md](../CLAUDE.md) | Conventions, stack map, and operational runbook |
 | [ADR index](architecture/adr/) | Architecture decision records — rationale for all significant design choices |
 | [Architecture diagrams](architecture/) | Mermaid diagrams — request flows and data flows |
+| [Security](security.md) | Controls, Landing Zone assumptions, secrets, audit records, gaps and regulated data |
 | [Configuration reference](configuration.md) | All `env.json` fields with types, defaults, and descriptions |
