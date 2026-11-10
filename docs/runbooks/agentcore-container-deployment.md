@@ -4,7 +4,7 @@
 
 The Strands runtime runs a use case in one of two places. A use case registered with `strandsAgentFunctionName` runs in that agent Lambda, through the `genai-accelerator-runtime-strands` adapter. One registered without it runs in the shared AgentCore Runtime container (`genai_accelerator_strands_agent`), whose ARN the Orchestration stack passes to the router and dispatcher as `RUNTIME_STRANDS_RUNTIME_ARN`.
 
-`cdk deploy` builds the container image from `src/services/runtimes/strands` as part of the Orchestration stack. It tags the image with a hash of its contents and pushes it to the CDK bootstrap repository, `cdk-hnb659fds-container-assets-ACCOUNT-REGION`. A change to the agent's code or `requirements.txt` gives a new tag, so the next Orchestration deploy rolls it out. There's no separate build or push.
+`cdk deploy` builds the container image from `src/services/runtimes/strands` as part of the Orchestration stack. It tags the image with a hash of its contents and pushes it to the CDK bootstrap repository, `cdk-hnb659fds-container-assets-ACCOUNT-REGION`. A change to any file in that folder, such as the agent's code, the `Dockerfile` or the pinned packages, gives a new tag, so the next Orchestration deploy rolls it out. There's no separate build or push. Deploying the platform as a whole, including the other stacks, is in the [deployment guide](../guides/deployment.md).
 
 This runbook covers testing the image locally, rolling out a change, checking it, rolling back, clearing old images, and scanning the image for vulnerabilities.
 
@@ -14,6 +14,7 @@ This runbook covers testing the image locally, rolling out a change, checking it
 
 - Docker running (`docker info` should succeed). AgentCore runs ARM64 images: native on an Apple silicon Mac; an x86 machine needs Docker's ARM64 emulation, which Docker Desktop includes.
 - AWS CLI authenticated for your target account.
+- The project's Python environment active (`source .venv/bin/activate`), for the system tests in Step 3. Setting it up is in the deployment guide's [Installing dependencies](../guides/deployment.md#installing-dependencies).
 
 Run everything from the repository root.
 
