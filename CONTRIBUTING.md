@@ -173,6 +173,14 @@ Install once per clone (see one-time setup above). The hook runs the full verifi
 #!/bin/bash
 set -e
 
+# The installed hook in .git/hooks is a copy, so it doesn't change when this
+# file does. Warn when they differ, so an out-of-date gate doesn't go unnoticed.
+repo_hook="src/scripts/hooks/pre-push"
+if [ -f "$repo_hook" ] && ! cmp -s "$0" "$repo_hook"; then
+  echo "⚠ The installed pre-push hook differs from $repo_hook, so it may not run the current gate." >&2
+  echo "  Update it: cp $repo_hook .git/hooks/pre-push && chmod +x .git/hooks/pre-push" >&2
+fi
+
 # Skip the gate when every file this push changes is documentation
 # (docs/** or *.md), matching the docs-only rule for CI in CONTRIBUTING.md.
 # Git passes one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
@@ -219,7 +227,7 @@ pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-
 echo "✓ All gates passed."
 ```
 
-The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update when `src/scripts/hooks/pre-push` changes. After pulling a change to that file, run the `cp` command from one-time setup again.
+The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update when `src/scripts/hooks/pre-push` changes. After pulling a change to that file, run the `cp` command from one-time setup again. The hook checks this itself: when your installed copy differs from the file in the working tree, every push starts with a warning and the command to update it. On a branch that changes the hook, the warning is expected until you install the new version.
 
 ---
 
