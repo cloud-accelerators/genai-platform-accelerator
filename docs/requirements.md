@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.25 — 10-11-2026
+**Version:** 1.26 — 10-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -32,6 +32,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.23 | 09-11-2026 | Added FR-106 (budgets for each customer), needed before the first external use case |
 | 1.24 | 10-11-2026 | FR-96 now includes an OpenAPI spec as the API contract, kept in step with the stacks and handlers by tests |
 | 1.25 | 10-11-2026 | FR-25 (nightly evaluation) raised to High: its gap now records that the evaluation doesn't query the use cases, so it can't detect retrieval, document or prompt problems, with the agreed approach |
+| 1.26 | 10-11-2026 | Glossary adds RAGAS; no requirement added, removed or reprioritised |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -59,6 +60,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 - **Pre-validation**: Rekognition and Comprehend checks on a request before it reaches a model.
 - **Vector store backend**: where a use case's chunks live — S3 Vectors (default), OpenSearch Serverless or an Amazon Bedrock Knowledge Base. A use case's **knowledge index** names its index within it.
 - **Golden dataset**: curated questions and expected answers for a use case, scored by the nightly evaluation.
+- **RAGAS**: an open-source method ([RAGAS](https://github.com/explodinggradients/ragas)) for scoring retrieval-augmented answers with an AI model as the marker, on four metrics: whether search found the passages the answer needs (context recall), whether the passages it found are relevant (context precision), whether the answer sticks to them (faithfulness), and whether it addresses the question (answer relevancy). The nightly evaluation computes these metrics itself, without the RAGAS library (ADR-005).
 - **`appName`**: the deployment's name; it starts every resource and stack name. One deployment per AWS account.
 
 ## 1. Vision
