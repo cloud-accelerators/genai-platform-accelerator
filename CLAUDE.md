@@ -174,8 +174,8 @@ genai-accelerator-hitl-workflow SFN:
 ### Tests
 - Lambda tests are **co-located** — each Lambda has a `tests/test_handler.py` alongside its `src/`
 - Shared utils tests (`ConversationStore`, `CostEnforcer`) live in `src/services/shared/tests/`
-- CDK infrastructure tests live in `src/infra/test/`
-- Frontend component tests live in `src/frontend/{app}/src/test/`
+- CDK infrastructure tests live in `src/infra/tests/`
+- Frontend component tests live in `src/frontend/{app}/src/tests/`
 - No AWS credentials needed — mock with `monkeypatch.setattr` or `unittest.mock.patch`
 - Install dev dependencies (once): `pip install -r requirements-dev.txt`
 - Run all Lambda tests: `cd src/services && pytest .`

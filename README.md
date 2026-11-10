@@ -336,7 +336,7 @@ aws-genai-accelerator/
     │   │       ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
     │   │       ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
     │   │       └── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
-    │   └── test/                    ← CDK unit tests (Jest), one file per stack or construct
+    │   └── tests/                   ← CDK unit tests (Jest), one file per stack or construct
     │
     ├── scripts/
     │   ├── clean_up_smoke_test.py   ← Deletes everything the smoke test (or `--use-case`) created except the test user
