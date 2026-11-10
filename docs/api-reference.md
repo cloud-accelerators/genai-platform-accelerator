@@ -2,7 +2,7 @@
 
 Every endpoint needs the caller to be signed in the way the deployment's `authMode` sets: a Cognito or OIDC JWT in `Authorization: Bearer {token}`, a SigV4-signed request (`iam`), or an API key in `x-api-key` (`api-key`). See [Auth mode](configuration.md#auth-mode) in the configuration reference.
 
-Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `use-case-chat` (chat with any registered use case) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI against the API. To run them against a deployment, see [Example frontends](guides/example-frontends.md).
+Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `use-case-chat` (chat with any registered use case) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI or client against the API. To run them against a deployment, see [Example frontends](guides/example-frontends.md).
 
 ## Inference
 

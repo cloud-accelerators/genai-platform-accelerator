@@ -133,6 +133,12 @@ A rough guide, not a quote: about $16–100/month for a low-traffic dev deployme
 
 ---
 
+## 🔒 Security
+
+Every AWS service call is authenticated by the Lambdas' IAM roles, so the platform stores no AWS credentials. [Security](docs/security.md) covers the built-in controls, what your Landing Zone is expected to provide, where sensitive values are kept, audit records, what isn't provided yet (such as customer-managed KMS keys) and regulated data.
+
+---
+
 ## ✅ Prerequisites
 
 - AWS account with an existing Landing Zone (VPC, IAM Identity Center, CloudTrail), with a separate account for each environment (dev, prod). The VPC, with private subnets and a NAT or other egress, isn't needed with `serviceNetwork: "public"` ([service network](docs/configuration.md#service-network)). Resource names don't include the environment, so two environments in one account and Region clash unless each has its own `appName` (see [One account per environment](docs/configuration.md#one-account-per-environment))
@@ -427,9 +433,3 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 | `/troubleshoot-ingestion` | Finds why a document isn't appearing in RAG results |
 | `/test-prompt` | Tests a Bedrock Prompt Management prompt version before it goes live |
 | `/golden-dataset` | Builds an evaluation dataset and runs an evaluation |
-
----
-
-## 🔒 Security
-
-Every AWS service call is authenticated by the Lambdas' IAM roles, so the platform stores no AWS credentials. [Security](docs/security.md) covers the built-in controls, what your Landing Zone is expected to provide, where sensitive values are kept, audit records, what isn't provided yet (such as customer-managed KMS keys) and regulated data.
