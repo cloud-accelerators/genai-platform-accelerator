@@ -1,6 +1,6 @@
 # Configuration reference
 
-The Accelerator's configuration is split across two layers. Infrastructure configuration — networking, model IDs, thresholds, and feature flags — lives in `src/infra/config/env.<env>.json` and is read at CDK deploy time. Use-case configuration — runtime selection, knowledge index, system prompt, and per-use-case overrides — is registered at runtime via `POST /registry` and never requires a redeploy. This document covers the infrastructure layer only. For use-case registration fields see [Building use cases](guides/building-use-cases.md) and the README [API reference](../README.md#-api-reference).
+The Accelerator's configuration is split across two layers. Infrastructure configuration — networking, model IDs, thresholds, and feature flags — lives in `src/infra/config/env.<env>.json` and is read at CDK deploy time. Use-case configuration — runtime selection, knowledge index, system prompt, and per-use-case overrides — is registered at runtime via `POST /registry` and never requires a redeploy. This document covers the infrastructure layer only. For use-case registration fields see [Building use cases](guides/building-use-cases.md) and the [API reference](api-reference.md).
 
 All fields live in `src/infra/config/env.dev.json` (copy from `env.example.json`). TypeScript types are in [infra/lib/config.ts](../src/infra/lib/config.ts). Write true/false settings without quotes, such as `"enablePiiScrubbing": true`: the stacks refuse `"true"` or `"false"` written as text, which would otherwise count as on.
 

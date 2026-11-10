@@ -86,5 +86,5 @@ curl -X PUT https://{api}/registry/finance-assistant \
 - Adding or changing a skill needs a PR, a release and a rebuild of the Strands container image. Turning a skill on or off for a use case needs only a registry update.
 - `strands-agents` must be pinned to a release that includes `strands.vended_plugins.skills`. The current `>=0.1.0` floor is too loose.
 - Only containers built after this change support skills. Strands agents running as Lambdas (`strandsAgentFunctionName`) are owned by the use case team, who can add the same plugin to their own function.
-- `README.md` (Configuration and API reference), `docs/guides/building-use-cases.md` and the `add-use-case` skill need the new `skills` registry field when this is built.
+- `docs/configuration.md`, `docs/api-reference.md`, `docs/guides/building-use-cases.md` and the `add-use-case` skill need the new `skills` registry field when this is built.
 - The registry can't tell a deployer that a skill name is misspelt. The startup log and a missing `SkillActivated` metric are the only signals. If that causes problems, the container could publish its catalog for the registry to check against.

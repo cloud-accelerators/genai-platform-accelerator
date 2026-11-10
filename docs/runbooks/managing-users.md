@@ -115,4 +115,4 @@ aws sns list-subscriptions-by-topic --region ${REGION} --topic-arn ${EXPERT_TOPI
 
 and run `aws sns unsubscribe --region ${REGION} --subscription-arn` with each ARN they print. An unconfirmed subscription prints `PendingConfirmation` instead of an ARN; it can't be removed, and expires after 3 days.
 
-Deleting the user doesn't delete what they did. Their conversation turns expire after 7 days and their audit records after 90. To erase a conversation sooner, for example for a GDPR request, call `DELETE /sessions/{sessionId}` (README, API reference).
+Deleting the user doesn't delete what they did. Their conversation turns expire after 7 days and their audit records after 90. To erase a conversation sooner, for example for a GDPR request, call `DELETE /sessions/{sessionId}` (see the [API reference](../api-reference.md)).

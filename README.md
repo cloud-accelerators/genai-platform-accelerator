@@ -311,6 +311,7 @@ aws-genai-accelerator/
 ├── docs/
 │   ├── architecture/                ← Overview, request flows, data flows, AgentCore features
 │   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-022)
+│   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
 │   ├── requirements.md              ← Requirements, what's built and what's still to do
@@ -401,61 +402,7 @@ aws-genai-accelerator/
 
 ## 📡 API reference
 
-All endpoints require a Cognito JWT in `Authorization: Bearer {token}`.
-
-Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `use-case-chat` (chat with any registered use case) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI against the API. To run them against a deployment, see [Example frontends](docs/guides/example-frontends.md).
-
-### Inference
-
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/query?useCaseId={id}` | Submit a query — returns answer, sources, judgeScore |
-
-### Use case registry (admin/platform)
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/registry` | List all active use cases |
-| `POST` | `/registry` | Register a use case, or re-register a deregistered one (`409` if one with that ID is active) |
-| `GET` | `/registry/{useCaseId}` | Get use case configuration |
-| `PUT` | `/registry/{useCaseId}` | Update use case configuration |
-| `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) |
-
-### Async results and human review
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/query/{requestId}` | Poll async agent execution result (strands / pipeline) |
-| `GET` | `/hitl` | List pending human review items |
-| `GET` | `/hitl/{reviewId}` | Get a specific review item |
-| `PUT` | `/hitl/{reviewId}` | Approve or reject a review item |
-| `DELETE` | `/sessions/{sessionId}` | GDPR Article 17 — delete all conversation turns for a session |
-
-**Query response:**
-```json
-{
-  "requestId": "uuid",
-  "useCaseId": "hr-assistant",
-  "sessionId": "uuid",
-  "runtime": "simple-rag",
-  "answer": "Full-time employees receive 25 days...",
-  "sources": ["s3://genai-accelerator-knowledge-.../hr-policy.pdf"],
-  "judgeScore": 4,
-  "cached": false,
-  "guardrailIntervened": false
-}
-```
-
-When the Bedrock guardrail blocks the question or answer, `answer` is the guardrail's blocked message, `guardrailIntervened` is `true` and `judgeScore` is `null`. A blocked answer isn't judged, sent for human review, cached or added to the conversation history; it is recorded in the audit log.
-
-**Async runtimes** (`strands`, `pipeline`) return HTTP 202, or `200` with `"cached": true` when the answer comes from the use case's semantic cache. Poll `GET /query/{requestId}` until `status` is `COMPLETED`, `ESCALATED` or `FAILED`, or include `"connectionId"` in the POST body for WebSocket push delivery. The WebSocket connection is signed in like the REST API, and results only go to the caller's own connection. It's only available with `networkMode: "regional-waf"` and an auth mode other than `api-key`. See [docs/guides/building-use-cases.md](docs/guides/building-use-cases.md#real-time-results-websocket-push) for the WebSocket flow.
-
-**Idempotency:** send `X-Idempotency-Key: <uuid>` on `POST /query` for sync runtimes. If the same key is received within 5 minutes from the same user, the original response is returned without re-running inference. Use this to safely retry on network timeouts.
-
-**GET /query/{requestId} — failed async response:**
-```json
-{ "requestId": "uuid", "status": "FAILED", "error": "Agent execution failed. Please retry your request." }
-```
+Endpoints for queries, the use case registry, async results, human review and session deletion, with response shapes, async and WebSocket behaviour and idempotency: [docs/api-reference.md](docs/api-reference.md).
 
 ---
 
@@ -523,6 +470,9 @@ Building use cases: [docs/guides/building-use-cases.md](docs/guides/building-use
 
 Configuration reference: [docs/configuration.md](docs/configuration.md)
 - All `env.dev.json` fields with types, defaults, and descriptions
+
+API reference: [docs/api-reference.md](docs/api-reference.md)
+- Every endpoint, the query response, async results and WebSocket push, idempotency
 
 Deploying and removing a deployment: [docs/guides/deployment.md](docs/guides/deployment.md)
 
