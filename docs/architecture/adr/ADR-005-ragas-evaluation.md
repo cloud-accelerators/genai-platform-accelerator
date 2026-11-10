@@ -39,3 +39,4 @@ Each metric alert threshold can be tuned per use case via CloudWatch alarm confi
 ## Updates
 
 - **Update (10-11-2026):** as built, the evaluation doesn't retrieve or ask the use cases. It answers each golden-dataset question from the dataset's own `contexts` with a generic prompt, so context precision and recall score the dataset, not retrieval, and a drop can't point at retrieval as this ADR intends. It also reads one dataset for the whole deployment. Scoring each use case's own retrieval and answers is FR-25's gap in the requirements; this ADR gets an amendment when that's built.
+- **Update (10-11-2026):** the thresholds are now a setting, `evaluationThresholds`, used by both the Lambda's emails and the alarms. Answer relevancy's default is 0.45, not 0.70: it compares Titan Text Embeddings v2 vectors, which score questions that mean the same thing around 0.5–0.7, so 0.70 alarmed on every run.

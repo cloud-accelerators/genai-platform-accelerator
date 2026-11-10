@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { appName, checkNoQuotedBooleans, serviceNetwork, stackTags } from '../lib/config';
+import { appName, checkNoQuotedBooleans, evaluationThresholds, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -123,3 +123,25 @@ describe('checkNoQuotedBooleans', () => {
   });
 });
 
+describe('evaluationThresholds', () => {
+  it('fills in the defaults, with answer relevancy at 0.45', () => {
+    expect(evaluationThresholds({})).toEqual({
+      faithfulness: 0.75, answerRelevancy: 0.45, contextPrecision: 0.65, contextRecall: 0.65,
+    });
+  });
+
+  it('keeps the defaults for metrics left out', () => {
+    expect(evaluationThresholds({ evaluationThresholds: { answerRelevancy: 0.5 } }))
+      .toEqual({ faithfulness: 0.75, answerRelevancy: 0.5, contextPrecision: 0.65, contextRecall: 0.65 });
+  });
+
+  it('refuses an unknown metric, such as a snake_case name', () => {
+    expect(() => evaluationThresholds({ evaluationThresholds: { answer_relevancy: 0.5 } as any }))
+      .toThrow(/unknown metric "answer_relevancy"/);
+  });
+
+  it.each([-0.1, 1.5, '0.5'])('refuses %p, which is not a number from 0 to 1', (value) => {
+    expect(() => evaluationThresholds({ evaluationThresholds: { faithfulness: value as any } }))
+      .toThrow(/must be a number from 0 to 1/);
+  });
+});

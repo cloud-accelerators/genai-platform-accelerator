@@ -195,7 +195,7 @@ describe('AcceleratorOrchestrationStack', () => {
     };
     const actions = (functionName: string) => statementsFor(functionName).flatMap(s => ([] as string[]).concat(s.Action));
 
-    test.each(['accelerator-runtime-simple-rag', 'accelerator-evaluation'])(
+    test.each(['accelerator-runtime-simple-rag'])(
       '%s can apply the guardrail its Bedrock calls carry', (fn) => {
         expect(actions(fn)).toContain('bedrock:ApplyGuardrail');
       });
@@ -373,7 +373,6 @@ describe('AcceleratorOrchestrationStack', () => {
     it.each([
       ['CircuitBreakerFn',      'dynamodb:GetItem'],
       ['AsyncPostprocessorFn',  'dynamodb:UpdateItem'],
-      ['EvaluationFn',          'dynamodb:UpdateItem'],
     ])('%s can use the cost-budgets table (%s)', (fn, action) => {
       const policies = Object.values(template.findResources('AWS::IAM::Policy'))
         .filter(p => JSON.stringify(p.Properties.Roles).includes(fn));
@@ -392,7 +391,6 @@ describe('AcceleratorOrchestrationStack', () => {
       ['accelerator-runtime-simple-rag',  ['INBOUND_RAG_FN', 'COST_BUDGET_TABLE']],
       ['accelerator-agent-dispatcher',    ['RUNTIME_STRANDS_FN', 'PIPELINE_EXECUTOR_FN']],
       ['accelerator-pipeline-executor',   ['SIMPLE_RAG_FN', 'STRANDS_FN']],
-      ['accelerator-evaluation',          ['RESOURCE_PREFIX']],
       ['accelerator-ws-handler',          ['WS_CONNECTIONS_TABLE']],
     ])('%s gets the resource names it needs', (functionName, names) => {
       const fn = Object.values(template.findResources('AWS::Lambda::Function', {
@@ -801,5 +799,11 @@ describe('AcceleratorOrchestrationStack service network (ADR-021)', () => {
     const configs = vpcConfigs(build({ serviceNetwork: 'public' }));
     expect(configs.length).toBeGreaterThan(15);
     expect(configs.every(c => c === undefined)).toBe(true);
+  });
+});
+
+describe('evaluation', () => {
+  it('has no evaluation Lambda: the nightly one is in the Observability stack', () => {
+    expect(JSON.stringify(build().findResources('AWS::Lambda::Function'))).not.toContain('accelerator-evaluation');
   });
 });

@@ -124,13 +124,13 @@ Expected output (with `evaluationMode` = `ragas`):
 | Pre-production | 20 |
 | Production | 30+ with quarterly refresh |
 
-## Alerting thresholds (set in evaluation Lambda)
+## Alerting thresholds (defaults; `evaluationThresholds` in config)
 
 | Metric | Alert threshold | Meaning if below |
 |---|---|---|
 | faithfulness | 0.75 | The model's answers claim things the dataset's passages don't support |
-| answer_relevancy | 0.70 | The model's answers don't address the question |
+| answer_relevancy | 0.45 | The model's answers don't address the question |
 | context_precision | 0.65 | The dataset's passages are mostly irrelevant to its questions |
 | context_recall | 0.65 | The dataset's passages lack what its correct answers need |
 
-To adjust thresholds, edit the `THRESHOLDS` dict in `src/services/evaluation/src/handler.py`.
+To adjust thresholds, set `evaluationThresholds` in the env config (see `docs/configuration.md`) and deploy the Observability stack; the Lambda's emails and the alarms both use it.

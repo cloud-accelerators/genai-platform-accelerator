@@ -36,14 +36,14 @@ The evaluation doesn't send the questions to your use cases. For each question i
 
 ## Alert thresholds
 
-| Metric | Threshold | Namespace |
+| Metric | Default threshold | Namespace |
 |---|---|---|
 | `Faithfulness` | < 0.75 | `GenAIAccelerator/Evaluation` |
-| `AnswerRelevancy` | < 0.70 | `GenAIAccelerator/Evaluation` |
+| `AnswerRelevancy` | < 0.45 | `GenAIAccelerator/Evaluation` |
 | `ContextPrecision` | < 0.65 | `GenAIAccelerator/Evaluation` |
 | `ContextRecall` | < 0.65 | `GenAIAccelerator/Evaluation` |
 
-Scores are on a 0–1 scale. The Lambda publishes each score twice: with the run's label (`UseCaseId` and `Environment` dimensions), and for the whole environment (`Environment` only). The alarms watch the environment-wide score with the `Minimum` statistic.
+Scores are on a 0–1 scale. Change a threshold with `evaluationThresholds` in your config ([configuration reference](../configuration.md#evaluation)) and deploy the Observability stack; the Lambda's emails and the alarms use the same values. Answer relevancy compares the question with questions generated from the answer, using Titan Text Embeddings v2, which scores questions that mean the same thing around 0.5–0.7; hence its default is lower than the usual RAGAS 0.70. To set a threshold from your own baseline, run the evaluation for a few nights, then set it a little below the lowest normal score. The Lambda publishes each score twice: with the run's label (`UseCaseId` and `Environment` dimensions), and for the whole environment (`Environment` only). The alarms watch the environment-wide score with the `Minimum` statistic.
 
 When a threshold is breached you will receive two emails: one from the Lambda directly (with full score JSON), one from CloudWatch (with a metric graph link). Both go to `alarmEmailAddress` in your config.
 
