@@ -117,14 +117,16 @@ describe('serviceNetwork vpc (ADR-021)', () => {
     });
   });
 
-  it('runs the AgentCore Runtime in the VPC with the Lambdas\' security group', () => {
+  it('runs the AgentCore Runtime in the VPC with its own security group, not the Lambdas\'', () => {
     const stacks = addAcceleratorStacks(createTestApp(), mockConfig, 'test', TEST_ENV);
-    Template.fromStack(stacks.orchestration).hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
-      NetworkConfiguration: {
-        NetworkMode: 'VPC',
-        NetworkModeConfig: { Subnets: mockConfig.privateSubnetIds, SecurityGroups: [Match.anyValue()] },
-      },
-    });
+    const runtime = Object.values(Template.fromStack(stacks.orchestration)
+      .findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
+    const config = runtime.Properties.NetworkConfiguration;
+    expect(config.NetworkMode).toBe('VPC');
+    expect(config.NetworkModeConfig.Subnets).toEqual(mockConfig.privateSubnetIds);
+    const groups = JSON.stringify(config.NetworkModeConfig.SecurityGroups);
+    expect(groups).toContain('AgentCoreSecurityGroup');
+    expect(groups).not.toContain('LambdaSecurityGroup');
   });
 });
 

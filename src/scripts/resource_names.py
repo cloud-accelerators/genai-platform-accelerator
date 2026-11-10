@@ -87,6 +87,15 @@ class ResourceNames:
         return f"{self.prefix}-lambda-sg"
 
     @property
+    def agentcore_security_group(self) -> str:
+        """The Name tag of the AgentCore Runtime's security group.
+
+        Its group name is generated, and the Foundation stack keeps it when it's
+        deleted, so this tag is how to find one left behind.
+        """
+        return f"{self.prefix}-agentcore-sg"
+
+    @property
     def user_pool(self) -> str:
         """The Cognito user pool the Security stack creates."""
         return f"{self.prefix}-users"

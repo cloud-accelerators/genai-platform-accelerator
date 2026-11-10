@@ -60,7 +60,7 @@ src/tests/
 | Group | What it checks | When to run it | Time and cost | Changes the deployment? |
 |---|---|---|---|---|
 | `smoke/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, and an agent whose Lambda is missing ending `FAILED`; a pipeline; ingestion of a text file and a scanned PDF; guardrails blocking a prompt attack and a denied topic; human review (escalate, approve, the correction reaching the feedback loop, reject); the WebSocket API | After every deploy | About a minute | Yes, for the run: it registers test use cases and uploads documents, then deletes them ([clean-up](#test-data-and-clean-up)) |
-| `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; a security group left behind by a teardown | After changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
+| `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; security groups left behind by a teardown, skipped while AgentCore still holds them | After changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
 | `use_cases/` | The example use cases are registered and each answers through its runtime; the pipeline chains, including a repeated question in one conversation | After deploying the UseCases stack | About a minute | Its requests leave records against the example use cases ([below](#test-data-and-clean-up)) |
 
 ### Running them
@@ -153,7 +153,7 @@ Each test is named for what it proves, so the failure line says what broke.
 
 - **`smoke/`:** each file's docstring names the [smoke test guide](smoke-test.md) step it automates. That step explains what's being checked and what to look at; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) and the [runbooks](../runbooks/README.md) go further. Add `--keep` and rerun to look at what the failing run created.
 - **`use_cases/`:** check the example documents are in `documents/hr-assistant/` ([getting started](../examples/getting-started.md)); the tests check behaviour, not exact figures, so they work with your own documents too.
-- **`network/`:** the failure message says what doesn't match the settings and what to do. A security group left behind by a teardown is covered by [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).
+- **`network/`:** the failure message says what doesn't match the settings and what to do. Security groups left behind by a teardown are covered by [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).
 
 ---
 

@@ -110,7 +110,7 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 
 | `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
 |---|---|---|---|---|
-| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`, with one shared security group | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
+| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
 | `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev, sandbox and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
 
 With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
@@ -120,7 +120,6 @@ With `public`, Lambda traffic to AWS services goes over the services' public end
 `agentcoreInVpc: false` runs the AgentCore Runtime on AgentCore's public network while every Lambda stays in the VPC. Its traffic to AWS services then uses their public endpoints (TLS, IAM-signed). It applies to the whole deployment: every use case that runs on the shared AgentCore Runtime gets the same network, while Strands use cases with their own agent Lambda follow `serviceNetwork`. Turn it off when:
 
 - AgentCore doesn't support the Availability Zone of one of your subnets, so the Orchestration deploy fails on the Runtime
-- you tear down and redeploy `vpc` environments often: AgentCore can hold the security group for up to 8 hours after a teardown ([Teardown and Network Clean-up Failures](runbooks/teardown-failures.md))
 - the agent's tools are on the internet, such as public MCP servers, so its traffic would leave through the NAT anyway.
 
 Changing it on a live deployment updates the Runtime in place.
@@ -149,14 +148,14 @@ Typical choices:
 
 ### Switching an existing deployment
 
-**From `vpc` to `public`:** Foundation stops creating the security group that the Knowledge, Orchestration, Observability and UseCases stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those four stacks on their own first, which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the security group and endpoints:
+**From `vpc` to `public`:** Foundation stops creating the security groups that the Knowledge, Orchestration, Observability and UseCases stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those four stacks on their own first, which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the Lambdas' security group and the endpoints:
 
 ```bash
 npx cdk deploy GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev GenaiAcceleratorUseCases-dev --exclusively --context env=dev
 npx cdk deploy GenaiAcceleratorFoundation-dev --context env=dev
 ```
 
-Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for a long time, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the security group until AWS releases the network interfaces in it. Lambda's usually go within 40 minutes, and detached ones can be deleted by hand; AgentCore Runtime's can take up to 8 hours. The deployment already works on `"public"` meanwhile. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds the group and clear it.
+Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for a while, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group until AWS releases Lambda's network interfaces in it, usually within 40 minutes, and detached ones can be deleted by hand. The deployment already works on `"public"` meanwhile. Foundation keeps the AgentCore Runtime's security group instead of deleting it, because AgentCore can hold its interfaces for up to 8 hours; delete it once they're gone. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds a group and clear it.
 
 **From `public` to `vpc`:** set the VPC fields and deploy as usual (`npx cdk deploy --all --context env=dev`). Foundation deploys first and creates what the other stacks need.
 

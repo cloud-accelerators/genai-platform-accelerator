@@ -518,13 +518,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // Off by default: the trace delivery fails unless the account has
       // CloudWatch Transaction Search enabled (see docs/configuration.md)
       tracingEnabled: config.agentcoreTracingEnabled ?? false,
-      // Same subnets and security group as the Lambdas with serviceNetwork "vpc",
-      // unless agentcoreInVpc is false
-      networkConfiguration: fo.vpc && fo.lambdaSg && (config.agentcoreInVpc ?? true)
+      // Same subnets as the Lambdas with serviceNetwork "vpc", unless
+      // agentcoreInVpc is false, but its own security group (see Foundation)
+      networkConfiguration: fo.vpc && fo.agentcoreSg && (config.agentcoreInVpc ?? true)
         ? agentcore.RuntimeNetworkConfiguration.usingVpc(this, {
           vpc: fo.vpc,
           vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-          securityGroups: [fo.lambdaSg],
+          securityGroups: [fo.agentcoreSg],
         })
         : agentcore.RuntimeNetworkConfiguration.usingPublicNetwork(),
       description: "Strands agent on AgentCore Runtime - multi-step reasoning, tool-heavy workflows",

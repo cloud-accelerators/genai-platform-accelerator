@@ -286,6 +286,37 @@ describe('AcceleratorFoundationStack', () => {
     );
   });
 
+  describe('AgentCore Runtime security group', () => {
+    const agentcoreGroup = (t: Template) => Object.entries(t.findResources('AWS::EC2::SecurityGroup'))
+      .find(([id]) => id.startsWith('AgentCoreSecurityGroup'))!;
+
+    it('is kept when the stack is deleted, so the teardown doesn\'t wait for AgentCore', () => {
+      const [, group] = agentcoreGroup(template) as [string, any];
+      expect(group.DeletionPolicy).toBe('Retain');
+      expect(group.UpdateReplacePolicy).toBe('Retain');
+    });
+
+    it('has a generated name, so a group left behind never blocks the next deploy', () => {
+      const [, group] = agentcoreGroup(template) as [string, any];
+      expect(group.Properties.GroupName).toBeUndefined();
+      expect(group.Properties.Tags).toEqual(
+        expect.arrayContaining([{ Key: 'Name', Value: 'accelerator-agentcore-sg' }]));
+    });
+
+    it('can reach the VPC endpoints over HTTPS', () => {
+      const [id] = agentcoreGroup(template);
+      template.hasResourceProperties('AWS::EC2::SecurityGroupIngress', {
+        IpProtocol: 'tcp', FromPort: 443, ToPort: 443,
+        SourceSecurityGroupId: { 'Fn::GetAtt': [id, 'GroupId'] },
+      });
+    });
+
+    it('is created with agentcoreInVpc false too, so switching it changes only Orchestration', () => {
+      const t = buildStack({ ...mockConfig, agentcoreInVpc: false });
+      expect(agentcoreGroup(t)).toBeDefined();
+    });
+  });
+
   describe('serviceNetwork public (ADR-021)', () => {
     const publicConfig = { ...mockConfig, serviceNetwork: 'public' as const, vpcId: undefined };
 
@@ -302,6 +333,7 @@ describe('AcceleratorFoundationStack', () => {
       });
       expect(stack.outputs.vpc).toBeUndefined();
       expect(stack.outputs.lambdaSg).toBeUndefined();
+      expect(stack.outputs.agentcoreSg).toBeUndefined();
       expect(stack.outputs.executeApiVpcEndpointId).toBeUndefined();
     });
 

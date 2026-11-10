@@ -1,5 +1,7 @@
 """Network: the deployment is built the way its serviceNetwork setting says (docs/configuration.md#service-network)."""
 
+import pytest
+
 # Authorizers handle only tokens, so they run outside the VPC with either setting
 AUTHORIZERS = ("ws-authorizer", "oidc-authorizer")
 
@@ -22,6 +24,13 @@ def _stack_resources(deployment, kind: str, resource_type: str) -> list[str]:
     return [r["PhysicalResourceId"]
             for page in paginator.paginate(StackName=deployment.stack(kind))
             for r in page["StackResourceSummaries"] if r["ResourceType"] == resource_type]
+
+
+def _leftover(deployment, filters: list[dict]) -> list[dict]:
+    """Security groups matching the filters that Foundation doesn't own: left behind by a teardown or switch."""
+    groups = deployment.session.client("ec2").describe_security_groups(Filters=filters)["SecurityGroups"]
+    owned = set(_stack_resources(deployment, "Foundation", "AWS::EC2::SecurityGroup"))
+    return [g for g in groups if g["GroupId"] not in owned]
 
 
 def _expected_endpoints(config: dict) -> set[str]:
@@ -59,10 +68,24 @@ def test_vpc_endpoints_match_the_settings(deployment):
 
 
 def test_no_leftover_lambda_security_group(deployment):
-    groups = deployment.session.client("ec2").describe_security_groups(
-        Filters=[{"Name": "group-name", "Values": [deployment.names.lambda_security_group]}])["SecurityGroups"]
-    owned = set(_stack_resources(deployment, "Foundation", "AWS::EC2::SecurityGroup"))
-    leftover = [g["GroupId"] for g in groups if g["GroupId"] not in owned]
+    leftover = [g["GroupId"] for g in _leftover(
+        deployment, [{"Name": "group-name", "Values": [deployment.names.lambda_security_group]}])]
     assert leftover == [], (
         f"left behind by an earlier teardown or switch: {leftover}. Once nothing holds it, run the teardown "
         "script again or delete it (docs/runbooks/teardown-failures.md)")
+
+
+def test_no_leftover_agentcore_security_group(deployment):
+    """Foundation keeps the AgentCore Runtime's group when it's deleted; the teardown script deletes it later."""
+    leftover = [g["GroupId"] for g in _leftover(
+        deployment, [{"Name": "tag:Name", "Values": [deployment.names.agentcore_security_group]}])]
+    ec2 = deployment.session.client("ec2")
+    held = [g for g in leftover if ec2.describe_network_interfaces(
+        Filters=[{"Name": "group-id", "Values": [g]}])["NetworkInterfaces"]]
+    free = sorted(set(leftover) - set(held))
+    assert free == [], (
+        f"AgentCore Runtime security groups left behind and no longer held: {free}. Run the teardown script "
+        "again or delete them (docs/runbooks/teardown-failures.md)")
+    if held:
+        pytest.skip(f"AgentCore Runtime security groups left behind, still held by network interfaces: {held}. "
+                    "AgentCore releases them within about 8 hours; delete them then")
