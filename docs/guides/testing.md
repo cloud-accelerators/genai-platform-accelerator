@@ -24,6 +24,18 @@ Unit tests are fast and catch logic errors. System tests catch what only a real 
 | Developer scripts | `src/scripts/tests/` | `pytest src/scripts/tests` |
 | Example frontends | `src/frontend/<app>/src/test/` | `npm run test:hitl-review`, `npm run test:use-case-chat` |
 
+Run the Python tests with the repository's virtual environment active (`source .venv/bin/activate`, once per shell), after installing the test dependencies once with `pip install -r requirements-dev.txt`. Run the frontend tests from the repository root, after `npm ci` there. To run one Lambda's tests, name its folder: `cd src/services && pytest runtime-router/tests/`.
+
+### Debugging in VS Code
+
+`.vscode/launch.json` has three debug configurations (Ctrl+Shift+D):
+
+| Configuration | What it does |
+|---|---|
+| **Debug pytest (all tests)** | Runs the full unit test suite with the debugger attached |
+| **Debug pytest (current file)** | Debugs whichever test file is open |
+| **Debug Lambda (direct)** | Invokes a handler directly: edit `SERVICE` and `EVENT` in `src/scripts/debug_lambda.py`, then press F5. It calls real AWS services, so it needs AWS credentials |
+
 ---
 
 ## System tests

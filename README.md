@@ -324,7 +324,7 @@ aws-genai-accelerator/
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
 │   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
 │   ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
-│   ├── guides/testing.md            ← Unit and system tests: where they live, how to run them, what a change needs
+│   ├── guides/testing.md            ← Unit and system tests: setup, how to run and debug them, what a change needs
 │   └── runbooks/                    ← Operational runbooks (15 topics)
 │
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
@@ -408,42 +408,15 @@ Endpoints for queries, the use case registry, async results, human review and se
 
 ## 🧪 Running tests
 
-Each Lambda has a `tests/test_handler.py` co-located alongside its `src/` directory. Shared utility tests (`ConversationStore`, `CostEnforcer`, etc.) live in `src/services/shared/tests/`. CDK infrastructure tests live in `src/infra/test/`.
+Unit tests sit next to the code they test and mock AWS, so they need no credentials. System tests check a deployed environment end to end. From the repository root, with `.venv` active:
 
 ```bash
-# Lambda tests
-source .venv/bin/activate                        # activate virtualenv (once per shell)
-pip install -r requirements-dev.txt              # install test deps (once)
-cd src/services && pytest .                      # all Lambda tests
-cd src/services && pytest runtime-router/tests/  # single Lambda
-
-# CDK infrastructure tests
-cd src/infra && npm test
-
-# Frontend component tests (from the repository root, after npm ci there)
-npm run test:hitl-review
-npm run test:use-case-chat
-```
-
-No AWS credentials required — all AWS services are mocked with `unittest.mock`.
-
-**System tests** run against a deployed environment: sign-in, each runtime, ingestion, guardrails, the WebSocket API and the network shape. They need AWS credentials and a deployment:
-
-```bash
+(cd src/services && pytest .)
+(cd src/infra && npm test)
 pytest src/tests/system --env dev -v -rs
 ```
 
-Load tests, which send many requests at once, are optional and live apart in `src/tests/load/` (run with `-m costly`). The [testing guide](docs/guides/testing.md) covers every kind of test, how to run it, the test user's token budget, and what a change needs to come with.
-
-### Debugging locally
-
-A VS Code `launch.json` is included with three debug configurations (Ctrl+Shift+D):
-
-| Configuration | Description |
-|---|---|
-| **Debug pytest (all tests)** | Full test suite with debugger attached |
-| **Debug pytest (current file)** | Debug whichever test file is open |
-| **Debug Lambda (direct)** | Invoke a handler directly — edit `SERVICE` and `EVENT` in `src/scripts/debug_lambda.py` then F5 |
+The [testing guide](docs/guides/testing.md) covers every kind of test: one-time setup, how to run each one, debugging in VS Code, the test user's token budget, and what a change needs to come with.
 
 ---
 
