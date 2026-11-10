@@ -116,7 +116,19 @@ cd src/infra
 npx cdk gc aws://ACCOUNT_ID/REGION --unstable=gc --type=ecr --rollback-buffer-days=30
 ```
 
-It lists what it will delete and asks before deleting. `--rollback-buffer-days` keeps an unused image for that many days after it's first found unused, so a recent rollback still finds it.
+It lists what it will delete and asks before deleting. It never deletes anything a deployed stack uses, so other CDK apps' images are safe.
+
+- `--unstable=gc` is required: CDK still marks `gc` as an unstable feature and refuses to run it without this opt-in.
+- `--rollback-buffer-days` keeps an unused image for that many days after it's first found unused, so a recent rollback still finds it.
+- By default, `gc` also keeps anything created in the last day (`--created-buffer-days`, default 1), so an image built today isn't deleted until tomorrow.
+- `--type` picks what to clear: `ecr` for images, `s3` for the Lambda packages and templates in the bootstrap bucket, or `all`.
+
+**After removing a deployment,** nothing uses its images or packages, and no rollback is needed, so clear everything at once, including what was built today:
+
+```bash
+cd src/infra
+npx cdk gc aws://ACCOUNT_ID/REGION --unstable=gc --type=all --created-buffer-days=0
+```
 
 ---
 

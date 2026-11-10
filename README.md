@@ -89,7 +89,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 ### Models
 
-At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. Claude Sonnet 4.6 is the default `bedrockModelId` and Claude Haiku 4.5 the default `judgeModelId`, both called through EU cross-Region inference profiles (`eu.*`) so inference stays in EU Regions — both are config values. Point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy — no code changes needed.
+At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. Point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy — no code changes needed.
 
 Bedrock retires models over time, and a retired model makes every call fail, so check the defaults are still Active before deploying and at least quarterly — see [Model lifecycle](docs/runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time).
 
@@ -98,32 +98,31 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 ## 📚 Documentation
 
 **Deciding whether it fits**
-- [Design Envelope](docs/design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
-- [Security](docs/security.md): built-in controls, what your Landing Zone provides, secrets, audit records, gaps and regulated data
-- [Running costs](docs/running-costs.md): rough monthly costs for dev and small production
-- [Requirements](docs/requirements.md): what's built and what's planned, with priorities and a permanent ID for each requirement
 - [Architecture](docs/architecture/README.md): overview, [request flows](docs/architecture/request-flows.md), [data flows](docs/architecture/data-flows.md), [AgentCore features](docs/architecture/agentcore.md) and the [decision records (ADRs)](docs/architecture/adr/README.md)
+- [Design Envelope](docs/design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
+- [Requirements](docs/requirements.md): what's built and what's planned, with priorities and a permanent ID for each requirement
+- [Running costs](docs/running-costs.md): rough monthly costs for dev and small production
+- [Security](docs/security.md): built-in controls, what your Landing Zone provides, secrets, audit records, gaps and regulated data
 
 **Deploying it**
-- [Getting started](#-getting-started), below: the steps in order
-- [Deployment guide](docs/guides/deployment.md): account settings, stack order, after the deploy (alert emails, golden dataset), removing a deployment
 - [Configuration reference](docs/configuration.md): every `env.dev.json` field, with network, auth and vector store options compared
-- [Smoke test](docs/guides/smoke-test.md): an end-to-end check after a deploy
+- [Deployment guide](docs/guides/deployment.md): what to set up first, what `cdk deploy` does for you, the first deploy and what to do after it, updating, cleaning up and removing a deployment
+- [Getting started](#-getting-started), below: the steps in order
 
 **Building on it**
-- [Example use cases](docs/examples/getting-started.md): one per runtime, with a sample HR policy
-- [Building use cases](docs/guides/building-use-cases.md): CDK constructs, choosing a runtime, WebSocket push, the judge, prompts and versioning
 - [API reference](docs/api-reference.md): endpoints, response shapes, async results, idempotency
+- [Building use cases](docs/guides/building-use-cases.md): CDK constructs, choosing a runtime, WebSocket push, the judge, prompts and versioning
 - [Example frontends](docs/guides/example-frontends.md): the example chat and reviewer UIs, and running them against a deployment
+- [Example use cases](docs/examples/getting-started.md): one per runtime, with a sample HR policy
 - [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): using a Bedrock prompt router as the model
 
 **Running it**
 - [Runbooks](docs/runbooks/README.md): 15 runbooks for what goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns
 
 **Changing it**
+- [Claude Code skills](#-claude-code-skills), below
 - [CONTRIBUTING.md](CONTRIBUTING.md): branching, commits, the verification gate and pull requests
 - [Testing guide](docs/guides/testing.md): unit, system and load tests, and what a change needs
-- [Claude Code skills](#-claude-code-skills), below
 
 ---
 
@@ -390,20 +389,6 @@ aws-genai-accelerator/
 ## 📡 API reference
 
 Endpoints for queries, the use case registry, async results, human review and session deletion, with response shapes, async and WebSocket behaviour and idempotency: [docs/api-reference.md](docs/api-reference.md).
-
----
-
-## 🧪 Running tests
-
-Unit tests sit next to the code they test and mock AWS, so they need no credentials. System tests check a deployed environment end to end. From the repository root, with `.venv` active:
-
-```bash
-(cd src/services && pytest .)
-(cd src/infra && npm test)
-pytest src/tests/system --env dev -v -rs
-```
-
-The [testing guide](docs/guides/testing.md) covers every kind of test: one-time setup, how to run each one, debugging in VS Code, the test user's token budget, and what a change needs to come with.
 
 ---
 
