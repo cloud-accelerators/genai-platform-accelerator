@@ -24,7 +24,8 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 | **Security** | Manually wired (if at all) | WAF, Cognito MFA, Bedrock Guardrails (PII redaction, topic deny, prompt injection, grounding), Rekognition + Comprehend pre-validation |
 | **Audit trail** | None | Per-request DynamoDB audit record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
 | **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 h to approve/correct; corrections re-indexed into the vector store |
-| **Retrieval quality** | Fixed chunking, no evaluation | Semantic sentence-boundary chunking; nightly RAGAS faithfulness/relevancy scoring against a golden dataset; CloudWatch alarms on degradation |
+| **Retrieval quality** | Fixed chunking | Semantic sentence-boundary chunking; reviewers' corrections indexed back into the use case's knowledge |
+| **Model quality over time** | No evaluation | Nightly [RAGAS](../runbooks/ragas-evaluation.md#what-ragas-is)-style evaluation of the AI model's answers against a golden dataset, with CloudWatch alarms and email alerts when scores drop. It checks the model, not each use case's own retrieval or prompt |
 | **Developer experience** | Write everything from scratch | All operations work via standard AWS CLI and CDK commands; optional Claude Code skills available for common tasks (`/add-use-case`, `/deploy`, `/debug-request`, `/troubleshoot-ingestion`) |
 
 The design choices reinforce each other: the judge drives HITL, which drives the feedback loop, which improves future retrieval quality. The semantic cache reduces latency *and* cost. Cost controls feed directly into the observability dashboards. Nothing is bolt-on — each layer was designed to compose with the others.
