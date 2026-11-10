@@ -286,6 +286,21 @@ describe('AcceleratorFoundationStack', () => {
     );
   });
 
+  describe('former Strands image repository', () => {
+    // Orchestration used to import these; keeping them lets a deployment that
+    // still has the old Orchestration update Foundation first, as usual
+    it('still exports the repository ARN and name Orchestration imported', () => {
+      const exports = Object.values(template.toJSON().Outputs ?? {})
+        .map((o: any) => JSON.stringify(o.Export?.Name ?? ''));
+      expect(exports.some(e => /ExportsOutputFnGetAttStrandsRuntimeRepo.*Arn/.test(e))).toBe(true);
+      expect(exports.some(e => /ExportsOutputRefStrandsRuntimeRepo/.test(e))).toBe(true);
+    });
+
+    it('keeps the repository when the stack is deleted, as before', () => {
+      template.hasResource('AWS::ECR::Repository', { DeletionPolicy: 'Retain' });
+    });
+  });
+
   describe('AgentCore Runtime security group', () => {
     const agentcoreGroup = (t: Template) => Object.entries(t.findResources('AWS::EC2::SecurityGroup'))
       .find(([id]) => id.startsWith('AgentCoreSecurityGroup'))!;

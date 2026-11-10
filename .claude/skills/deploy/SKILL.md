@@ -18,6 +18,7 @@ Before generating any deploy commands, verify:
 5. **No secrets in code** — remind the user that `env.{env}.json` must NOT be committed
 6. **Models still Active** — if model IDs changed or it's been a while, check the Model lifecycle section of `docs/runbooks/bedrock-model-access.md`
 7. **Prod only** — deploy from a release tag (`git switch --detach vX.Y.Z`), never from a branch
+8. **Docker running** — `docker info` must succeed: CDK bundles several Lambdas in Docker and builds the Strands container image (ARM64) during the Orchestration deploy
 
 ## Stack deploy order (mandatory — stacks have explicit dependencies)
 
@@ -27,24 +28,14 @@ cd src/infra
 # 1. Foundation first — tables, buckets, queues, vector store
 npx cdk deploy GenaiAcceleratorFoundation-{env} --context env={env}
 
-# 1b. Strands container — Orchestration's AgentCore Runtime pulls it from the ECR
-#     repository Foundation creates. Needed on a first deploy, and after any change
-#     to src/services/runtimes/strands (then follow Step 3 of the runbook too).
-#     Steps: docs/runbooks/agentcore-container-deployment.md
-cd ../..
-ECR_URI={account}.dkr.ecr.{region}.amazonaws.com/genai-accelerator-strands-runtime
-aws ecr get-login-password --region {region} | docker login --username AWS --password-stdin $ECR_URI
-docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands
-docker push ${ECR_URI}:latest
-cd src/infra
-
 # 2. Security — WAF, Cognito, Guardrails, AgentCore Identity
 npx cdk deploy GenaiAcceleratorSecurity-{env} --context env={env}
 
 # 3. Knowledge — RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
 npx cdk deploy GenaiAcceleratorKnowledge-{env} --context env={env}
 
-# 4. Orchestration — API, router, runtimes, registry, ingestion, Step Functions
+# 4. Orchestration — API, router, runtimes, registry, ingestion, Step Functions;
+#    builds and pushes the Strands container image (Docker must be running)
 npx cdk deploy GenaiAcceleratorOrchestration-{env} --context env={env}
 
 # 5. Observability — dashboards, alarms, eval schedule

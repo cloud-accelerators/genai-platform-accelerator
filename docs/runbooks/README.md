@@ -12,7 +12,7 @@ What to do when something goes wrong in operation. Each runbook covers the sympt
 | [Guardrails False Positives](guardrails-false-positives.md) | Legitimate queries blocked by topic denial, PII, or grounding checks |
 | [Security Incident Response](security-incident-response.md) | API key or Cognito token compromised; suspected prompt injection |
 | [Pre-Validation False Positives](pre-validation-false-positives.md) | Comprehend or Rekognition blocking legitimate queries |
-| [AgentCore Container Deployment](agentcore-container-deployment.md) | Deploying a new Strands/AgentCore container image; rollback |
+| [AgentCore Container Deployment](agentcore-container-deployment.md) | Testing and rolling out a change to the Strands/AgentCore container, rolling back, clearing old images |
 | [Semantic Cache Invalidation](semantic-cache-invalidation.md) | Stale cached answers after knowledge base update |
 | [Feedback Loop Failures](feedback-loop-failures.md) | HITL corrections not being indexed back into the vector store |
 | [Bedrock Model Access](bedrock-model-access.md) | Enabling model access; model not available in region; model retirement and lifecycle checks |

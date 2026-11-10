@@ -89,7 +89,6 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
       `arn:aws:sqs:${REGION}:${ACCOUNT}:accelerator-feedback-queue`,
     ) as unknown as sqs.Queue,
     wsConnectionsTable:   {} as any,
-    strandsEcrRepo:       {} as any,
     agentcoreMemoryId:    'mock-memory-id',
     agentcoreMemoryArn:   `arn:aws:bedrock-agentcore:${REGION}:${ACCOUNT}:memory/mock`,
   };

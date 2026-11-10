@@ -19,7 +19,7 @@ import * as sns from "aws-cdk-lib/aws-sns";
 import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
-import * as cr from "aws-cdk-lib/custom-resources";
+import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
@@ -27,7 +27,7 @@ import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig, appName } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
-import { serviceCode } from "../service-code";
+import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources, guardrailAccessStatement } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
@@ -466,37 +466,18 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["lambda:InvokeFunction"],
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
-    fo.strandsEcrRepo.grantPull(agentcoreExecutionRole);
 
     // ── AgentCore Runtime: Strands agent (preferred path) ────────────────────
-    // Container image must be built and pushed to fo.strandsEcrRepo before this
-    // runtime is usable. Strands use cases without their own agent Lambda
-    // (strandsAgentFunctionName) run here.
-    // Build: docker build -t accelerator-strands-runtime ./src/services/runtimes/strands
-    //        docker push {account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime:latest
-    // Fails fast, naming the image, if the Strands container hasn't been pushed to
-    // ECR: otherwise the Runtime fails minutes into a first deploy. Push it between
-    // the Foundation and Orchestration deploys (agentcore-container-deployment runbook).
-    const strandsImageCheck = new cr.AwsCustomResource(this, "StrandsImageCheck", {
-      resourceType: "Custom::AcceleratorStrandsImageCheck",
-      installLatestAwsSdk: false,
-      onCreate: {
-        service: "ECR",
-        action: "describeImages",
-        parameters: { repositoryName: fo.strandsEcrRepo.repositoryName, imageIds: [{ imageTag: "latest" }] },
-        physicalResourceId: cr.PhysicalResourceId.of(names.name("strands-image-check")),
-        outputPaths: ["imageDetails.0.imageTags"],
-      },
-      policy: cr.AwsCustomResourcePolicy.fromStatements([
-        new iam.PolicyStatement({ actions: ["ecr:DescribeImages"], resources: [fo.strandsEcrRepo.repositoryArn] }),
-      ]),
-    });
-
+    // Strands use cases without their own agent Lambda (strandsAgentFunctionName)
+    // run here. cdk deploy builds the container from src/services/runtimes/strands
+    // and pushes it to the CDK bootstrap repository, tagged by a hash of its
+    // contents, so a code change rolls out a new image. AgentCore runs ARM64.
     const strandsAgentcoreRuntime = new agentcore.Runtime(this, "StrandsAgentCoreRuntime", {
       runtimeName: names.underscored("strands_agent"),
-      agentRuntimeArtifact: agentcore.AgentRuntimeArtifact.fromEcrRepository(
-        fo.strandsEcrRepo, "latest"
-      ),
+      agentRuntimeArtifact: agentcore.AgentRuntimeArtifact.fromAsset("../services/runtimes/strands", {
+        platform: ecrAssets.Platform.LINUX_ARM64,
+        exclude: [...SERVICE_ASSET_EXCLUDE, "example-research-agent.py"],
+      }),
       executionRole: agentcoreExecutionRole,
       // Only what the container reads: AgentCore allows 50 environment variables,
       // fewer than sharedEnv will hold as it grows
@@ -529,7 +510,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         : agentcore.RuntimeNetworkConfiguration.usingPublicNetwork(),
       description: "Strands agent on AgentCore Runtime - multi-step reasoning, tool-heavy workflows",
     });
-    strandsAgentcoreRuntime.node.addDependency(strandsImageCheck);
 
     // AgentCore Gateway IAM — grant when gateway ID is provided so the Runtime
     // container can invoke tools registered in Gateway.

@@ -253,13 +253,7 @@ Each `strands` use case runs in one of two places, chosen by its registry record
 | **Its own agent Lambda** | Set `strandsAgentFunctionName` to the Lambda (the `StrandsUseCase` construct does this) | Agents with their own tools and prompt in code, short-running (<15 min) |
 | **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out | Long-running agents, AgentCore Memory, MCP tools |
 
-To deploy as AgentCore Runtime, build the image and push it to ECR, then update the Runtime. The full steps, including the ECR login and why `cdk deploy` alone doesn't pick up a new image, are in [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md):
-```bash
-ECR_URI={ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com/genai-accelerator-strands-runtime
-aws ecr get-login-password --region {REGION} | docker login --username AWS --password-stdin $ECR_URI
-docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands
-docker push ${ECR_URI}:latest
-```
+To change the shared container's code, edit `src/services/runtimes/strands` and deploy the Orchestration stack: `cdk deploy` builds the new image and updates the Runtime to it. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image locally and rolling back.
 
 **5. Register the use case**
 

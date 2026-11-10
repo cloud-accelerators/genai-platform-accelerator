@@ -202,20 +202,11 @@ Then check the account has an API Gateway CloudWatch Logs role for the Region, o
 
 ### 5. Deploy
 
-Deploy Foundation first, push the Strands agent's container image to the ECR repository it creates, then deploy the remaining stacks in order. If the image isn't there, the Orchestration deploy stops early, at `StrandsImageCheck`. On an x86 machine, add `--platform linux/arm64` to `docker build`.
+Deploy the stacks in order, with Docker running. The Orchestration deploy builds the Strands agent's container image and pushes it for you. AgentCore runs ARM64 images, so on an x86 machine Docker needs ARM64 emulation, which Docker Desktop includes.
 
 ```bash
 cd src/infra
 npx cdk deploy GenaiAcceleratorFoundation-dev     --context env=dev
-
-cd ../..
-ECR_URI=YOUR_ACCOUNT_ID.dkr.ecr.YOUR_REGION.amazonaws.com/genai-accelerator-strands-runtime
-aws ecr get-login-password --region YOUR_REGION \
-  | docker login --username AWS --password-stdin $ECR_URI
-docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands
-docker push ${ECR_URI}:latest
-
-cd src/infra
 npx cdk deploy GenaiAcceleratorSecurity-dev       --context env=dev
 npx cdk deploy GenaiAcceleratorKnowledge-dev      --context env=dev
 npx cdk deploy GenaiAcceleratorOrchestration-dev  --context env=dev

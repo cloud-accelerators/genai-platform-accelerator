@@ -4,53 +4,34 @@
 
 The Strands runtime runs a use case in one of two places. A use case registered with `strandsAgentFunctionName` runs in that agent Lambda, through the `genai-accelerator-runtime-strands` adapter. One registered without it runs in the shared AgentCore Runtime container (`genai_accelerator_strands_agent`), whose ARN the Orchestration stack passes to the router and dispatcher as `RUNTIME_STRANDS_RUNTIME_ARN`.
 
-This runbook covers building, pushing, and verifying the container image. You need it:
+`cdk deploy` builds the container image from `src/services/runtimes/strands` as part of the Orchestration stack. It tags the image with a hash of its contents and pushes it to the CDK bootstrap repository, `cdk-hnb659fds-container-assets-ACCOUNT-REGION`. A change to the agent's code or `requirements.txt` gives a new tag, so the next Orchestration deploy rolls it out. There's no separate build or push.
 
-- **On a first deploy**, between the Foundation stack (which creates the ECR repository) and the Orchestration stack (whose AgentCore Runtime pulls the image). Steps 1 and 2 only; Orchestration then picks up the image when it's created
-- **Whenever `agentcore_handler.py`, `requirements.txt`, or any dependency changes.** All steps
+This runbook covers testing the image locally, rolling out a change, checking it, rolling back, and clearing old images.
 
 ---
 
 ## Prerequisites
 
-- Docker Desktop running (`docker info` should succeed)
-- AWS CLI authenticated for your target account
-- ECR repository `genai-accelerator-strands-runtime` exists (created by the Foundation stack)
+- Docker running (`docker info` should succeed). AgentCore runs ARM64 images: native on an Apple silicon Mac; an x86 machine needs Docker's ARM64 emulation, which Docker Desktop includes.
+- AWS CLI authenticated for your target account.
 
-Run everything from the repository root. The Region comes from your environment config:
-
-```bash
-ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
-ECR_URI="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/genai-accelerator-strands-runtime"
-```
-
-These are shell variables and only last for the current terminal. Set them again in a new one.
+Run everything from the repository root.
 
 ---
 
-## Step 1 — Build the image
+## Step 1 — Test the image locally (optional)
+
+Build the image and check it starts and its health check passes:
 
 ```bash
-docker build -t ${ECR_URI}:latest ./src/services/runtimes/strands
-```
-
-AgentCore runs arm64 images. On an Apple silicon Mac that's the default; on an x86 machine add `--platform linux/arm64`.
-
-Optionally, check the image starts and the health check passes:
-
-```bash
-docker run --rm -d \
-  -p 8080:8080 \
+docker build -t strands-test ./src/services/runtimes/strands
+docker run --rm -d -p 8080:8080 \
   -e BEDROCK_MODEL_ID=eu.anthropic.claude-sonnet-4-6 \
   -e MCP_SERVERS=[] \
   -e INBOUND_RAG_FN=genai-accelerator-inbound-rag \
-  --name strands-test \
-  ${ECR_URI}:latest
-
-# Wait a few seconds then check health
+  --name strands-test strands-test
+sleep 5
 curl http://localhost:8080/ping
-
 docker stop strands-test
 ```
 
@@ -58,49 +39,32 @@ Expected response: `{"status": "healthy"}`
 
 ---
 
-## Step 2 — Authenticate to ECR and push
+## Step 2 — Roll out a change
+
+Deploy the Orchestration stack. CDK builds the image, pushes it if its tag is new, and updates the AgentCore Runtime to it, which creates a new Runtime version:
 
 ```bash
-aws ecr get-login-password --region ${REGION} \
-  | docker login --username AWS --password-stdin ${ECR_URI}
-
-docker push ${ECR_URI}:latest
+cd src/infra
+npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
 ```
 
-On a first deploy, stop here and carry on with the stack deploy order. If the image isn't in the repository, the Orchestration deploy fails early at `StrandsImageCheck` with `ImageNotFoundException`; push it and deploy again. The rest of this runbook is for updating an image that's already running.
+If nothing in `src/services/runtimes/strands` changed, apart from its tests and Python caches, which aren't part of the image, the tag is the same and the Runtime isn't touched.
 
----
-
-## Step 3 — Update the AgentCore Runtime
-
-The CDK stack points the Runtime at the `latest` tag, so pushing a new image doesn't change the template, and `cdk deploy` reports no changes. Update the Runtime directly instead. An update creates a new Runtime version, which pulls the image again.
-
-`update-agent-runtime` replaces the Runtime's settings, so copy the current ones and send them back unchanged:
-
-```bash
-RUNTIME_ARN=$(aws lambda get-function-configuration \
-  --function-name genai-accelerator-runtime-router \
-  --query 'Environment.Variables.RUNTIME_STRANDS_RUNTIME_ARN' --output text)
-RUNTIME_ID=${RUNTIME_ARN##*/}
-
-aws bedrock-agentcore-control get-agent-runtime --agent-runtime-id ${RUNTIME_ID} \
-  | jq '{agentRuntimeId, agentRuntimeArtifact, roleArn, networkConfiguration,
-         protocolConfiguration, environmentVariables, description}
-        | with_entries(select(.value != null))' > /tmp/strands-runtime.json
-
-aws bedrock-agentcore-control update-agent-runtime \
-  --cli-input-json file:///tmp/strands-runtime.json
-```
+### Sessions after an update
 
 **Existing sessions keep the old image for a while.** AgentCore runs each session in its own microVM, and the router and dispatcher give a user the same session ID for each use case every time. A user who used the Runtime shortly before the update is sent back to their running session, on the previous image, until it has been idle for 15 minutes; a session in steady use can last up to 8 hours (the Runtime's `idleRuntimeSessionTimeout` and `maxLifetime`). New users get the new image straight away. To check an update straight after it, test as a user who hasn't used the Runtime recently, or wait 15 minutes.
 
-The Orchestration stack still owns the Runtime, so its next deploy of a real change (environment variables, role, network) applies its own settings again. Keep those changes in CDK, not in this JSON.
-
 ---
 
-## Step 4 — Verify the deployment
+## Step 3 — Verify the deployment
 
-Send a test request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one, such as the UseCases stack's `research-assistant`, runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands"}`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
+The `agentcore` system tests ask the container a question end to end:
+
+```bash
+pytest src/tests/system/smoke/test_agents.py --env dev -v -rs
+```
+
+To check by hand, send a request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one, such as the UseCases stack's `research-assistant`, runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands"}`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
 
 ```bash
 aws lambda invoke \
@@ -117,7 +81,7 @@ Then check the result in `genai-accelerator-async-results` (or poll `GET /query/
 
 ```bash
 aws dynamodb get-item --table-name genai-accelerator-async-results \
-  --key '{"requestId": {"S": "<requestId from the response>"}}' \
+  --key '{"requestId": {"S": "REQUEST_ID"}}' \
   --query 'Item.status.S' --output text
 ```
 
@@ -126,36 +90,43 @@ Find the AgentCore Runtime's log group and check its recent logs:
 ```bash
 aws logs describe-log-groups --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ \
   --query 'logGroups[].logGroupName' --output text
-
-aws logs filter-log-events \
-  --log-group-name <log group from above> \
-  --start-time $(date -v-10M +%s000)   # macOS; on Linux: $(date -d '10 minutes ago' +%s000)
+aws logs filter-log-events --log-group-name LOG_GROUP --start-time $(date -v-10M +%s000)
 ```
+
+(`date -v-10M` is macOS; on Linux use `date -d '10 minutes ago' +%s000`.)
 
 ---
 
 ## Rollback
 
-AgentCore Runtime does not support instant image rollback. To revert to the previous image:
-
-1. Identify the previous image digest in ECR:
-   ```bash
-   aws ecr describe-images \
-     --repository-name genai-accelerator-strands-runtime \
-     --query 'sort_by(imageDetails, &imagePushedAt) | [-2].imageDigest' \
-     --output text
-   ```
-
-2. Re-tag the previous digest as `latest` and push:
-   ```bash
-   docker pull ${ECR_URI}@{PREVIOUS_DIGEST}
-   docker tag ${ECR_URI}@{PREVIOUS_DIGEST} ${ECR_URI}:latest
-   docker push ${ECR_URI}:latest
-   ```
-
-3. Update the Runtime as in Step 3.
+Deploy the previous version of the code. Check out the commit before the change, or revert it, and deploy the Orchestration stack as in Step 2. The image's tag is the hash of that code, so CDK points the Runtime back at it, reusing the old image if it's still in the bootstrap repository or building it again if not.
 
 Use cases registered with `strandsAgentFunctionName` run in their own Lambda, so they aren't affected while the container is unavailable or being updated.
+
+---
+
+## Clearing old images
+
+Every change to the agent's code leaves its previous image in the bootstrap repository, which ECR charges for by storage (a few pence a month per image). The bootstrap repository is shared by every CDK app in the account and Region. To delete images that no deployed stack uses any more, keeping recent ones in case of a rollback:
+
+```bash
+cd src/infra
+npx cdk gc aws://ACCOUNT_ID/REGION --unstable=gc --type=ecr --rollback-buffer-days=30
+```
+
+It lists what it will delete and asks before deleting. `--rollback-buffer-days` keeps an unused image for that many days after it's first found unused, so a recent rollback still finds it.
+
+---
+
+## Image scanning
+
+The bootstrap repository doesn't scan images when they're pushed. To scan every image pushed in the account, turn on scanning in the ECR registry settings (Amazon ECR, then Private registry, then Scanning): basic scanning on push is free. It's an account-wide setting, so it belongs with the rest of your Landing Zone configuration.
+
+---
+
+## Upgrading from a manually pushed image
+
+Deployments created before CDK built the image have an ECR repository, `genai-accelerator-strands-runtime`, that held the image pushed by hand. The Foundation stack keeps it for now, unused, so a deployment can update in the usual stack order; a later release removes it from the stack. Its images can be deleted once the Orchestration stack runs the CDK-built image. The teardown script deletes the repository with the rest of a deployment.
 
 ---
 
