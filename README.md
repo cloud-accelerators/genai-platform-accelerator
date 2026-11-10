@@ -14,8 +14,6 @@ The AWS GenAI Accelerator is a **platform for running AI assistants on AWS**. Yo
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
 
-> **This is an accelerator:** a working starting point that you adapt, not a finished product. Swap, remove or extend any layer to fit your compliance posture, scale and organisation, and build your own assistants on it.
-
 ### The foundational layers
 
 Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/requirements.md#glossary).
@@ -35,7 +33,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 **An example.** HR uploads its policy documents and registers an "HR assistant" with a name, instructions for the AI and where its documents are. When a member of staff asks "How many days of annual leave do I get?" from your intranet, the platform checks who they are and their daily allowance, searches the HR documents, has an AI model write the answer, has a second model check it against the documents, and returns it with its sources. If the check fails, an HR expert reviews it first. Every step is recorded.
 
-**What it isn't.** It isn't a chat app: it's an API, and you build the screens your users see (example apps are included to start from). And it isn't a hosted service: it runs in your AWS account, and you own and operate it.
+**What it isn't.** It isn't a chat app: it's an API, and you build the screens your users see (example apps are included to start from). And it isn't a hosted service: it runs in your AWS account, and you own and operate it. Nor is it a finished product: it's a working starting point that you adapt, swapping, removing or extending any layer to fit your compliance needs, scale and organisation.
 
 **What you still need to build:**
 
