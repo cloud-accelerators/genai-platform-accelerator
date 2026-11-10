@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Design Envelope
 
-**Version:** 1.5 — 10-11-2026
+**Version:** 1.6 — 10-11-2026
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.
@@ -160,21 +160,22 @@ The full detail, including what regulated data needs, is in [Security](security.
 
 ## Cost model (indicative)
 
-Costs are dominated by Bedrock inference. The largest fixed costs are the VPC interface endpoints, with `serviceNetwork: "vpc"`, and OpenSearch Serverless if you choose it; the default vector store, S3 Vectors, is pay-per-use. Semantic caching significantly reduces Bedrock spend for repetitive queries.
+Costs are dominated by Bedrock inference, which grows with every question answered. The largest fixed costs are the VPC interface endpoints, with `serviceNetwork: "vpc"`, and OpenSearch Serverless if you choose it; the default vector store, S3 Vectors, is pay-per-use. The cost of each step of a question, and worked examples for dev and small production, are in [Running costs](running-costs.md).
 
 | Component | Typical cost driver |
 |---|---|
-| Bedrock inference | Model rate × input/output tokens. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for the configured model (default Claude Sonnet 4.6) |
+| Bedrock inference | Model rate × input/output tokens: about $0.01–0.02 per answer with the default Claude Sonnet 4.6, plus $0.002–0.005 for the Claude Haiku 4.5 judge. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) |
+| Bedrock Guardrails + Comprehend | About $0.002–0.003 per answer for Guardrails, and $0.0006 per question for pre-validation |
 | S3 Vectors (default) | Pay per GB stored, per request and per query — small at enterprise internal volumes |
 | OpenSearch Serverless (if chosen) | $0.24/OCU-hour (min 2 OCUs = ~$345/month with data) |
 | VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three a default deployment creates, ~$58/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
-| DynamoDB | PAY_PER_REQUEST — negligible at enterprise query volumes |
+| DynamoDB | PAY_PER_REQUEST. Small, except semantic cache lookups: each one reads every cached answer, up to 5,000, so at high volume they cost hundreds of dollars a month (ADR-002 describes moving them to a vector index) |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
 | API Gateway | $3.50/million API calls |
 | CloudWatch metrics | Some metrics carry a use case dimension, so the custom-metric charge grows with each use case |
-| Semantic cache | Reduces repeat-query Bedrock cost by ~80% at >50% cache hit rate |
+| Semantic cache | Each hit skips the model, judge and Guardrails, so a 40% hit rate cuts those costs by about 40% |
 
-A deployment with moderate usage (50k queries/day, 40% cache hit rate) typically runs **$500–$2,000/month** depending on model choice and document index size. Use the `globalDailyTokenBudget` config to cap spend.
+A deployment with moderate usage (50,000 questions a day, 40% answered from the cache, `simple-rag` with the default models) runs roughly **$14,000–28,000/month**: about $8,000–18,000 for the answering model, $1,800–4,500 for the judge, $2,700–3,600 for Guardrails and pre-validation, $800–1,000 for cache lookups, and a few hundred dollars for everything else. The answering model is the biggest lever: a cheaper model, a higher cache hit rate or shorter answers lower the total most. Use `globalDailyTokenBudget` to cap spend.
 
 ---
 

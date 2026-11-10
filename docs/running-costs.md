@@ -2,42 +2,59 @@
 
 These are rough, illustrative estimates to help you plan, not a quote. Your bill depends on your Region, traffic and configuration; use the [AWS Pricing Calculator](https://calculator.aws/) for your own figures.
 
-**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: data transfer, and storage of retained CloudWatch logs.
+**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: data transfer, and storage of retained CloudWatch logs. Questions go to `simple-rag` use cases with the default models.
 
 **Service network.** The biggest fixed cost depends on [`serviceNetwork`](configuration.md#service-network):
 
 - **`public`**: the Lambdas run outside any VPC. No VPC endpoints, and no NAT needed. The cheapest choice for dev and sandboxes.
 - **`vpc`** (the default): VPC interface endpoints are created for the features in use, about $15/month each. With `regional-waf` and pre-validation on that's three (~$44/month): add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off. The private subnets also need a NAT or other egress from your Landing Zone, which isn't counted here: a NAT gateway is about $36/month plus data.
 
+## Cost per question
+
+Most of the bill is per question, and most of that is the AI models. With the defaults, which call Claude through EU cross-Region inference profiles (about 10% dearer than global ones):
+
+| Step | Cost per question | Runs |
+|---|---|---|
+| Answer (Claude Sonnet 4.6) | ~$0.01–0.02 | When the answer doesn't come from the cache. Assumes ~2,000 input tokens (instructions, retrieved passages, question) and ~250–600 output tokens |
+| Judge (Claude Haiku 4.5) | ~$0.002–0.005 | With each answer: it reads the question, answer and sources |
+| Bedrock Guardrails | ~$0.002–0.003 | With each answer: content, topic, personal data and grounding checks on the question and the answer |
+| Comprehend pre-validation | ~$0.0006 | Every question, cached or not |
+| Semantic cache lookup | Up to ~$0.0006 | Every question that doesn't continue a conversation. The lookup reads every entry in the cache table, up to 5,000, and DynamoDB charges for each one read, so the cost grows with the number of cached answers (24-hour lifetime) |
+
+An answer from the semantic cache skips the model, the judge and Guardrails, so each cache hit saves about $0.015–0.03. The production examples below assume 40% of questions are answered from the cache.
+
 ## Dev / learning (S3 Vectors, low traffic, `public` or `vpc`)
 
 | Service | Est. monthly cost | Notes |
 |---|---|---|
-| Amazon Bedrock (Claude Sonnet) | $5–30 | ~500–3,000 queries/month at ~2K tokens each |
+| Amazon Bedrock (Claude Sonnet) | $5–60 | ~500–3,000 questions/month |
 | Amazon Bedrock (Titan Embeddings) | <$1 | Ingestion + cache lookups |
-| Amazon Bedrock (Claude Haiku — judge) | $1–5 | One judge call per query |
+| Amazon Bedrock (Claude Haiku — judge) | $1–15 | One judge call per answer |
 | S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
 | DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
 | AWS WAF | ~$7 | $5 WebACL + $2 rules. Add ~$10 if you turn on Bot Control (`enableBotControl`) |
 | VPC interface endpoints | $0 or ~$44 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
-| Bedrock Guardrails + Comprehend pre-validation | $2–10 | Per query — a few tenths of a cent each |
+| Bedrock Guardrails + Comprehend pre-validation | $1–10 | |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
-| **Total** | **~$22–67/month with `public`, ~$66–111 with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
+| **Total** | **~$16–100/month with `public`, ~$60–145 with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
 
-## Small production (S3 Vectors, ~5,000 queries/day, `vpc`)
+## Small production (S3 Vectors, ~5,000 questions/day, `vpc`)
+
+About 150,000 questions a month, 90,000 of them answered by the model and 60,000 from the cache.
 
 | Service | Est. monthly cost | Notes |
 |---|---|---|
-| Amazon Bedrock (Claude Sonnet) | $100–400 | Highly dependent on query length and max tokens |
+| Amazon Bedrock (Claude Sonnet) | $800–1,800 | Highly dependent on how much is retrieved and how long answers are |
 | Amazon Bedrock (Titan Embeddings) | $2–5 | |
-| Amazon Bedrock (Claude Haiku — judge) | $10–30 | |
+| Amazon Bedrock (Claude Haiku — judge) | $180–450 | |
 | S3 Vectors | $2–10 | |
-| DynamoDB + WAF + API Gateway + Lambda | ~$30 | |
+| DynamoDB semantic cache lookups | $50–60 | About 3,000 cached answers at this volume, all read on each lookup |
+| DynamoDB (other) + WAF + API Gateway + Lambda | ~$30 | |
 | VPC interface endpoints | ~$44 | Fixed. None with `public` |
-| Bedrock Guardrails + Comprehend pre-validation | $300–550 | Guardrails ~$0.002–0.003 per query (content, topic, PII and grounding checks on input and output) + Comprehend ~$0.0006 per query |
+| Bedrock Guardrails + Comprehend pre-validation | $270–360 | |
 | CloudWatch | $5–15 | |
-| **Total** | **~$510–1,070/month** | |
+| **Total** | **~$1,400–2,800/month** | Most of it is the answering model: a cheaper model, a higher cache hit rate or shorter answers lower it most |
 
 Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
 
