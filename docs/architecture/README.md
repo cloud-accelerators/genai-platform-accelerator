@@ -6,7 +6,7 @@ AWS GenAI Accelerator is a governed multi-use-case AI platform built on AWS CDK 
 - [Runtimes](runtimes.md) — when to use simple-rag vs strands vs pipeline
 - [Request Flows](request-flows.md) — sync query, async agent, and HITL escalation sequence diagrams
 - [Data Flows](data-flows.md) — document ingestion pipeline and RAG retrieval path
-- Diagrams for presentations and papers, in draw.io: [accelerator-layers.drawio](accelerator-layers.drawio), the platform's layers on one page, and [accelerator-architecture.drawio](accelerator-architecture.drawio), the services and request paths in detail. Open them in draw.io or diagrams.net, which also exports them as PNG or SVG
+- Diagrams for presentations and papers, in draw.io: [accelerator-layers.drawio.svg](accelerator-layers.drawio.svg), the platform's layers on one page, which the README shows, and [accelerator-architecture.drawio](accelerator-architecture.drawio), the services and request paths in detail. Open them in draw.io or diagrams.net, which also exports them as PNG or SVG. The `.drawio.svg` file is both the image and its source: edit it in draw.io and save, and the image updates
 
 ---
 

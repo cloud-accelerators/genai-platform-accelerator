@@ -6,53 +6,19 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 ---
 
-> **This is an accelerator.** It compresses the first few weeks of an enterprise GenAI project into a working foundation. You will adapt the runtimes, tune the security patterns to your compliance posture, and build the actual use cases yourself. The architecture is opinionated because that is what makes it useful — but no starting point is the right answer for every engagement. Treat it as a reference, not a prescription — swap, remove, or extend any layer to fit your compliance posture, scale requirements, and organisational constraints.
-
 ## 🎯 What it is
 
 The AWS GenAI Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically.
 
-```mermaid
-flowchart TB
-    subgraph APPS ["Your applications"]
-        direction LR
-        c1["Web or intranet app"] ~~~ c2["Chat app"] ~~~ c3["Other systems"]
-    end
-    subgraph ACC ["AWS GenAI Accelerator"]
-        direction TB
-        subgraph L1 ["Entry and sign-in"]
-            direction LR
-            s1["REST and WebSocket API"] ~~~ s2["AWS WAF"] ~~~ s3["Cognito or your IdP"]
-        end
-        subgraph L2 ["Runtime router"]
-            direction LR
-            r1["Budget check"] ~~~ r2["Semantic cache"] ~~~ r3["Use case registry"]
-        end
-        subgraph L3 ["Runtimes, chosen per use case"]
-            direction LR
-            t1["Simple RAG"] ~~~ t2["Strands agent"] ~~~ t3["Pipeline"]
-        end
-        subgraph L4 ["Knowledge and models"]
-            direction LR
-            k1["Amazon Bedrock"] ~~~ k2["Vector store"] ~~~ k3["AgentCore Memory"]
-        end
-        subgraph L5 ["Checks"]
-            direction LR
-            q1["Bedrock Guardrails"] ~~~ q2["LLM-as-Judge"] ~~~ q3["Human review"]
-        end
-        subgraph L6 ["Across every assistant"]
-            direction LR
-            x1["Cost controls"] ~~~ x2["Nightly evaluation"] ~~~ x3["Observability and audit"]
-        end
-        L1 --> L2 --> L3 --> L4 --> L5
-        L5 ~~~ L6
-    end
-    APPS --> L1
-```
+![AWS GenAI Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes chosen per use case (Simple RAG, Strands agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, nightly evaluation, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
 
+> **This is an accelerator:** a working starting point that you adapt, not a finished product. Swap, remove or extend any layer to fit your compliance posture, scale and organisation, and build your own assistants on it.
+
 ### The foundational layers
+
+Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/requirements.md#glossary).
 
 | Layer | What it provides | Why you want it |
 |---|---|---|
@@ -89,7 +55,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 ### Models
 
-At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. Point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy — no code changes needed.
+At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge: point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy — no code changes needed.
 
 Bedrock retires models over time, and a retired model makes every call fail, so check the defaults are still Active before deploying and at least quarterly — see [Model lifecycle](docs/runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time).
 
@@ -140,7 +106,7 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 ## ✅ Prerequisites
 
-- AWS account with an existing Landing Zone (VPC, IAM Identity Center, CloudTrail), with a separate account for each environment (dev, prod). The VPC, with private subnets and a NAT or other egress, isn't needed with `serviceNetwork: "public"` ([service network](docs/configuration.md#service-network)). Resource names don't include the environment, so two environments in one account and Region clash unless each has its own `appName` (see [One account per environment](docs/configuration.md#one-account-per-environment))
+- An AWS account. For a first try, nothing else: `serviceNetwork: "public"` needs no VPC ([service network](docs/configuration.md#service-network)). For production, an existing Landing Zone (a VPC with private subnets and egress, IAM Identity Center, CloudTrail) and a separate account for each environment ([one account per environment](docs/configuration.md#one-account-per-environment))
 - Node.js 20.11+ and Python 3.12+
 - AWS CLI configured with credentials for your target account
 - Docker, running when you deploy: CDK builds some Lambda packages and the Strands agent's container image in it
@@ -151,7 +117,16 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 ## 🚀 Getting started
 
-These are the steps in order. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
+These are the steps in order. Run every command from the repository root. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
+
+**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed. Then deploy all six stacks, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, human review and the network setup end to end:
+
+```bash
+(cd src/infra && npx cdk deploy --all --context env=dev)
+pytest src/tests/system --env dev -v -rs
+```
+
+Steps 5–9 are the path to your own first use case.
 
 ### 1. Clone
 
@@ -170,9 +145,10 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 | Field | What to put |
 |---|---|
+| `region` | The AWS Region to deploy to. Check the Bedrock models you'll use are available there |
 | `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
-| `vpcId` | VPC ID from your Landing Zone. Not needed with `serviceNetwork: "public"`, which runs the Lambdas outside any VPC ([service network](docs/configuration.md#service-network)) |
-| `privateSubnetIds` | Two private subnet IDs. Not needed with `serviceNetwork: "public"` |
+| `serviceNetwork` | `"public"` for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed, and also set `agentcoreInVpc` to `false`. `"vpc"` (the default) runs them in your VPC's private subnets ([service network](docs/configuration.md#service-network)) |
+| `vpcId`, `privateSubnetIds`, `availabilityZones` | With `"vpc"` only: your Landing Zone VPC, two private subnets and their Availability Zones |
 | `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
 | `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
 | `alarmEmailAddress` | Where platform alerts go |
@@ -196,8 +172,7 @@ pip install -r requirements-dev.txt
 ### 4. Bootstrap CDK (first time only)
 
 ```bash
-cd src/infra
-npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
+(cd src/infra && npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION)
 ```
 
 Then check the account has an API Gateway CloudWatch Logs role for the Region, or the Orchestration deploy fails, and that Bedrock model access is set up: see [Once per account and Region](docs/guides/deployment.md#once-per-account-and-region).
@@ -207,8 +182,14 @@ Then check the account has an API Gateway CloudWatch Logs role for the Region, o
 With Docker running, deploy the five stacks. `cdk deploy` packages the code, builds the Strands agent's container image, uploads them and has CloudFormation create each stack in order ([what it does for you](docs/guides/deployment.md#what-cdk-deploy-does-for-you)). A first deploy takes about 20–30 minutes.
 
 ```bash
-cd src/infra
-npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev
+(cd src/infra && npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev)
+```
+
+When it finishes, `cdk deploy` prints each stack's outputs. The Orchestration stack's `ApiEndpoint` is the API's address, used below as `{API_ENDPOINT}`. To look it up later:
+
+```bash
+aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorOrchestration-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text
 ```
 
 Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails, get a token, upload a golden dataset, and run the system tests. To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
