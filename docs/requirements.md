@@ -1,8 +1,11 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.31 — 10-11-2026
+**Version:** 1.32 — 10-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
+
+<details>
+<summary>Version history</summary>
 
 | Version | Date | Requirement change |
 |---|---|---|
@@ -38,8 +41,11 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.29 | 10&#8209;11&#8209;2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes); requirement numbers taken out of the glossary and sections 6, 9 and 10; glossary rewritten in plain English, adding RAG |
 | 1.30 | 10&#8209;11&#8209;2026 | Glossary in alphabetical order, and version dates kept on one line; no requirement added, removed or reprioritised |
 | 1.31 | 10&#8209;11&#8209;2026 | The order of work moves out of this document; section 2 keeps the release gates, which now list all of Phase B, adding FR-38 and FR-39 |
+| 1.32 | 10&#8209;11&#8209;2026 | Version history collapsed by default; no requirement added, removed or reprioritised |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
+
+</details>
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
