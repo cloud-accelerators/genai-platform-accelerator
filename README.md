@@ -43,13 +43,15 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 - Production hardening for your specific scale and compliance requirements
 - Before a customer-facing use case: the extra controls in [ADR-022](docs/architecture/adr/ADR-022-use-case-audience.md), such as a customer sign-in kept apart from staff sign-in, caching per user, telling users they're talking to AI, and erasing all of a user's data. They're designed but not built yet; the [requirements](docs/requirements.md#2-phasing--priorities) list them
 
-**Who it is for:**
+**Who it's for:**
 
-| Audience | How to use it |
-|---|---|
-| Delivery teams | Deploy the foundation, register use cases via the API, extend the runtimes that fit the engagement — skip the ones that don't |
-| Engineers learning AWS GenAI | Work through the stacks and ADRs, deploy to a dev account, break things — the patterns here are real, not toy examples |
-| Pre-sales / architecture conversations | Use the ADRs and architecture diagrams to structure client discussions around governance, cost, and runtime choice before committing to a design |
+| Who | What it gives you | Start with |
+|---|---|---|
+| Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then the quickest path in [Getting started](#-getting-started) |
+| Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/getting-started.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |
+| Architects and security reviewers | The design decisions and their trade-offs, the security controls, and what your Landing Zone must provide | [Architecture](docs/architecture/README.md), [Security](docs/security.md), the [ADRs](docs/architecture/adr/README.md) |
+| Consultancies and AWS partners | A working, documented starting point for a client's GenAI platform, to adapt rather than build from scratch | [Design Envelope](docs/design-envelope.md), [Requirements](docs/requirements.md) |
+| Engineers learning GenAI on AWS | Real patterns, end to end: retrieval-augmented answers, agents on AgentCore, guardrails, evaluation and human review, deployable to a dev account | The quickest path in [Getting started](#-getting-started), then [Architecture](docs/architecture/README.md) |
 
 ### Models
 
@@ -124,7 +126,7 @@ These are the steps in order. Run every command from the repository root. The [d
 pytest src/tests/system --env dev -v -rs
 ```
 
-Steps 5–9 are the path to your own first use case.
+Steps 5–9 are the path to your own first use case. If you took the quickest path, the stacks are already deployed: start at step 6.
 
 ### 1. Clone
 
@@ -194,7 +196,17 @@ Then work through [After the first deploy](docs/guides/deployment.md#after-the-f
 
 ### 6. Register your first use case
 
-Use cases are registered at runtime — no redeployment needed. `{COGNITO_TOKEN}` is an ID token for a Cognito user; [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create one and get a token.
+Use cases are registered at runtime — no redeployment needed. `{COGNITO_TOKEN}` is an ID token for a Cognito user. If you've run the system tests, they created a test user, and this prints its token (valid for an hour):
+
+```bash
+POOL=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+CLIENT=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolClientId'].OutputValue" --output text)
+python src/scripts/get_test_token.py --region YOUR_REGION --user-pool-id $POOL --client-id $CLIENT \
+  --username smoke-test@example.com --password-file ~/.accelerator/smoke-test-password \
+  --totp-secret-file ~/.accelerator/smoke-test-totp
+```
+
+Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create a user and get a token.
 
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
