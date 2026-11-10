@@ -35,7 +35,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.26 | 10-11-2026 | Glossary adds RAGAS; no requirement added, removed or reprioritised |
 | 1.27 | 10-11-2026 | FR-25's approach adds deciding between the platform's own metric prompts and the RAGAS library; glossary's RAGAS entry says what the evaluation checks as built |
 | 1.28 | 10-11-2026 | FR-25's approach: one evaluation engine by default, the other offered as an `evaluationMode` value only for a concrete need |
-| 1.29 | 10-11-2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes) |
+| 1.29 | 10-11-2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes); requirement numbers taken out of the glossary and sections 6, 9 and 10 |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -55,7 +55,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 - **HITL (human in the loop)**: escalation of an answer scored below the use case's `judgeConfidenceThreshold` to a human reviewer, who approves (optionally with a corrected answer) or rejects it.
 - **Correction**: an approved reviewer answer, indexed back into the use case's knowledge by the feedback loop.
 - **Semantic cache**: stored answers matched by embedding similarity, scoped to one use case (its **namespace**).
-- **Audience and data class**: what a use case declares about who uses it (`internal` staff or `external` customers, partners or the public) and what its answers hold (`general`, `personal` or `special-category`), which decides the controls the platform applies to it (ADR-022, FR-90).
+- **Audience and data class**: what a use case declares about who uses it (`internal` staff or `external` customers, partners or the public) and what its answers hold (`general`, `personal` or `special-category`), which decides the controls the platform applies to it (ADR-022).
 - **Session**: one user's conversation with one use case; its turns give multi-turn context.
 - **Token budget**: a daily limit on tokens — global, per user and per use case — checked before any model call.
 - **Circuit breaker / failover**: AppConfig feature flags, including the switch to the fallback model after repeated model failures.
@@ -63,7 +63,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 - **Pre-validation**: Rekognition and Comprehend checks on a request before it reaches a model.
 - **Vector store backend**: where a use case's chunks live — S3 Vectors (default), OpenSearch Serverless or an Amazon Bedrock Knowledge Base. A use case's **knowledge index** names its index within it.
 - **Golden dataset**: curated questions and expected answers for a use case, scored by the nightly evaluation.
-- **RAGAS** (Retrieval Augmented Generation Assessment): an open-source framework ([RAGAS](https://github.com/explodinggradients/ragas)) for scoring the answers of an assistant that searches its documents before answering. A second AI model marks each answer on four metrics: whether search found the passages the answer needs (context recall), whether the passages found are relevant (context precision), whether the answer sticks to them (faithfulness), and whether it addresses the question (answer relevancy). The nightly evaluation computes these four metrics with its own prompts, not the RAGAS library, and as built it scores the golden dataset's own passages rather than a live search (ADR-005, FR-25).
+- **RAGAS** (Retrieval Augmented Generation Assessment): an open-source framework ([RAGAS](https://github.com/explodinggradients/ragas)) for scoring the answers of an assistant that searches its documents before answering. A second AI model marks each answer on four metrics: whether search found the passages the answer needs (context recall), whether the passages found are relevant (context precision), whether the answer sticks to them (faithfulness), and whether it addresses the question (answer relevancy). The nightly evaluation computes these four metrics with its own prompts, not the RAGAS library, and as built it scores the golden dataset's own passages rather than a live search (ADR-005).
 - **`appName`**: the deployment's name; it starts every resource and stack name. One deployment per AWS account.
 
 ## 1. Vision
@@ -156,7 +156,7 @@ Boundary rules:
 | Answer escalated | Review record `PENDING`; human review workflow waiting | Expert notification email |
 | Review approved | Review `RESOLVED`; workflow `SUCCEEDED` | Correction saved and indexed into the use case's knowledge; outcome notification to subscribed users |
 | Review rejected | Review `RESOLVED`; workflow `SUCCEEDED` | Outcome notification; no correction |
-| Delete a session | The session's conversation turns deleted | AgentCore Memory events stay until they expire (FR-39) |
+| Delete a session | The session's conversation turns deleted | AgentCore Memory events stay until they expire; erasing them isn't built yet |
 
 ## 7. Functional Requirements
 
@@ -333,7 +333,7 @@ Priority scale and description format as in [7. Functional Requirements](#7-func
 | Running the tests, and what a change needs | [Testing guide](guides/testing.md) |
 | Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
 | Checking a deployment end to end | [Smoke test](guides/smoke-test.md) |
-| Planned CI/CD | [CONTRIBUTING — CI/CD pipeline](../CONTRIBUTING.md#cicd-pipeline) (FR-42) |
+| Planned CI/CD | [CONTRIBUTING — CI/CD pipeline](../CONTRIBUTING.md#cicd-pipeline) |
 
 ## 10. Explicitly Out of Scope (for now)
 
@@ -343,5 +343,5 @@ The design envelope's [What it is not](design-envelope.md#what-it-is-not) and [E
 |---|---|
 | Bedrock multi-agent collaboration | Builds on Bedrock Agents Classic, which is in maintenance mode ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Multi-agent work goes through `pipeline` and AgentCore. |
 | Bedrock Prompt Flows runtime | No step-level hooks for the judge, human review or per-step cost tracking ([ADR-015](architecture/adr/ADR-015-prompt-flows-not-adopted.md)). Revisit if AWS adds step-level callbacks. |
-| `bedrock-agent` runtime | Removed: Bedrock Agents Classic is in maintenance mode, and accounts that haven't used it can't create agents ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). FR-41 replaces it. |
+| `bedrock-agent` runtime | Removed: Bedrock Agents Classic is in maintenance mode, and accounts that haven't used it can't create agents ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). A planned AgentCore harness runtime replaces it. |
 | Pipeline token streaming | With several steps, what to stream (the last step, every step, or steps with separators) has no settled answer, and the cost outweighs the benefit; results arrive by push or polling ([ADR-013](architecture/adr/ADR-013-pipeline-streaming-not-supported.md)). |
