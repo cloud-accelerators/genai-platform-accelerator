@@ -27,7 +27,7 @@ The platform is designed to sit on top of an existing AWS Landing Zone. The foll
 - Network baseline: VPC, subnets, NACLs, and any Transit Gateway or Direct Connect routing
 - Security Hub standards (FSBP, CIS)
 - GuardDuty threat detection
-- Amazon ECR image scanning: the Strands container image is pushed to the CDK bootstrap repository, which doesn't scan on push; turn on scanning in the ECR registry settings ([AgentCore Container Deployment](runbooks/agentcore-container-deployment.md#image-scanning))
+- Amazon ECR image scanning: the Strands container image is pushed to the CDK bootstrap repository, which doesn't scan on its own; turn on basic scanning on push, or enhanced scanning through Amazon Inspector ([Image scanning](runbooks/agentcore-container-deployment.md#image-scanning))
 
 ## Secrets and sensitive values
 

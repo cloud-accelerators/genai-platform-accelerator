@@ -6,7 +6,7 @@ The Strands runtime runs a use case in one of two places. A use case registered 
 
 `cdk deploy` builds the container image from `src/services/runtimes/strands` as part of the Orchestration stack. It tags the image with a hash of its contents and pushes it to the CDK bootstrap repository, `cdk-hnb659fds-container-assets-ACCOUNT-REGION`. A change to the agent's code or `requirements.txt` gives a new tag, so the next Orchestration deploy rolls it out. There's no separate build or push.
 
-This runbook covers testing the image locally, rolling out a change, checking it, rolling back, and clearing old images.
+This runbook covers testing the image locally, rolling out a change, checking it, rolling back, clearing old images, and scanning the image for vulnerabilities.
 
 ---
 
@@ -120,13 +120,64 @@ It lists what it will delete and asks before deleting. `--rollback-buffer-days` 
 
 ## Image scanning
 
-The bootstrap repository doesn't scan images when they're pushed. To scan every image pushed in the account, turn on scanning in the ECR registry settings (Amazon ECR, then Private registry, then Scanning): basic scanning on push is free. It's an account-wide setting, so it belongs with the rest of your Landing Zone configuration.
+The container image holds operating system packages from its base image (`python:3.12-slim`) and the agent's Python packages. The verification gate checks the Python packages against known vulnerabilities with `pip-audit`; nothing checks the image as a whole until you turn on scanning in Amazon ECR. The bootstrap repository the image is pushed to doesn't scan on its own.
+
+ECR offers two kinds of scanning. Both are account-wide settings, so they belong with the rest of your Landing Zone configuration rather than in this project's stacks:
+
+| | Basic scanning | Enhanced scanning |
+|---|---|---|
+| What it checks | Operating system packages | Operating system and programming-language packages |
+| When | When an image is pushed, or when you start a scan | When pushed, then continuously as new vulnerabilities are published |
+| Provided by | Amazon ECR | Amazon Inspector, which must be turned on in the account |
+| Cost | Free | Charged per image scanned and rescanned; see Amazon Inspector pricing |
+
+Basic scanning is enough to catch known vulnerabilities in the base image at each deploy. Enhanced scanning also finds new vulnerabilities in images that are already running, without a redeploy; if your organisation uses Amazon Inspector, it's usually turned on centrally.
+
+### Turn on basic scanning on push
+
+For every repository in the account and Region, including the bootstrap repository:
+
+```bash
+aws ecr put-registry-scanning-configuration --region REGION --scan-type BASIC \
+  --rules '[{"scanFrequency":"SCAN_ON_PUSH","repositoryFilters":[{"filter":"*","filterType":"WILDCARD"}]}]'
+```
+
+Or in the console: Amazon ECR, then Private registry, then Settings, then Scanning. To turn on enhanced scanning instead, turn on Amazon Inspector for ECR in the account and choose Enhanced in the same place.
+
+### Scan the running image and read the findings
+
+Scanning on push only covers images pushed after it's turned on. To scan the image the Runtime runs now, find its tag, then start a scan (basic scanning allows one manual scan per image a day):
+
+```bash
+REPO=cdk-hnb659fds-container-assets-ACCOUNT_ID-REGION
+RUNTIME_ID=$(aws bedrock-agentcore-control list-agent-runtimes --region REGION \
+  --query "agentRuntimes[?agentRuntimeName=='genai_accelerator_strands_agent'].agentRuntimeId" --output text)
+TAG=$(aws bedrock-agentcore-control get-agent-runtime --region REGION --agent-runtime-id ${RUNTIME_ID} \
+  --query 'agentRuntimeArtifact.containerConfiguration.containerUri' --output text | cut -d: -f2)
+aws ecr start-image-scan --region REGION --repository-name ${REPO} --image-id imageTag=${TAG}
+aws ecr wait image-scan-complete --region REGION --repository-name ${REPO} --image-id imageTag=${TAG}
+aws ecr describe-image-scan-findings --region REGION --repository-name ${REPO} --image-id imageTag=${TAG} \
+  --query 'imageScanFindings.findingSeverityCounts'
+```
+
+Drop the `--query` line to see each finding, with its CVE, package and severity. With enhanced scanning, findings are in Amazon Inspector too.
+
+### Fix a finding
+
+- **In a Python package:** raise its version in `src/services/runtimes/strands/requirements.txt` and deploy the Orchestration stack. The changed file gives the image a new tag, so it's rebuilt and rolled out.
+- **In the base image:** a fixed `python:3.12-slim` is only picked up when the image is rebuilt, and CDK rebuilds it only when something in `src/services/runtimes/strands` changes, because the tag is a hash of those files, not of the base image. So a base image fix doesn't reach the Runtime on its own. To roll one out, change the `FROM` line in the `Dockerfile`, for example to a newer patch version (`python:3.12.N-slim`) or a newer image digest (`python:3.12-slim@sha256:…`), and deploy the Orchestration stack.
 
 ---
 
-## Upgrading from a manually pushed image
+## The old image repository
 
-Deployments created before CDK built the image have an ECR repository, `genai-accelerator-strands-runtime`, that held the image pushed by hand. The Foundation stack keeps it for now, unused, so a deployment can update in the usual stack order; a later release removes it from the stack. Its images can be deleted once the Orchestration stack runs the CDK-built image. The teardown script deletes the repository with the rest of a deployment.
+Deployments created before CDK built the image have an ECR repository, `genai-accelerator-strands-runtime`, that held the image pushed by hand. The Foundation stack no longer manages it, but CloudFormation kept it, with its images, when the stack stopped creating it. Nothing uses it, so delete it:
+
+```bash
+aws ecr delete-repository --region REGION --repository-name genai-accelerator-strands-runtime --force
+```
+
+The teardown script deletes it too, when it removes a deployment.
 
 ---
 

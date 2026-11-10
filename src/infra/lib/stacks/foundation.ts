@@ -6,7 +6,6 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as opensearch from "aws-cdk-lib/aws-opensearchserverless";
 import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
-import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as bedrock from "aws-cdk-lib/aws-bedrock";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -204,21 +203,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       openSearchCollectionEndpoint = collection.attrCollectionEndpoint;
       new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: collection.attrCollectionEndpoint, exportName: names.name("opensearch-endpoint") });
     }
-
-    // ── ECR: former home of the Strands container image ──────────────────────
-    // No longer used: Orchestration now builds the image as a CDK asset in the
-    // bootstrap repository. Kept, with the two exports Orchestration used to
-    // import, so a deployment updating from the manual-push version can deploy
-    // in the usual order (CloudFormation won't remove an export still in use).
-    // A later release removes the repository and these exports.
-    const strandsEcrRepo = new ecr.Repository(this, "StrandsRuntimeRepo", {
-      repositoryName: names.name("strands-runtime"),
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-      imageScanOnPush: true,
-      lifecycleRules: [{ maxImageCount: 5, description: "Keep last 5 images" }],
-    });
-    this.exportValue(strandsEcrRepo.repositoryArn);
-    this.exportValue(strandsEcrRepo.repositoryName);
 
     // ── AgentCore Memory: long-term conversation extraction ──────────────────
     // Extracts user preferences, session summaries, and factual knowledge across
@@ -429,7 +413,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // CloudFormation exports
     new cdk.CfnOutput(this, "KnowledgeBucketName", { value: knowledgeBucket.bucketName, exportName: names.name("knowledge-bucket") });
     new cdk.CfnOutput(this, "FeedbackBucketName", { value: feedbackBucket.bucketName, exportName: names.name("feedback-bucket") });
-    new cdk.CfnOutput(this, "StrandsEcrRepoUri", { value: strandsEcrRepo.repositoryUri, exportName: names.name("strands-ecr-uri") });
     new cdk.CfnOutput(this, "AgentCoreMemoryId", { value: agentcoreMemory.memoryId, exportName: names.name("agentcore-memory-id") });
   }
 

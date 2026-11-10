@@ -59,7 +59,7 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 |---|---|---|
 | Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/genai-accelerator/api-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
 | `/aws/bedrock-agentcore/runtimes/genai_accelerator_strands_agent-*` | Always; AgentCore creates it, not the stack | Leave it. The next Runtime gets a new ID, so there's no clash |
-| Foundation buckets, tables, ECR repository, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
+| Foundation buckets and tables, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
 
 Find accelerator log groups and check one is empty before deleting it:
 
