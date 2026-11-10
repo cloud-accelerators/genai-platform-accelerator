@@ -28,6 +28,11 @@ export interface FoundationOutputs {
   openSearchCollectionEndpoint?: string;
   /** The Lambdas' shared security group; unset with `serviceNetwork: "public"`. */
   lambdaSg?: ec2.SecurityGroup;
+  /**
+   * The AgentCore Runtime's security group, kept when the stack is deleted;
+   * unset with `serviceNetwork: "public"`.
+   */
+  agentcoreSg?: ec2.SecurityGroup;
   /** Set only in the private network modes, which are the only ones that create the endpoint. */
   executeApiVpcEndpointId?: string;
   /** The Landing Zone VPC the Lambdas run in; unset with `serviceNetwork: "public"`. */
@@ -400,6 +405,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       openSearchCollectionArn,
       openSearchCollectionEndpoint,
       lambdaSg: network?.lambdaSg,
+      agentcoreSg: network?.agentcoreSg,
       executeApiVpcEndpointId: network?.executeApiVpcEndpointId,
       vpc: network?.vpc,
       useCaseRegistryTable,
@@ -517,8 +523,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
   }
 
   /**
-   * Looks up the Landing Zone VPC and creates the Lambdas' security group and
-   * the VPC endpoints the settings use. Only with `serviceNetwork: "vpc"`.
+   * Looks up the Landing Zone VPC and creates the Lambdas' and the AgentCore
+   * Runtime's security groups and the VPC endpoints the settings use. Only with `serviceNetwork: "vpc"`.
    */
   private vpcNetwork(config: AcceleratorConfig, names: ResourceNames) {
     const vpc = ec2.Vpc.fromLookup(this, "Vpc", { vpcId: config.vpcId });
@@ -532,6 +538,25 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       description: "Accelerator Lambda functions - private subnet, unrestricted egress",
       allowAllOutbound: true,
     });
+
+    // ── AgentCore Runtime security group ─────────────────────────────────────
+    // The AgentCore Runtime gets its own group because AgentCore keeps its
+    // network interfaces for up to 8 hours after the runtime is deleted. The
+    // group is kept when the stack is deleted, so a teardown doesn't wait for
+    // them, and its name is generated, so one left behind never blocks the next
+    // deploy. The Name tag lets the teardown script and the network tests find
+    // left-behind groups. It's created even with agentcoreInVpc false, so
+    // switching that setting only changes the Orchestration stack.
+    const agentcoreSg = new ec2.SecurityGroup(this, "AgentCoreSecurityGroup", {
+      vpc,
+      description: "Accelerator AgentCore Runtime - private subnet, unrestricted egress",
+      allowAllOutbound: true,
+    });
+    agentcoreSg.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+    cdk.Tags.of(agentcoreSg).add("Name", names.name("agentcore-sg"));
+    // The interface endpoints use the Lambdas' group. They already accept HTTPS
+    // from the whole VPC; this rule keeps the agent's access if that's narrowed.
+    lambdaSg.addIngressRule(agentcoreSg, ec2.Port.tcp(443), "AgentCore Runtime to the VPC endpoints");
 
     // ── VPC endpoints ────────────────────────────────────────────────────────
     // Gateway endpoints (no hourly cost)
@@ -582,6 +607,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     return {
       vpc,
       lambdaSg,
+      agentcoreSg,
       interfaceEndpoint,
       executeApiVpcEndpointId: executeApiEndpoint?.vpcEndpointId,
     };

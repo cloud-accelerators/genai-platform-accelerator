@@ -39,7 +39,9 @@ def teardown() -> Teardown:
     t.left_behind = []
     t.status = "CREATE_COMPLETE"   # the stack's status, as describe_stacks reports it
     t.cfn.describe_stacks.side_effect = lambda **_: {"Stacks": [{"StackStatus": t.status}]}
-    t.ec2.describe_security_groups.return_value = {"SecurityGroups": [{"GroupId": SG}]}
+    # The Lambdas' group exists, found by its name; no AgentCore group, found by its tag
+    t.ec2.describe_security_groups.side_effect = lambda Filters: {
+        "SecurityGroups": [{"GroupId": SG}] if Filters[0]["Name"] == "group-name" else []}
     return t
 
 
@@ -194,3 +196,36 @@ class TestLeftoverSecurityGroup:
         teardown.delete_leftover_security_groups()
         teardown.ec2.describe_security_groups.assert_not_called()
         teardown.ec2.delete_security_group.assert_not_called()
+
+
+class TestLeftoverAgentCoreSecurityGroup:
+    """The AgentCore Runtime's group, which Foundation keeps when it's deleted."""
+
+    AGENTCORE_SG = "sg-0456"
+
+    @pytest.fixture(autouse=True)
+    def only_the_agentcore_group(self, teardown):
+        teardown.cfn.describe_stacks.side_effect = client_error("ValidationError")   # Foundation is gone
+
+        def groups(Filters):
+            return {"SecurityGroups": [{"GroupId": self.AGENTCORE_SG}] if Filters[0]["Name"] == "tag:Name" else []}
+        teardown.ec2.describe_security_groups.side_effect = groups
+
+    def test_finds_it_by_its_name_tag(self, teardown):
+        assert teardown.agentcore_security_groups() == [self.AGENTCORE_SG]
+        teardown.ec2.describe_security_groups.assert_called_with(
+            Filters=[{"Name": "tag:Name", "Values": ["gen-ai-accelerator-agentcore-sg"]}])
+
+    def test_deletes_it_once_nothing_holds_it(self, teardown):
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": []}
+        teardown.delete_leftover_security_groups()
+        teardown.ec2.delete_security_group.assert_called_once_with(GroupId=self.AGENTCORE_SG)
+        assert teardown.left_behind == []
+
+    def test_reports_it_while_agentcore_holds_it_without_blocking_a_deploy(self, teardown):
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [agentcore_eni("eni-1")]}
+        teardown.delete_leftover_security_groups()
+        teardown.ec2.delete_security_group.assert_not_called()
+        assert "held by 1 AgentCore Runtime" in teardown.left_behind[0]
+        assert "doesn't block a new deploy" in teardown.left_behind[0]
+        assert f"delete-security-group --region eu-west-2 --group-id {self.AGENTCORE_SG}" in teardown.left_behind[0]

@@ -17,14 +17,16 @@ This script, in order:
   4. deletes the kept DynamoDB tables and the ECR repository
   5. deletes the Cognito user pool, only if the stack created it
   6. deletes leftover accelerator log groups
-  7. deletes the Lambda security group if an earlier run left it behind
+  7. deletes the security groups a stack deletion left behind, once nothing holds them
 
-With serviceNetwork "vpc", the Lambdas' security group can't be deleted while
-AWS still holds network interfaces in it. The script deletes detached Lambda
-interfaces itself. AgentCore Runtime's can stay attached for up to 8 hours
-after the runtime is deleted, so if they're still there the script leaves the
-group behind and says so; run it again later to delete it. See
-docs/runbooks/teardown-failures.md.
+With serviceNetwork "vpc", a security group can't be deleted while AWS still
+holds network interfaces in it. The script deletes detached Lambda interfaces
+in the Lambdas' group itself. The AgentCore Runtime has its own group, which
+the Foundation stack keeps when it's deleted, because AgentCore can hold its
+interfaces for up to 8 hours after the runtime is deleted. If they're still
+there, the script leaves the group behind and prints the command that deletes
+it. The group's name is generated, so it doesn't block a new deploy.
+See docs/runbooks/teardown-failures.md.
 
 It doesn't touch the VPC, CDK bootstrap, Bedrock model access or the API
 Gateway CloudWatch Logs role; those belong to the account or Landing Zone.
@@ -190,6 +192,12 @@ class Teardown:
             Filters=[{"Name": "group-name", "Values": [self.names.lambda_security_group]}])["SecurityGroups"]
         return [g["GroupId"] for g in groups]
 
+    def agentcore_security_groups(self) -> list[str]:
+        """IDs of security groups tagged as the AgentCore Runtime's, in any VPC."""
+        groups = self.ec2.describe_security_groups(
+            Filters=[{"Name": "tag:Name", "Values": [self.names.agentcore_security_group]}])["SecurityGroups"]
+        return [g["GroupId"] for g in groups]
+
     def interfaces_in(self, group_id: str) -> list[dict]:
         """The network interfaces that use a security group."""
         return self.ec2.describe_network_interfaces(
@@ -316,7 +324,7 @@ class Teardown:
         print(f"  deleted {name}")
 
     def delete_leftover_security_groups(self) -> None:
-        """Delete the Lambda security group if a stack deletion left it behind, once nothing holds it."""
+        """Delete the security groups a stack deletion left behind, once nothing holds them."""
         if self.stack_exists(self.stack_name("Foundation")):
             return
         for group_id in self.lambda_security_groups():
@@ -331,6 +339,18 @@ class Teardown:
                 continue
             self.ec2.delete_security_group(GroupId=group_id)
             print(f"  deleted security group {group_id}")
+        for group_id in self.agentcore_security_groups():
+            holders = self.holders(group_id)
+            if holders:
+                self.left_behind.append(
+                    f"AgentCore Runtime security group {group_id}, still held by {holders} network interfaces. "
+                    "AWS releases them within about 8 hours of the runtime being deleted. Its name is generated, "
+                    "so it doesn't block a new deploy. Delete it then with: aws ec2 delete-security-group "
+                    f"--region {self.region} --group-id {group_id} (running this script again would also delete "
+                    "any deployment made since)")
+                continue
+            self.ec2.delete_security_group(GroupId=group_id)
+            print(f"  deleted AgentCore Runtime security group {group_id}")
 
     def delete_vector_indexes(self) -> None:
         """Delete every index in the S3 Vectors bucket so the stack can delete the bucket."""
@@ -366,6 +386,7 @@ class Teardown:
         log_groups = self.log_groups(api_ids)
         executions = self.running_executions()
         groups = self.lambda_security_groups()
+        agentcore_groups = self.agentcore_security_groups()
 
         print(f"\nAccount {self.account}, Region {self.region}, environment '{self.env}':")
         print(f"  running executions: {len(executions)} (stopped first, including answers waiting for review)")
@@ -374,6 +395,10 @@ class Teardown:
             for group_id in groups:
                 print(f"  left-behind security group: {group_id}"
                       + (f", still held by {h} network interfaces" if (h := self.holders(group_id)) else ""))
+        for group_id in agentcore_groups:
+            held = self.holders(group_id)
+            print(f"  AgentCore Runtime security group: {group_id}, deleted at the end once nothing holds it"
+                  + (f" (now held by {held} network interfaces)" if held else ""))
         print(f"  vector indexes:    {', '.join(indexes) or 'none'}")
         if knowledge_base:
             print(f"  Knowledge Base:    {knowledge_base}, with its index; deleted with the Foundation stack")
