@@ -10,43 +10,7 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 The AWS GenAI Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically.
 
-```mermaid
-flowchart TB
-    subgraph APPS ["Your applications"]
-        direction LR
-        c1["Web or intranet app"] ~~~ c2["Chat app"] ~~~ c3["Other systems"]
-    end
-    subgraph ACC ["AWS GenAI Accelerator"]
-        direction TB
-        subgraph L1 ["Entry and sign-in"]
-            direction LR
-            s1["REST and WebSocket API"] ~~~ s2["AWS WAF"] ~~~ s3["Cognito or your IdP"]
-        end
-        subgraph L2 ["Runtime router"]
-            direction LR
-            r1["Budget check"] ~~~ r2["Semantic cache"] ~~~ r3["Use case registry"]
-        end
-        subgraph L3 ["Runtimes, chosen per use case"]
-            direction LR
-            t1["Simple RAG"] ~~~ t2["Strands agent"] ~~~ t3["Pipeline"]
-        end
-        subgraph L4 ["Knowledge and models"]
-            direction LR
-            k1["Amazon Bedrock"] ~~~ k2["Vector store"] ~~~ k3["AgentCore Memory"]
-        end
-        subgraph L5 ["Checks"]
-            direction LR
-            q1["Bedrock Guardrails"] ~~~ q2["LLM-as-Judge"] ~~~ q3["Human review"]
-        end
-        subgraph L6 ["Across every assistant"]
-            direction LR
-            x1["Cost controls"] ~~~ x2["Nightly evaluation"] ~~~ x3["Observability and audit"]
-        end
-        L1 --> L2 --> L3 --> L4 --> L5
-        L5 ~~~ L6
-    end
-    APPS --> L1
-```
+![AWS GenAI Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes chosen per use case (Simple RAG, Strands agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, nightly evaluation, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
 
