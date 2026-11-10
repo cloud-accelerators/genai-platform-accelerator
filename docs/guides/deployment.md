@@ -52,6 +52,8 @@ Each email subscription sends an "AWS Notification – Subscription Confirmation
 - `alarmEmailAddress` is subscribed to CloudWatch alarms (Observability stack)
 - `hitlNotificationEmail` is subscribed to human review requests (Orchestration stack)
 
+SNS drops any message sent to a subscription before it's confirmed, without counting it as failed, so alerts raised before you click the link are lost. A teardown and redeploy creates new subscriptions, so confirm both again after each one.
+
 Review outcomes go back to the user who asked, through the `UserTopicArn` output. Each message carries the requester's Cognito user ID as a `userId` attribute, so subscribe each user with a filter policy:
 
 ```bash
@@ -61,6 +63,16 @@ aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint 
 ```
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](../runbooks/managing-users.md) covers adding users and subscribing them.
+
+## After the deploy: the golden dataset
+
+The nightly evaluation scores a golden dataset of questions and correct answers, read from `goldenDatasetS3Key` (default `eval/golden-dataset.jsonl`) in the knowledge bucket. Without one, each nightly run skips and the evaluation alarms show OK, so upload one after the first deploy. To try it, use the sample:
+
+```bash
+aws s3 cp src/eval/golden-dataset.jsonl s3://YOUR_KNOWLEDGE_BUCKET/eval/golden-dataset.jsonl --region YOUR_REGION
+```
+
+The sample's questions are about an HR policy. Replace it with questions about your own documents; the `/golden-dataset` skill in Claude Code walks through writing one. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds. The `use_cases/` system tests upload the sample when the UseCases stack is deployed and there's no dataset.
 
 ## Signing in for the first API calls
 

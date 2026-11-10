@@ -46,7 +46,7 @@ src/
     security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
     knowledge.ts          RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
     orchestration.ts      REST API + routes, runtime router, 3 runtimes, registry, ingestion, eval
-    observability.ts      CloudWatch dashboards, alarms, nightly eval schedule
+    observability.ts      CloudWatch dashboards, alarms, the nightly evaluation Lambda (model-eval) and its schedule
     use-cases.ts          Example use cases — one per runtime; skip or customise for prod
 
   services/shared/src/utils.py     THE most important file — read this first
