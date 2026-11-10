@@ -1,16 +1,51 @@
 # Deploying the Accelerator
 
-The README's [Getting started](../../README.md#-getting-started) gives the deploy steps in order. This guide covers the details behind them: account settings to check first, why the steps run in this order, what to do after the deploy, and how to remove a deployment completely.
+How to deploy the platform for the first time, what the deploy does for you, what's left to do afterwards, how to update a deployment, and how to clean up or remove one. The README's [Getting started](../../README.md#-getting-started) is the short version.
 
-If a stack fails or rolls back, see [CDK Deploy Failures](../runbooks/cdk-deploy-failures.md) before retrying.
+If a stack fails or rolls back, see [CDK Deploy Failures](../runbooks/cdk-deploy-failures.md) before retrying. If you use Claude Code, the `/deploy` skill walks through a deploy with pre-flight checks.
 
-## Installing dependencies
+Commands run from the repository root unless they start with `cd`. Stack and resource names use the default `appName`, `genai-accelerator`, and the `dev` environment; replace them with yours.
 
-The repository is one npm workspace: `npm ci` at the root installs the CDK app and both example UIs into a shared `node_modules` at the root. Always install from the root. `npm ci` inside `src/infra` or a frontend folder reinstalls only that folder's packages and removes the rest, so `cdk` then fails with `Cannot find module 'aws-cdk-lib'`.
+---
 
-## Account settings to check before the first deploy
+## Before you start
 
-### API Gateway CloudWatch Logs role
+### On your machine
+
+| Need | Why | Check |
+|---|---|---|
+| Node.js 20.11+ | Runs the CDK app | `node --version` |
+| Python 3.12+ in a virtual environment | The scripts (teardown, test sign-in) and the system tests | `python3 --version` |
+| Docker, running | CDK builds some Lambda packages and the Strands agent's container image in Docker | `docker info` |
+| AWS CLI with credentials for the target account | The deploy and the scripts act as you | `aws sts get-caller-identity` |
+
+Docker builds ARM64 images for the Strands agent, which is native on an Apple silicon Mac. On an x86 machine, Docker needs ARM64 emulation, which Docker Desktop includes.
+
+### Installing dependencies
+
+```bash
+npm ci
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+The repository is one npm workspace: `npm ci` at the root installs the CDK app, including the pinned CDK command-line tool, and both example UIs into a shared `node_modules` at the root. Always install from the root. `npm ci` inside `src/infra` or a frontend folder reinstalls only that folder's packages and removes the rest, so `cdk` then fails with `Cannot find module 'aws-cdk-lib'`. Run CDK as `npx cdk`, which uses the repository's pinned version rather than any you've installed globally.
+
+### Your configuration
+
+Copy `src/infra/config/env.example.json` to `env.dev.json` and fill it in (README, Getting started step 2). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
+
+### Once per account and Region
+
+**CDK bootstrap.** CDK keeps what it uploads, the Lambda packages, the templates and the Strands image, in a bucket and an image repository it creates once per account and Region:
+
+```bash
+cd src/infra
+npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
+```
+
+#### API Gateway CloudWatch Logs role
 
 The REST API writes access and execution logs, which API Gateway only allows once the account has a CloudWatch Logs role registered for the Region. It's an account-wide setting, so the stacks don't set it themselves (that's why `cdk.json` sets `@aws-cdk/aws-apigateway:disableCloudWatchRole`). Landing Zones often set it already. Check it:
 
@@ -31,21 +66,65 @@ aws apigateway update-account --region YOUR_REGION \
 
 The role is global, but the setting is per Region, so run `update-account` for each Region you deploy to.
 
-### Bedrock model access
+#### Bedrock model access
 
 Claude models need Anthropic's one-time use-case form, and an admin with AWS Marketplace permissions must make the first call. See [Bedrock Model Access](../runbooks/bedrock-model-access.md#first-time-model-access).
 
-## Stack order and the Strands container image
+---
 
-Each stack depends on the one before it, so they deploy in order: Foundation, Security, Knowledge, Orchestration, Observability.
+## What `cdk deploy` does for you
 
-The Orchestration stack's AgentCore Runtime runs the Strands agent from a container image, which `cdk deploy` builds from `src/services/runtimes/strands` and pushes to the CDK bootstrap repository (`cdk-hnb659fds-container-assets-ACCOUNT-REGION`). The image is tagged with a hash of its contents, so a change to the agent's code rolls out with the next Orchestration deploy. Docker must be running, as it already must for the Lambdas that are bundled in Docker. AgentCore runs ARM64 images: that's native on an Apple silicon Mac, and an x86 machine needs Docker's ARM64 emulation, which Docker Desktop includes. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image, rolling back and clearing old images.
+Each `npx cdk deploy` runs these steps itself:
 
-The `GenaiAcceleratorUseCases-dev` stack is optional and not for production: it deploys the example use cases (README step 9).
+1. **Reads your configuration** from `env.dev.json`, checks it (for example, that the network settings fit together), and looks up the VPC if `serviceNetwork` is `vpc`.
+2. **Builds the stacks' templates**, one per stack, describing every resource.
+3. **Packages the code.** Each Lambda's code becomes a zip; those with extra Python packages are built in Docker, so the packages match Lambda's environment. The Strands agent becomes a container image, built in Docker for ARM64 and tagged with a hash of its contents.
+4. **Uploads the packages** to the CDK bootstrap bucket and image repository, skipping any that are already there.
+5. **Asks CloudFormation to create or update each stack**, in dependency order, and waits for it. Resources that need code to set up, such as the example use cases' registry entries, run during this step.
 
-The `/deploy` skill in Claude Code gives a guided walkthrough with pre-flight checks, if you use Claude Code.
+Things you change through the deploy: infrastructure, Lambda and agent code, and the settings in `env.dev.json`. Things you change without a deploy: use cases (registered through the `/registry` API), their documents (uploaded to S3), and the daily budgets and feature flags in AppConfig.
 
-## After the deploy: notification emails
+You still do by hand: the "Before you start" steps, and the steps in [After the first deploy](#after-the-first-deploy).
+
+---
+
+## First deploy
+
+### Stack order
+
+Each stack depends on the one before it: Foundation, Security, Knowledge, Orchestration, Observability. Deploying a stack also deploys any it depends on that have changed. `npx cdk ls --context env=dev` lists the stack names for your `appName`.
+
+The `GenaiAcceleratorUseCases-dev` stack is optional and not for production: it registers the example use cases (README step 9).
+
+### Deploy
+
+```bash
+cd src/infra
+npx cdk diff --all --context env=dev
+npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev
+```
+
+`cdk diff` shows what will be created; on a first deploy, that's everything. The deploy asks you to approve security-related changes, such as new IAM roles and security group rules; `--require-approval never` skips the question. A first deploy takes about 20–30 minutes, most of it in Orchestration, which also builds the Strands image.
+
+To include the example use cases, add `GenaiAcceleratorUseCases-dev` to the list, or deploy it afterwards.
+
+### The Strands container image
+
+The Orchestration stack's AgentCore Runtime runs the Strands agent from a container image, which `cdk deploy` builds from `src/services/runtimes/strands` and pushes to the CDK bootstrap repository (`cdk-hnb659fds-container-assets-ACCOUNT-REGION`). The image is tagged with a hash of its contents, so a change to the agent's code rolls out with the next Orchestration deploy. Its base image and packages are pinned, so it only changes when you change them. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image, updating its packages, rolling back, scanning it and clearing old images.
+
+---
+
+## After the first deploy
+
+Work through these once the stacks are deployed:
+
+1. Confirm the two subscription emails ([below](#after-the-deploy-notification-emails)).
+2. Create a user and get a token for the API ([below](#signing-in-for-the-first-api-calls)).
+3. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
+4. Upload a golden dataset for the nightly evaluation ([below](#after-the-deploy-the-golden-dataset)).
+5. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
+
+### After the deploy: notification emails
 
 Each email subscription sends an "AWS Notification – Subscription Confirmation" email. Click **Confirm subscription** within 3 days (check spam):
 
@@ -64,7 +143,11 @@ aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint 
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](../runbooks/managing-users.md) covers adding users and subscribing them.
 
-## After the deploy: the golden dataset
+### Signing in for the first API calls
+
+`{COGNITO_TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so follow [End-to-end smoke test](smoke-test.md) steps 1–2 to create a user and get a token with `src/scripts/get_test_token.py`.
+
+### After the deploy: the golden dataset
 
 The nightly evaluation scores a golden dataset of questions and correct answers, read from `goldenDatasetS3Key` (default `eval/golden-dataset.jsonl`) in the knowledge bucket. Without one, each nightly run skips and the evaluation alarms show OK, so upload one after the first deploy. To try it, use the sample:
 
@@ -72,7 +155,41 @@ The nightly evaluation scores a golden dataset of questions and correct answers,
 aws s3 cp src/eval/golden-dataset.jsonl s3://YOUR_KNOWLEDGE_BUCKET/eval/golden-dataset.jsonl --region YOUR_REGION
 ```
 
-The sample's questions are about an HR policy. Replace it with questions about your own documents; the `/golden-dataset` skill in Claude Code walks through writing one. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds. The `use_cases/` system tests upload the sample when the UseCases stack is deployed and there's no dataset.
+The sample's questions are about an HR policy. Replace it with questions about your own documents; the `/golden-dataset` skill in Claude Code walks through writing one. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds.
+
+### Check the deployment
+
+The system tests sign in as a test user they create, register their own test use cases, ask questions through every runtime and check the network setup, then clean up after themselves:
+
+```bash
+source .venv/bin/activate
+pytest src/tests/system --env dev -v -rs
+```
+
+With the UseCases stack deployed, they also upload the sample HR policy and golden dataset where none are present. The [testing guide](testing.md) says what each test checks and what a skip means. To check by hand instead, follow the [End-to-end smoke test](smoke-test.md).
+
+---
+
+## Updating a deployment
+
+**After a code change** (a Lambda, a stack, or the Strands agent), see what will change, then deploy:
+
+```bash
+cd src/infra
+npx cdk diff --all --context env=dev
+npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev
+```
+
+Stacks with nothing to change are skipped quickly. To deploy only the stacks the diff shows, name them and add `--exclusively`, which leaves out the stacks they depend on. A change to the Strands agent's code gives its image a new tag, so the Orchestration deploy rolls it out; users mid-conversation keep the old version for a while ([sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update)).
+
+**After a configuration change** in `env.dev.json`, deploy the same way. Most settings take effect in place, but a few need care:
+
+- `appName` names every resource, so changing it means [removing the deployment](#removing-a-deployment) and deploying again.
+- Switching `serviceNetwork` from `vpc` to `public` needs a particular stack order ([switching an existing deployment](../configuration.md#switching-an-existing-deployment)).
+
+Re-run the system tests after any update.
+
+---
 
 ## Cleaning up build files
 
@@ -85,13 +202,19 @@ Deploying leaves files behind on your machine and in the account. None of it is 
 | Old Strands container images, one per change to the agent's code | The CDK bootstrap repository in the account | `npx cdk gc`, with a rollback buffer: see [Clearing old images](../runbooks/agentcore-container-deployment.md#clearing-old-images) |
 | The old Strands image repository, `genai-accelerator-strands-runtime`, from versions where the image was pushed by hand | ECR in the account, on deployments created before CDK built the image | Unused once the Orchestration stack has been deployed from a newer version: delete it as in [The old image repository](../runbooks/agentcore-container-deployment.md#the-old-image-repository). The teardown script deletes it too |
 
-## Signing in for the first API calls
-
-`{COGNITO_TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so follow [End-to-end smoke test](smoke-test.md) steps 1–2 to create a user and get a token with `src/scripts/get_test_token.py`.
+---
 
 ## Removing a deployment
 
-`cdk destroy` leaves the S3 buckets, DynamoDB tables and Cognito user pool in place on purpose, so data isn't lost by accident. They have fixed names, so a later deploy into the same account fails with "already exists" until they're gone. `src/scripts/teardown_environment.py` removes everything, so you can redeploy from scratch or stop paying for an idle environment.
+`cdk destroy` leaves the S3 buckets, DynamoDB tables and Cognito user pool in place on purpose, so data isn't lost by accident. They have fixed names, so a later deploy into the same account fails with "already exists" until they're gone. `src/scripts/teardown_environment.py` removes everything, so you can redeploy from scratch or stop paying for an idle environment:
+
+```bash
+source .venv/bin/activate
+python src/scripts/teardown_environment.py dev
+python src/scripts/teardown_environment.py dev --delete
+```
+
+The first command is a dry run that lists what would go; the second deletes, after you type the account ID.
 
 It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables and user pool, leftover log groups, and the Strands image repository that deployments from before CDK built the image left behind. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names come from `appName`, not the environment, so it removes every deployment with that `appName` from the account and Region. The deployment's Strands container images stay in the CDK bootstrap repository, which other CDK apps in the account share; once the stacks are gone nothing uses them, and `npx cdk gc` clears them ([Clearing old images](../runbooks/agentcore-container-deployment.md#clearing-old-images)).
 

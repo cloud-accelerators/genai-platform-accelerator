@@ -292,23 +292,23 @@ Once the repository is public, GitHub's own code scanning (CodeQL) and secret sc
 
 ## Deploying
 
-Deploys are manual: a maintainer runs them from their own machine, with AWS credentials for the target account. There are no deploy jobs in CI. Each environment has its own AWS account, so `env.dev.json` and `env.prod.json` point at different accounts, and you switch credentials (`AWS_PROFILE`) along with `--context env=` ([One account per environment](docs/configuration.md#one-account-per-environment)). For a first deploy into an account, follow **Getting started** in `README.md`, which covers bootstrapping, stack order and one-off steps.
+Deploys are manual: a maintainer runs them from their own machine, with AWS credentials for the target account. There are no deploy jobs in CI. Each environment has its own AWS account, so `env.dev.json` and `env.prod.json` point at different accounts, and you switch credentials (`AWS_PROFILE`) along with `--context env=` ([One account per environment](docs/configuration.md#one-account-per-environment)). The [deployment guide](docs/guides/deployment.md) covers a first deploy into an account (bootstrapping, account settings, the steps afterwards), what `cdk deploy` does, and updating a deployment.
 
 **Dev** — to try a branch in real AWS before merging it:
 
 ```bash
 cd src/infra
 npx cdk diff --all --context env=dev      # review what will change
-npx cdk deploy --all --context env=dev
+npx cdk deploy --all --context env=dev    # --all includes the example use cases stack
 ```
 
-**Production** — deploy only released versions, from the release tag, so production always matches a tagged release:
+**Production** — deploy only released versions, from the release tag, so production always matches a tagged release. Name the five core stacks: `--all` would also deploy the example use cases stack, which isn't for production:
 
 ```bash
 git switch --detach v0.2.0            # the release to deploy
 cd src/infra
-npx cdk diff --all --context env=prod     # review what will change
-npx cdk deploy --all --context env=prod
+npx cdk diff GenaiAcceleratorFoundation-prod GenaiAcceleratorSecurity-prod GenaiAcceleratorKnowledge-prod GenaiAcceleratorOrchestration-prod GenaiAcceleratorObservability-prod --context env=prod
+npx cdk deploy GenaiAcceleratorFoundation-prod GenaiAcceleratorSecurity-prod GenaiAcceleratorKnowledge-prod GenaiAcceleratorOrchestration-prod GenaiAcceleratorObservability-prod --context env=prod
 cd ../.. && git switch main
 ```
 
