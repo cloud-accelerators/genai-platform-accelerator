@@ -157,7 +157,7 @@ npx cdk deploy GenaiAcceleratorFoundation-dev --context env=dev
 
 Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for a while, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group until AWS releases Lambda's network interfaces in it, usually within 40 minutes, and detached ones can be deleted by hand. The deployment already works on `"public"` meanwhile. Foundation keeps the AgentCore Runtime's security group instead of deleting it, because AgentCore can hold its interfaces for up to 8 hours; delete it once they're gone. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds a group and clear it.
 
-**From `public` to `vpc`:** set the VPC fields and deploy as usual (`npx cdk deploy --all --context env=dev`). Foundation deploys first and creates what the other stacks need.
+**From `public` to `vpc`:** set the VPC fields and deploy the stacks as usual ([updating a deployment](guides/deployment.md#updating-a-deployment)). Foundation deploys first and creates what the other stacks need.
 
 ## Auth mode
 

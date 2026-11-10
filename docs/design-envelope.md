@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Design Envelope
 
-**Version:** 1.7 — 10-11-2026
+**Version:** 1.8 — 10-11-2026
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.
@@ -189,6 +189,8 @@ You must have the following before deploying:
 | Lambda and Bedrock quotas | Lambda concurrent executions and Bedrock tokens and requests per minute big enough for the expected load — see [From users to load](#from-users-to-load). Raise them through Service Quotas |
 | Bedrock model access | Models are enabled on first call, but Claude needs Anthropic's one-time use-case form and an admin with AWS Marketplace permissions to make that first call. Check the configured models are still Active — see [Bedrock Model Access](runbooks/bedrock-model-access.md) |
 | CDK bootstrap | `cdk bootstrap aws://{account}/{region}` in the target account |
+| API Gateway CloudWatch Logs role | An account-wide setting, once per Region; Landing Zones often set it already. Without it, the Orchestration deploy fails ([deployment guide](guides/deployment.md#api-gateway-cloudwatch-logs-role)) |
+| A machine to deploy from | Node.js, Python, the AWS CLI and Docker, running: the deploy builds some Lambda packages and the Strands agent's container image in Docker ([deployment guide](guides/deployment.md#before-you-start)) |
 | Cognito or OIDC IdP | Required for `cognito` (default) or `oidc` auth modes |
 | Email addresses for alerts and reviews | `alarmEmailAddress` and `hitlNotificationEmail` receive SNS subscription emails to confirm after the first deploy; no SES setup is needed |
 | Amazon Bedrock region | Not all Bedrock models are available in all regions — verify model availability before choosing a region |

@@ -30,7 +30,7 @@ Prompt routing is optimised for English prompts only.
 
 ## Prerequisites
 
-- Accelerator deployed (`npx cdk deploy --all --context env=dev`)
+- Accelerator deployed ([deployment guide](deployment.md))
 - Both router models available in your account and Region (see [Bedrock Model Access](../runbooks/bedrock-model-access.md))
 - A router created in CDK (steps below)
 
