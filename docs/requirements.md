@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.30 — 10-11-2026
+**Version:** 1.31 — 10-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -37,6 +37,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.28 | 10&#8209;11&#8209;2026 | FR-25's approach: one evaluation engine by default, the other offered as an `evaluationMode` value only for a concrete need |
 | 1.29 | 10&#8209;11&#8209;2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes); requirement numbers taken out of the glossary and sections 6, 9 and 10; glossary rewritten in plain English, adding RAG |
 | 1.30 | 10&#8209;11&#8209;2026 | Glossary in alphabetical order, and version dates kept on one line; no requirement added, removed or reprioritised |
+| 1.31 | 10&#8209;11&#8209;2026 | The order of work moves out of this document; section 2 keeps the release gates, which now list all of Phase B, adding FR-38 and FR-39 |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -85,7 +86,7 @@ The platform is a REST API. New use cases are data, registered at runtime; runti
 | **C** | **Architecture improvements.** Cost, security depth, retrieval quality and new runtimes — wanted, but a deployment can go live without them. |
 | **D** | **Completeness and polish.** Enterprise depth and nice-to-haves: build each when a deployment needs it, not speculatively. |
 
-**Current order of work:** FR-41 (AgentCore harness runtime), then FR-38 (build the Strands container in CDK). FR-36, FR-37, FR-83, FR-76 and FR-88 are needed before the first real users, whatever else is in progress. Before the first external use case (ADR-022), FR-90, FR-91, FR-92, FR-44, FR-48, FR-59, FR-98, FR-99 and FR-106 are needed too, and FR-95 before any special-category data.
+**Release gates:** before the first real users, all of Phase B is needed: FR-36, FR-37, FR-38, FR-39, FR-76, FR-83 and FR-88. Before the first external use case (ADR-022), FR-90, FR-91, FR-92, FR-44, FR-48, FR-59, FR-98, FR-99 and FR-106 are needed too, and FR-95 before any special-category data. This document sets what's needed and how important it is, not the order the work is done in.
 
 **Statuses:** **Done** — built and on `main`. **Partial** — some of it is built; the description says what's missing. **Not started.**
 
