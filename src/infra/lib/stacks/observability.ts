@@ -229,6 +229,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       environment: {
         BEDROCK_MODEL_ID:    config.bedrockModelId,
         JUDGE_MODEL_ID:      config.judgeModelId,
+        // Answer relevancy compares the question with ones generated from the answer
+        EMBEDDING_MODEL_ID:  config.embeddingModelId,
         KNOWLEDGE_BUCKET:    fo.knowledgeBucket.bucketName,
         METRICS_TABLE:       fo.metricsTable.tableName,
         EVAL_DATASET_S3_KEY: config.goldenDatasetS3Key,
@@ -246,6 +248,14 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     fo.knowledgeBucket.grantRead(modelEvalFn);
     fo.metricsTable.grantReadWriteData(modelEvalFn);
     alertTopic.grantPublish(modelEvalFn);
+    // The scores go to CloudWatch with PutMetricData, not Powertools' log
+    // format, so the alarms below get them as 0-1 values
+    modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "PublishEvaluationScores",
+      actions: ["cloudwatch:PutMetricData"],
+      resources: ["*"],
+      conditions: { StringEquals: { "cloudwatch:namespace": EVAL_METRICS_NAMESPACE } },
+    }));
     modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],

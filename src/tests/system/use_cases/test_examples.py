@@ -1,8 +1,9 @@
 """Example use cases answer, each through its own runtime.
 
-These use the example documents in documents/hr-assistant/, which differ between
-deployments, so they check behaviour rather than exact figures: the carry-over
-rule (5 days) is in both the README's sample policy and typical replacements.
+These use the documents in documents/hr-assistant/: the sample HR policy, which
+the tests upload if the folder is empty, or your own. They check behaviour rather
+than exact figures: the carry-over rule (5 days) is in both the sample policy and
+typical replacements.
 """
 
 import uuid
