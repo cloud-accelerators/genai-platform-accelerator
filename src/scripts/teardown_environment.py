@@ -2,8 +2,8 @@
 """Environment teardown — deletes a deployed accelerator completely, so it can be redeployed from scratch.
 
 ``cdk destroy`` isn't enough on its own. Several resources are kept when their
-stack is deleted (the S3 buckets, DynamoDB tables, ECR repository and Cognito
-user pool), and they have fixed names, so a later deploy fails with "already
+stack is deleted (the S3 buckets, DynamoDB tables and Cognito user pool),
+and they have fixed names, so a later deploy fails with "already
 exists". The S3 Vectors bucket can't be deleted while it holds indexes, and
 some log groups are created by AWS services rather than the stacks.
 
@@ -14,7 +14,8 @@ This script, in order:
      the S3 Vectors indexes ingestion created are deleted just before
      Foundation (the stack deletes its own Knowledge Base and index)
   3. empties and deletes the kept S3 buckets (every object version)
-  4. deletes the kept DynamoDB tables and the ECR repository
+  4. deletes the kept DynamoDB tables, and the Strands image repository that
+     deployments from before CDK built the image left behind
   5. deletes the Cognito user pool, only if the stack created it
   6. deletes leftover accelerator log groups
   7. deletes the security groups a stack deletion left behind, once nothing holds them
@@ -167,7 +168,7 @@ class Teardown:
         return found
 
     def ecr_exists(self) -> bool:
-        """True if the Strands ECR repository exists."""
+        """True if the old Strands image repository, which older deployments left behind, exists."""
         try:
             self.ecr.describe_repositories(repositoryNames=[self.names.ecr_repository])
             return True

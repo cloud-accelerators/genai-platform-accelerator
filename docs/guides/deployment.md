@@ -74,14 +74,24 @@ aws s3 cp src/eval/golden-dataset.jsonl s3://YOUR_KNOWLEDGE_BUCKET/eval/golden-d
 
 The sample's questions are about an HR policy. Replace it with questions about your own documents; the `/golden-dataset` skill in Claude Code walks through writing one. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds. The `use_cases/` system tests upload the sample when the UseCases stack is deployed and there's no dataset.
 
+## Cleaning up build files
+
+Deploying leaves files behind on your machine and in the account. None of it is needed once a deploy has finished, and each grows with every deploy:
+
+| What | Where | How to clear it |
+|---|---|---|
+| CDK build output: synthesised templates and copies of every asset | `src/infra/cdk.out` (often several hundred MB; not committed) | Delete the folder: `rm -rf src/infra/cdk.out` from the repository root. The next synth or deploy recreates it |
+| Docker images and build cache from bundling the Lambdas and building the Strands image | Docker on your machine | `docker image prune` removes images no container uses, `docker builder prune` the build cache; `docker system df` shows how much each takes |
+| Old Strands container images, one per change to the agent's code | The CDK bootstrap repository in the account | `npx cdk gc`, with a rollback buffer: see [Clearing old images](../runbooks/agentcore-container-deployment.md#clearing-old-images) |
+
 ## Signing in for the first API calls
 
 `{COGNITO_TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so follow [End-to-end smoke test](smoke-test.md) steps 1–2 to create a user and get a token with `src/scripts/get_test_token.py`.
 
 ## Removing a deployment
 
-`cdk destroy` leaves the S3 buckets, DynamoDB tables, ECR repository and Cognito user pool in place on purpose, so data isn't lost by accident. They have fixed names, so a later deploy into the same account fails with "already exists" until they're gone. `src/scripts/teardown_environment.py` removes everything, so you can redeploy from scratch or stop paying for an idle environment.
+`cdk destroy` leaves the S3 buckets, DynamoDB tables and Cognito user pool in place on purpose, so data isn't lost by accident. They have fixed names, so a later deploy into the same account fails with "already exists" until they're gone. `src/scripts/teardown_environment.py` removes everything, so you can redeploy from scratch or stop paying for an idle environment.
 
-It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables, repository and user pool, and leftover log groups. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names come from `appName`, not the environment, so it removes every deployment with that `appName` from the account and Region.
+It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables and user pool, leftover log groups, and the Strands image repository that deployments from before CDK built the image left behind. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names come from `appName`, not the environment, so it removes every deployment with that `appName` from the account and Region.
 
 It first stops running Step Functions executions, such as answers waiting for review, which otherwise hold up deleting the stacks. With `serviceNetwork: "vpc"`, AWS can keep network interfaces in the security groups for a while after the stacks are deleted. The script deletes detached Lambda interfaces itself. The AgentCore Runtime has its own security group, which Foundation keeps when it's deleted, because AgentCore can hold its interfaces for up to 8 hours. The script deletes the group if they're already gone; otherwise it says so and prints the command to delete it later. The group's name is generated, so you can redeploy straight away. See [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).

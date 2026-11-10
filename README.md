@@ -269,7 +269,7 @@ Register them yourself through the API, or deploy the optional UseCases stack, w
 
 ### Removing a deployment
 
-`cdk destroy` keeps the buckets, tables, ECR repository and user pool so no data is lost by accident. To remove everything, so you can redeploy from scratch or stop paying for an idle environment:
+`cdk destroy` keeps the buckets, tables and user pool so no data is lost by accident. To remove everything, so you can redeploy from scratch or stop paying for an idle environment:
 
 ```bash
 python src/scripts/teardown_environment.py dev            # dry run: lists what would be deleted

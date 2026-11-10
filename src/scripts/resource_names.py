@@ -102,7 +102,7 @@ class ResourceNames:
 
     @property
     def ecr_repository(self) -> str:
-        """The ECR repository for the Strands container."""
+        """The ECR repository older deployments used for the Strands container, before CDK built the image."""
         return f"{self.prefix}-strands-runtime"
 
     @property

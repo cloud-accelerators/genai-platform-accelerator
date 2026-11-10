@@ -124,9 +124,15 @@ The bootstrap repository doesn't scan images when they're pushed. To scan every 
 
 ---
 
-## Upgrading from a manually pushed image
+## The old image repository
 
-Deployments created before CDK built the image have an ECR repository, `genai-accelerator-strands-runtime`, that held the image pushed by hand. The Foundation stack keeps it for now, unused, so a deployment can update in the usual stack order; a later release removes it from the stack. Its images can be deleted once the Orchestration stack runs the CDK-built image. The teardown script deletes the repository with the rest of a deployment.
+Deployments created before CDK built the image have an ECR repository, `genai-accelerator-strands-runtime`, that held the image pushed by hand. The Foundation stack no longer manages it, but CloudFormation kept it, with its images, when the stack stopped creating it. Nothing uses it, so delete it:
+
+```bash
+aws ecr delete-repository --region REGION --repository-name genai-accelerator-strands-runtime --force
+```
+
+The teardown script deletes it too, when it removes a deployment.
 
 ---
 
