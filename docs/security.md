@@ -10,7 +10,7 @@ What the AWS GenAI Accelerator secures itself, what it expects from your AWS Lan
 |---|---|
 | Authentication | Cognito JWT, OIDC (any JWKS IdP), IAM SigV4, or API keys — selectable per deployment |
 | Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and the stage has no throttling of its own |
-| Input validation | Rekognition (image moderation), Comprehend (PII detection + language check) |
+| Input validation | Comprehend (PII detection + language check). Rekognition image moderation is built but not yet used: requests can't carry an image yet |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
 | Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |
 | Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |

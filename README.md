@@ -294,7 +294,7 @@ aws-genai-accelerator/
 ├── CLAUDE.md                        ← Claude Code reads this automatically
 ├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
 ├── docs/
-│   ├── architecture/                ← Overview, request flows, data flows, AgentCore features
+│   ├── architecture/                ← Overview, request flows, data flows, AgentCore features, draw.io diagrams
 │   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-022)
 │   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
 │   ├── configuration.md             ← Full configuration reference
