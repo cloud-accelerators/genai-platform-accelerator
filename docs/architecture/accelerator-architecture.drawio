@@ -17,7 +17,7 @@
                     <mxGeometry height="450" width="200" x="692" y="80" as="geometry"/>
                 </mxCell>
                 <mxCell id="box-ai" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0f7f4;strokeColor=#01A88D;fontSize=13;fontStyle=1;fontColor=#01A88D;verticalAlign=top;arcSize=3;" value="AI &amp; Knowledge" vertex="1">
-                    <mxGeometry height="450" width="360" x="924" y="80" as="geometry"/>
+                    <mxGeometry height="468" width="360" x="924" y="80" as="geometry"/>
                 </mxCell>
                 <mxCell id="box-quality" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce4ec;strokeColor=#BC1356;fontSize=13;fontStyle=1;fontColor=#BC1356;verticalAlign=top;arcSize=3;" value="Quality &amp; Human Review" vertex="1">
                     <mxGeometry height="172" width="592" x="692" y="550" as="geometry"/>
@@ -52,7 +52,7 @@
                 <mxCell id="costenforcer" parent="1" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#D45B07;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;" value="Cost Enforcer&#xa;(token budgets)" vertex="1">
                     <mxGeometry height="50" width="50" x="570" y="270" as="geometry"/>
                 </mxCell>
-                <mxCell id="rekog" parent="1" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.rekognition;" value="Rekognition&#xa;(image moderation)" vertex="1">
+                <mxCell id="rekog" parent="1" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.rekognition;" value="Rekognition&#xa;(image moderation · future)" vertex="1">
                     <mxGeometry height="50" width="50" x="420" y="400" as="geometry"/>
                 </mxCell>
                 <mxCell id="comprehend" parent="1" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.comprehend;" value="Comprehend&#xa;(PII + language)" vertex="1">
@@ -74,7 +74,7 @@
                     <mxGeometry height="50" width="50" x="1164" y="145" as="geometry"/>
                 </mxCell>
                 <mxCell id="s3kb" parent="1" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#66BB6A;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;" value="Amazon S3 Vectors&lt;br&gt;(default vector store)" vertex="1">
-                    <mxGeometry height="50" width="50" x="1164" y="395" as="geometry"/>
+                    <mxGeometry height="50" width="50" x="1164" y="380" as="geometry"/>
                 </mxCell>
                 <mxCell id="inboundrag" parent="1" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#D45B07;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;" value="inbound-rag&#xa;(retrieval)" vertex="1">
                     <mxGeometry height="50" width="50" x="1164" y="259" as="geometry"/>
@@ -195,6 +195,17 @@
                         </Array>
                     </mxGeometry>
                 </mxCell>
+                <mxCell id="bedrockkb" parent="1" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.bedrock;" value="Bedrock&#xa;Knowledge Bases" vertex="1">
+                    <mxGeometry height="50" width="50" x="1164" y="460" as="geometry"/>
+                </mxCell>
+                <mxCell id="e-inbound-kb" edge="1" parent="1" source="inboundrag" target="bedrockkb" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.9;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;strokeColor=#66BB6A;strokeWidth=2;fontStyle=1;fontSize=10;dashed=1;" value="&lt;span style=&quot;background-color: light-dark(rgb(224, 247, 244), rgb(237, 237, 237));&quot;&gt;or: Bedrock KB&lt;/span&gt;">
+                    <mxGeometry relative="1" x="0.72" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1262" y="304"/>
+                        </Array>
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
                 <mxCell id="e-inbound-s3" edge="1" parent="1" source="inboundrag" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.7;exitDx=0;exitDy=0;entryX=1;entryY=0.2;entryDx=0;entryDy=0;strokeColor=#66BB6A;strokeWidth=2;fontStyle=1;fontSize=10;" target="s3kb" value="&lt;span style=&quot;background-color: light-dark(rgb(224, 247, 244), rgb(237, 237, 237));&quot;&gt;or: S3 Vectors&lt;/span&gt;">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
@@ -276,7 +287,7 @@
                 <mxCell id="note1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontStyle=2;fontColor=#666666;" value="All Lambdas instrumented: X-Ray tracing · CloudWatch EMF metrics · structured logs (Powertools)" vertex="1">
                     <mxGeometry height="25" width="900" x="300" y="1022" as="geometry"/>
                 </mxCell>
-                <mxCell id="note2" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontStyle=2;fontColor=#666666;" value="Auto model failover: circuit-breaker promotes fallback model when failure count exceeds modelFailoverThreshold · Intelligent Prompt Routing: set bedrockModelId to a routing profile ARN — Bedrock selects the model per prompt transparently" vertex="1">
+                <mxCell id="note2" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=11;fontStyle=2;fontColor=#666666;" value="Auto model failover: circuit-breaker promotes fallback model when failure count exceeds modelFailoverThreshold · Intelligent Prompt Routing: set bedrockModelId to a routing profile ARN — Bedrock selects the model per prompt transparently (non-Claude model families)" vertex="1">
                     <mxGeometry height="25" width="900" x="300" y="1048" as="geometry"/>
                 </mxCell>
                 <mxCell id="key-box" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9f9f9;strokeColor=#999999;verticalAlign=top;arcSize=2;" value="" vertex="1">
