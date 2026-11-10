@@ -129,7 +129,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 ## 💰 Running costs
 
-A rough guide, not a quote: about $22–67/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$66–111 with `vpc`, plus a NAT or other egress), and ~$510–1,070/month for small production at ~5,000 queries/day. OpenSearch Serverless adds at least ~$350/month. Token budgets cap spend before any model is called. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
+A rough guide, not a quote: about $16–100/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$60–145 with `vpc`, plus a NAT or other egress), and ~$1,400–2,800/month for small production at ~5,000 questions a day. Most of it is the AI models, at about $0.015–0.03 for each question they answer. OpenSearch Serverless adds at least ~$350/month. Token budgets cap spend before any model is called. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
 
 ---
 
