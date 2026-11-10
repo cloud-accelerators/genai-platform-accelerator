@@ -35,3 +35,7 @@ This avoids a heavy dependency and works model-agnostically.
 Golden dataset (`eval/golden-dataset.jsonl`) must be curated and expanded as
 new use cases are added. Target: ≥20 Q&A pairs per use case.
 Each metric alert threshold can be tuned per use case via CloudWatch alarm config.
+
+## Updates
+
+- **Update (10-11-2026):** as built, the evaluation doesn't retrieve or ask the use cases. It answers each golden-dataset question from the dataset's own `contexts` with a generic prompt, so context precision and recall score the dataset, not retrieval, and a drop can't point at retrieval as this ADR intends. It also reads one dataset for the whole deployment. Scoring each use case's own retrieval and answers is FR-25's gap in the requirements; this ADR gets an amendment when that's built.
