@@ -1,41 +1,42 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.29 — 10-11-2026
+**Version:** 1.30 — 10-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
 | Version | Date | Requirement change |
 |---|---|---|
-| 1.0 | 15-09-2026 | Original scope: ADR-001–016 and the [design envelope](design-envelope.md) v1.0 |
-| 1.1 | 30-09-2026 | Default models move to EU cross-Region inference profiles (ADR-017) |
-| 1.2 | 04-10-2026 | Agent Skills for Strands proposed (ADR-018, FR-73) |
-| 1.3 | 03-11-2026 | Bedrock Knowledge Bases become a backend each use case can choose (ADR-019) |
-| 1.4 | 04-11-2026 | `bedrock-agent` runtime removed; AgentCore harness runtime added (ADR-020, FR-41) |
-| 1.5 | 06-11-2026 | Requirements written up as this document, replacing the README roadmap; resources and stacks named after `appName`; gaps found in the code added as FR-39, FR-50, FR-64 and FR-66 |
-| 1.6 | 06-11-2026 | Requirements numbered in one sequence with no phase in the ID (FR-1 … FR-74, NFR-1 … NFR-18); this document is the roadmap, and roadmap numbers are retired |
-| 1.7 | 06-11-2026 | Every requirement's description rewritten as what the platform must do, why, and for open ones the gap; no requirement added, removed or reprioritised |
-| 1.8 | 06-11-2026 | Added from a review of the docs against the code: FR-75 (private deployment with no internet egress), FR-76 (load test), FR-77 (restore procedure), FR-78 (semantic cache beyond ~5,000 entries) |
-| 1.9 | 06-11-2026 | Added FR-79 (pluggable vector store extension point) and FR-80 (other vector stores through a Bedrock Knowledge Base); shipping further stores stays out of scope |
-| 1.10 | 06-11-2026 | Added FR-81 (image input in questions): pre-validation's Rekognition check exists but no request can carry an image. FR-40 creates the Rekognition endpoint only with image input |
-| 1.11 | 06-11-2026 | Added FR-82 (multi-page scanned PDFs): Textract OCR reads single-page scans only |
-| 1.12 | 06-11-2026 | Added FR-83 (use case access control, before first real users), FR-84 (end-user feedback), FR-85 (upgrading a deployment), FR-86 (users' access to their own data) and FR-87 (cost per use case) |
-| 1.13 | 07-11-2026 | Internal and external use cases in one deployment (ADR-022): added FR-88 (capacity settings and quotas, before first real users), FR-89 to FR-96 and NFR-19; NFR-7 restated as load; FR-76 (load test) moved to Phase B; FR-44 raised to High |
-| 1.14 | 07-11-2026 | NFR-7 raised from 50 to 200 use cases, limited by operating them rather than storage; FR-25 (nightly evaluation) set to Partial, since it scores one dataset, not each use case; added FR-97 (delegated use case administration) |
-| 1.15 | 07-11-2026 | Gaps for external use cases (ADR-022): added FR-98 (AI disclosure) and FR-99 (erasing all of a user's data); FR-48 and FR-59 raised to High, with FR-59 moved to Phase C; FR-52 raised to Medium; FR-60 covers targets per audience |
-| 1.16 | 07-11-2026 | Rows in every table put in ID order; no requirement added, removed or reprioritised |
-| 1.17 | 08-11-2026 | FR-27 no longer calls the audit log immutable: records expire after 90 days and the platform's Lambdas can change them. Tamper-proof records stay FR-57; no requirement added, removed or reprioritised |
-| 1.18 | 09-11-2026 | Added FR-100 (caller identity behind the internal ALB): in `private-alb-waf`, every user signed in at the ALB counts as one caller. FR-31 set to Partial |
-| 1.19 | 09-11-2026 | Added FR-101 (every Lambda and the AgentCore Runtime in the VPC): `serviceNetwork: "vpc"` left the Knowledge and Observability Lambdas and the AgentCore Runtime outside it |
-| 1.20 | 09-11-2026 | Added FR-102 (keeping the AgentCore Runtime out of the VPC) and FR-103 (each use case choosing its agent's network) |
-| 1.21 | 09-11-2026 | Added FR-104 (private and custom models) |
-| 1.22 | 09-11-2026 | Added FR-105 (system tests against a deployed environment) |
-| 1.23 | 09-11-2026 | Added FR-106 (budgets for each customer), needed before the first external use case |
-| 1.24 | 10-11-2026 | FR-96 now includes an OpenAPI spec as the API contract, kept in step with the stacks and handlers by tests |
-| 1.25 | 10-11-2026 | FR-25 (nightly evaluation) raised to High: its gap now records that the evaluation doesn't query the use cases, so it can't detect retrieval, document or prompt problems, with the agreed approach |
-| 1.26 | 10-11-2026 | Glossary adds RAGAS; no requirement added, removed or reprioritised |
-| 1.27 | 10-11-2026 | FR-25's approach adds deciding between the platform's own metric prompts and the RAGAS library; glossary's RAGAS entry says what the evaluation checks as built |
-| 1.28 | 10-11-2026 | FR-25's approach: one evaluation engine by default, the other offered as an `evaluationMode` value only for a concrete need |
-| 1.29 | 10-11-2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes); requirement numbers taken out of the glossary and sections 6, 9 and 10; glossary rewritten in plain English, adding RAG |
+| 1.0 | 15&#8209;09&#8209;2026 | Original scope: ADR-001–016 and the [design envelope](design-envelope.md) v1.0 |
+| 1.1 | 30&#8209;09&#8209;2026 | Default models move to EU cross-Region inference profiles (ADR-017) |
+| 1.2 | 04&#8209;10&#8209;2026 | Agent Skills for Strands proposed (ADR-018, FR-73) |
+| 1.3 | 03&#8209;11&#8209;2026 | Bedrock Knowledge Bases become a backend each use case can choose (ADR-019) |
+| 1.4 | 04&#8209;11&#8209;2026 | `bedrock-agent` runtime removed; AgentCore harness runtime added (ADR-020, FR-41) |
+| 1.5 | 06&#8209;11&#8209;2026 | Requirements written up as this document, replacing the README roadmap; resources and stacks named after `appName`; gaps found in the code added as FR-39, FR-50, FR-64 and FR-66 |
+| 1.6 | 06&#8209;11&#8209;2026 | Requirements numbered in one sequence with no phase in the ID (FR-1 … FR-74, NFR-1 … NFR-18); this document is the roadmap, and roadmap numbers are retired |
+| 1.7 | 06&#8209;11&#8209;2026 | Every requirement's description rewritten as what the platform must do, why, and for open ones the gap; no requirement added, removed or reprioritised |
+| 1.8 | 06&#8209;11&#8209;2026 | Added from a review of the docs against the code: FR-75 (private deployment with no internet egress), FR-76 (load test), FR-77 (restore procedure), FR-78 (semantic cache beyond ~5,000 entries) |
+| 1.9 | 06&#8209;11&#8209;2026 | Added FR-79 (pluggable vector store extension point) and FR-80 (other vector stores through a Bedrock Knowledge Base); shipping further stores stays out of scope |
+| 1.10 | 06&#8209;11&#8209;2026 | Added FR-81 (image input in questions): pre-validation's Rekognition check exists but no request can carry an image. FR-40 creates the Rekognition endpoint only with image input |
+| 1.11 | 06&#8209;11&#8209;2026 | Added FR-82 (multi-page scanned PDFs): Textract OCR reads single-page scans only |
+| 1.12 | 06&#8209;11&#8209;2026 | Added FR-83 (use case access control, before first real users), FR-84 (end-user feedback), FR-85 (upgrading a deployment), FR-86 (users' access to their own data) and FR-87 (cost per use case) |
+| 1.13 | 07&#8209;11&#8209;2026 | Internal and external use cases in one deployment (ADR-022): added FR-88 (capacity settings and quotas, before first real users), FR-89 to FR-96 and NFR-19; NFR-7 restated as load; FR-76 (load test) moved to Phase B; FR-44 raised to High |
+| 1.14 | 07&#8209;11&#8209;2026 | NFR-7 raised from 50 to 200 use cases, limited by operating them rather than storage; FR-25 (nightly evaluation) set to Partial, since it scores one dataset, not each use case; added FR-97 (delegated use case administration) |
+| 1.15 | 07&#8209;11&#8209;2026 | Gaps for external use cases (ADR-022): added FR-98 (AI disclosure) and FR-99 (erasing all of a user's data); FR-48 and FR-59 raised to High, with FR-59 moved to Phase C; FR-52 raised to Medium; FR-60 covers targets per audience |
+| 1.16 | 07&#8209;11&#8209;2026 | Rows in every table put in ID order; no requirement added, removed or reprioritised |
+| 1.17 | 08&#8209;11&#8209;2026 | FR-27 no longer calls the audit log immutable: records expire after 90 days and the platform's Lambdas can change them. Tamper-proof records stay FR-57; no requirement added, removed or reprioritised |
+| 1.18 | 09&#8209;11&#8209;2026 | Added FR-100 (caller identity behind the internal ALB): in `private-alb-waf`, every user signed in at the ALB counts as one caller. FR-31 set to Partial |
+| 1.19 | 09&#8209;11&#8209;2026 | Added FR-101 (every Lambda and the AgentCore Runtime in the VPC): `serviceNetwork: "vpc"` left the Knowledge and Observability Lambdas and the AgentCore Runtime outside it |
+| 1.20 | 09&#8209;11&#8209;2026 | Added FR-102 (keeping the AgentCore Runtime out of the VPC) and FR-103 (each use case choosing its agent's network) |
+| 1.21 | 09&#8209;11&#8209;2026 | Added FR-104 (private and custom models) |
+| 1.22 | 09&#8209;11&#8209;2026 | Added FR-105 (system tests against a deployed environment) |
+| 1.23 | 09&#8209;11&#8209;2026 | Added FR-106 (budgets for each customer), needed before the first external use case |
+| 1.24 | 10&#8209;11&#8209;2026 | FR-96 now includes an OpenAPI spec as the API contract, kept in step with the stacks and handlers by tests |
+| 1.25 | 10&#8209;11&#8209;2026 | FR-25 (nightly evaluation) raised to High: its gap now records that the evaluation doesn't query the use cases, so it can't detect retrieval, document or prompt problems, with the agreed approach |
+| 1.26 | 10&#8209;11&#8209;2026 | Glossary adds RAGAS; no requirement added, removed or reprioritised |
+| 1.27 | 10&#8209;11&#8209;2026 | FR-25's approach adds deciding between the platform's own metric prompts and the RAGAS library; glossary's RAGAS entry says what the evaluation checks as built |
+| 1.28 | 10&#8209;11&#8209;2026 | FR-25's approach: one evaluation engine by default, the other offered as an `evaluationMode` value only for a concrete need |
+| 1.29 | 10&#8209;11&#8209;2026 | Added FR-107 (cache freshness per use case: a lifetime per use case, and clearing cached answers when knowledge changes); requirement numbers taken out of the glossary and sections 6, 9 and 10; glossary rewritten in plain English, adding RAG |
+| 1.30 | 10&#8209;11&#8209;2026 | Glossary in alphabetical order, and version dates kept on one line; no requirement added, removed or reprioritised |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -49,25 +50,25 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 
 Each term is explained in plain English. Where the requirements use a technical name for it, that name is in brackets.
 
-- **Use case**: one assistant built on the platform, such as an HR helpdesk or a contract reviewer. Each has its own instructions, documents and settings, and can be added or changed without redeploying the platform. Most rules in this document apply per use case, so it's the unit everything else is described in.
-- **RAG (retrieval-augmented generation)**: answering a question by first searching a set of documents, then having the AI model write the answer from what it found. It keeps answers based on your own material rather than the model's general knowledge, and lets each answer show its sources.
-- **Runtime**: the way a use case works out its answers. Simple RAG searches its documents and answers straight away; a Strands agent works in steps and can use tools, such as other systems, to reach an answer; a pipeline passes a question through several use cases in turn, each building on the last. It lets each use case work the way it needs to without new code.
-- **Runtime router**: the single front door every question passes through. It checks who's asking, whether they're within budget and whether the question is acceptable, then hands it to the right use case. Because there's only one way in, every check happens on every question.
+- **Audience and data class**: two labels each use case carries: who it's for (staff, or customers, partners and the public) and how sensitive its answers are (general, personal, or special-category data such as health). They decide which protections the platform applies, so a customer-facing or health assistant gets stricter controls than a staff FAQ (ADR-022).
+- **Circuit breaker and failover**: switches that change how the platform behaves without a redeploy. The main one moves to a backup AI model when the usual one keeps failing, so a problem with one model doesn't stop the service.
+- **Correction**: a better answer written by a reviewer. It's added to the use case's documents, so the same question gets the right answer next time.
+- **Deployment name (`appName`)**: the name of one installation of the platform. Every part of the installation is named after it, which keeps installations apart and makes their parts easy to find. Each AWS account holds one installation.
+- **Golden dataset**: an exam paper for a use case: questions and their correct answers, written by someone who knows its documents. The nightly evaluation marks against it, to spot answer quality slipping over time.
+- **Guardrail**: rules checked on every question and answer: topics that are off limits, personal details to hide, attempts to trick the AI into ignoring its instructions, and answers the documents don't back up. It's a safety net that works the same way for every use case.
+- **Human review (HITL, human in the loop)**: when the judge's mark is too low, the answer goes to a human expert, who approves it, corrects it or rejects it. People handle the answers the AI isn't sure about.
 - **Immediate and delayed answers (sync and async)**: a Simple RAG use case answers within the same request, like loading a web page. Agents and pipelines can take longer than a web request is allowed to wait, so the app gets a reference number straight away and the answer follows when it's ready, either sent to the app or collected by it. Apps that use both kinds of use case have to handle both.
 - **Judge**: a second AI model that marks every answer from 1 to 5 against the documents it came from, before the user sees it. It catches answers the sources don't support.
-- **Human review (HITL, human in the loop)**: when the judge's mark is too low, the answer goes to a human expert, who approves it, corrects it or rejects it. People handle the answers the AI isn't sure about.
-- **Correction**: a better answer written by a reviewer. It's added to the use case's documents, so the same question gets the right answer next time.
+- **Pre-validation**: quick checks on a question before any AI model sees it, such as whether it's in a supported language. It turns away unsuitable questions before they cost anything.
+- **RAG (retrieval-augmented generation)**: answering a question by first searching a set of documents, then having the AI model write the answer from what it found. It keeps answers based on your own material rather than the model's general knowledge, and lets each answer show its sources.
+- **RAGAS** (short for Retrieval Augmented Generation Assessment): a widely used, open-source way of marking an assistant's answers against a golden dataset, with a second AI model as the marker. It scores four things: did the search find what the correct answer needs, was what it found relevant, does the answer stick to what was found, and does it address the question. The platform calculates its own version of these four scores. As built, it marks answers the AI model gives from the passages written in the golden dataset, rather than from a live search of the use case's documents (ADR-005).
+- **Runtime**: the way a use case works out its answers. Simple RAG searches its documents and answers straight away; a Strands agent works in steps and can use tools, such as other systems, to reach an answer; a pipeline passes a question through several use cases in turn, each building on the last. It lets each use case work the way it needs to without new code.
+- **Runtime router**: the single front door every question passes through. It checks who's asking, whether they're within budget and whether the question is acceptable, then hands it to the right use case. Because there's only one way in, every check happens on every question.
 - **Semantic cache**: a store of answers already given, matched by meaning rather than exact wording, so "how much holiday do I get?" can reuse the answer to "what's my annual leave?". Each use case has its own. Repeat questions are answered almost instantly, at no AI model cost.
-- **Audience and data class**: two labels each use case carries: who it's for (staff, or customers, partners and the public) and how sensitive its answers are (general, personal, or special-category data such as health). They decide which protections the platform applies, so a customer-facing or health assistant gets stricter controls than a staff FAQ (ADR-022).
 - **Session**: one person's conversation with one use case. It lets the assistant understand a follow-up question, such as "and for part-time staff?", in the light of what was asked before.
 - **Token budget**: a daily limit on how much AI model use is allowed, overall, per person and per use case. AI models are paid for by the amount of text they read and write, counted in tokens, so budgets stop one person or assistant running up an unexpected bill.
-- **Circuit breaker and failover**: switches that change how the platform behaves without a redeploy. The main one moves to a backup AI model when the usual one keeps failing, so a problem with one model doesn't stop the service.
-- **Guardrail**: rules checked on every question and answer: topics that are off limits, personal details to hide, attempts to trick the AI into ignoring its instructions, and answers the documents don't back up. It's a safety net that works the same way for every use case.
-- **Pre-validation**: quick checks on a question before any AI model sees it, such as whether it's in a supported language. It turns away unsuitable questions before they cost anything.
+- **Use case**: one assistant built on the platform, such as an HR helpdesk or a contract reviewer. Each has its own instructions, documents and settings, and can be added or changed without redeploying the platform. Most rules in this document apply per use case, so it's the unit everything else is described in.
 - **Vector store and knowledge index**: where a use case's documents are kept so they can be searched by meaning, not just by matching words. Documents are split into short passages, each stored with a numeric summary of its meaning; a use case's knowledge index is its own section of the store. How well this search works limits how good the answers can be. The platform can use one of three AWS services for it: S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases.
-- **Golden dataset**: an exam paper for a use case: questions and their correct answers, written by someone who knows its documents. The nightly evaluation marks against it, to spot answer quality slipping over time.
-- **RAGAS** (short for Retrieval Augmented Generation Assessment): a widely used, open-source way of marking an assistant's answers against a golden dataset, with a second AI model as the marker. It scores four things: did the search find what the correct answer needs, was what it found relevant, does the answer stick to what was found, and does it address the question. The platform calculates its own version of these four scores. As built, it marks answers the AI model gives from the passages written in the golden dataset, rather than from a live search of the use case's documents (ADR-005).
-- **Deployment name (`appName`)**: the name of one installation of the platform. Every part of the installation is named after it, which keeps installations apart and makes their parts easy to find. Each AWS account holds one installation.
 
 ## 1. Vision
 
