@@ -39,7 +39,7 @@ Claude models need Anthropic's one-time use-case form, and an admin with AWS Mar
 
 Each stack depends on the one before it, so they deploy in order: Foundation, Security, Knowledge, Orchestration, Observability.
 
-Between Foundation and Security, push the Strands agent's container image. The Orchestration stack's AgentCore Runtime runs the Strands agent from that image, and Foundation creates the ECR repository it lives in. Building it needs Docker running, and on an x86 machine add `--platform linux/arm64` to `docker build`. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image and updating it later.
+The Orchestration stack's AgentCore Runtime runs the Strands agent from a container image, which `cdk deploy` builds from `src/services/runtimes/strands` and pushes to the CDK bootstrap repository (`cdk-hnb659fds-container-assets-ACCOUNT-REGION`). The image is tagged with a hash of its contents, so a change to the agent's code rolls out with the next Orchestration deploy. Docker must be running, as it already must for the Lambdas that are bundled in Docker. AgentCore runs ARM64 images: that's native on an Apple silicon Mac, and an x86 machine needs Docker's ARM64 emulation, which Docker Desktop includes. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image, rolling back and clearing old images.
 
 The `GenaiAcceleratorUseCases-dev` stack is optional and not for production: it deploys the example use cases (README step 9).
 

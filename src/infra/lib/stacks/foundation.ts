@@ -45,7 +45,6 @@ export interface FoundationOutputs {
   ingestionQueue: sqs.Queue;
   feedbackQueue: sqs.Queue;
   // AgentCore
-  strandsEcrRepo: ecr.Repository;
   agentcoreMemoryId: string;
   agentcoreMemoryArn: string;
   // S3 Vectors (set for s3vectors, and for bedrock-kb when this stack creates the KB)
@@ -206,16 +205,20 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: collection.attrCollectionEndpoint, exportName: names.name("opensearch-endpoint") });
     }
 
-    // ── ECR: Strands AgentCore Runtime container image ───────────────────────
-    // Build and push the container from services/runtimes/strands/ before first deploy.
-    // Run: docker build -t accelerator-strands-runtime ./src/services/runtimes/strands
-    //      docker push {account}.dkr.ecr.{region}.amazonaws.com/accelerator-strands-runtime:latest
+    // ── ECR: former home of the Strands container image ──────────────────────
+    // No longer used: Orchestration now builds the image as a CDK asset in the
+    // bootstrap repository. Kept, with the two exports Orchestration used to
+    // import, so a deployment updating from the manual-push version can deploy
+    // in the usual order (CloudFormation won't remove an export still in use).
+    // A later release removes the repository and these exports.
     const strandsEcrRepo = new ecr.Repository(this, "StrandsRuntimeRepo", {
       repositoryName: names.name("strands-runtime"),
       removalPolicy: cdk.RemovalPolicy.RETAIN,
       imageScanOnPush: true,
       lifecycleRules: [{ maxImageCount: 5, description: "Keep last 5 images" }],
     });
+    this.exportValue(strandsEcrRepo.repositoryArn);
+    this.exportValue(strandsEcrRepo.repositoryName);
 
     // ── AgentCore Memory: long-term conversation extraction ──────────────────
     // Extracts user preferences, session summaries, and factual knowledge across
@@ -415,7 +418,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       ingestionQueue,
       feedbackQueue,
       wsConnectionsTable,
-      strandsEcrRepo,
       agentcoreMemoryId: agentcoreMemory.memoryId,
       agentcoreMemoryArn: agentcoreMemory.memoryArn,
       s3VectorBucketName,

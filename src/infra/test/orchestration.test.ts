@@ -1,8 +1,10 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import * as cdk from 'aws-cdk-lib';
+import * as cxapi from 'aws-cdk-lib/cx-api';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
-import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
@@ -25,7 +27,7 @@ import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
 //     (the stack creates them itself via AcceleratorApi).
 //   - knowledgeHelper: real CDK constructs (Lambda + SQS) used in SFN definition.
 //     The grants add IAM policies inside orchStack; no reverse dependency.
-function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
+function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): AcceleratorOrchestrationStack {
   const app = new cdk.App();
 
   // Foundation helper — all resources imported from explicit names/attributes.
@@ -83,9 +85,6 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
     wsConnectionsTable: dynamodb.Table.fromTableName(
       foundationHelper, 'WsTable', 'accelerator-ws-connections',
     ) as unknown as dynamodb.Table,
-    strandsEcrRepo: ecr.Repository.fromRepositoryName(
-      foundationHelper, 'StrandsEcr', 'accelerator-strands-runtime',
-    ) as unknown as ecr.Repository,
     openSearchCollectionArn:      `arn:aws:aoss:${REGION}:${ACCOUNT}:collection/mock`,
     openSearchCollectionEndpoint: 'https://mock.aoss.amazonaws.com',
     executeApiVpcEndpointId:      'vpce-mock',
@@ -141,7 +140,11 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
     knowledgeOutputs:   ko,
   });
 
-  return Template.fromStack(orchStack);
+  return orchStack;
+}
+
+function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
+  return Template.fromStack(buildStack(configOverrides));
 }
 
 describe('AcceleratorOrchestrationStack', () => {
@@ -764,20 +767,43 @@ describe('AcceleratorOrchestrationStack Step Functions throttle retries', () => 
     });
 });
 
-describe('AcceleratorOrchestrationStack Strands image check', () => {
-  const template = build();
+describe('AcceleratorOrchestrationStack Strands container image', () => {
+  const stack = buildStack();
+  const template = Template.fromStack(stack);
+  const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
+  const containerUri = JSON.stringify(runtime.Properties.AgentRuntimeArtifact.ContainerConfiguration.ContainerUri);
+  // The stack's asset manifest lists the images cdk deploy builds and pushes
+  const assembly = cdk.Stage.of(stack)!.synth();
+  const manifest = assembly.artifacts.find(a => a instanceof cxapi.AssetManifestArtifact
+    && a.id.startsWith(stack.artifactId)) as cxapi.AssetManifestArtifact;
+  const images = Object.entries(JSON.parse(fs.readFileSync(manifest.file, 'utf8')).dockerImages ?? {}) as [string, any][];
 
-  it('looks up the latest image in the Strands repository', () => {
-    const [check] = Object.values(template.findResources('Custom::AcceleratorStrandsImageCheck')) as any[];
-    const create = JSON.stringify(check.Properties.Create);
-    expect(create).toContain('describeImages');
-    expect(create).toContain('latest');
+  it('builds the image during cdk deploy, into the CDK bootstrap repository', () => {
+    expect(images).toHaveLength(1);
+    expect(containerUri).toContain('container-assets');
   });
 
-  it('runs before the AgentCore Runtime is created', () => {
-    const [runtime] = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime')) as any[];
-    const checkId = Object.keys(template.findResources('Custom::AcceleratorStrandsImageCheck'))[0];
-    expect(runtime.DependsOn).toContain(checkId);
+  it('tags the image by its contents, not latest, so a code change rolls out', () => {
+    const [hash, image] = images[0];
+    const tag = (Object.values(image.destinations)[0] as any).imageTag;
+    expect(tag).toBe(hash);
+    expect(containerUri).toContain(hash);
+    expect(containerUri).not.toContain(':latest');
+  });
+
+  it('builds for ARM64, which AgentCore runs', () => {
+    expect(images[0][1].source.platform).toBe('linux/arm64');
+  });
+
+  it('leaves tests and Python caches out of the image, so running the tests changes nothing', () => {
+    const staged = fs.readdirSync(path.join(assembly.directory, images[0][1].source.directory));
+    expect(staged).toEqual(expect.arrayContaining(['Dockerfile', 'requirements.txt', 'src']));
+    expect(staged).not.toContain('tests');
+    expect(staged).not.toContain('example-research-agent.py');
+  });
+
+  it('no longer waits for a hand-pushed image', () => {
+    expect(Object.keys(template.findResources('Custom::AcceleratorStrandsImageCheck'))).toHaveLength(0);
   });
 });
 
