@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.4.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.3.0...v0.4.0) (2026-11-10)
+
+
+### Features
+
+* add system tests for human review, failures, the network mode and the example use cases ([#167](https://github.com/porteri101/aws-genai-accelerator/issues/167)) ([9b91da7](https://github.com/porteri101/aws-genai-accelerator/commit/9b91da783362f5f85932d849c01dbd9b317dcc78))
+* add system tests that run against a deployed environment, and a testing guide ([#164](https://github.com/porteri101/aws-genai-accelerator/issues/164)) ([58ca21d](https://github.com/porteri101/aws-genai-accelerator/commit/58ca21d6ec5b04db8369ee918bfe7d2c22454897))
+* build the Strands container image in cdk deploy ([#190](https://github.com/porteri101/aws-genai-accelerator/issues/190)) ([23e6e16](https://github.com/porteri101/aws-genai-accelerator/commit/23e6e16f079eb0a332728b57cf1ecd16628cd365))
+* **foundation:** create VPC interface endpoints only when a setting uses them ([#144](https://github.com/porteri101/aws-genai-accelerator/issues/144)) ([5ce1b14](https://github.com/porteri101/aws-genai-accelerator/commit/5ce1b14327ee07d1885652851fd30b20161ebd22))
+* **infra:** add agentcoreInVpc to keep the AgentCore Runtime out of the VPC ([#154](https://github.com/porteri101/aws-genai-accelerator/issues/154)) ([56948b1](https://github.com/porteri101/aws-genai-accelerator/commit/56948b19d45de74f0b79229ccc84b796d06c82eb))
+* **infra:** add serviceNetwork "public" to run the Lambdas outside a VPC ([#145](https://github.com/porteri101/aws-genai-accelerator/issues/145)) ([f69e415](https://github.com/porteri101/aws-genai-accelerator/commit/f69e415de8a5cf3d555e6a59b32d6f9eb6be75dd))
+* **infra:** run every Lambda and the AgentCore Runtime in the VPC with serviceNetwork "vpc" ([#149](https://github.com/porteri101/aws-genai-accelerator/issues/149)) ([612df67](https://github.com/porteri101/aws-genai-accelerator/commit/612df6745c1033356bc3e1ed724c36c8af5f600f))
+
+
+### Bug Fixes
+
+* give the AgentCore Runtime its own security group, kept when Foundation is deleted ([#176](https://github.com/porteri101/aws-genai-accelerator/issues/176)) ([a3d8660](https://github.com/porteri101/aws-genai-accelerator/commit/a3d8660aee9d7281a9d59d4997617cf8024e7e60))
+* grant Textract to the ingestion Lambda, which uses it, not pre-validation ([#126](https://github.com/porteri101/aws-genai-accelerator/issues/126)) ([7124940](https://github.com/porteri101/aws-genai-accelerator/commit/7124940bbdb52eb183470a3260cc2918c285c314))
+* keep cached answers in the conversation, and document token budgets ([#168](https://github.com/porteri101/aws-genai-accelerator/issues/168)) ([6eb4017](https://github.com/porteri101/aws-genai-accelerator/commit/6eb40178755dcac7458e9bbd9cf2b5614345aa4c))
+* keep CloudFormation template text ASCII and finish the FR-40 docs ([#146](https://github.com/porteri101/aws-genai-accelerator/issues/146)) ([026a62a](https://github.com/porteri101/aws-genai-accelerator/commit/026a62a7f0d00e44fd4d49029b7f56c20792964f))
+* let the nightly evaluation publish its scores, and test it on every deploy ([#178](https://github.com/porteri101/aws-genai-accelerator/issues/178)) ([59d729a](https://github.com/porteri101/aws-genai-accelerator/commit/59d729aba02b9a16dc0e26417cef2b26c4e1c669))
+* list every use case in GET /registry, sorted by display name ([#132](https://github.com/porteri101/aws-genai-accelerator/issues/132)) ([8ab1c9e](https://github.com/porteri101/aws-genai-accelerator/commit/8ab1c9eba6f9510e3fca77982bdaed8dd87f85f7))
+* make the evaluation thresholds a setting, and drop the unused evaluation Lambda ([#179](https://github.com/porteri101/aws-genai-accelerator/issues/179)) ([bd79ab3](https://github.com/porteri101/aws-genai-accelerator/commit/bd79ab320a96b15c648b5d9e5463e6baa70e37ed))
+* never serve a semantic cache answer after its TTL ([#186](https://github.com/porteri101/aws-genai-accelerator/issues/186)) ([1714311](https://github.com/porteri101/aws-genai-accelerator/commit/1714311eafd2ae67f265715df1056d5858b6d268))
+* **orchestration:** jitter every Step Functions retry and stop repeating tasks that may have started ([#161](https://github.com/porteri101/aws-genai-accelerator/issues/161)) ([9436f20](https://github.com/porteri101/aws-genai-accelerator/commit/9436f20346a4a2b22ccbcd14c9d2ed03a23919b1))
+* **orchestration:** retry Step Functions Lambda tasks that Lambda throttles ([#159](https://github.com/porteri101/aws-genai-accelerator/issues/159)) ([ad738f9](https://github.com/porteri101/aws-genai-accelerator/commit/ad738f98ca6394d69bd6e1af3a426075a1260b1b))
+* refuse quoted true/false settings, check the Strands image before the Runtime, and skip a doomed teardown retry ([#156](https://github.com/porteri101/aws-genai-accelerator/issues/156)) ([b0db058](https://github.com/porteri101/aws-genai-accelerator/commit/b0db058b0300278abeabd163ef59f2ade3ea120a))
+* **scripts:** let the teardown finish when AWS still holds the security group, and add a runbook ([#153](https://github.com/porteri101/aws-genai-accelerator/issues/153)) ([04af836](https://github.com/porteri101/aws-genai-accelerator/commit/04af836143391f383a58f762734c2b2c02dea631))
+* **shared:** retry runtime invokes that Lambda or AgentCore throttles ([#158](https://github.com/porteri101/aws-genai-accelerator/issues/158)) ([b256f14](https://github.com/porteri101/aws-genai-accelerator/commit/b256f145baa782dfc93a7b75291cdea8e5e070b7))
+* **simple-rag:** let a pipeline step with no documents work from the earlier steps ([#157](https://github.com/porteri101/aws-genai-accelerator/issues/157)) ([8fc3dde](https://github.com/porteri101/aws-genai-accelerator/commit/8fc3ddeee351d9b2abb3d77e1e78067cdb7213f5))
+
 ## [0.3.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.2.0...v0.3.0) (2026-11-06)
 
 
