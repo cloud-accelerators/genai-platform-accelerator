@@ -152,28 +152,29 @@ See [ADR-007](adr/ADR-007-s3-vectors-pluggable-store.md) for the stale-chunk del
 
 ## Evaluation Pipeline
 
-RAG quality can degrade silently — a new document added to the knowledge base can push a previously well-ranked chunk down, a system prompt change can shift response style, or embedding model drift can reduce retrieval precision. None of these show up as errors; the platform keeps serving responses, but the answers get worse.
+Runs nightly via an EventBridge schedule, in the Observability stack's `model-eval` Lambda. For each question in the golden dataset, it has the model (`bedrockModelId`) answer from the passages written in the dataset, then has the judge model (`judgeModelId`) score four RAGAS-style metrics: faithfulness, answer relevancy, context precision and context recall. It publishes the scores to CloudWatch, where alarms fire when one drops below its `evaluationThresholds` value, and emails the scores below threshold.
 
-The evaluation pipeline catches this by running a fixed set of known-good Q&A pairs through the live retrieval and generation stack every night, scoring each answer with `llm-judge`, and emitting the results to CloudWatch. Alarms fire when faithfulness or relevancy drop below threshold, giving the team an early signal before users notice.
-
-Runs nightly via an EventBridge schedule. Scores against the golden dataset using RAGAS-style metrics (faithfulness, relevancy, precision, recall).
+It doesn't query the use cases, so it tracks how well the model answers from given passages, not a use case's retrieval, documents or prompt ([what the scores measure](../runbooks/ragas-evaluation.md#what-the-scores-measure)).
 
 ```mermaid
 flowchart LR
     EB(["EventBridge\nnightly schedule"])
-    GD(["eval/golden-dataset.jsonl\n(Q&A pairs per use case)"])
+    GD(["eval/golden-dataset.jsonl\n(questions, correct answers, passages)"])
 
-    subgraph evaluation ["evaluation Lambda"]
-        Run["Run each Q&A pair\nthrough inbound-rag + Bedrock"]
-        Score["Score with llm-judge\n(faithfulness · relevancy\nprecision · recall)"]
-        Emit["Emit CloudWatch metrics\n(EMF)"]
+    subgraph evaluation ["model-eval Lambda"]
+        Run["Answer each question\nfrom its passages (Bedrock)"]
+        Score["Score with the judge model\n(faithfulness · relevancy\nprecision · recall)"]
+        Emit["Publish scores\n(PutMetricData)"]
     end
 
     CW[("CloudWatch\ndashboard + alarms")]
+    SNS(["Alerts topic\n(email)"])
 
     EB --> evaluation
     GD --> evaluation
     Run --> Score --> Emit --> CW
+    Score -->|below threshold| SNS
+    CW -->|alarm| SNS
 ```
 
-Golden dataset lives in `eval/golden-dataset.jsonl` — 8 Q&A pairs (4 × cfo-assistant, 4 × hr-assistant) in RAGAS JSONL format. Add new pairs when adding use cases or changing system prompts.
+The sample golden dataset in `src/eval/golden-dataset.jsonl` has 4 questions for hr-assistant; deployments upload their own to `eval/golden-dataset.jsonl` in the knowledge bucket.

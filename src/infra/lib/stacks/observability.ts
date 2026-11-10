@@ -10,7 +10,7 @@ import * as logs from "aws-cdk-lib/aws-logs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig } from "../config";
+import { AcceleratorConfig, evaluationThresholds } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -182,6 +182,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     // ── Scheduled evaluation (nightly) ──────────────────────────────────────
     const evalMode = config.evaluationMode ?? "ragas";
+    const thresholds = evaluationThresholds(config);
     // The evaluation scores' Environment dimension, which the alarms below match
     const environment = props.tags.Environment ?? "dev";
     const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
@@ -231,6 +232,15 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         JUDGE_MODEL_ID:      config.judgeModelId,
         // Answer relevancy compares the question with ones generated from the answer
         EMBEDDING_MODEL_ID:  config.embeddingModelId,
+        // The scores below which it emails; the alarms below use the same
+        EVAL_THRESHOLDS:     JSON.stringify({
+          faithfulness: thresholds.faithfulness, answer_relevancy: thresholds.answerRelevancy,
+          context_precision: thresholds.contextPrecision, context_recall: thresholds.contextRecall,
+        }),
+        // invoke_model counts Bedrock failures there for the circuit breaker
+        COST_BUDGET_TABLE:   fo.costBudgetTable.tableName,
+        // Bedrock evaluation job and dataset names start with it
+        RESOURCE_PREFIX:     names.prefix,
         KNOWLEDGE_BUCKET:    fo.knowledgeBucket.bucketName,
         METRICS_TABLE:       fo.metricsTable.tableName,
         EVAL_DATASET_S3_KEY: config.goldenDatasetS3Key,
@@ -247,6 +257,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
     fo.knowledgeBucket.grantRead(modelEvalFn);
     fo.metricsTable.grantReadWriteData(modelEvalFn);
+    fo.costBudgetTable.grantWriteData(modelEvalFn);
     alertTopic.grantPublish(modelEvalFn);
     // The scores go to CloudWatch with PutMetricData, not Powertools' log
     // format, so the alarms below get them as 0-1 values
@@ -341,7 +352,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     const evalNs = EVAL_METRICS_NAMESPACE;
     const evalMetrics = ["Faithfulness","AnswerRelevancy","ContextPrecision","ContextRecall"];
     const evalThresholds: Record<string, number> = {
-      Faithfulness: 0.75, AnswerRelevancy: 0.70, ContextPrecision: 0.65, ContextRecall: 0.65,
+      Faithfulness: thresholds.faithfulness, AnswerRelevancy: thresholds.answerRelevancy,
+      ContextPrecision: thresholds.contextPrecision, ContextRecall: thresholds.contextRecall,
     };
 
     evalMetrics.forEach(metricName => {

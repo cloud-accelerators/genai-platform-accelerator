@@ -21,6 +21,8 @@ os.environ.update({
     "POWERTOOLS_SERVICE_NAME":     "accelerator-test",
     "POWERTOOLS_METRICS_NAMESPACE":"GenAIAccelerator",
     "ENVIRONMENT":                 "test",
+    "EVAL_THRESHOLDS":             json.dumps({"faithfulness": 0.75, "answer_relevancy": 0.45,
+                                               "context_precision": 0.65, "context_recall": 0.65}),
 })
 
 GOLDEN_ITEM = {

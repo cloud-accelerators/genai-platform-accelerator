@@ -56,13 +56,9 @@ from utils import (
 
 EVALUATION_MODE = os.environ.get("EVALUATION_MODE", "ragas")
 
-# RAGAS thresholds — alert if metric drops below these
-THRESHOLDS = {
-    "faithfulness":      0.75,
-    "answer_relevancy":  0.70,
-    "context_precision": 0.65,
-    "context_recall":    0.65,
-}
+# Alert if a metric drops below these: the deployment's evaluationThresholds,
+# the same values its CloudWatch alarms use
+THRESHOLDS: dict[str, float] = json.loads(os.environ["EVAL_THRESHOLDS"])
 
 JUDGE_MODEL = os.environ.get("JUDGE_MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
 

@@ -91,7 +91,7 @@ The response is being blocked because the grounding check determined it wasn't s
 **Diagnosis:** grounding checks compare the response against the retrieved chunks. If retrieval quality is low (wrong chunks fetched), the response may be correct but appear ungrounded.
 
 **Fix sequence:**
-1. Check context precision for the affected use case — see [ragas-evaluation.md](ragas-evaluation.md). Low precision means noisy retrieval.
+1. Check what retrieval returns for the affected questions: the `sources` in the response, and the `inbound-rag` log for the chunks. Chunks that don't match the question mean noisy retrieval.
 2. If retrieval quality is genuinely low, fix it first (chunk size, `ragTopK`, index quality).
 3. If retrieval is fine but grounding is still over-triggering, the grounding threshold (currently 0.75) can be adjusted in the Bedrock Guardrails console.
 4. As a last resort, disable grounding for a specific use case via a guardrail override with grounding disabled.

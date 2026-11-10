@@ -76,8 +76,8 @@ graph TD
     FO["Foundation\nVPC lookup + endpoints (serviceNetwork vpc) · S3 + ingestion/feedback SQS queues\nDynamoDB tables · OpenSearch Serverless or S3 Vectors\nBedrock Knowledge Base (bedrock-kb) · ECR repo (Strands) · AgentCore Memory"]
     SEC["Security\nCognito user pool · WAF ACL\nBedrock Guardrails · AgentCore Identity"]
     KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop · HITL queue"]
-    ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion · Evaluation\nAppConfig circuit breakers"]
-    OBS["Observability\nCloudWatch dashboards · Alarms\nNightly eval schedule · Bedrock invocation logging"]
+    ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion\nAppConfig circuit breakers"]
+    OBS["Observability\nCloudWatch dashboards · Alarms\nNightly evaluation Lambda + schedule · Bedrock invocation logging"]
     UC["Use Cases\nUse case CDK constructs\n(seeded at deploy time)"]
 
     FO --> SEC
@@ -104,7 +104,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `genai-accelerator-agent-execution` SFN |
 | **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `genai-accelerator-hitl-workflow` SFN |
 | **Knowledge** | ingestion, inbound-rag, OpenSearch Serverless, S3 |
-| **Evaluation** | evaluation Lambda, llm-judge, `eval/golden-dataset.jsonl` (RAGAS format) |
+| **Evaluation** | `model-eval` Lambda (Observability stack), judge model, `eval/golden-dataset.jsonl` (RAGAS format) |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
 | **Storage** | DynamoDB (9 tables), S3 (knowledge + artifacts) |
 | **Observability** | CloudWatch EMF, X-Ray, dashboards, alarms, nightly eval EventBridge schedule |

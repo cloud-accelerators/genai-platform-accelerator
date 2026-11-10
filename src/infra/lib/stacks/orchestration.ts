@@ -108,7 +108,7 @@ const LAMBDA_DEFAULTS = {
   logGroupRetention: logs.RetentionDays.ONE_YEAR,
 };
 
-/** Request path: the REST API and its routes, the runtime router, the four runtimes, the registry, ingestion and evaluation. */
+/** Request path: the REST API and its routes, the runtime router, the four runtimes, the registry and ingestion. */
 export class AcceleratorOrchestrationStack extends cdk.Stack {
   public readonly outputs: OrchestrationOutputs;
 
@@ -673,30 +673,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       batchSize: 1,
       maxBatchingWindow: cdk.Duration.seconds(0),
     }));
-
-    // ── Lambda: Evaluation ────────────────────────────────────────────────────
-    const _evaluationFn = new AcceleratorFunction(this, "EvaluationFn", {
-      ...vpcLambdaDefaults,
-      functionName: names.name("evaluation"),
-      timeout: cdk.Duration.minutes(15),
-      memorySize: 1024,
-      code: serviceCode("../services/evaluation"),
-      handler: "src/handler.handler",
-      layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: sharedEnv,
-      description: "RAGAS-style evaluation - faithfulness, relevancy, precision, recall",
-    });
-    fo.knowledgeBucket.grantRead(_evaluationFn);
-    fo.metricsTable.grantReadWriteData(_evaluationFn);
-    fo.cacheTable.grantReadData(_evaluationFn);
-    // invoke_model counts Bedrock failures in the cost-budgets table for failover
-    fo.costBudgetTable.grantWriteData(_evaluationFn);
-    _evaluationFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "BedrockInvoke",
-      actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-      resources: bedrockModelResources(this),
-    }));
-    _evaluationFn.addToRolePolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
 
     // ── SNS: HITL notification topics ────────────────────────────────────────
     // Review requests go to hitlNotificationEmail. Outcomes go to the user who

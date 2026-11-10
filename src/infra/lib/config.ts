@@ -273,6 +273,11 @@ export interface AcceleratorConfig {
    *   disabled — skip evaluation entirely
    */
   evaluationMode?: "ragas" | "bedrock" | "both" | "disabled";
+  /**
+   * Scores (0–1) below which the nightly RAGAS evaluation alarms and emails.
+   * Any left out keep their defaults (`DEFAULT_EVALUATION_THRESHOLDS`).
+   */
+  evaluationThresholds?: Partial<EvaluationThresholds>;
 
   // Observability
   /**
@@ -427,6 +432,42 @@ export function checkNoQuotedBooleans(value: unknown, path = ""): void {
       checkNoQuotedBooleans(child, path ? `${path}.${key}` : key);
     }
   }
+}
+
+/** Scores (0–1) below which the nightly RAGAS evaluation alarms and emails, one per metric. */
+export interface EvaluationThresholds {
+  /** Share of the answer's claims the passages support. */
+  faithfulness: number;
+  /** How closely questions generated from the answer match the real question. */
+  answerRelevancy: number;
+  /** How relevant the passages are to the question. */
+  contextPrecision: number;
+  /** How much of the correct answer the passages contain. */
+  contextRecall: number;
+}
+
+/**
+ * `evaluationThresholds` when a metric isn't set. Answer relevancy compares
+ * embeddings, and Titan Text Embeddings v2 scores questions that mean the same
+ * thing around 0.5–0.7, so its default is lower than the RAGAS usual of 0.70.
+ */
+export const DEFAULT_EVALUATION_THRESHOLDS: EvaluationThresholds = {
+  faithfulness: 0.75, answerRelevancy: 0.45, contextPrecision: 0.65, contextRecall: 0.65,
+};
+
+/** The deployment's evaluation thresholds with defaults filled in; throws for an unknown metric or a value outside 0–1. */
+export function evaluationThresholds(config: Pick<AcceleratorConfig, "evaluationThresholds">): EvaluationThresholds {
+  const given = config.evaluationThresholds ?? {};
+  for (const [metric, value] of Object.entries(given)) {
+    if (!(metric in DEFAULT_EVALUATION_THRESHOLDS)) {
+      throw new Error(`evaluationThresholds has an unknown metric "${metric}". ` +
+        `Use ${Object.keys(DEFAULT_EVALUATION_THRESHOLDS).join(", ")}`);
+    }
+    if (typeof value !== "number" || value < 0 || value > 1) {
+      throw new Error(`evaluationThresholds.${metric} must be a number from 0 to 1. Got ${JSON.stringify(value)}`);
+    }
+  }
+  return { ...DEFAULT_EVALUATION_THRESHOLDS, ...given };
 }
 
 /** `appName` when it isn't set. */

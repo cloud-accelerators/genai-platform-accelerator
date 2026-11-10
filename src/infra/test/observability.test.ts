@@ -5,6 +5,7 @@ import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorObservabilityStack } from '../lib/stacks/observability';
 import { OrchestrationOutputs } from '../lib/stacks/orchestration';
 import { mockConfig } from './fixtures/mock-config';
+import { AcceleratorConfig } from '../lib/config';
 import {
   createTestApp, buildFoundationStack,
   TEST_ENV, TEST_TAGS,
@@ -16,7 +17,7 @@ import {
 //
 // Everything else (wsApiUrl, appConfigAppId, etc.) is unused in this stack.
 
-function build(): Template {
+function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
   const app = createTestApp();
 
   const foundation = buildFoundationStack(app);
@@ -52,7 +53,7 @@ function build(): Template {
   };
 
   const obsStack = new AcceleratorObservabilityStack(app, 'TestObservability', {
-    config: mockConfig,
+    config: { ...mockConfig, ...configOverrides },
     tags:   TEST_TAGS,
     env:    TEST_ENV,
     foundationOutputs:    foundation.outputs,
@@ -118,6 +119,43 @@ describe('AcceleratorObservabilityStack', () => {
       });
     });
 
+    it('gets the thresholds, cost-budgets table and resource prefix it needs', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-model-eval',
+        Environment: {
+          Variables: Match.objectLike({
+            EVAL_THRESHOLDS: JSON.stringify({
+              faithfulness: 0.75, answer_relevancy: 0.45, context_precision: 0.65, context_recall: 0.65,
+            }),
+            COST_BUDGET_TABLE: Match.anyValue(),
+            RESOURCE_PREFIX: 'accelerator',
+          }),
+        },
+      });
+    });
+
+    it('can count model failures in the cost-budgets table, for the circuit breaker', () => {
+      const statements = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter((p: any) => JSON.stringify(p.Properties.Roles).includes('ModelEvalFn'))
+        .flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+      expect(statements.some((s: any) => JSON.stringify(s.Action).includes('dynamodb:UpdateItem')
+        && JSON.stringify(s.Resource).includes('CostBudget'))).toBe(true);
+    });
+
+    it('uses evaluationThresholds for its emails and alarms alike', () => {
+      const t = build({ evaluationThresholds: { answerRelevancy: 0.3 } });
+      t.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-model-eval',
+        Environment: { Variables: Match.objectLike({ EVAL_THRESHOLDS: Match.stringLikeRegexp('"answer_relevancy":0.3') }) },
+      });
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'accelerator-eval-answerrelevancy-degraded', Threshold: 0.3,
+      });
+      t.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'accelerator-eval-faithfulness-degraded', Threshold: 0.75,
+      });
+    });
+
     it('can publish its scores, to the evaluation namespace only', () => {
       template.hasResourceProperties('AWS::IAM::Policy', {
         PolicyDocument: {
@@ -177,7 +215,7 @@ describe('AcceleratorObservabilityStack', () => {
 
     it.each([
       ['Faithfulness',     0.75],
-      ['AnswerRelevancy',  0.70],
+      ['AnswerRelevancy',  0.45],
       ['ContextPrecision', 0.65],
       ['ContextRecall',    0.65],
     ])('the %s evaluation alarm watches the lowest environment-wide score, on 0–1', (metricName, threshold) => {

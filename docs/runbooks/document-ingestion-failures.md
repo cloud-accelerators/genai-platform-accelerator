@@ -17,7 +17,6 @@ The commands below are for zsh or bash on macOS, with `export AWS_PAGER=""` set 
 
 - Users report that recently uploaded documents aren't being found
 - RAG responses reference outdated information despite new documents being uploaded
-- Context recall drops in RAGAS evaluation (see [ragas-evaluation.md](ragas-evaluation.md))
 
 ---
 
