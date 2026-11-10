@@ -250,7 +250,7 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
   -d '{"query": "What is the annual leave policy?"}'
 ```
 
-To check the whole deployment, including human review, follow the [End-to-end smoke test](docs/guides/smoke-test.md).
+To check the whole deployment end to end, including human review, run the system tests: see the [testing guide](docs/guides/testing.md#system-tests).
 
 ### 9. Try the example use cases
 
