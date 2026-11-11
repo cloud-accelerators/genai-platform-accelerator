@@ -15,7 +15,7 @@ What to do when something goes wrong in operation. Each runbook covers the sympt
 | [AgentCore Container Deployment](agentcore-container-deployment.md) | Testing and rolling out a change to the Strands/AgentCore container, rolling back, clearing old images, scanning the image for vulnerabilities and fixing findings |
 | [Semantic Cache Invalidation](semantic-cache-invalidation.md) | Stale cached answers after knowledge base update |
 | [Feedback Loop Failures](feedback-loop-failures.md) | HITL corrections not being indexed back into the vector store |
-| [Bedrock Model Access](bedrock-model-access.md) | Enabling model access; model not available in region; model retirement and lifecycle checks |
+| [Bedrock Model Access](bedrock-model-access.md) | Enabling model access; model not available in region; model retirement alerts and lifecycle checks |
 | [Managing Users](managing-users.md) | Adding, resetting and removing users; sending users their review outcomes; adding reviewers |
 | [Teardown and Network Clean-up Failures](teardown-failures.md) | Removing a deployment or switching from `serviceNetwork: "vpc"` stalls: a stack stuck deleting, Foundation `DELETE_FAILED` on its security group, or a security group left behind |
 | [CDK Deploy Failures](cdk-deploy-failures.md) | `cdk deploy` failed or rolled back; stack stuck in `ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS`; "already exists" or "Cannot delete export" on retry; API returns 403 after deploying |

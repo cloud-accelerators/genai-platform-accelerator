@@ -28,7 +28,7 @@ interface Props extends cdk.StackProps {
   orchestrationOutputs: OrchestrationOutputs;
 }
 
-/** CloudWatch dashboards and alarms, plus the nightly evaluation schedule. */
+/** CloudWatch dashboards and alarms, the nightly evaluation, and the daily model lifecycle check. */
 export class AcceleratorObservabilityStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: Props) {
     super(scope, id, props);
@@ -295,6 +295,87 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       targets: [new targets.LambdaFunction(modelEvalFn)],
       ruleName: names.name("nightly-model-eval"),
       description: `Triggers nightly evaluation (mode: ${evalMode})`,
+    });
+
+    // ── Model lifecycle alerts ───────────────────────────────────────────────
+    // A daily check of every model the platform calls, from the settings and
+    // the use cases' overrides, against Bedrock's lifecycle. It emails the
+    // details itself on set days; the alarm below emails the first day a model
+    // has a problem, including right after a deploy.
+    const modelLifecycleFn = new AcceleratorFunction(this, "ModelLifecycleFn", {
+      functionName: names.name("model-lifecycle"),
+      runtime: lambda.Runtime.PYTHON_3_12,
+      handler: "src/handler.handler",
+      code: serviceCode("../services/model-lifecycle"),
+      timeout: cdk.Duration.minutes(2),
+      memorySize: 256,
+      ...lambdaNetwork(fo.vpc, fo.lambdaSg),
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
+      environment: {
+        BEDROCK_MODEL_ID:        config.bedrockModelId,
+        JUDGE_MODEL_ID:          config.judgeModelId,
+        FALLBACK_MODEL_ID:       config.fallbackModelId ?? config.judgeModelId,
+        EMBEDDING_MODEL_ID:      config.embeddingModelId,
+        USE_CASE_REGISTRY_TABLE: fo.useCaseRegistryTable.tableName,
+        ALERT_TOPIC_ARN:         alertTopic.topicArn,
+        RESOURCE_PREFIX:         names.prefix,
+        POWERTOOLS_SERVICE_NAME:       METRICS_SERVICE,
+        POWERTOOLS_METRICS_NAMESPACE:  METRICS_NAMESPACE,
+        POWERTOOLS_LOG_LEVEL:          "INFO",
+      },
+      logGroupRetention: logs.RetentionDays.THREE_MONTHS,
+      description: "Daily check that no Bedrock model the platform uses is being retired",
+    });
+    fo.useCaseRegistryTable.grantReadData(modelLifecycleFn);
+    alertTopic.grantPublish(modelLifecycleFn);
+    // Read-only lifecycle lookups, in every Region an inference profile uses
+    modelLifecycleFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockModelLifecycle",
+      actions: ["bedrock:GetFoundationModel", "bedrock:GetInferenceProfile", "bedrock:GetPromptRouter"],
+      resources: ["*"],
+    }));
+
+    new events.Rule(this, "ModelLifecycleRule", {
+      schedule: events.Schedule.cron({ minute: "0", hour: "7" }),
+      targets: [new targets.LambdaFunction(modelLifecycleFn)],
+      ruleName: names.name("model-lifecycle"),
+      description: "Daily check of the Bedrock models the platform uses for retirement",
+    });
+
+    const modelsRetiringAlarm = new cloudwatch.Alarm(this, "ModelsRetiringAlarm", {
+      metric: new cloudwatch.Metric({
+        namespace: ns, metricName: "ModelsRetiring", dimensionsMap: platformDimensions,
+        statistic: "Maximum", period: cdk.Duration.days(1),
+      }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmName: names.name("models-retiring"),
+      alarmDescription: "A Bedrock model the platform uses is Legacy, has an end-of-life date, or can't be found. " +
+        `The ${names.name("model-lifecycle")} Lambda's email or log names it; see docs/runbooks/bedrock-model-access.md`,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    modelsRetiringAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // Without this, a check that keeps failing would never warn anyone
+    const modelLifecycleErrorsAlarm = new cloudwatch.Alarm(this, "ModelLifecycleErrorsAlarm", {
+      metric: modelLifecycleFn.metricErrors({ period: cdk.Duration.days(1), statistic: "Sum" }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmName: names.name("model-lifecycle-errors"),
+      alarmDescription: "The daily model lifecycle check failed, so retiring models aren't being checked",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    modelLifecycleErrorsAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // AWS Health events about Bedrock, such as retirement notices, when Health
+    // publishes them; they reach EventBridge without a support plan
+    new events.Rule(this, "BedrockHealthRule", {
+      eventPattern: { source: ["aws.health"], detail: { service: ["BEDROCK"] } },
+      targets: [new targets.SnsTopic(alertTopic)],
+      ruleName: names.name("bedrock-health"),
+      description: "Sends AWS Health events about Amazon Bedrock to the alert topic",
     });
 
     // ── Bedrock Model Invocation Logging ─────────────────────────────────────

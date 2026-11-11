@@ -75,15 +75,40 @@ Every Bedrock model moves through three states:
 | **Legacy** | Scheduled for retirement, with an EOL date announced. Keeps working, but new accounts can't adopt it, and accounts that stop using it for 15 days may lose access. Part-way through, the model can enter *public extended access*, where **the provider may raise its price**. |
 | **End-of-life (EOL)** | Removed from all Regions. **Every request fails.** Nothing migrates automatically. |
 
-The legacy period is usually at least 6 months, so there is time to act, but only if someone is watching. When a default model is retired:
+The legacy period is usually at least 6 months, so there is time to act, and the platform emails you when it starts ([Retirement alerts](#retirement-alerts)). When a default model is retired:
 
 - the judge fails, so answers can't be scored and HITL escalation can't be triggered;
 - the circuit breaker doesn't help if `fallbackModelId` has also been retired;
 - the defaults in `env.example.json` will break new deployments.
 
-### Check model status
+### Retirement alerts
 
-Before every deploy, and at least quarterly:
+The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment calls: `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `embeddingModelId`, and any `modelId` or `fallbackModelId` a use case sets in the registry. It follows each inference profile or prompt router to the models behind it and checks each one in every Region it runs in.
+
+A model counts as a problem when Bedrock has marked it Legacy or given it an end-of-life date, or when Bedrock can't find its ID. Custom, imported and provisioned models are skipped: Bedrock doesn't retire them on a schedule. Problems reach the alert topic, so the `alarmEmailAddress` subscription:
+
+| Email | When |
+|---|---|
+| From the Lambda, naming the model, its Legacy, extended-access and end-of-life dates, the Regions and the settings or use cases that use it | The day a model turns Legacy; 180, 120, 90, 60, 30 and 14 days before its end of life; every day of the last week and after it; every day a model can't be found |
+| The `<appName>-models-retiring` alarm | The first day any model has a problem, including the first run after a deploy, so a model that's already Legacy is reported straight away. It returns to OK when no model has one |
+| The `<appName>-model-lifecycle-errors` alarm | The check itself failed, so models aren't being checked |
+| AWS Health events about Amazon Bedrock | Whenever AWS Health publishes one. AWS doesn't document a Health event for model retirements, so the daily check is what to rely on |
+
+A Region the account hasn't opted in to, such as `eu-south-1` in an `eu.` profile, can't be checked and is skipped; the log records it as `model_lifecycle_unchecked`.
+
+To see what the check finds now, without emailing:
+
+```bash
+aws lambda invoke --function-name genai-accelerator-model-lifecycle \
+  --payload '{"notify": false}' --cli-binary-format raw-in-base64-out lifecycle.json
+jq '.problems' lifecycle.json
+```
+
+An empty list means every model in use is Active with no end-of-life date.
+
+### Check model status by hand
+
+The daily check covers this. To look for yourself, for example at a replacement before you switch to it:
 
 ```bash
 aws bedrock list-foundation-models --by-provider anthropic \

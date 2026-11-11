@@ -46,7 +46,7 @@ src/
     security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
     knowledge.ts          RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
     orchestration.ts      REST API + routes, runtime router, 3 runtimes, registry, ingestion, eval
-    observability.ts      CloudWatch dashboards, alarms, the nightly evaluation Lambda (model-eval) and its schedule
+    observability.ts      CloudWatch dashboards, alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
     use-cases.ts          Example use cases — one per runtime; skip or customise for prod
 
   services/shared/src/utils.py     THE most important file — read this first
@@ -70,6 +70,7 @@ src/
   services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
   services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
   services/evaluation/             RAGAS-style nightly quality scoring
+  services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution
   services/async-postprocessor/    SFN PostProcess task — writes result to genai-accelerator-async-results
   services/query-status/           GET /query/{requestId} — polls genai-accelerator-async-results for async responses

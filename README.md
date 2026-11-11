@@ -354,6 +354,7 @@ aws-genai-accelerator/
         ├── inbound-rag/             ← kNN retrieval (OpenSearch Serverless, S3 Vectors, or Bedrock KB filtered by use case)
         ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or Bedrock KB metadata + sync)
         ├── llm-judge/               ← Response validation (Claude Haiku); optional BKB independent grounding
+        ├── model-lifecycle/         ← Daily check that no Bedrock model in use is being retired; emails the alert topic
         ├── oidc-authorizer/         ← JWT authorizer: REST API for OIDC, WebSocket $connect for Cognito and OIDC
         ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
         ├── pre-validation/          ← Rekognition + Comprehend quality gates
