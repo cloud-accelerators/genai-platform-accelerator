@@ -702,8 +702,14 @@ class AgentCoreMemoryStore:
     Usage in the router:
       - retrieve_memories() at session start → inject into system prompt
       - store_event()  after each turn      → feeds extraction (fire-and-forget)
+    and in delete-session:
+      - erase_session() → deletes the caller's events and extracted memories
 
-    Requires env var: AGENTCORE_MEMORY_ID
+    Extracted memories are filed per user, then per session, under
+    AGENTCORE_MEMORY_NAMESPACE_ROOT (lib/agentcore-memory.ts in the CDK app):
+    <root>/<userId>/<sessionId>/<type>.
+
+    Requires env vars: AGENTCORE_MEMORY_ID, AGENTCORE_MEMORY_NAMESPACE_ROOT
     """
 
     def __init__(self, memory_id: str | None = None):
@@ -711,6 +717,16 @@ class AgentCoreMemoryStore:
 
     def is_enabled(self) -> bool:
         return bool(self._memory_id)
+
+    @staticmethod
+    def user_namespace(user_id: str) -> str:
+        """Prefix of every memory extracted from a user's sessions."""
+        return f"{os.environ['AGENTCORE_MEMORY_NAMESPACE_ROOT']}/{user_id}/"
+
+    @classmethod
+    def session_namespace(cls, user_id: str, session_id: str) -> str:
+        """Prefix of every memory extracted from one of a user's sessions."""
+        return f"{cls.user_namespace(user_id)}{session_id}/"
 
     @tracer.capture_method
     def store_event(self, session_id: str, user_id: str,
@@ -748,7 +764,7 @@ class AgentCoreMemoryStore:
         try:
             response = get_agentcore_client().retrieve_memory_records(
                 memoryId=self._memory_id,
-                namespace=f"/users/{user_id}/",
+                namespace=self.user_namespace(user_id),
                 searchCriteria={"searchQuery": query, "topK": top_k},
             )
             return [
@@ -759,6 +775,57 @@ class AgentCoreMemoryStore:
         except Exception:
             logger.exception("agentcore_retrieve_memories_error")
             return []
+
+    @tracer.capture_method
+    def erase_session(self, session_id: str, user_id: str) -> dict[str, int]:
+        """Delete a user's events in a session and the memories extracted from them.
+
+        Only the caller's own data is touched: events are listed by actor, and
+        memories under the caller's namespace. Errors are raised, so an erasure
+        that fails can be retried. AgentCore extracts memories a few minutes after
+        each turn, so one still being extracted when this runs isn't deleted.
+
+        Returns:
+            How many events and extracted memories were deleted.
+        """
+        if not self.is_enabled():
+            return {"events": 0, "memories": 0}
+        client = get_agentcore_client()
+
+        events = 0
+        list_events = {"memoryId": self._memory_id, "sessionId": session_id, "actorId": user_id}
+        while True:
+            page = client.list_events(**list_events)
+            for event in page.get("events", []):
+                client.delete_event(memoryId=self._memory_id, sessionId=session_id,
+                                    actorId=user_id, eventId=event["eventId"])
+                events += 1
+            if not page.get("nextToken"):
+                break
+            list_events["nextToken"] = page["nextToken"]
+
+        records: list[dict] = []
+        list_records = {"memoryId": self._memory_id,
+                        "namespace": self.session_namespace(user_id, session_id)}
+        while True:
+            page = client.list_memory_records(**list_records)
+            records += [{"memoryRecordId": r["memoryRecordId"]}
+                        for r in page.get("memoryRecordSummaries", [])]
+            if not page.get("nextToken"):
+                break
+            list_records["nextToken"] = page["nextToken"]
+        memories = 0
+        for start in range(0, len(records), 100):
+            result = client.batch_delete_memory_records(memoryId=self._memory_id,
+                                                        records=records[start:start + 100])
+            if result.get("failedRecords"):
+                raise RuntimeError(f"AgentCore Memory didn't delete {len(result['failedRecords'])} "
+                                   f"memories: {result['failedRecords'][:3]}")
+            memories += len(result.get("successfulRecords", []))
+
+        logger.info("agentcore_session_erased",
+                    extra=dict(session_id=session_id, events=events, memories=memories))
+        return {"events": events, "memories": memories}
 
 
 # ── Vector Store abstraction ──────────────────────────────────────────────────

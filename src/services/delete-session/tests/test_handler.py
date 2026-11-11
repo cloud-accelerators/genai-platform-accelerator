@@ -85,3 +85,42 @@ def test_conversation_store_error_returns_500():
     with patch("handler.ConversationStore", return_value=mock_store):
         result = handler.handler(_event("sess-abc"), _ctx())
     assert result["statusCode"] == 500
+
+
+# ── AgentCore Memory ──────────────────────────────────────────────────────────
+
+def test_erases_the_callers_agentcore_memory_for_the_session():
+    import handler
+    memory = MagicMock()
+    memory.erase_session.return_value = {"events": 4, "memories": 2}
+    with patch("handler.ConversationStore"), patch("handler.AgentCoreMemoryStore", return_value=memory):
+        result = handler.handler(_event("sess-abc", user_id="sub-999"), _ctx())
+    memory.erase_session.assert_called_once_with("sess-abc", "sub-999")
+    body = json.loads(result["body"])
+    assert body["memoryEventsDeleted"] == 4
+    assert body["memoriesDeleted"] == 2
+
+
+def test_reports_zero_when_agentcore_memory_is_off():
+    import handler
+    with patch("handler.ConversationStore"):
+        body = json.loads(handler.handler(_event("sess-abc"), _ctx())["body"])
+    assert body["memoryEventsDeleted"] == 0 and body["memoriesDeleted"] == 0
+
+
+def test_doesnt_erase_memory_without_a_signed_in_caller():
+    import handler
+    event = {"pathParameters": {"sessionId": "sess-abc"}, "requestContext": {}}
+    memory = MagicMock()
+    with patch("handler.ConversationStore"), patch("handler.AgentCoreMemoryStore", return_value=memory):
+        handler.handler(event, _ctx())
+    memory.erase_session.assert_not_called()
+
+
+def test_memory_erasure_error_returns_500_so_it_can_be_retried():
+    import handler
+    memory = MagicMock()
+    memory.erase_session.side_effect = RuntimeError("AgentCore unavailable")
+    with patch("handler.ConversationStore"), patch("handler.AgentCoreMemoryStore", return_value=memory):
+        result = handler.handler(_event("sess-abc"), _ctx())
+    assert result["statusCode"] == 500

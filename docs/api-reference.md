@@ -28,7 +28,7 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
 | `GET` | `/hitl` | List pending human review items |
 | `GET` | `/hitl/{reviewId}` | Get a specific review item |
 | `PUT` | `/hitl/{reviewId}` | Approve or reject a review item |
-| `DELETE` | `/sessions/{sessionId}` | GDPR Article 17 — delete all conversation turns for a session |
+| `DELETE` | `/sessions/{sessionId}` | GDPR Article 17 — delete a session's conversation turns, and the caller's AgentCore Memory events in it with the memories extracted from them ([below](#erasing-a-session)) |
 
 **Query response:**
 ```json
@@ -55,3 +55,13 @@ When the Bedrock guardrail blocks the question or answer, `answer` is the guardr
 ```json
 { "requestId": "uuid", "status": "FAILED", "error": "Agent execution failed. Please retry your request." }
 ```
+
+## Erasing a session
+
+`DELETE /sessions/{sessionId}` deletes what the platform keeps about one conversation, for a user's right to erasure (GDPR Article 17): its conversation turns, and, when AgentCore Memory is in use, the caller's events in the session and the memories AgentCore extracted from them. AgentCore Memory is filed under the caller's user ID, so a caller can only erase their own.
+
+```json
+{ "deleted": true, "sessionId": "3f2a…", "memoryEventsDeleted": 4, "memoriesDeleted": 2 }
+```
+
+A session with nothing left to delete returns the same response with zero counts. A failure returns `500` and is safe to retry. AgentCore extracts memories a few minutes after each turn, so a memory still being extracted when the request arrives is missed; send it again a few minutes after the last question to delete that too. Audit records and human reviews aren't deleted: [What an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes) lists what stays and for how long.

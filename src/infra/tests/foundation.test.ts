@@ -138,6 +138,18 @@ describe('AcceleratorFoundationStack', () => {
     });
   });
 
+  describe('AgentCore Memory', () => {
+    it('files every extracted memory under its user, then its session', () => {
+      const memories = Object.values(template.findResources('AWS::BedrockAgentCore::Memory'));
+      expect(memories).toHaveLength(1);
+      const namespaces = JSON.stringify(memories[0].Properties.MemoryStrategies);
+      for (const type of ['summaries', 'preferences', 'knowledge']) {
+        expect(namespaces).toContain(`/accelerator/users/{actorId}/{sessionId}/${type}`);
+      }
+      expect(namespaces).not.toMatch(/\/accelerator\/(summaries|preferences|knowledge)\//);
+    });
+  });
+
   describe('IAM role', () => {
     it('creates an AgentCore Memory service role trusting bedrock-agentcore.amazonaws.com', () => {
       template.hasResourceProperties('AWS::IAM::Role', {

@@ -13,6 +13,7 @@ import { Construct } from "constructs";
 import { AcceleratorConfig, serviceNetwork } from "../config";
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
+import { memoryNamespace } from "../agentcore-memory";
 
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
@@ -208,6 +209,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // Extracts user preferences, session summaries, and factual knowledge across
     // sessions. Complements ConversationStore (DynamoDB) which handles raw
     // short-term turn history for Bedrock Converse API context injection.
+    // Memories are filed per user, then per session (lib/agentcore-memory.ts),
+    // so the router can read a user's memories and a session can be erased.
     const agentcoreMemory = new agentcore.Memory(this, "ConversationMemory", {
       memoryName: names.underscored("conversation_memory"),
       description: "Long-term memory extraction - user preferences and session summaries",
@@ -215,15 +218,15 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       memoryStrategies: [
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SUMMARIZATION, {
           strategyName: names.underscored("summarization"),
-          namespaces: ["/accelerator/summaries/{sessionId}"],
+          namespaces: [memoryNamespace("summaries")],
         }),
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.USER_PREFERENCE, {
           strategyName: names.underscored("user_preference"),
-          namespaces: ["/accelerator/preferences/{sessionId}"],
+          namespaces: [memoryNamespace("preferences")],
         }),
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SEMANTIC, {
           strategyName: names.underscored("semantic"),
-          namespaces: ["/accelerator/knowledge/{sessionId}"],
+          namespaces: [memoryNamespace("knowledge")],
         }),
       ],
     });

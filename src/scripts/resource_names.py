@@ -40,6 +40,11 @@ def stack_name(config: dict, kind: str, env: str) -> str:
     return f"{pascal}{kind}-{env}"
 
 
+# Where AgentCore Memory files extracted memories: <root>/<userId>/<sessionId>/<type>.
+# Keep in step with MEMORY_NAMESPACE_ROOT in src/infra/lib/agentcore-memory.ts.
+MEMORY_NAMESPACE_ROOT = "/accelerator/users"
+
+
 class ResourceNames:
     """The names of one deployment's resources in an account and Region."""
 
@@ -65,6 +70,11 @@ class ResourceNames:
     def vector_bucket(self) -> str:
         """The S3 Vectors bucket."""
         return self.bucket("vectors")
+
+    @property
+    def agentcore_memory(self) -> str:
+        """The AgentCore Memory's name; its ID is this name, a hyphen and a generated suffix."""
+        return f"{self.prefix.replace('-', '_')}_conversation_memory"
 
     @property
     def knowledge_base(self) -> str:

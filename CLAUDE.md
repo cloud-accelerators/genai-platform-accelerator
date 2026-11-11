@@ -76,7 +76,7 @@ src/
   services/query-status/           GET /query/{requestId} — polls genai-accelerator-async-results for async responses
   services/agent-failure-handler/  SFN catch state — writes FAILED to genai-accelerator-async-results, pushes to WebSocket
   services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in genai-accelerator-ws-connections
-  services/delete-session/         DELETE /sessions/{sessionId} — GDPR right-to-erasure of conversation turns
+  services/delete-session/         DELETE /sessions/{sessionId} — GDPR right-to-erasure of conversation turns and AgentCore Memory
   services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc
   services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
 

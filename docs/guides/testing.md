@@ -65,7 +65,7 @@ Run them all after every deploy; together they take a few minutes. Run one folde
 
 | Folder | What it checks | Time and cost | Changes the deployment? |
 |---|---|---|---|
-| `api/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); the WebSocket API refusing a connection without a sign-in and pushing a result to the caller's own connection | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
+| `api/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); the WebSocket API refusing a connection without a sign-in and pushing a result to the caller's own connection; erasing a session deleting its conversation turns and AgentCore Memory events | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
 | `runtimes/` | simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, and an agent whose Lambda is missing ending `FAILED`; a pipeline running every step | About a minute | Yes, for the run |
 | `knowledge/` | Ingestion of a text file and a scanned PDF (read with Textract); the registry refusing a backend the deployment doesn't have; where the deployment has a Bedrock Knowledge Base, a use case on it answering only from its own documents, and other use cases not seeing them | About a minute; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
 | `checks/` | Guardrails blocking a prompt attack and a denied topic; human review: escalate, approve, the correction reaching the feedback loop, and reject | About a minute | Yes, for the run |
@@ -120,7 +120,7 @@ Tests that ask questions register their own use cases, `system-test`, `system-te
 | Audit records, conversation turns and cached answers from their requests | Deleted |
 | Human reviews their requests opened, and correction files | Deleted; pending reviews' workflows are stopped first |
 | Async results from agent and pipeline requests | Expire after 24 hours |
-| AgentCore Memory events | Expire after 90 days: AgentCore Memory has no per-session delete |
+| The test user's AgentCore Memory: events and extracted memories, from every session | Deleted. AgentCore extracts memories a few minutes after each question, often after the run's clean-up, so the next run's clean-up deletes those |
 | Lambda logs, X-Ray traces and Step Functions history | Kept for their retention periods |
 | The test user and its files in `~/.accelerator` | Kept, so the next run doesn't set up MFA again |
 

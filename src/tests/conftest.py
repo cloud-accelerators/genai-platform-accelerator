@@ -34,13 +34,13 @@ from botocore.exceptions import ClientError
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src" / "scripts"))
-from clean_up_system_test import SystemTestCleanUp  # noqa: E402
+from clean_up_system_test import SYSTEM_TEST_USER, SystemTestCleanUp  # noqa: E402
 from get_test_token import get_id_token  # noqa: E402
 from resource_names import ResourceNames, stack_name  # noqa: E402
 
 DATA = Path(__file__).parent / "data"
 SECRETS = Path.home() / ".accelerator"
-TEST_USER = "system-test@example.com"
+TEST_USER = SYSTEM_TEST_USER
 CORE_STACKS = ["Foundation", "Security", "Knowledge", "Orchestration"]
 ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases"]
 POLL_SECONDS = 3
@@ -153,6 +153,18 @@ def _user_budget(deployment: Deployment) -> int:
         return int(deployment.config.get("perUserDailyTokenBudget", 100_000))
 
 
+def user_id_of(token: str) -> str:
+    """The user ID (Cognito sub) an ID token belongs to."""
+    payload = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+
+
+@pytest.fixture(scope="session")
+def test_user_id(token: str) -> str:
+    """The test user's ID, which its AgentCore Memory is filed under."""
+    return user_id_of(token)
+
+
 @pytest.fixture(scope="session")
 def token_budget(request: pytest.FixtureRequest, deployment: Deployment, token: str):
     """Stop before the run if the test user is nearly out of today's tokens, and report what the run used.
@@ -160,8 +172,7 @@ def token_budget(request: pytest.FixtureRequest, deployment: Deployment, token: 
     Budgets are per user per UTC day, counted in the cost-budgets table under
     user:<user id>:<date>; every question the tests ask counts against it.
     """
-    payload = token.split(".")[1]
-    user_id = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+    user_id = user_id_of(token)
     table = deployment.session.resource("dynamodb").Table(deployment.names.table("cost-budgets"))
     key = f"user:{user_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
 
@@ -251,13 +262,13 @@ def api(deployment: Deployment, token: str, token_budget: None) -> Api:
 # ── Test use cases and documents ──────────────────────────────────────────────
 
 @pytest.fixture(scope="session")
-def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: Api):
+def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: Api, test_user_id: str):
     """Register the test use cases in data/use-cases.json, updating any already registered.
 
     When the tests finish, deletes everything the test use cases left behind
     (registry records, documents, index, audit and ingestion records,
-    conversation turns, cached answers and reviews), unless --keep is passed.
-    The test user is kept.
+    conversation turns, cached answers, reviews, and the test user's AgentCore
+    Memory), unless --keep is passed. The test user is kept.
     """
     ids = []
     for use_case in json.loads((DATA / "use-cases.json").read_text()):
@@ -271,7 +282,7 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
     if request.config.getoption("--keep"):
         return
     SystemTestCleanUp(deployment.config["region"], deployment.names.account, deployment.config,
-                     dry_run=False, use_cases=ids).run()
+                      dry_run=False, use_cases=ids, test_users=[test_user_id]).run()
 
 
 @pytest.fixture(scope="session")

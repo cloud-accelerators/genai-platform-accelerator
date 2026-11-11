@@ -23,7 +23,7 @@ Runtime tracing is off by default; see [Enabling AgentCore tracing](../configura
 
 ### Memory
 
-Three extraction strategies run automatically across sessions, each scoped to `/accelerator/{strategy}/{sessionId}` namespaces with a 90-day TTL:
+The runtime router saves every turn, whatever the use case's runtime, as an event in AgentCore Memory, filed under the user and the session; the async post-processor does the same for agent and pipeline answers. In the background, a few minutes later, three extraction strategies distil memories from the events and file them under `/accelerator/users/{userId}/{sessionId}/<type>`, kept for 90 days. At the start of a new session the router retrieves the user's memories from all their sessions, under `/accelerator/users/{userId}/`, and passes them to the runtime:
 
 | Strategy | What it captures | Use case |
 |---|---|---|
@@ -33,9 +33,9 @@ Three extraction strategies run automatically across sessions, each scoped to `/
 
 ```mermaid
 flowchart TB
-    Session["Strands agent session\nAgentCore Runtime container"]
-    Turns[("DynamoDB\nbluprint-conversations\nraw turn content · short-term")]
-    Extract["Memory extraction\nautomatically at session end"]
+    Session["Session\nruntime router and async post-processor"]
+    Turns[("DynamoDB\ngenai-accelerator-conversations\nraw turn content · short-term")]
+    Extract["Memory extraction\nin the background, minutes after each turn"]
 
     subgraph strategies ["Three extraction strategies"]
         Sum["Summarisation\nWhat happened · decisions · topics covered"]
@@ -44,9 +44,9 @@ flowchart TB
     end
 
     subgraph ns ["AgentCore Memory — 90-day TTL"]
-        NS1["/accelerator/summarisation/{sessionId}"]
-        NS2["/accelerator/preferences/{sessionId}"]
-        NS3["/accelerator/semantic/{sessionId}"]
+        NS1["/accelerator/users/{userId}/{sessionId}/summaries"]
+        NS2["/accelerator/users/{userId}/{sessionId}/preferences"]
+        NS3["/accelerator/users/{userId}/{sessionId}/knowledge"]
     end
 
     Session <-->|"inject turn history into Converse API"| Turns
@@ -57,6 +57,8 @@ flowchart TB
 ```
 
 Memory complements the short-term conversation history in DynamoDB, which holds raw turn content for Bedrock Converse API injection. Memory extracts durable facts; DynamoDB holds verbatim turns.
+
+Filing memories per session costs some consolidation: a preference stated in two sessions is kept twice, and retrieval's search picks the best matches. In return, a session can be erased exactly. `DELETE /sessions/{sessionId}` deletes the caller's events in the session, listed by the caller's user ID so nobody can erase anyone else's, and every memory under `/accelerator/users/{userId}/{sessionId}/` ([API reference](../api-reference.md)). A memory still being extracted when the request arrives is missed; asking again a few minutes later deletes it. The layout is defined once, in `src/infra/lib/agentcore-memory.ts`.
 
 ### Identity (WorkloadIdentity)
 
