@@ -270,9 +270,9 @@ describe('AcceleratorObservabilityStack', () => {
   });
 
   describe('CloudWatch dashboard', () => {
-    it('creates accelerator-cfo-overview dashboard', () => {
+    it('creates the accelerator-platform-health CloudWatch dashboard', () => {
       template.hasResourceProperties('AWS::CloudWatch::Dashboard', {
-        DashboardName: 'accelerator-cfo-overview',
+        DashboardName: 'accelerator-platform-health',
       });
     });
   });

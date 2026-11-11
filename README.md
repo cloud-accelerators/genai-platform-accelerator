@@ -323,7 +323,7 @@ aws-genai-accelerator/
     │   │   └── stacks/
     │   │       ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
     │   │       ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
-    │   │       ├── observability.ts ← CloudWatch dashboards, alarms, eval schedule
+    │   │       ├── observability.ts ← CloudWatch dashboard, alarms, eval and model lifecycle schedules
     │   │       ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
     │   │       ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
     │   │       └── use-cases.ts     ← Example use cases — one per runtime (skip for prod)

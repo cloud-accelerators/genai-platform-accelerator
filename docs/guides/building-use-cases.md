@@ -132,8 +132,8 @@ Every use case has a `useCaseId` — a stable URL-safe slug used as the DynamoDB
 ```
 
 - `useCaseId` — never changes; used in API calls, code references, and S3 document prefixes
-- `displayName` — shown in UIs and dashboards; can be updated freely
-- `category` — groups use cases in the review UI and CloudWatch dashboards
+- `displayName` — shown in the example chat UI's list of use cases; can be updated freely
+- `category` — a grouping label you choose, such as HR or Finance; stored and returned by the registry, but nothing in the platform uses it yet
 - `tags` — free-form; used for filtering in the registry list endpoint
 
 ### Knowledge indexes

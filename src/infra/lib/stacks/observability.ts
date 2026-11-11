@@ -131,9 +131,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
     p99Latency.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
-    // ── CFO Dashboard ───────────────────────────────────────────────────────
-    const dashboard = new cloudwatch.Dashboard(this, "CfoDashboard", {
-      dashboardName: names.name("cfo-overview"),
+    // ── Platform health dashboard ───────────────────────────────────────────
+    const dashboard = new cloudwatch.Dashboard(this, "PlatformHealthDashboard", {
+      dashboardName: names.name("platform-health"),
     });
 
     dashboard.addWidgets(
@@ -527,8 +527,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     );
 
     new cdk.CfnOutput(this, "DashboardUrl", {
-      value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home#dashboards:name=${names.name("cfo-overview")}`,
-      exportName: names.name("cfo-dashboard-url"),
+      value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home#dashboards:name=${names.name("platform-health")}`,
+      exportName: names.name("platform-health-dashboard-url"),
+      description: "The CloudWatch dashboard of the platform's health",
     });
   }
 }

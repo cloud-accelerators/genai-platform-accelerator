@@ -80,7 +80,7 @@ graph TD
     SEC["Security\nCognito user pool · WAF ACL\nBedrock Guardrails · AgentCore Identity"]
     KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop · HITL queue"]
     ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion\nAppConfig circuit breakers"]
-    OBS["Observability\nCloudWatch dashboards · Alarms\nNightly evaluation Lambda + schedule · Daily model lifecycle check · Bedrock invocation logging"]
+    OBS["Observability\nCloudWatch dashboard · Alarms\nNightly evaluation Lambda + schedule · Daily model lifecycle check · Bedrock invocation logging"]
     UC["Use Cases\nUse case CDK constructs\n(seeded at deploy time)"]
 
     FO --> SEC
@@ -110,7 +110,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | **Evaluation** | `model-eval` Lambda (Observability stack), judge model, `eval/golden-dataset.jsonl` (RAGAS format) |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
 | **Storage** | DynamoDB (9 tables), S3 (knowledge + artifacts) |
-| **Observability** | CloudWatch EMF, X-Ray, dashboards, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check); every alarm is listed in [Alarms and Metrics](../guides/alarms-and-metrics.md) |
+| **Observability** | CloudWatch EMF, X-Ray, the `platform-health` CloudWatch dashboard, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check); every alarm is listed in [Alarms and Metrics](../guides/alarms-and-metrics.md) |
 
 ---
 
