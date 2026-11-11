@@ -464,7 +464,30 @@ Token chunks arrive on the WebSocket connection as the model generates them, fol
 
 ## Configuring the LLM-as-Judge
 
-Every response passes through the judge before delivery. The judge scores 1–5 and escalates to HITL if below `judgeConfidenceThreshold`.
+The judge is for **use cases that answer from documents**, such as a `simple-rag` HR or policy assistant. Before each answer is delivered, it checks every claim against the documents retrieval found, scores the answer 1–5, and sends it to human review if the score is below `judgeConfidenceThreshold`. That's the main protection against a confident wrong answer.
+
+**For agents (`strands`), turn it off** unless the agent's job is answering from the knowledge base. The judge only reads the agent's final answer and only sees what its knowledge base search returned, so an answer built from other tools is scored as unsupported and sent to review, and an action the agent took has already happened by the time the judge reads anything. Whether an agent does the right thing belongs in the agent's own design and testing, including approval steps in its framework if it changes other systems.
+
+### Turning the judge on and off
+
+It's on by default for every use case, agents included.
+
+| Scope | How |
+|---|---|
+| One use case | Set `enableLlmJudge` when registering it, or change it with `PUT /registry/{useCaseId}`; it takes effect on the next request |
+| The whole deployment | `enableLlmJudge` in `env.<env>.json`, applied on the next deploy, or in AppConfig to change it straight away ([configuration](../configuration.md#quality-and-hitl)). A use case's own setting overrides it |
+
+```bash
+curl -X PUT https://{API_ENDPOINT}/registry/my-agent \
+  -H "Authorization: Bearer {TOKEN}" -H "Content-Type: application/json" \
+  -d '{"enableLlmJudge": false}'
+```
+
+With the judge off, the use case's answers:
+
+- are never sent to human review, since review is triggered by the judge's score
+- are cached as normal, if the use case uses the semantic cache
+- are recorded with a judge score of 5 in the audit record and the `JudgeScore` metric, although they weren't judged, so leave them out when reading judge scores
 
 ### Grounding modes
 
