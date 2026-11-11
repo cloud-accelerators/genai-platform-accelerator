@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import * as cdk from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
@@ -254,6 +256,16 @@ describe('AcceleratorObservabilityStack', () => {
           })]),
         }),
       });
+    });
+  });
+
+  describe('Alarms and metrics guide', () => {
+    it('lists every alarm the stack creates', () => {
+      const guide = fs.readFileSync(path.join(__dirname, '../../../docs/guides/alarms-and-metrics.md'), 'utf8');
+      const names = Object.values(template.findResources('AWS::CloudWatch::Alarm'))
+        .map(a => String(a.Properties.AlarmName).replace(/^accelerator-/, '<appName>-'));
+      expect(names.length).toBeGreaterThan(0);
+      expect(names.filter(n => !guide.includes(`\`${n}\``))).toEqual([]);
     });
   });
 

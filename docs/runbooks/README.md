@@ -1,6 +1,6 @@
 # Runbooks
 
-What to do when something goes wrong in operation. Each runbook covers the symptoms, how to diagnose them and how to fix them.
+What to do when something goes wrong in operation. Each runbook covers the symptoms, how to diagnose them and how to fix them. [Alarms and Metrics](../guides/alarms-and-metrics.md) lists every alarm and the runbook for each.
 
 | Runbook | When to use |
 |---|---|

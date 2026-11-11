@@ -82,6 +82,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 - [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): using a Bedrock prompt router as the model
 
 **Running it**
+- [Alarms and metrics](docs/guides/alarms-and-metrics.md): every alarm, the metric and dimensions it watches, and the other alert emails
 - [Runbooks](docs/runbooks/README.md): 15 runbooks for what goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns
 
 **Changing it**

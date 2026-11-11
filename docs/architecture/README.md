@@ -110,7 +110,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | **Evaluation** | `model-eval` Lambda (Observability stack), judge model, `eval/golden-dataset.jsonl` (RAGAS format) |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
 | **Storage** | DynamoDB (9 tables), S3 (knowledge + artifacts) |
-| **Observability** | CloudWatch EMF, X-Ray, dashboards, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check) |
+| **Observability** | CloudWatch EMF, X-Ray, dashboards, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check); every alarm is listed in [Alarms and Metrics](../guides/alarms-and-metrics.md) |
 
 ---
 
