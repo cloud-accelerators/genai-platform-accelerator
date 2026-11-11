@@ -26,6 +26,7 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 | **Audit trail** | None | Per-request DynamoDB audit record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
 | **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 h to approve/correct; corrections re-indexed into the vector store |
 | **Retrieval quality** | Fixed chunking | Semantic sentence-boundary chunking; reviewers' corrections indexed back into the use case's knowledge |
+| **Model retirement** | A retired model fails every call, and nobody sees the notice | A daily check of every model in use, from the settings and the use cases, against Bedrock's lifecycle; email alerts from the day a model turns Legacy until it's replaced ([Retirement alerts](../runbooks/bedrock-model-access.md#retirement-alerts)) |
 | **Model quality over time** | No evaluation | Nightly [RAGAS](../runbooks/ragas-evaluation.md#what-ragas-is)-style evaluation of the AI model's answers against a golden dataset, with CloudWatch alarms and email alerts when scores drop. It checks the model, not each use case's own retrieval or prompt |
 | **Developer experience** | Write everything from scratch | All operations work via standard AWS CLI and CDK commands; optional Claude Code skills available for common tasks (`/add-use-case`, `/deploy`, `/debug-request`, `/troubleshoot-ingestion`) |
 
@@ -79,7 +80,7 @@ graph TD
     SEC["Security\nCognito user pool · WAF ACL\nBedrock Guardrails · AgentCore Identity"]
     KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop · HITL queue"]
     ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion\nAppConfig circuit breakers"]
-    OBS["Observability\nCloudWatch dashboards · Alarms\nNightly evaluation Lambda + schedule · Bedrock invocation logging"]
+    OBS["Observability\nCloudWatch dashboards · Alarms\nNightly evaluation Lambda + schedule · Daily model lifecycle check · Bedrock invocation logging"]
     UC["Use Cases\nUse case CDK constructs\n(seeded at deploy time)"]
 
     FO --> SEC
@@ -109,7 +110,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | **Evaluation** | `model-eval` Lambda (Observability stack), judge model, `eval/golden-dataset.jsonl` (RAGAS format) |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
 | **Storage** | DynamoDB (9 tables), S3 (knowledge + artifacts) |
-| **Observability** | CloudWatch EMF, X-Ray, dashboards, alarms, nightly eval EventBridge schedule |
+| **Observability** | CloudWatch EMF, X-Ray, dashboards, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check) |
 
 ---
 

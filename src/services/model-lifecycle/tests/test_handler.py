@@ -1,0 +1,213 @@
+"""Unit tests for model-lifecycle — warns before a Bedrock model in use is retired."""
+
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock, patch
+
+import pytest
+from botocore.exceptions import ClientError
+
+# Set per test, so other Lambdas' tests in the same run keep their own values
+ENV = {
+    "AWS_REGION":              "eu-west-2",
+    "BEDROCK_MODEL_ID":        "eu.anthropic.claude-sonnet-4-6",
+    "JUDGE_MODEL_ID":          "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "FALLBACK_MODEL_ID":       "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "EMBEDDING_MODEL_ID":      "amazon.titan-embed-text-v2:0",
+    "USE_CASE_REGISTRY_TABLE": "accelerator-use-case-registry",
+    "ALERT_TOPIC_ARN":         "arn:aws:sns:eu-west-2:123456789012:accelerator-alerts",
+    "RESOURCE_PREFIX":         "accelerator",
+}
+
+NOW = datetime.now(UTC)
+PROFILE_REGIONS = ["eu-west-1", "eu-west-2"]
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-model-lifecycle"
+    ctx.function_memory_size = 256
+    ctx.aws_request_id = "test-request-id"
+    ctx.invoked_function_arn = "arn:aws:lambda:eu-west-2:123456789012:function:test"
+    return ctx
+
+
+def _client_error(code):
+    return ClientError({"Error": {"Code": code, "Message": code}}, "Op")
+
+
+def _profile(model_id):
+    base = model_id.split(".", 1)[1]
+    return {"models": [{"modelArn": f"arn:aws:bedrock:{r}::foundation-model/{base}"} for r in PROFILE_REGIONS]}
+
+
+class FakeBedrock:
+    """Bedrock control plane for one Region, with lifecycles keyed by model ID."""
+
+    def __init__(self, region, lifecycles, missing):
+        self.region, self.lifecycles, self.missing = region, lifecycles, missing
+
+    def get_inference_profile(self, inferenceProfileIdentifier):
+        if inferenceProfileIdentifier in self.missing:
+            raise _client_error("ResourceNotFoundException")
+        return _profile(inferenceProfileIdentifier)
+
+    def get_prompt_router(self, promptRouterArn):
+        return {"models": [{"modelArn": f"arn:aws:bedrock:{self.region}::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"}]}
+
+    def get_foundation_model(self, modelIdentifier):
+        if modelIdentifier in self.missing:
+            raise _client_error("ValidationException")
+        if self.region == "eu-south-1":
+            raise _client_error("UnrecognizedClientException")
+        return {"modelDetails": {"modelLifecycle": self.lifecycles.get(modelIdentifier, {"status": "ACTIVE"})}}
+
+
+@pytest.fixture
+def run():
+    """Run the handler against fake Bedrock, registry and SNS; returns (result, sns mock)."""
+    def _run(lifecycles=None, missing=(), use_cases=(), event=None):
+        import handler
+        handler._bedrock_clients.clear()
+        table = MagicMock()
+        table.scan.return_value = {"Items": list(use_cases)}
+        dynamodb = MagicMock()
+        dynamodb.Table.return_value = table
+        sns = MagicMock()
+        with patch("handler.boto3.client",
+                   side_effect=lambda svc, region_name: FakeBedrock(region_name, lifecycles or {}, set(missing))), \
+             patch("handler.get_dynamodb_resource", return_value=dynamodb), \
+             patch("handler.get_sns_client", return_value=sns):
+            result = handler.handler(event or {}, _ctx())
+        return result, sns
+    return _run
+
+
+def _legacy(days_left, legacy_days_ago=30):
+    return {"status": "LEGACY", "legacyTime": NOW - timedelta(days=legacy_days_ago),
+            "endOfLifeTime": NOW + timedelta(days=days_left, hours=1)}
+
+
+# ── Collecting models ─────────────────────────────────────────────────────────
+
+def test_checks_each_configured_model_once_with_every_setting_that_uses_it(run):
+    result, _ = run()
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used["eu.anthropic.claude-haiku-4-5-20251001-v1:0"] == ["judgeModelId", "fallbackModelId"]
+    assert used["amazon.titan-embed-text-v2:0"] == ["embeddingModelId"]
+    assert len(used) == 3
+
+
+def test_includes_models_use_cases_override_with(run):
+    result, _ = run(use_cases=[{"useCaseId": "legal", "modelId": "anthropic.claude-3-sonnet-20240229-v1:0"}])
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used["anthropic.claude-3-sonnet-20240229-v1:0"] == ["use case legal (modelId)"]
+
+
+def test_reads_every_page_of_the_registry():
+    import handler
+    table = MagicMock()
+    table.scan.side_effect = [
+        {"Items": [{"useCaseId": "a", "modelId": "m1"}], "LastEvaluatedKey": {"useCaseId": "a"}},
+        {"Items": [{"useCaseId": "b", "fallbackModelId": "m2"}]},
+    ]
+    dynamodb = MagicMock()
+    dynamodb.Table.return_value = table
+    with patch("handler.get_dynamodb_resource", return_value=dynamodb):
+        used = handler.models_in_use()
+    assert used["m1"] == ["use case a (modelId)"] and used["m2"] == ["use case b (fallbackModelId)"]
+    assert table.scan.call_args_list[1].kwargs["ExclusiveStartKey"] == {"useCaseId": "a"}
+
+
+# ── Resolving IDs ─────────────────────────────────────────────────────────────
+
+def test_follows_an_inference_profile_to_each_region(run):
+    result, _ = run()
+    sonnet = next(c for c in result["checked"] if c["configuredId"] == "eu.anthropic.claude-sonnet-4-6")
+    assert [(c["region"], c["modelId"]) for c in sonnet["checks"]] == [
+        ("eu-west-1", "anthropic.claude-sonnet-4-6"), ("eu-west-2", "anthropic.claude-sonnet-4-6")]
+
+
+def test_follows_a_prompt_router_to_its_models():
+    import handler
+    handler._bedrock_clients.clear()
+    arn = "arn:aws:bedrock:eu-west-2:123456789012:default-prompt-router/anthropic.claude:1"
+    with patch("handler.boto3.client", side_effect=lambda svc, region_name: FakeBedrock(region_name, {}, set())):
+        assert handler.resolve(arn) == [("eu-west-2", "anthropic.claude-haiku-4-5-20251001-v1:0")]
+
+
+def test_skips_custom_and_provisioned_models(run):
+    arn = "arn:aws:bedrock:eu-west-2:123456789012:custom-model/abc"
+    result, sns = run(use_cases=[{"useCaseId": "tuned", "modelId": arn}])
+    tuned = next(c for c in result["checked"] if c["configuredId"] == arn)
+    assert tuned["skipped"] and tuned["checks"] == []
+    assert result["problems"] == [] and not sns.publish.called
+
+
+# ── Problems and emails ───────────────────────────────────────────────────────
+
+def test_no_email_when_every_model_is_active(run):
+    result, sns = run()
+    assert result["problems"] == [] and result["emailed"] is False
+    sns.publish.assert_not_called()
+
+
+def test_emails_the_day_a_model_turns_legacy(run):
+    result, sns = run(lifecycles={"anthropic.claude-sonnet-4-6": _legacy(170, legacy_days_ago=0)})
+    assert result["emailed"] is True
+    subject = sns.publish.call_args.kwargs["Subject"]
+    body = sns.publish.call_args.kwargs["Message"]
+    assert "retires in 170 days" in subject
+    assert "eu.anthropic.claude-sonnet-4-6" in body and "bedrockModelId" in body
+    assert "eu-west-1, eu-west-2" in body
+
+
+@pytest.mark.parametrize("days_left, emailed", [(90, True), (89, False), (30, True), (8, False), (7, True), (1, True), (-2, True)])
+def test_reminds_on_set_days_and_every_day_of_the_last_week(run, days_left, emailed):
+    result, sns = run(lifecycles={"amazon.titan-embed-text-v2:0": _legacy(days_left)})
+    assert len(result["problems"]) == 1
+    assert result["emailed"] is emailed
+    assert sns.publish.called is emailed
+
+
+def test_emails_every_day_a_model_cant_be_found(run):
+    result, sns = run(missing={"eu.anthropic.claude-sonnet-4-6"})
+    assert result["problems"][0]["status"] == "NOT_FOUND"
+    assert "can't be found" in sns.publish.call_args.kwargs["Subject"]
+
+
+def test_a_region_that_cant_be_checked_isnt_a_problem(run):
+    global PROFILE_REGIONS
+    original, PROFILE_REGIONS = PROFILE_REGIONS, ["eu-west-2", "eu-south-1"]
+    try:
+        result, sns = run()
+    finally:
+        PROFILE_REGIONS = original
+    statuses = {c["status"] for e in result["checked"] for c in e["checks"]}
+    assert "UNCHECKED" in statuses
+    assert result["problems"] == [] and not sns.publish.called
+
+
+def test_notify_false_reports_without_emailing(run):
+    result, sns = run(lifecycles={"amazon.titan-embed-text-v2:0": _legacy(7)}, event={"notify": False})
+    assert result["problems"] and result["emailed"] is False
+    sns.publish.assert_not_called()
+
+
+def test_publishes_the_metrics_the_alarm_watches(run):
+    import handler
+    with patch.object(handler.metrics, "add_metric") as add_metric:
+        run(lifecycles={"amazon.titan-embed-text-v2:0": _legacy(45)})
+    published = {c.args[0]: c.args[2] for c in add_metric.call_args_list}
+    assert published["ModelsRetiring"] == 1
+    assert published["ModelDaysToEndOfLife"] == 45
+
+
+def test_subject_fits_sns_limit(run):
+    _, sns = run(lifecycles={"amazon.titan-embed-text-v2:0": _legacy(7)})
+    assert len(sns.publish.call_args.kwargs["Subject"]) <= 100

@@ -178,6 +178,85 @@ describe('AcceleratorObservabilityStack', () => {
     });
   });
 
+  describe('Model lifecycle alerts', () => {
+    const lifecycleFn = () => {
+      const fns = template.findResources('AWS::Lambda::Function', {
+        Properties: { FunctionName: 'accelerator-model-lifecycle' },
+      });
+      expect(Object.keys(fns)).toHaveLength(1);
+      return Object.values(fns)[0];
+    };
+
+    it('gets every model setting, the fallback defaulting to the judge model', () => {
+      const env = lifecycleFn().Properties.Environment.Variables;
+      expect(env.BEDROCK_MODEL_ID).toBe(mockConfig.bedrockModelId);
+      expect(env.JUDGE_MODEL_ID).toBe(mockConfig.judgeModelId);
+      expect(env.FALLBACK_MODEL_ID).toBe(mockConfig.judgeModelId);
+      expect(env.EMBEDDING_MODEL_ID).toBe(mockConfig.embeddingModelId);
+      expect(env.USE_CASE_REGISTRY_TABLE).toBeDefined();
+      expect(env.ALERT_TOPIC_ARN).toBeDefined();
+    });
+
+    it('uses fallbackModelId when it is set', () => {
+      const t = build({ fallbackModelId: 'eu.anthropic.claude-haiku-4-5-20251001-v1:0' });
+      t.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-model-lifecycle',
+        Environment: { Variables: Match.objectLike({ FALLBACK_MODEL_ID: 'eu.anthropic.claude-haiku-4-5-20251001-v1:0' }) },
+      });
+    });
+
+    it('runs daily', () => {
+      template.hasResourceProperties('AWS::Events::Rule', {
+        Name: 'accelerator-model-lifecycle',
+        ScheduleExpression: 'cron(0 7 * * ? *)',
+      });
+    });
+
+    it('can read the lifecycle, the registry and publish to the alert topic, and nothing more', () => {
+      const policies = JSON.stringify(Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('ModelLifecycleFn'))
+        .map(p => p.Properties.PolicyDocument.Statement));
+      expect(policies).toContain('bedrock:GetFoundationModel');
+      expect(policies).toContain('bedrock:GetInferenceProfile');
+      expect(policies).toContain('bedrock:GetPromptRouter');
+      expect(policies).toContain('sns:Publish');
+      expect(policies).toContain('dynamodb:Scan');
+      expect(policies).not.toContain('bedrock:InvokeModel');
+      expect(policies).not.toContain('dynamodb:PutItem');
+    });
+
+    it('alarms on the first day a model is retiring, and when the check fails', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'accelerator-models-retiring',
+        MetricName: 'ModelsRetiring',
+        Dimensions: [{ Name: 'service', Value: 'accelerator' }],
+        Threshold: 1,
+        Period: 86400,
+        AlarmActions: Match.anyValue(),
+      });
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'accelerator-model-lifecycle-errors',
+        MetricName: 'Errors',
+        AlarmActions: Match.anyValue(),
+      });
+    });
+
+    it('sends AWS Health events about Bedrock to the alert topic', () => {
+      template.hasResourceProperties('AWS::Events::Rule', {
+        Name: 'accelerator-bedrock-health',
+        EventPattern: { source: ['aws.health'], detail: { service: ['BEDROCK'] } },
+        Targets: Match.arrayWith([Match.objectLike({ Arn: Match.anyValue() })]),
+      });
+      template.hasResourceProperties('AWS::SNS::TopicPolicy', {
+        PolicyDocument: Match.objectLike({
+          Statement: Match.arrayWith([Match.objectLike({
+            Principal: { Service: 'events.amazonaws.com' }, Action: 'sns:Publish',
+          })]),
+        }),
+      });
+    });
+  });
+
   describe('CloudWatch dashboard', () => {
     it('creates accelerator-cfo-overview dashboard', () => {
       template.hasResourceProperties('AWS::CloudWatch::Dashboard', {
