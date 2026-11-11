@@ -205,7 +205,10 @@ export interface AcceleratorConfig {
   // Feature flags
   /** Cache validated answers by embedding similarity, scoped per use case. */
   enableSemanticCache: boolean;
-  /** Run LLM-as-Judge validation on every response. */
+  /**
+   * Run LLM-as-Judge validation on every response. Meant for use cases that answer from
+   * documents; usually off for agents. Can be changed in AppConfig without a deploy.
+   */
   enableLlmJudge: boolean;
   /** Escalate low-confidence responses to the human review queue. */
   enableHitlEscalation: boolean;

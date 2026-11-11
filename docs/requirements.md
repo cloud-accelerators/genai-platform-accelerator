@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.39 — 11-11-2026
+**Version:** 1.40 — 11-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -49,6 +49,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.37 | 11&#8209;11&#8209;2026 | FR-39 (erase AgentCore Memory with a session) done; FR-29's gap now names the audit records and reviews erasure leaves; FR-14's long-term memory fixed: memories were filed per session but read from a path nothing was filed under, so none reached an answer, and it now keeps only each user's preferences, because summaries and facts made the agent answer from memory instead of the documents; glossary adds erasure and long-term memory |
 | 1.38 | 11&#8209;11&#8209;2026 | FR-105's list of system tests adds session erasure and the model lifecycle check; no requirement added, removed or reprioritised |
 | 1.39 | 11&#8209;11&#8209;2026 | Glossary: the judge is meant for assistants that answer from documents; no requirement added, removed or reprioritised |
+| 1.40 | 11&#8209;11&#8209;2026 | FR-15 and the glossary: the judge scores the answers of use cases that have it on, not every answer; no requirement added, removed or reprioritised |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -73,7 +74,7 @@ Each term is explained in plain English. Where the requirements use a technical 
 - **Guardrail**: rules checked on every question and answer: topics that are off limits, personal details to hide, attempts to trick the AI into ignoring its instructions, and answers the documents don't back up. It's a safety net that works the same way for every use case.
 - **Human review (HITL, human in the loop)**: when the judge's mark is too low, the answer goes to a human expert, who approves it, corrects it or rejects it. People handle the answers the AI isn't sure about.
 - **Immediate and delayed answers (sync and async)**: a Simple RAG use case answers within the same request, like loading a web page. Agents and pipelines can take longer than a web request is allowed to wait, so the app gets a reference number straight away and the answer follows when it's ready, either sent to the app or collected by it. Apps that use both kinds of use case have to handle both.
-- **Judge**: a second AI model that marks every answer from 1 to 5 against the documents it came from, before the user sees it. It catches answers the sources don't support. It's meant for assistants that answer from documents, and usually turned off for agents.
+- **Judge**: a second AI model that marks an answer from 1 to 5 against the documents it came from, before the user sees it. It catches answers the sources don't support. It's meant for assistants that answer from documents, and usually turned off for agents.
 - **Long-term memory (AgentCore Memory)**: what an assistant remembers about a person from one conversation to the next, such as their role or the way they like answers set out. It's distilled in the background from their conversations, a few minutes after each question, and kept for 90 days.
 - **Pre-validation**: quick checks on a question before any AI model sees it, such as whether it's in a supported language. It turns away unsuitable questions before they cost anything.
 - **RAG (retrieval-augmented generation)**: answering a question by first searching a set of documents, then having the AI model write the answer from what it found. It keeps answers based on your own material rather than the model's general knowledge, and lets each answer show its sources.
@@ -209,7 +210,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-12 | Per-use-case backend | **Must:** let each use case use any backend the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)). **Why:** one deployment can serve a use case that needs a Knowledge Base alongside others on the cheaper default. OpenSearch Serverless stays deployment-wide because its collection has a fixed cost. | Medium | Done |
 | FR-13 | Semantic cache | **Must:** answer a question from a stored answer when it's close enough to one already asked of the same use case (see [5.3 Cache and sessions](#53-cache-and-sessions-phase-a)). **Why:** repeat questions are common, and a cached answer costs no tokens and returns in milliseconds; scoping the cache to the use case stops one domain's answers reaching another (ADR-002). | High | Done |
 | FR-14 | Conversation memory | **Must:** keep each user's conversation with each use case so follow-up questions have context, and give agent runtimes long-term memory across sessions. **Why:** users ask follow-ups ("and for part-time staff?") that make no sense on their own. | High | Done |
-| FR-15 | LLM-as-Judge | **Must:** score every answer from 1 to 5 against its sources before it's returned, using a separate, cheaper model. **Why:** models can answer confidently without support from the sources; scoring each answer is what lets a doubtful one go to a person instead of the user. | Critical | Done |
+| FR-15 | LLM-as-Judge | **Must:** score every answer of a use case that has the judge on from 1 to 5 against its sources before it's returned, using a separate, cheaper model. **Why:** models can answer confidently without support from the sources; scoring each answer is what lets a doubtful one go to a person instead of the user. | Critical | Done |
 | FR-16 | Use-case-scoped judge grounding | **Must:** when the judge grounds against a Knowledge Base, limit it to the use case's own documents ([judge grounding](configuration.md#judge-grounding-source)). **Why:** grounding against other use cases' documents could pass an answer that its own sources don't support. | Medium | Done |
 | FR-17 | Human review | **Must:** send an answer scored below the use case's threshold to a reviewer, wait up to `hitlTimeoutHours` (default 24 hours) for an approve-or-reject decision, and index an approved correction into the use case's knowledge. **Why:** some answers need a person to vouch for them, and each correction improves the next answer to the same question; the workflow waits without holding a Lambda (ADR-011). | Critical | Done |
 | FR-18 | Review notifications | **Must:** email reviewers about each escalation, and send outcomes to the users subscribed to them. **Why:** a review queue nobody knows about isn't reviewed within the 24 hours. | High | Done |
