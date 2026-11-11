@@ -128,7 +128,7 @@ Work through these once the stacks are deployed:
 
 Each email subscription sends an "AWS Notification – Subscription Confirmation" email. Click **Confirm subscription** within 3 days (check spam):
 
-- `alarmEmailAddress` is subscribed to CloudWatch alarms (Observability stack)
+- `alarmEmailAddress` is subscribed to CloudWatch alarms and other operator alerts (Observability stack; [Alarms and Metrics](alarms-and-metrics.md) lists them)
 - `hitlNotificationEmail` is subscribed to human review requests (Orchestration stack)
 
 SNS drops any message sent to a subscription before it's confirmed, without counting it as failed, so alerts raised before you click the link are lost. A teardown and redeploy creates new subscriptions, so confirm both again after each one.
