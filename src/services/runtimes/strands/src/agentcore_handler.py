@@ -146,7 +146,9 @@ def _system_prompt(use_case_cfg: dict, long_term_memories: list[str]) -> str:
     )
     if long_term_memories:
         memory_block = "\n".join(f"- {m}" for m in long_term_memories)
-        return f"{base}\n\nContext from previous interactions with this user:\n{memory_block}"
+        return (f"{base}\n\nWhat earlier conversations show about this user and how they like answers. "
+                "Use it to shape your answer, not as a source of facts: always search the knowledge base "
+                f"for the answer itself.\n{memory_block}")
     return base
 
 

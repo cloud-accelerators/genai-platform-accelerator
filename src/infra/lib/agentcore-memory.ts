@@ -10,7 +10,13 @@
  */
 export const MEMORY_NAMESPACE_ROOT = "/accelerator/users";
 
-/** Namespace template for one extraction strategy's memories, such as `summaries`. */
+/**
+ * The one kind of memory extracted: each user's preferences. The router only
+ * passes memories filed under this type to a runtime.
+ */
+export const PREFERENCES = "preferences";
+
+/** Namespace template for one extraction strategy's memories, such as `preferences`. */
 export function memoryNamespace(type: string): string {
   return `${MEMORY_NAMESPACE_ROOT}/{actorId}/{sessionId}/${type}`;
 }

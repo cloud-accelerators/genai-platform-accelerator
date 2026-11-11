@@ -22,7 +22,8 @@ def _store(client):
 
 def test_retrieves_memories_from_every_session_of_the_user():
     client = MagicMock()
-    client.retrieve_memory_records.return_value = {"memoryRecordSummaries": [{"content": {"text": "Prefers bullet points"}}]}
+    client.retrieve_memory_records.return_value = {"memoryRecordSummaries": [
+        {"content": {"text": "Prefers bullet points"}, "namespaces": [f"{ROOT}/user-1/sess-1/preferences/"]}]}
     store, patcher = _store(client)
     try:
         assert store.retrieve_memories("user-1", "holiday") == ["Prefers bullet points"]
@@ -31,6 +32,22 @@ def test_retrieves_memories_from_every_session_of_the_user():
     # namespacePath matches everything below the user; namespace only one exact namespace
     assert client.retrieve_memory_records.call_args.kwargs["namespacePath"] == f"{ROOT}/user-1/"
     assert "namespace" not in client.retrieve_memory_records.call_args.kwargs
+
+
+def test_only_preferences_are_passed_on():
+    # Summaries and facts filed before extraction was limited to preferences restate
+    # earlier answers, so they mustn't reach a runtime in place of the documents
+    client = MagicMock()
+    client.retrieve_memory_records.return_value = {"memoryRecordSummaries": [
+        {"content": {"text": "Works part-time"}, "namespaces": [f"{ROOT}/user-1/s1/preferences/"]},
+        {"content": {"text": "The allowance is 340 pounds"}, "namespaces": [f"{ROOT}/user-1/s1/summaries/"]},
+        {"content": {"text": "Allowance claimed via portal"}, "namespaces": [f"{ROOT}/user-1/s2/knowledge/"]},
+    ]}
+    store, patcher = _store(client)
+    try:
+        assert store.retrieve_memories("user-1", "allowance") == ["Works part-time"]
+    finally:
+        patcher.stop()
 
 
 def test_session_namespace_sits_under_the_user():

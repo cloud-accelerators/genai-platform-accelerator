@@ -46,7 +46,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.34 | 10&#8209;11&#8209;2026 | FR-38's description: the old image repository is removed from the stack; no requirement added, removed or reprioritised |
 | 1.35 | 11&#8209;11&#8209;2026 | FR-37 (model lifecycle alerts) done, by a daily check of Bedrock's lifecycle API rather than AWS Health alone, which doesn't document an event for model retirements; added FR-108 (alert routing) |
 | 1.36 | 11&#8209;11&#8209;2026 | FR-105's description no longer refers to the smoke test guide, which the system tests replace, and lists the Knowledge Base system test; no requirement added, removed or reprioritised |
-| 1.37 | 11&#8209;11&#8209;2026 | FR-39 (erase AgentCore Memory with a session) done; FR-29's gap now names the audit records and reviews erasure leaves; FR-14's long-term memory fixed: memories were filed per session but read from a path nothing was filed under, so none reached an answer; glossary adds erasure and long-term memory |
+| 1.37 | 11&#8209;11&#8209;2026 | FR-39 (erase AgentCore Memory with a session) done; FR-29's gap now names the audit records and reviews erasure leaves; FR-14's long-term memory fixed: memories were filed per session but read from a path nothing was filed under, so none reached an answer, and it now keeps only each user's preferences, because summaries and facts made the agent answer from memory instead of the documents; glossary adds erasure and long-term memory |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 

@@ -254,6 +254,9 @@ class TestInvocations:
             })
             _, kwargs = MockAgent.call_args
             assert "User prefers bullet points" in kwargs["system_prompt"]
+            # Memories shape the answer; the facts must still come from the knowledge base
+            assert "not as a source of facts" in kwargs["system_prompt"]
+            assert "always search the knowledge base" in kwargs["system_prompt"]
 
     def test_agent_exception_returns_500(self, test_client):
         with patch("src.agentcore_handler.Agent") as MockAgent, \

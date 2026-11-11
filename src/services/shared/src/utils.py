@@ -690,6 +690,10 @@ class ConversationStore:
 
 
 # ── AgentCore Memory Store ───────────────────────────────────────────────────
+# The kind of extracted memory passed to runtimes (PREFERENCES in src/infra/lib/agentcore-memory.ts)
+MEMORY_TYPE_FOR_ANSWERS = "preferences"
+
+
 class AgentCoreMemoryStore:
     """
     Long-term memory backed by Amazon Bedrock AgentCore Memory (GA).
@@ -755,7 +759,7 @@ class AgentCoreMemoryStore:
 
     @tracer.capture_method
     def retrieve_memories(self, user_id: str, query: str, top_k: int = 5) -> list[str]:
-        """Retrieve extracted long-term memories relevant to this query.
+        """Retrieve the user's preferences relevant to this query, from all their sessions.
 
         Returns plain-text strings ready for system-prompt injection.
         """
@@ -769,10 +773,14 @@ class AgentCoreMemoryStore:
                 namespacePath=self.user_namespace(user_id),
                 searchCriteria={"searchQuery": query, "topK": top_k},
             )
+            # Only preferences reach a runtime: memories of other types filed
+            # before the platform stopped extracting them would restate earlier
+            # answers in place of the use case's documents
             return [
                 r.get("content", {}).get("text", "")
                 for r in response.get("memoryRecordSummaries", [])
                 if r.get("content", {}).get("text")
+                and any(ns.rstrip("/").endswith(f"/{MEMORY_TYPE_FOR_ANSWERS}") for ns in r.get("namespaces", []))
             ]
         except Exception:
             logger.exception("agentcore_retrieve_memories_error")

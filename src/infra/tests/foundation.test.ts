@@ -139,14 +139,13 @@ describe('AcceleratorFoundationStack', () => {
   });
 
   describe('AgentCore Memory', () => {
-    it('files every extracted memory under its user, then its session', () => {
+    it('extracts only user preferences, filed under the user, then the session', () => {
       const memories = Object.values(template.findResources('AWS::BedrockAgentCore::Memory'));
       expect(memories).toHaveLength(1);
-      const namespaces = JSON.stringify(memories[0].Properties.MemoryStrategies);
-      for (const type of ['summaries', 'preferences', 'knowledge']) {
-        expect(namespaces).toContain(`/accelerator/users/{actorId}/{sessionId}/${type}`);
-      }
-      expect(namespaces).not.toMatch(/\/accelerator\/(summaries|preferences|knowledge)\//);
+      const strategies = memories[0].Properties.MemoryStrategies as Record<string, unknown>[];
+      expect(strategies).toHaveLength(1);
+      expect(Object.keys(strategies[0])).toEqual(['UserPreferenceMemoryStrategy']);
+      expect(JSON.stringify(strategies)).toContain('/accelerator/users/{actorId}/{sessionId}/preferences');
     });
   });
 
