@@ -1,6 +1,6 @@
 # Alarms and Metrics
 
-What the platform alarms on, which metric and dimensions each alarm watches, and what else emails the alert topic. Everything here is created by the Observability stack.
+What the platform alarms on, which metric and dimensions each alarm watches, what else emails the alert topic, and the CloudWatch dashboard. Everything here is created by the Observability stack.
 
 Names below start with `<appName>`, the `appName` setting (`genai-accelerator` by default), so `<appName>-high-hitl-rate` is `genai-accelerator-high-hitl-rate` in a default deployment.
 
@@ -71,6 +71,6 @@ Review requests and outcomes aren't operator alerts: they go to `hitlNotificatio
 
 ---
 
-## Dashboard
+## CloudWatch dashboard
 
-The `<appName>-cfo-overview` dashboard shows the cache hit rate, human review escalations, judge failures and the router's p99 latency over 5 minutes; token use by the hour; router invocations against errors; blocked requests by the hour; agent executions started against failed; and, per use case, the average judge score and chunks indexed. The Observability stack's `DashboardUrl` output links to it.
+The Observability stack also creates a CloudWatch dashboard, `<appName>-platform-health`: graphs of the platform's health, such as cache hits, human review escalations, judge failures, latency, token use and errors, with the judge score and chunks indexed per use case. Open it from **Dashboards** in the CloudWatch console, or from the Observability stack's `DashboardUrl` output. The alarms above don't depend on it.
