@@ -13,6 +13,7 @@ What the AWS GenAI Accelerator secures itself, what it expects from your AWS Lan
 | Input validation | Comprehend (PII detection + language check). Rekognition image moderation is built but not yet used: requests can't carry an image yet |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
 | Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |
+| Erasure | `DELETE /sessions/{sessionId}` lets a user erase one of their sessions: its conversation turns and their AgentCore Memory for it, and nobody else's. Audit records and reviews of its answers stay ([what an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes)) |
 | Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
@@ -53,6 +54,7 @@ Every request writes an audit record (user, use case, question, answer, sources,
 |---|---|
 | Customer-managed KMS | Data at rest in DynamoDB, S3, S3 Vectors and OpenSearch Serverless uses AWS-owned or AWS-managed keys. The stacks don't support customer-managed keys yet, which HIPAA or GDPR key control may require; they're in the [requirements](requirements.md) |
 | HIPAA / PCI / FedRAMP compliance | The platform provides supporting controls — you are responsible for the full compliance posture. See [Regulated data](#regulated-data) |
+| Complete erasure of a person's data | A user can erase a session, but there's no way yet for an administrator to erase a session on someone's behalf, or to erase everything about a person across every use case. A session's audit records stay for 90 days and reviews of its answers have no expiry, so an erasure request can leave personal data for longer than the month GDPR allows |
 | Network-level DLP | Content inspection at the network layer is outside scope |
 | CloudFormation Guard rules | Compliance enforcement is expected from your Landing Zone's Config rules and SCPs |
 
