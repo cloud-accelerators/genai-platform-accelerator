@@ -50,7 +50,6 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 | Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then the quickest path in [Getting started](#-getting-started) |
 | Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/getting-started.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |
 | Architects and security reviewers | The design decisions and their trade-offs, the security controls, and what your Landing Zone must provide | [Architecture](docs/architecture/README.md), [Security](docs/security.md), the [ADRs](docs/architecture/adr/README.md) |
-| Consultancies and AWS partners | A working, documented starting point for a client's GenAI platform, to adapt rather than build from scratch | [Design Envelope](docs/design-envelope.md), [Requirements](docs/requirements.md) |
 | Engineers learning GenAI on AWS | Real patterns, end to end: retrieval-augmented answers, agents on AgentCore, guardrails, evaluation and human review, deployable to a dev account | The quickest path in [Getting started](#-getting-started), then [Architecture](docs/architecture/README.md) |
 
 ### Models
