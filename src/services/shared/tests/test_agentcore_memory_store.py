@@ -22,13 +22,15 @@ def _store(client):
 
 def test_retrieves_memories_from_every_session_of_the_user():
     client = MagicMock()
-    client.retrieve_memory_records.return_value = {"memoryRecords": [{"content": {"text": "Prefers bullet points"}}]}
+    client.retrieve_memory_records.return_value = {"memoryRecordSummaries": [{"content": {"text": "Prefers bullet points"}}]}
     store, patcher = _store(client)
     try:
         assert store.retrieve_memories("user-1", "holiday") == ["Prefers bullet points"]
     finally:
         patcher.stop()
-    assert client.retrieve_memory_records.call_args.kwargs["namespace"] == f"{ROOT}/user-1/"
+    # namespacePath matches everything below the user; namespace only one exact namespace
+    assert client.retrieve_memory_records.call_args.kwargs["namespacePath"] == f"{ROOT}/user-1/"
+    assert "namespace" not in client.retrieve_memory_records.call_args.kwargs
 
 
 def test_session_namespace_sits_under_the_user():
@@ -72,7 +74,8 @@ def test_erase_deletes_the_sessions_memories_in_batches_of_100():
     finally:
         patcher.stop()
     assert result["memories"] == 150
-    assert client.list_memory_records.call_args_list[0].kwargs["namespace"] == f"{ROOT}/user-1/sess-9/"
+    assert client.list_memory_records.call_args_list[0].kwargs["namespacePath"] == f"{ROOT}/user-1/sess-9/"
+    assert "namespace" not in client.list_memory_records.call_args_list[0].kwargs
     assert [len(c.kwargs["records"]) for c in client.batch_delete_memory_records.call_args_list] == [100, 50]
 
 

@@ -764,12 +764,14 @@ class AgentCoreMemoryStore:
         try:
             response = get_agentcore_client().retrieve_memory_records(
                 memoryId=self._memory_id,
-                namespace=self.user_namespace(user_id),
+                # namespacePath matches everything below the user; namespace
+                # matches one exact namespace only, despite the API docs
+                namespacePath=self.user_namespace(user_id),
                 searchCriteria={"searchQuery": query, "topK": top_k},
             )
             return [
                 r.get("content", {}).get("text", "")
-                for r in response.get("memoryRecords", [])
+                for r in response.get("memoryRecordSummaries", [])
                 if r.get("content", {}).get("text")
             ]
         except Exception:
@@ -806,7 +808,7 @@ class AgentCoreMemoryStore:
 
         records: list[dict] = []
         list_records = {"memoryId": self._memory_id,
-                        "namespace": self.session_namespace(user_id, session_id)}
+                        "namespacePath": self.session_namespace(user_id, session_id)}
         while True:
             page = client.list_memory_records(**list_records)
             records += [{"memoryRecordId": r["memoryRecordId"]}

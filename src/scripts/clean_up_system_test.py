@@ -257,7 +257,7 @@ class SystemTestCleanUp:
                                        memoryId=memory_id, actorId=user, sessionId=session)]
         records = sorted({r["memoryRecordId"] for prefix in prefixes
                           for r in self._pages(self.agentcore.list_memory_records, "memoryRecordSummaries",
-                                               memoryId=memory_id, namespace=prefix)})
+                                               memoryId=memory_id, namespacePath=prefix)})
         return {"events": events, "records": records}
 
     # ── Run ──────────────────────────────────────────────────────────────────
