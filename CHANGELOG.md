@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.4.0...v0.5.0) (2026-11-11)
+
+
+### Features
+
+* **infra:** keep the judge for document answers, and let use cases turn it off ([#215](https://github.com/porteri101/aws-genai-accelerator/issues/215)) ([da6ba98](https://github.com/porteri101/aws-genai-accelerator/commit/da6ba9803cb44336aae592a588ea09b161778f42))
+* **observability:** warn before a Bedrock model in use is retired ([#208](https://github.com/porteri101/aws-genai-accelerator/issues/208)) ([845e813](https://github.com/porteri101/aws-genai-accelerator/commit/845e813e7502839ee7d8e372d82f5b35fdb878ea))
+* **orchestration:** erase AgentCore Memory with a session ([#213](https://github.com/porteri101/aws-genai-accelerator/issues/213)) ([ea5f6b3](https://github.com/porteri101/aws-genai-accelerator/commit/ea5f6b3af9fbea551706528aa18c4c9a5365e17e))
+
+
+### Bug Fixes
+
+* **observability:** rename the cfo-overview dashboard to platform-health ([#212](https://github.com/porteri101/aws-genai-accelerator/issues/212)) ([cf577a1](https://github.com/porteri101/aws-genai-accelerator/commit/cf577a14da515d1937702ac0f2fb22d96a286b42))
+* **orchestration:** use the built-in SDK for use case registry entries ([#204](https://github.com/porteri101/aws-genai-accelerator/issues/204)) ([3b7d480](https://github.com/porteri101/aws-genai-accelerator/commit/3b7d480d4528dceee98aee83bd341cb10118cbba))
+
 ## [0.4.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.3.0...v0.4.0) (2026-11-10)
 
 
