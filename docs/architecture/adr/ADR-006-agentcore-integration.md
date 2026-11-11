@@ -116,6 +116,13 @@ agent-to-service authentication, a different concern.
 
 ---
 
+## Updates
+
+- **Update (11-11-2026):** extracted memories are now filed per user, then per session: `/accelerator/users/{actorId}/{sessionId}/<type>`, defined in `src/infra/lib/agentcore-memory.ts`. They were filed per session only, under `/accelerator/<type>/{sessionId}`, while `retrieve_memories()` searched `/users/{userId}/`, where nothing was ever filed, so no long-term memory reached an answer. The router now retrieves a user's memories from all their sessions, and `DELETE /sessions/{sessionId}` erases the caller's events in the session and the memories extracted from them. Memories filed under the old layout aren't erased by it; they expire within 90 days.
+- **Update (11-11-2026):** only user preferences are extracted now; the summarisation and semantic strategies are removed. Once retrieval worked, the Strands agent answered from summaries and facts of earlier answers instead of searching the knowledge base, so the judge, finding no sources, escalated the answer; those memories would also go stale when a document changed, and kept personal data nothing needed. The router passes a runtime only memories filed as preferences, and the agent treats them as context about the user, not as facts.
+
+---
+
 ## What was NOT changed
 
 The following Accelerator components have no AgentCore equivalent and are

@@ -347,7 +347,7 @@ aws-genai-accelerator/
         ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
         ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch
-        ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 right-to-erasure
+        ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 erasure of conversation turns and AgentCore Memory
         ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
         ├── hitl-notifier/           ← Expert + user email notifications

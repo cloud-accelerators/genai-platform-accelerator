@@ -13,6 +13,7 @@ import { Construct } from "constructs";
 import { AcceleratorConfig, serviceNetwork } from "../config";
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
+import { memoryNamespace, PREFERENCES } from "../agentcore-memory";
 
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
@@ -204,26 +205,23 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: collection.attrCollectionEndpoint, exportName: names.name("opensearch-endpoint") });
     }
 
-    // ── AgentCore Memory: long-term conversation extraction ──────────────────
-    // Extracts user preferences, session summaries, and factual knowledge across
-    // sessions. Complements ConversationStore (DynamoDB) which handles raw
-    // short-term turn history for Bedrock Converse API context injection.
+    // ── AgentCore Memory: long-term memory of each user ──────────────────────
+    // Extracts each user's preferences (role, how they like answers) from their
+    // conversations, for later sessions. Only preferences: summaries and facts
+    // restate earlier answers, which would compete with the use case's documents
+    // and go stale when they change, and personal data nothing uses isn't kept.
+    // Complements ConversationStore (DynamoDB), which holds the raw turns of a
+    // session for the Converse API. Memories are filed per user, then per
+    // session (lib/agentcore-memory.ts), so the router can read a user's
+    // memories and a session can be erased.
     const agentcoreMemory = new agentcore.Memory(this, "ConversationMemory", {
       memoryName: names.underscored("conversation_memory"),
-      description: "Long-term memory extraction - user preferences and session summaries",
+      description: "Long-term memory - each user's preferences, from their conversations",
       expirationDuration: cdk.Duration.days(90),
       memoryStrategies: [
-        new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SUMMARIZATION, {
-          strategyName: names.underscored("summarization"),
-          namespaces: ["/accelerator/summaries/{sessionId}"],
-        }),
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.USER_PREFERENCE, {
           strategyName: names.underscored("user_preference"),
-          namespaces: ["/accelerator/preferences/{sessionId}"],
-        }),
-        new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.SEMANTIC, {
-          strategyName: names.underscored("semantic"),
-          namespaces: ["/accelerator/knowledge/{sessionId}"],
+          namespaces: [memoryNamespace(PREFERENCES)],
         }),
       ],
     });

@@ -39,6 +39,7 @@ import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 import { lambdaNetwork } from "../lambda-network";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
+import { MEMORY_NAMESPACE_ROOT } from "../agentcore-memory";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -546,6 +547,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         RUNTIME_STRANDS_FN:           runtimeStrandsFn.functionName,
         RUNTIME_STRANDS_RUNTIME_ARN:  strandsAgentcoreRuntime.agentRuntimeArn,
         AGENTCORE_MEMORY_ID:          fo.agentcoreMemoryId,
+        AGENTCORE_MEMORY_NAMESPACE_ROOT: MEMORY_NAMESPACE_ROOT,
         LLM_JUDGE_FN:                 names.name("llm-judge"),
         QUALITY_EXCEPTION_FN:         names.name("quality-exception"),
       },
@@ -738,6 +740,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         LLM_JUDGE_FN:          names.name("llm-judge"),
         SEMANTIC_CACHE_FN:     names.name("semantic-cache"),
         AGENTCORE_MEMORY_ID:   fo.agentcoreMemoryId,
+        AGENTCORE_MEMORY_NAMESPACE_ROOT: MEMORY_NAMESPACE_ROOT,
       },
       description: "SFN task: LLM-judge, HITL escalation, cache write, audit after async agent run",
     });
@@ -808,11 +811,26 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       code: serviceCode("../services/delete-session"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: sharedEnv,
-      description: "GDPR Article 17 - deletes all conversation turns for a session",
+      environment: {
+        ...sharedEnv,
+        AGENTCORE_MEMORY_ID:             fo.agentcoreMemoryId,
+        AGENTCORE_MEMORY_NAMESPACE_ROOT: MEMORY_NAMESPACE_ROOT,
+      },
+      description: "GDPR Article 17 - deletes a session's conversation turns and AgentCore Memory",
     });
     fo.conversationTable.grantReadWriteData(deleteSessionFn);
     fo.metricsTable.grantReadWriteData(deleteSessionFn);
+    // Erases the caller's events in the session and the memories extracted from them
+    deleteSessionFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreMemoryErase",
+      actions: [
+        "bedrock-agentcore:ListEvents",
+        "bedrock-agentcore:DeleteEvent",
+        "bedrock-agentcore:ListMemoryRecords",
+        "bedrock-agentcore:BatchDeleteMemoryRecords",
+      ],
+      resources: [fo.agentcoreMemoryArn],
+    }));
 
     // ── Lambda: Agent Failure Handler (SFN catch — writes FAILED to asyncResultsTable) ─
     // Invoked by SFN catch blocks in the agent execution workflow. Ensures polling

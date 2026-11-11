@@ -216,6 +216,14 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(actions('accelerator-runtime-router')).toEqual(
         expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));
     });
+
+    test('delete-session can erase a session\'s AgentCore Memory, and the router cannot', () => {
+      expect(actions('accelerator-delete-session')).toEqual(expect.arrayContaining([
+        'bedrock-agentcore:ListEvents', 'bedrock-agentcore:DeleteEvent',
+        'bedrock-agentcore:ListMemoryRecords', 'bedrock-agentcore:BatchDeleteMemoryRecords',
+      ]));
+      expect(actions('accelerator-runtime-router')).not.toContain('bedrock-agentcore:DeleteEvent');
+    });
   });
 
   describe('Shared utils layer', () => {
@@ -388,9 +396,9 @@ describe('AcceleratorOrchestrationStack', () => {
 
     // The handlers read these names with no fallback, so a missing one fails at startup
     it.each([
-      ['accelerator-runtime-router',      ['COST_BUDGET_TABLE', 'CONVERSATION_TABLE']],
+      ['accelerator-runtime-router',      ['COST_BUDGET_TABLE', 'CONVERSATION_TABLE', 'AGENTCORE_MEMORY_NAMESPACE_ROOT']],
       ['accelerator-async-postprocessor', ['COST_BUDGET_TABLE', 'CONVERSATION_TABLE']],
-      ['accelerator-delete-session',      ['CONVERSATION_TABLE']],
+      ['accelerator-delete-session',      ['CONVERSATION_TABLE', 'AGENTCORE_MEMORY_ID', 'AGENTCORE_MEMORY_NAMESPACE_ROOT']],
       ['accelerator-runtime-simple-rag',  ['INBOUND_RAG_FN', 'COST_BUDGET_TABLE']],
       ['accelerator-agent-dispatcher',    ['RUNTIME_STRANDS_FN', 'PIPELINE_EXECUTOR_FN']],
       ['accelerator-pipeline-executor',   ['SIMPLE_RAG_FN', 'STRANDS_FN']],

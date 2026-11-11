@@ -23,40 +23,26 @@ Runtime tracing is off by default; see [Enabling AgentCore tracing](../configura
 
 ### Memory
 
-Three extraction strategies run automatically across sessions, each scoped to `/accelerator/{strategy}/{sessionId}` namespaces with a 90-day TTL:
+The runtime router saves every turn, whatever the use case's runtime, as an event in AgentCore Memory, filed under the user and the session; the async post-processor does the same for agent and pipeline answers. In the background, a few minutes later, AgentCore distils each user's **preferences** from the events, such as their role, how they like answers set out and recurring concerns, and files them under `/accelerator/users/{userId}/{sessionId}/preferences`, kept for 90 days. At the start of a new session the router retrieves the user's preferences from all their sessions, under `/accelerator/users/{userId}/`, and passes them to the runtime. The Strands agent adds them to its instructions as context about the user, not as a source of facts: it still searches the knowledge base for the answer.
 
-| Strategy | What it captures | Use case |
-|---|---|---|
-| Summarisation | What happened in the session — decisions, topics covered | Avoids re-deriving context on follow-up sessions |
-| User preferences | How the user likes information presented, their role, recurring concerns | Personalises future responses without the user repeating themselves |
-| Semantic | Domain facts discovered during the session | Builds a persistent knowledge graph for the user across sessions |
+Only preferences are extracted. AgentCore can also summarise sessions and extract facts, but those restate earlier answers: an agent given them answers from memory instead of the use case's documents, so the judge can't check the answer against its sources, and the memory goes stale when a document changes. Personal data nothing uses isn't kept either. Summaries and facts filed before the platform stopped extracting them are never passed to a runtime, and expire within 90 days.
 
 ```mermaid
 flowchart TB
-    Session["Strands agent session\nAgentCore Runtime container"]
-    Turns[("DynamoDB\nbluprint-conversations\nraw turn content · short-term")]
-    Extract["Memory extraction\nautomatically at session end"]
+    Session["Session\nruntime router and async post-processor"]
+    Turns[("DynamoDB\ngenai-accelerator-conversations\nraw turn content · short-term")]
+    Events[("AgentCore Memory events\nper user and session")]
+    Extract["Preference extraction\nin the background, minutes after each turn"]
+    Prefs[("/accelerator/users/{userId}/{sessionId}/preferences\n90 days")]
 
-    subgraph strategies ["Three extraction strategies"]
-        Sum["Summarisation\nWhat happened · decisions · topics covered"]
-        Pref["User preferences\nPresentation style · role · recurring concerns"]
-        Sem["Semantic\nDomain facts discovered during session"]
-    end
-
-    subgraph ns ["AgentCore Memory — 90-day TTL"]
-        NS1["/accelerator/summarisation/{sessionId}"]
-        NS2["/accelerator/preferences/{sessionId}"]
-        NS3["/accelerator/semantic/{sessionId}"]
-    end
-
-    Session <-->|"inject turn history into Converse API"| Turns
-    Session --> Extract
-    Extract --> Sum --> NS1
-    Extract --> Pref --> NS2
-    Extract --> Sem --> NS3
+    Session <-->|"turn history for the Converse API"| Turns
+    Session -->|"each turn"| Events --> Extract --> Prefs
+    Prefs -->|"a new session: the user's preferences from every session"| Session
 ```
 
-Memory complements the short-term conversation history in DynamoDB, which holds raw turn content for Bedrock Converse API injection. Memory extracts durable facts; DynamoDB holds verbatim turns.
+Memory complements the short-term conversation history in DynamoDB, which holds raw turn content for Bedrock Converse API injection. Memory keeps what's lasting about the user; DynamoDB holds verbatim turns.
+
+Filing memories per session costs some consolidation: a preference stated in two sessions is kept twice, and retrieval's search picks the best matches. In return, a session can be erased exactly. `DELETE /sessions/{sessionId}` deletes the caller's events in the session, listed by the caller's user ID so nobody can erase anyone else's, and every memory under `/accelerator/users/{userId}/{sessionId}/` ([API reference](../api-reference.md)). A memory still being extracted when the request arrives is missed; asking again a few minutes later deletes it. The layout is defined once, in `src/infra/lib/agentcore-memory.ts`.
 
 ### Identity (WorkloadIdentity)
 

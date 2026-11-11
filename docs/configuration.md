@@ -364,7 +364,7 @@ Caches validated answers by embedding similarity within each use case, so semant
 
 ## Conversation memory
 
-Whether the platform maintains per-user multi-turn session history in DynamoDB and how many turns to retain per session.
+Whether the platform maintains per-user multi-turn session history in DynamoDB and how many turns to retain per session. With it on, each turn is also saved to AgentCore Memory, which distils each user's preferences for the router to give their later sessions ([AgentCore Memory](architecture/agentcore.md#memory)); there's no separate setting for that.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

@@ -11,6 +11,7 @@ cases named with --use-case instead, it deletes:
   - human reviews, after stopping the workflow of any still pending, and their
     correction files in the feedback bucket
   - conversation turns, found through the sessions in the audit records and reviews
+  - those sessions' AgentCore Memory events, and the memories extracted from them
   - audit records
   - ingestion status records
   - cached answers stored for the use cases
@@ -21,9 +22,8 @@ starts a sync so their chunks leave it. It needs no sign-in token or shell varia
 it works however the use cases were created.
 
 It doesn't touch the test user, cached answers
-stored before entries recorded their use case (they expire within 24 hours), AgentCore
-Memory events (no per-session delete; they expire after 90 days), or logs and
-traces. The system tests run it when they finish; run it by hand after --keep
+stored before entries recorded their use case (they expire within 24 hours), memories
+AgentCore is still extracting in the minutes after a run, or logs and traces. The system tests run it when they finish; run it by hand after --keep
 or an interrupted run. See "Test data and clean-up" in docs/guides/testing.md.
 
 Usage:
@@ -44,12 +44,14 @@ from pathlib import Path
 import boto3
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
-from resource_names import ResourceNames
+from resource_names import MEMORY_NAMESPACE_ROOT, ResourceNames
 
 # The system tests' use cases: those the tests register for every run, and the
 # one the Knowledge Base test adds where the deployment has a Knowledge Base
 _TEST_DATA = Path(__file__).resolve().parents[1] / "tests" / "data" / "use-cases.json"
 KNOWLEDGE_BASE_TEST_USE_CASE = "system-test-kb"
+# The user the system tests sign in as; its AgentCore Memory holds only test data
+SYSTEM_TEST_USER = "system-test@example.com"
 SYSTEM_TEST_USE_CASES = [u["useCaseId"] for u in json.loads(_TEST_DATA.read_text())] + [KNOWLEDGE_BASE_TEST_USE_CASE]
 
 
@@ -75,9 +77,12 @@ def scan_all(table, **kwargs) -> list[dict]:
 class SystemTestCleanUp:
     """Finds and deletes test use cases' leftovers in one account and Region."""
 
-    def __init__(self, region: str, account: str, config: dict, dry_run: bool, use_cases: list[str]):
+    def __init__(self, region: str, account: str, config: dict, dry_run: bool, use_cases: list[str],
+                 test_users: list[str] = ()):
+        """Set up the clients; test_users are user IDs whose whole AgentCore Memory is test data."""
         self.dry_run = dry_run
         self.use_cases = use_cases
+        self.test_users = list(test_users)
         self.config = config
         # The Knowledge Base the Foundation stack creates, and its own index, are
         # the stack's to delete, never this script's
@@ -94,6 +99,8 @@ class SystemTestCleanUp:
         self.s3vectors = session.client("s3vectors")
         self.bedrock_agent = session.client("bedrock-agent")
         self.sfn = session.client("stepfunctions")
+        self.agentcore = session.client("bedrock-agentcore")
+        self.agentcore_control = session.client("bedrock-agentcore-control")
         self.knowledge_bucket = self.names.bucket("knowledge")
         self.feedback_bucket  = self.names.bucket("feedback")
         self.vector_bucket    = self.names.vector_bucket
@@ -185,7 +192,7 @@ class SystemTestCleanUp:
     def find_audit_records(self) -> list[dict]:
         """Keys and session IDs of the use cases' audit records."""
         return scan_all(self.metrics, FilterExpression=Attr("useCaseId").is_in(self.use_cases),
-                        ProjectionExpression="pk, sk, sessionId")
+                        ProjectionExpression="pk, sk, sessionId, userId")
 
     def find_conversation_turns(self, audit_records: list[dict], reviews: list[dict]) -> list[dict]:
         """Turns in the sessions of those audit records and reviews.
@@ -204,6 +211,55 @@ class SystemTestCleanUp:
             turns += page.get("Items", [])
         return turns
 
+    def find_memory_id(self) -> str | None:
+        """The deployment's AgentCore Memory, if it has one."""
+        token = None
+        while True:
+            page = self.agentcore_control.list_memories(**({"nextToken": token} if token else {}))
+            for memory in page.get("memories", []):
+                if memory["id"].startswith(f"{self.names.agentcore_memory}-"):
+                    return memory["id"]
+            token = page.get("nextToken")
+            if not token:
+                return None
+
+    def _pages(self, call, items: str, **kwargs) -> list[dict]:
+        """Every item an AgentCore list call returns, across pages."""
+        found, token = [], None
+        while True:
+            page = call(**kwargs, **({"nextToken": token} if token else {}))
+            found += page.get(items, [])
+            token = page.get("nextToken")
+            if not token:
+                return found
+
+    def find_memory(self, memory_id: str | None, audit_records: list[dict], reviews: list[dict]) -> dict:
+        """AgentCore Memory events and extracted memories of the test sessions.
+
+        Sessions come from the audit records and reviews. For each test user,
+        every session AgentCore holds events for, and every memory filed under
+        the user, are included too: memories are extracted a few minutes after a
+        turn, often after a run's clean-up, so the next run's clean-up removes them.
+        """
+        if not memory_id:
+            return {"events": [], "records": []}
+        sessions = {(r["userId"], r["sessionId"]) for r in audit_records if r.get("userId") and r.get("sessionId")}
+        sessions |= {(r["userId"], default_session_id(r["userId"], r["useCaseId"]))
+                     for r in reviews if r.get("userId") and r.get("useCaseId")}
+        prefixes = {f"{MEMORY_NAMESPACE_ROOT}/{user}/{session}/" for user, session in sessions}
+        for user in self.test_users:
+            sessions |= {(user, s["sessionId"]) for s in self._pages(
+                self.agentcore.list_sessions, "sessionSummaries", memoryId=memory_id, actorId=user)}
+            prefixes.add(f"{MEMORY_NAMESPACE_ROOT}/{user}/")
+
+        events = [(user, session, e["eventId"]) for user, session in sorted(sessions)
+                  for e in self._pages(self.agentcore.list_events, "events",
+                                       memoryId=memory_id, actorId=user, sessionId=session)]
+        records = sorted({r["memoryRecordId"] for prefix in prefixes
+                          for r in self._pages(self.agentcore.list_memory_records, "memoryRecordSummaries",
+                                               memoryId=memory_id, namespacePath=prefix)})
+        return {"events": events, "records": records}
+
     # ── Run ──────────────────────────────────────────────────────────────────
 
     def run(self) -> None:
@@ -218,6 +274,8 @@ class SystemTestCleanUp:
         corrections = self.find_correction_files(reviews)
         audit       = self.find_audit_records()
         turns       = self.find_conversation_turns(audit, reviews)
+        memory_id   = self.find_memory_id()
+        memory      = self.find_memory(memory_id, audit, reviews)
         ingestion   = self.find_ingestion_records()
         cached      = self.find_cache_entries()
 
@@ -228,6 +286,8 @@ class SystemTestCleanUp:
         print(f"  human reviews:        {len(reviews)} ({len(pending)} pending, whose workflows will be stopped)")
         print(f"  correction files:     {len(corrections)}")
         print(f"  conversation turns:   {len(turns)}")
+        print(f"  AgentCore Memory:     {len(memory['events'])} events, "
+              f"{len(memory['records'])} extracted memories")
         print(f"  audit records:        {len(audit)}")
         print(f"  ingestion records:    {len(ingestion)}")
         print(f"  cached answers:       {len(cached)}")
@@ -256,6 +316,11 @@ class SystemTestCleanUp:
         with self.conversations.batch_writer() as batch:
             for turn in turns:
                 batch.delete_item(Key={"sessionId": turn["sessionId"], "turnIndex": turn["turnIndex"]})
+        for user, session, event_id in memory["events"]:
+            self.agentcore.delete_event(memoryId=memory_id, actorId=user, sessionId=session, eventId=event_id)
+        for start in range(0, len(memory["records"]), 100):
+            self.agentcore.batch_delete_memory_records(
+                memoryId=memory_id, records=[{"memoryRecordId": r} for r in memory["records"][start:start + 100]])
         with self.metrics.batch_writer() as batch:
             for record in audit:
                 batch.delete_item(Key={"pk": record["pk"], "sk": record["sk"]})
@@ -270,7 +335,8 @@ class SystemTestCleanUp:
         if kb:
             self.sync_knowledge_base(*kb)
 
-        print("\nDone. AgentCore Memory events expire within 90 days.")
+        print("\nDone. Memories AgentCore is still extracting appear within a few minutes; "
+              "run this again then to delete them.")
 
     def sync_knowledge_base(self, kb_id: str, data_source_id: str) -> None:
         """Start a sync so the deleted documents' chunks leave the Knowledge Base."""
@@ -282,6 +348,20 @@ class SystemTestCleanUp:
             # before the deletes, so run this again once it finishes
             print(f"  Knowledge Base sync not started ({exc.response['Error']['Code']}); "
                   "run this again in a few minutes to sync")
+
+
+def find_test_user_id(region: str, names: ResourceNames) -> str | None:
+    """The system test user's ID (its Cognito sub), if the user pool has it."""
+    cognito = boto3.client("cognito-idp", region_name=region)
+    for page in cognito.get_paginator("list_user_pools").paginate(MaxResults=60):
+        pool = next((p for p in page["UserPools"] if p["Name"] == names.user_pool), None)
+        if pool:
+            try:
+                user = cognito.admin_get_user(UserPoolId=pool["Id"], Username=SYSTEM_TEST_USER)
+            except ClientError:
+                return None
+            return next((a["Value"] for a in user["UserAttributes"] if a["Name"] == "sub"), None)
+    return None
 
 
 def main() -> None:
@@ -301,8 +381,15 @@ def main() -> None:
     region  = config["region"]
     account = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
 
+    # The test user's whole AgentCore Memory goes with the system tests' use cases,
+    # never with a use case named by --use-case
+    test_users = []
+    if not args.use_cases:
+        test_user = find_test_user_id(region, ResourceNames(config, account, region))
+        test_users = [test_user] if test_user else []
     use_cases = args.use_cases or SYSTEM_TEST_USE_CASES
-    SystemTestCleanUp(region, account, config, dry_run=not args.delete, use_cases=use_cases).run()
+    SystemTestCleanUp(region, account, config, dry_run=not args.delete, use_cases=use_cases,
+                      test_users=test_users).run()
 
 
 if __name__ == "__main__":
