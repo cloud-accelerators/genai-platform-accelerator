@@ -4,7 +4,7 @@
 Connects to the WebSocket API with the signed-in user's token (the same token as
 the REST API, in the "token" query parameter), asks for the connection's ID by
 sending a message, sends POST /query with that connectionId, and waits for the
-result to be pushed to the connection. Used by step 8 of the smoke test guide.
+result to be pushed to the connection. The WebSocket system test uses it.
 
 Works for the cognito and oidc auth modes. iam mode signs the connection with
 SigV4 instead, and api-key deployments and the private network modes have no
@@ -14,7 +14,7 @@ Usage:
   python src/scripts/websocket_check.py \
       --ws-url wss://abc123.execute-api.eu-west-2.amazonaws.com/live \
       --api-url https://def456.execute-api.eu-west-2.amazonaws.com/v1 \
-      --token-file ~/.accelerator/id-token --use-case smoke-test
+      --token-file ~/.accelerator/id-token --use-case system-test
 
 Needs the websockets package (in requirements-dev.txt).
 """
@@ -93,7 +93,7 @@ def main() -> None:
     parser.add_argument("--ws-url", required=True, help="the WsApiUrl output (wss://…/live)")
     parser.add_argument("--api-url", required=True, help="the REST API endpoint (ApiEndpoint output)")
     parser.add_argument("--token-file", required=True, help="file holding the signed-in user's ID token")
-    parser.add_argument("--use-case", default="smoke-test", help="use case to ask (default smoke-test)")
+    parser.add_argument("--use-case", default="system-test", help="use case to ask (default system-test)")
     parser.add_argument("--timeout", type=int, default=60, help="seconds to wait for the pushed result")
     args = parser.parse_args()
     sys.exit(0 if asyncio.run(check(args)) else 1)

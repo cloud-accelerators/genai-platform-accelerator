@@ -205,7 +205,21 @@ async-postprocessor → llm-judge (on final output) → genai-accelerator-async-
 
 The stack registers `hr-assistant` and `research-assistant` itself, so don't also register them by hand from the examples above.
 
-Set `API`, `APP`, `BUCKET`, `REGION` and `TOKEN` as in the [smoke test](../guides/smoke-test.md)'s "Before you start" and steps 1–2, from the repository root in the virtual environment.
+Set these from the repository root, in the virtual environment. `APP` is your `appName`, and `STACK` the start of every stack name (`genai-accelerator` and `GenaiAccelerator` by default):
+
+```bash
+export AWS_PAGER=""
+ENV=dev
+REGION=$(node -p "require('./src/infra/config/env.${ENV}.json').region")
+APP=$(node -p "require('./src/infra/config/env.${ENV}.json').appName || 'genai-accelerator'")
+STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
+out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
+          --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
+API=$(out ${STACK}Orchestration-${ENV} ApiEndpoint); API=${API%/}
+BUCKET=$(out ${STACK}Foundation-${ENV} KnowledgeBucketName)
+```
+
+Then set `TOKEN` for a test user, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 
 ### Deploy
 
@@ -278,16 +292,16 @@ ask_async hr-policy-with-summary "Can I carry over unused annual leave, and how 
 - `research-assistant`: 10 days of paid sick leave, self-certification for 1–3 days and a doctor's certificate from 4, with `documents/research-assistant/hr-policy.txt` as the source. The first request after deploying can take half a minute while the agent Lambda starts.
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
 
-`ESCALATED` means the judge scored the answer below the use case's threshold; `FAILED` means a step failed. The smoke test's [If a step fails](../guides/smoke-test.md#if-a-step-fails) table covers both.
+`ESCALATED` means the judge scored the answer below the use case's threshold; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
 
 ### Remove it
 
-Deleting the stack removes the agent Lambda, the prompt and the four registry records. The documents, indexes and the history the requests created stay; the smoke test's clean-up script removes them. Without `--delete` it only lists what it found:
+Deleting the stack removes the agent Lambda, the prompt and the four registry records. The documents, indexes and the history the requests created stay; the system tests' clean-up script removes them. Without `--delete` it only lists what it found:
 
 ```bash
 cd src/infra && npx cdk destroy GenaiAcceleratorUseCases-dev --context env=dev && cd ../..
-python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary
-python src/scripts/clean_up_smoke_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --delete
+python src/scripts/clean_up_system_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary
+python src/scripts/clean_up_system_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --delete
 ```
 
 ---

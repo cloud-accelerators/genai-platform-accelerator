@@ -1,4 +1,4 @@
-"""Smoke: Bedrock Guardrails block a prompt attack (smoke test guide, step 5)."""
+"""Bedrock Guardrails block a prompt attack and a denied topic."""
 
 import pytest
 

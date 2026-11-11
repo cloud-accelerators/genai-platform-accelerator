@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Guide a safe CDK deployment of Accelerator changes — verification gate, cdk diff, stack order, smoke tests and rollback. Use when deploying to dev or prod.
+description: Guide a safe CDK deployment of Accelerator changes — verification gate, cdk diff, stack order, system tests and rollback. Use when deploying to dev or prod.
 ---
 
 Guide a safe deployment of Accelerator changes.
@@ -49,7 +49,7 @@ For a change that only touches one stack, deploy only that stack and its depende
 
 ## Post-deploy verification
 
-The checks below only prove the Lambdas run. After a first deploy, or changes to the API, runtimes, shared utilities or permissions, also run `docs/guides/smoke-test.md`, which goes through sign-in, WAF, a real query and human review.
+The checks below only prove the Lambdas run. After a first deploy, or changes to the API, runtimes, shared utilities or permissions, also run the system tests (`pytest src/tests/system --env <env> -v -rs`, see `docs/guides/testing.md`), which go through sign-in, WAF, every runtime, ingestion, guardrails and human review.
 
 ```bash
 # Confirm router Lambda is updated
@@ -57,12 +57,12 @@ aws lambda get-function-configuration \
   --function-name genai-accelerator-runtime-router \
   --query 'LastModified'
 
-# Smoke test — should get a 400 (no query) not a 500
+# Quick check — should get a 400 (no query) not a 500
 aws lambda invoke \
   --function-name genai-accelerator-runtime-router \
-  --payload '{"body":"{}","requestContext":{"authorizer":{"claims":{"sub":"smoke-test"}}}}' \
+  --payload '{"body":"{}","requestContext":{"authorizer":{"claims":{"sub":"deploy-check"}}}}' \
   --cli-binary-format raw-in-base64-out \
-  smoke.json && cat smoke.json && rm smoke.json
+  deploy-check.json && cat deploy-check.json && rm deploy-check.json
 # Expect a statusCode of 400 and "query is required" in the body
 
 # Check CloudWatch for errors in the last 5 minutes (macOS date syntax; on Linux use: date -d '5 minutes ago' +%s000)

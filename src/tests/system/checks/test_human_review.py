@@ -1,4 +1,4 @@
-"""Smoke: a low-scored answer goes to human review, and a decision finishes it (smoke test guide, step 6).
+"""A low-scored answer goes to human review, and a decision finishes it.
 
 system-test-hitl has a judge threshold of 6, above the top score of 5, so every
 answer escalates.

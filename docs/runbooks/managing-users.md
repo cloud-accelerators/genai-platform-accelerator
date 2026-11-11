@@ -47,7 +47,7 @@ aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} --us
 
 Cognito emails the user a temporary password, valid for 7 days. On their first sign-in, through your UI or the [example frontends](../guides/example-frontends.md), they choose a new password (at least 12 characters, with upper and lower case, a number and a symbol) and scan a QR code to set up MFA in an authenticator app.
 
-For a scripted test user without an inbox, follow steps 1–2 of the [smoke test](../guides/smoke-test.md) instead.
+For a scripted test user without an inbox, see [A test user for scripts](#a-test-user-for-scripts) instead.
 
 ### Send them their review outcomes
 
@@ -69,6 +69,35 @@ Review requests go to the expert topic, which `hitlNotificationEmail` is subscri
 ```bash
 aws sns subscribe --region ${REGION} --topic-arn ${EXPERT_TOPIC} --protocol email --notification-endpoint ${USER_EMAIL}
 ```
+
+## A test user for scripts
+
+To call the API from the command line, for example to try the examples in the README or [getting started](../examples/getting-started.md), use a test user with no inbox: `system-test@example.com`, the user the [system tests](../guides/testing.md#system-tests) sign in as. A system test run creates it, with its password and MFA secret in `~/.accelerator`, so if you've run them, skip to getting a token.
+
+To create it by hand instead, with an address that isn't a real person's account. The `!` in the password is in single quotes because inside double quotes zsh reads it as a history reference:
+
+```bash
+SECRETS=~/.accelerator; mkdir -p ${SECRETS} && chmod 700 ${SECRETS}
+TEST_USER=system-test@example.com
+printf '%s' "T$(openssl rand -hex 12)"'!a9' > ${SECRETS}/system-test-password && chmod 600 ${SECRETS}/system-test-password
+aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
+  --username ${TEST_USER} --message-action SUPPRESS \
+  --user-attributes Name=email,Value=${TEST_USER} Name=email_verified,Value=true
+aws cognito-idp admin-set-user-password --region ${REGION} --user-pool-id ${POOL} \
+  --username ${TEST_USER} --password "$(cat ${SECRETS}/system-test-password)" --permanent
+```
+
+The pool requires MFA with an authenticator app and SRP sign-in, which the AWS CLI can't do on its own; `src/scripts/get_test_token.py` does both. On the first run it sets up MFA and saves the secret, and afterwards uses it. Run it in the project's virtual environment, which has its `pycognito` and `pyotp` packages:
+
+```bash
+CLIENT=$(out GenaiAcceleratorSecurity-${ENV} UserPoolClientId)
+python src/scripts/get_test_token.py --region ${REGION} --user-pool-id ${POOL} --client-id ${CLIENT} \
+  --username system-test@example.com --password-file ~/.accelerator/system-test-password \
+  --totp-secret-file ~/.accelerator/system-test-totp > ~/.accelerator/id-token
+TOKEN=$(cat ~/.accelerator/id-token)
+```
+
+The token is about 1,100 characters and lasts an hour; run the command again for a new one. Send it as `Authorization: Bearer ${TOKEN}`. To remove the test user, see [Test data and clean-up](../guides/testing.md#test-data-and-clean-up).
 
 ## Forgotten password
 

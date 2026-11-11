@@ -145,7 +145,7 @@ Without a filter policy the subscriber gets every user's outcomes, which is only
 
 ### Signing in for the first API calls
 
-`{COGNITO_TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so follow [End-to-end smoke test](smoke-test.md) steps 1–2 to create a user and get a token with `src/scripts/get_test_token.py`.
+`{COGNITO_TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so use a test user and get a token with `src/scripts/get_test_token.py`, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 
 ### After the deploy: the golden dataset
 
@@ -166,7 +166,7 @@ source .venv/bin/activate
 pytest src/tests/system --env dev -v -rs
 ```
 
-With the UseCases stack deployed, they also upload the sample HR policy and golden dataset where none are present. The [testing guide](testing.md) says what each test checks and what a skip means. To check by hand instead, follow the [End-to-end smoke test](smoke-test.md).
+With the UseCases stack deployed, they also upload the sample HR policy and golden dataset where none are present. The [testing guide](testing.md) says what each test checks and what a skip means.
 
 ---
 

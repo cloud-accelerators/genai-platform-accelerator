@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Smoke test full clean-up — deletes everything the smoke test created except the test user.
+"""System test clean-up — deletes everything the system tests' use cases left behind, except the test user.
 
-For the four smoke test use cases (smoke-test, smoke-test-hitl, kb-smoke-test,
-smoke-test-agent) only, or the test use cases named with --use-case instead, it
-deletes:
+For the system tests' use cases only (those in src/tests/data/use-cases.json,
+plus system-test-kb, which the Knowledge Base test registers), or the test use
+cases named with --use-case instead, it deletes:
 
   - their documents under documents/<useCaseId>/, with any Knowledge Base
     metadata files and saved corrections
@@ -20,15 +20,16 @@ then, if it deleted any documents and the deployment has a Knowledge Base,
 starts a sync so their chunks leave it. It needs no sign-in token or shell variables, so
 it works however the use cases were created.
 
-It doesn't touch the test user (the guide's clean-up deletes it), cached answers
+It doesn't touch the test user, cached answers
 stored before entries recorded their use case (they expire within 24 hours), AgentCore
 Memory events (no per-session delete; they expire after 90 days), or logs and
-traces. See "Clean up" in docs/guides/smoke-test.md.
+traces. The system tests run it when they finish; run it by hand after --keep
+or an interrupted run. See "Test data and clean-up" in docs/guides/testing.md.
 
 Usage:
-  python src/scripts/clean_up_smoke_test.py dev            # dry run: lists what would go
-  python src/scripts/clean_up_smoke_test.py dev --delete   # deletes it
-  python src/scripts/clean_up_smoke_test.py dev --use-case hitl-demo --delete
+  python src/scripts/clean_up_system_test.py dev            # dry run: lists what would go
+  python src/scripts/clean_up_system_test.py dev --delete   # deletes it
+  python src/scripts/clean_up_system_test.py dev --use-case hitl-demo --delete
 
 --use-case deletes everything belonging to that use case, so only name test use
 cases with it.
@@ -45,7 +46,11 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from resource_names import ResourceNames
 
-SMOKE_TEST_USE_CASES = ["smoke-test", "smoke-test-hitl", "kb-smoke-test", "smoke-test-agent"]
+# The system tests' use cases: those the tests register for every run, and the
+# one the Knowledge Base test adds where the deployment has a Knowledge Base
+_TEST_DATA = Path(__file__).resolve().parents[1] / "tests" / "data" / "use-cases.json"
+KNOWLEDGE_BASE_TEST_USE_CASE = "system-test-kb"
+SYSTEM_TEST_USE_CASES = [u["useCaseId"] for u in json.loads(_TEST_DATA.read_text())] + [KNOWLEDGE_BASE_TEST_USE_CASE]
 
 
 def default_session_id(user_id: str, use_case_id: str) -> str:
@@ -67,7 +72,7 @@ def scan_all(table, **kwargs) -> list[dict]:
             return items
 
 
-class SmokeTestCleanUp:
+class SystemTestCleanUp:
     """Finds and deletes test use cases' leftovers in one account and Region."""
 
     def __init__(self, region: str, account: str, config: dict, dry_run: bool, use_cases: list[str]):
@@ -238,8 +243,8 @@ class SmokeTestCleanUp:
             self.s3vectors.delete_index(vectorBucketName=self.vector_bucket, indexName=name)
         for review in pending:
             try:
-                self.sfn.send_task_failure(taskToken=review["taskToken"], error="SmokeTestCleanUp",
-                                           cause="Review deleted by clean_up_smoke_test.py")
+                self.sfn.send_task_failure(taskToken=review["taskToken"], error="SystemTestCleanUp",
+                                           cause="Review deleted by clean_up_system_test.py")
             except ClientError as exc:
                 # The workflow may already have timed out or finished
                 print(f"  workflow for review {review['reviewId']} not stopped: {exc.response['Error']['Code']}")
@@ -281,11 +286,11 @@ class SmokeTestCleanUp:
 
 def main() -> None:
     """Parse arguments, resolve the account and Region, and run the clean-up."""
-    parser = argparse.ArgumentParser(description="Delete what the smoke test, or another test use case, leaves behind.")
+    parser = argparse.ArgumentParser(description="Delete what the system tests, or another test use case, leave behind.")
     parser.add_argument("env", nargs="?", default="dev", help="environment name, as in env.<name>.json")
     parser.add_argument("--delete", action="store_true", help="actually delete (default is a dry run)")
     parser.add_argument("--use-case", action="append", dest="use_cases", metavar="ID",
-                        help="clean up this test use case instead of the smoke test's; repeat for more. "
+                        help="clean up this test use case instead of the system tests'; repeat for more. "
                              "Deletes everything belonging to it, so only use it for test use cases")
     args = parser.parse_args()
 
@@ -296,8 +301,8 @@ def main() -> None:
     region  = config["region"]
     account = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
 
-    use_cases = args.use_cases or SMOKE_TEST_USE_CASES
-    SmokeTestCleanUp(region, account, config, dry_run=not args.delete, use_cases=use_cases).run()
+    use_cases = args.use_cases or SYSTEM_TEST_USE_CASES
+    SystemTestCleanUp(region, account, config, dry_run=not args.delete, use_cases=use_cases).run()
 
 
 if __name__ == "__main__":

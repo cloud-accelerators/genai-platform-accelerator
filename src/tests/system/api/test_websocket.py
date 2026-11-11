@@ -1,4 +1,4 @@
-"""Smoke: the WebSocket API needs a sign-in and pushes results (smoke test guide, step 8)."""
+"""The WebSocket API needs a sign-in and pushes results to the caller's own connection."""
 
 import asyncio
 import sys

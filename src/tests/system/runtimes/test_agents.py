@@ -1,4 +1,4 @@
-"""Smoke: the Strands agent on AgentCore Runtime answers (smoke test guide, step 9)."""
+"""The Strands agent on AgentCore Runtime answers asynchronously, and a broken agent ends FAILED."""
 
 import pytest
 

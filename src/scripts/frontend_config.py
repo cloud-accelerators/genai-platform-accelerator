@@ -10,7 +10,7 @@ sign-in domain) and authMode "cognito".
 
 Usage:
   python src/scripts/frontend_config.py dev
-  python src/scripts/frontend_config.py dev --chat-use-case smoke-test
+  python src/scripts/frontend_config.py dev --chat-use-case hr-assistant
 
 Then run an app with: cd src/frontend/hitl-review && npm run dev
 """

@@ -1,4 +1,4 @@
-"""Smoke: the daily model lifecycle check finds every model the deployment uses (model access runbook, Retirement alerts).
+"""The daily model lifecycle check finds every model the deployment uses (model access runbook, Retirement alerts).
 
 Runs the check once with {"notify": false}, so it reports without emailing. A
 model that's Legacy doesn't fail the test, since that's what the check is for
