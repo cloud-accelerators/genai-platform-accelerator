@@ -68,7 +68,7 @@ Key props:
 
 ### `StrandsUseCase`
 
-Creates a Lambda function from a local source directory, bundles it with Docker, and registers it in the Accelerator registry with `strandsAgentFunctionName` set, so the use case runs in that Lambda rather than the shared AgentCore container. Use it when the agent's tools and logic belong in their own code. The Lambda's role can call the model (including streaming), apply the guardrail and invoke `inbound-rag`; add anything else with `additionalPolicies`. Deleting the stack removes the use case from the registry.
+Registers a Strands agent. With `handlerPath`, it creates a Lambda function from a local source directory, bundles it with Docker, and registers it with `strandsAgentFunctionName` set, so the use case runs in that Lambda: use this when the agent's tools and logic belong in their own code. Without `handlerPath`, no Lambda is created and the agent runs in the platform's shared AgentCore container, with `systemPrompt` as its instructions and knowledge base search as its tool; the layers, `vpc` and `securityGroup` aren't needed then. The Lambda's role can call the model (including streaming), apply the guardrail and invoke `inbound-rag`; add anything else with `additionalPolicies`. Deleting the stack removes the use case from the registry.
 
 ```typescript
 new StrandsUseCase(this, "ResearchAssistant", {
@@ -90,6 +90,17 @@ new StrandsUseCase(this, "ResearchAssistant", {
   vpc:              fo.vpc,         // both unset with serviceNetwork "public"
   securityGroup:    fo.lambdaSg,
   sharedEnv:        oo.sharedEnv,
+});
+
+// In the shared AgentCore container, with the judge off: answers from the model's own knowledge
+new StrandsUseCase(this, "GeneralAssistant", {
+  useCaseId:      "general-assistant",
+  displayName:    "General Assistant",
+  description:    "Answers general workplace questions from the model's own knowledge",
+  systemPrompt:   "You are a helpful workplace assistant. Answer from your own knowledge. Don't search the knowledge base.",
+  enableLlmJudge: false,
+  registryTable:  fo.useCaseRegistryTable,
+  sharedEnv:      oo.sharedEnv,
 });
 ```
 
@@ -251,7 +262,7 @@ Each `strands` use case runs in one of two places, chosen by its registry record
 | Mode | How to choose it | When to use |
 |---|---|---|
 | **Its own agent Lambda** | Set `strandsAgentFunctionName` to the Lambda (the `StrandsUseCase` construct does this) | Agents with their own tools and prompt in code, short-running (<15 min) |
-| **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out | Long-running agents, AgentCore Memory, MCP tools |
+| **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out (`StrandsUseCase` without `handlerPath`) | Long-running agents, AgentCore Memory, MCP tools |
 
 To change the shared container's code, edit `src/services/runtimes/strands` and deploy the Orchestration stack: `cdk deploy` builds the new image and updates the Runtime to it. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image locally and rolling back.
 
@@ -474,7 +485,7 @@ It's on by default for every use case, agents included.
 
 | Scope | How |
 |---|---|
-| One use case | Set `enableLlmJudge` when registering it, or change it with `PUT /registry/{useCaseId}`; it takes effect on the next request |
+| One use case | Set `enableLlmJudge` when registering it, or change it with `PUT /registry/{useCaseId}`; it takes effect on the next request. For a use case defined in CDK, set `enableLlmJudge` on its construct (`SimpleRagUseCase`, `StrandsUseCase` or `MultiAgentPipeline`) instead: a deploy writes the construct's setting back over a change made through the API |
 | The whole deployment | `enableLlmJudge` in `env.<env>.json`, applied on the next deploy, or in AppConfig to change it straight away ([configuration](../configuration.md#quality-and-hitl)). A use case's own setting overrides it |
 
 ```bash

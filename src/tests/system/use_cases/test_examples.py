@@ -34,6 +34,15 @@ def test_research_assistant_strands_lambda_agent_answers(api):
     assert result["status"] == "COMPLETED", result
 
 
+def test_general_assistant_answers_on_agentcore_without_the_judge(api):
+    # An agent answering from the model's own knowledge, in the shared container,
+    # with the judge off: its answer is marked as not judged and isn't escalated
+    result = api.ask("general-assistant", "In one sentence, what is the difference between gross and net pay?")
+    assert result["status"] == "COMPLETED", result
+    assert _answered(result), result.get("answer")
+    assert result["judged"] is False and result["judgeScore"] is None, result
+
+
 def test_hr_summarizer_answers_as_a_standalone_use_case(api):
     result = api.ask("hr-summarizer", CARRY_OVER)
     assert result["httpStatus"] == 200, result

@@ -245,7 +245,7 @@ To check the whole deployment end to end, including human review, run the system
 
 ### 9. Try the example use cases
 
-Four small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production.
+Five small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production.
 
 | Use case | Runtime | What it shows |
 |---|---|---|
@@ -253,6 +253,7 @@ Four small example use cases show each runtime working with the sample HR policy
 | `research-assistant` | `strands` | An agent with its own code and tools, answering asynchronously (`202`, then `GET /query/{requestId}`) |
 | `hr-summarizer` | `simple-rag` | A step that rewrites a draft answer for an employee, using no documents of its own |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request |
+| `general-assistant` | `strands` | An agent in the shared AgentCore container, answering from the model's own knowledge with the judge off; defined only in the UseCases stack |
 
 Register them yourself through the API, or deploy the optional UseCases stack, which registers them from CDK code: [Example use cases](docs/examples/getting-started.md) covers both. The stack registers `hr-assistant` itself, so step 6's registration then returns `409`; skip it.
 
@@ -326,7 +327,7 @@ aws-genai-accelerator/
     │   │       ├── observability.ts ← CloudWatch dashboard, alarms, eval and model lifecycle schedules
     │   │       ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
     │   │       ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
-    │   │       └── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
+    │   │       └── use-cases.ts     ← Example use cases — at least one per runtime (skip for prod)
     │   └── tests/                   ← CDK unit tests (Jest), one file per stack or construct
     │
     ├── scripts/

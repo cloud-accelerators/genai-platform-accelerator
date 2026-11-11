@@ -25,11 +25,18 @@ export interface StrandsUseCaseProps {
   category?: string;
 
   /**
-   * Path to the agent Lambda source directory, relative to infra/.
-   * Must contain src/handler.py and (if extra deps needed) requirements.txt.
-   * Example: "../services/use-cases/research-assistant"
+   * Path to the agent Lambda source directory, relative to infra/, for an agent with
+   * its own Lambda. Must contain src/handler.py and (if extra deps needed) requirements.txt.
+   * Example: "../services/use-cases/research-assistant". Leave out to run the agent in the
+   * platform's shared AgentCore Runtime container, with `systemPrompt` as its instructions.
    */
-  handlerPath: string;
+  handlerPath?: string;
+
+  /**
+   * The agent's instructions when it runs in the shared AgentCore Runtime container (no
+   * `handlerPath`). An agent with its own Lambda sets its instructions in its code.
+   */
+  systemPrompt?: string;
 
   /**
    * Lambda handler entrypoint. Defaults to "src/handler.handler".
@@ -70,6 +77,13 @@ export interface StrandsUseCaseProps {
   judgeConfidenceThreshold?: number;
 
   /**
+   * Run the LLM-as-Judge on the agent's answers. Defaults to true. Turn it off for an
+   * agent whose answers don't come from the knowledge base: the judge only sees what its
+   * knowledge base search returned, so it would score them as unsupported.
+   */
+  enableLlmJudge?: boolean;
+
+  /**
    * Bedrock Prompt Management prompt ID for the agent system prompt.
    * The Lambda reads this from useCaseConfig and calls resolve_prompt() to
    * fetch the versioned, variable-substituted prompt at runtime.
@@ -95,8 +109,10 @@ export interface StrandsUseCaseProps {
 
   // ── Infrastructure references (pass from stack outputs) ────────────────────
   registryTable: dynamodb.ITable;
-  powertoolsLayer: lambda.ILayerVersion;
-  sharedUtilsLayer: lambda.ILayerVersion;
+  /** Powertools layer for the agent's own Lambda; required with `handlerPath`. */
+  powertoolsLayer?: lambda.ILayerVersion;
+  /** Shared utils layer for the agent's own Lambda; required with `handlerPath`. */
+  sharedUtilsLayer?: lambda.ILayerVersion;
   /** The VPC to run the agent in (`fo.vpc`); leave out, with `securityGroup`, for `serviceNetwork: "public"`. */
   vpc?: ec2.IVpc;
   /** The Lambdas' shared security group (`fo.lambdaSg`); set exactly when `vpc` is. */
@@ -109,7 +125,9 @@ export interface StrandsUseCaseProps {
 }
 
 /**
- * Creates a Strands agent Lambda and registers it in the Accelerator use-case registry.
+ * Registers a Strands agent in the Accelerator use-case registry: with `handlerPath`,
+ * as its own agent Lambda, which this creates; without it, in the platform's shared
+ * AgentCore Runtime container, which runs `systemPrompt` with knowledge base search.
  *
  * The Lambda handler must return the standard RuntimeResult shape:
  *   { answer: str, sources: list[str], chunks: list[dict], inputTokens: int, outputTokens: int }
@@ -136,8 +154,8 @@ export interface StrandsUseCaseProps {
  *   });
  */
 export class StrandsUseCase extends Construct {
-  /** The deployed Lambda function — use for cross-stack references. */
-  public readonly lambdaFunction: lambda.Function;
+  /** The agent's own Lambda, when it has one (`handlerPath`) — use for cross-stack references. */
+  public readonly lambdaFunction?: lambda.Function;
 
   constructor(scope: Construct, id: string, props: StrandsUseCaseProps) {
     super(scope, id);
@@ -147,13 +165,50 @@ export class StrandsUseCase extends Construct {
         throw new Error(`StrandsUseCase needs ${name} in sharedEnv; pass orchestrationOutputs.sharedEnv`);
       }
     }
-    const fnName = `${props.sharedEnv.RESOURCE_PREFIX}-strands-${props.useCaseId}`;
+    const fnName = props.handlerPath ? `${props.sharedEnv.RESOURCE_PREFIX}-strands-${props.useCaseId}` : undefined;
+    if (props.handlerPath && !(props.powertoolsLayer && props.sharedUtilsLayer)) {
+      throw new Error("StrandsUseCase with handlerPath needs powertoolsLayer and sharedUtilsLayer");
+    }
+    if (props.handlerPath) {
+      this.lambdaFunction = this.createAgentFunction(props, fnName!);
+    }
 
-    this.lambdaFunction = new AcceleratorFunction(this, "AgentFn", {
-      functionName: fnName,
+    // ── Register in Accelerator use-case registry ──────────────────────────────
+    const item: Record<string, object> = {
+      useCaseId:                  { S: props.useCaseId },
+      displayName:                { S: props.displayName },
+      description:                { S: props.description },
+      category:                   { S: props.category ?? "" },
+      runtime:                    { S: "strands" },
+      knowledgeIndexName:         { S: props.knowledgeIndexName ?? props.useCaseId },
+      judgeGroundingMode:         { S: props.judgeGroundingMode ?? "rag" },
+      judgeConfidenceThreshold:   { N: String(props.judgeConfidenceThreshold ?? 3) },
+      enableSemanticCache:        { BOOL: props.enableSemanticCache ?? false },
+      enableLlmJudge:             { BOOL: props.enableLlmJudge ?? true },
+      enableHitlEscalation:       { BOOL: true },
+      active:                     { BOOL: true },
+    };
+
+    // Without one, the router sends the agent to the shared AgentCore Runtime container
+    if (fnName)                   item["strandsAgentFunctionName"] = { S: fnName };
+    if (props.systemPrompt)       item["systemPrompt"]       = { S: props.systemPrompt };
+    if (props.promptId)           item["promptId"]           = { S: props.promptId };
+    if (props.promptVersion)      item["promptVersion"]      = { S: props.promptVersion ?? "1" };
+    if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };
+    if (props.judgePromptVersion) item["judgePromptVersion"] = { S: props.judgePromptVersion };
+    if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
+    if (props.dailyTokenBudget)   item["dailyTokenBudget"]   = { N: String(props.dailyTokenBudget) };
+
+    registerUseCase(this, props.registryTable, props.useCaseId, item);
+  }
+
+  /** Creates the agent's own Lambda, with the permissions every Strands agent needs. */
+  private createAgentFunction(props: StrandsUseCaseProps, functionName: string): lambda.Function {
+    const agentFn = new AcceleratorFunction(this, "AgentFn", {
+      functionName,
       runtime:      lambda.Runtime.PYTHON_3_12,
       handler:      props.handler ?? "src/handler.handler",
-      code: serviceCode(props.handlerPath, {
+      code: serviceCode(props.handlerPath!, {
         bundling: {
           image: lambda.Runtime.PYTHON_3_12.bundlingImage,
           command: ["bash", "-c",
@@ -167,7 +222,7 @@ export class StrandsUseCase extends Construct {
       architecture: lambda.Architecture.ARM_64,
       logGroupRetention: logs.RetentionDays.ONE_YEAR,
       ...lambdaNetwork(props.vpc, props.securityGroup),
-      layers:       [props.powertoolsLayer, props.sharedUtilsLayer],
+      layers:       [props.powertoolsLayer!, props.sharedUtilsLayer!],
       environment:  {
         ...props.sharedEnv,
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
@@ -178,16 +233,16 @@ export class StrandsUseCase extends Construct {
     // Every Strands agent calls the model (Strands streams, so it needs both
     // actions) and searches the knowledge base through inbound-rag
     const stack = cdk.Stack.of(this);
-    this.lambdaFunction.addToRolePolicy(new iam.PolicyStatement({
+    agentFn.addToRolePolicy(new iam.PolicyStatement({
       actions:   ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(stack),
     }));
     // The adapter passes the platform guardrail for the agent to apply
-    this.lambdaFunction.addToRolePolicy(new iam.PolicyStatement({
+    agentFn.addToRolePolicy(new iam.PolicyStatement({
       actions:   ["bedrock:ApplyGuardrail"],
       resources: [`arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:guardrail/*`],
     }));
-    this.lambdaFunction.addToRolePolicy(new iam.PolicyStatement({
+    agentFn.addToRolePolicy(new iam.PolicyStatement({
       actions:   ["lambda:InvokeFunction"],
       resources: [`arn:${partitionOf(stack)}:lambda:${stack.region}:${stack.account}:function:${props.sharedEnv.INBOUND_RAG_FN}`],
     }));
@@ -195,34 +250,9 @@ export class StrandsUseCase extends Construct {
     // Apply agent-specific IAM policies to the auto-created role
     if (props.additionalPolicies) {
       for (const statement of props.additionalPolicies) {
-        this.lambdaFunction.addToRolePolicy(statement);
+        agentFn.addToRolePolicy(statement);
       }
     }
-
-    // ── Register in Accelerator use-case registry ──────────────────────────────
-    const item: Record<string, object> = {
-      useCaseId:                  { S: props.useCaseId },
-      displayName:                { S: props.displayName },
-      description:                { S: props.description },
-      category:                   { S: props.category ?? "" },
-      runtime:                    { S: "strands" },
-      strandsAgentFunctionName:   { S: fnName },
-      knowledgeIndexName:         { S: props.knowledgeIndexName ?? props.useCaseId },
-      judgeGroundingMode:         { S: props.judgeGroundingMode ?? "rag" },
-      judgeConfidenceThreshold:   { N: String(props.judgeConfidenceThreshold ?? 3) },
-      enableSemanticCache:        { BOOL: props.enableSemanticCache ?? false },
-      enableLlmJudge:             { BOOL: true },
-      enableHitlEscalation:       { BOOL: true },
-      active:                     { BOOL: true },
-    };
-
-    if (props.promptId)           item["promptId"]           = { S: props.promptId };
-    if (props.promptVersion)      item["promptVersion"]      = { S: props.promptVersion ?? "1" };
-    if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };
-    if (props.judgePromptVersion) item["judgePromptVersion"] = { S: props.judgePromptVersion };
-    if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
-    if (props.dailyTokenBudget)   item["dailyTokenBudget"]   = { N: String(props.dailyTokenBudget) };
-
-    registerUseCase(this, props.registryTable, props.useCaseId, item);
+    return agentFn;
   }
 }

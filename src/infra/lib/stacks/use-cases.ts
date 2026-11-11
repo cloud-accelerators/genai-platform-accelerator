@@ -197,5 +197,32 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
 
       registryTable: fo.useCaseRegistryTable,
     });
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Example 5 — General Assistant (strands, shared AgentCore container, judge off)
+    //
+    // An agent that answers from the model's general knowledge rather than
+    // documents, run in the platform's shared AgentCore Runtime container, so
+    // it has no handler of its own. The judge is off: it checks answers against
+    // retrieved documents, and this agent's answers don't come from any.
+    // ─────────────────────────────────────────────────────────────────────────
+    new StrandsUseCase(this, "GeneralAssistant", {
+      useCaseId:   "general-assistant",
+      displayName: "General Assistant",
+      description: "Answers general workplace questions from the model's own knowledge",
+      category:    "General",
+
+      systemPrompt: [
+        "You are a helpful workplace assistant.",
+        "Answer general questions, such as explaining terms or how something usually works,",
+        "from your own knowledge, clearly and briefly. Don't search the knowledge base.",
+        "For questions about this organisation's own policies, say to ask the HR Assistant instead.",
+      ].join(" "),
+      enableLlmJudge:      false,
+      enableSemanticCache: false,
+
+      registryTable: fo.useCaseRegistryTable,
+      sharedEnv:     oo.sharedEnv,
+    });
   }
 }
