@@ -487,7 +487,7 @@ With the judge off, the use case's answers:
 
 - are never sent to human review, since review is triggered by the judge's score
 - are cached as normal, if the use case uses the semantic cache
-- are recorded with a judge score of 5 in the audit record and the `JudgeScore` metric, although they weren't judged, so leave them out when reading judge scores
+- are returned and recorded with `"judged": false` and no judge score (`judgeScore` is `null`), in the API response and the audit record, and add nothing to the `JudgeScore` metric
 
 ### Grounding modes
 

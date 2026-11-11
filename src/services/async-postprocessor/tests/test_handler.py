@@ -267,6 +267,26 @@ def test_judge_disabled_skips_validation_and_completes(monkeypatch):
     assert result["status"] == "COMPLETED"
 
 
+def test_judge_off_records_no_score_and_caches(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    stores = []
+    monkeypatch.setattr("handler._invoke",
+                        lambda fn, p: stores.append(p) if p.get("action") == "store" else {})
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.write_audit_record") as mock_audit, \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(_base_event(enableLlmJudge=False, useCache=True), _ctx())
+
+    record = mock_audit.call_args[0][0]
+    assert record["judged"] is False and record["judgeScore"] is None
+    item = mock_db.return_value.Table.return_value.put_item.call_args.kwargs["Item"]
+    assert item["judged"] is False and item["judgeScore"] is None
+    assert len(stores) == 1 and stores[0]["judgeScore"] is None
+
+
 def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
     # The blocked message must not be judged, escalated, cached or remembered
     import handler
@@ -292,7 +312,7 @@ def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
     mock_mem.assert_not_called()
     record = mock_audit.call_args[0][0]
     assert record["guardrailIntervened"] is True
-    assert record["judgeScore"] is None
+    assert record["judged"] is False and record["judgeScore"] is None
     item = mock_db.return_value.Table.return_value.put_item.call_args.kwargs["Item"]
     assert item["guardrailIntervened"] is True
 

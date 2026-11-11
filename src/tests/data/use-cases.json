@@ -17,6 +17,16 @@
     "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
   },
   {
+    "useCaseId": "system-test-no-judge",
+    "displayName": "System test (judge off)",
+    "runtime": "simple-rag",
+    "knowledgeIndexName": "system-test",
+    "enableLlmJudge": false,
+    "judgeConfidenceThreshold": 6,
+    "enableSemanticCache": false,
+    "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
+  },
+  {
     "useCaseId": "system-test-agent",
     "displayName": "System test (agent)",
     "runtime": "strands",

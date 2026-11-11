@@ -99,6 +99,7 @@ def test_completed_status_returns_200_with_answer():
     assert body["answer"] == "You get 26 weeks."
     assert body["sources"] == ["s3://bucket/policy.pdf"]
     assert body["judgeScore"] == 5
+    assert body["judged"] is True
     assert body["cached"] is False
     assert body["guardrailIntervened"] is False
 
@@ -112,6 +113,17 @@ def test_completed_guardrail_block_says_so():
         mock_db.return_value.Table.return_value = _mock_table(item)
         body = json.loads(handler.handler(_event("req-001"), _ctx())["body"])
     assert body["guardrailIntervened"] is True
+    assert body["judgeScore"] is None
+    assert body["judged"] is False
+
+
+def test_completed_unjudged_answer_has_no_score():
+    import handler
+    item = _ddb_item("COMPLETED", answer="Done.", sources=[], judged=False, judgeScore=None)
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = _mock_table(item)
+        body = json.loads(handler.handler(_event("req-001"), _ctx())["body"])
+    assert body["judged"] is False
     assert body["judgeScore"] is None
 
 
