@@ -117,6 +117,14 @@ describe('AcceleratorUseCasesStack', () => {
       expect(policies).toContain('dynamodb:DeleteItem');
     });
 
+    it('uses the SDK built into Lambda rather than installing the latest from npm', () => {
+      const entries = Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'));
+      expect(entries).toHaveLength(4);
+      for (const entry of entries) {
+        expect(entry.Properties.InstallLatestAwsSdk).toBe(false);
+      }
+    });
+
     it('creates no Bedrock Agent (the bedrock-agent runtime was removed, ADR-020)', () => {
       template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 4);
       template.resourceCountIs('AWS::Bedrock::Agent', 0);

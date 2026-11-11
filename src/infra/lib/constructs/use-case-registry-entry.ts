@@ -23,6 +23,9 @@ export function registerUseCase(
   const physicalResourceId = cr.PhysicalResourceId.of(`${useCaseId}-registry`);
   return new cr.AwsCustomResource(scope, "RegistryEntry", {
     resourceType: "Custom::AcceleratorUseCaseRegistry",
+    // putItem and deleteItem are in the SDK built into Lambda, so skip
+    // downloading the latest SDK from npm on every run.
+    installLatestAwsSdk: false,
     onCreate: {
       service: "DynamoDB",
       action: "putItem",
