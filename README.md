@@ -202,8 +202,8 @@ Use cases are registered at runtime — no redeployment needed. `{COGNITO_TOKEN}
 POOL=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
 CLIENT=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolClientId'].OutputValue" --output text)
 python src/scripts/get_test_token.py --region YOUR_REGION --user-pool-id $POOL --client-id $CLIENT \
-  --username smoke-test@example.com --password-file ~/.accelerator/smoke-test-password \
-  --totp-secret-file ~/.accelerator/smoke-test-totp
+  --username system-test@example.com --password-file ~/.accelerator/system-test-password \
+  --totp-secret-file ~/.accelerator/system-test-totp
 ```
 
 Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create a user and get a token.
@@ -294,13 +294,13 @@ aws-genai-accelerator/
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
 │   │   ├── getting-started.md       ← One example use case per runtime, registered through the API
-│   │   ├── sample-documents/        ← Sample HR policy the examples and smoke test upload
+│   │   ├── sample-documents/        ← Sample HR policy the examples and system tests upload
 │   │   └── strands-research-agent.py ← Reference Strands agent for local experiments (not deployed)
+│   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
 │   ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
 │   ├── guides/deployment.md         ← Account settings, stack order, post-deploy steps, full teardown
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
 │   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
-│   ├── guides/smoke-test.md         ← End-to-end check after a deploy: sign-in, query, human review
 │   ├── guides/testing.md            ← Unit and system tests: setup, how to run and debug them, what a change needs
 │   └── runbooks/                    ← Operational runbooks (15 topics)
 │
@@ -330,7 +330,7 @@ aws-genai-accelerator/
     │   └── tests/                   ← CDK unit tests (Jest), one file per stack or construct
     │
     ├── scripts/
-    │   ├── clean_up_smoke_test.py   ← Deletes everything the smoke test (or `--use-case`) created except the test user
+    │   ├── clean_up_system_test.py  ← Deletes everything the system tests' use cases (or `--use-case`) left, except the test user
     │   ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
     │   ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
     │   ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
@@ -338,9 +338,9 @@ aws-genai-accelerator/
     │   ├── seed_knowledge_base.py   ← Manual KB seeding CLI
     │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
     │   ├── tests/                   ← Unit tests for the scripts (pytest, mocked AWS clients)
-    │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (smoke test step 8)
+    │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (used by the WebSocket system test)
     │
-    ├── tests/                       ← Tests against a deployed environment (pytest): system/ (smoke, network, use_cases) and optional load/
+    ├── tests/                       ← Tests against a deployed environment (pytest): system/ (api, runtimes, knowledge, checks, operations, network, use_cases) and optional load/
     │
     └── services/
         ├── agent-dispatcher/        ← SFN task: dispatches to the strands or pipeline runtime
@@ -393,7 +393,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 | `/add-use-case` | Picks the runtime and builds the registry JSON, `curl` and S3 upload commands |
 | `/add-lambda` | Scaffolds a Lambda following the project's conventions, with its test file |
 | `/add-runtime` | Scaffolds a new runtime adapter (LangGraph, CrewAI) alongside the existing three |
-| `/deploy` | Pre-flight checks, then the deploy commands in stack order and smoke tests |
+| `/deploy` | Pre-flight checks, then the deploy commands in stack order and system tests |
 | `/write-test` | Writes unit tests for a Lambda handler |
 | `/explain` | Explains a file, concept or request flow |
 | `/debug-request` | Traces a `requestId` through logs, DynamoDB and X-Ray |

@@ -40,7 +40,7 @@ Run the Python tests with the repository's virtual environment active (`source .
 
 ## System tests
 
-System tests check a deployed environment as a whole: real sign-in, Bedrock, IAM, networking and quotas, with nothing mocked. They live in `src/tests/system/`, in one folder per purpose, and share their setup with the [load tests](#load-tests-optional):
+System tests check a deployed environment as a whole: real sign-in, Bedrock, IAM, networking and quotas, with nothing mocked. They live in `src/tests/system/`, in one folder per area of the platform, and share their setup with the [load tests](#load-tests-optional):
 
 ```
 src/tests/
@@ -49,19 +49,31 @@ src/tests/
   pytest.ini       markers and settings
   data/            the test use cases and documents, including a scanned PDF
   system/
-    smoke/         the essentials, after every deploy
+    api/           sign-in, the API's refusals and the WebSocket API
+    runtimes/      simple-rag, the Strands agent on AgentCore, and pipelines
+    knowledge/     ingestion, and a use case on a Bedrock Knowledge Base
+    checks/        guardrails and human review
+    operations/    the daily model lifecycle check and its alarm
     network/       the deployment's network matches its settings
     use_cases/     the example use cases, when the UseCases stack is deployed
   load/            many requests at once; optional
 ```
 
-### The groups
+### The folders
 
-| Group | What it checks | When to run it | Time and cost | Changes the deployment? |
-|---|---|---|---|---|
-| `smoke/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, and an agent whose Lambda is missing ending `FAILED`; a pipeline; ingestion of a text file and a scanned PDF; guardrails blocking a prompt attack and a denied topic; human review (escalate, approve, the correction reaching the feedback loop, reject); the WebSocket API; the daily model lifecycle check finding every model in use and publishing the metric its alarm watches | After every deploy | About a minute | Yes, for the run: it registers test use cases and uploads documents, then deletes them ([clean-up](#test-data-and-clean-up)) |
-| `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; security groups left behind by a teardown, skipped while AgentCore still holds them | After changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
-| `use_cases/` | The example use cases are registered and each answers through its runtime; the pipeline chains, including a repeated question in one conversation; the nightly evaluation scores every metric and publishes the scores its alarms watch | After deploying the UseCases stack | About two minutes; the evaluation makes about 50 model calls, a few cents, outside the test user's budget | Its requests leave records against the example use cases, and it uploads sample documents and a golden dataset where there are none ([below](#test-data-and-clean-up)) |
+Run them all after every deploy; together they take a few minutes. Run one folder when you've changed only that area.
+
+| Folder | What it checks | Time and cost | Changes the deployment? |
+|---|---|---|---|
+| `api/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); the WebSocket API refusing a connection without a sign-in and pushing a result to the caller's own connection | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
+| `runtimes/` | simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, and an agent whose Lambda is missing ending `FAILED`; a pipeline running every step | About a minute | Yes, for the run |
+| `knowledge/` | Ingestion of a text file and a scanned PDF (read with Textract); the registry refusing a backend the deployment doesn't have; where the deployment has a Bedrock Knowledge Base, a use case on it answering only from its own documents, and other use cases not seeing them | About a minute; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
+| `checks/` | Guardrails blocking a prompt attack and a denied topic; human review: escalate, approve, the correction reaching the feedback loop, and reject | About a minute | Yes, for the run |
+| `operations/` | The daily model lifecycle check finding every model in use, without emailing, and publishing the metric its alarm watches | Under a minute; free | No model calls; it adds a datapoint to the `ModelsRetiring` metric |
+| `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; security groups left behind by a teardown, skipped while AgentCore still holds them. Run it on its own after changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
+| `use_cases/` | The example use cases are registered and each answers through its runtime; the pipeline chains, including a repeated question in one conversation; the nightly evaluation scores every metric and publishes the scores its alarms watch. Skipped without the UseCases stack | About two minutes; the evaluation makes about 50 model calls, a few cents, outside the test user's budget | Its requests leave records against the example use cases, and it uploads sample documents and a golden dataset where there are none ([below](#test-data-and-clean-up)) |
+
+The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, which count against the test user's [token budget](#the-token-budget), and cost a few cents in model calls.
 
 ### Running them
 
@@ -69,7 +81,7 @@ From the repository root, in the virtual environment, with AWS credentials for t
 
 ```bash
 pytest src/tests/system --env dev -v -rs
-pytest src/tests/system/smoke --env dev -v -rs
+pytest src/tests/system/runtimes --env dev -v -rs
 pytest src/tests/system/network --env dev -v -rs
 ```
 
@@ -80,7 +92,7 @@ pytest src/tests/system/network --env dev -v -rs
 ### Before they run
 
 - **They refuse** to run while any stack is deploying, or against `prod` unless you add `--allow-prod`.
-- **Tests that call the API sign in as the test user**, `smoke-test@example.com`, the same user as the [smoke test guide](smoke-test.md). It's created on first use, and its password and MFA secret are kept in `~/.accelerator` so later runs sign in without setting up MFA again.
+- **Tests that call the API sign in as the test user**, `system-test@example.com`. It's created on first use, and its password and MFA secret are kept in `~/.accelerator` (`system-test-password`, `system-test-totp`) so later runs sign in without setting up MFA again. To use the same user from the command line, see [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 - **They check the test user's token budget.** See below.
 
 ### The token budget
@@ -95,14 +107,15 @@ For a dev or test deployment, raise the budget so a day of testing fits: set `pe
 
 ### Test data and clean-up
 
-Tests that ask questions register their own use cases, `system-test`, `system-test-hitl`, `system-test-agent`, `system-test-pipeline` and `system-test-broken-agent` (defined in `data/use-cases.json`), and upload the documents in `data/documents/` to `documents/system-test/` in the knowledge bucket. If the use cases already exist, they're updated to those definitions. Each question starts a fresh conversation, so runs don't affect each other, and the use cases have the semantic cache off, so every run exercises the runtimes. The smoke and load tests use them; the network tests create nothing. The `use_cases/` tests ask the example use cases instead, so their audit records and conversation turns stay with those use cases, as any user's would, and expire on the usual schedule. If `documents/hr-assistant/` or `documents/research-assistant/` is empty, they first upload the sample HR policy to it, as [getting started](../examples/getting-started.md) does; if there's no golden dataset, they upload the sample one from `src/eval/`. Both are kept, like files you upload yourself, and the tests never replace files already there. The evaluation test also adds a day's scores to the evaluation metrics, as the nightly run does.
+Tests that ask questions register their own use cases, `system-test`, `system-test-hitl`, `system-test-agent`, `system-test-pipeline` and `system-test-broken-agent` (defined in `data/use-cases.json`), and upload the documents in `data/documents/` to `documents/system-test/` in the knowledge bucket. Where the deployment has a Bedrock Knowledge Base, the Knowledge Base tests add `system-test-kb`, with one document in `documents/system-test-kb/`. If the use cases already exist, they're updated to those definitions. Each question starts a fresh conversation, so runs don't affect each other, and the use cases have the semantic cache off, so every run exercises the runtimes. The `api/`, `runtimes/`, `knowledge/` and `checks/` tests and the load tests use them; the `network/` and `operations/` tests create nothing. The `use_cases/` tests ask the example use cases instead, so their audit records and conversation turns stay with those use cases, as any user's would, and expire on the usual schedule. If `documents/hr-assistant/` or `documents/research-assistant/` is empty, they first upload the sample HR policy to it, as [getting started](../examples/getting-started.md) does; if there's no golden dataset, they upload the sample one from `src/eval/`. Both are kept, like files you upload yourself, and the tests never replace files already there. The evaluation test also adds a day's scores to the evaluation metrics, as the nightly run does.
 
-**After the last test, the run cleans up automatically, even when tests fail.** It runs the [smoke test clean-up script](smoke-test.md#full-clean-up) for the test use cases:
+**After the last test, the run cleans up automatically, even when tests fail.** It runs the clean-up script, `src/scripts/clean_up_system_test.py`, for the test use cases:
 
 | Left by a run | After the run |
 |---|---|
 | The test use cases' registry records | Deleted |
-| Their documents in `documents/system-test/` and the `system-test` S3 Vectors index | Deleted |
+| Their documents in `documents/system-test/` and `documents/system-test-kb/`, with any Knowledge Base metadata files, and the `system-test` S3 Vectors index | Deleted |
+| Their chunks in a Bedrock Knowledge Base | Removed at the sync the clean-up starts |
 | Ingestion status records for those documents | Deleted |
 | Audit records, conversation turns and cached answers from their requests | Deleted |
 | Human reviews their requests opened, and correction files | Deleted; pending reviews' workflows are stopped first |
@@ -114,25 +127,34 @@ Tests that ask questions register their own use cases, `system-test`, `system-te
 **To keep what a run created,** for example to look into a failure, add `--keep`:
 
 ```bash
-pytest src/tests/system/smoke --env dev -v --keep
+pytest src/tests/system/checks --env dev -v --keep
 ```
 
-**To clean up by hand,** after `--keep` or when a run didn't finish (stopped with Ctrl-C, or the machine slept), run the clean-up script for the test use cases. The first command lists what's left; the second deletes it:
+**To clean up by hand,** after `--keep` or when a run didn't finish (stopped with Ctrl-C, or the machine slept), run the clean-up script. It covers every test use case, including `system-test-kb`, and touches nothing else. It needs no sign-in token. The first command lists what's left; the second deletes it:
 
 ```bash
-python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-hitl --use-case system-test-agent --use-case system-test-pipeline --use-case system-test-broken-agent
-python src/scripts/clean_up_smoke_test.py dev --use-case system-test --use-case system-test-hitl --use-case system-test-agent --use-case system-test-pipeline --use-case system-test-broken-agent --delete
+python src/scripts/clean_up_system_test.py dev
+python src/scripts/clean_up_system_test.py dev --delete
 ```
 
-**To remove the test user as well,** delete it from the user pool and remove its local files. It's shared with the smoke test guide, so the next run of either creates it again and sets up MFA:
+If it deleted documents and the deployment has a Knowledge Base, it starts a sync so their chunks leave it; if a sync is already running it says so, and running it again a few minutes later starts one. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first (it ends as failed with `SystemTestCleanUp`), then deletes the review.
+
+The same script cleans up any other test use case, such as one created to try the [example frontends](example-frontends.md): name it with `--use-case`, repeated for more than one. It deletes everything belonging to that use case, so only use it for test use cases:
+
+```bash
+python src/scripts/clean_up_system_test.py dev --use-case hitl-demo
+python src/scripts/clean_up_system_test.py dev --use-case hitl-demo --delete
+```
+
+**To remove the test user as well,** delete it from the user pool and remove its local files. The next run creates it again and sets up MFA:
 
 ```bash
 REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
 APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-accelerator'")
 STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
 POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
-aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username smoke-test@example.com
-rm -f ~/.accelerator/smoke-test-password ~/.accelerator/smoke-test-totp ~/.accelerator/id-token
+aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username system-test@example.com
+rm -f ~/.accelerator/system-test-password ~/.accelerator/system-test-totp ~/.accelerator/id-token
 ```
 
 ### Markers
@@ -143,16 +165,39 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 |---|---|
 | `agentcore` | Needs the Strands container on AgentCore Runtime |
 | `websocket` | Needs the WebSocket API; skipped with `networkMode` other than `regional-waf`, or `authMode: "api-key"` |
+| `knowledge_base` | Needs a Bedrock Knowledge Base: `vectorStoreBackend: "bedrock-kb"`, `enableBedrockKnowledgeBase: true` or `bedrockKnowledgeBaseId` |
 | `example_use_cases` | Needs the UseCases stack. Uploads the sample documents to its empty document folders |
 | `costly` | Sends many requests; runs only with `-m costly` |
 | `disruptive` | Changes the live deployment for a moment; runs only with `-m disruptive` |
 
 ### When one fails
 
-Each test is named for what it proves, so the failure line says what broke.
+Each test is named for what it proves, and each file's docstring says what it checks, so the failure line says what broke. Add `--keep` and rerun to look at what the failing run created; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) traces one request through the logs, and the [runbooks](../runbooks/README.md) go further. Names below are for the default `appName`, `genai-accelerator`.
 
-- **`smoke/`:** each file's docstring names the [smoke test guide](smoke-test.md) step it automates. That step explains what's being checked and what to look at; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) and the [runbooks](../runbooks/README.md) go further. Add `--keep` and rerun to look at what the failing run created.
+| Symptom | Likely cause | Where to look |
+|---|---|---|
+| `403 {"message":"Forbidden"}`, and nothing in `/genai-accelerator/api-access` | WAF blocked the request | WAF sampled requests ([CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden)) |
+| `403` that is in the access log | API resource policy or a missing route | Same runbook section |
+| `401 Unauthorized` | The test user's token is for another user pool, for example after a teardown and redeploy | Delete the test user's local files ([above](#test-data-and-clean-up)) so the next run creates it again |
+| Ingestion `FAILED` | See the record's `errorMessage` | `genai-accelerator-ingestion` log; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
+| `500 "Simple RAG runtime failed"` | Usually a Bedrock permission or model access | `genai-accelerator-runtime-simple-rag` log; [Bedrock Model Access](../runbooks/bedrock-model-access.md) for Marketplace errors |
+| `500 "Runtime genai-accelerator-runtime-simple-rag failed"` | The runtime Lambda stopped with an unhandled error, such as a missing permission | `genai-accelerator-runtime-simple-rag` log, the error at the end of the request |
+| `500 "An internal error occurred."` | The router failed | `genai-accelerator-runtime-router` log, `router_unhandled_error` |
+| `escalated: true` on `system-test` | The judge scored below the threshold or failed | `genai-accelerator-llm-judge` log; the review's `judgeReasoning` says which |
+| Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `genai-accelerator-hitl-review-api` log, `hitl_review_not_applied` |
+| A guardrail test gets an ordinary answer | The guardrail didn't block it | The guardrail's filters and denied topics in the Security stack ([Guardrails False Positives](../runbooks/guardrails-false-positives.md) covers the other direction) |
+| Knowledge Base ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
+| Knowledge Base document `COMPLETE` but never in `sources` | Its `.metadata.json` is missing or names another `indexName`, so retrieval's filter excludes it | The metadata file beside the document under `documents/system-test-kb/` |
+| No pushed result in a WebSocket test | The router didn't accept the connection as the caller's, or the push failed | `genai-accelerator-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
+| An agent test ends `FAILED` with `Agent execution failed` | The dispatcher or post-processor failed, often a missing permission, or the container returned an error | The `genai-accelerator-agent-execution` execution's failed step in the Step Functions console; the `/aws/bedrock-agentcore/runtimes/genai_accelerator_strands_agent-…` log group |
+| An agent test ends `FAILED` with `Runtime … failed` or `AgentCore Runtime returned no result` | The runtime stopped with an unhandled error | `genai-accelerator-agent-dispatcher` log, then the runtime's or container's log. If the image changed in the last few minutes, see [sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update) |
+| An agent test ends `ESCALATED` | The judge scored below the threshold; with `judgeGroundingMode: "rag"` an answer without retrieved chunks always does | The review's `judgeReasoning` in `genai-accelerator-hitl-queue`; the container log shows whether `search_knowledge_base` ran |
+| An agent or pipeline test times out while `RUNNING` | The agent is still running, or the workflow failed before writing a result | The `genai-accelerator-agent-execution` execution in the Step Functions console |
+
+By folder:
+
 - **`use_cases/`:** the tests check behaviour, not exact figures, so they work with your own documents in place of the sample ones. For the evaluation tests, see [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md): a metric scored 0 means its scoring failed, so look for errors in the `model-eval` Lambda's log.
+- **`operations/`:** a model Bedrock can't find fails the test, because every call to it fails; a Legacy model doesn't. See [Retirement alerts](../runbooks/bedrock-model-access.md#retirement-alerts).
 - **`network/`:** the failure message says what doesn't match the settings and what to do. Security groups left behind by a teardown are covered by [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).
 
 ---
@@ -180,12 +225,12 @@ Run it occasionally: after changing the retry code or the account's Lambda quota
 ## Writing tests
 
 - **Unit tests** follow "Tests" in [CLAUDE.md](../../CLAUDE.md): next to the code, AWS mocked, no credentials.
-- **System tests** go in the folder for their purpose (`smoke/`, `network/`, `use_cases/`), and load tests in `src/tests/load/`, one file per area (`test_<area>.py`). Name each test for what it proves, as a sentence: `test_prompt_injection_is_blocked`, `test_says_so_when_documents_dont_cover_the_question`. A smoke test's module docstring names the smoke test guide step it automates.
-- Use the fixtures in `conftest.py` (`deployment`, `api`, `test_use_cases`, `test_documents`) rather than calling AWS or the API directly, and `api.ask()` for questions: it starts a fresh conversation and waits for async answers.
+- **System tests** go in the folder for their area of the platform (`api/`, `runtimes/`, `knowledge/`, `checks/`, `operations/`, `network/`, `use_cases/`), and load tests in `src/tests/load/`, one file per feature (`test_<feature>.py`). Name each test for what it proves, as a sentence: `test_prompt_injection_is_blocked`, `test_says_so_when_documents_dont_cover_the_question`, and start each file with a docstring saying what it checks. A new area that fits none of the folders gets its own.
+- Use the fixtures in `conftest.py` (`deployment`, `api`, `test_use_cases`, `test_documents`, `upload_and_ingest`) rather than calling AWS or the API directly, and `api.ask()` for questions: it starts a fresh conversation and waits for async answers.
 - Mark a test with the feature it needs, so it skips where that feature isn't deployed.
 
 ### What a change needs
 
 - **A change in what a deployment does** adds or updates a system test in the same PR, and its **Validation** section says which system tests ran on dev and their result.
 - **A bug found on a deployment** gets a test that would have caught it, so it can't come back unnoticed.
-- **Smoke stays under about five minutes.** A slower or narrower check goes in its own folder.
+- **The system tests stay quick enough to run after every deploy,** a few minutes in all. A check that sends many requests is marked `costly`, and one that changes the live deployment `disruptive`, so they only run when asked.

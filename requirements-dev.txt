@@ -7,10 +7,10 @@ PyJWT[crypto]>=2.8.0
 ruff>=0.9.0
 bandit>=1.7.0
 pip-audit>=2.0.0
-# Smoke-test login (src/scripts/get_test_token.py)
+# Test user sign-in for the system tests (src/scripts/get_test_token.py)
 pycognito>=2024.5.1
 pyotp>=2.9.0
-# Smoke-test WebSocket check (src/scripts/websocket_check.py)
+# WebSocket system test (src/scripts/websocket_check.py)
 websockets>=14.0
 strands-agents>=0.1.0
 strands-agents-tools>=0.1.0

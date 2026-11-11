@@ -1,4 +1,4 @@
-"""Smoke: uploaded documents are indexed, including a scanned PDF (smoke test guide, step 4)."""
+"""Uploaded documents are indexed, including a scanned PDF read with Textract."""
 
 import pytest
 

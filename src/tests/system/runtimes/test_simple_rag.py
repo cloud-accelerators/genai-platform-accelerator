@@ -1,4 +1,4 @@
-"""Smoke: the simple-rag runtime answers from its documents (smoke test guide, step 5)."""
+"""The simple-rag runtime answers from its documents, lists its sources, and says when they don't cover a question."""
 
 import pytest
 

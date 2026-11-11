@@ -1,4 +1,4 @@
-"""Smoke: signing in and calling the API (smoke test guide, steps 1 and 2)."""
+"""Signing in and calling the API, and the API refusing requests without a valid sign-in."""
 
 
 def test_test_user_gets_a_token(token):

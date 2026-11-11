@@ -1,4 +1,4 @@
-"""Smoke: the pipeline runtime runs every step and returns the last step's answer."""
+"""The pipeline runtime runs every step and returns the last step's answer."""
 
 
 def test_pipeline_runs_every_step_and_completes(api, test_use_cases, test_documents):

@@ -5,15 +5,15 @@ sign-in, which the AWS CLI can't do on its own. This script signs in with SRP,
 sets up TOTP MFA on the user's first sign-in (saving the secret to a file), and
 answers the MFA challenge on later sign-ins from that file.
 
-Use it for smoke tests with a dedicated test user, never a real person's
+Use it for tests with a dedicated test user, never a real person's
 account: anyone with the secret file can generate that user's MFA codes.
 
 Usage:
     python src/scripts/get_test_token.py \
         --user-pool-id eu-west-2_XXXXXXXXX --client-id <app client id> \
-        --username smoke-test@example.com \
-        --password-file ~/.accelerator/smoke-test-password \
-        --totp-secret-file ~/.accelerator/smoke-test-totp \
+        --username system-test@example.com \
+        --password-file ~/.accelerator/system-test-password \
+        --totp-secret-file ~/.accelerator/system-test-totp \
         > ~/.accelerator/id-token
 
 Needs pycognito and pyotp (in requirements-dev.txt) and AWS credentials only

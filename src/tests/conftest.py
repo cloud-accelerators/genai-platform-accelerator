@@ -34,13 +34,13 @@ from botocore.exceptions import ClientError
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src" / "scripts"))
-from clean_up_smoke_test import SmokeTestCleanUp  # noqa: E402
+from clean_up_system_test import SystemTestCleanUp  # noqa: E402
 from get_test_token import get_id_token  # noqa: E402
 from resource_names import ResourceNames, stack_name  # noqa: E402
 
 DATA = Path(__file__).parent / "data"
 SECRETS = Path.home() / ".accelerator"
-TEST_USER = "smoke-test@example.com"
+TEST_USER = "system-test@example.com"
 CORE_STACKS = ["Foundation", "Security", "Knowledge", "Orchestration"]
 ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases"]
 POLL_SECONDS = 3
@@ -116,14 +116,14 @@ def deployment(request: pytest.FixtureRequest) -> Deployment:
 
 @pytest.fixture(scope="session")
 def token(deployment: Deployment) -> str:
-    """An ID token for the test user, created on first use, as in smoke test guide steps 1 and 2."""
+    """An ID token for the test user, which is created, with MFA set up, on first use."""
     if deployment.config.get("authMode", "cognito") != "cognito":
         pytest.skip("the test user sign-in supports authMode cognito only")
     pool, client = deployment.outputs["UserPoolId"], deployment.outputs["UserPoolClientId"]
     region = deployment.config["region"]
     idp = deployment.session.client("cognito-idp")
     SECRETS.mkdir(mode=0o700, exist_ok=True)
-    password_file = SECRETS / "smoke-test-password"
+    password_file = SECRETS / "system-test-password"
     if not password_file.exists():
         password_file.write_text(f"T{secrets.token_hex(12)}!a9")
         password_file.chmod(0o600)
@@ -134,7 +134,7 @@ def token(deployment: Deployment) -> str:
         idp.admin_create_user(UserPoolId=pool, Username=TEST_USER, MessageAction="SUPPRESS", UserAttributes=[
             {"Name": "email", "Value": TEST_USER}, {"Name": "email_verified", "Value": "true"}])
         idp.admin_set_user_password(UserPoolId=pool, Username=TEST_USER, Password=password, Permanent=True)
-    return get_id_token(pool, client, TEST_USER, password, str(SECRETS / "smoke-test-totp"), region)
+    return get_id_token(pool, client, TEST_USER, password, str(SECRETS / "system-test-totp"), region)
 
 
 # ── The test user's token budget ──────────────────────────────────────────────
@@ -270,7 +270,7 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
     yield ids
     if request.config.getoption("--keep"):
         return
-    SmokeTestCleanUp(deployment.config["region"], deployment.names.account, deployment.config,
+    SystemTestCleanUp(deployment.config["region"], deployment.names.account, deployment.config,
                      dry_run=False, use_cases=ids).run()
 
 
@@ -282,6 +282,12 @@ def test_documents(deployment: Deployment, test_use_cases: list[str]) -> dict[st
     """
     files = {p.name: f"documents/system-test/{p.name}" for p in (DATA / "documents").iterdir()}
     return _upload_and_ingest(deployment, {name: (DATA / "documents" / name, key) for name, key in files.items()})
+
+
+@pytest.fixture(scope="session")
+def upload_and_ingest(deployment: Deployment):
+    """Upload files to the knowledge bucket and wait for ingestion; see _upload_and_ingest."""
+    return lambda files: _upload_and_ingest(deployment, files)
 
 
 def _upload_and_ingest(deployment: Deployment, files: dict[str, tuple[Path, str]]) -> dict[str, dict]:
@@ -346,6 +352,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 item.add_marker(pytest.mark.skip(reason=f"{marker}: run with -m {marker}"))
 
 
+def has_knowledge_base(config: dict) -> bool:
+    """Whether the deployment has a Bedrock Knowledge Base a use case can choose."""
+    return (config.get("vectorStoreBackend") == "bedrock-kb" or bool(config.get("enableBedrockKnowledgeBase"))
+            or bool(config.get("bedrockKnowledgeBaseId")))
+
+
 @pytest.fixture(autouse=True)
 def _skip_unsupported(request: pytest.FixtureRequest) -> None:
     """Skip a test whose marker names a feature this deployment doesn't have."""
@@ -353,6 +365,10 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
         config = request.getfixturevalue("deployment").config
         if config.get("networkMode", "regional-waf") != "regional-waf" or config.get("authMode", "cognito") == "api-key":
             pytest.skip("this deployment has no WebSocket API")
+    if "knowledge_base" in request.keywords:
+        config = request.getfixturevalue("deployment").config
+        if not has_knowledge_base(config):
+            pytest.skip("this deployment has no Bedrock Knowledge Base")
     if "example_use_cases" in request.keywords:
         deployment = request.getfixturevalue("deployment")
         if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
