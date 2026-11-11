@@ -7,6 +7,8 @@ call to it fails.
 """
 
 import json
+import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -14,12 +16,13 @@ import pytest
 @pytest.fixture(scope="module")
 def report(deployment) -> dict:
     lam = deployment.session.client("lambda")
+    started = datetime.now(UTC)
     response = lam.invoke(FunctionName=f"{deployment.names.prefix}-model-lifecycle",
                           Payload=json.dumps({"notify": False}))
     result = json.loads(response["Payload"].read())
     if "FunctionError" in response:
         pytest.fail(f"the model lifecycle check failed: {result.get('errorMessage', result)}")
-    return result
+    return {**result, "started": started}
 
 
 def test_checks_every_model_setting(deployment, report):
@@ -41,3 +44,25 @@ def test_each_model_is_checked_in_the_deployments_region(deployment, report):
 
 def test_reports_without_emailing(report):
     assert report["emailed"] is False
+
+
+def test_publishes_the_metric_its_alarm_watches(deployment, report):
+    """The alarm only sees a datapoint whose namespace, name and dimensions match its own exactly."""
+    cloudwatch = deployment.session.client("cloudwatch")
+    alarm_name = f"{deployment.names.prefix}-models-retiring"
+    alarms = cloudwatch.describe_alarms(AlarmNames=[alarm_name])["MetricAlarms"]
+    assert alarms, f"no alarm named {alarm_name}"
+    alarm = alarms[0]
+    query = [{"Id": "m", "ReturnData": True, "MetricStat": {
+        "Metric": {"Namespace": alarm["Namespace"], "MetricName": alarm["MetricName"],
+                   "Dimensions": alarm["Dimensions"]},
+        "Period": 60, "Stat": "Maximum"}}]
+    values: list[float] = []
+    deadline = time.monotonic() + 180   # new datapoints can take a minute or two to show
+    while not values and time.monotonic() < deadline:
+        time.sleep(15)
+        values = cloudwatch.get_metric_data(
+            MetricDataQueries=query, StartTime=report["started"] - timedelta(minutes=1),
+            EndTime=datetime.now(UTC) + timedelta(minutes=1))["MetricDataResults"][0]["Values"]
+    assert values, f"no {alarm['MetricName']} datapoint with the alarm's dimensions {alarm['Dimensions']} since the run"
+    assert max(values) == len(report["problems"]), (values, report["problems"])
