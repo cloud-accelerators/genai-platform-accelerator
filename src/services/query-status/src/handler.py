@@ -6,8 +6,10 @@ execution started by the runtime-router (strands or pipeline runtime).
 
 Response shape:
   202  {"requestId": "...", "status": "RUNNING"}
-  200  {"requestId": "...", "status": "COMPLETED", "answer": "...", "sources": [...], "judgeScore": 5,
-        "guardrailIntervened": false}   (true: answer is the guardrail's blocked message, judgeScore null)
+  200  {"requestId": "...", "status": "COMPLETED", "answer": "...", "sources": [...], "judged": true,
+        "judgeScore": 5, "guardrailIntervened": false}
+       judged false and judgeScore null: the judge didn't score it (off for the use case, or the
+       guardrail blocked it; guardrailIntervened true means the answer is the blocked message)
   200  {"requestId": "...", "status": "ESCALATED", "answer": "escalation message"}
   200  {"requestId": "...", "status": "FAILED",    "error":  "..."}
   404  if requestId not found
@@ -64,7 +66,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
     if status == "COMPLETED":
         response["answer"]     = item.get("answer", "")
         response["sources"]    = item.get("sources", [])
-        response["judgeScore"] = item.get("judgeScore", 0)
+        # Results written before "judged" was recorded: judged when they have a score
+        response["judgeScore"] = item.get("judgeScore")
+        response["judged"]     = bool(item.get("judged", response["judgeScore"] is not None))
         response["cached"]     = False
         response["guardrailIntervened"] = bool(item.get("guardrailIntervened", False))
     elif status == "ESCALATED":

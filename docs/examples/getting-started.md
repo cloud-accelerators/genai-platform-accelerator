@@ -194,7 +194,7 @@ async-postprocessor → llm-judge (on final output) → genai-accelerator-async-
 
 ## 4. Try the examples with the UseCases stack
 
-**What it shows:** the CDK constructs at work. The optional UseCases stack registers four use cases from code instead of API calls, and deploys the Strands agent Lambda one of them needs:
+**What it shows:** the CDK constructs at work. The optional UseCases stack registers five use cases from code instead of API calls, and deploys the Strands agent Lambda one of them needs:
 
 | Use case | Runtime | What it does |
 |---|---|---|
@@ -202,6 +202,7 @@ async-postprocessor → llm-judge (on final output) → genai-accelerator-async-
 | `research-assistant` | `strands` | Runs in its own agent Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), which searches its index as a tool |
 | `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; used as the second pipeline step |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` |
+| `general-assistant` | `strands` | Runs in the shared AgentCore container with only a system prompt, answering general questions from the model's own knowledge; the judge is off, since no documents back its answers |
 
 The stack registers `hr-assistant` and `research-assistant` itself, so don't also register them by hand from the examples above.
 
@@ -285,23 +286,25 @@ ask_async() {
 }
 ask_async research-assistant "What is the sick leave policy, and what happens if I am off for more than a few days?"
 ask_async hr-policy-with-summary "Can I carry over unused annual leave, and how much?"
+ask_async general-assistant "In one sentence, what is the difference between gross and net pay?"
 ```
 
-**Expect:** `"status": "COMPLETED"` for both, with a `judgeScore` of 3 or more. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
+**Expect:** `"status": "COMPLETED"` for all three. The first two have `"judged": true` and a `judgeScore` of 3 or more; `general-assistant` has `"judged": false` and no score. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
 
 - `research-assistant`: 10 days of paid sick leave, self-certification for 1–3 days and a doctor's certificate from 4, with `documents/research-assistant/hr-policy.txt` as the source. The first request after deploying can take half a minute while the agent Lambda starts.
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
+- `general-assistant`: a one-sentence explanation from the model's own knowledge, with no sources.
 
 `ESCALATED` means the judge scored the answer below the use case's threshold; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
 
 ### Remove it
 
-Deleting the stack removes the agent Lambda, the prompt and the four registry records. The documents, indexes and the history the requests created stay; the system tests' clean-up script removes them. Without `--delete` it only lists what it found:
+Deleting the stack removes the agent Lambda, the prompt and the five registry records. The documents, indexes and the history the requests created stay; the system tests' clean-up script removes them. Without `--delete` it only lists what it found:
 
 ```bash
 cd src/infra && npx cdk destroy GenaiAcceleratorUseCases-dev --context env=dev && cd ../..
-python src/scripts/clean_up_system_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary
-python src/scripts/clean_up_system_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --delete
+python src/scripts/clean_up_system_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant
+python src/scripts/clean_up_system_test.py dev --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant --delete
 ```
 
 ---

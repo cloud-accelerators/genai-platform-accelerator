@@ -82,7 +82,7 @@ def lookup(query: str, namespace: str = "default",
 
 
 @tracer.capture_method
-def store(query: str, answer: str, sources: list, judge_score: int, namespace: str = "default") -> dict:
+def store(query: str, answer: str, sources: list, judge_score: int | None, namespace: str = "default") -> dict:
     table     = get_dynamodb_resource().Table(os.environ["CACHE_TABLE"])
     embedding = get_embedding(query)
     key       = _cache_key(query, namespace)
@@ -118,5 +118,5 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return lookup(query, namespace, threshold)
     if action == "store":
         return store(query, event.get("answer", ""),
-                     event.get("sources", []), event.get("judgeScore", 5), namespace)
+                     event.get("sources", []), event.get("judgeScore"), namespace)
     return {"error": f"Unknown action: {action}"}

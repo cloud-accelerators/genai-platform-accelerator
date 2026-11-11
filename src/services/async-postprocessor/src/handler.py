@@ -159,7 +159,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
             memory_store.store_event(session_id, user_id, query, answer)
 
     # ── 3. LLM-as-Judge ─────────────────────────────────────────────────────
-    judge_score: int | None = None if guardrail_intervened else 5
+    # An answer the judge didn't score (judge off, or blocked by the guardrail)
+    # has judged False and no score, never a made-up one
+    judged = False
+    judge_score: int | None = None
     judge_reasoning = "Judge disabled"
     # A "the documents don't say" answer isn't cached (see the router)
     answers_question = True
@@ -179,6 +182,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "knowledgeIndexName": knowledge_index(use_case, use_case_id),
                 "vectorStoreBackend": use_case.get("vectorStoreBackend"),
             })
+        judged          = True
         judge_score     = judge_result.get("score", 0)
         judge_reasoning = judge_result.get("reasoning", "")
         answers_question = judge_result.get("answersQuestion") is not False
@@ -190,7 +194,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "useCaseId":  use_case_id, "runtime": runtime,
         "sessionId":  session_id,
         "query":      query, "answer": answer, "sources": sources,
-        "judgeScore": judge_score, "cacheHit": False,
+        "judged":     judged, "judgeScore": judge_score, "cacheHit": False,
         "guardrailIntervened": guardrail_intervened,
         "modelId":    flags["activeModel"],
         "inputTokens":  runtime_result.get("inputTokens", 0),
@@ -200,7 +204,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     # ── 4. HITL escalation ───────────────────────────────────────────────────
     threshold = flags["judgeConfidenceThreshold"]
-    if flags["enableHitlEscalation"] and judge_score is not None and judge_score < threshold:
+    if flags["enableHitlEscalation"] and judged and judge_score < threshold:
         logger.warning("async_hitl_escalated",
                        extra=dict(judge_score=judge_score, use_case_id=use_case_id))
         metrics.add_metric("HitlEscalationCount", MetricUnit.Count, 1)
@@ -240,7 +244,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     # ── 5. Cache write ───────────────────────────────────────────────────────
     if not answers_question:
         metrics.add_metric("CacheSkippedNoAnswer", MetricUnit.Count, 1)
-    if (flags["useCache"] and judge_score is not None and judge_score >= threshold
+    if (flags["useCache"] and not guardrail_intervened and (not judged or judge_score >= threshold)
             and answers_question):
         _invoke(os.environ["SEMANTIC_CACHE_FN"], {
             "action": "store", "query": query, "answer": answer,
@@ -256,13 +260,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
     completed_payload = {
         "requestId": request_id, "status": "COMPLETED",
         "useCaseId": use_case_id, "sessionId": session_id or "",
-        "answer": answer, "sources": sources, "judgeScore": judge_score,
+        "answer": answer, "sources": sources, "judged": judged, "judgeScore": judge_score,
         "guardrailIntervened": guardrail_intervened,
     }
     _write_result(
         request_id, "COMPLETED",
         useCaseId=use_case_id, sessionId=session_id or "",
-        answer=answer, sources=sources, judgeScore=judge_score,
+        answer=answer, sources=sources, judged=judged, judgeScore=judge_score,
         guardrailIntervened=guardrail_intervened,
     )
 

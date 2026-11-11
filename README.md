@@ -24,7 +24,7 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 | **Runtime router** | For every request: a check against the user's and the assistant's daily token budget, a semantic cache that answers repeated questions, and the registry that holds each assistant's settings | Spend is capped before any AI model is called, repeated questions cost almost nothing, and a new assistant is a registration through the API, with no code or redeploy |
 | **Runtimes** | Three ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
 | **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF and Word files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), and AgentCore Memory for conversations | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation |
-| **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores every answer against its sources, and human review for low-scoring answers | Wrong or unsafe answers are caught before users see them, and experts' corrections are fed back into the assistant's knowledge |
+| **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores answers from documents against their sources, and human review for low-scoring answers | Wrong or unsafe answers are caught before users see them, and experts' corrections are fed back into the assistant's knowledge |
 | **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation of the AI model's answers against a golden dataset ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style or Bedrock Model Evaluation), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can see what each assistant costs and how its answers are judged, notice when the model's answers get worse, and show who asked what |
 
 ### Why a platform
@@ -245,7 +245,7 @@ To check the whole deployment end to end, including human review, run the system
 
 ### 9. Try the example use cases
 
-Four small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production.
+Five small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production.
 
 | Use case | Runtime | What it shows |
 |---|---|---|
@@ -253,6 +253,7 @@ Four small example use cases show each runtime working with the sample HR policy
 | `research-assistant` | `strands` | An agent with its own code and tools, answering asynchronously (`202`, then `GET /query/{requestId}`) |
 | `hr-summarizer` | `simple-rag` | A step that rewrites a draft answer for an employee, using no documents of its own |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request |
+| `general-assistant` | `strands` | An agent in the shared AgentCore container, answering from the model's own knowledge with the judge off; defined only in the UseCases stack |
 
 Register them yourself through the API, or deploy the optional UseCases stack, which registers them from CDK code: [Example use cases](docs/examples/getting-started.md) covers both. The stack registers `hr-assistant` itself, so step 6's registration then returns `409`; skip it.
 
@@ -326,7 +327,7 @@ aws-genai-accelerator/
     │   │       ├── observability.ts ← CloudWatch dashboard, alarms, eval and model lifecycle schedules
     │   │       ├── orchestration.ts ← REST API + routes, router, runtimes, registry, ingestion, eval
     │   │       ├── security.ts      ← WAF rules, Cognito, Guardrails, AgentCore Identity
-    │   │       └── use-cases.ts     ← Example use cases — one per runtime (skip for prod)
+    │   │       └── use-cases.ts     ← Example use cases — at least one per runtime (skip for prod)
     │   └── tests/                   ← CDK unit tests (Jest), one file per stack or construct
     │
     ├── scripts/

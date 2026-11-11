@@ -105,7 +105,7 @@ describe('AcceleratorUseCasesStack', () => {
       // Otherwise deleting the stack leaves use cases registered, and active,
       // pointing at resources it removed
       const entries = Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'));
-      expect(entries).toHaveLength(4);
+      expect(entries).toHaveLength(5);
       for (const entry of entries) {
         const onDelete = JSON.stringify(entry.Properties.Delete);
         expect(onDelete).toContain('deleteItem');
@@ -119,14 +119,14 @@ describe('AcceleratorUseCasesStack', () => {
 
     it('uses the SDK built into Lambda rather than installing the latest from npm', () => {
       const entries = Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'));
-      expect(entries).toHaveLength(4);
+      expect(entries).toHaveLength(5);
       for (const entry of entries) {
         expect(entry.Properties.InstallLatestAwsSdk).toBe(false);
       }
     });
 
     it('creates no Bedrock Agent (the bedrock-agent runtime was removed, ADR-020)', () => {
-      template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 4);
+      template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
       template.resourceCountIs('AWS::Bedrock::Agent', 0);
       template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
     });
@@ -165,6 +165,28 @@ describe('AcceleratorUseCasesStack', () => {
           }),
         },
       });
+    });
+  });
+
+  describe('General assistant (shared AgentCore container, judge off)', () => {
+    const create = (prefix: string) => JSON.stringify(Object.entries(
+      template.findResources('Custom::AcceleratorUseCaseRegistry'),
+    ).find(([id]) => id.startsWith(prefix))![1].Properties.Create);
+
+    it('runs in the shared container: no agent Lambda, and no function name in its record', () => {
+      expect(Object.keys(template.findResources('AWS::Lambda::Function', {
+        Properties: { FunctionName: 'accelerator-strands-general-assistant' },
+      }))).toHaveLength(0);
+      expect(create('GeneralAssistantRegistryEntry')).not.toContain('strandsAgentFunctionName');
+      expect(create('GeneralAssistantRegistryEntry')).toContain('systemPrompt');
+    });
+
+    it('registers the judge off, while the other examples keep it on', () => {
+      expect(create('GeneralAssistantRegistryEntry')).toMatch(/enableLlmJudge\\?":\{\\?"BOOL\\?":false/);
+      for (const prefix of ['HrAssistantRegistryEntry', 'ResearchAssistantRegistryEntry',
+                            'HrSummarizerRegistryEntry', 'HrPolicyWithSummaryRegistryEntry']) {
+        expect(create(prefix)).toMatch(/enableLlmJudge\\?":\{\\?"BOOL\\?":true/);
+      }
     });
   });
 });

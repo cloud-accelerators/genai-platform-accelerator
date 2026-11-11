@@ -281,7 +281,7 @@ def test_unknown_runtime_returns_500(monkeypatch):
 
 BLOCKED_MESSAGE = "Sorry, I can't help with that request."
 
-def _setup_sync(monkeypatch, runtime_result: dict) -> dict:
+def _setup_sync(monkeypatch, runtime_result: dict, **use_case_overrides) -> dict:
     """Stub a simple-rag request with judge, HITL, cache and memory all on.
 
     The use case's threshold of 6 would escalate any judged answer, so a
@@ -317,7 +317,7 @@ def _setup_sync(monkeypatch, runtime_result: dict) -> dict:
         "useCaseId": uc_id, "runtime": "simple-rag", "active": True,
         "enableConversationMemory": True, "enableSemanticCache": True,
         "enableLlmJudge": True, "enableHitlEscalation": True,
-        "judgeConfidenceThreshold": 6,
+        "judgeConfidenceThreshold": 6, **use_case_overrides,
     })
     monkeypatch.setattr("handler.write_audit_record", calls["audit"].append)
     monkeypatch.setattr("handler._start_sfn",
@@ -339,7 +339,7 @@ def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
     body = json.loads(result["body"])
     assert body["answer"] == BLOCKED_MESSAGE
     assert body["guardrailIntervened"] is True
-    assert body["judgeScore"] is None
+    assert body["judged"] is False and body["judgeScore"] is None
     assert "escalated" not in body
     invoked = [fn for fn, _ in calls["invoked"]]
     assert os.environ["LLM_JUDGE_FN"] not in invoked
@@ -364,8 +364,28 @@ def test_normal_answer_is_still_judged_and_escalated(monkeypatch):
     # Escalated requests are audited too, with the model's answer and the session
     assert len(calls["audit"]) == 1
     assert calls["audit"][0]["escalated"] is True
+    assert calls["audit"][0]["judged"] is True and calls["audit"][0]["judgeScore"] == 5
     assert calls["audit"][0]["answer"] == "25 days."
     assert calls["audit"][0]["sessionId"]
+
+def test_judge_off_records_no_score_and_neither_escalates_nor_skips_the_cache(monkeypatch):
+    # An unjudged answer must not look judged: no made-up score in the response,
+    # audit record or JudgeScore metric, and the threshold of 6 can't escalate it
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), enableLlmJudge=False)
+    metric_names = []
+    monkeypatch.setattr(handler.metrics, "add_metric", lambda name, *a, **k: metric_names.append(name))
+
+    body = json.loads(handler.handler(_api_event("how much leave?", "rag-case"), _ctx())["body"])
+
+    assert body["answer"] == "25 days."
+    assert body["judged"] is False and body["judgeScore"] is None
+    assert "escalated" not in body and calls["sfn"] == []
+    assert os.environ["LLM_JUDGE_FN"] not in [fn for fn, _ in calls["invoked"]]
+    stores = [p for fn, p in calls["invoked"] if fn == os.environ["SEMANTIC_CACHE_FN"] and p.get("action") == "store"]
+    assert len(stores) == 1 and stores[0]["judgeScore"] is None
+    assert calls["audit"][0]["judged"] is False and calls["audit"][0]["judgeScore"] is None
+    assert "JudgeScore" not in metric_names
 
 def test_judge_gets_the_use_case_index_and_backend(monkeypatch):
     # The judge needs them to scope Knowledge Base grounding to this use case

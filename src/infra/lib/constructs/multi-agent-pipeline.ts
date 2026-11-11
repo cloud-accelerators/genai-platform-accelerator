@@ -31,6 +31,8 @@ export interface MultiAgentPipelineProps {
   judgeGroundingMode?: "rag" | "coherence";
   /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
   judgeConfidenceThreshold?: number;
+  /** Run the LLM-as-Judge on the answers. Defaults to true. */
+  enableLlmJudge?: boolean;
   /** Custom judge prompt ID from Bedrock Prompt Management. */
   judgePromptId?: string;
   /** Judge prompt version. Defaults to "1". */
@@ -75,7 +77,7 @@ export class MultiAgentPipeline extends Construct {
       runtime:                  { S: "pipeline" },
       judgeGroundingMode:       { S: props.judgeGroundingMode ?? "rag" },
       judgeConfidenceThreshold: { N: String(props.judgeConfidenceThreshold ?? 3) },
-      enableLlmJudge:           { BOOL: true },
+      enableLlmJudge:           { BOOL: props.enableLlmJudge ?? true },
       enableHitlEscalation:     { BOOL: true },
       active:                   { BOOL: true },
       pipeline: {

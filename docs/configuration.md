@@ -343,7 +343,7 @@ Pre-validation gates, the LLM-as-Judge confidence threshold, and when to escalat
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
-| `enableLlmJudge` | boolean | `true` | Global → per-use-case | Run LLM-as-Judge validation on every response |
+| `enableLlmJudge` | boolean | `true` | Global → per-use-case | Run LLM-as-Judge validation on every response. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
 | `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | Minimum judge score (1–5) before HITL escalation is triggered |
 | `enableHitlEscalation` | boolean | `true` | Global → per-use-case | Escalate low-confidence responses to human review queue |
 | `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |

@@ -490,7 +490,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
             _save_turn(conv_store, memory_store, session_id, user_id, query, answer)
 
         # ── 10. LLM-as-Judge ─────────────────────────────────────────────────
-        judge_score     = 5
+        # An answer the judge didn't score (judge off, or blocked by the
+        # guardrail) has judged False and no score, never a made-up one
+        judged          = False
+        judge_score     = None
         judge_reasoning = "Judge disabled"
         # The judge says whether the answer gives what was asked; a "the
         # documents don't say" answer isn't cached, so a document uploaded
@@ -498,7 +501,6 @@ def handler(event: dict, context: LambdaContext) -> dict:
         answers_question = True
 
         if guardrail_intervened:
-            judge_score     = None
             judge_reasoning = "Blocked by guardrail"
         elif flags["enableLlmJudge"]:
             with tracer.provider.in_subsegment("llm-judge"):
@@ -515,6 +517,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                     "knowledgeIndexName": knowledge_index(use_case, use_case_id),
                     "vectorStoreBackend": use_case.get("vectorStoreBackend"),
                 })
+            judged          = True
             judge_score     = judge_result.get("score", 0)
             judge_reasoning = judge_result.get("reasoning", "")
             answers_question = judge_result.get("answersQuestion") is not False
@@ -526,7 +529,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "useCaseId":  use_case_id, "runtime": runtime,
             "sessionId":  session_id,
             "query":      query, "answer": answer, "sources": sources,
-            "judgeScore": judge_score, "cacheHit": False,
+            "judged":     judged, "judgeScore": judge_score, "cacheHit": False,
             "guardrailIntervened": guardrail_intervened,
             "modelId":    runtime_result.get("modelUsed", flags["activeModel"]),
             "inputTokens":  runtime_result.get("inputTokens", 0),
@@ -536,8 +539,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         # ── 11. Quality Exception → HITL SFN ─────────────────────────────────
         threshold = flags["judgeConfidenceThreshold"]
-        if (flags["enableHitlEscalation"] and not guardrail_intervened
-                and judge_score < threshold):
+        if flags["enableHitlEscalation"] and judged and judge_score < threshold:
             logger.warning("hitl_escalated",
                            extra=dict(judge_score=judge_score, use_case_id=use_case_id))
             metrics.add_metric("HitlEscalationCount", MetricUnit.Count, 1)
@@ -576,7 +578,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # ── 12. Cache write ───────────────────────────────────────────────────
         if not answers_question:
             metrics.add_metric("CacheSkippedNoAnswer", MetricUnit.Count, 1)
-        if use_cache and not guardrail_intervened and judge_score >= threshold and answers_question:
+        if (use_cache and not guardrail_intervened and (not judged or judge_score >= threshold)
+                and answers_question):
             _invoke(os.environ["SEMANTIC_CACHE_FN"], {
                 "action": "store", "query": query, "answer": answer,
                 "sources": sources, "judgeScore": judge_score,
@@ -595,6 +598,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "runtime":    runtime,
             "answer":     answer,
             "sources":    sources,
+            "judged":     judged,
             "judgeScore": judge_score,
             "cached":     False,
             "guardrailIntervened": guardrail_intervened,
