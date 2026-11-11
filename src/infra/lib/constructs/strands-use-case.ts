@@ -180,6 +180,8 @@ export class StrandsUseCase extends Construct {
       description:                { S: props.description },
       category:                   { S: props.category ?? "" },
       runtime:                    { S: "strands" },
+      // Without a function, the router sends the agent to the shared AgentCore Runtime container
+      ...(fnName ? { strandsAgentFunctionName: { S: fnName } } : {}),
       knowledgeIndexName:         { S: props.knowledgeIndexName ?? props.useCaseId },
       judgeGroundingMode:         { S: props.judgeGroundingMode ?? "rag" },
       judgeConfidenceThreshold:   { N: String(props.judgeConfidenceThreshold ?? 3) },
@@ -189,8 +191,6 @@ export class StrandsUseCase extends Construct {
       active:                     { BOOL: true },
     };
 
-    // Without one, the router sends the agent to the shared AgentCore Runtime container
-    if (fnName)                   item["strandsAgentFunctionName"] = { S: fnName };
     if (props.systemPrompt)       item["systemPrompt"]       = { S: props.systemPrompt };
     if (props.promptId)           item["promptId"]           = { S: props.promptId };
     if (props.promptVersion)      item["promptVersion"]      = { S: props.promptVersion ?? "1" };
