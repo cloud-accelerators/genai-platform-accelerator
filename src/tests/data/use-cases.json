@@ -67,5 +67,14 @@
     "enableLlmJudge": false,
     "enableSemanticCache": false,
     "systemPrompt": "For questions about when a help desk is open, call the get_office_hours tool and answer with the hours it returns, exactly as given."
+  },
+  {
+    "useCaseId": "system-test-budget",
+    "displayName": "System test (use case budget)",
+    "runtime": "simple-rag",
+    "dailyTokenBudget": 1,
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "Answer in one short sentence."
   }
 ]
