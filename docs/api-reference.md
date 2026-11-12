@@ -143,7 +143,7 @@ A field with the wrong type or an unknown value is rejected with `400`, naming t
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `useCaseId` | string | — | The use case's ID: used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
+| `useCaseId` | string | — | The use case's ID, such as `hr-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
 | `runtime` | `simple-rag` \| `strands` \| `pipeline` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)) |
 | `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry |
 | `systemPrompt` | string | — | The model's instructions, written inline |

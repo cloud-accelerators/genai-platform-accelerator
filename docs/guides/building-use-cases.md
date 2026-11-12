@@ -25,7 +25,7 @@ See [Choosing a runtime](choosing-a-runtime.md) for the full comparison table, d
 
 ## Use case naming and identity
 
-Every use case has a `useCaseId` — a stable URL-safe slug used as the DynamoDB key and API query parameter:
+Every use case has a `useCaseId`: a short ID such as `hr-assistant`, made of 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. It's used in requests (`/query?useCaseId=hr-assistant`), as its documents' folder in S3 and, unless you set `knowledgeIndexName`, as its knowledge index. It can't be changed, and the registry and the CDK constructs reject an ID that doesn't follow the rule:
 
 ```json
 {
@@ -61,7 +61,7 @@ What an index is depends on the use case's [vector store backend](../configurati
 | `opensearch` | An index in the deployment's OpenSearch Serverless collection | On the first document, with a kNN mapping sized to `embeddingModelId` |
 | `bedrock-kb` | A label, not a separate index. Every use case shares one Knowledge Base, and each document's `.metadata.json` file records its `indexName` | Ingestion writes the metadata file; searches filter on it |
 
-Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. If your `useCaseId` doesn't follow these rules, set `knowledgeIndexName`.
+Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. Every valid `useCaseId` is also a valid index name.
 
 **Sharing an index.** Give two use cases the same `knowledgeIndexName` and they search the same documents, including each other's corrections. That's what you want for a staging copy of a use case ([testing a prompt version](#testing-a-prompt-version-before-promoting)); otherwise keep them separate.
 
@@ -329,7 +329,7 @@ Key props:
 
 | Prop | Type | Description |
 |---|---|---|
-| `useCaseId` | string | URL-safe slug — immutable after creation |
+| `useCaseId` | string | The use case's ID, such as `hr-assistant`: lowercase letters, numbers and hyphens ([naming](#use-case-naming-and-identity)). Can't be changed |
 | `knowledgeIndexName` | string | The use case's [knowledge index](#knowledge-indexes). Defaults to `useCaseId` |
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
@@ -668,7 +668,7 @@ const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
 |---|---|
 | `{{date}}` | Today's date (YYYY-MM-DD UTC) |
 | `{{userName}}` | Authenticated user's sub / IAM principal ID |
-| `{{useCaseId}}` | Use case slug (e.g. `hr-assistant`) |
+| `{{useCaseId}}` | Use case ID (e.g. `hr-assistant`) |
 | `{{sessionId}}` | Conversation session ID |
 | `{{language}}` | BCP-47 language code detected by Comprehend |
 

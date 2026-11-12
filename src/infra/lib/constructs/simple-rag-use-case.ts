@@ -6,7 +6,10 @@ import { JudgeGroundingMode, registerUseCase } from "./use-case-registry-entry";
 
 /** Props for {@link SimpleRagUseCase}. */
 export interface SimpleRagUseCaseProps {
-  /** URL-safe slug — DynamoDB key and S3 document prefix. Immutable after creation. */
+  /**
+   * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
+   * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
+   */
   useCaseId: string;
   /** Human-readable name shown in dashboards and the HITL review UI. */
   displayName: string;

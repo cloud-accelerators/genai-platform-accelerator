@@ -15,7 +15,10 @@ import { lambdaNetwork } from "../lambda-network";
 
 /** Props for {@link StrandsUseCase}. */
 export interface StrandsUseCaseProps {
-  /** URL-safe slug — DynamoDB key and API query parameter. Immutable after creation. */
+  /**
+   * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
+   * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
+   */
   useCaseId: string;
   /** Human-readable name shown in dashboards and the HITL review UI. */
   displayName: string;

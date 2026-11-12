@@ -14,7 +14,10 @@ export interface PipelineStep {
 
 /** Props for {@link MultiAgentPipeline}. */
 export interface MultiAgentPipelineProps {
-  /** URL-safe slug — DynamoDB key. Immutable after creation. */
+  /**
+   * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
+   * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
+   */
   useCaseId: string;
   /** Human-readable name shown in dashboards. */
   displayName: string;

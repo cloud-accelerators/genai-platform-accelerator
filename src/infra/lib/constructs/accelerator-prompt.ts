@@ -19,7 +19,7 @@ export interface AcceleratorPromptProps {
    *
    *   {{date}}           Today's date (YYYY-MM-DD UTC)
    *   {{userName}}       Authenticated user's sub / IAM principal ID
-   *   {{useCaseId}}      Use case slug (e.g. "hr-assistant")
+   *   {{useCaseId}}      Use case ID (e.g. "hr-assistant")
    *   {{sessionId}}      Conversation session ID (empty string for single-turn)
    *   {{language}}       BCP-47 language code detected by Comprehend (e.g. "en")
    *
