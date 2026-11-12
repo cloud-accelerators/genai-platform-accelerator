@@ -76,20 +76,74 @@ The shared Strands container takes tools from two places, used together:
 
 The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `office-hours___get_office_hours`.
 
-**To try it without a Gateway of your own,** set `exampleGateway: true` instead, on a dev or test deployment: the Orchestration stack creates a Gateway with one Lambda tool, `get_office_hours`, and the system tests ask an agent a question only that tool can answer.
+**To try it without a Gateway of your own,** set `exampleGateway: true` instead, on a dev or test deployment ([try it](#trying-it-with-the-example-gateway)).
 
-The Gateway's tools go to every `strands` use case that runs in the shared container, alongside its knowledge base search. With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
+### How a tool call works
+
+Nothing of the platform's runs an MCP server. **The Gateway is the MCP server**, hosted by AWS, and **the shared Strands container is its MCP client**. Behind the Gateway, a target such as a Lambda function doesn't speak MCP at all: the Gateway turns each MCP tool call into an ordinary invocation. The agent's knowledge base search isn't MCP either: it's a Python tool in the container that invokes the `inbound-rag` Lambda directly.
+
+Taking the example Gateway's tool, here's what happens when a `strands` use case is asked "When is the HR helpdesk open?":
 
 ```mermaid
-flowchart LR
-    Config["env.&lt;env&gt;.json\nmcpServers + agentcoreGatewayId"] --> Container
-    subgraph Container ["Shared Strands container, at startup"]
-        Direct["MCP servers\nconnected directly"]
-        GW["AgentCore Gateway\nsigned in with the runtime role"]
-    end
-    Direct --> Agent["Strands agent\nknowledge search + every tool"]
-    GW --> Agent
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant R as Router and agent workflow
+    participant A as Strands container (MCP client)
+    participant M as Bedrock model
+    participant G as AgentCore Gateway (MCP server)
+    participant L as Tool Lambda
+    Note over A,G: At startup, then every 5 minutes (every 30 seconds while it has none)
+    A->>G: MCP tools/list, signed with the runtime role (SigV4)
+    G-->>A: office-hours___get_office_hours, x_amz_bedrock_agentcore_search
+    C->>R: POST /query
+    R->>A: Invoke the agent
+    A->>M: The question, the instructions and every tool
+    M-->>A: Call office-hours___get_office_hours, office = hr-helpdesk
+    A->>G: MCP tools/call, signed with the runtime role
+    G->>G: Check the caller may invoke it (bedrock-agentcore:InvokeGateway)
+    G->>L: Invoke with the arguments, using the Gateway's own role
+    L-->>G: Hours: Monday to Thursday, 07:45 to 16:15
+    G-->>A: The MCP tool result
+    A->>M: The tool result
+    M-->>A: The answer
+    A-->>R: The answer, with token counts
+    R-->>C: 202, then the answer by polling or WebSocket push
 ```
+
+The model decides which tools to call, and may call several, or the same one more than once, before it answers. The Gateway takes part in steps 1–2 (listing the tools) and 7–11 (one tool call); the rest is the same for every `strands` use case ([request flows](request-flows.md)).
+
+### Which agents get the tools
+
+The Gateway's tools, and those of any `mcpServers`, go to every `strands` use case that runs in the **shared container**, alongside its knowledge base search. An agent that runs in **its own Lambda** (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`, gets only the tools in its code. To give it a Gateway's tools, connect to the Gateway from that code.
+
+With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
+
+### Trying it with the example Gateway
+
+On a dev or test deployment, `exampleGateway: true` has the Orchestration stack create a Gateway with one Lambda tool, `get_office_hours`, which returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway. The system tests use it (`runtimes/test_gateway.py`). To try it by hand, set the shell variables and `ask_async` from the [example use cases](../examples/README.md#before-you-start), then register an agent told to use the tool:
+
+```bash
+curl -sS -X POST "${API}/registry" \
+  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d '{
+    "useCaseId": "help-desk-hours",
+    "runtime": "strands",
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about when a help desk is open, call the office hours tool and answer with the hours it returns."
+  }'
+ask_async help-desk-hours "When is the HR helpdesk open?"
+```
+
+**Expect:** `"status": "COMPLETED"` and Monday to Thursday, 07:45 to 16:15. The judge is off because the answer comes from a tool, not from documents. If the agent says it has no such tool, look for `gateway_connected` in the AgentCore Runtime's log group:
+
+```bash
+LOG_GROUP=$(aws logs describe-log-groups --region ${REGION} --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ --query "logGroups[0].logGroupName" --output text)
+aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --filter-pattern gateway_connected --query "events[-1].message" --output text
+```
+
+It should end `tool_count=2`. Remove the use case afterwards with `python src/scripts/clean_up_system_test.py ${ENV} --use-case help-desk-hours --delete`.
 
 ---
 
