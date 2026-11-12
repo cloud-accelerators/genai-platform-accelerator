@@ -50,7 +50,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.38 | 11&#8209;11&#8209;2026 | FR-105's list of system tests adds session erasure and the model lifecycle check; no requirement added, removed or reprioritised |
 | 1.39 | 11&#8209;11&#8209;2026 | Glossary: the judge is meant for assistants that answer from documents; no requirement added, removed or reprioritised |
 | 1.40 | 11&#8209;11&#8209;2026 | FR-15 and the glossary: the judge scores the answers of use cases that have it on, not every answer; no requirement added, removed or reprioritised |
-| 1.41 | 12&#8209;11&#8209;2026 | Glossary adds confidence threshold and grounding mode, and the judge scores answers rather than marking them; no requirement added, removed or reprioritised |
+| 1.41 | 12&#8209;11&#8209;2026 | Glossary adds confidence threshold and grounding mode, the judge scores answers rather than marking them, and entries no longer name settings; no requirement added, removed or reprioritised |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -70,7 +70,7 @@ Each term is explained in plain English. Where the requirements use a technical 
 - **Circuit breaker and failover**: switches that change how the platform behaves without a redeploy. The main one moves to a backup AI model when the usual one keeps failing, so a problem with one model doesn't stop the service.
 - **Confidence threshold**: the lowest score from the judge that a use case accepts, from 1 to 5. An answer scored below it goes to human review instead of to the user, so a use case where mistakes matter more, such as one about legal matters, sets it higher. Each use case sets its own.
 - **Correction**: a better answer written by a reviewer. It's added to the use case's documents, so the same question gets the right answer next time.
-- **Deployment name (`appName`)**: the name of one installation of the platform. Every part of the installation is named after it, which keeps installations apart and makes their parts easy to find. Each AWS account holds one installation.
+- **Deployment name**: the name of one installation of the platform. Every part of the installation is named after it, which keeps installations apart and makes their parts easy to find. Each AWS account holds one installation.
 - **Erasure (right to erasure)**: deleting what the platform holds about a person when they ask, as UK and EU data protection law (GDPR Article 17) requires, usually within a month. Today a user can erase one session: its conversation and what the assistant learned from it.
 - **Golden dataset**: an exam paper for a use case: questions and their correct answers, written by someone who knows its documents. The nightly evaluation marks against it, to spot answer quality slipping over time.
 - **Grounding mode**: how strictly the judge checks an answer. In the strict mode (`rag`) every claim must come from the documents the use case found. In the looser one (`coherence`) the judge only checks that the answer is relevant and makes sense, for assistants meant to use the AI model's own knowledge. Each use case sets its own.
