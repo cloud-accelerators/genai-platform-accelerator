@@ -105,3 +105,82 @@ def test_both_default_prompts_ask_for_information_missing():
     import handler
     assert '"informationMissing"' in handler.JUDGE_GROUNDING_PROMPT
     assert '"informationMissing"' in handler.JUDGE_COHERENCE_PROMPT
+
+
+def _scores(**fields):
+    return {"content": json.dumps({"reasoning": "r", "unsupportedClaims": [], **fields}),
+            "usage": {"inputTokens": 1, "outputTokens": 1}, "stopReason": "end_turn"}
+
+
+def test_grounded_score_is_the_lower_of_support_and_relevance(monkeypatch):
+    # Fully supported but about something else mustn't pass
+    import handler
+    monkeypatch.setattr("handler.invoke_model",
+                        lambda **kw: _scores(supportScore=5, relevanceScore=2))
+    result = handler.judge_response("How much sick leave?", "Annual leave is 25 days.", _CHUNKS)
+    assert result["score"] == 2
+    assert result["passesThreshold"] is False
+
+
+def test_grounded_score_when_relevant_but_unsupported(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.invoke_model",
+                        lambda **kw: _scores(supportScore=1, relevanceScore=5))
+    assert handler.judge_response("q", "a", _CHUNKS)["score"] == 1
+
+
+def test_single_score_from_a_custom_prompt_is_used_as_it_is(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: _scores(score=4))
+    assert handler.judge_response("q", "a", _CHUNKS, judge_prompt_id=None)["score"] == 4
+
+
+def test_grounded_prompt_asks_for_both_scores():
+    import handler
+    assert '"supportScore"' in handler.JUDGE_GROUNDING_PROMPT
+    assert '"relevanceScore"' in handler.JUDGE_GROUNDING_PROMPT
+
+
+def test_coherence_prompt_doesnt_say_there_are_no_documents():
+    # A pipeline can pass chunks in coherence mode; the prompt mustn't contradict them
+    import handler
+    assert "There are no source documents" not in handler.JUDGE_COHERENCE_PROMPT
+
+
+def test_each_mode_uses_its_own_prompt(monkeypatch):
+    import handler
+    seen = []
+    monkeypatch.setattr("handler.invoke_model",
+                        lambda **kw: seen.append(kw["system_prompt"]) or _scores(score=5))
+    handler.judge_response("q", "a", _CHUNKS, grounding_mode="grounded")
+    handler.judge_response("q", "a", _CHUNKS, grounding_mode="coherence")
+    assert seen == [handler.JUDGE_GROUNDING_PROMPT, handler.JUDGE_COHERENCE_PROMPT]
+
+
+def test_grounded_with_no_chunks_scores_1_without_calling_the_model(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: (_ for _ in ()).throw(AssertionError))
+    result = handler.judge_response("q", "a", [], grounding_mode="grounded")
+    assert result["score"] == 1
+    assert result["passesThreshold"] is False
+
+
+def test_coherence_with_no_chunks_calls_the_model(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: _scores(score=4))
+    assert handler.judge_response("q", "a", [], grounding_mode="coherence")["score"] == 4
+
+
+def test_an_unknown_mode_is_judged_as_grounded(monkeypatch):
+    # An old record still saying "rag" mustn't be judged more leniently
+    import handler
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: (_ for _ in ()).throw(AssertionError))
+    assert handler.judge_response("q", "a", [], grounding_mode="rag")["score"] == 1
+
+
+def test_handler_defaults_to_grounded(monkeypatch):
+    import handler
+    seen = {}
+    monkeypatch.setattr(handler, "judge_response", lambda **kw: seen.update(kw) or {"score": 5})
+    handler.handler({"query": "q", "answer": "a", "contextChunks": _CHUNKS}, _ctx())
+    assert seen["grounding_mode"] == "grounded"

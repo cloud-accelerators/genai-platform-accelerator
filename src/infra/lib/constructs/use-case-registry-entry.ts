@@ -4,6 +4,18 @@ import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
 
 /**
+ * How strictly the judge checks a use case's answers.
+ *
+ * - `grounded` (default): every claim must be in the documents retrieval found,
+ *   and the answer must address the question. An answer with no documents
+ *   behind it scores 1 and goes to human review.
+ * - `coherence`: the answer must be relevant and make sense; claims aren't
+ *   checked against documents. For use cases meant to draw on the model's own
+ *   knowledge.
+ */
+export type JudgeGroundingMode = "grounded" | "coherence";
+
+/**
  * Registers a use case in the Accelerator registry for as long as its stack exists.
  *
  * On create it writes the record only if none exists, so changes made through

@@ -37,6 +37,7 @@ from utils import (
     get_dynamodb_resource,
     get_lambda_client,
     get_sfn_client,
+    judge_grounding_mode,
     knowledge_index,
     logger,
     metrics,
@@ -177,7 +178,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "useCaseId":          use_case_id,
                 "judgePromptId":      use_case.get("judgePromptId"),
                 "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
-                "judgeGroundingMode": use_case.get("judgeGroundingMode", "rag"),
+                "judgeGroundingMode": judge_grounding_mode(use_case),
                 # Scope Knowledge Base grounding to the use case's documents
                 "knowledgeIndexName": knowledge_index(use_case, use_case_id),
                 "vectorStoreBackend": use_case.get("vectorStoreBackend"),

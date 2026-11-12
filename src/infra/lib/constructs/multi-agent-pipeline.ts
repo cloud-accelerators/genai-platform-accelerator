@@ -1,6 +1,6 @@
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import { Construct } from "constructs";
-import { registerUseCase } from "./use-case-registry-entry";
+import { JudgeGroundingMode, registerUseCase } from "./use-case-registry-entry";
 
 /** One step of a {@link MultiAgentPipeline}. */
 export interface PipelineStep {
@@ -25,10 +25,10 @@ export interface MultiAgentPipelineProps {
   /** Ordered sequence of steps to execute. No nested pipelines allowed. */
   pipeline: PipelineStep[];
   /**
-   * "rag"       — every claim must trace back to retrieved chunks (default).
-   * "coherence" — quality/relevance check only; no chunk verification.
+   * How strictly the judge checks the pipeline's final answer, against the
+   * chunks every step retrieved. Defaults to "grounded".
    */
-  judgeGroundingMode?: "rag" | "coherence";
+  judgeGroundingMode?: JudgeGroundingMode;
   /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
   judgeConfidenceThreshold?: number;
   /**
@@ -80,7 +80,7 @@ export class MultiAgentPipeline extends Construct {
       description:              { S: props.description },
       category:                 { S: props.category ?? "" },
       runtime:                  { S: "pipeline" },
-      judgeGroundingMode:       { S: props.judgeGroundingMode ?? "rag" },
+      judgeGroundingMode:       { S: props.judgeGroundingMode ?? "grounded" },
       judgeConfidenceThreshold: { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableLlmJudge:           { BOOL: props.enableLlmJudge ?? true },
       enableHitlEscalation:     { BOOL: true },

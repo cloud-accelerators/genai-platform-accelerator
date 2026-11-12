@@ -40,7 +40,7 @@ new SimpleRagUseCase(this, "HrAssistant", {
   systemPrompt: `You are an HR assistant. Answer ONLY from the provided documents.
 If the answer is not in the documents, say so clearly. Cite sources for every claim.`,
 
-  judgeGroundingMode:       "rag",
+  judgeGroundingMode:       "grounded",
   judgeConfidenceThreshold: 4,
   enableSemanticCache:      true,
 
@@ -60,7 +60,7 @@ Key props:
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
-| `judgeGroundingMode` | `"rag"` \| `"coherence"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers. Default: `rag` |
+| `judgeGroundingMode` | `"grounded"` \| `"coherence"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers. Default: `grounded` |
 | `judgeConfidenceThreshold` | number | The [confidence threshold](#confidence-thresholds), 1–5: an answer scored below it goes to human review. Default: 3 |
 | `seedDocumentsPath` | string | Local directory uploaded to S3 at deploy time |
 
@@ -80,7 +80,7 @@ new StrandsUseCase(this, "ResearchAssistant", {
   handlerPath:        "../services/use-cases/research-assistant",
   knowledgeIndexName: "research-assistant",   // optional; defaults to the useCaseId
 
-  judgeGroundingMode:       "rag",
+  judgeGroundingMode:       "grounded",
   judgeConfidenceThreshold: 3,
   enableSemanticCache:      false,
 
@@ -223,7 +223,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "promptId": "ABCD1234EFGH",
     "promptVersion": "1",
     "judgeConfidenceThreshold": 4,
-    "judgeGroundingMode": "rag",
+    "judgeGroundingMode": "grounded",
     "enableSemanticCache": true,
     "dailyTokenBudget": 500000
   }'
@@ -245,7 +245,7 @@ The Strands Lambda lives in `services/runtimes/strands/src/handler.py`. Key conv
 **2. Enforce RAG-only if required**
 
 - Do not register web search tools with the agent
-- Keep the grounding mode `rag` (`judgeGroundingMode: "rag"`): an answer with no documents behind it scores 1 and goes to human review
+- Keep the grounding mode `grounded` (`judgeGroundingMode: "grounded"`): an answer with no documents behind it scores 1 and goes to human review
 - Add to the agent system prompt: `You MUST use only the knowledge base to answer questions.`
 
 **3. MCP tools (AgentCore Runtime only)**
@@ -277,7 +277,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "displayName": "Research Assistant",
     "category": "Research",
     "runtime": "strands",
-    "judgeGroundingMode": "rag",
+    "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
   }'
@@ -321,11 +321,11 @@ A `simple-rag` step also searches its own knowledge index. A step with nothing i
 - **What it reads.** The user's original question and the last step's answer. It doesn't see the earlier steps' answers.
 - **What it checks the answer against.** The chunks every step retrieved for this request, combined into one list, with nothing to say which step found which. A `simple-rag` step adds the chunks its search returned (`ragTopK`, not its whole index). A `strands` step adds only what its knowledge base search returned, not the output of its other tools, and a step that searched nothing adds nothing.
 
-So with the `rag` grounding mode the judge asks: *is the last answer supported by the documents any step retrieved?* That works for a pipeline whose steps answer from documents. It doesn't work once a step is an agent that uses anything else: facts from its other tools aren't in any chunk, so a correct answer is scored as unsupported and sent to human review, and a mistake in a middle step can't be traced, since the judge never sees that step's answer.
+So with the `grounded` grounding mode the judge asks: *is the last answer supported by the documents any step retrieved, and does it address the question?* That works for a pipeline whose steps answer from documents. It doesn't work once a step is an agent that uses anything else: facts from its other tools aren't in any chunk, so a correct answer is scored as unsupported and sent to human review, and a mistake in a middle step can't be traced, since the judge never sees that step's answer.
 
 | Pipeline | Judge setting on the pipeline |
 |---|---|
-| Every step answers from documents (`simple-rag`, or an agent whose only source is its knowledge base search) | Leave it on, with the `rag` grounding mode |
+| Every step answers from documents (`simple-rag`, or an agent whose only source is its knowledge base search) | Leave it on, with the `grounded` grounding mode |
 | Any step is an agent that uses other tools, live data or the model's own knowledge | `enableLlmJudge: false`, or the `coherence` grounding mode (`judgeGroundingMode: "coherence"`) to keep a check that the answer is relevant and consistent |
 
 Whether each agent step does the right thing belongs in that agent's own design and testing, as for an agent used on its own ([Configuring the LLM-as-Judge](#configuring-the-llm-as-judge)). With [Knowledge Base grounding](../configuration.md#judge-grounding-source), what the judge checks a pipeline's answer against is different again; the table there covers pipelines.
@@ -352,7 +352,7 @@ new MultiAgentPipeline(this, "ResearchPipeline", {
     { stepId: "summarise",    useCaseId: "hr-assistant",        description: "Write a concise executive summary for the user" },
   ],
 
-  judgeGroundingMode:       "rag",
+  judgeGroundingMode:       "grounded",
   judgeConfidenceThreshold: 3,
   registryTable: fo.useCaseRegistryTable,
 });
@@ -381,7 +381,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
       { "stepId": "policy-check", "useCaseId": "policy-checker",     "description": "Identify policy constraints" },
       { "stepId": "summarise",    "useCaseId": "hr-assistant",        "description": "Write an executive summary" }
     ],
-    "judgeGroundingMode": "rag",
+    "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3
   }'
 ```
@@ -494,12 +494,12 @@ The judge is a second AI model that scores each answer from 1 to 5 before it's d
 
 | Use case | Judge | Grounding mode | Confidence threshold | Why |
 |---|---|---|---|---|
-| `simple-rag` answering from documents (e.g. HR, policy) | On | `rag` | 4 | Every claim can be checked against the documents retrieval found |
-| `simple-rag` in a regulated area (e.g. legal, compliance) | On | `rag` | 5 | Only fully supported answers reach the user; the rest go to human review |
+| `simple-rag` answering from documents (e.g. HR, policy) | On | `grounded` | 4 | Every claim can be checked against the documents retrieval found |
+| `simple-rag` in a regulated area (e.g. legal, compliance) | On | `grounded` | 5 | Only fully supported answers reach the user; the rest go to human review |
 | `simple-rag` that also draws on the model's own knowledge (e.g. general Q&A) | On | `coherence` | 3 | Not every claim can come from documents, so the judge checks the answer is relevant and consistent |
-| `strands` agent whose only source is its knowledge base search | On | `rag` | 3 | Its search results reach the judge, so its answers can be checked |
+| `strands` agent whose only source is its knowledge base search | On | `grounded` | 3 | Its search results reach the judge, so its answers can be checked |
 | `strands` agent that uses other tools, live data or the model's own knowledge | Off | — | — | Facts from its other tools never reach the judge, so a correct answer is scored as unsupported and sent to human review. Any action the agent took has already happened before the judge reads the answer |
-| `pipeline` whose steps all answer from documents | On | `rag`, or `coherence` if the last step rewrites the answer | 3–4 | The answer is checked against every step's documents, with the pipeline's own settings |
+| `pipeline` whose steps all answer from documents | On | `grounded`, or `coherence` if the last step rewrites the answer | 3–4 | The answer is checked against every step's documents, with the pipeline's own settings |
 | `pipeline` with an agent step that uses more than its knowledge base | Off | — | — | As for that agent on its own, and the judge never sees a middle step's answer |
 
 Whether an agent does the right thing belongs in the agent's own design and testing, including approval steps in its framework if it changes other systems. How a pipeline is judged is covered in [building a `pipeline` use case](#building-a-pipeline-use-case).
@@ -546,24 +546,24 @@ The grounding mode (`judgeGroundingMode`) decides how strictly the judge checks 
 
 | Grounding mode | What the judge checks | Use when |
 |---|---|---|
-| `rag` (default) | Every claim must be in the documents retrieval found. An answer with no documents behind it, such as one from an agent that never searched, scores 1 and goes to human review | Answers must come from documents only |
+| `grounded` (default) | Every claim must be in the documents retrieval found, and the answer must address the question. An answer with no documents behind it, such as one from an agent that never searched, scores 1 and goes to human review | Answers must come from documents only |
 | `coherence` | The answer is relevant, consistent and free of obvious errors. Claims aren't checked against documents | The use case is meant to draw on the model's own knowledge (e.g. a coding assistant, general Q&A) |
 
-The grounding mode decides *whether* answers must come from documents. *Which* documents the judge checks them against is the deployment-wide `judgeGroundingSource` ([Judge grounding source](../configuration.md#judge-grounding-source)): by default the documents retrieval found, or an independent Knowledge Base search, which always uses `rag`.
+The grounding mode decides *whether* answers must come from documents. *Which* documents the judge checks them against is the deployment-wide `judgeGroundingSource` ([Judge grounding source](../configuration.md#judge-grounding-source)): by default the documents retrieval found, or an independent Knowledge Base search, which always uses `grounded`.
 
 ### Scores
 
-What each score means depends on the grounding mode:
+What each score means depends on the grounding mode. In `grounded` mode the judge scores two things, whether the claims are in the documents and whether the answer addresses the question, and the answer's score is the lower of the two. An answer that accurately quotes the annual leave policy in reply to a question about sick leave is fully supported but scores 2 for relevance, so its score is 2.
 
-| Score | `rag`: are the claims in the documents? | `coherence`: is it a good answer? |
-|---|---|---|
-| 1 | The answer contradicts or ignores the documents | Nonsensical, harmful or irrelevant |
-| 2 | Significant claims aren't in the documents | Off-topic, vague or likely wrong |
-| 3 | Some claims are supported, others uncertain or extrapolated | Partly answers the question, or says uncertain things |
-| 4 | Mostly supported; trivial paraphrasing only | Answers the question, with minor issues |
-| 5 | Every claim is directly supported | Answers the question directly and clearly, with no contradictions |
+| Score | `grounded`: are the claims in the documents? | `grounded`: does it address the question? | `coherence`: is it a good answer? |
+|---|---|---|---|
+| 1 | The answer contradicts or ignores the documents | It doesn't address the question | Nonsensical, harmful or irrelevant |
+| 2 | Significant claims aren't in the documents | It's mostly about something else | Off-topic, vague or likely wrong |
+| 3 | Some claims are supported, others uncertain or extrapolated | It partly answers the question | Partly answers the question, or says uncertain things |
+| 4 | Mostly supported; trivial paraphrasing only | It answers the question, with minor gaps | Answers the question, with minor issues |
+| 5 | Every claim is directly supported | It answers the question directly | Answers the question directly and clearly, with no contradictions |
 
-An honest "the documents don't say" can still score 5. A [custom judge prompt](#per-use-case-judge-prompts) can define its own scale.
+An honest "the documents don't say" about what was asked counts as addressing the question, so it can still score 5. A [custom judge prompt](#per-use-case-judge-prompts) can define its own scale.
 
 ### Confidence thresholds
 
@@ -574,8 +574,8 @@ The confidence threshold is the lowest score a use case accepts. With human revi
 | `1` | Nothing, since no score is below 1: answers are scored and recorded only | Watching scores before turning on human review |
 | `2` | Only answers scored 1 | Experimental use cases and development |
 | `3` (default) | Answers scored 1–2 | General information, low-stakes Q&A |
-| `4` | Answers scored 1–3: anything beyond trivial paraphrasing | HR, policy, internal knowledge |
-| `5` | Answers scored 1–4: anything not fully supported | Legal, compliance, regulated content |
+| `4` | Answers scored 1–3: anything beyond trivial paraphrasing, or that only partly answers | HR, policy, internal knowledge |
+| `5` | Answers scored 1–4: anything not fully supported, or with gaps in its answer | Legal, compliance, regulated content |
 
 ### Per-use-case judge prompts
 
@@ -587,9 +587,9 @@ curl -X PUT https://{API_ENDPOINT}/registry/legal-review \
   -d '{"judgePromptId": "WXYZ5678IJKL", "judgePromptVersion": "2", "judgeConfidenceThreshold": 5}'
 ```
 
-The variable `{{useCaseId}}` is available in judge prompts for context.
+The variables `{{useCaseId}}` and `{{groundingMode}}` (`grounded` or `coherence`) are available in judge prompts for context.
 
-A custom judge prompt must return the same JSON as the default ones: `score`, `reasoning`, `unsupportedClaims` and `informationMissing`. `informationMissing` is `true` when the answer says any of what was asked isn't in the documents, such as "the policy doesn't mention bereavement leave"; those answers aren't cached. A prompt can return `answersQuestion` (its opposite) instead; one that returns neither has every answer that passes treated as cacheable.
+A custom judge prompt must return the same JSON as the default ones: `reasoning`, `unsupportedClaims`, `informationMissing`, and either one `score` or, like the `grounded` prompt, a `supportScore` and a `relevanceScore`, of which the lower is used. `informationMissing` is `true` when the answer says any of what was asked isn't in the documents, such as "the policy doesn't mention bereavement leave"; those answers aren't cached. A prompt can return `answersQuestion` (its opposite) instead; one that returns neither has every answer that passes treated as cacheable.
 
 ---
 

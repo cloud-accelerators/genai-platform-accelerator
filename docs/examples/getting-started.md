@@ -136,7 +136,7 @@ curl -sS -X POST "${API}/registry" \
     "useCaseId": "research-assistant",
     "displayName": "Research Assistant",
     "runtime": "strands",
-    "judgeGroundingMode": "rag",
+    "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
   }'

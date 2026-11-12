@@ -35,8 +35,8 @@ Use-case schema stored in DynamoDB:
     ],
     "modelId":                  "anthropic.claude...",   # optional override
     "judgeConfidenceThreshold": 3,
-    "judgeGroundingMode":       "rag",   # "rag" = verify against chunks (default, enforces RAG-only)
-                                         # "coherence" = no chunks needed (for model-knowledge use cases)
+    "judgeGroundingMode":       "grounded",  # "grounded" = claims must be in the documents (default)
+                                             # "coherence" = relevance and sense only (model-knowledge use cases)
     "enableSemanticCache":      true,
     "enableLlmJudge":           true,
     "enableHitlEscalation":     true,
@@ -57,6 +57,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    GROUNDED,
+    JUDGE_GROUNDING_MODES,
     available_vector_store_backends,
     error,
     get_dynamodb_resource,
@@ -93,6 +95,14 @@ def _validate_backend(body: dict) -> str | None:
     return None
 
 
+def _validate_grounding_mode(body: dict) -> str | None:
+    """Reject a judgeGroundingMode the judge doesn't know."""
+    mode = body.get("judgeGroundingMode")
+    if mode is None or mode in JUDGE_GROUNDING_MODES:
+        return None
+    return f"judgeGroundingMode must be one of: {', '.join(JUDGE_GROUNDING_MODES)}"
+
+
 def _table():
     return get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
 
@@ -111,7 +121,8 @@ def _validate(body: dict) -> str | None:
         steps = body.get("pipeline")
         if not steps or not isinstance(steps, list) or len(steps) == 0:
             return "pipeline (non-empty list of {stepId, useCaseId, description}) is required for pipeline runtime"
-    return _validate_index_name(knowledge_index(body)) or _validate_backend(body)
+    return (_validate_index_name(knowledge_index(body)) or _validate_backend(body)
+            or _validate_grounding_mode(body))
 
 
 @tracer.capture_method
@@ -168,7 +179,7 @@ def create_use_case(body: dict) -> dict:
         "pipeline":                 body.get("pipeline"),
         "modelId":                  body.get("modelId"),
         "judgeConfidenceThreshold": body.get("judgeConfidenceThreshold"),
-        "judgeGroundingMode":       body.get("judgeGroundingMode", "rag"),
+        "judgeGroundingMode":       body.get("judgeGroundingMode", GROUNDED),
         "enableSemanticCache":      body.get("enableSemanticCache", True),
         "enableLlmJudge":           body.get("enableLlmJudge", True),
         "enableHitlEscalation":     body.get("enableHitlEscalation", True),
@@ -194,7 +205,7 @@ def create_use_case(body: dict) -> dict:
 
 @tracer.capture_method
 def update_use_case(use_case_id: str, body: dict) -> dict:
-    err = _validate_backend(body)
+    err = _validate_backend(body) or _validate_grounding_mode(body)
     if not err and "knowledgeIndexName" in body:
         err = _validate_index_name(str(body["knowledgeIndexName"]))
     if err:
