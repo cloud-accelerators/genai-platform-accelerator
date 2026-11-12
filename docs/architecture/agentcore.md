@@ -59,7 +59,7 @@ The shared Strands container takes tools from two places, used together:
 | | `mcpServers` | AgentCore Gateway (`agentcoreGatewayId`) |
 |---|---|---|
 | Where tools are defined | MCP server URLs in `env.<env>.json` | Registered in the Gateway, in the console or with the API |
-| Add or change a tool | Edit `env.<env>.json` and deploy the Orchestration stack | Change it in the Gateway; agents get it when the container next starts |
+| Add or change a tool | Edit `env.<env>.json` and deploy the Orchestration stack | Change it in the Gateway; agents get it within 5 minutes, with no deploy or restart |
 | Backend credentials | In the container's environment (`${ENV_VAR}` in headers) | Held by the Gateway |
 | Tool audit log | The container's logs | The Gateway logs every tool call |
 | Best for | A few tools, development | Production, many tools, tools shared with other agents |
@@ -72,7 +72,9 @@ The shared Strands container takes tools from two places, used together:
    "agentcoreGatewayId": "tools-abc123"
    ```
    The deploy gives the Runtime's role `bedrock-agentcore:InvokeGateway` on that Gateway.
-3. **Check the agent has the tools.** At startup the container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number of tools. If it can't connect, it logs `gateway_connection_failed` and starts without them.
+3. **Check the agent has the tools.** The container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number of tools, in the AgentCore Runtime's log group (`/aws/bedrock-agentcore/runtimes/…`). It reads the tools at startup and again when an agent runs: every 30 seconds while it has none, then every 5 minutes. So a tool that wasn't ready when the container started, or that you add later, reaches agents without a restart. If it can't connect, it logs `gateway_connection_failed` and the agent runs without the Gateway's tools until the next try.
+
+The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `office-hours___get_office_hours`.
 
 **To try it without a Gateway of your own,** set `exampleGateway: true` instead, on a dev or test deployment: the Orchestration stack creates a Gateway with one Lambda tool, `get_office_hours`, and the system tests ask an agent a question only that tool can answer.
 
