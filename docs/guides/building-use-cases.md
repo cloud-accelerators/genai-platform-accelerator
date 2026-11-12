@@ -137,7 +137,7 @@ Each `strands` use case runs in one of two places, chosen by its registry record
 | Mode | How to choose it | When to use |
 |---|---|---|
 | **Its own agent Lambda** | Set `strandsAgentFunctionName` to the Lambda (the `StrandsUseCase` construct does this) | Agents with their own tools and prompt in code, short-running (<15 min) |
-| **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out (`StrandsUseCase` without `handlerPath`) | Long-running agents, AgentCore Memory, MCP tools |
+| **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out (`StrandsUseCase` without `handlerPath`) | Long-running agents, AgentCore Memory, MCP and AgentCore Gateway tools |
 
 To change the shared container's code, edit `src/services/runtimes/strands` and deploy the Orchestration stack: `cdk deploy` builds the new image and updates the Runtime to it. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image locally and rolling back.
 

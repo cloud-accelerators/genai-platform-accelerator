@@ -141,7 +141,7 @@ With `public`, Lambda traffic to AWS services goes over the services' public end
 `agentcoreInVpc: false` runs the AgentCore Runtime on AgentCore's public network while every Lambda stays in the VPC. Its traffic to AWS services then uses their public endpoints (TLS, IAM-signed). It applies to the whole deployment: every use case that runs on the shared AgentCore Runtime gets the same network, while Strands use cases with their own agent Lambda follow `serviceNetwork`. Turn it off when:
 
 - AgentCore doesn't support the Availability Zone of one of your subnets, so the Orchestration deploy fails on the Runtime
-- the agent's tools are on the internet, such as public MCP servers, so its traffic would leave through the NAT anyway.
+- the agent's tools are on the internet, such as public MCP servers or an AgentCore Gateway (an AWS endpoint reached over the internet), so its traffic would leave through the NAT anyway.
 
 Changing it on a live deployment updates the Runtime in place.
 
@@ -503,7 +503,7 @@ Each `McpServerConfig` entry:
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes | Display name used in logs and metrics |
-| `url` | string | Yes | SSE endpoint URL — must be reachable from within the VPC subnets |
+| `url` | string | Yes | SSE endpoint URL. It must be reachable from where the AgentCore Runtime runs: through the VPC's egress, such as a NAT, with `agentcoreInVpc: true`, or over the internet with `false` |
 | `headers` | object | No | HTTP headers sent on every request. Values of the form `${ENV_VAR}` are expanded from the container environment at startup — use this to keep secrets out of config files |
 
 Example:

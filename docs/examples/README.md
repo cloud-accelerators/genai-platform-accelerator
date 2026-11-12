@@ -128,9 +128,12 @@ curl -sS -X POST "${API}/query?useCaseId=hr-assistant" \
 
 **What it shows:** an agent that decides for itself when and what to search, and remembers things about the user across sessions.
 
-The `strands` runtime runs a Strands agent. Registered without `strandsAgentFunctionName`, as here, the use case runs in the shared Strands container on AgentCore Runtime, which the standard deploy creates — no code and no extra steps. That agent has one tool, a search of the use case's knowledge index through `inbound-rag`; it can search several times, with its own queries, before it answers. It uses AgentCore Memory to keep what it learns about the user, such as their preferences, across sessions. Like every `strands` use case it answers asynchronously.
+The `strands` runtime runs a Strands agent. Registered without `strandsAgentFunctionName`, as here, the use case runs in the shared Strands container on AgentCore Runtime, which the standard deploy creates — no code and no extra steps. Its tools are a search of the use case's knowledge index through `inbound-rag`, which it can use several times, with its own queries, before it answers, and the tools of any MCP servers or AgentCore Gateway the deployment connects. It uses AgentCore Memory to keep what it learns about the user, such as their preferences, across sessions. Like every `strands` use case it answers asynchronously.
 
-To give the agent tools of your own, write it as an agent Lambda and set `strandsAgentFunctionName` (see [building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)). The UseCases stack's `research-assistant` does that ([section 4](#4-try-the-examples-with-the-usecases-stack)).
+To give an agent tools of your own, there are two ways:
+
+- **Without code:** connect MCP servers (`mcpServers`) or an AgentCore Gateway (`agentcoreGatewayId`) to the deployment. Every agent in the shared container gets their tools. [AgentCore Gateway](../architecture/agentcore.md#agentcore-gateway) explains how, and how to try it with the example Gateway on a dev deployment.
+- **In code:** write the agent as its own Lambda, with its tools as Python functions, and set `strandsAgentFunctionName` ([building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)). The UseCases stack's `research-assistant` does that ([section 4](#4-try-the-examples-with-the-usecases-stack)). An agent in its own Lambda gets only the tools in its code, not the deployment's MCP servers or Gateway.
 
 ### Upload the sample document
 
