@@ -11,8 +11,9 @@ Pipeline definition (from useCaseConfig["pipeline"]):
     {"stepId": "summarise", "useCaseId": "hr-assistant",       "description": "Write summary"},
   ]
 
-All chunks from all steps are collected and returned so the LLM-as-Judge can
-verify grounding across the full pipeline.
+All chunks from all steps are collected and returned, so the LLM-as-Judge
+checks the final answer against everything the steps retrieved. It runs once,
+in the async postprocessor, with the pipeline use case's settings.
 """
 
 import os

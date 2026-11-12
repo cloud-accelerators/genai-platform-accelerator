@@ -313,9 +313,22 @@ Step 3 (summariser)
           Your task for this step: Write the executive summary
 ```
 
-Chunks from **all** steps are passed to the LLM-as-Judge — grounding is verified across the full pipeline.
-
 A `simple-rag` step also searches its own knowledge index. A step with nothing in its index, such as a formatting step, gets only the earlier steps' context, so it works from their output rather than being told no documents were found.
+
+**How a pipeline is judged.** The judge runs once, after the last step, and decides whether the pipeline's answer can be delivered:
+
+- **Whose settings apply.** The pipeline's own: `enableLlmJudge`, `judgeGroundingMode`, `judgeConfidenceThreshold`, `enableHitlEscalation` and `enableSemanticCache` come from the pipeline use case. The steps' own settings are ignored inside a pipeline; they apply only when someone asks that use case directly.
+- **What it reads.** The user's original question and the last step's answer. It doesn't see the earlier steps' answers.
+- **What it checks the answer against.** The chunks every step retrieved for this request, combined into one list, with nothing to say which step found which. A `simple-rag` step adds the chunks its search returned (`ragTopK`, not its whole index). A `strands` step adds only what its knowledge base search returned, not the output of its other tools, and a step that searched nothing adds nothing.
+
+So in `rag` mode the judge asks: *is the last answer supported by the documents any step retrieved?* That works for a pipeline whose steps answer from documents. It doesn't work once a step is an agent that uses anything else: facts from its other tools aren't in any chunk, so a correct answer is scored as unsupported and sent to human review, and a mistake in a middle step can't be traced, since the judge never sees that step's answer.
+
+| Pipeline | Judge setting on the pipeline |
+|---|---|
+| Every step answers from documents (`simple-rag`, or an agent whose only source is its knowledge base search) | Leave it on, in `rag` mode |
+| Any step is an agent that uses other tools, live data or the model's own knowledge | `enableLlmJudge: false`, or `judgeGroundingMode: "coherence"` to keep a check that the answer is relevant and consistent |
+
+Whether each agent step does the right thing belongs in that agent's own design and testing, as for an agent used on its own ([Configuring the LLM-as-Judge](#configuring-the-llm-as-judge)). With [Knowledge Base grounding](../configuration.md#judge-grounding-source), what the judge checks a pipeline's answer against is different again; the table there covers pipelines.
 
 **Constraints:**
 - Nested pipelines are not allowed
@@ -478,6 +491,8 @@ Token chunks arrive on the WebSocket connection as the model generates them, fol
 The judge is for **use cases that answer from documents**, such as a `simple-rag` HR or policy assistant. Before each answer is delivered, it checks every claim against the documents retrieval found, scores the answer 1–5, and sends it to human review if the score is below `judgeConfidenceThreshold`. That's the main protection against a confident wrong answer.
 
 **For agents (`strands`), turn it off** unless the agent's job is answering from the knowledge base. The judge only reads the agent's final answer and only sees what its knowledge base search returned, so an answer built from other tools is scored as unsupported and sent to review, and an action the agent took has already happened by the time the judge reads anything. Whether an agent does the right thing belongs in the agent's own design and testing, including approval steps in its framework if it changes other systems.
+
+**For pipelines**, the judge runs once on the last answer, with the pipeline's own settings; the steps' settings don't apply. Turn it off for a pipeline with an agent step that uses more than its knowledge base ([how a pipeline is judged](#building-a-pipeline-use-case)).
 
 ### Turning the judge on and off
 

@@ -182,11 +182,12 @@ sequenceDiagram
     Note over PE: prior step output becomes next step context
     PE->>SN: invoke(query, context={priorOutput})
     SN-->>PE: {answer, sources, chunks}
-    PE-->>AD: {finalAnswer, sources, chunks}
+    PE-->>AD: {finalAnswer, every step's sources and chunks}
     AD-->>SFN: task success
 
     SFN->>AP: PostProcess task
-    AP->>LJ: validate(query, finalAnswer, chunks)
+    Note over AP: judge settings are the pipeline use case's, not the steps'
+    AP->>LJ: validate(query, finalAnswer, every step's chunks)
     LJ-->>AP: {score, passed}
     AP->>DDB: write {requestId, status: COMPLETED, answer, sources, judgeScore}
     AP-->>SFN: task success
