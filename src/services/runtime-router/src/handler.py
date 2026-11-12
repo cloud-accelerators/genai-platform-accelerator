@@ -84,13 +84,17 @@ def _invoke_runtime(fn_name: str, payload: dict) -> dict:
 
 
 @tracer.capture_method
-def _write_async_pending(request_id: str, use_case_id: str,
-                          session_id: str | None, started_at: str) -> None:
-    """Write a RUNNING record so the polling endpoint responds immediately with 202."""
+def _write_async_pending(request_id: str, use_case_id: str, session_id: str | None,
+                          started_at: str, user_id: str) -> None:
+    """Write a RUNNING record so the polling endpoint responds immediately with 202.
+
+    userId records who asked, so only they can poll for the answer.
+    """
     import time
     table = get_dynamodb_resource().Table(os.environ["ASYNC_RESULTS_TABLE"])
     table.put_item(Item={
         "requestId":  request_id,
+        "userId":     user_id,
         "useCaseId":  use_case_id,
         "sessionId":  session_id or "",
         "status":     "RUNNING",
@@ -438,7 +442,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 logger.warning("agent_sfn_arn_not_configured_falling_back_to_sync")
             else:
                 # Write a pending record so the polling endpoint can respond immediately
-                _write_async_pending(request_id, use_case_id, session_id, started_at)
+                _write_async_pending(request_id, use_case_id, session_id, started_at, user_id)
                 with tracer.provider.in_subsegment("start-agent-sfn"):
                     _start_sfn(agent_sfn_arn, runtime_request)
                 metrics.add_metric("AsyncAgentDispatched", MetricUnit.Count, 1)

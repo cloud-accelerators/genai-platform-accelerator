@@ -20,7 +20,7 @@ def _ctx():
     return ctx
 
 def _make_event(request_id="req-123", connection_id=None, error_field="dispatchError"):
-    event = {"requestId": request_id, error_field: {"Error": "States.TaskFailed"}}
+    event = {"requestId": request_id, "userId": "user-123", error_field: {"Error": "States.TaskFailed"}}
     if connection_id:
         event["connectionId"] = connection_id
     return event
@@ -97,3 +97,4 @@ def test_handles_postprocess_error_field():
     mock_table.put_item.assert_called_once()
     item = mock_table.put_item.call_args[1]["Item"]
     assert item["status"] == "FAILED"
+    assert item["userId"] == "user-123"   # only who asked can poll for it

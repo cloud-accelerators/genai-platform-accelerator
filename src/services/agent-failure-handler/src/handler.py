@@ -37,6 +37,7 @@ def handler(event: dict, context) -> dict:
     table = get_dynamodb_resource().Table(os.environ["ASYNC_RESULTS_TABLE"])
     table.put_item(Item={
         "requestId": request_id,
+        "userId": event.get("userId", ""),   # only who asked can poll for it
         "status": "FAILED",
         "error": "Agent execution failed. Please retry your request.",
         "ttl": int(time.time()) + 86400,

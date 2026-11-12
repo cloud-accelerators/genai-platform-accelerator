@@ -119,7 +119,9 @@ Poll every few seconds until `status` is no longer `RUNNING`. Results are kept f
 | `ESCALATED` | `200` | `answer` saying the question has gone to an expert, `escalated: true` |
 | `FAILED` | `200` | `error`, such as `"Agent execution failed. Please retry your request."` |
 
-Every body also has `requestId`, `useCaseId`, `sessionId` and `completedAt`. An unknown or expired `requestId` returns `404`.
+Every body also has `requestId`, `useCaseId`, `sessionId` and `completedAt`.
+
+Only the caller who asked can get the answer. An unknown or expired `requestId`, or one someone else asked, returns the same `404`, so request IDs can't be used to read other people's answers.
 
 ---
 

@@ -75,10 +75,12 @@ def _push_ws_result(connection_id: str, ws_callback_url: str, payload: dict) -> 
 
 
 @tracer.capture_method
-def _write_result(request_id: str, status: str, **fields) -> None:
+def _write_result(request_id: str, status: str, user_id: str, **fields) -> None:
+    """Replace the request's result; userId keeps it readable only by who asked."""
     table = get_dynamodb_resource().Table(os.environ["ASYNC_RESULTS_TABLE"])
     item = {
         "requestId":   request_id,
+        "userId":      user_id,
         "status":      status,
         "completedAt": datetime.now(UTC).isoformat(),
         "ttl":         int(time.time()) + 86400,
@@ -126,7 +128,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     metrics.add_dimension(name="UseCaseId", value=use_case_id)
 
     if runtime_result.get("error"):
-        _write_result(request_id, "FAILED",
+        _write_result(request_id, "FAILED", user_id,
                       error=runtime_result["error"],
                       useCaseId=use_case_id, sessionId=session_id or "")
         metrics.add_metric("AsyncAgentFailed", MetricUnit.Count, 1)
@@ -231,7 +233,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         write_audit_record({**audit_record, "escalated": True})
         escalated_answer = ("Your question has been escalated for expert review. "
                             "You will receive a verified answer shortly.")
-        _write_result(request_id, "ESCALATED",
+        _write_result(request_id, "ESCALATED", user_id,
                       useCaseId=use_case_id, sessionId=session_id or "",
                       answer=escalated_answer,
                       escalated=True)
@@ -265,7 +267,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "guardrailIntervened": guardrail_intervened,
     }
     _write_result(
-        request_id, "COMPLETED",
+        request_id, "COMPLETED", user_id,
         useCaseId=use_case_id, sessionId=session_id or "",
         answer=answer, sources=sources, judged=judged, judgeScore=judge_score,
         guardrailIntervened=guardrail_intervened,

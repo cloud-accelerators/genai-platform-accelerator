@@ -209,6 +209,11 @@ def test_different_users_same_key_get_different_idem_records():
 
 AGENT_SFN_ARN = "arn:aws:states:eu-west-1:123456789012:stateMachine:accelerator-agent-execution"
 
+def sfn_input_user(calls: dict) -> str:
+    """The caller ID the router passed to the agent workflow."""
+    return calls["start_sfn"][0][1]["userId"]
+
+
 def _setup_dispatch(monkeypatch, runtime: str) -> dict:
     """Stub everything before step 7 so the request reaches runtime dispatch.
 
@@ -248,6 +253,8 @@ def test_async_runtime_starts_agent_sfn_and_returns_202(monkeypatch, runtime):
     assert result["statusCode"] == 202
     assert json.loads(result["body"])["status"] == "running"
     assert len(calls["write_pending"]) == 1
+    # The pending record names who asked, so only they can poll for the answer
+    assert calls["write_pending"][0][-1] == sfn_input_user(calls)
     assert len(calls["start_sfn"]) == 1
     arn, sfn_input = calls["start_sfn"][0]
     assert arn == AGENT_SFN_ARN
