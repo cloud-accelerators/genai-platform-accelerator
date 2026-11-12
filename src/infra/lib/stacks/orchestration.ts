@@ -401,8 +401,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // requirements.txt (Strands, MCP, FastAPI) is for the AgentCore container
       // and would take this function past Lambda's 250 MB unzipped limit.
       code: serviceCode("../services/runtimes/strands", {
-        exclude: ["Dockerfile", "requirements.txt", "example-research-agent.py",
-                  "src/agentcore_handler.py"],
+        exclude: ["Dockerfile", "requirements.txt", "src/agentcore_handler.py"],
       }),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
@@ -477,7 +476,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       runtimeName: names.underscored("strands_agent"),
       agentRuntimeArtifact: agentcore.AgentRuntimeArtifact.fromAsset("../services/runtimes/strands", {
         platform: ecrAssets.Platform.LINUX_ARM64,
-        exclude: [...SERVICE_ASSET_EXCLUDE, "example-research-agent.py"],
+        exclude: SERVICE_ASSET_EXCLUDE,
       }),
       executionRole: agentcoreExecutionRole,
       // Only what the container reads: AgentCore allows 50 environment variables,

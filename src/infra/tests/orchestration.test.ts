@@ -807,7 +807,6 @@ describe('AcceleratorOrchestrationStack Strands container image', () => {
     const staged = fs.readdirSync(path.join(assembly.directory, images[0][1].source.directory));
     expect(staged).toEqual(expect.arrayContaining(['Dockerfile', 'requirements.txt', 'src']));
     expect(staged).not.toContain('tests');
-    expect(staged).not.toContain('example-research-agent.py');
   });
 
   it('no longer waits for a hand-pushed image', () => {
