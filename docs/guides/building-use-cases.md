@@ -595,7 +595,7 @@ The user is then told an expert will review the answer, instead of getting it. W
 | Setting | Per use case | For the whole deployment |
 |---|---|---|
 | `judgeConfidenceThreshold` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `judgeConfidenceThreshold` in `env.<env>.json`, applied on the next deploy: the default for use cases that don't set their own |
-| `enableHitlEscalation` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `enableHitlEscalation` in `env.<env>.json`, or in AppConfig to change it straight away. It's a master switch: off turns human review off for every use case, such as during knowledge base maintenance |
+| `enableHitlEscalation` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `enableHitlEscalation` in `env.<env>.json`, or in AppConfig to change it straight away. It's a master switch: off turns human review off for every use case. Set it to `false` in `env.<env>.json` for a deployment where nobody reviews answers ([why](../configuration.md#quality-and-hitl)) |
 
 ### Per-use-case judge prompts
 

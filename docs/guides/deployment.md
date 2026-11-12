@@ -82,7 +82,7 @@ Each `npx cdk deploy` runs these steps itself:
 4. **Uploads the packages** to the CDK bootstrap bucket and image repository, skipping any that are already there.
 5. **Asks CloudFormation to create or update each stack**, in dependency order, and waits for it. Resources that need code to set up, such as the example use cases' registry entries, run during this step.
 
-Things you change through the deploy: infrastructure, Lambda and agent code, and the settings in `env.dev.json`. Things you change without a deploy: use cases (registered through the `/registry` API), their documents (uploaded to S3), and the daily budgets and feature flags in AppConfig.
+Things you change through the deploy: infrastructure, Lambda and agent code, and the settings in `env.dev.json`. Things you change without a deploy: use cases (registered through the `/registry` API), their documents (uploaded to S3), and the daily budgets and feature flags in AppConfig. A deploy that changes any of those AppConfig settings in `env.dev.json` writes them all back to AppConfig, undoing changes made there ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)).
 
 You still do by hand: the "Before you start" steps, and the steps in [After the first deploy](#after-the-first-deploy).
 

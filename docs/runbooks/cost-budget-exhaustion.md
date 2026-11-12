@@ -49,7 +49,7 @@ aws dynamodb get-item \
 
 ## Immediate relief — emergency budget increase
 
-If the global or per-user budget is exhausted and legitimate users are being blocked, raise it in AppConfig. No CDK deploy is needed: the router checks the budgets in the circuit-breaker flags, and falls back to the deploy-time values only when the flags don't have them.
+If the global or per-user budget is exhausted and legitimate users are being blocked, raise it in AppConfig. No CDK deploy is needed: the router checks the budgets in the circuit-breaker flags, and falls back to the deploy-time values only when the flags don't have them. A deploy that changes any of the AppConfig settings in `env.<env>.json` writes all of them back to AppConfig, undoing this change ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)), so if the higher budget should last, set it in `env.<env>.json` too.
 
 1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appName`) → Environments → dev → Configuration profiles → circuit-breakers**
 2. Create a new hosted configuration version with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget` (whole numbers of tokens), leaving the other flags as they are

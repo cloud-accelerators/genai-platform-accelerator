@@ -100,7 +100,7 @@ To prevent the cache from serving stale answers during a knowledge base update, 
 2. Set `enableSemanticCache: false`
 3. Deploy the new configuration
 
-The circuit breaker Lambda picks this up within 15 seconds. Re-enable once the knowledge base update and cache invalidation are complete.
+The circuit breaker Lambda picks this up within 15 seconds. Re-enable once the knowledge base update and cache invalidation are complete. A deploy that changes any of the AppConfig settings in `env.<env>.json` writes all of them back to AppConfig, undoing this change ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)), which here turns the cache back on.
 
 Alternatively, disable for a specific use case via the registry (no AppConfig change needed):
 
