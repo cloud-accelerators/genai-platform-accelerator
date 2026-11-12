@@ -1,11 +1,11 @@
 # Example use cases
 
-Three minimal examples, one per runtime, each answering from a sample HR policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
+Five small example use cases, covering all three runtimes, that answer from a sample HR policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
 
 There are two ways to set them up. Use one or the other, since both register use cases with the same IDs:
 
-- **By hand, through the API** (sections 1–3): three examples that register four use cases, because the pipeline needs a second step.
-- **With the optional UseCases stack** (section 4): the same four from CDK code, two of them set up differently, plus a fifth. It's for demos only; don't deploy it in production.
+- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the five: all except `general-assistant`.
+- **With the optional UseCases stack** (section 4): registers all five from CDK code, with two of them set up differently. It's for demos only; don't deploy it in production.
 
 | Use case | Runtime | By hand (sections 1–3) | UseCases stack (section 4) |
 |---|---|---|---|

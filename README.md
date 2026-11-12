@@ -295,7 +295,7 @@ aws-genai-accelerator/
 │   ├── running-costs.md             ← Rough monthly costs for dev and small production
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
-│   │   ├── README.md                ← Example use cases: one per runtime, registered through the API
+│   │   ├── README.md                ← Example use cases: five, covering every runtime, by hand or with the UseCases stack
 │   │   └── sample-documents/        ← Sample HR policy the examples and system tests upload
 │   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
 │   ├── guides/building-use-cases.md ← Building each runtime, CDK constructs, WebSocket, judge, prompts
