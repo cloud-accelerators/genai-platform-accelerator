@@ -21,7 +21,7 @@ Add a new use case to the Accelerator registry.
 ## Key files to reference
 
 - `src/services/use-case-registry/src/handler.py` — validation rules and schema
-- `src/infra/lib/stacks/use-cases.ts` and `docs/examples/getting-started.md` — one example use case per runtime
+- `src/infra/lib/stacks/use-cases.ts` and `docs/examples/README.md` — one example use case per runtime
 - `src/services/runtimes/` — runtime-specific requirements
 
 Use cases are registered at runtime — they are **not** defined in `src/infra/config/env.*.json`.

@@ -48,7 +48,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 | Who | What it gives you | Start with |
 |---|---|---|
 | Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then the quickest path in [Getting started](#-getting-started) |
-| Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/getting-started.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |
+| Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/README.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |
 | Architects and security reviewers | The design decisions and their trade-offs, the security controls, and what your Landing Zone must provide | [Architecture](docs/architecture/README.md), [Security](docs/security.md), the [ADRs](docs/architecture/adr/README.md) |
 | Engineers learning GenAI on AWS | Real patterns, end to end: retrieval-augmented answers, agents on AgentCore, guardrails, evaluation and human review, deployable to a dev account | The quickest path in [Getting started](#-getting-started), then [Architecture](docs/architecture/README.md) |
 
@@ -76,9 +76,10 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 **Building on it**
 - [API reference](docs/api-reference.md): every endpoint's request and response, async answers, human review, and every field a use case can have
-- [Building use cases](docs/guides/building-use-cases.md): CDK constructs, choosing a runtime, WebSocket push, the judge, prompts and versioning
+- [Choosing a runtime](docs/guides/choosing-a-runtime.md): `simple-rag`, `strands` and `pipeline` compared, and when to use each
+- [Building use cases](docs/guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
 - [Example frontends](docs/guides/example-frontends.md): the example chat and reviewer UIs, and running them against a deployment
-- [Example use cases](docs/examples/getting-started.md): one per runtime, with a sample HR policy
+- [Example use cases](docs/examples/README.md): one per runtime, with a sample HR policy
 - [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): using a Bedrock prompt router as the model
 
 **Running it**
@@ -196,7 +197,7 @@ Then work through [After the first deploy](docs/guides/deployment.md#after-the-f
 
 ### 6. Register your first use case
 
-Use cases are registered at runtime — no redeployment needed. `{COGNITO_TOKEN}` is an ID token for a Cognito user. If you've run the system tests, they created a test user, and this prints its token (valid for an hour):
+Use cases are registered at runtime — no redeployment needed. If you deployed the example use cases (the quickest path above does), `hr-assistant` is already registered and this returns `409`: skip to step 7. `{TOKEN}` is an ID token for a Cognito user. If you've run the system tests, they created a test user, and this prints its token (valid for an hour):
 
 ```bash
 POOL=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
@@ -210,7 +211,7 @@ Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signin
 
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
-  -H "Authorization: Bearer {COGNITO_TOKEN}" \
+  -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
     "useCaseId": "hr-assistant",
@@ -236,7 +237,7 @@ aws s3 cp ./your-docs/ \
 
 ```bash
 curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
-  -H "Authorization: Bearer {COGNITO_TOKEN}" \
+  -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"query": "What is the annual leave policy?"}'
 ```
@@ -255,7 +256,7 @@ Five small example use cases show each runtime working with the sample HR policy
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request |
 | `general-assistant` | `strands` | An agent in the shared AgentCore container, answering from the model's own knowledge with the judge off; defined only in the UseCases stack |
 
-Register them yourself through the API, or deploy the optional UseCases stack, which registers them from CDK code: [Example use cases](docs/examples/getting-started.md) covers both. The stack registers `hr-assistant` itself, so step 6's registration then returns `409`; skip it.
+Register them yourself through the API, or deploy the optional UseCases stack, which registers them from CDK code: [Example use cases](docs/examples/README.md) covers both.
 
 ### Removing a deployment
 
@@ -294,10 +295,11 @@ aws-genai-accelerator/
 │   ├── running-costs.md             ← Rough monthly costs for dev and small production
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
-│   │   ├── getting-started.md       ← One example use case per runtime, registered through the API
+│   │   ├── README.md                ← Example use cases: one per runtime, registered through the API
 │   │   └── sample-documents/        ← Sample HR policy the examples and system tests upload
 │   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
-│   ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
+│   ├── guides/building-use-cases.md ← Building each runtime, CDK constructs, WebSocket, judge, prompts
+│   ├── guides/choosing-a-runtime.md ← simple-rag, strands and pipeline compared, and when to use each
 │   ├── guides/deployment.md         ← Account settings, stack order, post-deploy steps, full teardown
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
 │   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
@@ -375,12 +377,6 @@ aws-genai-accelerator/
 ```
 
 </details>
-
----
-
-## 📡 API reference
-
-Endpoints for queries, the use case registry, async results, human review and session deletion, with response shapes, async and WebSocket behaviour and idempotency: [docs/api-reference.md](docs/api-reference.md).
 
 ---
 

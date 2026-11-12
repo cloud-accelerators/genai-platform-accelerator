@@ -326,14 +326,14 @@ def _upload_and_ingest(deployment: Deployment, files: dict[str, tuple[Path, str]
     return records
 
 
-# The example use cases' document folders, and the sample document getting-started.md uploads to each
+# The example use cases' document folders, and the sample document the example use cases guide (docs/examples/README.md) uploads to each
 EXAMPLE_DOCUMENT_FOLDERS = ["hr-assistant", "research-assistant"]
 SAMPLE_DOCUMENT = REPO / "docs" / "examples" / "sample-documents" / "hr-policy.txt"
 
 
 @pytest.fixture(scope="session")
 def example_documents(deployment: Deployment) -> None:
-    """Upload the sample HR policy to each example use case folder that's empty, as getting-started.md does.
+    """Upload the sample HR policy to each example use case folder that's empty, as the example use cases guide does.
 
     A folder that already holds documents is left alone, so your own
     documents are never replaced. What this uploads is kept after the run,

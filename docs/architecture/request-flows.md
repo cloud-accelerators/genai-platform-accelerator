@@ -62,7 +62,7 @@ sequenceDiagram
 
 **Cache hit:** if step 11 returns a hit (cosine similarity ≥ `similarityThreshold`), steps 12–21 are skipped and the cached answer is returned directly. It's still added to the conversation, so a follow-up question keeps its context. A question in a conversation that already has turns skips the cache, so its answer can use that context.
 
-**Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN (see section 3 below), writes the audit record with `escalated: true` and the model's draft as `answer`, and returns an escalation message instead of the draft. The async post-processor does the same for the agent runtimes.
+**Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN (see section 4 below), writes the audit record with `escalated: true` and the model's draft as `answer`, and returns an escalation message instead of the draft. The async post-processor does the same for the agent runtimes.
 
 **Guardrail block:** if Bedrock stops the reply because the guardrail intervened, simple-rag returns `guardrailIntervened: true` and the router skips the judge, HITL, cache write and conversation history. It still records token usage and writes the audit record, and returns the guardrail's blocked message with `judgeScore: null`.
 
@@ -121,30 +121,6 @@ sequenceDiagram
 
 Results are stored in `genai-accelerator-async-results` with a 24-hour TTL. If the judge score is below threshold, `async-postprocessor` starts the HITL Workflow SFN before writing the final result.
 
-Results are written to `genai-accelerator-async-results` regardless of delivery method, with a 24-hour TTL.
-
----
-
-## Choosing a delivery method for async results
-
-Both delivery methods are supported simultaneously — the Accelerator decides which to use based on whether `connectionId` is present in the request.
-
-| | WebSocket push | Polling |
-|---|---|---|
-| **How to activate** | Include `"connectionId"` in `POST /query` body | Omit `connectionId` — poll `GET /query/{requestId}` |
-| **Best for** | Interactive UI — user is waiting at a screen | Server-side caller — batch job, cron, backend service |
-| **Latency** | Result delivered instantly on completion | Artificial delay equal to polling interval |
-| **Overhead** | None after connection is open | One Lambda invocation + DDB read per poll tick |
-| **Connection management** | Client must handle WebSocket reconnection | No persistent connection required |
-| **Fallback** | If connection drops, result is still in DDB | Always works |
-
-**Use WebSocket push** when a user is sitting at a screen waiting for an answer. Open a WebSocket connection before (or immediately after) submitting the query, pass the `connectionId` in the request body, and the result arrives the instant `async-postprocessor` finishes — no polling overhead, no artificial delay.
-
-**Use polling** when the caller is a server-side process with no UI to update — a Lambda, a batch job, a CI pipeline, a CLI script. Polling is simpler to implement from server code and there is no meaningful latency cost when no human is waiting.
-
-The DDB record is always written regardless of which delivery method is used, so a client that misses a WebSocket push (due to a dropped connection) can always fall back to `GET /query/{requestId}`.
-
-See [ADR-014](adr/ADR-014-websocket-push.md) for implementation details.
 
 ---
 
@@ -202,6 +178,29 @@ sequenceDiagram
 `llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Each step still reads its own conversation history from DynamoDB (keyed by `userId:useCaseId` for that step's use case), but no shared session is maintained across the chain. WebSocket push works identically to `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
 
 See [ADR-013](adr/ADR-013-pipeline-streaming-not-supported.md) for why the pipeline runtime does not support token streaming.
+
+---
+
+## Choosing a delivery method for async results
+
+Both delivery methods are supported simultaneously — the Accelerator decides which to use based on whether `connectionId` is present in the request.
+
+| | WebSocket push | Polling |
+|---|---|---|
+| **How to activate** | Include `"connectionId"` in `POST /query` body | Omit `connectionId` — poll `GET /query/{requestId}` |
+| **Best for** | Interactive UI — user is waiting at a screen | Server-side caller — batch job, cron, backend service |
+| **Latency** | Result delivered instantly on completion | Artificial delay equal to polling interval |
+| **Overhead** | None after connection is open | One Lambda invocation + DDB read per poll tick |
+| **Connection management** | Client must handle WebSocket reconnection | No persistent connection required |
+| **Fallback** | If connection drops, result is still in DDB | Always works |
+
+**Use WebSocket push** when a user is sitting at a screen waiting for an answer. Open a WebSocket connection before (or immediately after) submitting the query, pass the `connectionId` in the request body, and the result arrives the instant `async-postprocessor` finishes — no polling overhead, no artificial delay.
+
+**Use polling** when the caller is a server-side process with no UI to update — a Lambda, a batch job, a CI pipeline, a CLI script. Polling is simpler to implement from server code and there is no meaningful latency cost when no human is waiting.
+
+The DDB record is always written regardless of which delivery method is used, so a client that misses a WebSocket push (due to a dropped connection) can always fall back to `GET /query/{requestId}`.
+
+See [ADR-014](adr/ADR-014-websocket-push.md) for implementation details.
 
 ---
 

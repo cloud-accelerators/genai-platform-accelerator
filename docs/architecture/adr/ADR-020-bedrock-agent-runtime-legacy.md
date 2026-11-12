@@ -79,4 +79,4 @@ Not needed. The Research Assistant example already shows a `strands` agent with 
 - [ADR-006](ADR-006-agentcore-integration.md): AgentCore integration
 - [ADR-011](ADR-011-step-functions.md): Step Functions for the async runtimes
 - [ADR-019](ADR-019-bedrock-knowledge-bases-backend.md): Bedrock Knowledge Bases, which stay
-- [Runtimes](../runtimes.md): the runtime comparison
+- [Runtimes](../../guides/choosing-a-runtime.md): the runtime comparison

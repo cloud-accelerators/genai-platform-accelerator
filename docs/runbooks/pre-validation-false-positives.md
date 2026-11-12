@@ -2,105 +2,77 @@
 
 ## What this is
 
-Every request passes through `genai-accelerator-pre-validation` before reaching the runtime router. Two AWS services are used:
+Before any AI model sees a question, the runtime router sends it to the `genai-accelerator-pre-validation` Lambda for quick checks. A question that fails one is refused with `400` and a short message, before it costs anything. The checks, in order:
 
-- **Amazon Rekognition** — checks image content in multimodal requests (not applicable to text-only queries)
-- **Amazon Comprehend** — detects the query's dominant language and sentiment
+| Check | Refused when | Message the user gets |
+|---|---|---|
+| Length | Shorter than 3 characters, or longer than 10,000 | "Query is too short." / "Query exceeds maximum length." |
+| Language (Amazon Comprehend) | Comprehend is more than 80% sure the question is in a language other than English, German, French, Spanish, Italian, Dutch or Portuguese | "This service currently supports English and major European languages." |
+| Personal data (Amazon Comprehend) | Comprehend is more than 90% sure the question contains a card number, a US Social Security number or a passport number | "Your query contains sensitive personal information. Please remove it and try again." |
 
-If either check fails its threshold, the request is rejected before any Bedrock call is made. The user receives a rejection with no detail about why.
+The lists and thresholds are in the handler's code (`src/services/pre-validation/src/handler.py`), not settings: changing them means changing the code and deploying the Orchestration stack. The only setting is `enablePreValidation`, which turns all the checks on or off for the deployment.
 
-For most deployments running text-only queries in a single language, Comprehend false positives are the main concern.
+The same Lambda has an image check (Amazon Rekognition), but no request can carry an image yet, so it never runs.
 
 ---
 
 ## Identifying a pre-validation block
 
-Check Lambda logs:
+The user sees `400` with one of the messages above. The router counts each refusal in the `PreValidationRejected` metric. The Lambda logs the language and personal data refusals (replace the prefix if your `appName` isn't the default):
 
 ```bash
 aws logs filter-log-events \
   --log-group-name /aws/lambda/genai-accelerator-pre-validation \
-  --filter-pattern "validation_failed" \
+  --filter-pattern '?language_rejected ?pii_detected' \
   --start-time $(( ($(date +%s) - 7200) * 1000 )) \
-  | jq '.events[].message | fromjson'
+  --query "events[].message" --output text
 ```
 
-The log entry includes `reason`, which will indicate which check failed:
-- `language_not_supported` — Comprehend detected a language other than the configured list
-- `sentiment_rejected` — query sentiment fell outside acceptable bounds
-- `image_content_unsafe` — Rekognition flagged image content (multimodal only)
+`language_rejected` records the language Comprehend detected; `pii_detected` records which kinds of personal data it found, never the values.
 
 ---
 
-## Language detection false positives
+## Language false positives
 
-Comprehend detects the dominant language of the query. If a query contains significant technical terminology, proper nouns, or mixed-language content, the detection may be unreliable.
+Comprehend judges the language from the question's first 300 characters. Short questions full of acronyms, product names or code can be detected as another language, such as "KPI EBITDA Q4?".
 
-**Common scenario:** a query like `"What does the KPI for EBITDA mean?"` may detect as a non-English language due to the acronyms.
+**Fixes, quickest first:**
 
-**Fix options:**
-
-1. **Expand the supported language list** in the pre-validation Lambda environment:
-   ```bash
-   aws lambda update-function-configuration \
-     --function-name genai-accelerator-pre-validation \
-     --environment Variables='{
-       "SUPPORTED_LANGUAGES": "en,fr,de",
-       ...existing vars...
-     }'
-   ```
-
-2. **Raise the confidence threshold** so low-confidence language detections are treated as acceptable rather than as mismatches. Check the handler code for the `LANGUAGE_CONFIDENCE_THRESHOLD` environment variable.
-
-3. **Disable language checking** entirely if your user base is multilingual and language validation adds no value:
-   - Set `LANGUAGE_CHECK_ENABLED=false` in the Lambda environment via the AWS console
-   - This does not require a CDK redeploy
+1. **Ask users to write a full sentence.** A question in ordinary language is detected reliably.
+2. **Add the language,** if your users genuinely ask in it: add its code to `supported` in `validate_text()` and deploy the Orchestration stack.
+3. **Turn pre-validation off** for the deployment ([below](#turning-pre-validation-off)), if your users ask in many languages and the check adds nothing.
 
 ---
 
-## Sentiment false positives
+## Personal data false positives
 
-If sentiment checking is enabled, highly negative sentiment may be rejected (e.g. a query about a workplace grievance, a complaint-handling use case, or any query using words like "terrible" or "wrong").
+Only three kinds of personal data are refused, and only when Comprehend is over 90% sure, so false positives are rare: usually a long number that looks like a card number, such as an order or account number with the same length.
 
-**Fix:** disable sentiment rejection if the use case legitimately handles negative-sentiment queries. Check the handler for `SENTIMENT_REJECTION_ENABLED` environment variable and set to `false`.
+**Fixes:**
 
-If sentiment rejection is genuinely needed (e.g. to block hostile queries in a consumer-facing tool), tune the threshold rather than disabling:
-```bash
-aws lambda update-function-configuration \
-  --function-name genai-accelerator-pre-validation \
-  --environment Variables='{
-    "SENTIMENT_REJECTION_THRESHOLD": "0.95",
-    ...
-  }'
-```
+1. **Ask users to leave the number out,** or to write it with spaces or dashes in the middle.
+2. **Change the check** in `validate_text()`: remove a type from the list or raise its threshold, then deploy the Orchestration stack. Bear in mind the check exists so these numbers never reach the model, the audit records or the conversation history.
 
-A threshold of 0.95 only rejects queries where Comprehend is highly confident the sentiment is negative — reducing false positives from ambiguous queries.
+---
+
+## Turning pre-validation off
+
+Set `enablePreValidation` to `false`. It takes effect within about 15 seconds in AppConfig, or on the next deploy in `env.<env>.json` ([configuration](../configuration.md#quality-and-hitl)). A deploy that changes any AppConfig setting in `env.<env>.json` writes them all back, so change both if it should last ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)).
+
+With it off, questions go straight to the use case, and the router counts them in `PreValidationSkipped`. The guardrail still checks every question and answer.
 
 ---
 
 ## Testing pre-validation in isolation
 
-Invoke the Lambda directly to test a specific query:
+Invoke the Lambda directly with the question that was refused:
 
 ```bash
 aws lambda invoke \
   --function-name genai-accelerator-pre-validation \
-  --payload '{
-    "query": "What is our EBITDA target for Q4?",
-    "userId": "test-user",
-    "useCaseId": "hr-assistant"
-  }' \
-  /tmp/pre-val-result.json && cat /tmp/pre-val-result.json
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"query": "What is our EBITDA target for Q4?"}' \
+  pre-val-result.json && cat pre-val-result.json
 ```
 
-A passing response returns `{"valid": true}`. A failing response returns `{"valid": false, "reason": "..."}`.
-
----
-
-## Rekognition false positives (multimodal)
-
-If the platform is processing images and Rekognition is flagging legitimate content:
-
-1. Check the Rekognition moderation labels that triggered the block — these are logged in the Lambda CloudWatch logs
-2. Adjust the `REKOGNITION_CONFIDENCE_THRESHOLD` environment variable (default 80) — raising it reduces false positives at the cost of potentially missing genuinely unsafe content
-3. For specific label categories that are inappropriate for your use case (e.g. "Rude Gestures" for a document-processing tool), add them to a `REKOGNITION_IGNORED_CATEGORIES` list in the handler environment
+A passing question returns `{"valid": true}`. A refused one returns `{"valid": false, "reason": "...", "message": "..."}`, where `reason` is `too_short`, `too_long`, `unsupported_language` or `pii_detected`.

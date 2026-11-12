@@ -118,13 +118,13 @@ The Orchestration stack's AgentCore Runtime runs the Strands agent from a contai
 
 Work through these once the stacks are deployed:
 
-1. Confirm the two subscription emails ([below](#after-the-deploy-notification-emails)).
+1. Confirm the two subscription emails ([below](#notification-emails)).
 2. Create a user and get a token for the API ([below](#signing-in-for-the-first-api-calls)).
 3. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
-4. Upload a golden dataset for the nightly evaluation ([below](#after-the-deploy-the-golden-dataset)).
+4. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
 5. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
 
-### After the deploy: notification emails
+### Notification emails
 
 Each email subscription sends an "AWS Notification – Subscription Confirmation" email. Click **Confirm subscription** within 3 days (check spam):
 
@@ -145,9 +145,9 @@ Without a filter policy the subscriber gets every user's outcomes, which is only
 
 ### Signing in for the first API calls
 
-`{COGNITO_TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so use a test user and get a token with `src/scripts/get_test_token.py`, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
+`{TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so use a test user and get a token with `src/scripts/get_test_token.py`, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 
-### After the deploy: the golden dataset
+### The golden dataset
 
 The nightly evaluation scores a golden dataset of questions and correct answers, read from `goldenDatasetS3Key` (default `eval/golden-dataset.jsonl`) in the knowledge bucket. Without one, each nightly run skips and the evaluation alarms show OK, so upload one after the first deploy. To try it, use the sample:
 

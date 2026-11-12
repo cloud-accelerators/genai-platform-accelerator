@@ -296,6 +296,36 @@ OpenSearch Serverless can only be the deployment's backend, because the collecti
 
 ---
 
+## RAG and chunking
+
+Controls how documents are split at ingestion time and how many chunks are retrieved at query time — directly affecting answer quality, cost, and latency.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `similarityThreshold` | number | `0.92` | Global → per-use-case | Minimum cosine similarity for a semantic cache hit. Legal/contract use cases should set `0.97`+ |
+| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query |
+| `chunkSize` | number | `500` | Global | Target words per chunk during ingestion |
+| `chunkOverlap` | number | `50` | Global | Word overlap between adjacent chunks |
+| `defaultChunkStrategy` | `semantic` \| `hierarchical` \| `fixed` | `semantic` | Global → per-use-case (`chunkStrategy`) | Chunking strategy at ingestion time. Not applicable when `vectorStoreBackend = "bedrock-kb"`. |
+| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens. Set higher for summarisation (e.g. `8192`), lower for Q&A (`512`) to reduce cost. |
+
+---
+
+## Quality and HITL
+
+Pre-validation gates, the judge's confidence threshold, and whether an answer scored below it goes to human review ([which settings to use](guides/building-use-cases.md#which-settings-to-use)).
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
+| `enableLlmJudge` | boolean | `true` | Global switch → per-use-case off | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
+| `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score (1–5) a use case accepts. An answer scored below it goes to human review, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
+| `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set `false` for a deployment where nobody reviews answers, such as a dev or test deployment, or an organisation without reviewers: an escalated answer waits in the review queue, and if nobody decides it within `hitlTimeoutHours`, the user never gets one. For a temporary change, turn it off per use case or in AppConfig ([runbook](runbooks/hitl-queue-management.md#disabling-hitl-temporarily)); a deploy can undo an AppConfig change ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
+| `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |
+| `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
+
+---
+
 ## Judge grounding source
 
 By default the LLM-as-Judge verifies the answer against the same chunks returned by the retrieval pipeline. This is a circular dependency: if retrieval was poor, both the answer and the verification use bad context.
@@ -341,36 +371,6 @@ Independent grounding helps most with a separate Knowledge Base holding only aut
 |---|---|---|---|---|
 | `judgeGroundingSource` | `retrieved-chunks` \| `bedrock-kb` | `retrieved-chunks` | Global | Where the judge retrieves grounding context |
 | `judgeKnowledgeBaseId` | string | — | Global | KB ID for judge grounding. Required when `judgeGroundingSource = "bedrock-kb"`. |
-
----
-
-## RAG and chunking
-
-Controls how documents are split at ingestion time and how many chunks are retrieved at query time — directly affecting answer quality, cost, and latency.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `similarityThreshold` | number | `0.92` | Global → per-use-case | Minimum cosine similarity for a semantic cache hit. Legal/contract use cases should set `0.97`+ |
-| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query |
-| `chunkSize` | number | `500` | Global | Target words per chunk during ingestion |
-| `chunkOverlap` | number | `50` | Global | Word overlap between adjacent chunks |
-| `defaultChunkStrategy` | `semantic` \| `hierarchical` \| `fixed` | `semantic` | Global → per-use-case (`chunkStrategy`) | Chunking strategy at ingestion time. Not applicable when `vectorStoreBackend = "bedrock-kb"`. |
-| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens. Set higher for summarisation (e.g. `8192`), lower for Q&A (`512`) to reduce cost. |
-
----
-
-## Quality and HITL
-
-Pre-validation gates, the judge's confidence threshold, and whether an answer scored below it goes to human review ([which settings to use](guides/building-use-cases.md#which-settings-to-use)).
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
-| `enableLlmJudge` | boolean | `true` | Global switch → per-use-case off | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
-| `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score (1–5) a use case accepts. An answer scored below it goes to human review, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
-| `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set `false` for a deployment where nobody reviews answers, such as a dev or test deployment, or an organisation without reviewers: an escalated answer waits in the review queue, and if nobody decides it within `hitlTimeoutHours`, the user never gets one. For a temporary change, turn it off per use case or in AppConfig ([runbook](runbooks/hitl-queue-management.md#disabling-hitl-temporarily)); a deploy can undo an AppConfig change ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
-| `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |
-| `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
 
 ---
 

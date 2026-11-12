@@ -35,7 +35,7 @@ git switch -c feat/hitl-slack-notifications   # same as git checkout -b; switch 
 git push -u origin feat/hitl-slack-notifications   # then open a PR into main
 ```
 
-**Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. CI runs on fork PRs like any other. Deploys are manual and done by maintainers (see [Deploying](#deploying)), so code from a fork never reaches AWS on its own.
+**Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. The PR title check runs on fork PRs like any other. Deploys are manual and done by maintainers (see [Deploying](#deploying)), so code from a fork never reaches AWS on its own.
 
 **Branch naming:** `<type>/<kebab-summary>`
 
@@ -123,7 +123,7 @@ release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't
 
 ## Verification gate
 
-Run before every push. **This matches exactly what CI runs** — a failure locally means CI will fail.
+Run before every push. It's the only check on the code until the planned CI pipeline exists ([CI/CD pipeline](#cicd-pipeline)), which will run the same checks.
 
 ```bash
 # 1. TypeScript type-check (CDK stacks)
