@@ -295,8 +295,7 @@ aws-genai-accelerator/
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
 │   │   ├── getting-started.md       ← One example use case per runtime, registered through the API
-│   │   ├── sample-documents/        ← Sample HR policy the examples and system tests upload
-│   │   └── strands-research-agent.py ← Reference Strands agent for local experiments (not deployed)
+│   │   └── sample-documents/        ← Sample HR policy the examples and system tests upload
 │   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
 │   ├── guides/building-use-cases.md ← CDK constructs, runtime guide, WebSocket, judge, prompts
 │   ├── guides/deployment.md         ← Account settings, stack order, post-deploy steps, full teardown
