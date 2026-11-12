@@ -1,6 +1,6 @@
 # Security
 
-What the AWS GenAI Accelerator secures itself, what it expects from your AWS Landing Zone, where sensitive values are kept, what its audit records are and aren't, and what it doesn't provide yet. For a security incident on a running deployment, see the [Security Incident Response](runbooks/security-incident-response.md) runbook.
+What the AWS GenAI Accelerator secures itself, how it authenticates and authorises a request, what it expects from your AWS Landing Zone, where sensitive values are kept, what its audit records are and aren't, and what it doesn't provide yet. For a security incident on a running deployment, see the [Security Incident Response](runbooks/security-incident-response.md) runbook.
 
 ---
 
@@ -17,6 +17,36 @@ What the AWS GenAI Accelerator secures itself, what it expects from your AWS Lan
 | Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
+
+## How a request is authenticated and authorised
+
+Every request is checked in two places, and neither is the client app:
+
+1. **API Gateway authenticates it**, by the deployment's `authMode`: a Cognito token issued by the deployment's user pool and not expired; an OIDC token whose signature, issuer, audience and expiry the platform's authorizer checks; a SigV4 signature from an IAM principal that IAM policy allows to invoke the API; or an API key. A request that fails gets `401` and never reaches a Lambda.
+2. **The Lambdas decide what the caller may do.** Each reads the caller's ID from what API Gateway verified: the token's `sub`, the IAM principal's ARN, or the API key's ID. Budgets, conversation history, async answers and session erasure are all keyed on it, so callers can't reach each other's.
+
+**The client app makes no access decisions.** Hiding a use case or a button in a UI doesn't stop anyone: a signed-in user can call the API directly with their own token. Everything the platform enforces, it enforces on the server. The client's only security job is keeping the user's token safe (secure storage, and no cross-site scripting in a web app).
+
+**Today, any signed-in caller can ask any use case, decide human reviews and change use cases.** Roles for administrators and reviewers, and limiting each use case to the groups allowed to use it, are designed ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)) but not built. Until they are, who can sign in is who can do everything, so limit sign-in to the people who should have that: with `cognito`, only users an administrator creates can sign in; with `oidc`, set your identity provider to let only assigned users sign in to the app (in Entra ID, "Assignment required"); with `iam`, grant `execute-api:Invoke` on the API only to the principals that need it.
+
+### Calling from another website or app
+
+How a website, mobile app or chat window on top of it calls the platform decides whether the platform knows who the user is:
+
+| How the user signed in | How the call reaches the platform | Who the platform sees |
+|---|---|---|
+| Through the identity provider the deployment trusts (its Cognito user pool, or its `oidc` issuer) | The app sends the user's own token, directly from the browser or app, or through the site's server passing it on | **The user.** Their ID comes from a token the provider signed, so it can't be faked |
+| Through the site's own sign-in (its own user database and session cookie) | The site's server calls the platform with its own identity: an IAM role, a machine token or the API key | **Only the site's server.** Every user of the site is one caller |
+
+**With the user's own token,** the site must ask the identity provider for a token meant for the platform's API, not only for itself. With `oidc`, the token's audience must be the deployment's `oidcAudience`, or the authorizer refuses it.
+
+**With the site's server calling as itself,** the platform can't tell the site's users apart. They share one daily token budget, the platform can't keep their conversations and async answers apart (the site's server must), and it can't limit any of them to particular use cases. The site has to decide alone which of its users may use the assistant. Letting the site's server name the user it's calling for, trusted only from servers the deployment lists, is planned (see the [requirements](requirements.md)); until then, use one of the other routes for anything personal.
+
+**A site with its own sign-in can still pass its users through** by issuing its own short-lived tokens and being the deployment's OIDC issuer: set `authMode` to `oidc`, `oidcIssuerUrl` to the site's issuer and `oidcAudience` to the audience its tokens carry. The tokens must be signed with RS256, RS384, RS512, ES256, ES384 or ES512, carry `iss`, `aud`, `sub` and `exp`, and the site must publish its public keys at `{oidcIssuerUrl}/.well-known/jwks.json`. A deployment trusts one issuer, so this replaces staff sign-in through another provider; trusting several is planned.
+
+**Don't use `api-key` mode for a public app.** Anything shipped in a mobile app or web page can be extracted, so the key would be public, and every user would be one caller.
+
+**From a browser,** the API currently accepts calls from any web origin (CORS). Limiting it to your own site's address is planned.
 
 ## Assumed from your Landing Zone
 
@@ -52,6 +82,7 @@ Every request writes an audit record (user, use case, question, answer, sources,
 
 | Gap | Notes |
 |---|---|
+| Roles and use case access | Any signed-in caller can ask every use case, decide human reviews (including of their own question) and change use cases. Designed in [ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md), not built yet; until then, limit who can sign in ([How a request is authenticated and authorised](#how-a-request-is-authenticated-and-authorised)) |
 | Customer-managed KMS | Data at rest in DynamoDB, S3, S3 Vectors and OpenSearch Serverless uses AWS-owned or AWS-managed keys. The stacks don't support customer-managed keys yet, which HIPAA or GDPR key control may require; they're in the [requirements](requirements.md) |
 | HIPAA / PCI / FedRAMP compliance | The platform provides supporting controls — you are responsible for the full compliance posture. See [Regulated data](#regulated-data) |
 | Complete erasure of a person's data | A user can erase a session, but there's no way yet for an administrator to erase a session on someone's behalf, or to erase everything about a person across every use case. A session's audit records stay for 90 days and reviews of its answers have no expiry, so an erasure request can leave personal data for longer than the month GDPR allows |
