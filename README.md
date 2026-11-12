@@ -246,17 +246,17 @@ To check the whole deployment end to end, including human review, run the system
 
 ### 9. Try the example use cases
 
-Five small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production.
+Small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production. Register them by hand through the API, or deploy the optional UseCases stack, which registers them from CDK code, with two of them set up differently and one more:
 
-| Use case | Runtime | What it shows |
-|---|---|---|
-| `hr-assistant` | `simple-rag` | Synchronous document Q&A: retrieval, an answer from the HR policy, the judge's score and the semantic cache |
-| `research-assistant` | `strands` | An agent with its own code and tools, answering asynchronously (`202`, then `GET /query/{requestId}`) |
-| `hr-summarizer` | `simple-rag` | A step that rewrites a draft answer for an employee, using no documents of its own |
-| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request |
-| `general-assistant` | `strands` | An agent in the shared AgentCore container, answering from the model's own knowledge with the judge off; defined only in the UseCases stack |
+| Use case | Runtime | What it shows | By hand | UseCases stack |
+|---|---|---|---|---|
+| `hr-assistant` | `simple-rag` | Synchronous document Q&A: retrieval, an answer from the HR policy, the judge's score and the semantic cache | ✓ | ✓, with its prompt in Bedrock Prompt Management |
+| `research-assistant` | `strands` | An agent searching its documents, answering asynchronously (`202`, then `GET /query/{requestId}`) | ✓, in the shared AgentCore container | ✓, in its own Lambda with its own code and tools |
+| `hr-summarizer` | `simple-rag` | A step that rewrites a draft answer for an employee, using no documents of its own | ✓ | ✓ |
+| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request | ✓ | ✓ |
+| `general-assistant` | `strands` | An agent answering from the model's own knowledge, with the judge off | — | ✓ |
 
-Register them yourself through the API, or deploy the optional UseCases stack, which registers them from CDK code: [Example use cases](docs/examples/README.md) covers both.
+[Example use cases](docs/examples/README.md) covers both routes. Use one or the other: they register use cases with the same IDs.
 
 ### Removing a deployment
 
