@@ -287,7 +287,7 @@ aws-genai-accelerator/
 ├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
 ├── docs/
 │   ├── architecture/                ← Overview, request flows, data flows, AgentCore features, draw.io diagrams
-│   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-022)
+│   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-023)
 │   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
