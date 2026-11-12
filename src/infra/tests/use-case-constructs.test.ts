@@ -75,3 +75,26 @@ describe('MultiAgentPipeline: semantic cache', () => {
     expect(pipelineRecord(false)).toMatch(/enableSemanticCache\\?":\{\\?"BOOL\\?":false/);
   });
 });
+
+describe('use case constructs: use case ID', () => {
+  const register = (useCaseId: string) => {
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, 'TestId', { env: TEST_ENV });
+    const registryTable = new dynamodb.Table(stack, 'Registry', {
+      partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+    });
+    new MultiAgentPipeline(stack, 'Pipeline', {
+      useCaseId, displayName: 'P', description: 'd',
+      pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
+      registryTable,
+    });
+  };
+
+  it('accepts lowercase letters, numbers and hyphens', () => {
+    expect(() => register('hr-policy-with-summary')).not.toThrow();
+  });
+
+  it.each(['HR_Assistant', 'hr assistant', 'hr', '-hr-assistant'])('rejects %s at synth', (useCaseId) => {
+    expect(() => register(useCaseId)).toThrow(/must be 3-63 lowercase letters/);
+  });
+});

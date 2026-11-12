@@ -253,7 +253,7 @@ def build_prompt_variables(
 
     Covers all variables declared as standard in AcceleratorPrompt:
       {{userName}}   — authenticated user sub / IAM principal
-      {{useCaseId}}  — use case slug (e.g. "hr-assistant")
+      {{useCaseId}}  — use case ID (e.g. "hr-assistant")
       {{sessionId}}  — conversation session ID (empty for single-turn)
       {{language}}   — BCP-47 language code from Comprehend pre-validation
 

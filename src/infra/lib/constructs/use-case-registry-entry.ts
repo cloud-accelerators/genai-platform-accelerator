@@ -32,6 +32,12 @@ export function registerUseCase(
   useCaseId: string,
   item: Record<string, object>,
 ): cr.AwsCustomResource {
+  // The same rule as the registry API: the ID goes in URLs, S3 folder names and,
+  // by default, the knowledge index name
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(useCaseId)) {
+    throw new Error(`useCaseId "${useCaseId}" must be 3-63 lowercase letters, numbers or hyphens, ` +
+      "starting and ending with a letter or number, such as hr-assistant");
+  }
   const physicalResourceId = cr.PhysicalResourceId.of(`${useCaseId}-registry`);
   return new cr.AwsCustomResource(scope, "RegistryEntry", {
     resourceType: "Custom::AcceleratorUseCaseRegistry",

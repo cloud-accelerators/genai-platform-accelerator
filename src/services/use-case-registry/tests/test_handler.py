@@ -215,20 +215,32 @@ def test_create_keeps_a_named_index(monkeypatch):
 
     assert mock_table.put_item.call_args.kwargs["Item"]["knowledgeIndexName"] == "hr-assistant"
 
-@pytest.mark.parametrize("body", [
-    {"useCaseId": "HR_Assistant"},                         # derived from an invalid ID
-    {"useCaseId": "hr", "knowledgeIndexName": "hr"},       # too short
-    {"useCaseId": "hr-assistant", "knowledgeIndexName": "hr_index"},
-    {"useCaseId": "hr-assistant", "knowledgeIndexName": "-hr-index"},
-])
-def test_validate_rejects_an_invalid_index_name(body):
+@pytest.mark.parametrize("index_name", ["hr", "hr_index", "-hr-index", "HR-Index"])
+def test_validate_rejects_an_invalid_index_name(index_name):
     from handler import _validate
-    assert "knowledgeIndexName" in _validate({**body, "runtime": "simple-rag"})
+    err = _validate({"useCaseId": "hr-assistant", "runtime": "simple-rag",
+                     "knowledgeIndexName": index_name})
+    assert "knowledgeIndexName" in err
 
-def test_validate_accepts_an_invalid_use_case_id_with_a_valid_index():
+# A use case ID goes in URLs and S3 folder names, and is the default index name
+
+@pytest.mark.parametrize("use_case_id", ["hr-assistant", "hr2", "system-test-no-judge", "a" * 63])
+def test_validate_accepts_a_use_case_id(use_case_id):
     from handler import _validate
-    assert _validate({"useCaseId": "HR_Assistant", "runtime": "simple-rag",
-                      "knowledgeIndexName": "hr-assistant"}) is None
+    assert _validate({"useCaseId": use_case_id, "runtime": "simple-rag"}) is None
+
+@pytest.mark.parametrize("use_case_id", [
+    "HR_Assistant", "hr assistant", "hr/assistant", "hr.assistant", "hr", "-hr-assistant",
+    "hr-assistant-", "a" * 64, 123,
+])
+def test_validate_rejects_a_use_case_id_that_isnt_lowercase_letters_numbers_and_hyphens(use_case_id):
+    from handler import _validate
+    err = _validate({"useCaseId": use_case_id, "runtime": "simple-rag"})
+    assert err.startswith("useCaseId must be")
+
+def test_any_valid_use_case_id_is_a_valid_default_index_name():
+    from handler import _validate
+    assert _validate({"useCaseId": "a-b-c", "runtime": "simple-rag"}) is None
 
 def test_update_rejects_an_invalid_index_name(monkeypatch):
     import handler

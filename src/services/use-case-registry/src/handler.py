@@ -14,7 +14,7 @@ Routes:
 
 Use-case schema stored in DynamoDB:
   {
-    "useCaseId":                "hr-assistant",          # URL-safe slug, immutable key
+    "useCaseId":                "hr-assistant",          # 3-63 lowercase letters, numbers, hyphens; can't change
     "displayName":              "HR Policy Assistant",   # human-readable name shown in UIs
     "description":              "Answers questions about HR policies and annual leave",
     "category":                 "HR",                    # grouping tag e.g. HR/Finance/Legal
@@ -136,6 +136,9 @@ def _validate_settings(body: dict) -> str | None:
 # Index names every backend accepts (the S3 Vectors rules, which are the strictest)
 _INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 
+# A use case ID goes in URLs, S3 folder names and, by default, the index name
+_USE_CASE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+
 
 def _validate_index_name(index_name: str) -> str | None:
     """Reject an index name the vector stores can't create."""
@@ -143,7 +146,7 @@ def _validate_index_name(index_name: str) -> str | None:
         return None
     return (f"knowledgeIndexName '{index_name}' must be 3-63 lowercase letters, numbers, "
             "hyphens or dots, starting and ending with a letter or number. It defaults "
-            "to the useCaseId, so set it when the useCaseId isn't a valid index name")
+            "to the useCaseId")
 
 
 def _validate_backend(body: dict) -> str | None:
@@ -173,6 +176,9 @@ def _validate(body: dict) -> str | None:
     """Return an error string if body is invalid, else None."""
     if not body.get("useCaseId"):
         return "useCaseId is required"
+    if not isinstance(body["useCaseId"], str) or not _USE_CASE_ID.match(body["useCaseId"]):
+        return ("useCaseId must be 3-63 lowercase letters, numbers or hyphens, "
+                "starting and ending with a letter or number, such as hr-assistant")
     if not body.get("runtime") or body["runtime"] not in VALID_RUNTIMES:
         return f"runtime must be one of: {', '.join(sorted(VALID_RUNTIMES))}"
     # strands: strandsAgentFunctionName is optional. Without it the use case
