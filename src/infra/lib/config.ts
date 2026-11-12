@@ -399,6 +399,14 @@ export interface AcceleratorConfig {
   agentcoreGatewayId?: string;
 
   /**
+   * Create an example AgentCore Gateway, with IAM inbound authorization and one Lambda
+   * tool (get_office_hours), and give it to the shared Strands container. For dev and
+   * test deployments: it shows an agent using a Gateway tool, and the system tests use
+   * it. Default false. Can't be combined with agentcoreGatewayId.
+   */
+  exampleGateway?: boolean;
+
+  /**
    * Send the Strands AgentCore Runtime's traces to X-Ray. Default `false`.
    * Needs CloudWatch Transaction Search enabled in the account and Region
    * first (X-Ray trace segment destination set to CloudWatch Logs); without
@@ -421,7 +429,17 @@ export function loadConfig(env: string): AcceleratorConfig {
   }
   const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
   checkNoQuotedBooleans(config);
+  checkGatewaySettings(config);
   return config as AcceleratorConfig;
+}
+
+/** Throws if the deployment asks for both its own Gateway and the example one. */
+export function checkGatewaySettings(
+  config: Pick<AcceleratorConfig, "agentcoreGatewayId" | "exampleGateway">,
+): void {
+  if (config.exampleGateway && config.agentcoreGatewayId) {
+    throw new Error("Set either agentcoreGatewayId (your own Gateway) or exampleGateway: true, not both");
+  }
 }
 
 /**

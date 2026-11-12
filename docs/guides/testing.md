@@ -167,6 +167,7 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 | `websocket` | Needs the WebSocket API; skipped with `networkMode` other than `regional-waf`, or `authMode: "api-key"` |
 | `knowledge_base` | Needs a Bedrock Knowledge Base: `vectorStoreBackend: "bedrock-kb"`, `enableBedrockKnowledgeBase: true` or `bedrockKnowledgeBaseId` |
 | `example_use_cases` | Needs the UseCases stack. Uploads the sample documents to its empty document folders |
+| `example_gateway` | Needs the example AgentCore Gateway: `exampleGateway: true` |
 | `costly` | Sends many requests; runs only with `-m costly` |
 | `disruptive` | Changes the live deployment for a moment; runs only with `-m disruptive` |
 

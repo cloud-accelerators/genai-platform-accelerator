@@ -351,6 +351,7 @@ aws-genai-accelerator/
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch
         ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 erasure of conversation turns and AgentCore Memory
         ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
+        ├── example-gateway-tool/    ← get_office_hours tool behind the example AgentCore Gateway (exampleGateway: true)
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
         ├── hitl-notifier/           ← Expert + user email notifications
         ├── hitl-review-api/         ← Human reviewer REST API

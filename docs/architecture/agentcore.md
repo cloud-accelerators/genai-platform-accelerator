@@ -74,6 +74,8 @@ The shared Strands container takes tools from two places, used together:
    The deploy gives the Runtime's role `bedrock-agentcore:InvokeGateway` on that Gateway.
 3. **Check the agent has the tools.** At startup the container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number of tools. If it can't connect, it logs `gateway_connection_failed` and starts without them.
 
+**To try it without a Gateway of your own,** set `exampleGateway: true` instead, on a dev or test deployment: the Orchestration stack creates a Gateway with one Lambda tool, `get_office_hours`, and the system tests ask an agent a question only that tool can answer.
+
 The Gateway's tools go to every `strands` use case that runs in the shared container, alongside its knowledge base search. With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
 
 ```mermaid
