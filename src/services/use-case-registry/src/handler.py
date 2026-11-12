@@ -41,6 +41,15 @@ Use-case schema stored in DynamoDB:
     "enableLlmJudge":           true,
     "enableHitlEscalation":     true,
     "guardrailId":              "...",
+    # Optional, stored only when given (OPTIONAL_SETTINGS); left out, the deployment's value applies
+    "dailyTokenBudget":         500000,  # tokens a day across all users; 0 = no cap
+    "maxTokens":                2048,    # longest answer, in tokens
+    "maxConversationTurns":     20,      # turns kept in a session's history
+    "similarityThreshold":      0.95,    # semantic cache match, 0-1
+    "enableStreaming":          false,   # stream tokens over the WebSocket (simple-rag)
+    "enableConversationMemory": true,
+    "fallbackModelId":          "...",   # model tried when this use case's model fails
+    "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
     "active":                   true,
     "createdAt":                "...",
     "updatedAt":                "..."
@@ -52,6 +61,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from decimal import Decimal
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
@@ -70,6 +80,58 @@ from utils import (
 )
 
 VALID_RUNTIMES = {"simple-rag", "strands", "pipeline"}
+
+CHUNK_STRATEGIES = ("fixed", "semantic", "hierarchical")
+
+
+def _whole(minimum: int):
+    def check(value) -> str | None:
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            return f"must be a whole number, {minimum} or more"
+        return None
+    return check
+
+
+def _fraction(value) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, (int, Decimal)) or not 0 <= value <= 1:
+        return "must be a number from 0 to 1"
+    return None
+
+
+def _boolean(value) -> str | None:
+    return None if isinstance(value, bool) else "must be true or false"
+
+
+def _text(value) -> str | None:
+    return None if isinstance(value, str) and value else "must be a non-empty string"
+
+
+def _chunk_strategy(value) -> str | None:
+    return None if value in CHUNK_STRATEGIES else f"must be one of: {', '.join(CHUNK_STRATEGIES)}"
+
+
+# Per-use-case settings the platform reads, stored only when given, so a use
+# case that leaves one out follows the deployment's value
+OPTIONAL_SETTINGS = {
+    "dailyTokenBudget":         _whole(0),     # 0 means no cap
+    "maxTokens":                _whole(1),
+    "maxConversationTurns":     _whole(1),
+    "similarityThreshold":      _fraction,
+    "enableStreaming":          _boolean,
+    "enableConversationMemory": _boolean,
+    "fallbackModelId":          _text,
+    "chunkStrategy":            _chunk_strategy,
+}
+
+
+def _validate_settings(body: dict) -> str | None:
+    """Reject a per-use-case setting with the wrong type or range."""
+    for name, check in OPTIONAL_SETTINGS.items():
+        if name in body:
+            problem = check(body[name])
+            if problem:
+                return f"{name} {problem}"
+    return None
 
 # Index names every backend accepts (the S3 Vectors rules, which are the strictest)
 _INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
@@ -122,7 +184,7 @@ def _validate(body: dict) -> str | None:
         if not steps or not isinstance(steps, list) or len(steps) == 0:
             return "pipeline (non-empty list of {stepId, useCaseId, description}) is required for pipeline runtime"
     return (_validate_index_name(knowledge_index(body)) or _validate_backend(body)
-            or _validate_grounding_mode(body))
+            or _validate_grounding_mode(body) or _validate_settings(body))
 
 
 @tracer.capture_method
@@ -188,6 +250,7 @@ def create_use_case(body: dict) -> dict:
         "createdAt":                now,
         "updatedAt":                now,
     }
+    item.update({name: body[name] for name in OPTIONAL_SETTINGS if name in body})
     # Remove None values to keep DynamoDB clean
     item = {k: v for k, v in item.items() if v is not None}
 
@@ -205,7 +268,7 @@ def create_use_case(body: dict) -> dict:
 
 @tracer.capture_method
 def update_use_case(use_case_id: str, body: dict) -> dict:
-    err = _validate_backend(body) or _validate_grounding_mode(body)
+    err = _validate_backend(body) or _validate_grounding_mode(body) or _validate_settings(body)
     if not err and "knowledgeIndexName" in body:
         err = _validate_index_name(str(body["knowledgeIndexName"]))
     if err:
@@ -222,7 +285,7 @@ def update_use_case(use_case_id: str, body: dict) -> dict:
                  "strandsAgentFunctionName", "pipeline", "modelId", "judgeConfidenceThreshold",
                  "judgeGroundingMode",
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation",
-                 "guardrailId", "active"]
+                 "guardrailId", "active", *OPTIONAL_SETTINGS]
 
     expr_parts, names, values = [], {}, {":now": now}
     for field in updatable:
@@ -275,7 +338,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
     use_case_id = path_params.get("useCaseId")
 
     try:
-        body = json.loads(event.get("body") or "{}") if method in ("POST", "PUT") else {}
+        # Decimals, not floats: DynamoDB rejects floats (similarityThreshold)
+        body = (json.loads(event.get("body") or "{}", parse_float=Decimal)
+                if method in ("POST", "PUT") else {})
 
         if method == "GET" and not use_case_id:
             return list_use_cases()
