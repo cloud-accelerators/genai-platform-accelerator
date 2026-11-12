@@ -467,6 +467,47 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
 
+    // ── Example AgentCore Gateway (exampleGateway: true; dev and test) ───────
+    // One Lambda tool behind a Gateway with IAM inbound authorization, given to
+    // the shared Strands container like a Gateway of your own (agentcoreGatewayId)
+    let exampleGateway: agentcore.Gateway | undefined;
+    if (config.exampleGateway) {
+      const officeHoursFn = new AcceleratorFunction(this, "ExampleGatewayToolFn", {
+        ...vpcLambdaDefaults,
+        functionName: names.name("example-gateway-tool"),
+        code: serviceCode("../services/example-gateway-tool"),
+        handler: "src/handler.handler",
+        layers: [powertoolsLayer, sharedUtilsLayer(this)],
+        environment: sharedEnv,
+        description: "get_office_hours tool behind the example AgentCore Gateway",
+      });
+      exampleGateway = new agentcore.Gateway(this, "ExampleGateway", {
+        gatewayName: names.name("example-gateway"),
+        description: "Example Gateway with one Lambda tool, for dev and test",
+        authorizerConfiguration: agentcore.GatewayAuthorizer.usingAwsIam(),
+      });
+      exampleGateway.addLambdaTarget("OfficeHoursTarget", {
+        gatewayTargetName: "office-hours",
+        description: "Opening hours of the HR helpdesk and the IT service desk",
+        lambdaFunction: officeHoursFn,
+        toolSchema: agentcore.ToolSchema.fromInline([{
+          name: "get_office_hours",
+          description: "Get the opening hours of a staff help desk: hr-helpdesk (the default) or it-service-desk",
+          inputSchema: {
+            type: agentcore.SchemaDefinitionType.OBJECT,
+            properties: {
+              office: {
+                type: agentcore.SchemaDefinitionType.STRING,
+                description: "hr-helpdesk or it-service-desk",
+              },
+            },
+          },
+        }]),
+      });
+      new cdk.CfnOutput(this, "ExampleGatewayId", { value: exampleGateway.gatewayId });
+    }
+    const gatewayId = config.agentcoreGatewayId ?? exampleGateway?.gatewayId ?? "";
+
     // ── AgentCore Runtime: Strands agent (preferred path) ────────────────────
     // Strands use cases without their own agent Lambda (strandsAgentFunctionName)
     // run here. cdk deploy builds the container from src/services/runtimes/strands
@@ -490,7 +531,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
         // Tool sources, used together: an AgentCore Gateway, signed in with this
         // runtime's role, and MCP servers connected directly
-        AGENTCORE_GATEWAY_ID: config.agentcoreGatewayId ?? "",
+        AGENTCORE_GATEWAY_ID: gatewayId,
         // JSON-encoded list of MCP server configs; empty array disables direct MCP.
         MCP_SERVERS: JSON.stringify(config.mcpServers ?? []),
       },
@@ -511,7 +552,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // AgentCore Gateway IAM — grant when gateway ID is provided so the Runtime
     // container can invoke tools registered in Gateway.
-    if (config.agentcoreGatewayId) {
+    if (exampleGateway) {
+      exampleGateway.grantInvoke(agentcoreExecutionRole);
+    } else if (config.agentcoreGatewayId) {
       agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
         sid: "AgentCoreGatewayInvoke",
         effect: iam.Effect.ALLOW,

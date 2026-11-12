@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { appName, checkNoQuotedBooleans, evaluationThresholds, serviceNetwork, stackTags } from '../lib/config';
+import { appName, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -143,5 +143,18 @@ describe('evaluationThresholds', () => {
   it.each([-0.1, 1.5, '0.5'])('refuses %p, which is not a number from 0 to 1', (value) => {
     expect(() => evaluationThresholds({ evaluationThresholds: { faithfulness: value as any } }))
       .toThrow(/must be a number from 0 to 1/);
+  });
+});
+
+describe('checkGatewaySettings', () => {
+  it('accepts either Gateway setting, or neither', () => {
+    expect(() => checkGatewaySettings({})).not.toThrow();
+    expect(() => checkGatewaySettings({ exampleGateway: true })).not.toThrow();
+    expect(() => checkGatewaySettings({ agentcoreGatewayId: 'tools-abc123' })).not.toThrow();
+  });
+
+  it('refuses both', () => {
+    expect(() => checkGatewaySettings({ exampleGateway: true, agentcoreGatewayId: 'tools-abc123' }))
+      .toThrow(/not both/);
   });
 });

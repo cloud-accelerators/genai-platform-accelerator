@@ -70,6 +70,7 @@ src/
   services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
   services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
   services/evaluation/             RAGAS-style nightly quality scoring
+  services/example-gateway-tool/   get_office_hours tool behind the example AgentCore Gateway (exampleGateway: true; dev and test)
   services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution
   services/async-postprocessor/    SFN PostProcess task — writes result to genai-accelerator-async-results

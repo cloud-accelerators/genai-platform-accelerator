@@ -59,5 +59,13 @@
     "knowledgeIndexName": "system-test",
     "strandsAgentFunctionName": "system-test-no-such-agent",
     "enableSemanticCache": false
+  },
+  {
+    "useCaseId": "system-test-gateway",
+    "displayName": "System test (Gateway tool)",
+    "runtime": "strands",
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about when a help desk is open, call the get_office_hours tool and answer with the hours it returns, exactly as given."
   }
 ]

@@ -380,6 +380,9 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
         config = request.getfixturevalue("deployment").config
         if not has_knowledge_base(config):
             pytest.skip("this deployment has no Bedrock Knowledge Base")
+    if "example_gateway" in request.keywords:
+        if not request.getfixturevalue("deployment").config.get("exampleGateway"):
+            pytest.skip("this deployment has no example Gateway (exampleGateway: true)")
     if "example_use_cases" in request.keywords:
         deployment = request.getfixturevalue("deployment")
         if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
