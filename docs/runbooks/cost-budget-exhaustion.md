@@ -110,8 +110,8 @@ cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=d
 For a specific use case hitting its per-use-case limit, update the registry:
 
 ```bash
-curl -X PUT https://{api}/registry/{useCaseId} \
-  -H "Authorization: Bearer {token}" \
+curl -X PUT https://{API_ENDPOINT}/registry/{useCaseId} \
+  -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"dailyTokenBudget": 1000000}'
 ```

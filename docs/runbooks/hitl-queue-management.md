@@ -24,8 +24,8 @@ aws dynamodb scan \
 Or via the API:
 
 ```bash
-curl https://{api}/hitl \
-  -H "Authorization: Bearer {token}"
+curl https://{API_ENDPOINT}/hitl \
+  -H "Authorization: Bearer {TOKEN}"
 ```
 
 ---
@@ -35,8 +35,8 @@ curl https://{api}/hitl \
 **Approve** — send the user a verified answer. Leave out `correctedAnswer` to approve the draft as it is, or give the full corrected answer if the draft was wrong; whichever is approved is saved on the review as `correctedAnswer`. The answer is indexed into the vector store (OpenSearch Serverless or S3 Vectors) by the feedback loop, so future queries can retrieve it:
 
 ```bash
-curl -X PUT https://{api}/hitl/{reviewId} \
-  -H "Authorization: Bearer {token}" \
+curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
+  -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
     "action": "approve",
@@ -48,8 +48,8 @@ curl -X PUT https://{api}/hitl/{reviewId} \
 **Reject** — the query shouldn't be answered. Nothing is indexed:
 
 ```bash
-curl -X PUT https://{api}/hitl/{reviewId} \
-  -H "Authorization: Bearer {token}" \
+curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
+  -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"action": "reject", "reviewerNotes": "optional"}'
 ```

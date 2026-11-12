@@ -52,8 +52,8 @@ A legitimate query is being matched to a denied topic.
 
 3. **Use a per-use-case guardrail override** — register a different guardrail ID for the affected use case, with the topic removed:
    ```bash
-   curl -X PUT https://{api}/registry/{useCaseId} \
-     -H "Authorization: Bearer {token}" \
+   curl -X PUT https://{API_ENDPOINT}/registry/{useCaseId} \
+     -H "Authorization: Bearer {TOKEN}" \
      -d '{"guardrailId": "alternative-guardrail-id"}'
    ```
 
