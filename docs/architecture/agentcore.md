@@ -64,6 +64,8 @@ The shared Strands container takes tools from two places, used together:
 | Tool audit log | The container's logs | The Gateway logs every tool call |
 | Best for | A few tools, development | Production, many tools, tools shared with other agents |
 
+**Which to use.** Start with `mcpServers` for a few tools while developing, such as a public MCP server. For production, use a Gateway: it can sit in front of REST APIs (from an OpenAPI or Smithy description), Lambda functions **and MCP servers**, so the MCP servers you'd otherwise connect directly can go behind it, with their credentials, and every tool is managed in one place. The two work together, so you can move tools to the Gateway one at a time.
+
 ### Using a Gateway
 
 1. **Create the Gateway** in the console or with the `bedrock-agentcore-control` API, with **IAM inbound authorization**, and register your tools as its targets.
