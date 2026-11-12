@@ -488,12 +488,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         LOG_LEVEL:        sharedEnv.LOG_LEVEL,
         // The service dimension on its metrics, which the alarms select on
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
-        // Tool source: set AGENTCORE_GATEWAY_ID to use managed Gateway tool registry,
-        // or leave blank to use MCP_SERVERS direct connections.
-        // Both can coexist during migration — Gateway takes precedence when set.
+        // Tool sources, used together: an AgentCore Gateway, signed in with this
+        // runtime's role, and MCP servers connected directly
         AGENTCORE_GATEWAY_ID: config.agentcoreGatewayId ?? "",
         // JSON-encoded list of MCP server configs; empty array disables direct MCP.
-        // Ignored by the container when AGENTCORE_GATEWAY_ID is set.
         MCP_SERVERS: JSON.stringify(config.mcpServers ?? []),
       },
       // Off by default: the trace delivery fails unless the account has

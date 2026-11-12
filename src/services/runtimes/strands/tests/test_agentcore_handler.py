@@ -137,6 +137,99 @@ class TestConnectMcpServers:
 
         assert handler_mod._mcp_tools == []
 
+# ── AgentCore Gateway ────────────────────────────────────────────────────────
+
+class _Page(list):
+    """A page of tools, like Strands' PaginatedList."""
+    def __init__(self, items, token=None):
+        super().__init__(items)
+        self.pagination_token = token
+
+
+class TestConnectGateway:
+    def test_no_gateway_is_noop(self, handler_mod, monkeypatch):
+        monkeypatch.delenv("AGENTCORE_GATEWAY_ID", raising=False)
+        handler_mod._mcp_tools.clear()
+        handler_mod._active_mcp_clients.clear()
+        with patch("src.agentcore_handler.MCPClient") as mcp_client:
+            handler_mod._connect_gateway()
+        mcp_client.assert_not_called()
+        assert handler_mod._mcp_tools == []
+
+    def test_gateway_tools_are_added_from_every_page(self, handler_mod, monkeypatch):
+        monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "tools-abc123")
+        monkeypatch.setenv("AWS_REGION", "eu-west-2")
+        one, two, three = MagicMock(), MagicMock(), MagicMock()
+        client = MagicMock()
+        client.list_tools_sync.side_effect = [_Page([one, two], "next"), _Page([three])]
+        handler_mod._mcp_tools.clear()
+        handler_mod._active_mcp_clients.clear()
+
+        with patch("src.agentcore_handler.MCPClient", return_value=client):
+            handler_mod._connect_gateway()
+
+        assert handler_mod._mcp_tools == [one, two, three]
+        assert client.list_tools_sync.call_args_list[1].kwargs["pagination_token"] == "next"
+        assert handler_mod._active_mcp_clients == [client]
+
+    def test_gateway_tools_sit_alongside_mcp_servers(self, handler_mod, monkeypatch):
+        monkeypatch.setenv("MCP_SERVERS", json.dumps([{"name": "srv", "url": "http://mcp/sse"}]))
+        monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "tools-abc123")
+        server_tool, gateway_tool = MagicMock(), MagicMock()
+        server_client, gateway_client = MagicMock(), MagicMock()
+        server_client.list_tools_sync.return_value = [server_tool]
+        gateway_client.list_tools_sync.return_value = _Page([gateway_tool])
+        handler_mod._mcp_tools.clear()
+        handler_mod._active_mcp_clients.clear()
+
+        with patch("src.agentcore_handler.MCPClient", side_effect=[server_client, gateway_client]), \
+             patch("src.agentcore_handler.sse_client"):
+            handler_mod._connect_mcp_servers()
+            handler_mod._connect_gateway()
+
+        assert handler_mod._mcp_tools == [server_tool, gateway_tool]
+
+    def test_failed_gateway_does_not_abort_startup(self, handler_mod, monkeypatch):
+        monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "tools-abc123")
+        client = MagicMock()
+        client.__enter__.side_effect = PermissionError("AccessDenied")
+        handler_mod._mcp_tools.clear()
+        handler_mod._active_mcp_clients.clear()
+
+        with patch("src.agentcore_handler.MCPClient", return_value=client):
+            handler_mod._connect_gateway()
+
+        assert handler_mod._mcp_tools == []
+
+    def test_gateway_url(self, handler_mod):
+        assert (handler_mod._gateway_url("tools-abc123", "eu-west-2")
+                == "https://tools-abc123.gateway.bedrock-agentcore.eu-west-2.amazonaws.com/mcp")
+
+
+class TestGatewaySigV4:
+    def _sign(self, handler_mod, token=None):
+        import httpx2
+        from botocore.credentials import Credentials
+        session = MagicMock()
+        session.get_credentials.return_value = Credentials("AKIDEXAMPLE", "secret", token)
+        with patch("src.agentcore_handler.boto3.Session", return_value=session):
+            auth = handler_mod._GatewaySigV4("eu-west-2")
+        request = httpx2.Request(
+            "POST", "https://tools-abc123.gateway.bedrock-agentcore.eu-west-2.amazonaws.com/mcp",
+            headers={"Content-Type": "application/json"}, content=b'{"jsonrpc": "2.0"}')
+        return next(auth.auth_flow(request))
+
+    def test_signs_for_agentcore_in_the_region(self, handler_mod):
+        signed = self._sign(handler_mod)
+        assert signed.headers["Authorization"].startswith(
+            "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/")
+        assert "/eu-west-2/bedrock-agentcore/aws4_request" in signed.headers["Authorization"]
+        assert "X-Amz-Date" in signed.headers
+
+    def test_sends_the_session_token_of_temporary_credentials(self, handler_mod):
+        signed = self._sign(handler_mod, token="session-token")
+        assert signed.headers["X-Amz-Security-Token"] == "session-token"
+
 # ── /ping ────────────────────────────────────────────────────────────────────
 
 class TestPing:

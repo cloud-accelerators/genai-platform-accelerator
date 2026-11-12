@@ -22,6 +22,12 @@ MCP servers:
   All servers are connected once at startup and their tools are made available to
   every agent invocation.  If a server fails to connect the container still starts;
   that server's tools are simply absent and the error is logged.
+
+AgentCore Gateway:
+  Set AGENTCORE_GATEWAY_ID to connect to that Gateway's MCP endpoint at startup as
+  well, signing each request with the runtime role (SigV4), so the Gateway must use
+  IAM inbound authorization. Its tools are added alongside the MCP servers'. Tools
+  added to the Gateway later reach the agent when the container next starts.
 """
 import json
 import logging
@@ -30,10 +36,14 @@ import re
 from contextlib import asynccontextmanager
 
 import boto3
+import httpx2
 import uvicorn
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from mcp.client.sse import sse_client
+from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from strands import Agent, tool
 from strands.models.bedrock import BedrockModel
 from strands.tools.mcp import MCPClient
@@ -84,6 +94,64 @@ def _connect_mcp_servers() -> None:
             logger.exception("mcp_server_connection_failed", extra={"server": name})
 
 
+# The service name AgentCore Gateway expects in a SigV4 signature
+_GATEWAY_SIGNING_SERVICE = "bedrock-agentcore"
+
+
+class _GatewaySigV4(httpx2.Auth):
+    """Signs each request to an AgentCore Gateway with the runtime role's credentials."""
+
+    requires_request_body = True
+
+    def __init__(self, region: str):
+        self._region = region
+        self._session = boto3.Session()
+
+    def auth_flow(self, request):
+        credentials = self._session.get_credentials().get_frozen_credentials()
+        signed = AWSRequest(method=request.method, url=str(request.url), data=request.content,
+                            headers={"Content-Type": request.headers.get("Content-Type", "")})
+        SigV4Auth(credentials, _GATEWAY_SIGNING_SERVICE, self._region).add_auth(signed)
+        for name in ("Authorization", "X-Amz-Date", "X-Amz-Security-Token"):
+            if name in signed.headers:
+                request.headers[name] = signed.headers[name]
+        yield request
+
+
+def _gateway_url(gateway_id: str, region: str) -> str:
+    return f"https://{gateway_id}.gateway.bedrock-agentcore.{region}.amazonaws.com/mcp"
+
+
+def _list_all_tools(client: MCPClient) -> list:
+    """Every tool the server offers, following pagination (a Gateway can have many)."""
+    tools, token = [], None
+    while True:
+        page = client.list_tools_sync(pagination_token=token)
+        tools.extend(page)
+        token = getattr(page, "pagination_token", None)
+        if not token:
+            return tools
+
+
+def _connect_gateway() -> None:
+    gateway_id = os.environ.get("AGENTCORE_GATEWAY_ID", "")
+    if not gateway_id:
+        return
+    region = os.environ.get("AWS_REGION", "eu-west-1")
+    url = _gateway_url(gateway_id, region)
+    try:
+        client = MCPClient(lambda: streamable_http_client(
+            url, http_client=create_mcp_http_client(auth=_GatewaySigV4(region))))
+        client.__enter__()
+        tools = _list_all_tools(client)
+        _active_mcp_clients.append(client)
+        _mcp_tools.extend(tools)
+        logger.info("gateway_connected", extra={"gateway_id": gateway_id, "tool_count": len(tools)})
+    except Exception:
+        # The container still starts, without the Gateway's tools
+        logger.exception("gateway_connection_failed", extra={"gateway_id": gateway_id})
+
+
 def _disconnect_mcp_servers() -> None:
     for client in _active_mcp_clients:
         try:
@@ -97,6 +165,7 @@ def _disconnect_mcp_servers() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _connect_mcp_servers()
+    _connect_gateway()
     yield
     _disconnect_mcp_servers()
 
