@@ -272,3 +272,87 @@ def test_update_rejects_an_unknown_grounding_mode(monkeypatch):
 
     assert result["statusCode"] == 400
     mock_table.update_item.assert_not_called()
+
+
+# Per-use-case settings the platform reads: stored when given, left out otherwise
+
+_SETTINGS = {
+    "dailyTokenBudget": 500000, "maxTokens": 4096, "maxConversationTurns": 10,
+    "similarityThreshold": 1, "enableStreaming": True, "enableConversationMemory": False,
+    "fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0", "chunkStrategy": "hierarchical",
+}
+
+def test_create_stores_every_setting_given(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag", **_SETTINGS})
+
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    for name, value in _SETTINGS.items():
+        assert item[name] == value
+
+def test_create_leaves_out_settings_not_given(monkeypatch):
+    # Left out, the deployment's value applies
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag"})
+
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert not set(_SETTINGS) & set(item)
+
+def test_update_sets_a_use_case_budget(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    mock_table.update_item.return_value = {"Attributes": {}}
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    result = handler.update_use_case("hr-assistant", {"dailyTokenBudget": 1000000})
+
+    assert result["statusCode"] == 200
+    kwargs = mock_table.update_item.call_args.kwargs
+    assert kwargs["ExpressionAttributeValues"][":dailyTokenBudget"] == 1000000
+
+@pytest.mark.parametrize("field, value", [
+    ("dailyTokenBudget", -1), ("dailyTokenBudget", "500000"), ("dailyTokenBudget", True),
+    ("maxTokens", 0), ("maxConversationTurns", 1.5),
+    ("similarityThreshold", 1.5), ("similarityThreshold", "0.9"),
+    ("enableStreaming", "true"), ("enableConversationMemory", 1),
+    ("fallbackModelId", ""), ("chunkStrategy", "sentence"),
+])
+def test_validate_rejects_a_setting_of_the_wrong_kind(field, value):
+    from decimal import Decimal
+
+    from handler import _validate
+    value = Decimal(str(value)) if isinstance(value, float) else value
+    err = _validate({"useCaseId": "hr-test", "runtime": "simple-rag", field: value})
+    assert err is not None and err.startswith(field)
+
+def test_update_rejects_a_setting_of_the_wrong_kind(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    result = handler.update_use_case("hr-assistant", {"dailyTokenBudget": "lots"})
+
+    assert result["statusCode"] == 400
+    mock_table.update_item.assert_not_called()
+
+def test_handler_stores_a_decimal_similarity_threshold(monkeypatch):
+    # DynamoDB rejects floats, so the body's decimals are parsed as Decimal
+    from decimal import Decimal
+
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    result = handler.handler({
+        "httpMethod": "POST",
+        "body": '{"useCaseId": "legal", "runtime": "simple-rag", "similarityThreshold": 0.97}',
+    }, MagicMock())
+
+    assert result["statusCode"] in (200, 201)
+    assert mock_table.put_item.call_args.kwargs["Item"]["similarityThreshold"] == Decimal("0.97")
