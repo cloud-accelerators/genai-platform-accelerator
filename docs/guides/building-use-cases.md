@@ -17,7 +17,7 @@ Both approaches write to the same DynamoDB registry table and are interchangeabl
 
 ## CDK constructs
 
-Three constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the three runtimes. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
+Three constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the three runtimes: `SimpleRagUseCase`, `StrandsUseCase` and `MultiAgentPipeline`. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
 
 **Import them:**
 ```typescript
@@ -60,9 +60,9 @@ Key props:
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
-| `judgeGroundingMode` | `"grounded"` \| `"coherence"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers. Default: `grounded` |
-| `judgeConfidenceThreshold` | number | The [confidence threshold](#confidence-thresholds), 1–5: an answer scored below it goes to human review. Default: 3 |
 | `seedDocumentsPath` | string | Local directory uploaded to S3 at deploy time |
+
+The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props).
 
 ---
 
@@ -109,7 +109,7 @@ new StrandsUseCase(this, "GeneralAssistant", {
 {
   "answer":              str,
   "sources":             list[str],
-  "chunks":              list[{"text": str, "source": str}],  # required for RAG grounding
+  "chunks":              list[{"text": str, "source": str}],  # what the judge checks in grounded mode
   "inputTokens":         int,     # counted against cost budgets
   "outputTokens":        int,
   "guardrailIntervened": bool,    # True when the answer is the guardrail's blocked message
@@ -117,6 +117,31 @@ new StrandsUseCase(this, "GeneralAssistant", {
 ```
 
 See [src/services/use-cases/research-assistant/src/handler.py](../../src/services/use-cases/research-assistant/src/handler.py) for a complete working example: it applies the guardrail, searches its use case's index and reports token usage.
+
+---
+
+### `MultiAgentPipeline`
+
+Registers a pipeline: a list of use cases that run one after another, each step's answer feeding the next. It creates no AWS resources of its own. Its props and an example are in [building a `pipeline` use case](#cdk-construct-multiagentpipeline).
+
+---
+
+### Judge, human review and cache props
+
+All three constructs take the same props for the judge, human review and the semantic cache. Leave them out to get the defaults.
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `enableLlmJudge` | boolean | `true` | Have the judge score each answer. Turn it off for agents that use more than their knowledge base ([which settings to use](#which-settings-to-use)) |
+| `judgeGroundingMode` | `"grounded"` \| `"coherence"` | `"grounded"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers |
+| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–5: an answer scored below it goes to human review |
+| `enableHitlEscalation` | boolean | `true` | Send answers scored below the confidence threshold to human review ([when an answer goes to human review](#when-an-answer-goes-to-human-review)) |
+| `judgePromptId`, `judgePromptVersion` | string | — | A [custom judge prompt](#per-use-case-judge-prompts) in Bedrock Prompt Management |
+| `enableSemanticCache` | boolean | `true`; `false` on `StrandsUseCase` | Answer repeat questions from the [semantic cache](../configuration.md#semantic-cache). Turn it off when answers depend on tool calls, live data or memory |
+
+`enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case ([configuration](../configuration.md#quality-and-hitl)).
+
+A deploy writes the construct's settings to the registry, over any change made to them through the API since.
 
 ---
 
@@ -350,6 +375,8 @@ new MultiAgentPipeline(this, "ResearchPipeline", {
   registryTable: fo.useCaseRegistryTable,
 });
 ```
+
+The judge, human review and cache props are the same as on the other constructs ([judge, human review and cache props](#judge-human-review-and-cache-props)), and apply to the pipeline as a whole ([how a pipeline is judged](#building-a-pipeline-use-case)).
 
 `PipelineStep` props:
 

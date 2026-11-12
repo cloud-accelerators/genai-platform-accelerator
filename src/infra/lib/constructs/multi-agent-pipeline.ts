@@ -44,6 +44,11 @@ export interface MultiAgentPipelineProps {
    * off for the deployment turns it off for every use case, whatever this says.
    */
   enableHitlEscalation?: boolean;
+  /**
+   * Answer repeat questions from the semantic cache, skipping every step. Defaults to true.
+   * Turn it off when a step's answers depend on tool calls, live data or memory.
+   */
+  enableSemanticCache?: boolean;
   /** Custom judge prompt ID from Bedrock Prompt Management. */
   judgePromptId?: string;
   /** Judge prompt version. Defaults to "1". */
@@ -90,6 +95,7 @@ export class MultiAgentPipeline extends Construct {
       judgeConfidenceThreshold: { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableLlmJudge:           { BOOL: props.enableLlmJudge ?? true },
       enableHitlEscalation:     { BOOL: props.enableHitlEscalation ?? true },
+      enableSemanticCache:      { BOOL: props.enableSemanticCache ?? true },
       active:                   { BOOL: true },
       pipeline: {
         L: props.pipeline.map(step => ({

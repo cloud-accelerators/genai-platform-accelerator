@@ -51,3 +51,27 @@ describe('use case constructs: human review', () => {
     }
   });
 });
+
+describe('MultiAgentPipeline: semantic cache', () => {
+  const pipelineRecord = (enableSemanticCache?: boolean): string => {
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, 'TestPipeline', { env: TEST_ENV });
+    const registryTable = new dynamodb.Table(stack, 'Registry', {
+      partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+    });
+    new MultiAgentPipeline(stack, 'Pipeline', {
+      useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd',
+      pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
+      registryTable, enableSemanticCache,
+    });
+    return records(Template.fromStack(stack))[0];
+  };
+
+  it('turns the cache on by default', () => {
+    expect(pipelineRecord()).toMatch(/enableSemanticCache\\?":\{\\?"BOOL\\?":true/);
+  });
+
+  it('turns it off when enableSemanticCache is false', () => {
+    expect(pipelineRecord(false)).toMatch(/enableSemanticCache\\?":\{\\?"BOOL\\?":false/);
+  });
+});

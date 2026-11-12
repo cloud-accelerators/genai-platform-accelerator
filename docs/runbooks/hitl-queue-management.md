@@ -138,6 +138,17 @@ cat /tmp/notifier-response.json
 
 ## Disabling HITL temporarily
 
-To suspend HITL escalation without a CDK deploy (e.g. during knowledge base maintenance when judge scores will be temporarily low):
+Turning human review off doesn't hold answers back: answers the judge scores below a use case's confidence threshold are **delivered to users**, with their score, and aren't cached. For a use case where mistakes matter, such as one about legal or compliance matters, that means users get answers the judge couldn't verify. Turn it off for as little as you can, for as short a time as you can.
 
-Update the AppConfig feature flags to set `enableHitlEscalation: false`. The circuit breaker Lambda picks up the change within 15 seconds. It's a master switch, so it reaches every use case, including those that have human review on. Meanwhile, answers the judge scores below a use case's confidence threshold are delivered to users, with their score, and aren't cached. Re-enable immediately after maintenance is complete.
+**For maintenance on one use case's documents** (judge scores will be low until it's finished), turn it off for that use case only, so every other use case keeps its review:
+
+```bash
+curl -X PUT https://{API_ENDPOINT}/registry/hr-assistant \
+  -H "Authorization: Bearer {TOKEN}" -H "Content-Type: application/json" \
+  -d '{"enableHitlEscalation": false}'
+```
+
+Set it back to `true` the same way when you've finished. For a use case defined in CDK, change its construct's `enableHitlEscalation` instead: the next deploy writes the construct's setting back over a change made through the API.
+
+**In an emergency, for every use case at once** (for example a review backlog that can't be cleared), set `enableHitlEscalation: false` in the AppConfig feature flags. The circuit breaker Lambda picks up the change within 15 seconds. It's a master switch: it turns human review off in every use case, including those that set it on, and no use case can turn it back on until you do. Re-enable it as soon as you can.
+
