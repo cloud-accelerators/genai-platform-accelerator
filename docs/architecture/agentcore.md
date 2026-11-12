@@ -1,13 +1,13 @@
 # Amazon Bedrock AgentCore features
 
-AgentCore is Amazon Bedrock's managed agent infrastructure layer. The Accelerator uses three features and deliberately omits two others.
+AgentCore is Amazon Bedrock's managed agent infrastructure layer. The Accelerator uses three features, can use a fourth, Gateway, when you give it one, and deliberately omits two others.
 
 | Feature | Accelerator status | Summary |
 |---|---|---|
 | **Runtime** | ✅ Included | Managed container runtime for Strands agents |
 | **Memory** | ✅ Included | Long-term memory extraction across sessions |
 | **Identity (WorkloadIdentity)** | ✅ Included | User-scoped agent invocations |
-| **Gateway** | ⚙️ Pluggable (`agentcoreGatewayId`) | Managed MCP tool registry — alternative to `mcpServers[]` |
+| **Gateway** | ⚙️ Optional (`agentcoreGatewayId`) | Your APIs and MCP servers as tools at one endpoint, used alongside `mcpServers` |
 | **Code Interpreter** | ❌ Not included by default | Sandboxed Python execution — add per use case when needed |
 | **Browser** | ❌ Not included by default | Managed headless browser — add when web access is required |
 
@@ -46,76 +46,45 @@ Filing memories per session costs some consolidation: a preference stated in two
 
 ### Identity (WorkloadIdentity)
 
-`bedrock-agentcore:InvokeAgentRuntimeForUser` is granted to the Lambda execution role, enabling user-scoped invocations. The Runtime applies per-user memory namespacing automatically — the calling Lambda does not need to manage user identity separately.
+The Lambdas that call the Runtime (the runtime router and the agent dispatcher) are granted `bedrock-agentcore:InvokeAgentRuntimeForUser` and pass the signed-in caller's ID, so each agent session runs for that user. Long-term memory is kept per user by the platform itself, which files every turn under the user and the session ([Memory](#memory)).
 
 ---
 
-## AgentCore Gateway — pluggable
+## AgentCore Gateway
 
-AgentCore Gateway is a managed MCP server host and tool registry. Tools are registered centrally in Gateway; agents discover them at runtime without needing direct MCP server URLs in config.
+AgentCore Gateway is a managed service that turns your APIs, Lambda functions and existing MCP servers into tools for agents, published at one MCP endpoint. It holds the credentials each backend needs, so the agent never sees them, and logs every tool call.
 
-**Default behaviour** (`mcpServers[]`): tool URLs are in `env.dev.json`; a CDK redeploy is needed to add or change a tool.
+The shared Strands container takes tools from two places, used together:
 
-**Gateway behaviour** (`agentcoreGatewayId`): tools are registered in Gateway independently of any CDK deploy. The Strands container discovers them at startup.
-
-### How to switch to Gateway
-
-1. Create the Gateway in the Bedrock console or via the Bedrock API and register your tools
-
-2. Set `agentcoreGatewayId` in your env config:
-   ```json
-   "agentcoreGatewayId": "gw-XXXXXXXXXX"
-   ```
-
-3. In your Strands agent container, branch on the env var — Gateway takes precedence when set:
-   ```python
-   import os, json
-
-   AGENTCORE_GATEWAY_ID = os.environ.get("AGENTCORE_GATEWAY_ID", "")
-   MCP_SERVERS          = json.loads(os.environ.get("MCP_SERVERS", "[]"))
-
-   if AGENTCORE_GATEWAY_ID:
-       # Managed tool registry — tools registered in Gateway are discovered here
-       mcp_client = AgentCoreGatewayMCPClient(gateway_id=AGENTCORE_GATEWAY_ID)
-   else:
-       # Direct MCP connections from mcpServers[] in config
-       mcp_client = MCPClient(servers=MCP_SERVERS)
-   ```
-
-Both `agentcoreGatewayId` and `mcpServers[]` can coexist in config during migration.
-
-### Comparison
-
-| | `mcpServers[]` (default) | AgentCore Gateway |
+| | `mcpServers` | AgentCore Gateway (`agentcoreGatewayId`) |
 |---|---|---|
-| Add a tool | Update `env.dev.json` + CDK redeploy | Register in Gateway console — no CDK |
-| Shared tools across use cases | Duplicate URL per use case | Register once; all agents discover |
-| Tool auth | Credentials in container env vars | Gateway handles auth centrally |
-| Tool audit log | Manual / CloudWatch Logs | Gateway logs every tool invocation |
-| Best for | Dev environments, few tools, simple setup | Production, multiple use cases, tools that change independently |
+| Where tools are defined | MCP server URLs in `env.<env>.json` | Registered in the Gateway, in the console or with the API |
+| Add or change a tool | Edit `env.<env>.json` and deploy the Orchestration stack | Change it in the Gateway; agents get it when the container next starts |
+| Backend credentials | In the container's environment (`${ENV_VAR}` in headers) | Held by the Gateway |
+| Tool audit log | The container's logs | The Gateway logs every tool call |
+| Best for | A few tools, development | Production, many tools, tools shared with other agents |
+
+### Using a Gateway
+
+1. **Create the Gateway** in the console or with the `bedrock-agentcore-control` API, with **IAM inbound authorization**, and register your tools as its targets.
+2. **Set its ID** in `env.<env>.json` and deploy the Orchestration stack:
+   ```json
+   "agentcoreGatewayId": "tools-abc123"
+   ```
+   The deploy gives the Runtime's role `bedrock-agentcore:InvokeGateway` on that Gateway.
+3. **Check the agent has the tools.** At startup the container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number of tools. If it can't connect, it logs `gateway_connection_failed` and starts without them.
+
+The Gateway's tools go to every `strands` use case that runs in the shared container, alongside its knowledge base search. With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
 
 ```mermaid
-flowchart TB
-    Config{"agentcoreGatewayId\nset in env config?"}
-
-    subgraph direct ["mcpServers[] — default"]
-        DirectConf["Tool URLs in env.dev.json\nCDK redeploy needed to add or change a tool"]
-        DirectClient["MCPClient\ndirect connections to MCP server URLs"]
-        DirectConf --> DirectClient
+flowchart LR
+    Config["env.&lt;env&gt;.json\nmcpServers + agentcoreGatewayId"] --> Container
+    subgraph Container ["Shared Strands container, at startup"]
+        Direct["MCP servers\nconnected directly"]
+        GW["AgentCore Gateway\nsigned in with the runtime role"]
     end
-
-    subgraph gw ["AgentCore Gateway"]
-        GWConf["Tools registered in Gateway console\nno CDK deploy needed"]
-        GWClient["AgentCoreGatewayMCPClient\ndiscovers tools at container startup"]
-        GWConf --> GWClient
-    end
-
-    Agent["Strands agent\nAgentCore Runtime container"]
-
-    Config -->|"not set"| direct
-    Config -->|"gw-XXXXXXXXXX"| gw
-    direct --> Agent
-    gw --> Agent
+    Direct --> Agent["Strands agent\nknowledge search + every tool"]
+    GW --> Agent
 ```
 
 ---

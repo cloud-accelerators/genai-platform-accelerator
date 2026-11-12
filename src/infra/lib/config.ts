@@ -384,16 +384,17 @@ export interface AcceleratorConfig {
    * Each entry is connected once at container startup; its tools are injected
    * into every agent invocation alongside search_knowledge_base.
    * Omit or set to [] to run with no external MCP servers.
-   * Ignored when agentcoreGatewayId is set — Gateway supersedes direct connections.
+   * Used alongside an AgentCore Gateway when agentcoreGatewayId is set.
    */
   mcpServers?: McpServerConfig[];
 
   /**
-   * AgentCore Gateway ID — if set, the Strands AgentCore Runtime uses Gateway for
-   * tool discovery instead of direct mcpServers[] connections.
-   * Gateway registers tools centrally; agents discover them at runtime without a
-   * CDK redeploy. Both fields can coexist during migration.
-   * Create the Gateway in the AWS Console or via the Bedrock API, then paste the ID here.
+   * AgentCore Gateway ID — if set, the shared Strands container connects to the
+   * Gateway's MCP endpoint at startup, signing in with its runtime role, and gives
+   * agents its tools alongside any mcpServers[]. The Gateway must use IAM inbound
+   * authorization. Tools added to the Gateway reach agents when the container next
+   * starts, with no CDK change. Create the Gateway in the console or with the API,
+   * then paste its ID here.
    */
   agentcoreGatewayId?: string;
 

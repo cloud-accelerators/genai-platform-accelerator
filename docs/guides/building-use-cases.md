@@ -167,10 +167,10 @@ Otherwise, turn the judge off or use `coherence` ([which settings to use](#which
 
 **4. MCP tools (shared AgentCore container only)**
 
-Two tool-source modes, controlled by config:
+Two sources of tools, set in `env.<env>.json`:
 
 - **`mcpServers[]`** — direct MCP connections; a CDK redeploy is needed to add or change tools
-- **AgentCore Gateway** (`agentcoreGatewayId`) — managed tool registry; tools change without any CDK redeploy. See [docs/architecture/agentcore.md](../architecture/agentcore.md) for the full switching guide.
+- **AgentCore Gateway** (`agentcoreGatewayId`) — your APIs and MCP servers as tools at one endpoint, signed in with the runtime's role; tools change in the Gateway with no CDK deploy. The two are used together ([using a Gateway](../architecture/agentcore.md#using-a-gateway)).
 
 **5. Register the use case**
 
