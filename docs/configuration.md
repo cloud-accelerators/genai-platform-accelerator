@@ -12,6 +12,26 @@ All fields live in `src/infra/config/env.dev.json` (copy from `env.example.json`
 
 ---
 
+## Changing settings without a deploy (AppConfig)
+
+A few settings are also copied into AWS AppConfig, in the `circuit-breakers` configuration profile of the AppConfig application named after your `appName`. The platform reads them from there on every request, so changing them in AppConfig takes effect within about 15 seconds, with no deploy:
+
+| Setting in `env.<env>.json` | Name in AppConfig |
+|---|---|
+| `enableSemanticCache`, `enableLlmJudge`, `enableHitlEscalation`, `enablePreValidation` | The same |
+| `globalDailyTokenBudget`, `perUserDailyTokenBudget` | The same |
+| `bedrockModelId` | `activeModel` |
+| `fallbackModelId` | `fallbackModel` |
+
+**A deploy can put AppConfig back to `env.<env>.json`.** When a deploy changes any of these settings in `env.<env>.json`, it writes all of them to AppConfig, so every change made in AppConfig since is lost. Turning human review back on, or a raised budget dropping to its old value, can then come from a deploy that changed something else. A deploy that changes none of them leaves AppConfig as it is. So:
+
+- for a change that should last, make it in `env.<env>.json` as well as in AppConfig;
+- for a temporary change, such as turning human review off in an emergency, check AppConfig after any deploy until you've changed it back.
+
+The runbooks that change these settings, such as [Cost Budget Exhaustion](runbooks/cost-budget-exhaustion.md) and [HITL Queue Management](runbooks/hitl-queue-management.md#disabling-hitl-temporarily), show how.
+
+---
+
 ## Infrastructure
 
 Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`, the default ([Service network](#service-network)).
@@ -348,7 +368,7 @@ Pre-validation gates, the judge's confidence threshold, and whether an answer sc
 | `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
 | `enableLlmJudge` | boolean | `true` | Global switch → per-use-case off | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
 | `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score (1–5) a use case accepts. An answer scored below it goes to human review, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
-| `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Can be changed in AppConfig without a deploy |
+| `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set `false` for a deployment where nobody reviews answers, such as a dev or test deployment, or an organisation without reviewers: an escalated answer waits in the review queue, and if nobody decides it within `hitlTimeoutHours`, the user never gets one. For a temporary change, turn it off per use case or in AppConfig ([runbook](runbooks/hitl-queue-management.md#disabling-hitl-temporarily)); a deploy can undo an AppConfig change ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
 | `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |
 | `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
 
@@ -394,7 +414,7 @@ Daily token budgets at global, per-user, and per-use-case level. A day is a UTC 
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)) |
+| `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)); a deploy can undo that ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
 | `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day. Can be raised in AppConfig without a deploy, like `globalDailyTokenBudget` |
 | `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until the alarm is built |
 | *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |

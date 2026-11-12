@@ -103,7 +103,7 @@ Every question the tests ask counts against the test user's daily token budget, 
 - **After a run,** the last line says what it used, for example `Token budget: this run used 18,400 tokens; 61,600 of 100,000 left today (UTC)`.
 - **The limit they read** is the one the deployment applies: AppConfig's deployed value, or `env.<env>.json` if AppConfig can't be read.
 
-For a dev or test deployment, raise the budget so a day of testing fits: set `perUserDailyTokenBudget` in AppConfig for an immediate change, and in `env.<env>.json` so the next deploy keeps it ([Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md)). Keep production's at the value you chose for real users.
+For a dev or test deployment, raise the budget so a day of testing fits: set `perUserDailyTokenBudget` in AppConfig for an immediate change, and in `env.<env>.json` so a deploy doesn't put it back ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)) ([Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md)). Keep production's at the value you chose for real users.
 
 ### Test data and clean-up
 
