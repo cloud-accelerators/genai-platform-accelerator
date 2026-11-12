@@ -42,6 +42,12 @@ export interface SimpleRagUseCaseProps {
   judgeConfidenceThreshold?: number;
   /** Run the LLM-as-Judge on the answers. Defaults to true. */
   enableLlmJudge?: boolean;
+  /**
+   * Send answers the judge scores below the confidence threshold to human review.
+   * Defaults to true. When off, they're delivered anyway, with their score. Turning it
+   * off for the deployment turns it off for every use case, whatever this says.
+   */
+  enableHitlEscalation?: boolean;
   /** Custom judge prompt ID from Bedrock Prompt Management. */
   judgePromptId?: string;
   /** Judge prompt version. Defaults to "1". */
@@ -99,7 +105,7 @@ export class SimpleRagUseCase extends Construct {
       judgeConfidenceThreshold: { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableSemanticCache:      { BOOL: props.enableSemanticCache ?? true },
       enableLlmJudge:           { BOOL: props.enableLlmJudge ?? true },
-      enableHitlEscalation:     { BOOL: true },
+      enableHitlEscalation:     { BOOL: props.enableHitlEscalation ?? true },
       active:                   { BOOL: true },
     };
 

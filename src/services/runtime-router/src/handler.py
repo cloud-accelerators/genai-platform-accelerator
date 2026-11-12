@@ -162,14 +162,22 @@ def _resolve_use_case(use_case_id: str) -> dict:
     return from_dynamodb(item)
 
 
+def _on_for_both(name: str, use_case: dict, global_flags: dict) -> bool:
+    """On only when it's on for the deployment and for the use case.
+
+    The deployment's value (AppConfig, from env.<env>.json) is a master switch,
+    so turning it off reaches every use case at once, such as during a judge
+    outage; a use case can turn the feature off for itself, never back on.
+    """
+    return (global_flags.get(name, True) is not False
+            and use_case.get(name, True) is not False)
+
+
 def _effective_flags(use_case: dict, global_flags: dict) -> dict:
     return {
-        "enableSemanticCache":      use_case.get("enableSemanticCache",
-                                    global_flags.get("enableSemanticCache", True)),
-        "enableLlmJudge":           use_case.get("enableLlmJudge",
-                                    global_flags.get("enableLlmJudge", True)),
-        "enableHitlEscalation":     use_case.get("enableHitlEscalation",
-                                    global_flags.get("enableHitlEscalation", True)),
+        "enableSemanticCache":      _on_for_both("enableSemanticCache", use_case, global_flags),
+        "enableLlmJudge":           _on_for_both("enableLlmJudge", use_case, global_flags),
+        "enableHitlEscalation":     _on_for_both("enableHitlEscalation", use_case, global_flags),
         "enableStreaming":           use_case.get("enableStreaming",
                                     global_flags.get("enableStreaming", False)),
         "enableConversationMemory": use_case.get("enableConversationMemory",

@@ -140,4 +140,4 @@ cat /tmp/notifier-response.json
 
 To suspend HITL escalation without a CDK deploy (e.g. during knowledge base maintenance when judge scores will be temporarily low):
 
-Update the AppConfig feature flags to set `enableHitlEscalation: false`. The circuit breaker Lambda picks up the change within 15 seconds. Re-enable immediately after maintenance is complete.
+Update the AppConfig feature flags to set `enableHitlEscalation: false`. The circuit breaker Lambda picks up the change within 15 seconds. It's a master switch, so it reaches every use case, including those that have human review on. Meanwhile, answers the judge scores below a use case's confidence threshold are delivered to users, with their score, and aren't cached. Re-enable immediately after maintenance is complete.

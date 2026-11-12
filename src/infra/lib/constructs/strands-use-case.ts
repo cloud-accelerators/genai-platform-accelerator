@@ -79,6 +79,12 @@ export interface StrandsUseCaseProps {
    * knowledge base search returned, so it would score them as unsupported.
    */
   enableLlmJudge?: boolean;
+  /**
+   * Send answers the judge scores below the confidence threshold to human review.
+   * Defaults to true. When off, they're delivered anyway, with their score. Turning it
+   * off for the deployment turns it off for every use case, whatever this says.
+   */
+  enableHitlEscalation?: boolean;
 
   /**
    * Bedrock Prompt Management prompt ID for the agent system prompt.
@@ -184,7 +190,7 @@ export class StrandsUseCase extends Construct {
       judgeConfidenceThreshold:   { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableSemanticCache:        { BOOL: props.enableSemanticCache ?? false },
       enableLlmJudge:             { BOOL: props.enableLlmJudge ?? true },
-      enableHitlEscalation:       { BOOL: true },
+      enableHitlEscalation:       { BOOL: props.enableHitlEscalation ?? true },
       active:                     { BOOL: true },
     };
 
