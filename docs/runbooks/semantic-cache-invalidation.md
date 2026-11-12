@@ -105,8 +105,8 @@ The circuit breaker Lambda picks this up within 15 seconds. Re-enable once the k
 Alternatively, disable for a specific use case via the registry (no AppConfig change needed):
 
 ```bash
-curl -X PUT https://{api}/registry/hr-assistant \
-  -H "Authorization: Bearer {token}" \
+curl -X PUT https://{API_ENDPOINT}/registry/hr-assistant \
+  -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"enableSemanticCache": false}'
 ```

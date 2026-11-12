@@ -11,137 +11,7 @@ This guide covers everything from choosing the right runtime to deploying produc
 | **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases |
 | **REST API** (`POST /registry`) | Quick iteration, runtime updates, registering agents built outside CDK |
 
-Both approaches write to the same DynamoDB registry table and are interchangeable. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
-
----
-
-## CDK constructs
-
-Three constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the three runtimes: `SimpleRagUseCase`, `StrandsUseCase` and `MultiAgentPipeline`. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
-
-**Import them:**
-```typescript
-import { SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline } from "../constructs";
-```
-
-See [infra/lib/stacks/use-cases.ts](../../src/infra/lib/stacks/use-cases.ts) for a working example of all three.
-
-### `SimpleRagUseCase`
-
-Creates a registry entry for a document Q&A use case backed by Accelerator's own vector store. Upload documents to S3 — ingestion is automatic.
-
-```typescript
-new SimpleRagUseCase(this, "HrAssistant", {
-  useCaseId:   "hr-assistant",
-  displayName: "HR Policy Assistant",
-  description: "Answers questions about HR policies and benefits",
-  category:    "HR",
-
-  systemPrompt: `You are an HR assistant. Answer ONLY from the provided documents.
-If the answer is not in the documents, say so clearly. Cite sources for every claim.`,
-
-  judgeGroundingMode:       "grounded",
-  judgeConfidenceThreshold: 4,
-  enableSemanticCache:      true,
-
-  // seedDocumentsPath: "../seed-docs/hr-assistant",  // uploads docs to S3 on deploy
-
-  registryTable:   fo.useCaseRegistryTable,
-  knowledgeBucket: fo.knowledgeBucket,
-});
-```
-
-Key props:
-
-| Prop | Type | Description |
-|---|---|---|
-| `useCaseId` | string | URL-safe slug — immutable after creation |
-| `knowledgeIndexName` | string | The use case's [knowledge index](#knowledge-indexes). Defaults to `useCaseId` |
-| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
-| `systemPrompt` | string | Inline prompt — use for dev/test |
-| `promptId` | string | Bedrock Prompt Management ID — use for production |
-| `seedDocumentsPath` | string | Local directory uploaded to S3 at deploy time |
-
-The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props).
-
----
-
-### `StrandsUseCase`
-
-Registers a Strands agent. With `handlerPath`, it creates a Lambda function from a local source directory, bundles it with Docker, and registers it with `strandsAgentFunctionName` set, so the use case runs in that Lambda: use this when the agent's tools and logic belong in their own code. Without `handlerPath`, no Lambda is created and the agent runs in the platform's shared AgentCore container, with `systemPrompt` as its instructions and knowledge base search as its tool; the layers, `vpc` and `securityGroup` aren't needed then. The Lambda's role can call the model (including streaming), apply the guardrail and invoke `inbound-rag`; add anything else with `additionalPolicies`. Deleting the stack removes the use case from the registry.
-
-```typescript
-new StrandsUseCase(this, "ResearchAssistant", {
-  useCaseId:   "research-assistant",
-  displayName: "Research Assistant",
-  description: "Synthesises answers from multiple knowledge base sources",
-  category:    "Research",
-
-  handlerPath:        "../services/use-cases/research-assistant",
-  knowledgeIndexName: "research-assistant",   // optional; defaults to the useCaseId
-
-  judgeGroundingMode:       "grounded",
-  judgeConfidenceThreshold: 3,
-  enableSemanticCache:      false,
-
-  registryTable:    fo.useCaseRegistryTable,
-  powertoolsLayer,
-  sharedUtilsLayer: sharedUtilsLayer(this),
-  vpc:              fo.vpc,         // both unset with serviceNetwork "public"
-  securityGroup:    fo.lambdaSg,
-  sharedEnv:        oo.sharedEnv,
-});
-
-// In the shared AgentCore container, with the judge off: answers from the model's own knowledge
-new StrandsUseCase(this, "GeneralAssistant", {
-  useCaseId:      "general-assistant",
-  displayName:    "General Assistant",
-  description:    "Answers general workplace questions from the model's own knowledge",
-  systemPrompt:   "You are a helpful workplace assistant. Answer from your own knowledge. Don't search the knowledge base.",
-  enableLlmJudge: false,
-  registryTable:  fo.useCaseRegistryTable,
-  sharedEnv:      oo.sharedEnv,
-});
-```
-
-**Handler contract:** the Lambda receives the query, `userId`, `useCaseId`, `useCaseConfig` (the registry record, including `knowledgeIndexName`), `activeModel`, `resolvedSystemPrompt` and `context.guardrailId`, and must return:
-```python
-{
-  "answer":              str,
-  "sources":             list[str],
-  "chunks":              list[{"text": str, "source": str}],  # what the judge checks in grounded mode
-  "inputTokens":         int,     # counted against cost budgets
-  "outputTokens":        int,
-  "guardrailIntervened": bool,    # True when the answer is the guardrail's blocked message
-}
-```
-
-See [src/services/use-cases/research-assistant/src/handler.py](../../src/services/use-cases/research-assistant/src/handler.py) for a complete working example: it applies the guardrail, searches its use case's index and reports token usage.
-
----
-
-### `MultiAgentPipeline`
-
-Registers a pipeline: a list of use cases that run one after another, each step's answer feeding the next. It creates no AWS resources of its own. Its props and an example are in [building a `pipeline` use case](#cdk-construct-multiagentpipeline).
-
----
-
-### Judge, human review and cache props
-
-All three constructs take the same props for the judge, human review and the semantic cache. Leave them out to get the defaults.
-
-| Prop | Type | Default | Description |
-|---|---|---|---|
-| `enableLlmJudge` | boolean | `true` | Have the judge score each answer. Turn it off for agents that use more than their knowledge base ([which settings to use](#which-settings-to-use)) |
-| `judgeGroundingMode` | `"grounded"` \| `"coherence"` | `"grounded"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers |
-| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–5: an answer scored below it goes to human review |
-| `enableHitlEscalation` | boolean | `true` | Send answers scored below the confidence threshold to human review ([when an answer goes to human review](#when-an-answer-goes-to-human-review)) |
-| `judgePromptId`, `judgePromptVersion` | string | — | A [custom judge prompt](#per-use-case-judge-prompts) in Bedrock Prompt Management |
-| `enableSemanticCache` | boolean | `true`; `false` on `StrandsUseCase` | Answer repeat questions from the [semantic cache](../configuration.md#semantic-cache). Turn it off when answers depend on tool calls, live data or memory |
-
-`enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case ([configuration](../configuration.md#quality-and-hitl)).
-
-A deploy writes the construct's settings to the registry, over any change made to them through the API since.
+Both approaches write to the same DynamoDB registry table and are interchangeable. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist. Every field a use case can have is listed in the [API reference](../api-reference.md#use-case-registry).
 
 ---
 
@@ -260,27 +130,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 Use `strands` when the use case needs tools or multi-step reasoning — web research, multi-source aggregation, code execution, or custom business logic.
 
-**1. Implement the agent Lambda**
-
-The Strands Lambda lives in `services/runtimes/strands/src/handler.py`. Key conventions:
-- Return the standard `RuntimeResult` shape: `{answer, sources, chunks, inputTokens, outputTokens}`
-- Include retrieved chunks in `chunks` so the judge can verify grounding
-- Call `inbound-rag` Lambda directly for Accelerator RAG tool
-
-**2. Enforce RAG-only if required**
-
-- Do not register web search tools with the agent
-- Keep the grounding mode `grounded` (`judgeGroundingMode: "grounded"`): an answer with no documents behind it scores 1 and goes to human review
-- Add to the agent system prompt: `You MUST use only the knowledge base to answer questions.`
-
-**3. MCP tools (AgentCore Runtime only)**
-
-Two tool-source modes, controlled by config:
-
-- **`mcpServers[]`** — direct MCP connections; a CDK redeploy is needed to add or change tools
-- **AgentCore Gateway** (`agentcoreGatewayId`) — managed tool registry; tools change without any CDK redeploy. See [docs/architecture/agentcore.md](../architecture/agentcore.md) for the full switching guide.
-
-**4. AgentCore Runtime vs Lambda**
+**1. Choose where the agent runs**
 
 Each `strands` use case runs in one of two places, chosen by its registry record:
 
@@ -290,6 +140,37 @@ Each `strands` use case runs in one of two places, chosen by its registry record
 | **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out (`StrandsUseCase` without `handlerPath`) | Long-running agents, AgentCore Memory, MCP tools |
 
 To change the shared container's code, edit `src/services/runtimes/strands` and deploy the Orchestration stack: `cdk deploy` builds the new image and updates the Runtime to it. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image locally and rolling back.
+
+**2. For an agent Lambda, write it**
+
+Start from the example agent, [src/services/use-cases/research-assistant/src/handler.py](../../src/services/use-cases/research-assistant/src/handler.py): it searches its use case's index through `inbound-rag`, applies the guardrail and reports token usage. Copy it to `src/services/use-cases/<your-use-case>/` and change its instructions and tools. Deploy it with the [`StrandsUseCase`](#strandsusecase) construct, which creates the Lambda and registers the use case.
+
+**Handler contract:** the Lambda receives the query, `userId`, `useCaseId`, `useCaseConfig` (the registry record, including `knowledgeIndexName`), `activeModel`, `resolvedSystemPrompt` and `context.guardrailId`, and must return:
+```python
+{
+  "answer":              str,
+  "sources":             list[str],
+  "chunks":              list[{"text": str, "source": str}],  # what the judge checks in grounded mode
+  "inputTokens":         int,     # counted against cost budgets
+  "outputTokens":        int,
+  "guardrailIntervened": bool,    # True when the answer is the guardrail's blocked message
+}
+```
+
+**3. Keep answers to the knowledge base, if they must be**
+
+- Don't give the agent web search or other tools that bring in outside facts
+- Keep the grounding mode `grounded` (`judgeGroundingMode: "grounded"`): an answer with no documents behind it scores 1 and goes to human review
+- Add to the agent's instructions: `You MUST use only the knowledge base to answer questions.`
+
+Otherwise, turn the judge off or use `coherence` ([which settings to use](#which-settings-to-use)).
+
+**4. MCP tools (shared AgentCore container only)**
+
+Two tool-source modes, controlled by config:
+
+- **`mcpServers[]`** — direct MCP connections; a CDK redeploy is needed to add or change tools
+- **AgentCore Gateway** (`agentcoreGatewayId`) — managed tool registry; tools change without any CDK redeploy. See [docs/architecture/agentcore.md](../architecture/agentcore.md) for the full switching guide.
 
 **5. Register the use case**
 
@@ -408,9 +289,127 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ---
 
+## CDK constructs
+
+Three constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the three runtimes: `SimpleRagUseCase`, `StrandsUseCase` and `MultiAgentPipeline`. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
+
+**Import them:**
+```typescript
+import { SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline } from "../constructs";
+```
+
+See [infra/lib/stacks/use-cases.ts](../../src/infra/lib/stacks/use-cases.ts) for a working example of all three.
+
+### `SimpleRagUseCase`
+
+Creates a registry entry for a document Q&A use case backed by Accelerator's own vector store. Upload documents to S3 — ingestion is automatic.
+
+```typescript
+new SimpleRagUseCase(this, "HrAssistant", {
+  useCaseId:   "hr-assistant",
+  displayName: "HR Policy Assistant",
+  description: "Answers questions about HR policies and benefits",
+  category:    "HR",
+
+  systemPrompt: `You are an HR assistant. Answer ONLY from the provided documents.
+If the answer is not in the documents, say so clearly. Cite sources for every claim.`,
+
+  judgeGroundingMode:       "grounded",
+  judgeConfidenceThreshold: 4,
+  enableSemanticCache:      true,
+
+  // seedDocumentsPath: "../seed-docs/hr-assistant",  // uploads docs to S3 on deploy
+
+  registryTable:   fo.useCaseRegistryTable,
+  knowledgeBucket: fo.knowledgeBucket,
+});
+```
+
+Key props:
+
+| Prop | Type | Description |
+|---|---|---|
+| `useCaseId` | string | URL-safe slug — immutable after creation |
+| `knowledgeIndexName` | string | The use case's [knowledge index](#knowledge-indexes). Defaults to `useCaseId` |
+| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
+| `systemPrompt` | string | Inline prompt — use for dev/test |
+| `promptId` | string | Bedrock Prompt Management ID — use for production |
+| `seedDocumentsPath` | string | Local directory uploaded to S3 at deploy time |
+
+The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props).
+
+---
+
+### `StrandsUseCase`
+
+Registers a Strands agent. With `handlerPath`, it creates a Lambda function from a local source directory, bundles it with Docker, and registers it with `strandsAgentFunctionName` set, so the use case runs in that Lambda: use this when the agent's tools and logic belong in their own code. Without `handlerPath`, no Lambda is created and the agent runs in the platform's shared AgentCore container, with `systemPrompt` as its instructions and knowledge base search as its tool; the layers, `vpc` and `securityGroup` aren't needed then. The Lambda's role can call the model (including streaming), apply the guardrail and invoke `inbound-rag`; add anything else with `additionalPolicies`. Deleting the stack removes the use case from the registry.
+
+```typescript
+new StrandsUseCase(this, "ResearchAssistant", {
+  useCaseId:   "research-assistant",
+  displayName: "Research Assistant",
+  description: "Synthesises answers from multiple knowledge base sources",
+  category:    "Research",
+
+  handlerPath:        "../services/use-cases/research-assistant",
+  knowledgeIndexName: "research-assistant",   // optional; defaults to the useCaseId
+
+  judgeGroundingMode:       "grounded",
+  judgeConfidenceThreshold: 3,
+  enableSemanticCache:      false,
+
+  registryTable:    fo.useCaseRegistryTable,
+  powertoolsLayer,
+  sharedUtilsLayer: sharedUtilsLayer(this),
+  vpc:              fo.vpc,         // both unset with serviceNetwork "public"
+  securityGroup:    fo.lambdaSg,
+  sharedEnv:        oo.sharedEnv,
+});
+
+// In the shared AgentCore container, with the judge off: answers from the model's own knowledge
+new StrandsUseCase(this, "GeneralAssistant", {
+  useCaseId:      "general-assistant",
+  displayName:    "General Assistant",
+  description:    "Answers general workplace questions from the model's own knowledge",
+  systemPrompt:   "You are a helpful workplace assistant. Answer from your own knowledge. Don't search the knowledge base.",
+  enableLlmJudge: false,
+  registryTable:  fo.useCaseRegistryTable,
+  sharedEnv:      oo.sharedEnv,
+});
+```
+
+The agent Lambda's handler contract, and an example to start from, are in [building a `strands` use case](#building-a-strands-use-case).
+
+---
+
+### `MultiAgentPipeline`
+
+Registers a pipeline: a list of use cases that run one after another, each step's answer feeding the next. It creates no AWS resources of its own. Its props and an example are in [building a `pipeline` use case](#cdk-construct-multiagentpipeline), above.
+
+---
+
+### Judge, human review and cache props
+
+All three constructs take the same props for the judge, human review and the semantic cache. Leave them out to get the defaults.
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `enableLlmJudge` | boolean | `true` | Have the judge score each answer. Turn it off for agents that use more than their knowledge base ([which settings to use](#which-settings-to-use)) |
+| `judgeGroundingMode` | `"grounded"` \| `"coherence"` | `"grounded"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers |
+| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–5: an answer scored below it goes to human review |
+| `enableHitlEscalation` | boolean | `true` | Send answers scored below the confidence threshold to human review ([when an answer goes to human review](#when-an-answer-goes-to-human-review)) |
+| `judgePromptId`, `judgePromptVersion` | string | — | A [custom judge prompt](#per-use-case-judge-prompts) in Bedrock Prompt Management |
+| `enableSemanticCache` | boolean | `true`; `false` on `StrandsUseCase` | Answer repeat questions from the [semantic cache](../configuration.md#semantic-cache). Turn it off when answers depend on tool calls, live data or memory |
+
+`enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case ([configuration](../configuration.md#quality-and-hitl)).
+
+A deploy writes the construct's settings to the registry, over any change made to them through the API since.
+
+---
+
 ## Real-time results: WebSocket push
 
-All three async runtimes return HTTP 202 immediately, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
+The two async runtimes, `strands` and `pipeline`, return HTTP 202 immediately, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
 
 ### When it's available
 
@@ -451,28 +450,37 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-assistant" \
     "query": "Summarise the key findings from the 2024 annual report",
     "connectionId": "abc123def456"
   }'
-# Returns immediately: { "requestId": "uuid", "status": "running" }
+# Returns 202 straight away: { "requestId": "uuid", "status": "running", ... }
 ```
 
 **Step 3 — Receive the result:**
 
 ```json
 {
-  "type":       "result",
   "requestId":  "uuid",
+  "status":     "COMPLETED",
   "useCaseId":  "research-assistant",
+  "sessionId":  "uuid",
   "answer":     "The 2024 annual report highlights...",
-  "sources":    ["s3://genai-accelerator-knowledge-.../annual-report-2024.pdf"],
+  "sources":    ["documents/research-assistant/annual-report-2024.pdf"],
+  "judged":     true,
   "judgeScore": 4,
-  "status":     "COMPLETED"
+  "guardrailIntervened": false
 }
 ```
 
 If the answer goes to human review:
 ```json
-{ "type": "result", "requestId": "uuid", "status": "ESCALATED",
-  "message": "This response has been escalated for human review." }
+{ "requestId": "uuid", "status": "ESCALATED", "escalated": true,
+  "answer": "Your question has been escalated for expert review. You will receive a verified answer shortly." }
 ```
+
+If the agent fails:
+```json
+{ "requestId": "uuid", "status": "FAILED", "error": "Agent execution failed. Please retry your request." }
+```
+
+These are the same results `GET /query/{requestId}` returns ([API reference](../api-reference.md#getting-an-async-answer)).
 
 **The `connectionId` must be one you opened.** The router only pushes to a connection opened by the same signed-in user as the query; any other `connectionId` is ignored (logged as `ws_connection_not_owned`), and you get the result by polling as if you'd sent none.
 
@@ -490,7 +498,7 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
 
 **Per-use-case** — set `enableStreaming: true` in the registry record so all requests to that use case stream by default when a `connectionId` is provided:
 ```bash
-curl -X POST https://{api}/registry \
+curl -X POST https://{API_ENDPOINT}/registry \
   -d '{ "useCaseId": "hr-assistant", "runtime": "simple-rag", "enableStreaming": true, ... }'
 ```
 
@@ -707,8 +715,8 @@ Changes require a redeploy of the Orchestration stack (`npx cdk deploy GenaiAcce
 A per-use-case budget caps total spend for one use case regardless of which user is making the request. Set or update via the registry API — no redeployment needed:
 
 ```bash
-curl -X PUT https://{api}/registry/hr-assistant \
-  -H "Authorization: Bearer {token}" \
+curl -X PUT https://{API_ENDPOINT}/registry/hr-assistant \
+  -H "Authorization: Bearer {TOKEN}" \
   -d '{"dailyTokenBudget": 500000}'
 ```
 
@@ -728,7 +736,7 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 
 ---
 
-## Updating and versioning agents
+## Updating a use case
 
 | What changed | How to update | Requires redeploy? |
 |---|---|---|

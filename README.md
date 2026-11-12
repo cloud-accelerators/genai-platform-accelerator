@@ -75,7 +75,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 - [Getting started](#-getting-started), below: the steps in order
 
 **Building on it**
-- [API reference](docs/api-reference.md): endpoints, response shapes, async results, idempotency
+- [API reference](docs/api-reference.md): every endpoint's request and response, async answers, human review, and every field a use case can have
 - [Building use cases](docs/guides/building-use-cases.md): CDK constructs, choosing a runtime, WebSocket push, the judge, prompts and versioning
 - [Example frontends](docs/guides/example-frontends.md): the example chat and reviewer UIs, and running them against a deployment
 - [Example use cases](docs/examples/getting-started.md): one per runtime, with a sample HR policy
