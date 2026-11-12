@@ -133,7 +133,7 @@ Each part of the contract has one home, and this document doesn't repeat it:
 |---|---|
 | API: endpoints, request and response shapes, async and WebSocket behaviour, idempotency | [API reference](api-reference.md) |
 | Deployment configuration: every `AcceleratorConfig` field, its default and the mode comparisons | [Configuration](configuration.md) |
-| Use case registry fields and the runtime contract | [Building use cases](guides/building-use-cases.md), [Runtimes](architecture/runtimes.md) |
+| Use case registry fields and the runtime contract | [Building use cases](guides/building-use-cases.md), [Runtimes](guides/choosing-a-runtime.md) |
 | Stores and their keys | [Architecture overview](architecture/README.md) (DynamoDB tables) |
 
 Boundary rules:
@@ -231,7 +231,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-30 | Auth modes | **Must:** authenticate every call with the deployment's chosen method: Cognito with MFA, any OIDC issuer, IAM SigV4 or API keys. **Why:** an enterprise already has an identity provider, and service-to-service callers need sign-in without a person (ADR-009). | Critical | Done |
 | FR-31 | Network modes | **Must:** deploy as a Regional API, or privately inside the organisation's network (`private`, `private-alb-waf`), always behind AWS WAF. **Why:** some organisations forbid internet-facing endpoints, and others need browser access without a VPN (ADR-008). **Gap:** behind the `private-alb-waf` internal ALB, users aren't identified individually (FR-100). | Critical | Partial |
 | FR-32 | Per-deployment naming | **Must:** start every resource and stack name with the deployment's `appName`. **Why:** names must follow the organisation's naming standard and never collide with other workloads in the account. | High | Done |
-| FR-33 | Example use cases | **Must:** provide one working example use case per runtime, through the API or the optional UseCases stack ([examples](examples/getting-started.md)). **Why:** a new team learns the platform fastest from something that runs. | Medium | Done |
+| FR-33 | Example use cases | **Must:** provide one working example use case per runtime, through the API or the optional UseCases stack ([examples](examples/README.md)). **Why:** a new team learns the platform fastest from something that runs. | Medium | Done |
 | FR-34 | Example frontends | **Must:** provide a chat UI and a reviewer UI that show how to call the API ([example frontends](guides/example-frontends.md)). **Why:** the platform is an API; the examples show sign-in, polling and WebSocket handling. They're references, not production UIs. | Low | Done |
 | FR-35 | Claude Code skills | **Must:** provide Claude Code skills for the common extension tasks ([README — Claude Code skills](../README.md#-claude-code-skills)). **Why:** they carry the conventions, so adding a use case, Lambda or runtime follows the patterns without explaining the codebase each time. | Low | Done |
 

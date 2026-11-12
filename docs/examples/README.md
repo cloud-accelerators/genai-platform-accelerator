@@ -1,4 +1,4 @@
-# Getting Started — Example Use Cases
+# Example use cases
 
 Three minimal examples, one per runtime, registered through the API. Each works straight after a standard Accelerator deploy. They are intentionally simple — the goal is to show each runtime working, not to cover every feature.
 
@@ -55,6 +55,8 @@ ask_async() {
 Upload a PDF or text file to S3 and the ingestion Lambda chunks it, embeds it, and indexes it into the vector store automatically. On each query, the platform retrieves the most relevant chunks via kNN search, passes them to the LLM as grounding context, scores the response with LLM-as-Judge, and caches high-confidence answers in the semantic cache so repeated questions are served instantly without a Bedrock call. Conversation memory is maintained per session so follow-up questions resolve against earlier turns. This example exercises the full synchronous request path: pre-validation → cache lookup → retrieval → inference → judge → cache store → audit log.
 
 ### Register the use case
+
+If you registered `hr-assistant` in the README's Getting started (step 6), this returns `409`: skip to uploading the document.
 
 ```bash
 curl -sS -X POST "${API}/registry" \
@@ -254,7 +256,7 @@ aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
 
 **Expect:** both `COMPLETE`.
 
-To try the nightly evaluation as well, upload the sample golden dataset, which has questions about the same HR policy ([the golden dataset](../guides/deployment.md#after-the-deploy-the-golden-dataset)):
+To try the nightly evaluation as well, upload the sample golden dataset, which has questions about the same HR policy ([the golden dataset](../guides/deployment.md#the-golden-dataset)):
 
 ```bash
 aws s3 cp src/eval/golden-dataset.jsonl s3://${BUCKET}/eval/golden-dataset.jsonl --region ${REGION}
@@ -309,4 +311,4 @@ The same script removes the use cases registered by hand in sections 1–3: list
 - Add your own documents: upload to `s3://${BUCKET}/documents/{useCaseId}/`
 - Register additional use cases via `POST /registry` — no redeploy needed
 - See [docs/guides/building-use-cases.md](../guides/building-use-cases.md) for the full configuration reference
-- See [docs/architecture/runtimes.md](../architecture/runtimes.md) for a side-by-side comparison of all three runtimes
+- See [Choosing a runtime](../guides/choosing-a-runtime.md) for a side-by-side comparison of all three runtimes

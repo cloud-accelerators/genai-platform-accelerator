@@ -155,7 +155,7 @@ The error log includes the `modelId` that was denied. Common causes, in order:
 1. **The model hasn't been enabled for the account yet.** The first call came from a Lambda role without Marketplace permissions. Enable it once as an admin (see [First-time model access](#first-time-model-access)); allow a few minutes for the subscription to complete.
 2. **Anthropic's first-time use form hasn't been submitted.**
 3. **The model ID is a profile ID but the IAM policy is Region-scoped.** The policy needs the resources from `bedrockModelResources()`.
-4. **The model has reached end-of-life.** Check its status (see [Check model status](#check-model-status)).
+4. **The model has reached end-of-life.** Check its status (see [Check model status](#check-model-status-by-hand)).
 
 ---
 
@@ -208,4 +208,4 @@ for profile in eu.anthropic.claude-sonnet-4-6 eu.anthropic.claude-haiku-4-5-2025
 done
 ```
 
-Both should return `ACTIVE`. Also confirm neither underlying model is Legacy (see [Check model status](#check-model-status)). Pick a fallback from a different model family or generation where you can, so one retirement doesn't take out both.
+Both should return `ACTIVE`. Also confirm neither underlying model is Legacy (see [Check model status](#check-model-status-by-hand)). Pick a fallback from a different model family or generation where you can, so one retirement doesn't take out both.

@@ -3,9 +3,10 @@
 AWS GenAI Accelerator is a governed multi-use-case AI platform built on AWS CDK (TypeScript) and Python Lambdas. It provides a managed layer between enterprise users and Amazon Bedrock with built-in RAG, semantic caching, HITL review, async agent execution, and RAGAS-style evaluation.
 
 **Further reading:**
-- [Runtimes](runtimes.md) — when to use simple-rag vs strands vs pipeline
+- [Choosing a runtime](../guides/choosing-a-runtime.md) — when to use simple-rag vs strands vs pipeline
 - [Request Flows](request-flows.md) — sync query, async agent, and HITL escalation sequence diagrams
 - [Data Flows](data-flows.md) — document ingestion pipeline and RAG retrieval path
+- [AgentCore features](agentcore.md) — Runtime, Memory and Identity, and the AgentCore features not used
 - Diagrams for presentations and papers, in draw.io: [accelerator-layers.drawio.svg](accelerator-layers.drawio.svg), the platform's layers on one page, which the README shows, and [accelerator-architecture.drawio.svg](accelerator-architecture.drawio.svg), the services and request paths in detail, shown below. Open them in draw.io, diagrams.net or the VS Code draw.io extension, which also export them as PNG. Each `.drawio.svg` file is both the image and its source: edit it in draw.io and save, and the image updates
 
 
@@ -21,7 +22,7 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 |---|---|---|
 | **Answer quality** | LLM output delivered as-is | LLM-as-Judge scores each answer from documents (1–5) against its sources; answers scored below the use case's confidence threshold go to human review before delivery |
 | **Cost control** | Uncapped — one misconfigured prompt can exhaust a budget | Per-user and per-use-case daily token budgets enforced *before* any LLM spend |
-| **Repeated queries** | Full LLM round-trip every time | Semantic cache returns validated answers sub-millisecond; reduces Bedrock spend by 30–70% for stable knowledge bases |
+| **Repeated queries** | Full LLM round-trip every time | Semantic cache answers a question close to one already answered without calling the answering model, which skips most of the cost and the wait |
 | **Long-running agents** | API Gateway 29 s timeout kills the request | Step Functions async execution returns 202 immediately; client receives result via WebSocket push or polling |
 | **Model failures** | First throttle or outage is a 5xx to the user | Automatic fallback model retry within the invocation; circuit breaker promotes fallback globally when failure count exceeds threshold |
 | **Throttling** | A busy moment fails requests | Throttled calls between the platform's own components are retried with exponential back-off and jitter, and only where a retry can't do the work twice ([Retries and back-off](data-flows.md#retries-and-back-off)) |
@@ -109,10 +110,10 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | **Runtimes** | simple-rag *(sync)*, strands *(async via SFN)*, pipeline *(async via SFN)* |
 | **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `genai-accelerator-agent-execution` SFN |
 | **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `genai-accelerator-hitl-workflow` SFN |
-| **Knowledge** | ingestion, inbound-rag, OpenSearch Serverless, S3 |
+| **Knowledge** | ingestion, inbound-rag, S3 Vectors or OpenSearch Serverless, or Bedrock Knowledge Bases, S3 |
 | **Evaluation** | `model-eval` Lambda (Observability stack), judge model, `eval/golden-dataset.jsonl` (RAGAS format) |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
-| **Storage** | DynamoDB (9 tables), S3 (knowledge + artifacts) |
+| **Storage** | DynamoDB (9 tables), S3 (knowledge, audit and feedback buckets) |
 | **Observability** | CloudWatch EMF, X-Ray, the `platform-health` CloudWatch dashboard, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check); every alarm is listed in [Alarms and Metrics](../guides/alarms-and-metrics.md) |
 
 ---
@@ -126,7 +127,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
 | `genai-accelerator-use-case-registry` | Use case configuration + runtime routing | `useCaseId` |
 | `genai-accelerator-conversations` | Multi-turn session history | `sessionId` · `turnIndex` |
-| `genai-accelerator-cost-budgets` | Per-use-case daily token counters | `budgetKey` (date-scoped) |
+| `genai-accelerator-cost-budgets` | Daily token counters: overall, per user and per use case | `budgetKey` (date-scoped) |
 | `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
 | `genai-accelerator-async-results` | Async agent execution results (TTL 24 h) | `requestId` |
 | `genai-accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24 h) | `connectionId` |

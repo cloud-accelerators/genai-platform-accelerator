@@ -17,7 +17,7 @@ Both approaches write to the same DynamoDB registry table and are interchangeabl
 
 ## Choosing a runtime
 
-See [docs/architecture/runtimes.md](../architecture/runtimes.md) for the full comparison table, decision flowchart, and per-runtime detail. The sections below cover the practical steps for building each type of use case.
+See [Choosing a runtime](choosing-a-runtime.md) for the full comparison table, decision flowchart, and per-runtime detail. The sections below cover the practical steps for building each type of use case.
 
 **Choosing a model:** by default all use cases share the platform `bedrockModelId`. You can override it per use case via the `modelId` registry field. If you want Bedrock to automatically route each prompt to the most cost-efficient model, you can set `bedrockModelId` (or per-use-case `modelId`) to a Bedrock Intelligent Prompt Routing profile ARN instead of a direct model ID. See [guides/intelligent-prompt-routing.md](intelligent-prompt-routing.md).
 

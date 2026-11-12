@@ -8,7 +8,7 @@ Names below start with `<appName>`, the `appName` setting (`genai-accelerator` b
 
 ## Where alerts go
 
-Every alarm, and every email the platform sends operators, goes to one SNS topic, `<appName>-alerts`. Its only subscription is the `alarmEmailAddress` setting. AWS asks that address to confirm the subscription after each deploy that creates it, the first deploy and every one after a teardown; nothing arrives until it's confirmed ([notification emails](deployment.md#after-the-deploy-notification-emails)).
+Every alarm, and every email the platform sends operators, goes to one SNS topic, `<appName>-alerts`. Its only subscription is the `alarmEmailAddress` setting. AWS asks that address to confirm the subscription after each deploy that creates it, the first deploy and every one after a teardown; nothing arrives until it's confirmed ([notification emails](deployment.md#notification-emails)).
 
 An alarm emails when it goes into `ALARM`, not every period it stays there. To send alerts to more people or to a chat or ticketing tool today, add a subscription to the topic yourself, in the SNS console or with `aws sns subscribe`.
 

@@ -1,10 +1,22 @@
 # API reference
 
-Every endpoint needs the caller to be signed in the way the deployment's `authMode` sets: a Cognito or OIDC JWT in `Authorization: Bearer {TOKEN}`, a SigV4-signed request (`iam`), or an API key in `x-api-key` (`api-key`). See [Auth mode](configuration.md#auth-mode) in the configuration reference.
+The AWS GenAI Accelerator is a REST API: applications ask use cases questions, and administrators and reviewers manage use cases and human review, all through the endpoints below. This page lists every endpoint, what each request can contain and what it returns.
 
-Two example frontends in `src/frontend/` demonstrate how to consume these endpoints — `use-case-chat` (chat with any registered use case) and `hitl-review` (reviewer interface). These are reference implementations only; you are expected to build your own UI or client against the API. To run them against a deployment, see [Example frontends](guides/example-frontends.md).
+**Where it is.** The API's address is the Orchestration stack's `ApiEndpoint` output, such as `https://abc123.execute-api.eu-west-2.amazonaws.com/v1/`, written `{API_ENDPOINT}` in these docs. Async answers can also be pushed over a WebSocket API, whose address is the `WsApiUrl` output ([WebSocket push](guides/building-use-cases.md#real-time-results-websocket-push)).
 
-| Method | Path | Description |
+**Signing in.** Every request must be signed in the way the deployment's `authMode` sets ([Auth mode](configuration.md#auth-mode)):
+
+| `authMode` | What each request carries |
+|---|---|
+| `cognito` (default), `oidc` | A JWT from Cognito or your identity provider, in `Authorization: Bearer {TOKEN}` |
+| `iam` | A SigV4 signature from the caller's IAM role |
+| `api-key` | An API key in `x-api-key` |
+
+Requests and responses are JSON. To see the API used from a browser, the two [example frontends](guides/example-frontends.md) call it: `use-case-chat` asks questions and `hitl-review` decides reviews.
+
+## Endpoints
+
+| Method | Path | What it does |
 |---|---|---|
 | `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) |
 | `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `pipeline`) |
@@ -18,7 +30,16 @@ Two example frontends in `src/frontend/` demonstrate how to consume these endpoi
 | `PUT` | `/hitl/{reviewId}` | Approve or reject a review |
 | `DELETE` | `/sessions/{sessionId}` | [Erase a session](#erasing-a-session) (GDPR Article 17) |
 
-Errors return a JSON body with an `error` message and the status code: `400` for a bad request, `404` for something that doesn't exist, `409` for a conflict, `429` when a token budget is used up, `503` when the platform's AI is switched off, and `500` for anything else.
+**Errors** return the status code and a body such as `{"error": "query is required"}`:
+
+| Status | Means |
+|---|---|
+| `400` | The request is missing something or has a value of the wrong kind |
+| `404` | The use case, request or review doesn't exist |
+| `409` | A conflict, such as registering a use case that's already active |
+| `429` | A daily token budget is used up |
+| `503` | The platform's AI is switched off |
+| `500` | Anything else. To retry a question safely, send it with an `X-Idempotency-Key` ([below](#asking-a-question)) |
 
 ---
 
@@ -121,7 +142,7 @@ A field with the wrong type or an unknown value is rejected with `400`, naming t
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `useCaseId` | string | — | The use case's ID: used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
-| `runtime` | `simple-rag` \| `strands` \| `pipeline` | — | How it answers ([choosing a runtime](architecture/runtimes.md)) |
+| `runtime` | `simple-rag` \| `strands` \| `pipeline` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)) |
 | `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry |
 | `systemPrompt` | string | — | The model's instructions, written inline |
 | `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
