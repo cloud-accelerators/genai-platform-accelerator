@@ -510,7 +510,7 @@ An answer goes to human review when all three of these hold:
 
 1. the judge is on for the use case (`enableLlmJudge`)
 2. human review is on for the use case (`enableHitlEscalation`)
-3. the judge's score is **below** the use case's confidence threshold (`judgeConfidenceThreshold`); a score equal to it passes
+3. the judge's score is **below** the use case's confidence threshold (`judgeConfidenceThreshold`). A score at or above it passes: with a threshold of 4, an answer scored 4 is delivered and one scored 3 goes to human review
 
 The user is then told an expert will review the answer, instead of getting it. With human review off, an answer scored below the threshold is delivered anyway, with its score; either way it isn't cached. Both settings are per use case, with a deployment-wide default:
 
