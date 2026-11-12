@@ -43,7 +43,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "promptId": "{PROMPT_ID}",
     "promptVersion": "2",
     "knowledgeIndexName": "hr-assistant",
-    "judgeGroundingMode": "rag",
+    "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 4
   }'
 ```

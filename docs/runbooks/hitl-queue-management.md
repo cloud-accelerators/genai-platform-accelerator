@@ -4,7 +4,7 @@
 
 When LLM-as-Judge scores a response below `judgeConfidenceThreshold`, the response is held and a human review is requested via the `genai-accelerator-hitl-workflow` Step Functions state machine. The workflow uses a `WAIT_FOR_TASK_TOKEN` pattern — it pauses (up to `hitlTimeoutHours`, 24 hours by default) waiting for a reviewer to approve or reject via the HITL Review API.
 
-The user whose query triggered escalation does **not** receive the low-confidence answer. They receive a message indicating their query is under review.
+The user whose query triggered escalation does **not** receive the answer the judge scored below the confidence threshold. They receive a message indicating their query is under review.
 
 Reviewers interact via the HITL Review API (authenticated with Cognito or the platform's configured auth mode). Email notifications are sent to `hitlNotificationEmail` in config.
 

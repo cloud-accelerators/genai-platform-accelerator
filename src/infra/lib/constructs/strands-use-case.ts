@@ -5,7 +5,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { registerUseCase } from "./use-case-registry-entry";
+import { JudgeGroundingMode, registerUseCase } from "./use-case-registry-entry";
 import { bedrockModelResources } from "../bedrock-iam";
 import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
@@ -58,13 +58,10 @@ export interface StrandsUseCaseProps {
   additionalPolicies?: iam.PolicyStatement[];
 
   /**
-   * "rag"       — judge verifies every claim against chunks the agent returned (default).
-   *               The agent handler MUST populate RuntimeResult.chunks for this to work.
-   *               If chunks is empty, the judge scores 1 → HITL.
-   * "coherence" — judge checks quality/relevance only; no chunk verification.
-   *               Use when the agent draws on general model knowledge intentionally.
+   * How strictly the judge checks answers. Defaults to "grounded", which needs
+   * the agent handler to return the chunks it retrieved in RuntimeResult.chunks.
    */
-  judgeGroundingMode?: "rag" | "coherence";
+  judgeGroundingMode?: JudgeGroundingMode;
 
   /**
    * Index the agent's documents go to and its search reads, passed to the agent in
@@ -134,7 +131,7 @@ export interface StrandsUseCaseProps {
  *
  * For RAG-grounded use cases, populate `chunks` with the retrieved texts.
  * The LLM-as-Judge uses these to verify grounding. If chunks is empty and
- * judgeGroundingMode is "rag", the judge scores 1 and escalates to HITL.
+ * judgeGroundingMode is "grounded", the judge scores 1 and the answer goes to human review.
  *
  * The agent runs asynchronously via Step Functions. Clients receive HTTP 202
  * immediately and poll GET /query/{requestId} for the result.
@@ -146,7 +143,7 @@ export interface StrandsUseCaseProps {
  *     description: "Synthesises answers from multiple knowledge base sources",
  *     category: "Research",
  *     handlerPath: "../services/use-cases/research-assistant",
- *     judgeGroundingMode: "rag",
+ *     judgeGroundingMode: "grounded",
  *     registryTable: fo.useCaseRegistryTable,
  *     powertoolsLayer, sharedUtilsLayer: sharedUtilsLayer(this),
  *     vpc: fo.vpc, securityGroup: fo.lambdaSg,
@@ -183,7 +180,7 @@ export class StrandsUseCase extends Construct {
       // Without a function, the router sends the agent to the shared AgentCore Runtime container
       ...(fnName ? { strandsAgentFunctionName: { S: fnName } } : {}),
       knowledgeIndexName:         { S: props.knowledgeIndexName ?? props.useCaseId },
-      judgeGroundingMode:         { S: props.judgeGroundingMode ?? "rag" },
+      judgeGroundingMode:         { S: props.judgeGroundingMode ?? "grounded" },
       judgeConfidenceThreshold:   { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableSemanticCache:        { BOOL: props.enableSemanticCache ?? false },
       enableLlmJudge:             { BOOL: props.enableLlmJudge ?? true },

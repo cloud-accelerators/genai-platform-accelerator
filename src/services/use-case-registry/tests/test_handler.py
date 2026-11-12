@@ -239,3 +239,36 @@ def test_update_rejects_an_invalid_index_name(monkeypatch):
 
     assert result["statusCode"] == 400
     mock_table.update_item.assert_not_called()
+
+
+# The judge knows two grounding modes; "rag" was renamed "grounded"
+
+@pytest.mark.parametrize("mode", ["grounded", "coherence"])
+def test_validate_accepts_each_grounding_mode(mode):
+    from handler import _validate
+    assert _validate({"useCaseId": "hr-test", "runtime": "simple-rag",
+                      "judgeGroundingMode": mode}) is None
+
+def test_validate_rejects_the_old_rag_grounding_mode():
+    from handler import _validate
+    err = _validate({"useCaseId": "hr-test", "runtime": "simple-rag", "judgeGroundingMode": "rag"})
+    assert err == "judgeGroundingMode must be one of: grounded, coherence"
+
+def test_create_defaults_the_grounding_mode_to_grounded(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag"})
+
+    assert mock_table.put_item.call_args.kwargs["Item"]["judgeGroundingMode"] == "grounded"
+
+def test_update_rejects_an_unknown_grounding_mode(monkeypatch):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+
+    result = handler.update_use_case("hr-assistant", {"judgeGroundingMode": "rag"})
+
+    assert result["statusCode"] == 400
+    mock_table.update_item.assert_not_called()

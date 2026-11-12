@@ -100,7 +100,7 @@ Expected response:
 }
 ```
 
-A score below 4, the use case's threshold, sends the answer to human review instead. Ask a follow-up in the same session to see conversation memory, putting in the `sessionId` from the first answer:
+A score below 4, the use case's confidence threshold, sends the answer to human review instead. Ask a follow-up in the same session to see conversation memory, putting in the `sessionId` from the first answer:
 
 ```bash
 SESSION=paste-the-sessionId-here
@@ -136,7 +136,7 @@ curl -sS -X POST "${API}/registry" \
     "useCaseId": "research-assistant",
     "displayName": "Research Assistant",
     "runtime": "strands",
-    "judgeGroundingMode": "rag",
+    "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
   }'
@@ -195,7 +195,7 @@ curl -sS -X POST "${API}/registry" \
   }'
 ```
 
-**How it's judged.** The judge runs once, on the last step's answer, with the pipeline's own settings above; `hr-assistant`'s threshold of 4 doesn't apply inside the pipeline. It checks the answer against the chunks every step retrieved, here only `hr-assistant`'s. The pipeline uses `coherence` because the final answer is a rewrite for an employee, so the judge checks it is relevant and consistent rather than matching each claim to a chunk. Both steps answer from documents, so the judge is useful here; for a pipeline with an agent step that uses other tools, turn it off ([how a pipeline is judged](../guides/building-use-cases.md#building-a-pipeline-use-case)).
+**How it's judged.** The judge runs once, on the last step's answer, with the pipeline's own settings above; `hr-assistant`'s confidence threshold of 4 doesn't apply inside the pipeline. It checks the answer against the chunks every step retrieved, here only `hr-assistant`'s. The pipeline uses the `coherence` grounding mode because the final answer is a rewrite for an employee, so the judge checks it is relevant and consistent rather than matching each claim to a chunk. Both steps answer from documents, so the judge is useful here; for a pipeline with an agent step that uses other tools, turn it off ([how a pipeline is judged](../guides/building-use-cases.md#building-a-pipeline-use-case)).
 
 ### Query it
 
@@ -270,7 +270,7 @@ curl -sS -X POST "${API}/query?useCaseId=hr-assistant" \
   -d '{"query":"How many days of annual leave do full-time employees get, and how many can I carry over?"}' | python3 -m json.tool --no-ensure-ascii
 ```
 
-**Expect:** `200` with 25 days of leave and up to 5 carried over, `sources` listing `documents/hr-assistant/hr-policy.txt`, and a `judgeScore` of 4 or more (the use case escalates below 4).
+**Expect:** `200` with 25 days of leave and up to 5 carried over, `sources` listing `documents/hr-assistant/hr-policy.txt`, and a `judgeScore` of 4 or more (below 4, the use case's confidence threshold, it goes to human review).
 
 If anyone asked the same thing, or something close, in the last 24 hours, the answer comes from the semantic cache instead: `"cached": true` and no `judgeScore`. Ask something else about the policy to see it judged, for example "Do part-time employees get annual leave?".
 
@@ -288,7 +288,7 @@ ask_async general-assistant "In one sentence, what is the difference between gro
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
 - `general-assistant`: a one-sentence explanation from the model's own knowledge, with no sources.
 
-`ESCALATED` means the judge scored the answer below the use case's threshold; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
+`ESCALATED` means the judge scored the answer below the use case's confidence threshold, so it went to human review; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
 
 ### Remove it
 

@@ -108,4 +108,4 @@ def test_handler_judges_against_the_chosen_chunks(judge, monkeypatch):
     handler.handler({**_event(), "answer": "25 days", "judgeGroundingMode": "coherence"}, MagicMock())
 
     assert seen["context_chunks"][0]["text"] == "from the Knowledge Base"
-    assert seen["grounding_mode"] == "rag"
+    assert seen["grounding_mode"] == "grounded"

@@ -1,12 +1,12 @@
 """
-LLM-as-Judge Lambda — validates the primary model's response against source documents.
+LLM-as-Judge Lambda — scores an answer from 1 to 5 before it's delivered.
 
-Score rubric (1–5):
-  5 — All claims directly supported by source documents
-  4 — Mostly supported, minor extrapolation
-  3 — Some claims supported, some uncertain
-  2 — Significant claims not in sources
-  1 — Response contradicts or ignores source documents
+Grounding modes (judgeGroundingMode):
+  grounded (default) — every claim must be in the source documents, and the
+                       answer must address the question; the score is the
+                       lower of the two
+  coherence          — the answer must be relevant and make sense; claims
+                       aren't checked against documents
 
 Prompt resolution order:
   1. judgePromptId in event → fetch from Bedrock Prompt Management
@@ -33,6 +33,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    COHERENCE,
+    GROUNDED,
     invoke_model,
     logger,
     metrics,
@@ -133,41 +135,54 @@ def grounding_chunks(event: dict) -> tuple[list[dict], bool]:
         metrics.add_metric("JudgeBKBGroundingFailed", MetricUnit.Count, 1)
         return context_chunks, False
 
-# Used when judgeGroundingMode = "rag" (default).
-# Verifies every claim is supported by the retrieved source chunks.
-# A score < threshold means the answer went beyond (or contradicted) the RAG data.
+# Used when judgeGroundingMode = "grounded" (default). Scores support and
+# relevance separately; judge_response() takes the lower, so an answer that is
+# fully supported but about something else doesn't pass.
 JUDGE_GROUNDING_PROMPT = """\
-You are a strict factual accuracy auditor. Your sole job is to verify whether \
-the AI answer is fully supported by the provided source documents. \
-Any claim not directly present in the source documents — even if factually true \
-in the real world — must be flagged as unsupported.
+You are a strict auditor of AI answers. Check two things:
+
+1. Support: is every claim in the answer directly supported by the source documents? \
+Any claim not present in the source documents — even if factually true in the real \
+world — is unsupported.
+2. Relevance: does the answer address the question that was asked? An honest \
+"the documents don't say" about what was asked addresses it.
 
 Respond with ONLY valid JSON — no markdown, no preamble.
 
 {
-  "score": <integer 1-5>,
+  "supportScore": <integer 1-5>,
+  "relevanceScore": <integer 1-5>,
   "reasoning": "<one sentence>",
   "unsupportedClaims": ["<exact claim from the answer that is not in the sources>"],
   "informationMissing": <true if the answer says that anything the question asked for is not in, \
 not mentioned in or not covered by the documents or policy; otherwise false>
 }
 
-Score rubric:
+Support rubric:
   5 — Every claim is directly supported by the source documents
   4 — Mostly supported; trivial paraphrasing only
   3 — Some claims supported, others uncertain or extrapolated
   2 — Significant claims not found in sources
   1 — Answer contradicts or ignores the source documents
 
-Score informationMissing separately from the score: an honest "the documents don't say" \
-can still score 5."""
+Relevance rubric:
+  5 — Directly answers the question
+  4 — Answers the question, with minor gaps
+  3 — Partly answers the question
+  2 — Mostly about something else
+  1 — Doesn't address the question
 
-# Used when judgeGroundingMode = "coherence".
-# For use cases that intentionally draw on model knowledge (no RAG chunks).
+Score informationMissing separately from the scores: an honest "the documents don't say" \
+can still score 5 on both."""
+
+# Used when judgeGroundingMode = "coherence", for use cases meant to draw on the
+# model's own knowledge. Source documents may still be passed, for example a
+# pipeline's retrieved chunks, but claims aren't checked against them.
 JUDGE_COHERENCE_PROMPT = """\
 You are a response quality auditor. Evaluate whether the AI answer is coherent, \
 relevant to the question, and free of obvious errors or contradictions. \
-There are no source documents to verify against — assess quality and appropriateness only.
+Don't check its claims against the source documents, even if some are provided: \
+the answer may rightly draw on general knowledge. Assess quality and appropriateness only.
 
 Respond with ONLY valid JSON — no markdown, no preamble.
 
@@ -190,37 +205,52 @@ Score informationMissing separately from the score: an honest "the documents don
 can still score 5."""
 
 
+def verdict_score(verdict: dict) -> int:
+    """The verdict's overall score: the lower of supportScore and relevanceScore.
+
+    The grounded prompt scores the two separately. A custom judge prompt, or the
+    coherence one, returns a single score, which is used as it is.
+    """
+    parts = [verdict[k] for k in ("supportScore", "relevanceScore") if k in verdict]
+    if parts:
+        return min(int(p) for p in parts)
+    return int(verdict.get("score", 2))
+
+
 @tracer.capture_method
 def judge_response(query: str, answer: str, context_chunks: list[dict],
                    judge_prompt_id: str | None = None,
                    judge_prompt_version: str = "1",
                    use_case_id: str = "",
-                   grounding_mode: str = "rag") -> dict:
+                   grounding_mode: str = GROUNDED) -> dict:
     has_chunks = bool(context_chunks)
 
-    # "rag" mode with no chunks means the agent didn't return any retrieved
-    # references — score 1 immediately rather than silently skipping the check.
-    # This enforces RAG-only policy: if the runtime couldn't produce chunks,
-    # the answer cannot be grounded-verified and must go to HITL.
-    if grounding_mode == "rag" and not has_chunks:
-        logger.warning("judge_rag_mode_no_chunks",
+    # Anything but coherence is judged as grounded, the stricter mode, so a
+    # record with an old or mistyped value is never judged more leniently
+    grounded = grounding_mode != COHERENCE
+
+    # Grounded with no chunks means the runtime didn't return any retrieved
+    # documents: score 1 straight away rather than silently skipping the check.
+    # The answer can't be verified, so it must go to human review.
+    if grounded and not has_chunks:
+        logger.warning("judge_grounded_mode_no_chunks",
                        extra=dict(use_case_id=use_case_id))
         with single_metric("JudgeNoChunks", MetricUnit.Count, 1,
                            namespace="GenAIAccelerator") as m:
             m.add_dimension("UseCaseId", use_case_id or "unknown")
         return {
             "score": 1,
-            "reasoning": "RAG grounding mode is enabled but no source chunks were returned by the runtime. Cannot verify grounding.",
+            "reasoning": "Grounded mode is on but the runtime returned no source documents, so the answer can't be verified.",
             "unsupportedClaims": ["<all claims — no source documents provided>"],
             "passesThreshold": False,
         }
 
     context_text = ("\n\n".join(
         f"[Source: {c['source']}]\n{c['text']}" for c in context_chunks
-    ) if has_chunks else "No source documents — coherence check only.")
+    ) if has_chunks else "No source documents.")
 
     # Resolve judge prompt: Bedrock Prompt Management > mode-specific default
-    default_prompt = JUDGE_GROUNDING_PROMPT if grounding_mode == "rag" else JUDGE_COHERENCE_PROMPT
+    default_prompt = JUDGE_GROUNDING_PROMPT if grounded else JUDGE_COHERENCE_PROMPT
     if judge_prompt_id:
         system_prompt = resolve_prompt(
             judge_prompt_id, judge_prompt_version,
@@ -249,7 +279,8 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
         verdict = {"score": 2, "reasoning": "Judge response could not be parsed.",
                    "unsupportedClaims": []}
 
-    score               = int(verdict.get("score", 2))
+    score = verdict_score(verdict)
+    verdict["score"] = score
     verdict["passesThreshold"] = score >= CONFIDENCE_THRESHOLD
     # An answer saying any of what was asked isn't in the documents isn't cached,
     # so a document uploaded later is used straight away. A custom judge prompt
@@ -288,13 +319,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     try:
         query          = event.get("query", "")
-        grounding_mode = event.get("judgeGroundingMode", "rag")
+        grounding_mode = event.get("judgeGroundingMode") or GROUNDED
 
         # BKB grounding: independently retrieve authoritative context so the judge
         # doesn't verify the answer against the exact chunks that produced it.
         context_chunks, from_kb = grounding_chunks(event)
         if from_kb:
-            grounding_mode = "rag"
+            grounding_mode = GROUNDED
             logger.info("judge_using_bkb_grounding", extra=dict(chunks=len(context_chunks)))
             metrics.add_metric("JudgeBKBGrounding", MetricUnit.Count, 1)
 

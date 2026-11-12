@@ -94,7 +94,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       promptId:      hrSystemPrompt.promptId,
       promptVersion: hrSystemPrompt.promptVersion,
 
-      judgeGroundingMode:       "rag",
+      judgeGroundingMode:       "grounded",
       judgeConfidenceThreshold: 4,
       enableSemanticCache:      true,
 
@@ -112,7 +112,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // services/use-cases/research-assistant/src/handler.py contains
     // the tool definitions and agent logic.
     //
-    // For judgeGroundingMode "rag" to work, the handler MUST populate
+    // For judgeGroundingMode "grounded" to work, the handler MUST populate
     // RuntimeResult.chunks with the retrieved texts. See the handler for details.
     // ─────────────────────────────────────────────────────────────────────────
     new StrandsUseCase(this, "ResearchAssistant", {
@@ -124,7 +124,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       handlerPath: "../services/use-cases/research-assistant",
       knowledgeIndexName: "research-assistant",
 
-      judgeGroundingMode:       "rag",
+      judgeGroundingMode:       "grounded",
       judgeConfidenceThreshold: 3,
       enableSemanticCache:      false,
 

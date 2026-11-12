@@ -1168,6 +1168,18 @@ def knowledge_index(use_case: dict | None = None, use_case_id: str | None = None
     return os.environ.get("DEFAULT_INDEX", DEFAULT_KNOWLEDGE_INDEX)
 
 
+GROUNDED = "grounded"
+"""Grounding mode: every claim must be in the documents, and the answer must address the question."""
+COHERENCE = "coherence"
+"""Grounding mode: the answer must be relevant and make sense; claims aren't checked against documents."""
+JUDGE_GROUNDING_MODES = (GROUNDED, COHERENCE)
+
+
+def judge_grounding_mode(use_case: dict | None = None) -> str:
+    """The use case's judgeGroundingMode, or grounded when it has none."""
+    return (use_case or {}).get("judgeGroundingMode") or GROUNDED
+
+
 def available_vector_store_backends() -> set[str]:
     """Backends this deployment created, so a use case can choose between them.
 

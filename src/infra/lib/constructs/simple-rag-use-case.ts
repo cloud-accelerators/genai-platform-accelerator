@@ -2,7 +2,7 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import { Construct } from "constructs";
-import { registerUseCase } from "./use-case-registry-entry";
+import { JudgeGroundingMode, registerUseCase } from "./use-case-registry-entry";
 
 /** Props for {@link SimpleRagUseCase}. */
 export interface SimpleRagUseCaseProps {
@@ -36,13 +36,8 @@ export interface SimpleRagUseCaseProps {
   promptId?: string;
   /** Bedrock Prompt Management prompt version. Defaults to "1". */
   promptVersion?: string;
-  /**
-   * "rag"       — every claim must trace back to retrieved chunks (default).
-   *               Responses with no chunks score 1 and escalate to HITL.
-   * "coherence" — quality/relevance check only; no chunk verification.
-   *               Use when the model may legitimately draw on general knowledge.
-   */
-  judgeGroundingMode?: "rag" | "coherence";
+  /** How strictly the judge checks answers. Defaults to "grounded". */
+  judgeGroundingMode?: JudgeGroundingMode;
   /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
   judgeConfidenceThreshold?: number;
   /** Run the LLM-as-Judge on the answers. Defaults to true. */
@@ -82,7 +77,7 @@ export interface SimpleRagUseCaseProps {
  *     description: "Answers questions about HR policies and benefits",
  *     category: "HR",
  *     systemPrompt: "You are an HR assistant. Answer only from the provided documents.",
- *     judgeGroundingMode: "rag",
+ *     judgeGroundingMode: "grounded",
  *     registryTable: fo.useCaseRegistryTable,
  *     knowledgeBucket: fo.knowledgeBucket,
  *   });
@@ -100,7 +95,7 @@ export class SimpleRagUseCase extends Construct {
       knowledgeIndexName:       { S: props.knowledgeIndexName ?? props.useCaseId },
       chunkStrategy:            { S: props.chunkStrategy ?? "semantic" },
       ragTopK:                  { N: String(props.ragTopK ?? 5) },
-      judgeGroundingMode:       { S: props.judgeGroundingMode ?? "rag" },
+      judgeGroundingMode:       { S: props.judgeGroundingMode ?? "grounded" },
       judgeConfidenceThreshold: { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableSemanticCache:      { BOOL: props.enableSemanticCache ?? true },
       enableLlmJudge:           { BOOL: props.enableLlmJudge ?? true },

@@ -17,7 +17,7 @@ One deployment can serve the organisation's own staff and its customers side by 
 
 - Multi-use-case routing: a single API endpoint dispatches to the right runtime (RAG, Strands agent or pipeline) based on a registered use-case configuration
 - Retrieval-augmented generation with streaming, conversation history, and semantic caching
-- LLM-as-Judge quality validation with automatic HITL escalation when confidence falls below threshold
+- LLM-as-Judge quality validation, with automatic human review (HITL) when an answer's score falls below the use case's confidence threshold
 - Pre-validation (image moderation via Rekognition, PII and language detection via Comprehend)
 - Bedrock Guardrails enforcing topic denials, PII handling, and competitor blocking
 - Per-use-case daily token budgets, automatic model failover, and circuit-breaking
