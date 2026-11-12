@@ -72,6 +72,8 @@ The `oidc` mode deploys `services/oidc-authorizer` as a Lambda `TokenAuthorizer`
 
 **The authorizer Lambda is not placed in the VPC** — it is invoked by API Gateway infrastructure and needs outbound internet access to reach the OIDC issuer's JWKS endpoint. The Landing Zone's NAT gateway is not involved.
 
+**Update (12-11-2026):** the authorizer no longer assumes the keys are at `{oidcIssuerUrl}/.well-known/jwks.json`. Only Cognito and Auth0 publish them there; Entra ID (`…/discovery/v2.0/keys`), Okta (`…/v1/keys`) and Google (`googleapis.com/oauth2/v3/certs`) don't, so `oidc` mode refused every token from them. It also stripped the trailing slash from the issuer, which Auth0's tokens carry, so their issuer check failed. On a cold start it now reads the issuer's discovery document (`{oidcIssuerUrl}/.well-known/openid-configuration`), takes the key location from its `jwks_uri` and checks tokens against its `issuer` exactly; a discovery document whose issuer differs from `oidcIssuerUrl` by more than a trailing slash refuses every token and logs why. The keys are now cached for `oidcJwksCacheTtlSeconds`, which until now set only API Gateway's cache.
+
 ---
 
 ## SAML enterprises

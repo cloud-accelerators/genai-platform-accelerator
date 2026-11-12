@@ -11,21 +11,28 @@ import { METRICS_SERVICE } from "./metrics";
 export interface JwtAuthorizerProps {
   /** Function name, e.g. accelerator-oidc-authorizer. */
   functionName: string;
-  /** Token issuer URL; the JWKS is read from `${issuerUrl}/.well-known/jwks.json`. */
+  /**
+   * Token issuer URL, exactly as the provider states it (https). The Lambda reads
+   * `${issuerUrl}/.well-known/openid-configuration` to find the signing keys.
+   */
   issuerUrl: string;
   /** Expected `aud` claim: the app client or registration ID. */
   audience: string;
-  /** How long API Gateway caches an authorizer result, in seconds. */
+  /** How long API Gateway caches an authorizer result, and the Lambda its signing keys, in seconds. */
   cacheTtlSeconds: number;
 }
 
 /**
- * A Lambda that validates JWTs against an issuer's JWKS, built from
+ * A Lambda that validates JWTs against an issuer's published signing keys, found
+ * through its OpenID Connect discovery document, built from
  * `src/services/oidc-authorizer`. Used as the REST API's token authorizer in
  * the oidc auth mode, and as the WebSocket API's $connect authorizer in the
  * cognito and oidc modes, which reads the token from a query parameter.
  */
 export function jwtAuthorizerFunction(scope: Construct, id: string, props: JwtAuthorizerProps): AcceleratorFunction {
+  if (!props.issuerUrl.startsWith("https://")) {
+    throw new Error(`The OIDC issuer URL must start with https://, got "${props.issuerUrl}"`);
+  }
   const stack = cdk.Stack.of(scope);
   return new AcceleratorFunction(scope, id, {
     functionName: props.functionName,

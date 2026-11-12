@@ -188,7 +188,7 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 |---|---|---|---|---|
 | `authMode` | enum | `cognito` | Global only (infra) | API Gateway authorizer |
 | `cognitoUserPoolId` | string | — | Global only (infra) | Import an existing Cognito User Pool instead of creating one |
-| `oidcIssuerUrl` | string | — | Global only (infra) | OIDC issuer URL. Required when `authMode=oidc` |
+| `oidcIssuerUrl` | string | — | Global only (infra) | OIDC issuer URL, exactly as the provider states it: the `issuer` in its discovery document, `{oidcIssuerUrl}/.well-known/openid-configuration`, which the authorizer reads to find the signing keys. A trailing slash may be left off. Must be `https`. For Entra ID, use the tenant-specific `https://login.microsoftonline.com/{tenant-id}/v2.0`; the `common` and `organizations` endpoints publish a placeholder issuer that no token carries, so every token would be refused. Required when `authMode=oidc` |
 | `oidcAudience` | string | — | Global only (infra) | Expected `aud` claim. Required when `authMode=oidc` |
 | `oidcJwksCacheTtlSeconds` | number | `300` | Global only (infra) | Seconds to cache JWKS keys and the API GW authorizer result. Also applies to the WebSocket `$connect` authorizer in `cognito` and `oidc` modes |
 | `frontendUrls` | string[] | — | Global only (infra) | Addresses of browser UIs that sign in through the Cognito hosted sign-in page, such as the [example frontends](guides/example-frontends.md) run locally (`http://localhost:5173/`). When set, the Security stack creates a Cognito domain and lists these as the app client's callback and sign-out URLs. Needs `authMode: "cognito"` |
