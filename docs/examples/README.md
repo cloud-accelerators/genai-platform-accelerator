@@ -1,8 +1,19 @@
 # Example use cases
 
-Three minimal examples, one per runtime, registered through the API. Each works straight after a standard Accelerator deploy. They are intentionally simple — the goal is to show each runtime working, not to cover every feature.
+Five small example use cases, covering all three runtimes, that answer from a sample HR policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
 
-> **Optional shortcut:** the optional UseCases stack (`GenaiAcceleratorUseCases-<env>` by default) registers the same three examples, and two more, from CDK code. See [4. Try the examples with the UseCases stack](#4-try-the-examples-with-the-usecases-stack). Use it for a quick demo only — do not deploy it in production. Use one route or the other: the stack registers use cases with the same IDs as the steps below.
+There are two ways to set them up. Use one or the other, since both register use cases with the same IDs:
+
+- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the five: all except `general-assistant`.
+- **With the optional UseCases stack** (section 4): registers all five from CDK code, with two of them set up differently. It's for demos only; don't deploy it in production.
+
+| Use case | Runtime | By hand (sections 1–3) | UseCases stack (section 4) |
+|---|---|---|---|
+| `hr-assistant` | `simple-rag` | Answers from the HR policy, with its system prompt written inline | The same, with its system prompt kept in Bedrock Prompt Management |
+| `research-assistant` | `strands` | An agent in the shared AgentCore container, searching its documents | An agent in its own Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), with its own code and tools |
+| `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; registered in section 3 as the pipeline's second step | The same |
+| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` | The same |
+| `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
 
 ## Before you start
 
@@ -222,17 +233,7 @@ async-postprocessor → llm-judge (final answer, every step's chunks, the pipeli
 
 ## 4. Try the examples with the UseCases stack
 
-**What it shows:** the CDK constructs at work. The optional UseCases stack registers five use cases from code instead of API calls, and deploys the Strands agent Lambda one of them needs:
-
-| Use case | Runtime | What it does |
-|---|---|---|
-| `hr-assistant` | `simple-rag` | Answers HR questions from its index, with a system prompt kept in Bedrock Prompt Management |
-| `research-assistant` | `strands` | Runs in its own agent Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), which searches its index as a tool |
-| `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; used as the second pipeline step |
-| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` |
-| `general-assistant` | `strands` | Runs in the shared AgentCore container with only a system prompt, answering general questions from the model's own knowledge; the judge is off, since no documents back its answers |
-
-The stack registers all five itself, so don't also register any of them by hand from the examples above. Set the shell variables and `ask_async` in [Before you start](#before-you-start) first.
+**What it shows:** the CDK constructs at work. The optional UseCases stack registers the five use cases in the [table above](#example-use-cases) from code instead of API calls, and deploys the agent Lambda `research-assistant` runs in. It registers all five itself, so don't also register any of them by hand from sections 1–3. Set the shell variables and `ask_async` in [Before you start](#before-you-start) first.
 
 ### Deploy
 
