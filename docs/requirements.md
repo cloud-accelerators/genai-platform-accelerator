@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.41 — 12-11-2026
+**Version:** 1.42 — 12-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -51,6 +51,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.39 | 11&#8209;11&#8209;2026 | Glossary: the judge is meant for assistants that answer from documents; no requirement added, removed or reprioritised |
 | 1.40 | 11&#8209;11&#8209;2026 | FR-15 and the glossary: the judge scores the answers of use cases that have it on, not every answer; no requirement added, removed or reprioritised |
 | 1.41 | 12&#8209;11&#8209;2026 | FR-15: in the default grounding mode, renamed from `rag` to `grounded`, the judge also checks that the answer addresses the question. Glossary adds confidence threshold and grounding mode, the judge scores answers rather than marking them, and deployment name is removed (configuration.md explains `appName`); no requirement added, removed or reprioritised |
+| 1.42 | 12&#8209;11&#8209;2026 | Added FR-109 (corrections to a pipeline's answers): they go to the pipeline's own index, which none of its steps searches |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -58,7 +59,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
-**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-109; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
+**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-110; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
 
 **Order.** Rows in every table are in ID order, so a new requirement is always the last row of its phase's table, and a requirement that changes phase goes to its place by ID in the new table. A change of priority doesn't move a row. The revision history names the IDs each version adds; [2. Phasing & Priorities](#2-phasing--priorities) says what comes first.
 
@@ -321,6 +322,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-104 | Private and custom models | **Must:** let a deployment answer, and judge answers, with a model of its own: first one hosted by Bedrock (Custom Model Import, such as a fine-tuned Llama, Mistral or Qwen, or a Bedrock Marketplace model); later one on its own endpoint in AWS (SageMaker, or vLLM on EKS or EC2); last, one outside AWS. **Why:** some organisations can't send their data to a third-party model, need a model they fine-tuned, or must run models on infrastructure they control. **Gap:** the platform calls models only through the Bedrock Converse API with Bedrock model IDs. A Bedrock-hosted model needs its ARN accepted as `bedrockModelId` or `judgeModelId`, IAM for it, and a check that it supports Converse, tool use and streaming. An endpoint of your own needs a model provider interface beside Bedrock (inference, streaming, token counts for budgets, failover), with an ADR, and Bedrock Guardrails applied through the standalone ApplyGuardrail API. Training a model stays out of scope ([design envelope](design-envelope.md#what-it-is-not)). | Low | Not&nbsp;started |
 | FR-105 | System tests against a deployed environment | **Must:** check a deployed environment end to end with tests anyone can run: sign-in, every runtime, ingestion, guardrails, human review, the WebSocket API, the network shape and the example use cases, happy and unhappy paths, without copying commands by hand. **Why:** unit tests mock AWS, and the problems found deploying (permissions, networking, quotas, model behaviour) only show in a real deployment. **Gap:** `src/tests/` has system tests for sign-in and its refusals, simple-rag, the AgentCore agent, an agent failure, the pipeline, ingestion including a scanned PDF, a use case on a Bedrock Knowledge Base, guardrails, human review, the WebSocket API, session erasure, the daily model lifecycle check, the network shape and the example use cases, and an optional load test ([testing guide](guides/testing.md)). Still to add: a document that fails to ingest, exhausted budgets, one user's requests and sessions refused to another, and forcing throttling on purpose once the Lambda quota allows; load testing at scale is FR-76. | Medium | Partial |
 | FR-108 | Alert routing | **Must:** let a deployment send its operator alerts to more than one place: several email addresses, and chat or ticketing tools such as Slack or a ticketing system, optionally with different recipients for different kinds of alert. **Why:** every alarm, the evaluation alerts and the model lifecycle alerts go to the one address in `alarmEmailAddress`, so a team can't share them or route urgent ones to an on-call tool without adding subscriptions to the alert topic by hand. **Gap:** one email subscription on the alert topic. | Low | Not&nbsp;started |
+| FR-109 | Corrections to a pipeline's answers | **Must:** when a reviewer corrects a pipeline's answer, make the correction improve the steps that produced it, for example by saving it to the index of the step the reviewer chooses, or of the first step that retrieved documents. **Why:** corrections are how human review improves later answers, but a correction to a pipeline's answer goes to the pipeline's own index, which none of its steps searches, so the same question gets the same wrong answer next time. **Gap:** `feedback-loop` writes every correction to the reviewed use case's index; for a pipeline, that's an index nothing reads. | Low | Not&nbsp;started |
 
 ## 8. Non-Functional Requirements
 
