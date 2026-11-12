@@ -83,6 +83,9 @@ def test_successful_completion_writes_ddb_and_returns_completed(monkeypatch):
     assert result["status"] == "COMPLETED"
     assert result["requestId"] == "req-001"
     mock_db.return_value.Table.return_value.put_item.assert_called_once()
+    # Only who asked can poll for it
+    item = mock_db.return_value.Table.return_value.put_item.call_args.kwargs["Item"]
+    assert item["userId"] == "user-123"
 
 
 def test_judge_gets_the_use_case_index_and_backend(monkeypatch):
@@ -116,6 +119,7 @@ def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
     item = mock_db.return_value.Table.return_value.put_item.call_args[1]["Item"]
     assert item["status"] == "FAILED"
     assert "Agent timed out" in item["error"]
+    assert item["userId"] == "user-123"
 
 
 # ── HITL escalation ───────────────────────────────────────────────────────────

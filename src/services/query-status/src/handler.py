@@ -12,7 +12,7 @@ Response shape:
        guardrail blocked it; guardrailIntervened true means the answer is the blocked message)
   200  {"requestId": "...", "status": "ESCALATED", "answer": "escalation message"}
   200  {"requestId": "...", "status": "FAILED",    "error":  "..."}
-  404  if requestId not found
+  404  if requestId not found, or it isn't the caller's own request
 """
 
 import os
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import error, get_dynamodb_resource, logger, metrics, success, tracer
+from utils import caller_id, error, get_dynamodb_resource, logger, metrics, success, tracer
 
 
 @tracer.capture_lambda_handler
@@ -41,7 +41,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
     table = get_dynamodb_resource().Table(os.environ["ASYNC_RESULTS_TABLE"])
     item  = table.get_item(Key={"requestId": request_id}).get("Item")
 
-    if not item:
+    # Only the caller who asked can read the answer. Someone else's request,
+    # or a record without an owner (such as an idempotency entry), gets the same
+    # 404 as one that doesn't exist, so request IDs can't be probed.
+    if not item or not item.get("userId") or item["userId"] != caller_id(event):
+        if item:
+            logger.warning("query_status_not_owner")
+            metrics.add_metric("AsyncPollNotOwner", MetricUnit.Count, 1)
         return error(f"Request '{request_id}' not found.", 404)
 
     status = item.get("status", "UNKNOWN")

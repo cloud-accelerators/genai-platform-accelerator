@@ -21,15 +21,20 @@ def _ctx():
     return ctx
 
 
-def _event(request_id=None):
+_OWNER = "user-123"
+
+
+def _event(request_id=None, caller=_OWNER):
     if request_id is None:
         return {}
-    return {"pathParameters": {"requestId": request_id}}
+    return {"pathParameters": {"requestId": request_id},
+            "requestContext": {"authorizer": {"claims": {"sub": caller}}}}
 
 
 def _ddb_item(status, **extra):
     item = {
         "requestId":   "req-001",
+        "userId":      _OWNER,
         "status":      status,
         "useCaseId":   "hr-assistant",
         "sessionId":   "session-abc",
@@ -165,3 +170,36 @@ def test_failed_status_defaults_error_message_when_absent():
         result = handler.handler(_event("req-001"), _ctx())
     body = json.loads(result["body"])
     assert "error" in body
+
+
+# ── Only the caller who asked can read the answer ─────────────────────────────
+
+def test_another_callers_request_returns_404():
+    import handler
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = _mock_table(_ddb_item("COMPLETED", answer="secret"))
+        result = handler.handler(_event("req-001", caller="someone-else"), _ctx())
+    assert result["statusCode"] == 404
+    assert "secret" not in result["body"]
+
+
+def test_a_record_without_an_owner_returns_404():
+    # Such as an idempotency entry, which shares the table
+    import handler
+    item = _ddb_item("IDEMPOTENT")
+    del item["userId"]
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = _mock_table(item)
+        result = handler.handler(_event("idem:abc"), _ctx())
+    assert result["statusCode"] == 404
+
+
+def test_someone_elses_request_looks_the_same_as_a_missing_one():
+    import handler
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = _mock_table(_ddb_item("RUNNING"))
+        other = handler.handler(_event("req-001", caller="someone-else"), _ctx())
+        mock_db.return_value.Table.return_value = _mock_table(None)
+        missing = handler.handler(_event("req-001"), _ctx())
+    assert other["statusCode"] == missing["statusCode"] == 404
+    assert json.loads(other["body"]) == json.loads(missing["body"])
