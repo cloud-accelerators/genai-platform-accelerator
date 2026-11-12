@@ -281,7 +281,7 @@ By default the LLM-as-Judge verifies the answer against the same chunks returned
 
 Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge independently retrieve from a separate authoritative Knowledge Base. It costs one Knowledge Base `Retrieve` call per judged answer, on top of the judge's model call.
 
-**Not to be confused with `judgeGroundingMode`.** `judgeGroundingSource` is deployment-wide and decides *which* documents the judge checks an answer against. `judgeGroundingMode` is set per use case ([Configuring the LLM-as-Judge](guides/building-use-cases.md#configuring-the-llm-as-judge)) and decides *whether* every claim must come from documents at all: `rag` (the default) requires it, `coherence` only checks the answer is relevant and consistent. When Knowledge Base grounding supplies the chunks, the judge uses `rag` whatever the use case's mode, since retrieving documents only to ignore them would make no sense. When it falls back to the retrieved chunks (see below), the use case's own mode applies.
+**Not to be confused with the grounding mode (`judgeGroundingMode`).** `judgeGroundingSource` is deployment-wide and decides *which* documents the judge checks an answer against. The grounding mode is set per use case ([grounding modes](guides/building-use-cases.md#grounding-modes)) and decides *whether* every claim must come from documents at all: `rag` (the default) requires it, `coherence` only checks the answer is relevant and consistent. When Knowledge Base grounding supplies the chunks, the judge uses `rag` whatever the use case's grounding mode, since retrieving documents only to ignore them would make no sense. When it falls back to the retrieved chunks (see below), the use case's own grounding mode applies.
 
 | Mode | How it works | Circular dependency | Best for |
 |---|---|---|---|
@@ -340,14 +340,14 @@ Controls how documents are split at ingestion time and how many chunks are retri
 
 ## Quality and HITL
 
-Pre-validation gates, the LLM-as-Judge confidence threshold, and when to escalate a low-confidence response to a human reviewer.
+Pre-validation gates, the judge's confidence threshold, and whether an answer scored below it goes to human review ([which settings to use](guides/building-use-cases.md#which-settings-to-use)).
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
-| `enableLlmJudge` | boolean | `true` | Global → per-use-case | Run LLM-as-Judge validation on every response. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
-| `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | Minimum judge score (1–5) before HITL escalation is triggered |
-| `enableHitlEscalation` | boolean | `true` | Global → per-use-case | Escalate low-confidence responses to human review queue |
+| `enableLlmJudge` | boolean | `true` | Global → per-use-case | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
+| `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score (1–5) a use case accepts. An answer scored below it goes to human review, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
+| `enableHitlEscalation` | boolean | `true` | Global → per-use-case | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set per use case in the registry; the CDK constructs always turn it on. Can be changed in AppConfig without a deploy |
 | `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |
 | `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
 
