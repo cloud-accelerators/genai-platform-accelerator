@@ -309,6 +309,8 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 | `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `s3vectors` or `opensearch` | The chunks retrieval found: the use case's documents in the Knowledge Base have no metadata, so they can't be picked out |
 | `judgeKnowledgeBaseId` is the deployment's own, and the filtered search finds nothing (documents not synced yet) | The chunks retrieval found |
 | The Knowledge Base search fails | The chunks retrieval found |
+| A `pipeline` use case, with `judgeKnowledgeBaseId` a separate Knowledge Base | That Knowledge Base, unfiltered, searched with the user's question: not what the steps retrieved |
+| A `pipeline` use case, with `judgeKnowledgeBaseId` the deployment's own | Usually the chunks every step retrieved, combined: the search is filtered to the pipeline's own `knowledgeIndexName`, which holds no documents unless some were uploaded for the pipeline itself |
 
 Each fallback is logged by `genai-accelerator-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
 

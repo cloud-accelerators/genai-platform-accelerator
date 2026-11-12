@@ -31,7 +31,12 @@ export interface MultiAgentPipelineProps {
   judgeGroundingMode?: "rag" | "coherence";
   /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
   judgeConfidenceThreshold?: number;
-  /** Run the LLM-as-Judge on the answers. Defaults to true. */
+  /**
+   * Run the LLM-as-Judge on the pipeline's final answer. Defaults to true. The steps' own
+   * judge settings don't apply inside the pipeline. Turn it off when a step is an agent
+   * that uses more than its knowledge base: the judge only sees the chunks the steps
+   * retrieved, so it would score that agent's facts as unsupported.
+   */
   enableLlmJudge?: boolean;
   /** Custom judge prompt ID from Bedrock Prompt Management. */
   judgePromptId?: string;
