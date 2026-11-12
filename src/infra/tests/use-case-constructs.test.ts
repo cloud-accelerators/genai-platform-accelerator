@@ -1,0 +1,53 @@
+import * as cdk from 'aws-cdk-lib';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import { Template } from 'aws-cdk-lib/assertions';
+import { MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
+import { TEST_ENV } from './fixtures/stack-builder';
+
+// Each use case construct writes its human review setting to the registry,
+// on unless the construct turns it off
+function build(enableHitlEscalation?: boolean): Template {
+  const app = new cdk.App();
+  const stack = new cdk.Stack(app, 'TestUseCases', { env: TEST_ENV });
+  const registryTable = new dynamodb.Table(stack, 'Registry', {
+    partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+  });
+  const knowledgeBucket = new s3.Bucket(stack, 'Knowledge');
+
+  new SimpleRagUseCase(stack, 'Rag', {
+    useCaseId: 'rag-test', displayName: 'Rag', description: 'd',
+    registryTable, knowledgeBucket, enableHitlEscalation,
+  });
+  new StrandsUseCase(stack, 'Agent', {
+    useCaseId: 'agent-test', displayName: 'Agent', description: 'd',
+    systemPrompt: 'p', registryTable, enableHitlEscalation,
+    sharedEnv: { RESOURCE_PREFIX: 'accelerator', INBOUND_RAG_FN: 'accelerator-inbound-rag' },
+  });
+  new MultiAgentPipeline(stack, 'Pipeline', {
+    useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd',
+    pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
+    registryTable, enableHitlEscalation,
+  });
+  return Template.fromStack(stack);
+}
+
+const records = (template: Template): string[] =>
+  Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'))
+    .map((r) => JSON.stringify(r.Properties.Create));
+
+describe('use case constructs: human review', () => {
+  it('turn human review on by default', () => {
+    const all = records(build());
+    expect(all).toHaveLength(3);
+    for (const record of all) {
+      expect(record).toMatch(/enableHitlEscalation\\?":\{\\?"BOOL\\?":true/);
+    }
+  });
+
+  it('turn it off when enableHitlEscalation is false', () => {
+    for (const record of records(build(false))) {
+      expect(record).toMatch(/enableHitlEscalation\\?":\{\\?"BOOL\\?":false/);
+    }
+  });
+});

@@ -317,7 +317,7 @@ A `simple-rag` step also searches its own knowledge index. A step with nothing i
 
 **How a pipeline is judged.** The judge runs once, after the last step, and decides whether the pipeline's answer can be delivered:
 
-- **Whose settings apply.** The pipeline's own: `enableLlmJudge`, `judgeGroundingMode`, `judgeConfidenceThreshold`, `enableHitlEscalation` and `enableSemanticCache` come from the pipeline use case. The steps' own settings are ignored inside a pipeline; they apply only when someone asks that use case directly.
+- **Whose settings apply.** The pipeline's own, within the deployment's master switches: `enableLlmJudge`, `judgeGroundingMode`, `judgeConfidenceThreshold`, `enableHitlEscalation` and `enableSemanticCache` come from the pipeline use case. The steps' own settings are ignored inside a pipeline; they apply only when someone asks that use case directly.
 - **What it reads.** The user's original question and the last step's answer. It doesn't see the earlier steps' answers.
 - **What it checks the answer against.** The chunks every step retrieved for this request, combined into one list, with nothing to say which step found which. A `simple-rag` step adds the chunks its search returned (`ragTopK`, not its whole index). A `strands` step adds only what its knowledge base search returned, not the output of its other tools, and a step that searched nothing adds nothing.
 
@@ -504,7 +504,7 @@ It's on by default for every use case, agents included.
 | Scope | How |
 |---|---|
 | One use case | Set `enableLlmJudge` when registering it, or change it with `PUT /registry/{useCaseId}`; it takes effect on the next request. For a use case defined in CDK, set `enableLlmJudge` on its construct (`SimpleRagUseCase`, `StrandsUseCase` or `MultiAgentPipeline`) instead: a deploy writes the construct's setting back over a change made through the API |
-| The whole deployment | `enableLlmJudge` in `env.<env>.json`, applied on the next deploy, or in AppConfig to change it straight away ([configuration](../configuration.md#quality-and-hitl)). A use case's own setting overrides it |
+| The whole deployment | `enableLlmJudge` in `env.<env>.json`, applied on the next deploy, or in AppConfig to change it straight away ([configuration](../configuration.md#quality-and-hitl)). It's a master switch: off turns the judge off for every use case, even one that has it on, such as during a judge outage. On leaves each use case's own setting in charge |
 
 ```bash
 curl -X PUT https://{API_ENDPOINT}/registry/my-agent \
@@ -559,16 +559,16 @@ The confidence threshold is the lowest score a use case accepts. With human revi
 
 An answer goes to human review when all three of these hold:
 
-1. the judge is on for the use case (`enableLlmJudge`)
-2. human review is on for the use case (`enableHitlEscalation`)
+1. the judge is on for the deployment and the use case (`enableLlmJudge`)
+2. human review is on for the deployment and the use case (`enableHitlEscalation`)
 3. the judge's score is **below** the use case's confidence threshold (`judgeConfidenceThreshold`). A score at or above it passes: with a threshold of 4, an answer scored 4 is delivered and one scored 3 goes to human review
 
-The user is then told an expert will review the answer, instead of getting it. With human review off, an answer scored below the threshold is delivered anyway, with its score; either way it isn't cached. Both settings are per use case, with a deployment-wide default:
+The user is then told an expert will review the answer, instead of getting it. With human review off, an answer scored below the threshold is delivered anyway, with its score; either way it isn't cached. Where each setting is set:
 
-| Setting | Per use case | Deployment-wide default |
+| Setting | Per use case | For the whole deployment |
 |---|---|---|
-| `judgeConfidenceThreshold` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `judgeConfidenceThreshold` in `env.<env>.json`, applied on the next deploy |
-| `enableHitlEscalation` | When registering it, or with `PUT /registry/{useCaseId}`. The CDK constructs always turn it on | `enableHitlEscalation` in `env.<env>.json`, or in AppConfig to change it straight away |
+| `judgeConfidenceThreshold` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `judgeConfidenceThreshold` in `env.<env>.json`, applied on the next deploy: the default for use cases that don't set their own |
+| `enableHitlEscalation` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `enableHitlEscalation` in `env.<env>.json`, or in AppConfig to change it straight away. It's a master switch: off turns human review off for every use case, such as during knowledge base maintenance |
 
 ### Per-use-case judge prompts
 

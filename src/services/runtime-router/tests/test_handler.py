@@ -55,9 +55,11 @@ def _api_event(query: str, use_case_id: str = "default", session_id: str = None)
     }
 
 def _circuit_ok():
+    # A deployment's defaults: its switches are master switches, so tests turn
+    # features off per use case
     return {
-        "enableAI": True, "enableSemanticCache": False,
-        "enableLlmJudge": False, "enableHitlEscalation": False,
+        "enableAI": True, "enableSemanticCache": True,
+        "enableLlmJudge": True, "enableHitlEscalation": True,
         "activeModel": os.environ["BEDROCK_MODEL_ID"],
     }
 
@@ -521,3 +523,23 @@ def test_real_answer_is_cached_under_its_use_case(monkeypatch):
 def test_answer_is_cached_when_a_custom_judge_prompt_omits_answers_question(monkeypatch):
     stores = _cache_test(monkeypatch, {"score": 5, "reasoning": "ok"})
     assert len(stores) == 1
+
+
+# The deployment's judge, human review and cache switches are master switches:
+# off for the deployment is off for every use case, even one that sets its own.
+
+@pytest.mark.parametrize("name", ["enableLlmJudge", "enableHitlEscalation", "enableSemanticCache"])
+@pytest.mark.parametrize("deployment, use_case, expected", [
+    (True,  True,  True),
+    (True,  False, False),
+    (False, True,  False),
+    (False, False, False),
+    (None,  None,  True),    # neither sets it: on
+    (False, None,  False),   # a use case that doesn't set it follows the deployment
+    (None,  False, False),
+])
+def test_deployment_off_turns_a_feature_off_for_every_use_case(name, deployment, use_case, expected):
+    from handler import _effective_flags
+    global_flags = {} if deployment is None else {name: deployment}
+    uc = {} if use_case is None else {name: use_case}
+    assert _effective_flags(uc, global_flags)[name] is expected

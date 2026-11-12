@@ -64,11 +64,11 @@ export interface UseCaseDefinition {
    * serving subtly-different cached answers.
    */
   similarityThreshold?: number;
-  /** Overrides the global enableSemanticCache. */
+  /** Turns the semantic cache off for this use case; can't turn it on when the deployment has it off. */
   enableSemanticCache?: boolean;
-  /** Overrides the global enableLlmJudge. */
+  /** Turns the judge off for this use case; can't turn it on when the deployment has it off. */
   enableLlmJudge?: boolean;
-  /** Overrides the global enableHitlEscalation. */
+  /** Turns human review off for this use case; can't turn it on when the deployment has it off. */
   enableHitlEscalation?: boolean;
   /** Overrides the global enableStreaming. */
   enableStreaming?: boolean;
@@ -203,14 +203,21 @@ export interface AcceleratorConfig {
   defaultChunkStrategy: ChunkStrategy;
 
   // Feature flags
-  /** Cache validated answers by embedding similarity, scoped per use case. */
+  /**
+   * Cache validated answers by embedding similarity, scoped per use case. A master switch:
+   * off turns it off for every use case. Can be changed in AppConfig without a deploy.
+   */
   enableSemanticCache: boolean;
   /**
-   * Run LLM-as-Judge validation on every response. Meant for use cases that answer from
-   * documents; usually off for agents. Can be changed in AppConfig without a deploy.
+   * Have the judge score each answer. Meant for use cases that answer from documents;
+   * usually off for agents. A master switch: off turns it off for every use case. Can be
+   * changed in AppConfig without a deploy.
    */
   enableLlmJudge: boolean;
-  /** Escalate low-confidence responses to the human review queue. */
+  /**
+   * Send answers scored below the confidence threshold to human review. A master switch:
+   * off turns it off for every use case. Can be changed in AppConfig without a deploy.
+   */
   enableHitlEscalation: boolean;
   /** Stream Bedrock tokens over WebSocket as they are generated (simple-rag only). */
   enableStreaming: boolean;

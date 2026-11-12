@@ -38,6 +38,12 @@ export interface MultiAgentPipelineProps {
    * retrieved, so it would score that agent's facts as unsupported.
    */
   enableLlmJudge?: boolean;
+  /**
+   * Send answers the judge scores below the confidence threshold to human review.
+   * Defaults to true. When off, they're delivered anyway, with their score. Turning it
+   * off for the deployment turns it off for every use case, whatever this says.
+   */
+  enableHitlEscalation?: boolean;
   /** Custom judge prompt ID from Bedrock Prompt Management. */
   judgePromptId?: string;
   /** Judge prompt version. Defaults to "1". */
@@ -83,7 +89,7 @@ export class MultiAgentPipeline extends Construct {
       judgeGroundingMode:       { S: props.judgeGroundingMode ?? "grounded" },
       judgeConfidenceThreshold: { N: String(props.judgeConfidenceThreshold ?? 3) },
       enableLlmJudge:           { BOOL: props.enableLlmJudge ?? true },
-      enableHitlEscalation:     { BOOL: true },
+      enableHitlEscalation:     { BOOL: props.enableHitlEscalation ?? true },
       active:                   { BOOL: true },
       pipeline: {
         L: props.pipeline.map(step => ({

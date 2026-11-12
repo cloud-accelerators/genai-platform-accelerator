@@ -7,6 +7,7 @@ All fields live in `src/infra/config/env.dev.json` (copy from `env.example.json`
 **Scope legend:**
 - **Global** — deploy-time only, all use cases share the value
 - **Global → per-use-case** — global default with per-use-case override in `UseCaseDefinition`
+- **Global switch → per-use-case off** — on only when it's on for the deployment and for the use case. Turning it off for the deployment, in `env.<env>.json` or in AppConfig, turns it off for every use case at once; a use case can turn it off for itself, but not back on
 - **Global only (infra)** — cannot be per-use-case (infrastructure or auth wiring)
 
 ---
@@ -345,9 +346,9 @@ Pre-validation gates, the judge's confidence threshold, and whether an answer sc
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `enablePreValidation` | boolean | `true` | Global | Run Rekognition + Comprehend content gates on every request. Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
-| `enableLlmJudge` | boolean | `true` | Global → per-use-case | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
+| `enableLlmJudge` | boolean | `true` | Global switch → per-use-case off | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
 | `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score (1–5) a use case accepts. An answer scored below it goes to human review, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
-| `enableHitlEscalation` | boolean | `true` | Global → per-use-case | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set per use case in the registry; the CDK constructs always turn it on. Can be changed in AppConfig without a deploy |
+| `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Can be changed in AppConfig without a deploy |
 | `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. |
 | `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
 
@@ -359,7 +360,7 @@ Caches validated answers by embedding similarity within each use case, so semant
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `enableSemanticCache` | boolean | `true` | Global → per-use-case | Cache validated answers by embedding similarity, scoped per use case namespace |
+| `enableSemanticCache` | boolean | `true` | Global switch → per-use-case off | Cache validated answers by embedding similarity, scoped per use case namespace. Can be changed in AppConfig without a deploy |
 | `semanticCacheTtlSeconds` | number | `86400` | Global | How long a cached answer can be served (seconds), from when it's stored. Lower for fast-changing data (news, market data). `86400` = 24 h. An expired answer is never served; DynamoDB deletes it from the table some time later, often days later. |
 
 ---
