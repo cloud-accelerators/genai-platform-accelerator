@@ -1,6 +1,7 @@
 """Unit tests for oidc-authorizer — JWT validation and IAM policy generation."""
 
 import os
+import sys
 from unittest.mock import MagicMock, patch
 
 import jwt as pyjwt
@@ -9,11 +10,22 @@ import pytest
 os.environ.update({
     "OIDC_ISSUER_URL":              "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_Test",
     "OIDC_AUDIENCE":                "test-client-id",
+    "JWKS_CACHE_TTL_SECONDS":       "300",
     "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
     "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
 })
 
 _METHOD_ARN = "arn:aws:execute-api:eu-west-1:123456789012:abc123def/prod/GET/query"
+_COGNITO_ISSUER = "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_Test"
+
+
+@pytest.fixture(autouse=True)
+def _cognito_discovery():
+    """Every test reads the configured Cognito issuer's discovery document unless it loads its own."""
+    import handler
+    document = {"issuer": _COGNITO_ISSUER, "jwks_uri": f"{_COGNITO_ISSUER}/.well-known/jwks.json"}
+    with patch.object(handler, "_fetch_json", return_value=document):
+        yield
 _CLAIMS = {"sub": "user-001", "email": "test@example.com", "name": "Test User"}
 
 
@@ -187,3 +199,128 @@ def test_websocket_connect_without_a_token_is_unauthorized():
     mock_cls.return_value.get_signing_key_from_jwt.side_effect = pyjwt.DecodeError("no token")
     with patch("handler.PyJWKClient", mock_cls), pytest.raises(Exception, match="Unauthorized"):
         handler.handler({"methodArn": _WS_ARN, "queryStringParameters": None}, _ctx())
+
+
+# ── Discovery: each provider's real document shape ──────────────────────────
+# issuer and jwks_uri as each provider publishes them (checked 12-11-2026).
+
+_PROVIDERS = {
+    "entra-id": ("https://login.microsoftonline.com/tenant-1/v2.0",
+                 {"issuer": "https://login.microsoftonline.com/tenant-1/v2.0",
+                  "jwks_uri": "https://login.microsoftonline.com/tenant-1/discovery/v2.0/keys"}),
+    "okta-custom": ("https://example.okta.com/oauth2/default",
+                    {"issuer": "https://example.okta.com/oauth2/default",
+                     "jwks_uri": "https://example.okta.com/oauth2/default/v1/keys"}),
+    "okta-org": ("https://example.okta.com",
+                 {"issuer": "https://example.okta.com",
+                  "jwks_uri": "https://example.okta.com/oauth2/v1/keys"}),
+    "auth0": ("https://example.auth0.com",
+              {"issuer": "https://example.auth0.com/",
+               "jwks_uri": "https://example.auth0.com/.well-known/jwks.json"}),
+    "auth0-configured-with-slash": ("https://example.auth0.com/",
+                                    {"issuer": "https://example.auth0.com/",
+                                     "jwks_uri": "https://example.auth0.com/.well-known/jwks.json"}),
+    "cognito": (_COGNITO_ISSUER,
+                {"issuer": _COGNITO_ISSUER, "jwks_uri": f"{_COGNITO_ISSUER}/.well-known/jwks.json"}),
+    "google": ("https://accounts.google.com",
+               {"issuer": "https://accounts.google.com",
+                "jwks_uri": "https://www.googleapis.com/oauth2/v3/certs"}),
+}
+
+
+def _load_handler(monkeypatch, issuer_url):
+    """A fresh handler module that reads issuer_url from its environment."""
+    monkeypatch.setenv("OIDC_ISSUER_URL", issuer_url)
+    sys.modules.pop("handler", None)
+    import handler
+    return handler
+
+
+@pytest.mark.parametrize("provider", sorted(_PROVIDERS))
+def test_keys_and_issuer_come_from_the_discovery_document(monkeypatch, provider):
+    issuer_url, document = _PROVIDERS[provider]
+    handler = _load_handler(monkeypatch, issuer_url)
+    mock_cls, _ = _mock_jwks()
+    with patch.object(handler, "_fetch_json", return_value=document) as fetch, \
+         patch("handler.PyJWKClient", mock_cls), \
+         patch("handler.jwt.decode", return_value=_CLAIMS) as decode:
+        result = handler.handler(_event(), _ctx())
+    assert fetch.call_args.args[0] == f"{issuer_url.rstrip('/')}/.well-known/openid-configuration"
+    assert mock_cls.call_args.args[0] == document["jwks_uri"]
+    assert mock_cls.call_args.kwargs["lifespan"] == 300
+    assert decode.call_args.kwargs["issuer"] == document["issuer"]
+    assert result["principalId"] == "user-001"
+
+
+def test_discovery_is_read_once_per_warm_container():
+    import handler
+    mock_cls, _ = _mock_jwks()
+    with patch("handler.PyJWKClient", mock_cls), \
+         patch("handler.jwt.decode", return_value=_CLAIMS):
+        handler.handler(_event(), _ctx())
+        handler.handler(_event(), _ctx())
+    assert handler._fetch_json.call_count == 1
+    assert mock_cls.call_count == 1
+
+
+def test_a_failed_discovery_is_unauthorized_and_tried_again(monkeypatch):
+    handler = _load_handler(monkeypatch, _COGNITO_ISSUER)
+    document = {"issuer": _COGNITO_ISSUER, "jwks_uri": f"{_COGNITO_ISSUER}/.well-known/jwks.json"}
+    mock_cls, _ = _mock_jwks()
+    with patch.object(handler, "_fetch_json", side_effect=[OSError("timed out"), document]) as fetch, \
+         patch("handler.PyJWKClient", mock_cls), \
+         patch("handler.jwt.decode", return_value=_CLAIMS):
+        with pytest.raises(Exception, match="Unauthorized"):
+            handler.handler(_event(), _ctx())
+        result = handler.handler(_event(), _ctx())
+    assert fetch.call_count == 2
+    assert result["principalId"] == "user-001"
+
+
+def test_an_issuer_that_does_not_match_the_configured_one_is_unauthorized(monkeypatch):
+    handler = _load_handler(monkeypatch, "https://login.microsoftonline.com/tenant-1/v2.0")
+    document = {"issuer": "https://login.microsoftonline.com/tenant-2/v2.0",
+                "jwks_uri": "https://login.microsoftonline.com/tenant-2/discovery/v2.0/keys"}
+    mock_cls, _ = _mock_jwks()
+    with patch.object(handler, "_fetch_json", return_value=document), \
+         patch("handler.PyJWKClient", mock_cls), \
+         pytest.raises(Exception, match="Unauthorized"):
+        handler.handler(_event(), _ctx())
+    mock_cls.assert_not_called()
+
+
+def test_the_entra_id_common_endpoint_is_refused(monkeypatch):
+    # "common" publishes a placeholder issuer that no token carries
+    handler = _load_handler(monkeypatch, "https://login.microsoftonline.com/common/v2.0")
+    document = {"issuer": "https://login.microsoftonline.com/{tenantid}/v2.0",
+                "jwks_uri": "https://login.microsoftonline.com/common/discovery/v2.0/keys"}
+    with patch.object(handler, "_fetch_json", return_value=document), \
+         pytest.raises(Exception, match="Unauthorized"):
+        handler.handler(_event(), _ctx())
+
+
+def test_a_document_without_an_https_jwks_uri_is_unauthorized(monkeypatch):
+    handler = _load_handler(monkeypatch, _COGNITO_ISSUER)
+    mock_cls, _ = _mock_jwks()
+    with patch.object(handler, "_fetch_json", return_value={"issuer": _COGNITO_ISSUER}), \
+         patch("handler.PyJWKClient", mock_cls), \
+         pytest.raises(Exception, match="Unauthorized"):
+        handler.handler(_event(), _ctx())
+    mock_cls.assert_not_called()
+
+
+def test_an_issuer_url_that_is_not_https_is_never_fetched(monkeypatch):
+    handler = _load_handler(monkeypatch, "http://idp.example.com")
+    with patch.object(handler, "_fetch_json") as fetch, \
+         pytest.raises(Exception, match="Unauthorized"):
+        handler.handler(_event(), _ctx())
+    fetch.assert_not_called()
+
+
+
+def test_fetch_json_refuses_anything_but_https(monkeypatch):
+    handler = _load_handler(monkeypatch, _COGNITO_ISSUER)   # a fresh module, so the real _fetch_json
+    with patch("handler.urllib.request.urlopen") as urlopen, \
+         pytest.raises(ValueError, match="isn't https"):
+        handler._fetch_json("file:///etc/passwd")
+    urlopen.assert_not_called()

@@ -1,5 +1,5 @@
 """
-OIDC Authorizer Lambda — validates JWTs for API Gateway against the issuer's JWKS.
+OIDC Authorizer Lambda — validates JWTs for API Gateway against the issuer's published keys.
 
 Deployed twice from this code:
   - as the REST API's token authorizer in the oidc auth mode, reading the
@@ -10,13 +10,22 @@ Deployed twice from this code:
     the user pool and the audience its app client, so it accepts the same ID
     token as the REST API.
 
+On a cold start it reads the issuer's OpenID Connect discovery document
+({issuer}/.well-known/openid-configuration) to find where the signing keys are
+(jwks_uri) and the issuer exactly as tokens state it. Providers publish keys in
+different places (Entra ID at .../discovery/v2.0/keys, Okta at .../v1/keys,
+Cognito and Auth0 at .../.well-known/jwks.json), and some issuers end in a slash
+(Auth0), so neither can be derived from the configured URL.
+
 Validates the JWT's signature, audience and issuer, then returns an Allow policy
 for every route on the API so API Gateway can cache it. The sub, email and name
 claims are passed to downstream Lambdas in requestContext.authorizer. Any
 missing, invalid or expired token gets a 401.
 """
 
+import json
 import os
+import urllib.request
 
 import jwt
 from aws_lambda_powertools import Logger, Tracer
@@ -25,21 +34,55 @@ from jwt import PyJWKClient
 logger = Logger()
 tracer = Tracer()
 
-ISSUER   = os.environ["OIDC_ISSUER_URL"].rstrip("/")
-AUDIENCE = os.environ["OIDC_AUDIENCE"]
+ISSUER_URL = os.environ["OIDC_ISSUER_URL"]
+AUDIENCE   = os.environ["OIDC_AUDIENCE"]
+# How long fetched signing keys are reused before they're fetched again (oidcJwksCacheTtlSeconds)
+KEYS_CACHE_SECONDS = int(os.environ["JWKS_CACHE_TTL_SECONDS"])
 
-# Module-level client — JWKS keys cached across warm invocations
+# Well inside the function's 10-second timeout
+_FETCH_TIMEOUT_SECONDS = 5
+
+# Read from the discovery document once per warm container; the key client
+# caches the signing keys. A failed discovery isn't cached, so the next
+# invocation tries again.
+_issuer: str | None = None
 _jwks_client: PyJWKClient | None = None
 
 
-def _get_jwks_client() -> PyJWKClient:
-    global _jwks_client
+class DiscoveryError(Exception):
+    """The issuer's discovery document couldn't be read, or doesn't match the configured issuer."""
+
+
+def _fetch_json(url: str) -> dict:
+    # Only https, so no file: or custom scheme can be opened
+    if not url.startswith("https://"):
+        raise ValueError(f"refusing to fetch a URL that isn't https: {url!r}")
+    with urllib.request.urlopen(url, timeout=_FETCH_TIMEOUT_SECONDS) as response:  # nosec B310
+        return json.load(response)
+
+
+def _discover() -> tuple[str, PyJWKClient]:
+    """The issuer as tokens state it, and a key client for its jwks_uri."""
+    global _issuer, _jwks_client
     if _jwks_client is None:
-        _jwks_client = PyJWKClient(
-            f"{ISSUER}/.well-known/jwks.json",
-            cache_keys=True,
-        )
-    return _jwks_client
+        if not ISSUER_URL.startswith("https://"):
+            raise DiscoveryError(f"OIDC_ISSUER_URL must start with https://, got {ISSUER_URL!r}")
+        url = f"{ISSUER_URL.rstrip('/')}/.well-known/openid-configuration"
+        try:
+            document = _fetch_json(url)
+        except Exception as exc:
+            raise DiscoveryError(f"couldn't read {url}: {exc}") from exc
+        issuer, jwks_uri = document.get("issuer") or "", document.get("jwks_uri") or ""
+        # The configured URL may differ from the issuer only by a trailing slash;
+        # anything else is a mistyped issuer, or the wrong one.
+        if issuer.rstrip("/") != ISSUER_URL.rstrip("/"):
+            raise DiscoveryError(f"the discovery document's issuer {issuer!r} isn't OIDC_ISSUER_URL {ISSUER_URL!r}")
+        if not jwks_uri.startswith("https://"):
+            raise DiscoveryError(f"the discovery document has no https jwks_uri: {jwks_uri!r}")
+        _jwks_client = PyJWKClient(jwks_uri, cache_keys=True, lifespan=KEYS_CACHE_SECONDS,
+                                   timeout=_FETCH_TIMEOUT_SECONDS)
+        _issuer = issuer
+    return _issuer, _jwks_client
 
 
 @tracer.capture_lambda_handler
@@ -54,18 +97,23 @@ def handler(event, context):
     method_arn = event["methodArn"]
 
     try:
-        client = _get_jwks_client()
+        issuer, client = _discover()
         signing_key = client.get_signing_key_from_jwt(token)
         claims = jwt.decode(
             token,
             signing_key.key,
             algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"],
             audience=AUDIENCE,
-            issuer=ISSUER,
+            issuer=issuer,
         )
         principal = claims.get("sub", "unknown")
         logger.info("Token validated", extra={"principal": principal})
         return _build_policy(principal, "Allow", method_arn, claims)
+
+    except DiscoveryError as exc:
+        # A configuration or provider problem, not a bad token: every caller is refused until it's fixed
+        logger.error("OIDC discovery failed", extra={"error": str(exc)})
+        raise Exception("Unauthorized")
 
     except jwt.ExpiredSignatureError:
         logger.warning("Token expired")

@@ -372,7 +372,10 @@ export interface AcceleratorConfig {
    *   api-key  — API Gateway usage plans + API keys (partner/M2M integrations)
    */
   authMode: "cognito" | "oidc" | "iam" | "api-key";
-  /** OIDC issuer URL, e.g. "https://login.microsoftonline.com/{tenant}/v2.0". Required when authMode=oidc. */
+  /**
+   * OIDC issuer URL exactly as the provider states it (the `issuer` in its discovery document),
+   * e.g. "https://login.microsoftonline.com/{tenant}/v2.0" with a tenant ID, not "common". Required when authMode=oidc.
+   */
   oidcIssuerUrl?: string;
   /** Expected `aud` claim — usually the API's app registration client ID. Required when authMode=oidc. */
   oidcAudience?: string;

@@ -694,6 +694,12 @@ describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
     });
   });
 
+  it('refuses an OIDC issuer URL that is not https', () => {
+    expect(() => build({
+      authMode: 'oidc', oidcIssuerUrl: 'http://login.example.com/tenant/v2.0', oidcAudience: 'api-client',
+    })).toThrow(/must start with https:\/\//);
+  });
+
   it('has no WebSocket API in api-key auth mode', () => {
     expect(wsApis(build({ authMode: 'api-key' }))).toBe(0);
   });
