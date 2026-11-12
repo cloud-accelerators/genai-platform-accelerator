@@ -232,15 +232,14 @@ The teardown script deletes it too, when it removes a deployment.
 
 ## MCP server secrets
 
-If `MCP_SERVERS` in config includes servers with `${ENV_VAR}` header references, add the corresponding secret environment variables to the AgentCore Runtime in `src/infra/lib/stacks/orchestration.ts` before deploying:
+**Prefer an AgentCore Gateway** for tools that need credentials. The Gateway holds them, and the container signs in to it with its runtime role, so no secret goes in the container ([AgentCore Gateway](../architecture/agentcore.md#agentcore-gateway)).
+
+For an MCP server connected directly through `mcpServers`, header values of the form `${ENV_VAR}` are read from the container's environment at startup. Add each such variable to the AgentCore Runtime's `environmentVariables` in `src/infra/lib/stacks/orchestration.ts`, next to `MCP_SERVERS`, then deploy the Orchestration stack:
 
 ```typescript
-environmentVariables: {
-  ...sharedEnv,
-  INBOUND_RAG_FN: "genai-accelerator-inbound-rag",
-  MCP_SERVERS: JSON.stringify(props.config.mcpServers ?? []),
-  MY_MCP_API_KEY: "arn:aws:secretsmanager:...",  // or direct value for non-secrets
-},
+        MCP_SERVERS: JSON.stringify(config.mcpServers ?? []),
+        MY_MCP_API_KEY: "...",   // read by a header written "${MY_MCP_API_KEY}"
 ```
 
-For actual secrets, use AWS Secrets Manager and inject via the AgentCore Runtime's secrets configuration rather than plain environment variables.
+Environment variables are visible to anyone who can read the Runtime's configuration, and AgentCore allows 50 of them. For a real secret, keep it in AWS Secrets Manager. The container doesn't read Secrets Manager today, so that needs a small change to `agentcore_handler.py` and `secretsmanager:GetSecretValue` on the secret for the runtime role; a Gateway needs neither.
+

@@ -32,7 +32,7 @@ The platform is designed to sit on top of an existing AWS Landing Zone. The foll
 
 ## Secrets and sensitive values
 
-The platform is designed to avoid application-level secrets wherever possible by using IAM roles throughout. Every AWS service call — Bedrock, DynamoDB, S3, S3 Vectors, OpenSearch Serverless (SigV4), SQS, SNS, AppConfig, AgentCore — is authenticated via the Lambda execution role.
+The platform is designed to avoid application-level secrets wherever possible by using IAM roles throughout. Every AWS service call — Bedrock, DynamoDB, S3, S3 Vectors, OpenSearch Serverless (SigV4), SQS, SNS, AppConfig, AgentCore — is authenticated via the Lambda execution role, or the AgentCore Runtime's role for the shared Strands container. Agent tools behind an AgentCore Gateway keep their credentials in the Gateway: the container signs in to it with its runtime role, so no tool secret is in the container. MCP servers connected directly (`mcpServers`) take any secrets from the container's environment instead ([MCP server secrets](runbooks/agentcore-container-deployment.md#mcp-server-secrets)).
 
 The three places where sensitive values do exist:
 
