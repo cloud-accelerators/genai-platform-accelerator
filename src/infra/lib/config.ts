@@ -390,11 +390,11 @@ export interface AcceleratorConfig {
 
   /**
    * AgentCore Gateway ID — if set, the shared Strands container connects to the
-   * Gateway's MCP endpoint at startup, signing in with its runtime role, and gives
-   * agents its tools alongside any mcpServers[]. The Gateway must use IAM inbound
-   * authorization. Tools added to the Gateway reach agents when the container next
-   * starts, with no CDK change. Create the Gateway in the console or with the API,
-   * then paste its ID here.
+   * Gateway's MCP endpoint, signing in with its runtime role, and gives agents its
+   * tools alongside any mcpServers[]. The Gateway must use IAM inbound authorization.
+   * The container re-reads the tool list every 5 minutes (every 30 seconds while it
+   * has none), so tools added to the Gateway reach agents with no CDK change or
+   * restart. Create the Gateway in the console or with the API, then paste its ID here.
    */
   agentcoreGatewayId?: string;
 

@@ -146,64 +146,92 @@ class _Page(list):
         self.pagination_token = token
 
 
-class TestConnectGateway:
-    def test_no_gateway_is_noop(self, handler_mod, monkeypatch):
-        monkeypatch.delenv("AGENTCORE_GATEWAY_ID", raising=False)
-        handler_mod._mcp_tools.clear()
-        handler_mod._active_mcp_clients.clear()
-        with patch("src.agentcore_handler.MCPClient") as mcp_client:
-            handler_mod._connect_gateway()
-        mcp_client.assert_not_called()
-        assert handler_mod._mcp_tools == []
+class TestGatewayTools:
+    """The Gateway's tools: read at startup, then again while agents run."""
 
-    def test_gateway_tools_are_added_from_every_page(self, handler_mod, monkeypatch):
+    @pytest.fixture(autouse=True)
+    def _clean(self, handler_mod, monkeypatch):
         monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "tools-abc123")
         monkeypatch.setenv("AWS_REGION", "eu-west-2")
+        handler_mod._gateway.update(client=None, tools=[], listed_at=None)
+        self.now = [1000.0]
+        monkeypatch.setattr(handler_mod.time, "monotonic", lambda: self.now[0])
+
+    def test_no_gateway_means_no_tools_and_no_connection(self, handler_mod, monkeypatch):
+        monkeypatch.delenv("AGENTCORE_GATEWAY_ID")
+        with patch("src.agentcore_handler.MCPClient") as mcp_client:
+            handler_mod._connect_gateway()
+            assert handler_mod._gateway_tools() == []
+        mcp_client.assert_not_called()
+
+    def test_startup_reads_the_tools_from_every_page(self, handler_mod):
         one, two, three = MagicMock(), MagicMock(), MagicMock()
         client = MagicMock()
         client.list_tools_sync.side_effect = [_Page([one, two], "next"), _Page([three])]
-        handler_mod._mcp_tools.clear()
-        handler_mod._active_mcp_clients.clear()
-
         with patch("src.agentcore_handler.MCPClient", return_value=client):
             handler_mod._connect_gateway()
-
-        assert handler_mod._mcp_tools == [one, two, three]
+        assert handler_mod._gateway["tools"] == [one, two, three]
         assert client.list_tools_sync.call_args_list[1].kwargs["pagination_token"] == "next"
-        assert handler_mod._active_mcp_clients == [client]
 
-    def test_gateway_tools_sit_alongside_mcp_servers(self, handler_mod, monkeypatch):
-        monkeypatch.setenv("MCP_SERVERS", json.dumps([{"name": "srv", "url": "http://mcp/sse"}]))
-        monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "tools-abc123")
-        server_tool, gateway_tool = MagicMock(), MagicMock()
-        server_client, gateway_client = MagicMock(), MagicMock()
-        server_client.list_tools_sync.return_value = [server_tool]
-        gateway_client.list_tools_sync.return_value = _Page([gateway_tool])
-        handler_mod._mcp_tools.clear()
-        handler_mod._active_mcp_clients.clear()
-
-        with patch("src.agentcore_handler.MCPClient", side_effect=[server_client, gateway_client]), \
-             patch("src.agentcore_handler.sse_client"):
-            handler_mod._connect_mcp_servers()
-            handler_mod._connect_gateway()
-
-        assert handler_mod._mcp_tools == [server_tool, gateway_tool]
-
-    def test_failed_gateway_does_not_abort_startup(self, handler_mod, monkeypatch):
-        monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "tools-abc123")
+    def test_tools_missing_at_startup_are_read_again_soon(self, handler_mod):
+        # The Gateway's targets can still be starting when the container starts
+        tool = MagicMock()
         client = MagicMock()
-        client.__enter__.side_effect = PermissionError("AccessDenied")
-        handler_mod._mcp_tools.clear()
-        handler_mod._active_mcp_clients.clear()
-
+        client.list_tools_sync.side_effect = [_Page([]), _Page([tool])]
         with patch("src.agentcore_handler.MCPClient", return_value=client):
             handler_mod._connect_gateway()
+            assert handler_mod._gateway_tools() == []          # too soon to try again
+            self.now[0] += handler_mod._GATEWAY_RETRY_SECONDS
+            assert handler_mod._gateway_tools() == [tool]
 
-        assert handler_mod._mcp_tools == []
+    def test_tools_are_read_again_every_five_minutes(self, handler_mod):
+        old, new = MagicMock(), MagicMock()
+        client = MagicMock()
+        client.list_tools_sync.side_effect = [_Page([old]), _Page([new])]
+        with patch("src.agentcore_handler.MCPClient", return_value=client):
+            handler_mod._connect_gateway()
+            self.now[0] += handler_mod._GATEWAY_REFRESH_SECONDS - 1
+            assert handler_mod._gateway_tools() == [old]
+            self.now[0] += 1
+            assert handler_mod._gateway_tools() == [new]
+        assert client.__enter__.call_count == 1                # one session throughout
+
+    def test_a_failure_drops_the_session_and_the_next_try_reconnects(self, handler_mod):
+        tool = MagicMock()
+        broken, working = MagicMock(), MagicMock()
+        broken.list_tools_sync.side_effect = ConnectionError("reset")
+        working.list_tools_sync.return_value = _Page([tool])
+        with patch("src.agentcore_handler.MCPClient", side_effect=[broken, working]):
+            handler_mod._connect_gateway()                       # doesn't raise
+            assert handler_mod._gateway["client"] is None
+            broken.__exit__.assert_called_once()
+            self.now[0] += handler_mod._GATEWAY_RETRY_SECONDS
+            assert handler_mod._gateway_tools() == [tool]
 
     def test_gateway_url(self, handler_mod):
         assert (handler_mod._gateway_url("tools-abc123", "eu-west-2")
                 == "https://tools-abc123.gateway.bedrock-agentcore.eu-west-2.amazonaws.com/mcp")
+
+    def test_agent_gets_the_gateway_tools_alongside_the_mcp_servers(self, handler_mod):
+        from fastapi.testclient import TestClient
+        server_tool, gateway_tool = MagicMock(), MagicMock()
+        handler_mod._mcp_tools[:] = [server_tool]
+        result = MagicMock()
+        result.__str__ = lambda self: "ok"
+        result.metrics.accumulated_usage = {"inputTokens": 1, "outputTokens": 1}
+
+        def refresh():   # stands in for reading the Gateway, with no network call
+            handler_mod._gateway.update(tools=[gateway_tool], listed_at=self.now[0])
+
+        with patch("src.agentcore_handler._refresh_gateway_tools", side_effect=refresh), \
+             patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"), \
+             TestClient(handler_mod.app) as client:
+            MockAgent.return_value.return_value = result
+            client.post("/invocations", json={"query": "test"})
+            tools = MockAgent.call_args.kwargs["tools"]
+        handler_mod._mcp_tools.clear()
+        assert tools[1:] == [server_tool, gateway_tool]
 
 
 class TestGatewaySigV4:

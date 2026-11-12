@@ -24,15 +24,18 @@ MCP servers:
   that server's tools are simply absent and the error is logged.
 
 AgentCore Gateway:
-  Set AGENTCORE_GATEWAY_ID to connect to that Gateway's MCP endpoint at startup as
-  well, signing each request with the runtime role (SigV4), so the Gateway must use
-  IAM inbound authorization. Its tools are added alongside the MCP servers'. Tools
-  added to the Gateway later reach the agent when the container next starts.
+  Set AGENTCORE_GATEWAY_ID to connect to that Gateway's MCP endpoint as well, signing
+  each request with the runtime role (SigV4), so the Gateway must use IAM inbound
+  authorization. Its tools are added alongside the MCP servers'. The tool list is
+  read at startup and again when an agent runs: every 30 seconds while there are no
+  tools (the Gateway or its targets may still be starting), and every 5 minutes after,
+  so tools added to the Gateway reach agents without a restart.
 """
 import json
 import logging
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 
 import boto3
@@ -48,6 +51,10 @@ from strands import Agent, tool
 from strands.models.bedrock import BedrockModel
 from strands.tools.mcp import MCPClient
 
+# Uvicorn configures only its own loggers; without this, this module's info
+# messages (such as gateway_connected) never reach the Runtime's log
+logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
+                    format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 _lambda_client = boto3.client("lambda")
@@ -55,6 +62,11 @@ _lambda_client = boto3.client("lambda")
 # MCP state — populated once at container startup, shared across all requests
 _mcp_tools: list = []
 _active_mcp_clients: list[MCPClient] = []
+
+# Gateway state — the session and its tools, re-read while agents run (_gateway_tools)
+_GATEWAY_REFRESH_SECONDS = 300
+_GATEWAY_RETRY_SECONDS = 30
+_gateway: dict = {"client": None, "tools": [], "listed_at": None}
 
 
 # ── MCP helpers ───────────────────────────────────────────────────────────────
@@ -64,7 +76,7 @@ def _parse_mcp_servers() -> list[dict]:
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        logger.error("mcp_servers_json_invalid", extra={"raw": raw[:200]})
+        logger.error("mcp_servers_json_invalid raw=%s", raw[:200])
         return []
 
 
@@ -88,10 +100,9 @@ def _connect_mcp_servers() -> None:
             tools = client.list_tools_sync()
             _active_mcp_clients.append(client)
             _mcp_tools.extend(tools)
-            logger.info("mcp_server_connected",
-                        extra={"server": name, "tool_count": len(tools)})
+            logger.info("mcp_server_connected server=%s tool_count=%d", name, len(tools))
         except Exception:
-            logger.exception("mcp_server_connection_failed", extra={"server": name})
+            logger.exception("mcp_server_connection_failed server=%s", name)
 
 
 # The service name AgentCore Gateway expects in a SigV4 signature
@@ -133,23 +144,54 @@ def _list_all_tools(client: MCPClient) -> list:
             return tools
 
 
-def _connect_gateway() -> None:
+def _refresh_gateway_tools() -> None:
+    """Read the Gateway's tools, connecting first if there's no session.
+
+    A failure is logged and leaves the agent without the Gateway's tools until the
+    next try; a broken session is dropped so the next try reconnects.
+    """
     gateway_id = os.environ.get("AGENTCORE_GATEWAY_ID", "")
     if not gateway_id:
         return
     region = os.environ.get("AWS_REGION", "eu-west-1")
     url = _gateway_url(gateway_id, region)
     try:
-        client = MCPClient(lambda: streamable_http_client(
-            url, http_client=create_mcp_http_client(auth=_GatewaySigV4(region))))
-        client.__enter__()
-        tools = _list_all_tools(client)
-        _active_mcp_clients.append(client)
-        _mcp_tools.extend(tools)
-        logger.info("gateway_connected", extra={"gateway_id": gateway_id, "tool_count": len(tools)})
+        if _gateway["client"] is None:
+            client = MCPClient(lambda: streamable_http_client(
+                url, http_client=create_mcp_http_client(auth=_GatewaySigV4(region))))
+            client.__enter__()
+            _gateway["client"] = client
+        _gateway["tools"] = _list_all_tools(_gateway["client"])
+        logger.info("gateway_connected gateway_id=%s tool_count=%d", gateway_id, len(_gateway["tools"]))
     except Exception:
-        # The container still starts, without the Gateway's tools
-        logger.exception("gateway_connection_failed", extra={"gateway_id": gateway_id})
+        logger.exception("gateway_connection_failed gateway_id=%s", gateway_id)
+        _close_gateway()
+    finally:
+        _gateway["listed_at"] = time.monotonic()
+
+
+def _connect_gateway() -> None:
+    """Read the Gateway's tools at startup; agents read them again later."""
+    _refresh_gateway_tools()
+
+
+def _gateway_tools() -> list:
+    """The Gateway's tools, re-read when they're due: soon while there are none, else every 5 minutes."""
+    if not os.environ.get("AGENTCORE_GATEWAY_ID"):
+        return []
+    wait = _GATEWAY_REFRESH_SECONDS if _gateway["tools"] else _GATEWAY_RETRY_SECONDS
+    if _gateway["listed_at"] is None or time.monotonic() - _gateway["listed_at"] >= wait:
+        _refresh_gateway_tools()
+    return _gateway["tools"]
+
+
+def _close_gateway() -> None:
+    client, _gateway["client"] = _gateway["client"], None
+    if client is not None:
+        try:
+            client.__exit__(None, None, None)
+        except Exception:
+            pass
 
 
 def _disconnect_mcp_servers() -> None:
@@ -158,6 +200,7 @@ def _disconnect_mcp_servers() -> None:
             client.__exit__(None, None, None)
         except Exception:
             pass
+    _close_gateway()
 
 
 # ── FastAPI app ───────────────────────────────────────────────────────────────
@@ -243,7 +286,7 @@ async def invocations(request: Request) -> JSONResponse:
         retrieved: list[dict] = []
         agent = Agent(
             model=BedrockModel(model_id=model_id, **model_kwargs),
-            tools=[_search_tool(use_case_cfg, retrieved), *_mcp_tools],
+            tools=[_search_tool(use_case_cfg, retrieved), *_mcp_tools, *_gateway_tools()],
             system_prompt=_system_prompt(use_case_cfg, long_term_memories),
         )
 
