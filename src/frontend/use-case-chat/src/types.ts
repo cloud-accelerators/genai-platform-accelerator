@@ -5,6 +5,10 @@ export interface UseCase {
   description?: string;
   runtime: 'simple-rag' | 'strands' | 'pipeline';
   active: boolean;
+  /** Up to 4 example questions to offer when a conversation starts. */
+  suggestedQuestions?: string[];
+  /** false: people don't ask it directly, such as a pipeline-only step, so it isn't offered. */
+  userFacing?: boolean;
 }
 
 /** Response from POST /query. */

@@ -87,6 +87,12 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "hr-assistant",
       displayName: "HR Policy Assistant",
       description: "Answers questions about HR policies, annual leave, and employee benefits",
+      suggestedQuestions: [
+        "How many days of annual leave do I get?",
+        "Can I carry unused leave into next year?",
+        "When do I need a doctor's certificate for sick leave?",
+        "How many days a week can I work remotely?",
+      ],
       category:    "HR",
 
       // Use the CDK-managed versioned prompt above.
@@ -119,6 +125,11 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "research-assistant",
       displayName: "Research Assistant",
       description: "Synthesises answers from multiple knowledge base sources",
+      suggestedQuestions: [
+        "Compare the leave a primary carer and a secondary carer get.",
+        "What do I need to do before taking parental leave?",
+        "How are performance reviews linked to pay?",
+      ],
       category:    "Research",
 
       handlerPath: "../services/use-cases/research-assistant",
@@ -147,6 +158,9 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "hr-summarizer",
       displayName: "HR Summary Formatter",
       description: "Reformats a draft HR answer as a concise, professional employee response",
+      // A step of hr-policy-with-summary: it needs a draft answer to reformat, so
+      // people don't ask it directly; apps leave it out of their lists
+      userFacing: false,
       category:    "HR",
 
       systemPrompt: [
@@ -177,6 +191,10 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "hr-policy-with-summary",
       displayName: "HR Policy Q&A with Summary",
       description: "Retrieves the HR policy answer then reformats it as a polished employee response",
+      suggestedQuestions: [
+        "How much parental leave does a primary carer get?",
+        "What happens if I submit an expense claim late?",
+      ],
       category:    "HR",
 
       pipeline: [
@@ -210,6 +228,11 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "general-assistant",
       displayName: "General Assistant",
       description: "Answers general workplace questions from the model's own knowledge",
+      suggestedQuestions: [
+        "How do I give constructive feedback to a colleague?",
+        "What makes a good one-to-one meeting with my manager?",
+        "How can I run a shorter, more useful meeting?",
+      ],
       category:    "General",
 
       systemPrompt: [

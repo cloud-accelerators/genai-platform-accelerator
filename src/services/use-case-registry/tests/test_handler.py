@@ -467,7 +467,8 @@ def test_other_callers_see_only_the_public_fields(monkeypatch, path):
                               **_caller("reviewers")}, MagicMock())
     body = json.loads(result["body"])
     item = body["useCases"][0] if path is None else body
-    assert set(item) == set(handler.PUBLIC_FIELDS)
+    # Only public fields, and every public field the record has
+    assert set(item) == set(handler.PUBLIC_FIELDS) & set(_FULL_ITEM)
     assert "systemPrompt" not in item
 
 
@@ -591,3 +592,50 @@ def test_names_are_for_administrators_only(monkeypatch):
     result = handler.handler({"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-assistant"},
                               **_caller("reviewers")}, MagicMock())
     assert "updatedByName" not in json.loads(result["body"])
+
+
+# ── Chat UI fields: suggestedQuestions and userFacing ────────────────────────────
+
+@pytest.mark.parametrize("value", [
+    ["How many days of annual leave do I get?"],
+    ["a", "b", "c", "d"],
+    [],
+])
+def test_suggested_questions_are_accepted(value):
+    from handler import _validate_settings
+    assert _validate_settings({"suggestedQuestions": value}) is None
+
+
+@pytest.mark.parametrize("value", [
+    "How many days?",                 # not a list
+    ["a", "b", "c", "d", "e"],        # too many
+    [""],                             # empty question
+    ["x" * 201],                      # too long
+    [42],                             # not text
+])
+def test_bad_suggested_questions_are_refused(value):
+    from handler import _validate_settings
+    assert "suggestedQuestions must be a list of up to 4 questions" in _validate_settings({"suggestedQuestions": value})
+
+
+def test_user_facing_must_be_true_or_false():
+    from handler import _validate_settings
+    assert _validate_settings({"userFacing": False}) is None
+    assert _validate_settings({"userFacing": "no"}) == "userFacing must be true or false"
+
+
+def test_chat_fields_are_stored_and_shown_to_everyone(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch)
+    body = {"useCaseId": "hr-step", "runtime": "simple-rag", "userFacing": False,
+            "suggestedQuestions": ["How many days of annual leave do I get?"]}
+    handler.handler({"httpMethod": "POST", "body": json.dumps(body), **_caller("admins")}, MagicMock())
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["userFacing"] is False
+    assert item["suggestedQuestions"] == ["How many days of annual leave do I get?"]
+    _registry(monkeypatch, item)
+    result = handler.handler({"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-step"},
+                              **_caller(None)}, MagicMock())
+    public = json.loads(result["body"])
+    assert public["userFacing"] is False
+    assert public["suggestedQuestions"] == ["How many days of annual leave do I get?"]

@@ -9,12 +9,8 @@ interface Props {
   onSignOut: () => void;
 }
 
-const SUGGESTIONS = [
-  'Summarise the key financial highlights from last quarter.',
-  'What were the main drivers of operating cost variance this year?',
-  'What is our current capital allocation policy?',
-  'Give me a summary of the latest board-approved budget.',
-];
+// Shown when a use case has no description of its own
+const DEFAULT_WELCOME = 'Ask a question to get started.';
 
 let msgCounter = 0;
 function nextId() {
@@ -185,6 +181,9 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
   }
 
   const showWelcome = messages.length === 0 && !isThinking;
+  // The welcome text and suggested questions come from the use case's registry record
+  const selected = useCases.find(uc => uc.useCaseId === selectedUseCaseId);
+  const suggestions = selected?.suggestedQuestions ?? [];
 
   return (
     <div id="screen-chat" className="screen">
@@ -256,17 +255,16 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
           <div className="welcome-message">
             <div className="welcome-icon">💬</div>
             <h2>How can I help?</h2>
-            <p>
-              Ask me about financial reports, budget variances, policy documents, or any business
-              data in the knowledge base.
-            </p>
-            <div className="suggested-queries">
-              {SUGGESTIONS.map(q => (
-                <button key={q} className="suggestion" onClick={() => handleSuggestion(q)}>
-                  {q}
-                </button>
-              ))}
-            </div>
+            <p>{selected?.description || DEFAULT_WELCOME}</p>
+            {suggestions.length > 0 && (
+              <div className="suggested-queries">
+                {suggestions.map(q => (
+                  <button key={q} className="suggestion" onClick={() => handleSuggestion(q)}>
+                    {q}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

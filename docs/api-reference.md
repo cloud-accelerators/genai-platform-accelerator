@@ -144,7 +144,7 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 
 A field with the wrong type or an unknown value is rejected with `400`, naming the field.
 
-Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime` and `active`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
+Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime`, `active`, `suggestedQuestions` and `userFacing`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
 
 **Fields.** Only `useCaseId` and `runtime` are required, and `pipeline` for a pipeline. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one.
 
@@ -152,7 +152,9 @@ Only administrators may register, change or deregister a use case. Administrator
 |---|---|---|---|
 | `useCaseId` | string | — | The use case's ID, such as `hr-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
 | `runtime` | `simple-rag` \| `strands` \| `pipeline` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)) |
-| `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry |
+| `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
+| `suggestedQuestions` | list of up to 4 strings, each 1–200 characters | none | Example questions a chat UI offers when a conversation starts |
+| `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
 | `systemPrompt` | string | — | The model's instructions, written inline |
 | `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
 | `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |

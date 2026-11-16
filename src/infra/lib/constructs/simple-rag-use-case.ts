@@ -2,10 +2,10 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import { Construct } from "constructs";
-import { JudgeGroundingMode, registerUseCase } from "./use-case-registry-entry";
+import { JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseListingProps } from "./use-case-registry-entry";
 
 /** Props for {@link SimpleRagUseCase}. */
-export interface SimpleRagUseCaseProps {
+export interface SimpleRagUseCaseProps extends UseCaseListingProps {
   /**
    * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
    * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
@@ -121,6 +121,7 @@ export class SimpleRagUseCase extends Construct {
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.dailyTokenBudget)  item["dailyTokenBudget"]  = { N: String(props.dailyTokenBudget) };
 
+    Object.assign(item, listingAttributes(props.useCaseId, props));
     registerUseCase(this, props.registryTable, props.useCaseId, item);
 
     // Upload seed documents to S3 on deploy so the ingestion Lambda processes them

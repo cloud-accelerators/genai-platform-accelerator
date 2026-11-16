@@ -26,6 +26,9 @@ const HR: UseCase = {
   updatedBy: 'bob',
 };
 
+const PIPELINE: UseCase = { useCaseId: 'hr-pipeline', displayName: 'HR pipeline', runtime: 'pipeline' };
+const AGENT: UseCase = { useCaseId: 'general-assistant', displayName: 'General Assistant', runtime: 'strands' };
+
 describe('UseCaseList', () => {
   const showToast = vi.fn();
 
@@ -69,7 +72,10 @@ describe('UseCaseForm', () => {
   const showToast = vi.fn();
   const onDone = vi.fn();
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCases).mockResolvedValue([HR, PIPELINE, AGENT]);
+  });
 
   it('registers a use case with the form fields and the JSON settings', async () => {
     vi.mocked(createUseCase).mockResolvedValue(HR);
@@ -152,3 +158,93 @@ describe('API refusals', () => {
     expect(await refusal(message)).toBe(message);
   });
 });
+
+describe('UseCaseForm: runtimes, steps and chat listing', () => {
+  const showToast = vi.fn();
+  const onDone = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCases).mockResolvedValue([HR, PIPELINE, AGENT]);
+    vi.mocked(createUseCase).mockResolvedValue(HR);
+    vi.mocked(updateUseCase).mockResolvedValue({});
+  });
+
+  function newForm() {
+    render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'new-one' } });
+  }
+
+  it('registers a strands agent in its own Lambda, or in the shared container by default', async () => {
+    newForm();
+    fireEvent.change(screen.getByLabelText('Runtime'), { target: { value: 'strands' } });
+    expect(screen.getByLabelText(/shared strands container/i)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/its own agent lambda/i));
+    fireEvent.change(screen.getByLabelText(/agent lambda function name/i), { target: { value: 'my-agent' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
+      { useCaseId: 'new-one', runtime: 'strands', strandsAgentFunctionName: 'my-agent' }));
+  });
+
+  it('moves an agent from its own Lambda to the shared container', async () => {
+    vi.mocked(getUseCase).mockResolvedValue({ ...AGENT, strandsAgentFunctionName: 'old-agent' });
+    render(<UseCaseForm useCaseId="general-assistant" onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    fireEvent.click(await screen.findByLabelText(/shared strands container/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith(
+      'general-assistant', { strandsAgentFunctionName: '' }));
+  });
+
+  it('builds a pipeline from registered use cases, leaving pipelines out of the choices', async () => {
+    newForm();
+    fireEvent.change(screen.getByLabelText('Runtime'), { target: { value: 'pipeline' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a step' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a step' }));
+    const first = screen.getByLabelText('Step 1 use case');
+    await waitFor(() => expect(screen.getAllByRole('option', { name: 'HR Policy Assistant' }).length).toBe(2));
+    expect(screen.queryByRole('option', { name: 'HR pipeline' })).not.toBeInTheDocument();
+    fireEvent.change(first, { target: { value: 'hr-assistant' } });
+    fireEvent.change(screen.getByLabelText('Step 1 task'), { target: { value: 'Answer' } });
+    fireEvent.change(screen.getByLabelText('Step 2 use case'), { target: { value: 'general-assistant' } });
+    fireEvent.click(screen.getByLabelText('Move step 2 up'));
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
+      useCaseId: 'new-one', runtime: 'pipeline',
+      pipeline: [
+        { stepId: 'step-2', useCaseId: 'general-assistant', description: '' },
+        { stepId: 'step-1', useCaseId: 'hr-assistant', description: 'Answer' },
+      ],
+    }));
+  });
+
+  it('refuses a pipeline without steps, or with a step missing its use case', () => {
+    newForm();
+    fireEvent.change(screen.getByLabelText('Runtime'), { target: { value: 'pipeline' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(showToast).toHaveBeenCalledWith('A pipeline needs at least one step.', 'error');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a step' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(showToast).toHaveBeenCalledWith('Every step needs a step ID and a use case.', 'error');
+    expect(createUseCase).not.toHaveBeenCalled();
+  });
+
+  it('saves suggested questions, one per line, and marks a use case people don\'t ask directly', async () => {
+    newForm();
+    fireEvent.change(screen.getByLabelText(/suggested questions/i),
+      { target: { value: 'How much leave?\n\n  Can I carry it over?  ' } });
+    fireEvent.click(screen.getByLabelText(/people ask this directly/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
+      useCaseId: 'new-one', runtime: 'simple-rag',
+      suggestedQuestions: ['How much leave?', 'Can I carry it over?'], userFacing: false,
+    }));
+  });
+
+  it('refuses more than 4 suggested questions', () => {
+    newForm();
+    fireEvent.change(screen.getByLabelText(/suggested questions/i), { target: { value: 'a\nb\nc\nd\ne' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(showToast).toHaveBeenCalledWith('Give at most 4 suggested questions.', 'error');
+  });
+});
+

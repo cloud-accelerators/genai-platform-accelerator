@@ -15,6 +15,36 @@ import { Construct } from "constructs";
  */
 export type JudgeGroundingMode = "grounded" | "coherence";
 
+/** How apps offer a use case to people: its suggested questions, and whether people ask it at all. */
+export interface UseCaseListingProps {
+  /**
+   * Up to 4 example questions, each 1–200 characters, that a chat UI offers
+   * when someone starts a conversation with the use case.
+   */
+  suggestedQuestions?: string[];
+  /**
+   * Whether people ask this use case directly. Set false for one that only makes
+   * sense as a pipeline step, or when called by another system: apps that let
+   * people choose an assistant leave it out, though it can still be called by
+   * its ID. Defaults to true.
+   */
+  userFacing?: boolean;
+}
+
+/** The registry attributes for a use case's listing props, after checking them as the registry API does. */
+export function listingAttributes(useCaseId: string, props: UseCaseListingProps): Record<string, object> {
+  const attributes: Record<string, object> = {};
+  const questions = props.suggestedQuestions;
+  if (questions !== undefined) {
+    if (questions.length > 4 || questions.some((q) => q.trim() === "" || q.length > 200)) {
+      throw new Error(`${useCaseId}: suggestedQuestions must be up to 4 questions, each 1-200 characters`);
+    }
+    attributes.suggestedQuestions = { L: questions.map((q) => ({ S: q })) };
+  }
+  if (props.userFacing !== undefined) attributes.userFacing = { BOOL: props.userFacing };
+  return attributes;
+}
+
 /**
  * Registers a use case in the Accelerator registry for as long as its stack exists.
  *

@@ -38,11 +38,13 @@ describe('api', () => {
         { useCaseId: 'b', displayName: 'Zebra', runtime: 'simple-rag', active: true },
         { useCaseId: 'a', displayName: 'Apple', runtime: 'strands', active: true },
         { useCaseId: 'c', displayName: 'Old', runtime: 'simple-rag', active: false },
+        { useCaseId: 'd', displayName: 'Step only', runtime: 'simple-rag', active: true, userFacing: false },
       ],
     }));
 
     const items = await listUseCases();
 
+    // Inactive ones and ones people don't ask directly (userFacing: false) aren't offered
     expect(items.map(uc => uc.useCaseId)).toEqual(['a', 'b']);
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.com/v1/registry');
   });

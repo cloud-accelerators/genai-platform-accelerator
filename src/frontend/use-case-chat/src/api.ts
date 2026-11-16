@@ -52,7 +52,8 @@ export async function listUseCases(): Promise<UseCase[]> {
   const { data } = await request<UseCase[] | { useCases: UseCase[] }>('/registry');
   const items = Array.isArray(data) ? data : data.useCases ?? [];
   return items
-    .filter(uc => uc.active !== false)
+    // Inactive use cases, and ones people don't ask directly (userFacing: false), aren't offered
+    .filter(uc => uc.active !== false && uc.userFacing !== false)
     .sort((a, b) => (a.displayName ?? a.useCaseId).localeCompare(b.displayName ?? b.useCaseId));
 }
 

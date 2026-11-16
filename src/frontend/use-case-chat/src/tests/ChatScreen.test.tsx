@@ -19,6 +19,16 @@ vi.mock('../config', () => ({
 }));
 
 import { listUseCases, sendQuery } from '../api';
+import type { UseCase } from '../types';
+
+const HR: UseCase = {
+  useCaseId: 'hr-assistant', displayName: 'HR Policy Assistant', runtime: 'simple-rag', active: true,
+  description: 'Answers questions about HR policies',
+  suggestedQuestions: ['How many days of annual leave do I get?'],
+};
+const GENERAL: UseCase = {
+  useCaseId: 'general-assistant', displayName: 'General Assistant', runtime: 'strands', active: true,
+};
 
 describe('ChatScreen', () => {
   const email = 'reviewer@example.com';
@@ -30,12 +40,22 @@ describe('ChatScreen', () => {
     vi.mocked(listUseCases).mockResolvedValue([]);
   });
 
-  it('renders welcome screen with suggested queries', async () => {
+  it("welcomes with the use case's description and suggested questions", async () => {
+    vi.mocked(listUseCases).mockResolvedValue([HR, GENERAL]);
     render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
     expect(screen.getByText(/How can I help/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Summarise the key financial highlights/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Answers questions about HR policies')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'How many days of annual leave do I get?' })).toBeInTheDocument();
+  });
+
+  it('changes the welcome when another use case is chosen', async () => {
+    vi.mocked(listUseCases).mockResolvedValue([HR, GENERAL]);
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    await screen.findByText('Answers questions about HR policies');
+    fireEvent.change(screen.getByTitle(/select an ai use case/i), { target: { value: 'general-assistant' } });
+    // No description or suggestions of its own: a plain prompt and no question buttons
+    expect(await screen.findByText('Ask a question to get started.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /annual leave/i })).not.toBeInTheDocument();
   });
 
   it('shows user email and sign-out button in sidebar', () => {
@@ -164,11 +184,11 @@ describe('ChatScreen', () => {
 
   it('populates input from a suggestion click', async () => {
     vi.mocked(sendQuery).mockReturnValue(new Promise(() => {}));
+    vi.mocked(listUseCases).mockResolvedValue([HR]);
     render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
-    const suggestion = screen.getByText(/Summarise the key financial highlights/i);
-    fireEvent.click(suggestion);
+    fireEvent.click(await screen.findByRole('button', { name: 'How many days of annual leave do I get?' }));
     await waitFor(() => {
-      expect(sendQuery).toHaveBeenCalled();
+      expect(sendQuery).toHaveBeenCalledWith('hr-assistant', 'How many days of annual leave do I get?', null);
     });
   });
 

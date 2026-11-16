@@ -55,6 +55,8 @@ Use-case schema stored in DynamoDB:
     "enableConversationMemory": true,
     "fallbackModelId":          "...",   # model tried when this use case's model fails
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
+    "suggestedQuestions":       ["How many days of annual leave do I get?"],  # up to 4, shown by chat UIs
+    "userFacing":               false,   # false: people don't ask it directly, such as a pipeline-only step
     "active":                   true,
     "createdAt":                "...",
     "createdBy":                "...",   # caller ID of the administrator who registered it
@@ -100,7 +102,8 @@ CHUNK_STRATEGIES = ("fixed", "semantic", "hierarchical")
 
 # What a caller who isn't an administrator sees of a use case: enough to list and
 # ask it. The prompt, models, thresholds and index names are for administrators.
-PUBLIC_FIELDS = ("useCaseId", "displayName", "description", "category", "tags", "runtime", "active")
+PUBLIC_FIELDS = ("useCaseId", "displayName", "description", "category", "tags", "runtime", "active",
+                 "suggestedQuestions", "userFacing")
 
 
 def _public(item: dict) -> dict:
@@ -129,6 +132,18 @@ def _text(value) -> str | None:
     return None if isinstance(value, str) and value else "must be a non-empty string"
 
 
+MAX_SUGGESTED_QUESTIONS = 4
+MAX_QUESTION_LENGTH = 200
+
+
+def _suggested_questions(value) -> str | None:
+    if (not isinstance(value, list) or len(value) > MAX_SUGGESTED_QUESTIONS
+            or any(not isinstance(q, str) or not q.strip() or len(q) > MAX_QUESTION_LENGTH for q in value)):
+        return (f"must be a list of up to {MAX_SUGGESTED_QUESTIONS} questions, "
+                f"each 1-{MAX_QUESTION_LENGTH} characters")
+    return None
+
+
 def _chunk_strategy(value) -> str | None:
     return None if value in CHUNK_STRATEGIES else f"must be one of: {', '.join(CHUNK_STRATEGIES)}"
 
@@ -144,6 +159,8 @@ OPTIONAL_SETTINGS = {
     "enableConversationMemory": _boolean,
     "fallbackModelId":          _text,
     "chunkStrategy":            _chunk_strategy,
+    "suggestedQuestions":       _suggested_questions,
+    "userFacing":               _boolean,   # left out, people ask it directly
 }
 
 
