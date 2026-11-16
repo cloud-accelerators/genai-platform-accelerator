@@ -17,6 +17,10 @@ Add a new use case to the Accelerator registry.
 5. If runtime is simple-rag, suggest an appropriate systemPrompt
 6. The use case gets its own index, named after its useCaseId, unless knowledgeIndexName is set (it must be 3–63 lowercase letters, numbers, hyphens or dots). Note that the index is created automatically in the vector store (OpenSearch Serverless or S3 Vectors) on first document ingestion, and that documents go under `documents/{useCaseId}/`
 7. If the use case should use a different backend from the deployment's, add `"vectorStoreBackend": "s3vectors"` or `"bedrock-kb"`; the registry rejects one the deployment didn't create (see "Per-use-case backends" in `docs/configuration.md`)
+8. Offer `suggestedQuestions` (up to 4) for chat apps, and set `"userFacing": false` for a use case people don't ask directly, such as a pipeline step that rewrites an earlier step's answer
+9. Use only fields listed in the registry table in `docs/api-reference.md`: the registry refuses an unknown or misspelt field, a wrong type or an out-of-range value with `400`. Numbers and booleans go unquoted
+
+Registering needs a token for a user in an administrator group (`adminGroups`, `admins` by default); anyone else gets `403`. Mention that the admin console (`src/frontend/hitl-review`, Use cases tab) does the same with a form and drop-downs.
 
 ## Key files to reference
 

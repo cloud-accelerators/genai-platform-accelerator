@@ -240,7 +240,7 @@ Who may change use cases and decide reviews, and optionally who may use the plat
 |---|---|
 | Administrator | Register, change and deregister use cases, and see their full settings. Everything a reviewer can do |
 | Reviewer | List, read and decide human reviews, but never a review of their own question; administrators can't either |
-| Any signed-in caller | Ask use cases, list them (without their prompts, models or index names), fetch their own async answers and erase their own sessions |
+| Any signed-in caller | Ask use cases, list them (without their prompts, models or index names), fetch their own async answers, and list, reopen and erase their own conversations |
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
@@ -422,7 +422,7 @@ Caches validated answers by embedding similarity within each use case, so semant
 
 ## Conversation memory
 
-Whether the platform maintains per-user multi-turn session history in DynamoDB and how many turns to retain per session. With it on, each turn is also saved to AgentCore Memory, which distils each user's preferences for the router to give their later sessions ([AgentCore Memory](architecture/agentcore.md#memory)); there's no separate setting for that.
+Whether the platform keeps each conversation's history in DynamoDB, so follow-up questions make sense, and how many turns to keep per conversation. Each conversation is its own session, owned by the user who started it, and users can list and reopen theirs ([Conversations](api-reference.md#conversations)). With it on, each turn is also saved to AgentCore Memory, except an answer waiting for human review, which distils each user's preferences for the router to give their later sessions ([AgentCore Memory](architecture/agentcore.md#memory)); there's no separate setting for that.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

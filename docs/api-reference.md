@@ -45,7 +45,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 | `404` | The use case, request, review or conversation doesn't exist, or the conversation is someone else's |
 | `409` | A conflict, such as registering a use case that's already active |
 | `429` | A daily token budget is used up |
-| `503` | The platform's AI is switched off |
+| `503` | The platform's AI is switched off, or, for a few minutes after an upgrade adds it, the conversation list's index is still being built |
 | `500` | Anything else. To retry a question safely, send it with an `X-Idempotency-Key` ([below](#asking-a-question)) |
 
 ---
@@ -86,7 +86,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 - **`judged`** says whether the judge scored the answer. When it's `false`, `judgeScore` is `null`: the judge is off for the use case ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)), or the guardrail blocked the answer.
 - **`guardrailIntervened: true`** means the Bedrock guardrail blocked the question or the answer, and `answer` is its blocked message. A blocked answer isn't judged, sent for human review, cached or added to the conversation; it is recorded in the audit log.
 - **A cached answer** has `"cached": true` and no `judgeScore`.
-- **An answer sent to human review** ([when that happens](guides/building-use-cases.md#when-an-answer-goes-to-human-review)) isn't returned. The response says so instead:
+- **An answer sent to human review** ([when that happens](guides/building-use-cases.md#when-an-answer-goes-to-human-review)) isn't returned. The response says so instead, and the reviewer's decision later shows in the conversation ([Answers sent for review](#answers-sent-for-review)):
 
 ```json
 {
@@ -109,7 +109,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 
 If the use case's semantic cache has an answer, an async use case returns it straight away instead, with `200` and `"cached": true`.
 
-**Refusals:** `400` when `query` is missing or pre-validation rejects the question, `404` for an unknown or inactive use case, `429` when the caller's, the use case's or the deployment's daily token budget is used up ([Cost Budget Exhaustion](runbooks/cost-budget-exhaustion.md)), and `503` while the platform's AI is switched off.
+**Refusals:** `400` when `query` is missing, a field has the wrong type, the body isn't a JSON object, the `sessionId` doesn't follow the rule above or belongs to a conversation with another use case, or pre-validation rejects the question; `404` for an unknown or inactive use case, or someone else's `sessionId`; `429` when the caller's, the use case's or the deployment's daily token budget is used up ([Cost Budget Exhaustion](runbooks/cost-budget-exhaustion.md)), and `503` while the platform's AI is switched off.
 
 ---
 
@@ -123,7 +123,7 @@ Poll every few seconds until `status` is no longer `RUNNING`. Results are kept f
 |---|---|---|
 | `RUNNING` | `202` | Nothing yet |
 | `COMPLETED` | `200` | `answer`, `sources`, `judged`, `judgeScore` and `guardrailIntervened`, as for `simple-rag` |
-| `ESCALATED` | `200` | `answer` saying the question has gone to an expert, `escalated: true` |
+| `ESCALATED` | `200` | `answer` saying the question has gone to an expert, `escalated: true`. The reviewer's decision isn't added here; it's shown in the asker's conversation ([Answers sent for review](#answers-sent-for-review)) |
 | `FAILED` | `200` | `error`, such as `"Agent execution failed. Please retry your request."` |
 
 Every body also has `requestId`, `useCaseId`, `sessionId` and `completedAt`.

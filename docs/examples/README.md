@@ -33,7 +33,7 @@ API=$(out ${STACK}Orchestration-${ENV} ApiEndpoint); API=${API%/}
 BUCKET=$(out ${STACK}Foundation-${ENV} KnowledgeBucketName)
 ```
 
-Then set `TOKEN` for a test user, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
+Then set `TOKEN` for a test user in an administrator group, since only administrators can register use cases, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 
 `strands` and `pipeline` use cases answer asynchronously: a question returns `202` with a `requestId`, and you poll `GET /query/{requestId}` for the answer. This function asks a question and polls until the answer is ready, or prints a cached answer straight away:
 
@@ -187,11 +187,12 @@ curl -sS -X POST "${API}/registry" \
     "runtime": "simple-rag",
     "systemPrompt": "You are a professional HR communications specialist. Take the draft answer provided in the context and rewrite it as a clear, concise response suitable for an employee. Be direct and avoid jargon.",
     "judgeGroundingMode": "coherence",
-    "enableSemanticCache": false
+    "enableSemanticCache": false,
+    "userFacing": false
   }'
 ```
 
-No documents are uploaded for `hr-summarizer`, so its index is empty: it works only from the draft that step 1 hands it, rather than searching again.
+No documents are uploaded for `hr-summarizer`, so its index is empty: it works only from the draft that step 1 hands it, rather than searching again. `userFacing: false` keeps it out of the chat app's list, since asked on its own it has no draft to rewrite; the pipeline still calls it.
 
 ### Register the pipeline
 

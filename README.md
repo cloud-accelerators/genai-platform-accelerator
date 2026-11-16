@@ -75,10 +75,10 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 - [Getting started](#-getting-started), below: the steps in order
 
 **Building on it**
-- [API reference](docs/api-reference.md): every endpoint's request and response, async answers, human review, and every field a use case can have
+- [API reference](docs/api-reference.md): every endpoint's request and response, async answers, conversations, human review, and every field a use case can have
 - [Choosing a runtime](docs/guides/choosing-a-runtime.md): `simple-rag`, `strands` and `pipeline` compared, and when to use each
 - [Building use cases](docs/guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
-- [Example frontends](docs/guides/example-frontends.md): the example chat and reviewer UIs, and running them against a deployment
+- [Example frontends](docs/guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
 - [Example use cases](docs/examples/README.md): one per runtime, with a sample HR policy
 - [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): using a Bedrock prompt router as the model
 
@@ -207,7 +207,7 @@ python src/scripts/get_test_token.py --region YOUR_REGION --user-pool-id $POOL -
   --totp-secret-file ~/.accelerator/system-test-totp
 ```
 
-Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create a user and get a token, and [Administrators and reviewers](docs/guides/deployment.md#administrators-and-reviewers) how to add them to `admins`.
+Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create a user and get a token, and [Administrators and reviewers](docs/guides/deployment.md#administrators-and-reviewers) how to add them to `admins`. The [admin console](docs/guides/example-frontends.md) registers use cases with a form instead.
 
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
@@ -314,7 +314,7 @@ aws-genai-accelerator/
     ├── frontend/
     │   ├── hitl-review/             ← Example React admin console: reviews and use cases (not production — shows how to call /hitl and /registry)
     │   ├── shared/                  ← Sign-in and config code both example UIs use
-    │   └── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers)
+    │   └── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers, and /sessions for past conversations)
     │
     ├── infra/                       ← CDK TypeScript — 6 stacks
     │   ├── bin/app.ts               ← Stack wiring and deploy order

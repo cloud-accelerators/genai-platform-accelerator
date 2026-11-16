@@ -10,8 +10,9 @@ This guide covers everything from choosing the right runtime to deploying produc
 |---|---|
 | **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases |
 | **REST API** (`POST /registry`) | Quick iteration, runtime updates, registering agents built outside CDK |
+| **Admin console** (the example `hitl-review` app, Use cases tab) | Trying settings by hand: a form with every setting, the deployment's defaults shown, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
 
-Both approaches write to the same DynamoDB registry table and are interchangeable. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist. Every field a use case can have is listed in the [API reference](../api-reference.md#use-case-registry).
+All three write to the same DynamoDB registry table and are interchangeable. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist. Every field a use case can have is listed in the [API reference](../api-reference.md#use-case-registry).
 
 ---
 
@@ -338,7 +339,7 @@ Key props:
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
 | `seedDocumentsPath` | string | Local directory uploaded to S3 at deploy time |
 
-The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props).
+The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props). So are `suggestedQuestions`, up to 4 example questions a chat app offers, and `userFacing`, `false` to keep a use case people don't ask directly, such as a pipeline step, out of chat apps' lists.
 
 ---
 
@@ -747,6 +748,7 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 | Judge prompt | Bump version in Bedrock Prompt Management, update `judgePromptVersion` in registry | No |
 | Knowledge base documents | Upload new docs to S3 — ingestion is automatic | No |
 | Confidence threshold | `PUT /registry/{useCaseId}` with new `judgeConfidenceThreshold` | No |
+| Any setting | The admin console's Use cases tab, or `PUT /registry/{useCaseId}` with only the fields to change; a field set to `null` goes back to the deployment's value | No |
 | New Lambda runtime code (Strands) | Deploy new Lambda version, update alias, update `strandsAgentFunctionName` in registry | Lambda only (not CDK stacks) |
 | New runtime type | Requires CDK changes | Yes |
 | Add / remove a pipeline step | `PUT /registry/{useCaseId}` with updated `pipeline` array | No |
