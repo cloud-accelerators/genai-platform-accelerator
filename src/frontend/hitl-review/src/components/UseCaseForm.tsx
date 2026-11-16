@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { getUseCase, createUseCase, updateUseCase, listUseCases } from '../api';
+import { getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults } from '../api';
 import { RUNTIMES, type PipelineStep, type UseCase } from '../types';
 import {
-  FIELDS, SECTIONS, apiValue, fieldValue, numberProblem, type FieldSpec, type FieldValue,
+  FIELDS, SECTIONS, apiValue, defaultText, fieldValue, numberProblem,
+  type Defaults, type FieldSpec, type FieldValue,
 } from '../useCaseFields';
 
 interface Props {
@@ -128,9 +129,14 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
   return body;
 }
 
-/** One setting's input, by its kind. */
-function Field({ spec, value, disabled, onChange }: {
-  spec: FieldSpec; value: FieldValue; disabled: boolean; onChange: (value: FieldValue) => void;
+/**
+ * One setting's input, by its kind. `deployment` is the deployment's default in
+ * words, shown where the input is left empty, or null when it isn't known;
+ * `deploymentValue` is the same default as the registry stores it.
+ */
+function Field({ spec, value, deployment, deploymentValue, disabled, onChange }: {
+  spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown; disabled: boolean;
+  onChange: (value: FieldValue) => void;
 }) {
   const id = `uc-${spec.key}`;
   const hint = spec.hint && <span className="label-hint">{spec.hint}</span>;
@@ -143,25 +149,40 @@ function Field({ spec, value, disabled, onChange }: {
           {spec.label}
         </label>
         {hint}
+        {/* A deployment master switch that's off overrides the use case */}
+        {deployment === 'Off' && (
+          <span className="label-hint warning">
+            Off for the whole deployment, so it stays off here until it's turned on again in AppConfig.
+          </span>
+        )}
       </div>
     );
   }
-  const options = spec.kind === 'tristate'
-    ? [['', 'Deployment default'], ['on', 'On'], ['off', 'Off']]
-    : spec.options;
+  // A drop-down's empty choice is the default: it shows the default itself, and the
+  // choice that equals it isn't listed again, so each value appears once
+  const choices = spec.kind === 'tristate'
+    ? [['on', 'On'], ['off', 'Off']]
+    : (spec.options ?? []).filter(([v]) => v !== '');
+  const defaultChoice = deployment === null ? null
+    : spec.kind === 'tristate' ? (deploymentValue ? 'on' : 'off') : String(deploymentValue);
+  const options = spec.kind === 'tristate' || spec.options
+    ? [['', deployment ?? 'Deployment default'], ...choices.filter(([v]) => v !== defaultChoice)]
+    : undefined;
+  const shown = options && value === defaultChoice ? '' : String(value);
+  const placeholder = deployment ?? spec.placeholder;
   return (
     <div className="form-group">
       <label htmlFor={id}>{spec.label}{hint}</label>
       {options ? (
-        <select id={id} value={String(value)} disabled={disabled} onChange={e => onChange(e.target.value)}>
+        <select id={id} value={shown} disabled={disabled} onChange={e => onChange(e.target.value)}>
           {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
         </select>
       ) : spec.kind === 'textarea' ? (
-        <textarea id={id} rows={6} value={String(value)} disabled={disabled} placeholder={spec.placeholder}
+        <textarea id={id} rows={6} value={String(value)} disabled={disabled} placeholder={placeholder}
           onChange={e => onChange(e.target.value)} />
       ) : (
         <input id={id} type={spec.kind === 'number' ? 'number' : 'text'} value={String(value)} disabled={disabled}
-          placeholder={spec.placeholder} min={spec.min} max={spec.max} step={spec.step}
+          placeholder={placeholder} min={spec.min} max={spec.max} step={spec.step}
           onChange={e => onChange(e.target.value)} />
       )}
     </div>
@@ -178,13 +199,17 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
   // The values as loaded, so an edit sends only what changed
   const [loaded, setLoaded] = useState<FormState>(EMPTY);
   const [stepChoices, setStepChoices] = useState<UseCase[]>([]);
+  const [defaults, setDefaults] = useState<Defaults | undefined>();
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    // Any registered use case but a pipeline can be a step
-    listUseCases()
-      .then(all => setStepChoices(all.filter(uc => uc.runtime !== 'pipeline' && uc.useCaseId !== useCaseId)))
+    // Any registered use case but a pipeline can be a step; the defaults come with the list
+    listUseCasesAndDefaults()
+      .then(({ useCases: all, defaults: deployment }) => {
+        setStepChoices(all.filter(uc => uc.runtime !== 'pipeline' && uc.useCaseId !== useCaseId));
+        setDefaults(deployment);
+      })
       .catch(() => setStepChoices([]));
     if (isNew) return;
     getUseCase(useCaseId)
@@ -375,6 +400,7 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
                 <h2 className="form-section">{section}</h2>
                 {fields.map(spec => (
                   <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving}
+                    deployment={defaultText(spec, defaults)} deploymentValue={defaults?.[spec.key]}
                     onChange={value => setValue(spec.key, value)} />
                 ))}
               </section>

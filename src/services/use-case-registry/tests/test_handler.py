@@ -753,3 +753,45 @@ def test_a_body_that_isnt_a_json_object_gets_400(monkeypatch, raw_body, method):
     assert "must be a JSON object" in json.loads(result["body"])["error"]
     mock_table.put_item.assert_not_called()
     mock_table.update_item.assert_not_called()
+
+
+# ── Deployment defaults for administrators ────────────────────────────────────
+
+def test_administrators_get_the_deployment_defaults_with_the_list(monkeypatch, circuit_breaker):
+    import handler
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: _client_returning(circuit_breaker))
+    _registry(monkeypatch, _FULL_ITEM)
+    circuit_breaker.update(activeModel="eu.fallback-model", enableLlmJudge=False)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    defaults = json.loads(result["body"])["defaults"]
+    # The circuit breaker's current model, which may be the fallback, and its master switches
+    assert defaults["modelId"] == "eu.fallback-model"
+    assert defaults["enableLlmJudge"] is False
+    assert defaults["maxTokens"] == 2048
+    assert defaults["judgeConfidenceThreshold"] == 3
+    assert defaults["judgeGroundingMode"] == "grounded"
+
+
+def test_other_callers_get_no_defaults(monkeypatch):
+    import handler
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("reviewers")}, MagicMock())
+    assert "defaults" not in json.loads(result["body"])
+
+
+def test_defaults_still_load_when_the_circuit_breaker_cant_be_read(monkeypatch):
+    import handler
+    broken = MagicMock()
+    broken.invoke.side_effect = RuntimeError("throttled")
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: broken)
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    assert result["statusCode"] == 200
+    # The configured model, as deployed
+    assert json.loads(result["body"])["defaults"]["modelId"] == os.environ["BEDROCK_MODEL_ID"]
+
+
+def _client_returning(flags: dict) -> MagicMock:
+    client = MagicMock()
+    client.invoke.side_effect = lambda **_: {"Payload": MagicMock(read=lambda: json.dumps(flags).encode())}
+    return client

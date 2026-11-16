@@ -6,13 +6,24 @@ import type { UseCase } from '../types';
 
 vi.mock('../api', () => ({
   listUseCases: vi.fn(),
+  listUseCasesAndDefaults: vi.fn(),
   getUseCase: vi.fn(),
   createUseCase: vi.fn(),
   updateUseCase: vi.fn(),
   deregisterUseCase: vi.fn(),
 }));
 
-import { listUseCases, getUseCase, createUseCase, updateUseCase, deregisterUseCase } from '../api';
+import {
+  listUseCases, listUseCasesAndDefaults, getUseCase, createUseCase, updateUseCase, deregisterUseCase,
+} from '../api';
+
+// The deployment's defaults, as the registry sends them to administrators
+const DEFAULTS = {
+  modelId: 'eu.anthropic.claude-sonnet-4-6', maxTokens: 2048, judgeConfidenceThreshold: 3,
+  judgeGroundingMode: 'grounded', vectorStoreBackend: 's3vectors', enableStreaming: false,
+  enableConversationMemory: true, guardrailId: 'gr-123', dailyTokenBudget: 0,
+  enableLlmJudge: true, enableSemanticCache: false, enableHitlEscalation: true,
+};
 
 const HR: UseCase = {
   useCaseId: 'hr-assistant',
@@ -74,7 +85,7 @@ describe('UseCaseForm', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listUseCases).mockResolvedValue([HR, PIPELINE, AGENT]);
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR, PIPELINE, AGENT], defaults: DEFAULTS });
   });
 
   it('registers a use case with what was filled in', async () => {
@@ -160,7 +171,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listUseCases).mockResolvedValue([HR, PIPELINE, AGENT]);
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR, PIPELINE, AGENT], defaults: DEFAULTS });
     vi.mocked(createUseCase).mockResolvedValue(HR);
     vi.mocked(updateUseCase).mockResolvedValue({});
   });
@@ -250,7 +261,7 @@ describe('UseCaseForm: every setting as an input', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listUseCases).mockResolvedValue([HR]);
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS });
     vi.mocked(createUseCase).mockResolvedValue(HR);
     vi.mocked(updateUseCase).mockResolvedValue({});
   });
@@ -265,10 +276,11 @@ describe('UseCaseForm: every setting as an input', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   }
 
-  it('shows a stored "grounded" as the default, and switches to coherence', async () => {
+  it('shows a stored grounding mode equal to the default as the default, and switches to coherence', async () => {
     await edit({ ...HR, judgeGroundingMode: 'grounded' });
     const mode = screen.getByLabelText(/what the judge checks/i) as HTMLSelectElement;
-    expect(mode.value).toBe('');
+    await waitFor(() => expect(mode.value).toBe(''));
+    expect(mode.selectedOptions[0].textContent).toBe('Grounded: claims must be in the documents');
     fireEvent.change(mode, { target: { value: 'coherence' } });
     save();
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { judgeGroundingMode: 'coherence' }));
@@ -327,3 +339,48 @@ describe('UseCaseForm: every setting as an input', () => {
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { displayName: 'HR' }));
   });
 });
+
+describe("UseCaseForm: the deployment's defaults", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getUseCase).mockResolvedValue({ ...HR, judgeGroundingMode: undefined });
+  });
+
+  async function open(defaults?: Record<string, unknown>) {
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults });
+    render(<UseCaseForm useCaseId="hr-assistant" onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    await screen.findByLabelText(/display name/i);
+  }
+
+  it('shows the actual default in empty inputs and default options', async () => {
+    await open(DEFAULTS);
+    await waitFor(() => expect(screen.getByLabelText(/^model/i)).toHaveAttribute(
+      'placeholder', 'eu.anthropic.claude-sonnet-4-6'));
+    expect(screen.getByLabelText(/longest answer/i)).toHaveAttribute('placeholder', '2048');
+    expect(screen.getByLabelText(/lowest score delivered/i)).toHaveAttribute('placeholder', '3');
+    expect(screen.getByLabelText(/^guardrail/i)).toHaveAttribute('placeholder', 'gr-123');
+    expect(screen.getByLabelText(/daily token budget/i)).toHaveAttribute('placeholder', '0');
+    // A drop-down left at the default shows the default itself, and lists each value once
+    const optionTexts = (label: RegExp) =>
+      Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map(o => o.textContent);
+    expect(optionTexts(/what the judge checks/i)).toEqual([
+      'Grounded: claims must be in the documents', 'Coherence: relevant and sensible, not fact-checked']);
+    expect(optionTexts(/vector store/i)).toEqual(['S3 Vectors', 'Bedrock Knowledge Base']);
+    expect(optionTexts(/stream answers/i)).toEqual(['Off', 'On']);
+    expect(optionTexts(/remember the conversation/i)).toEqual(['On', 'Off']);
+  });
+
+  it('warns when a switch is off for the whole deployment', async () => {
+    await open(DEFAULTS);
+    await waitFor(() => expect(screen.getByText(/off for the whole deployment/i)).toBeInTheDocument());
+    // Only the cache is off in DEFAULTS
+    expect(screen.getAllByText(/off for the whole deployment/i)).toHaveLength(1);
+  });
+
+  it('falls back to "Deployment default" when the registry sends no defaults', async () => {
+    await open(undefined);
+    expect(screen.getByLabelText(/^model/i)).toHaveAttribute('placeholder', 'Deployment default');
+    expect(screen.getAllByRole('option', { name: 'Deployment default' }).length).toBeGreaterThan(0);
+  });
+});
+

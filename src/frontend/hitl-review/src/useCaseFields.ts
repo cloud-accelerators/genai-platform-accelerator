@@ -27,8 +27,6 @@ export interface FieldSpec {
   placeholder?: string;
   /** For a select: value and label; '' is the deployment's default. */
   options?: [string, string][];
-  /** A stored value that means the same as the default, so it shows as the default option. */
-  defaultValue?: string;
   /** For a checkbox: its value when the use case doesn't set it. */
   defaultOn?: boolean;
   /** For a number: the allowed range. */
@@ -93,13 +91,12 @@ export const FIELDS: FieldSpec[] = [
   { key: 'enableLlmJudge', label: 'Judge each answer', kind: 'checkbox', section: 'Answer quality', defaultOn: true,
     hint: 'A second model scores every answer from 1 to 5' },
   { key: 'judgeGroundingMode', label: 'What the judge checks', kind: 'select', section: 'Answer quality',
-    defaultValue: 'grounded',
     hint: 'Grounded suits use cases that answer from documents; with no documents, every answer scores 1. '
       + "Coherence suits use cases that answer from the model's own knowledge: it checks relevance and sense, not facts.",
-    options: [['', 'Grounded (default): claims must be in the documents'],
+    options: [['', DEFAULT], ['grounded', 'Grounded: claims must be in the documents'],
       ['coherence', 'Coherence: relevant and sensible, not fact-checked']] },
   { key: 'judgeConfidenceThreshold', label: 'Lowest score delivered without review', kind: 'number',
-    section: 'Answer quality', min: 1, max: 6, step: 1, placeholder: `${DEFAULT} (3)`,
+    section: 'Answer quality', min: 1, max: 6, step: 1, placeholder: DEFAULT,
     hint: 'Answers scoring below this go to human review. Higher is stricter; 6 sends every answer.' },
   { key: 'enableHitlEscalation', label: 'Send low-scoring answers to human review', kind: 'checkbox',
     section: 'Answer quality', defaultOn: true },
@@ -125,7 +122,7 @@ export const FIELDS: FieldSpec[] = [
 
   // Cost
   { key: 'dailyTokenBudget', label: 'Daily token budget', kind: 'number', section: 'Cost', min: 0, step: 1,
-    hint: "Tokens a day across all the use case's users; 0 means no cap", placeholder: 'No cap' },
+    hint: "Tokens a day across all the use case's users; 0 means no cap", placeholder: '0' },
 ];
 
 /** The setting as the form holds it: text for inputs, true or false for checkboxes. */
@@ -142,9 +139,26 @@ export function fieldValue(spec: FieldSpec, useCase: Partial<UseCase>): FieldVal
     case 'list':
       return Array.isArray(value) ? value.join(', ') : '';
     default:
-      if (value === undefined || value === null || value === spec.defaultValue) return '';
-      return String(value);
+      return value === undefined || value === null ? '' : String(value);
   }
+}
+
+/** The deployment's defaults from the registry: what a use case gets for a setting it leaves out. */
+export type Defaults = Record<string, unknown>;
+
+/**
+ * The deployment's default for a setting, in words, or null when it isn't known
+ * (the registry didn't send it, or the setting has none).
+ */
+export function defaultText(spec: FieldSpec, defaults: Defaults | undefined): string | null {
+  if (!defaults || !(spec.key in defaults)) return null;
+  const value = defaults[spec.key];
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (spec.options) {
+    const label = spec.options.find(([v]) => v === value)?.[1];
+    if (label) return label;
+  }
+  return value === null ? '' : String(value);
 }
 
 /** The registry value for a form value; undefined when it's left to the default. */

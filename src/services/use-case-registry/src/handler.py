@@ -6,7 +6,9 @@ defines which runtime to use (simple-rag / strands / pipeline)
 and its specific configuration overrides.
 
 Routes:
-  GET  /registry                  — list all use cases
+  GET  /registry                  — list all use cases; administrators also get the
+                                    deployment's defaults (what a use case gets for a
+                                    setting it leaves out)
   GET  /registry/{useCaseId}      — get one use case
   POST /registry                  — register a use case (409 if one with that ID is active)
   PUT  /registry/{useCaseId}      — update a use case
@@ -67,6 +69,7 @@ Use-case schema stored in DynamoDB:
   }
 """
 
+import json
 import os
 import re
 import sys
@@ -84,8 +87,10 @@ from utils import (
     caller_id,
     caller_name,
     caller_roles,
+    deployment_defaults,
     error,
     get_dynamodb_resource,
+    get_lambda_client,
     json_body,
     knowledge_index,
     logger,
@@ -343,6 +348,24 @@ def _check_steps_registered(steps: list) -> str | None:
 
 
 @tracer.capture_method
+def _current_defaults() -> dict:
+    """The deployment's defaults, with the circuit breaker's current AppConfig flags.
+
+    If the circuit breaker can't be read, the deploy-time values are used, so the
+    list still loads; the model shown is then the configured one, not a fallback
+    the circuit breaker may have switched to.
+    """
+    flags: dict = {}
+    try:
+        response = get_lambda_client().invoke(FunctionName=os.environ["CIRCUIT_BREAKER_FN"],
+                                              InvocationType="RequestResponse", Payload=b"{}")
+        flags = json.loads(response["Payload"].read()) or {}
+    except Exception:
+        logger.warning("registry_defaults_without_flags", exc_info=True)
+    return deployment_defaults(flags)
+
+
+@tracer.capture_method
 def list_use_cases(full: bool) -> dict:
     """Return every active use case, sorted by display name.
 
@@ -362,8 +385,8 @@ def list_use_cases(full: bool) -> dict:
     items.sort(key=lambda x: (str(x.get("displayName") or x.get("useCaseId", "")).lower(),
                               x.get("useCaseId", "")))
     if not full:
-        items = [_public(item) for item in items]
-    return success({"useCases": items, "count": len(items)})
+        return success({"useCases": [_public(item) for item in items], "count": len(items)})
+    return success({"useCases": items, "count": len(items), "defaults": _current_defaults()})
 
 
 @tracer.capture_method

@@ -73,8 +73,15 @@ export function submitReview(
 
 /** List registered use cases; administrators get every setting. */
 export async function listUseCases(): Promise<UseCase[]> {
-  const data = await request<{ useCases: UseCase[] }>('/registry');
-  return data.useCases;
+  return (await listUseCasesAndDefaults()).useCases;
+}
+
+/**
+ * List registered use cases, with the deployment's defaults: what a use case gets
+ * for a setting it leaves out. Only administrators get the defaults.
+ */
+export function listUseCasesAndDefaults(): Promise<{ useCases: UseCase[]; defaults?: Record<string, unknown> }> {
+  return request('/registry');
 }
 
 /** Fetch one use case with every setting (administrators). */

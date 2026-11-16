@@ -597,3 +597,23 @@ def test_an_overlong_question_is_refused(monkeypatch):
     result = handler.handler(_api_event("x" * (handler.MAX_QUERY_CHARS + 1)), _ctx())
     assert result["statusCode"] == 400
     assert json.loads(result["body"])["error"] == "query must be at most 10,000 characters"
+
+
+# ── The defaults the admin console shows match what the router uses ───────────
+
+@pytest.mark.parametrize("flags", [
+    {},
+    {"activeModel": "eu.fallback", "fallbackModel": "eu.other", "enableLlmJudge": False,
+     "enableStreaming": True, "enableConversationMemory": False, "enableSemanticCache": False},
+])
+def test_deployment_defaults_match_what_the_router_gives_a_use_case_without_settings(flags):
+    import handler
+    from utils import deployment_defaults
+    used = handler._effective_flags({}, flags)
+    shown = deployment_defaults(flags)
+    assert shown["modelId"] == used["activeModel"]
+    assert shown["fallbackModelId"] == used["fallbackModel"]
+    for name in ("maxTokens", "similarityThreshold", "judgeConfidenceThreshold", "maxConversationTurns",
+                 "enableConversationMemory", "enableStreaming", "guardrailId",
+                 "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation"):
+        assert shown[name] == used[name], name

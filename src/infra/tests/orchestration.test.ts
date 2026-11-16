@@ -714,6 +714,20 @@ describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
   });
 });
 
+describe('AcceleratorOrchestrationStack registry defaults', () => {
+  it('lets the registry read the circuit breaker, for the defaults it shows administrators', () => {
+    const template = build();
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-use-case-registry',
+      Environment: { Variables: Match.objectLike({ CIRCUIT_BREAKER_FN: Match.anyValue() }) },
+    });
+    const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
+    const registryPolicy = policies.find(p => JSON.stringify(p.Properties.Roles).includes('UseCaseRegistryFn'));
+    expect(JSON.stringify(registryPolicy.Properties.PolicyDocument)).toContain('lambda:InvokeFunction');
+    expect(JSON.stringify(registryPolicy.Properties.PolicyDocument)).toContain('CircuitBreakerFn');
+  });
+});
+
 describe('AcceleratorOrchestrationStack pipeline steps in the Strands container', () => {
   it('gives pipeline-executor the AgentCore Runtime ARN and leave to invoke it', () => {
     const template = build();

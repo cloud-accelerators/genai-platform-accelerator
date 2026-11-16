@@ -136,7 +136,7 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 
 | Request | Body | Returns |
 |---|---|---|
-| `GET /registry` | — | `200` with `useCases` (every active use case, sorted by display name) and `count` |
+| `GET /registry` | — | `200` with `useCases` (every active use case, sorted by display name) and `count`. Administrators also get `defaults`: the value each setting has when a use case leaves it out, from the deployment's configuration and the current AppConfig flags, such as `{"modelId": "eu.anthropic.claude-sonnet-4-6", "maxTokens": 2048, "judgeConfidenceThreshold": 3, …}`. `enableLlmJudge`, `enableSemanticCache` and `enableHitlEscalation` there are the deployment's switches: when one is `false`, it's off for every use case |
 | `POST /registry` | The use case's fields (below) | `201` with the stored use case. `409` if an active use case has the same ID; a deregistered one is replaced |
 | `GET /registry/{useCaseId}` | — | `200` with the use case, or `404` |
 | `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active` or `pipeline`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
