@@ -235,7 +235,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
 
-    // Conversation history: multi-turn memory per user+useCase session
+    // Conversation history: one session per conversation, each owned by one caller
     const conversationTable = new dynamodb.Table(this, "ConversationTable", {
       tableName: names.name("conversations"),
       partitionKey: { name: "sessionId", type: dynamodb.AttributeType.STRING },
@@ -244,6 +244,14 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    // Each caller's conversations, most recently used first. Only a session's
+    // record (turnIndex -1) has userId, so the turns aren't in the index
+    conversationTable.addGlobalSecondaryIndex({
+      indexName:    "byUser",
+      partitionKey: { name: "userId",    type: dynamodb.AttributeType.STRING },
+      sortKey:      { name: "updatedAt", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
     });
 
     // Cost budget: daily token usage per user and global

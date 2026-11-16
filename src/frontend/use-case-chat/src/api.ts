@@ -1,6 +1,6 @@
 import config from './config';
 import { getToken } from './auth';
-import type { UseCase, QueryResult, QueryStatus } from './types';
+import type { UseCase, QueryResult, QueryStatus, Session, SessionSummary } from './types';
 
 interface FetchOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -105,4 +105,21 @@ export async function sendQuery(
     },
   );
   return status === 202 ? pollForAnswer(data) : data;
+}
+
+/** The caller's conversations, most recently used first. */
+export async function listSessions(): Promise<SessionSummary[]> {
+  const { data } = await request<{ sessions: SessionSummary[] }>('/sessions');
+  return data.sessions ?? [];
+}
+
+/** One of the caller's conversations, with its turns. */
+export async function getSession(sessionId: string): Promise<Session> {
+  const { data } = await request<Session>(`/sessions/${encodeURIComponent(sessionId)}`);
+  return data;
+}
+
+/** Delete one of the caller's conversations, and what the assistant remembered from it. */
+export async function deleteSession(sessionId: string): Promise<void> {
+  await request(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
 }

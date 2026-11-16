@@ -599,16 +599,32 @@ def get_embedding(text: str) -> list[float]:
 
 
 # ── Conversation Store ────────────────────────────────────────────────────────
+# The conversations table's index of each caller's sessions, newest first
+CONVERSATION_USER_INDEX = "byUser"
+# turnIndex of the record that says whose a session is; turns count up from 0
+SESSION_RECORD = -1
+# A session's title is the start of its first question
+SESSION_TITLE_CHARS = 80
+# What a client-chosen session ID may be: AgentCore Memory's session ID rules, shorter
+SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
 class ConversationStore:
     """
     Manages multi-turn conversation history in DynamoDB.
 
+    A session is one conversation of one caller with one use case. The router
+    issues a new ID for each conversation, or a client may choose its own, and
+    the first caller to use an ID owns it.
+
     Schema:
-      PK: sessionId  (userId:useCaseId)
-      SK: turnIndex  (integer, ascending)
-      role:          "user" | "assistant"
-      content:       str
-      ttl:           epoch seconds (7-day TTL by default)
+      PK: sessionId
+      SK: turnIndex  -1 for the session record, then 0, 1, 2 … for the turns
+      Session record: userId, useCaseId, title, createdAt, updatedAt, ttl.
+        Only it has userId, so the byUser index (userId, updatedAt) lists
+        each caller's sessions and nothing else.
+      Turn: role ("user" | "assistant"), content, createdAt, ttl.
+      ttl: epoch seconds, 7 days after the session was last used by default
     """
     def __init__(self, session_id: str, max_turns: int = 20, ttl_days: int = 7):
         self.session_id = session_id
@@ -618,18 +634,59 @@ class ConversationStore:
             os.environ["CONVERSATION_TABLE"]
         )
 
-    @classmethod
-    def session_id_for(cls, user_id: str, use_case_id: str) -> str:
-        import hashlib
-        return hashlib.sha256(f"{user_id}:{use_case_id}".encode()).hexdigest()[:32]
+    @staticmethod
+    def new_session_id() -> str:
+        """A new, unguessable session ID."""
+        import uuid
+        return uuid.uuid4().hex
+
+    def _turns_key(self):
+        import boto3.dynamodb.conditions as C
+        return C.Key("sessionId").eq(self.session_id) & C.Key("turnIndex").gte(0)
+
+    def record(self) -> dict | None:
+        """The session record, saying whose the session is, or None for a session nobody has used."""
+        return self._table.get_item(
+            Key={"sessionId": self.session_id, "turnIndex": SESSION_RECORD},
+        ).get("Item")
+
+    def claim(self, user_id: str, use_case_id: str, title: str) -> dict:
+        """Make the caller the owner of a session nobody has used yet.
+
+        Returns:
+            The session record: the caller's new one, or the existing one, which
+            may be someone else's or another use case's, for the caller to check.
+        """
+        existing = self.record()
+        if existing:
+            return existing
+        now  = datetime.now(UTC).isoformat()
+        item = {
+            "sessionId":  self.session_id,
+            "turnIndex":  SESSION_RECORD,
+            "userId":     user_id,
+            "useCaseId":  use_case_id,
+            "title":      " ".join(title.split())[:SESSION_TITLE_CHARS],
+            "createdAt":  now,
+            "updatedAt":  now,
+            "ttl":        int(_time.time()) + self._ttl_secs,
+        }
+        try:
+            self._table.put_item(Item=item,
+                                 ConditionExpression="attribute_not_exists(sessionId)")
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+            # Another request claimed it first
+            return self.record() or item
+        return item
 
     def get_history(self) -> list[dict]:
         """Return messages in Bedrock Converse format (role + content array)."""
-        import boto3.dynamodb.conditions as C
         # Each turn is stored as two DynamoDB items (user row + assistant row),
         # so the Limit is doubled.
         resp = self._table.query(
-            KeyConditionExpression=C.Key("sessionId").eq(self.session_id),
+            KeyConditionExpression=self._turns_key(),
             ScanIndexForward=True,
             Limit=self.max_turns * 2,
         )
@@ -638,25 +695,33 @@ class ConversationStore:
             for item in resp.get("Items", [])
         ]
 
+    def turns(self) -> list[dict]:
+        """Every turn kept, oldest first, as role, content and createdAt."""
+        items: list[dict] = []
+        kwargs: dict = {"KeyConditionExpression": self._turns_key(), "ScanIndexForward": True}
+        while True:
+            resp = self._table.query(**kwargs)
+            items.extend(resp.get("Items", []))
+            if "LastEvaluatedKey" not in resp:
+                break
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+        return [{"role": i["role"], "content": i["content"], "createdAt": i.get("createdAt", "")}
+                for i in items]
+
     def append(self, role: str, content: str) -> None:
         """Append a turn. Prunes oldest turns if over max_turns."""
-        import time
-
-        import boto3.dynamodb.conditions as C
-
-        # Get current turn count
-        resp  = self._table.query(
-            KeyConditionExpression=C.Key("sessionId").eq(self.session_id),
-            Select="COUNT",
-        )
+        resp  = self._table.query(KeyConditionExpression=self._turns_key(), Select="COUNT")
         count = resp.get("Count", 0)
+        last  = self._table.query(KeyConditionExpression=self._turns_key(),
+                                  ScanIndexForward=False, Limit=1).get("Items", [])
+        next_index = int(last[0]["turnIndex"]) + 1 if last else 0
 
         # Must prune a user+assistant pair (2 items) together: Bedrock Converse API
         # requires history to start with a "user" message and alternate roles.
         # Deleting a single item would leave an assistant message at the head.
         if count >= self.max_turns * 2:
             old = self._table.query(
-                KeyConditionExpression=C.Key("sessionId").eq(self.session_id),
+                KeyConditionExpression=self._turns_key(),
                 ScanIndexForward=True,
                 Limit=2,
             )
@@ -664,29 +729,69 @@ class ConversationStore:
                 self._table.delete_item(
                     Key={"sessionId": self.session_id, "turnIndex": item["turnIndex"]}
                 )
-            count -= 2
 
-        ttl = int(time.time()) + self._ttl_secs
+        now = datetime.now(UTC).isoformat()
+        ttl = int(_time.time()) + self._ttl_secs
         self._table.put_item(Item={
             "sessionId":  self.session_id,
-            "turnIndex":  count,
+            "turnIndex":  next_index,
             "role":       role,
             "content":    content,
-            "createdAt":  datetime.now(UTC).isoformat(),
+            "createdAt":  now,
             "ttl":        ttl,
         })
+        # Keep the session record as long as its turns, and list the session as just used
+        try:
+            self._table.update_item(
+                Key={"sessionId": self.session_id, "turnIndex": SESSION_RECORD},
+                UpdateExpression="SET updatedAt = :now, #ttl = :ttl",
+                ExpressionAttributeNames={"#ttl": "ttl"},
+                ExpressionAttributeValues={":now": now, ":ttl": ttl},
+                ConditionExpression="attribute_exists(sessionId)",
+            )
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
 
     def clear(self) -> None:
-        """Clear all turns for this session."""
+        """Delete the session: its turns and its session record."""
         import boto3.dynamodb.conditions as C
-        resp = self._table.query(
-            KeyConditionExpression=C.Key("sessionId").eq(self.session_id)
-        )
+        kwargs: dict = {"KeyConditionExpression": C.Key("sessionId").eq(self.session_id),
+                        "ProjectionExpression": "turnIndex"}
         with self._table.batch_writer() as batch:
-            for item in resp.get("Items", []):
-                batch.delete_item(
-                    Key={"sessionId": self.session_id, "turnIndex": item["turnIndex"]}
-                )
+            while True:
+                resp = self._table.query(**kwargs)
+                for item in resp.get("Items", []):
+                    batch.delete_item(
+                        Key={"sessionId": self.session_id, "turnIndex": item["turnIndex"]}
+                    )
+                if "LastEvaluatedKey" not in resp:
+                    break
+                kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+    @classmethod
+    def list_for(cls, user_id: str, limit: int = 50) -> list[dict]:
+        """The caller's sessions, most recently used first, leaving out expired ones."""
+        import boto3.dynamodb.conditions as C
+        table = get_dynamodb_resource().Table(os.environ["CONVERSATION_TABLE"])
+        now   = int(_time.time())
+        found: list[dict] = []
+        kwargs: dict = {"IndexName": CONVERSATION_USER_INDEX,
+                        "KeyConditionExpression": C.Key("userId").eq(user_id),
+                        "ScanIndexForward": False}
+        while len(found) < limit:
+            resp = table.query(**kwargs)
+            # DynamoDB deletes expired items up to a few days late
+            found.extend(i for i in resp.get("Items", []) if int(i.get("ttl", now + 1)) > now)
+            if "LastEvaluatedKey" not in resp:
+                break
+            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+        return [session_summary(i) for i in found[:limit]]
+
+
+def session_summary(record: dict) -> dict:
+    """A session record as the API returns it."""
+    return {k: record.get(k, "") for k in ("sessionId", "useCaseId", "title", "createdAt", "updatedAt")}
 
 
 # ── AgentCore Memory Store ───────────────────────────────────────────────────
@@ -706,7 +811,7 @@ class AgentCoreMemoryStore:
     Usage in the router:
       - retrieve_memories() at session start → inject into system prompt
       - store_event()  after each turn      → feeds extraction (fire-and-forget)
-    and in delete-session:
+    and in the sessions Lambda:
       - erase_session() → deletes the caller's events and extracted memories
 
     Extracted memories are filed per user, then per session, under

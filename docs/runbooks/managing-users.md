@@ -160,7 +160,7 @@ aws sns list-subscriptions-by-topic --region ${REGION} --topic-arn ${EXPERT_TOPI
 
 and run `aws sns unsubscribe --region ${REGION} --subscription-arn` with each ARN they print. An unconfirmed subscription prints `PendingConfirmation` instead of an ARN; it can't be removed, and expires after 3 days.
 
-Deleting the user doesn't delete what they did. A user can erase one of their conversations, for example for a GDPR request, with `DELETE /sessions/{sessionId}` (see the [API reference](../api-reference.md#erasing-a-session)); the table below shows what it deletes and what stays.
+Deleting the user doesn't delete what they did. A user can erase one of their conversations, for example for a GDPR request, with `DELETE /sessions/{sessionId}` or the delete button beside it in the example chat app (see the [API reference](../api-reference.md#erasing-a-session)); the table below shows what it deletes and what stays.
 
 ## What an erasure request deletes
 
@@ -168,7 +168,7 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 
 | Data | After `DELETE /sessions/{sessionId}` | Otherwise kept for |
 |---|---|---|
-| Conversation turns (`<appName>-conversations`) | Deleted | 7 days |
+| Conversation turns and the conversation's title, the start of its first question (`<appName>-conversations`) | Deleted | 7 days after it was last used |
 | AgentCore Memory events: the session's questions and answers | Deleted | 90 days |
 | Memories AgentCore extracted from the session | Deleted | 90 days |
 | A memory AgentCore was still extracting when the request arrived, a few minutes after the last question | Missed; send the request again a few minutes later | 90 days |

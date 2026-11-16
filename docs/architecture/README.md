@@ -126,7 +126,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}` · `sk=timestamp` |
 | `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
 | `genai-accelerator-use-case-registry` | Use case configuration + runtime routing | `useCaseId` |
-| `genai-accelerator-conversations` | Multi-turn session history | `sessionId` · `turnIndex` |
+| `genai-accelerator-conversations` | Conversations: each session's owner record and turns; index `byUser` lists a caller's | `sessionId` · `turnIndex` |
 | `genai-accelerator-cost-budgets` | Daily token counters: overall, per user and per use case | `budgetKey` (date-scoped) |
 | `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
 | `genai-accelerator-async-results` | Async agent execution results (TTL 24 h) | `requestId` |

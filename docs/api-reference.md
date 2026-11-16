@@ -30,6 +30,8 @@ Requests and responses are JSON. To see the API used from a browser, the two [ex
 | `GET` | `/hitl` | [List the answers waiting for human review](#human-review) | Reviewers and administrators |
 | `GET` | `/hitl/{reviewId}` | Get one review | Reviewers and administrators |
 | `PUT` | `/hitl/{reviewId}` | Approve or reject a review | Reviewers and administrators, except the person who asked |
+| `GET` | `/sessions` | [List the caller's conversations](#conversations) | Any caller, for their own |
+| `GET` | `/sessions/{sessionId}` | Get one conversation with its turns | The session's caller |
 | `DELETE` | `/sessions/{sessionId}` | [Erase a session](#erasing-a-session) (GDPR Article 17) | The session's caller |
 
 With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refuses callers outside those groups who aren't administrators or reviewers.
@@ -40,7 +42,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 |---|---|
 | `400` | The request is missing something, has a value of the wrong kind or out of range, has a field the route doesn't know, or its body isn't a JSON object; the error says which |
 | `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
-| `404` | The use case, request or review doesn't exist |
+| `404` | The use case, request, review or conversation doesn't exist, or the conversation is someone else's |
 | `409` | A conflict, such as registering a use case that's already active |
 | `429` | A daily token budget is used up |
 | `503` | The platform's AI is switched off |
@@ -57,7 +59,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 | Body field | Type | Required | Description |
 |---|---|---|---|
 | `query` | string | Yes | The question, up to 10,000 characters |
-| `sessionId` | string | No | Continue an earlier conversation: the `sessionId` from a previous answer. Without one, each user has one ongoing conversation per use case |
+| `sessionId` | string | No | Continue a conversation: the `sessionId` from an earlier answer. Without one, the question starts a new conversation and the answer carries its new `sessionId`. A client may also choose its own ID for a new conversation: 1 to 64 letters, digits, hyphens and underscores, starting with a letter or digit. Someone else's session returns `404`, and a session with another use case `400` ([Conversations](#conversations)) |
 | `connectionId` | string | No | Push the answer to this WebSocket connection when it's ready (async runtimes). It must be a connection the caller opened ([WebSocket push](guides/building-use-cases.md#real-time-results-websocket-push)) |
 
 | Header | Description |
@@ -215,12 +217,31 @@ A review already decided returns `409`, as does a decision made in the first sec
 
 ---
 
+## Conversations
+
+Each conversation is a session: one caller's questions to one use case, and the answers. A question sent without a `sessionId` starts a new one. The first caller to use a session owns it, and nobody else can list, read, continue or erase it: to them it returns `404`, as if it didn't exist. Turns are kept for 7 days after the conversation was last used, up to `maxConversationTurns` (20 by default); the oldest go first. With `enableConversationMemory` off for a use case, a question without a `sessionId` gets none.
+
+| Request | Response |
+|---|---|
+| `GET /sessions` | `200` with `sessions`, the caller's conversations, most recently used first, and `count`. Each has `sessionId`, `useCaseId`, `title` (the start of its first question, up to 80 characters), `createdAt` and `updatedAt`. `limit` (1–100, default 50) sets how many |
+| `GET /sessions/{sessionId}` | `200` with the same fields and `turns`, oldest first, each with `role` (`user` or `assistant`), `content` and `createdAt`. `404` if it isn't the caller's, or has expired |
+
+```json
+{
+  "sessions": [
+    { "sessionId": "3f2a…", "useCaseId": "hr-assistant", "title": "How many days of annual leave do I get?",
+      "createdAt": "2026-11-16T09:12:03+00:00", "updatedAt": "2026-11-16T09:14:40+00:00" }
+  ],
+  "count": 1
+}
+```
+
 ## Erasing a session
 
-`DELETE /sessions/{sessionId}` deletes what the platform keeps about one conversation, for a user's right to erasure (GDPR Article 17): its conversation turns, and, when AgentCore Memory is in use, the caller's events in the session and the memories AgentCore extracted from them. AgentCore Memory is filed under the caller's user ID, so a caller can only erase their own.
+`DELETE /sessions/{sessionId}` deletes what the platform keeps about one conversation, for a user's right to erasure (GDPR Article 17): its conversation turns and title, and, when AgentCore Memory is in use, the caller's events in the session and the memories AgentCore extracted from them. AgentCore Memory is filed under the caller's user ID, so a caller can only erase their own.
 
 ```json
 { "deleted": true, "sessionId": "3f2a…", "memoryEventsDeleted": 4, "memoriesDeleted": 2 }
 ```
 
-A session with nothing left to delete returns the same response with zero counts. A failure returns `500` and is safe to retry. AgentCore extracts memories a few minutes after each turn, so a memory still being extracted when the request arrives is missed; send it again a few minutes after the last question to delete that too. Audit records and human reviews aren't deleted: [What an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes) lists what stays and for how long.
+Someone else's session returns `404`. A session with nothing left to delete returns the same response with zero counts. A failure returns `500` and is safe to retry. AgentCore extracts memories a few minutes after each turn, so a memory still being extracted when the request arrives is missed; send it again a few minutes after the last question to delete that too. Audit records and human reviews aren't deleted: [What an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes) lists what stays and for how long.

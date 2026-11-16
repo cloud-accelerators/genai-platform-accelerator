@@ -10,7 +10,8 @@ cases named with --use-case instead, it deletes:
   - their S3 Vectors indexes, unless another use case uses the same index
   - human reviews, after stopping the workflow of any still pending, and their
     correction files in the feedback bucket
-  - conversation turns, found through the sessions in the audit records and reviews
+  - conversations: their sessions' records and turns, found through the session
+    records and the audit records
   - those sessions' AgentCore Memory events, and the memories extracted from them
   - audit records
   - ingestion status records
@@ -36,7 +37,6 @@ cases with it.
 """
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -53,14 +53,6 @@ KNOWLEDGE_BASE_TEST_USE_CASE = "system-test-kb"
 # The user the system tests sign in as; its AgentCore Memory holds only test data
 SYSTEM_TEST_USER = "system-test@example.com"
 SYSTEM_TEST_USE_CASES = [u["useCaseId"] for u in json.loads(_TEST_DATA.read_text())] + [KNOWLEDGE_BASE_TEST_USE_CASE]
-
-
-def default_session_id(user_id: str, use_case_id: str) -> str:
-    """The router's session ID for a user and use case when the client sends none.
-
-    Matches ConversationStore.session_id_for in the shared utils.
-    """
-    return hashlib.sha256(f"{user_id}:{use_case_id}".encode()).hexdigest()[:32]
 
 
 def scan_all(table, **kwargs) -> list[dict]:
@@ -194,22 +186,31 @@ class SystemTestCleanUp:
         return scan_all(self.metrics, FilterExpression=Attr("useCaseId").is_in(self.use_cases),
                         ProjectionExpression="pk, sk, sessionId, userId")
 
-    def find_conversation_turns(self, audit_records: list[dict], reviews: list[dict]) -> list[dict]:
-        """Turns in the sessions of those audit records and reviews.
+    def find_sessions(self, audit_records: list[dict]) -> set[tuple[str, str]]:
+        """(userId, sessionId) of every session with a test use case.
 
-        Escalated requests weren't audited before the router and async
-        post-processor were fixed, so their sessions are also worked out from
-        the reviews, using the router's default session ID for a user and use case.
+        A session's record names its owner and use case; the audit records add
+        sessions whose record has already gone.
         """
-        session_ids = {r["sessionId"] for r in audit_records if r.get("sessionId")}
-        session_ids |= {default_session_id(r["userId"], r["useCaseId"])
-                        for r in reviews if r.get("userId") and r.get("useCaseId")}
-        turns = []
-        for session_id in sorted(session_ids):
-            page = self.conversations.query(KeyConditionExpression=Key("sessionId").eq(session_id),
-                                            ProjectionExpression="sessionId, turnIndex")
-            turns += page.get("Items", [])
-        return turns
+        records = scan_all(self.conversations,
+                           FilterExpression=Attr("turnIndex").eq(-1) & Attr("useCaseId").is_in(self.use_cases),
+                           ProjectionExpression="sessionId, userId")
+        return ({(r.get("userId", ""), r["sessionId"]) for r in records}
+                | {(r.get("userId", ""), r["sessionId"]) for r in audit_records if r.get("sessionId")})
+
+    def find_conversation_turns(self, sessions: set[tuple[str, str]]) -> list[dict]:
+        """Every item of those sessions: their records and turns."""
+        items = []
+        for session_id in sorted({s for _, s in sessions}):
+            kwargs = {"KeyConditionExpression": Key("sessionId").eq(session_id),
+                      "ProjectionExpression": "sessionId, turnIndex"}
+            while True:
+                page = self.conversations.query(**kwargs)
+                items += page.get("Items", [])
+                if "LastEvaluatedKey" not in page:
+                    break
+                kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+        return items
 
     def find_memory_id(self) -> str | None:
         """The deployment's AgentCore Memory, if it has one."""
@@ -233,19 +234,17 @@ class SystemTestCleanUp:
             if not token:
                 return found
 
-    def find_memory(self, memory_id: str | None, audit_records: list[dict], reviews: list[dict]) -> dict:
+    def find_memory(self, memory_id: str | None, test_sessions: set[tuple[str, str]]) -> dict:
         """AgentCore Memory events and extracted memories of the test sessions.
 
-        Sessions come from the audit records and reviews. For each test user,
+        Sessions come from find_sessions. For each test user,
         every session AgentCore holds events for, and every memory filed under
         the user, are included too: memories are extracted a few minutes after a
         turn, often after a run's clean-up, so the next run's clean-up removes them.
         """
         if not memory_id:
             return {"events": [], "records": []}
-        sessions = {(r["userId"], r["sessionId"]) for r in audit_records if r.get("userId") and r.get("sessionId")}
-        sessions |= {(r["userId"], default_session_id(r["userId"], r["useCaseId"]))
-                     for r in reviews if r.get("userId") and r.get("useCaseId")}
+        sessions = {(user, session) for user, session in test_sessions if user}
         prefixes = {f"{MEMORY_NAMESPACE_ROOT}/{user}/{session}/" for user, session in sessions}
         for user in self.test_users:
             sessions |= {(user, s["sessionId"]) for s in self._pages(
@@ -273,9 +272,10 @@ class SystemTestCleanUp:
         pending     = [r for r in reviews if r.get("status") == "PENDING" and r.get("taskToken")]
         corrections = self.find_correction_files(reviews)
         audit       = self.find_audit_records()
-        turns       = self.find_conversation_turns(audit, reviews)
+        sessions    = self.find_sessions(audit)
+        turns       = self.find_conversation_turns(sessions)
         memory_id   = self.find_memory_id()
-        memory      = self.find_memory(memory_id, audit, reviews)
+        memory      = self.find_memory(memory_id, sessions)
         ingestion   = self.find_ingestion_records()
         cached      = self.find_cache_entries()
 
@@ -285,7 +285,7 @@ class SystemTestCleanUp:
         print(f"  Knowledge Base sync:  {kb[0] if kb else 'not needed'}")
         print(f"  human reviews:        {len(reviews)} ({len(pending)} pending, whose workflows will be stopped)")
         print(f"  correction files:     {len(corrections)}")
-        print(f"  conversation turns:   {len(turns)}")
+        print(f"  conversations:        {len(sessions)} ({len(turns)} records and turns)")
         print(f"  AgentCore Memory:     {len(memory['events'])} events, "
               f"{len(memory['records'])} extracted memories")
         print(f"  audit records:        {len(audit)}")

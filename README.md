@@ -349,7 +349,6 @@ aws-genai-accelerator/
         ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
         ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch
-        ├── delete-session/          ← DELETE /sessions/{id} — GDPR Article 17 erasure of conversation turns and AgentCore Memory
         ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
         ├── example-gateway-tool/    ← get_office_hours tool behind the example AgentCore Gateway (exampleGateway: true)
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
@@ -369,6 +368,7 @@ aws-genai-accelerator/
         │   ├── simple-rag/          ← Document Q&A with streaming + conversation
         │   └── strands/             ← Delegates to a Strands agent Lambda or AgentCore Runtime
         ├── semantic-cache/          ← Namespace-aware embedding cache
+        ├── sessions/                ← GET /sessions, GET and DELETE /sessions/{id} — the caller's conversations; DELETE is GDPR Article 17 erasure
         ├── shared/src/utils.py      ← THE key file — Logger, Tracer, Metrics,
         │                               invoke_model, ConversationStore, CostEnforcer
         ├── use-case-registry/       ← CRUD API for registered use cases

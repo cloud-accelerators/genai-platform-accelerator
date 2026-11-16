@@ -12,7 +12,7 @@ vi.mock('../config', () => ({
 
 vi.mock('../auth', () => ({ getToken: () => 'id-token' }));
 
-import { listUseCases, sendQuery, POLL_INTERVAL_MS } from '../api';
+import { listUseCases, sendQuery, listSessions, getSession, deleteSession, POLL_INTERVAL_MS } from '../api';
 
 function reply(status: number, body: unknown) {
   return Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -115,5 +115,20 @@ describe('api', () => {
     fetchMock.mockReturnValueOnce(reply(403, { error: 'Forbidden' }));
 
     await expect(sendQuery('hr', 'hi', null)).rejects.toThrow(/don't have access to this assistant/);
+  });
+
+  it("lists, reads and deletes the caller's conversations", async () => {
+    fetchMock
+      .mockReturnValueOnce(reply(200, { sessions: [{ sessionId: 's1', title: 'Q' }], count: 1 }))
+      .mockReturnValueOnce(reply(200, { sessionId: 's/1', turns: [] }))
+      .mockReturnValueOnce(reply(200, { deleted: true }));
+
+    expect((await listSessions()).map(s => s.sessionId)).toEqual(['s1']);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.com/v1/sessions');
+    await getSession('s/1');
+    expect(fetchMock.mock.calls[1][0]).toBe('https://api.example.com/v1/sessions/s%2F1');
+    await deleteSession('s1');
+    expect(fetchMock.mock.calls[2][0]).toBe('https://api.example.com/v1/sessions/s1');
+    expect(fetchMock.mock.calls[2][1].method).toBe('DELETE');
   });
 });

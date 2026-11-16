@@ -175,7 +175,7 @@ sequenceDiagram
     QS-->>C: 200 {status: COMPLETED, answer, sources, judgeScore}
 ```
 
-`llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Each step still reads its own conversation history from DynamoDB (keyed by `userId:useCaseId` for that step's use case), but no shared session is maintained across the chain. WebSocket push works identically to `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
+`llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Steps don't read the conversation's earlier turns: each gets the original question and the previous step's output. The question and final answer are saved to the conversation like any other. WebSocket push works identically to `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
 
 See [ADR-013](adr/ADR-013-pipeline-streaming-not-supported.md) for why the pipeline runtime does not support token streaming.
 

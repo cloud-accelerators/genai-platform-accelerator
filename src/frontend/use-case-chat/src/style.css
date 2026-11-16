@@ -129,13 +129,50 @@ body {
 }
 .btn-new-chat:hover { background: rgba(255,255,255,.13); }
 
-.session-id {
-  font-family: monospace;
-  font-size: 11px;
-  color: var(--sidebar-muted);
-  word-break: break-all;
-  line-height: 1.4;
+/* Past conversations: the list scrolls, the rest of the sidebar stays put */
+.sidebar-section--conversations {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border-bottom: none;
 }
+.sessions-note { font-size: 12px; color: var(--sidebar-muted); }
+.sessions      { list-style: none; margin: 0; padding: 0; }
+.session {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+.session:hover, .session--active { background: rgba(255,255,255,.08); }
+.session-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: none;
+  border: none;
+  color: var(--sidebar-text);
+  text-align: left;
+  padding: 7px 8px;
+  cursor: pointer;
+}
+.session-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-meta  { font-size: 11px; color: var(--sidebar-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-delete {
+  background: none;
+  border: none;
+  color: var(--sidebar-muted);
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 8px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s, color .15s;
+}
+.session:hover .session-delete, .session--active .session-delete, .session-delete:focus-visible { opacity: 1; }
+.session-delete:hover { color: #f87171; }
+@media (hover: none) { .session-delete { opacity: 1; } }
 
 .sidebar-footer {
   margin-top: auto;
