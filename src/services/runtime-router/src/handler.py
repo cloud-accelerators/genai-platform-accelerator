@@ -432,7 +432,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 write_audit_record({
                     "requestId": request_id, "userId": user_id,
                     "useCaseId": use_case_id, "runtime": runtime,
-                    "query": query, "cacheHit": True, "startedAt": started_at,
+                    "sessionId": session_id,
+                    "query": query, "answer": cache_result["answer"],
+                    "sources": cache_result.get("sources", []),
+                    "cacheHit": True, "startedAt": started_at,
                 })
                 cached_payload = {
                     "requestId": request_id, "useCaseId": use_case_id,

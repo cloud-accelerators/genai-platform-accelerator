@@ -509,6 +509,10 @@ def test_cached_answer_is_kept_in_the_conversation(monkeypatch):
     assert json.loads(result["body"])["cached"] is True
     appended = [c.args[:2] for c in calls["conv_store"].append.call_args_list]
     assert appended == [("user", "how much leave?"), ("assistant", "25 days.")]
+    # Audited like any other answer: the session it belongs to, and what was answered
+    audit = calls["audit"][0]
+    assert audit["cacheHit"] is True
+    assert audit["sessionId"] == "new-session" and audit["answer"] == "25 days."
 
 def _cache_test(monkeypatch, judge: dict) -> list:
     """A cache-enabled simple-rag request with the given judge verdict; returns cache stores."""

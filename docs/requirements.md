@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.49 — 16-11-2026
+**Version:** 1.50 — 16-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -59,6 +59,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.47 | 16&#8209;11&#8209;2026 | Added FR-117 (conversations owned and listed per caller), Done: a session is one conversation, not one per user and use case, and only its owner can use it; FR-105's tests still to add no longer include exhausted budgets or one user's requests and sessions refused to another, which are tested |
 | 1.48 | 16&#8209;11&#8209;2026 | Added FR-118 (review decisions in the asker's conversation), Done; FR-Flow5 and the review state changes say where the asker sees the decision |
 | 1.49 | 16&#8209;11&#8209;2026 | Section 5.3: a `strands` answer given the user's long-term memories isn't cached, after one user's personalised answer was served from the shared cache to another; FR-92's Why notes it. No requirement added, removed or reprioritised |
+| 1.50 | 16&#8209;11&#8209;2026 | Added FR-119 (cache hits for follow-up questions, Low) |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -66,7 +67,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
-**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-119; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
+**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-120; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
 
 **Order.** Rows in every table are in ID order, so a new requirement is always the last row of its phase's table, and a requirement that changes phase goes to its place by ID in the new table. A change of priority doesn't move a row. The revision history names the IDs each version adds; [2. Phasing & Priorities](#2-phasing--priorities) says what comes first.
 
@@ -340,6 +341,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-108 | Alert routing | **Must:** let a deployment send its operator alerts to more than one place: several email addresses, and chat or ticketing tools such as Slack or a ticketing system, optionally with different recipients for different kinds of alert. **Why:** every alarm, the evaluation alerts and the model lifecycle alerts go to the one address in `alarmEmailAddress`, so a team can't share them or route urgent ones to an on-call tool without adding subscriptions to the alert topic by hand. **Gap:** one email subscription on the alert topic. | Low | Not&nbsp;started |
 | FR-109 | Corrections to a pipeline's answers | **Must:** when a reviewer corrects a pipeline's answer, make the correction improve the steps that produced it, for example by saving it to the index of the step the reviewer chooses, or of the first step that retrieved documents. **Why:** corrections are how human review improves later answers, but a correction to a pipeline's answer goes to the pipeline's own index, which none of its steps searches, so the same question gets the same wrong answer next time. **Gap:** `feedback-loop` writes every correction to the reviewed use case's index; for a pipeline, that's an index nothing reads. | Low | Not&nbsp;started |
 | FR-113 | Callback delivery of async answers | **Must:** let a client give a callback URL with a question to an agent or pipeline, and post the answer to it when it's ready. **Why:** chat connectors and IVRs are servers, not browsers: holding a WebSocket open or polling `GET /query/{requestId}` suits them poorly. **Gap:** async answers are delivered by WebSocket push or polling only. Add the callback, with allowed destinations set in configuration and each call signed so the receiver can check it came from the platform. | Medium | Not&nbsp;started |
+| FR-119 | Cache hits for follow-up questions | **Must:** let a follow-up question in a conversation be answered from the semantic cache when it means the same as a question already cached. **Why:** the cache is skipped once a conversation has earlier turns, because the cache matches the question's words alone and a follow-up's meaning depends on what came before ("are they good pets?" after a turn about Dobermans), so follow-ups never get a hit and a chat app gains less from the cache than first questions suggest. **Gap:** rewrite each follow-up into a standalone question with a small, cheap model and the conversation history, then look up and store that rewritten question; an option per use case, since it adds a model call and some risk of a bad rewrite matching the wrong answer. Builds on FR-13. | Low | Not&nbsp;started |
 
 ## 8. Non-Functional Requirements
 
