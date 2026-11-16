@@ -162,7 +162,8 @@ def _refresh_gateway_tools() -> None:
             client.__enter__()
             _gateway["client"] = client
         _gateway["tools"] = _list_all_tools(_gateway["client"])
-        logger.info("gateway_connected gateway_id=%s tool_count=%d", gateway_id, len(_gateway["tools"]))
+        logger.info("gateway_connected gateway_id=%s tool_count=%d tools=%s", gateway_id, len(_gateway["tools"]),
+                    ",".join(sorted(str(getattr(t, "tool_name", "?")) for t in _gateway["tools"])))
     except Exception:
         logger.exception("gateway_connection_failed gateway_id=%s", gateway_id)
         _close_gateway()

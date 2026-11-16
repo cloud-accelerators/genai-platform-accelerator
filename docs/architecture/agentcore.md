@@ -74,7 +74,7 @@ The shared Strands container takes tools from two places, used together:
    "agentcoreGatewayId": "tools-abc123"
    ```
    The deploy gives the Runtime's role `bedrock-agentcore:InvokeGateway` on that Gateway.
-3. **Check the agent has the tools.** The container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number of tools, in the AgentCore Runtime's log group (`/aws/bedrock-agentcore/runtimes/…`). It reads the tools at startup and again when an agent runs: every 30 seconds while it has none, then every 5 minutes. So a tool that wasn't ready when the container started, or that you add later, reaches agents without a restart. If it can't connect, it logs `gateway_connection_failed` and the agent runs without the Gateway's tools until the next try.
+3. **Check the agent has the tools.** The container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number and names of the tools, in the AgentCore Runtime's log group (`/aws/bedrock-agentcore/runtimes/…`). It reads the tools at startup and again when an agent runs: every 30 seconds while it has none, then every 5 minutes. So a tool that wasn't ready when the container started, or that you add later, reaches agents without a restart. Straight after a deploy, the Gateway can take a few minutes to list a new target's tool; a container that started meanwhile with the Gateway's other tools waits the 5 minutes, but each new conversation runs in a new container, which reads the list afresh. If it can't connect, it logs `gateway_connection_failed` and the agent runs without the Gateway's tools until the next try.
 
 The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `office-hours___get_office_hours`.
 
@@ -145,7 +145,7 @@ LOG_GROUP=$(aws logs describe-log-groups --region ${REGION} --log-group-name-pre
 aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --filter-pattern gateway_connected --query "events[-1].message" --output text
 ```
 
-It should end `tool_count=2`. Remove the use case afterwards with `python src/scripts/clean_up_system_test.py ${ENV} --use-case help-desk-hours --delete`.
+Its `tools=` list should include a name ending `get_office_hours`. If it doesn't straight after a deploy, ask again in a new conversation a few minutes later. Remove the use case afterwards with `python src/scripts/clean_up_system_test.py ${ENV} --use-case help-desk-hours --delete`.
 
 ---
 
