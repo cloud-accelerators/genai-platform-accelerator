@@ -700,3 +700,46 @@ def test_an_answer_that_isnt_escalated_is_kept_with_its_request_id(monkeypatch):
     assistant = calls["conv_store"].append.call_args_list[1].args
     assert assistant[:2] == ("assistant", "25 days.")
     assert assistant[2] == {"requestId": body["requestId"], "review": None}
+
+
+# ── Personalised answers and the cache ────────────────────────────────────────
+
+def _dispatch_with_memories(monkeypatch, runtime: str, memories: list[str]) -> dict:
+    """An async question with the cache and conversation memory on, and these long-term memories."""
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, runtime)
+    monkeypatch.setattr("handler._resolve_use_case", lambda uc_id: {
+        "useCaseId": uc_id, "runtime": runtime, "active": True,
+        "enableConversationMemory": True, "enableSemanticCache": True,
+    })
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: (
+        _circuit_ok() if fn == os.environ["CIRCUIT_BREAKER_FN"]
+        else {"valid": True} if fn == os.environ["PRE_VALIDATION_FN"]
+        else {"hit": False} if fn == os.environ["SEMANTIC_CACHE_FN"] else {}))
+    memory = MagicMock()
+    memory.is_enabled.return_value = True
+    memory.retrieve_memories.return_value = memories
+    monkeypatch.setattr("handler.AgentCoreMemoryStore", MagicMock(return_value=memory))
+    store = MagicMock()
+    store.get_history.return_value = []
+    store.claim.side_effect = lambda user, use_case, query: {"userId": user, "useCaseId": use_case}
+    store_cls = MagicMock(return_value=store)
+    store_cls.new_session_id.return_value = "new-session"
+    monkeypatch.setattr("handler.ConversationStore", store_cls)
+    assert handler.handler(_api_event("Do they make good pets?", "dogs"), _ctx())["statusCode"] == 202
+    return calls["start_sfn"][0][1]
+
+
+def test_an_agent_answer_shaped_by_the_users_memories_isnt_cached(monkeypatch):
+    request = _dispatch_with_memories(monkeypatch, "strands", ["Is thinking about getting a puppy"])
+    assert request["longTermMemories"] == ["Is thinking about getting a puppy"]
+    assert request["useCache"] is False
+
+
+def test_an_agent_answer_without_memories_is_still_cached(monkeypatch):
+    assert _dispatch_with_memories(monkeypatch, "strands", [])["useCache"] is True
+
+
+def test_a_pipeline_answer_is_still_cached_since_its_steps_dont_use_memories(monkeypatch):
+    assert _dispatch_with_memories(monkeypatch, "pipeline", ["Is thinking about getting a puppy"])["useCache"] is True

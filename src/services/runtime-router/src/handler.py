@@ -456,6 +456,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
         if runtime not in all_runtimes:
             return error(f"Unknown runtime: {runtime}", 500)
 
+        # A strands agent shapes its answer with the user's long-term memories
+        personalised = bool(long_term_memories) and runtime == "strands"
+        if personalised and use_cache:
+            metrics.add_metric("CacheSkippedPersonalised", MetricUnit.Count, 1)
+            logger.info("cache_store_skipped_personalised", extra=dict(memories=len(long_term_memories)))
+
         runtime_request = {
             "requestId":              request_id,
             "query":                  query,
@@ -479,7 +485,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "enableHitlEscalation":   flags["enableHitlEscalation"],
             "enableSemanticCache":    flags["enableSemanticCache"],
             "enableConversationMemory": flags["enableConversationMemory"],
-            "useCache":               use_cache,
+            # Whether the post-processor may store the answer. Not an answer
+            # shaped by the user's long-term memories: the cache is shared by
+            # everyone who asks the use case, so it would hand one person's
+            # circumstances to another. Only strands uses the memories.
+            "useCache":               use_cache and not personalised,
             "similarityThreshold":    flags["similarityThreshold"],
             "startedAt":              started_at,
         }
