@@ -11,6 +11,11 @@ Pipeline definition (from useCaseConfig["pipeline"]):
     {"stepId": "summarise", "useCaseId": "hr-assistant",       "description": "Write summary"},
   ]
 
+Each step runs on its use case's runtime: simple-rag and a strands use case with
+its own agent Lambda (strandsAgentFunctionName) through their runtime Lambdas, and
+any other strands use case in the shared Strands container on AgentCore Runtime,
+as the agent dispatcher runs it when the use case is asked directly.
+
 All chunks from all steps are collected and returned, so the LLM-as-Judge
 checks the final answer against everything the steps retrieved. It runs once,
 in the async postprocessor, with the pipeline use case's settings.
@@ -27,7 +32,9 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     from_dynamodb,
     get_dynamodb_resource,
+    get_runtime_agentcore_client,
     get_runtime_lambda_client,
+    invoke_agentcore_runtime,
     invoke_runtime_lambda,
     logger,
     metrics,
@@ -40,6 +47,13 @@ RUNTIME_FN_MAP = {
     "simple-rag": os.environ["SIMPLE_RAG_FN"],
     "strands":    os.environ["STRANDS_FN"],
 }
+
+# The shared Strands container, for strands steps without their own agent Lambda
+AGENTCORE_RUNTIME_ARN = os.environ.get("RUNTIME_STRANDS_RUNTIME_ARN", "")
+
+
+def _runs_in_container(use_case: dict) -> bool:
+    return use_case.get("runtime") == "strands" and not use_case.get("strandsAgentFunctionName")
 
 
 @tracer.capture_method
@@ -57,6 +71,15 @@ def _resolve_use_case(use_case_id: str) -> dict:
 def _invoke_step_runtime(fn_name: str, payload: dict) -> dict:
     """Invoke a step's runtime Lambda; a crash comes back as a step error."""
     return invoke_runtime_lambda(_lambda_client, fn_name, payload)
+
+
+@tracer.capture_method
+def _invoke_step_container(payload: dict, session_id: str) -> dict:
+    """Run a step in the shared Strands container on AgentCore Runtime."""
+    return invoke_agentcore_runtime(
+        get_runtime_agentcore_client(), AGENTCORE_RUNTIME_ARN, payload, session_id,
+        user_id=payload.get("userId"),
+    )
 
 
 def _build_step_context(step: dict, step_context: list) -> str:
@@ -115,6 +138,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
                           f"(step '{step.get('stepId')}' references pipeline runtime)"),
                 "answer": "", "sources": [], "chunks": [],
             }
+        if _runs_in_container(step_use_case) and not AGENTCORE_RUNTIME_ARN:
+            return {
+                "error": (f"pipeline-executor: step '{step.get('stepId')}' runs in the Strands "
+                          "container, but no AgentCore Runtime is configured"),
+                "answer": "", "sources": [], "chunks": [],
+            }
 
     # Execute pipeline steps sequentially
     step_context: list[dict] = []
@@ -168,7 +197,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         }
 
         with tracer.provider.in_subsegment(f"pipeline-step-{step_id}"):
-            step_result = _invoke_step_runtime(fn_name, step_payload)
+            if _runs_in_container(step_use_case):
+                step_result = _invoke_step_container(step_payload, session_id or request_id)
+            else:
+                step_result = _invoke_step_runtime(fn_name, step_payload)
 
         if step_result.get("error"):
             logger.warning("pipeline_step_error",

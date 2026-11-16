@@ -231,8 +231,9 @@ So in `grounded` mode the judge asks: *is the last answer supported by the docum
 
 **Constraints:**
 - Nested pipelines are not allowed
-- Each step must be an existing registered use case with runtime `simple-rag` or `strands`
-- A `strands` step must have its own agent Lambda (`strandsAgentFunctionName`): a step whose use case runs in the shared AgentCore container fails with `strandsAgentFunctionName is required`. Running such steps in the container is planned
+- Each step must be an existing registered use case with runtime `simple-rag` or `strands`, checked when the pipeline is registered or its steps change: a step that isn't registered, or is itself a pipeline, is refused with `400`. A step deregistered later fails the pipeline when it's next asked
+- Each step needs a `stepId`, unique in the pipeline, and a `useCaseId`
+- A `strands` step runs where its use case does: in its own agent Lambda when it has `strandsAgentFunctionName`, otherwise in the shared AgentCore container
 - Pipelines always run asynchronously via Step Functions
 
 ### CDK construct: `MultiAgentPipeline`

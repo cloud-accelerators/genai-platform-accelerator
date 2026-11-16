@@ -491,3 +491,80 @@ def test_listing_is_refused_outside_user_groups(monkeypatch):
     event = {"httpMethod": "GET", "pathParameters": None}
     assert handler.handler({**event, **_caller(None)}, MagicMock())["statusCode"] == 403
     assert handler.handler({**event, **_caller("genai-users")}, MagicMock())["statusCode"] == 200
+
+
+# ── Pipeline steps checked at registration ────────────────────────────────────
+
+_STEP_USE_CASES = {
+    "hr-assistant":       {"useCaseId": "hr-assistant", "runtime": "simple-rag", "active": True},
+    "general-assistant":  {"useCaseId": "general-assistant", "runtime": "strands", "active": True},
+    "old-assistant":      {"useCaseId": "old-assistant", "runtime": "simple-rag", "active": False},
+    "hr-pipeline":        {"useCaseId": "hr-pipeline", "runtime": "pipeline", "active": True},
+}
+
+
+def _registry_with_steps(monkeypatch) -> MagicMock:
+    mock_table = MagicMock()
+    mock_table.get_item.side_effect = lambda Key: (
+        {"Item": _STEP_USE_CASES[Key["useCaseId"]]} if Key["useCaseId"] in _STEP_USE_CASES else {})
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+    return mock_table
+
+
+def _pipeline(*step_ids, use_case_id="new-pipeline") -> dict:
+    return {"useCaseId": use_case_id, "runtime": "pipeline",
+            "pipeline": [{"stepId": f"s{i}", "useCaseId": uc, "description": "d"} for i, uc in enumerate(step_ids)]}
+
+
+def test_a_pipeline_of_registered_steps_is_accepted(monkeypatch):
+    import handler
+    mock_table = _registry_with_steps(monkeypatch)
+    result = handler.create_use_case(_pipeline("hr-assistant", "general-assistant"), "admin-user")
+    assert result["statusCode"] == 201, result
+    mock_table.put_item.assert_called_once()
+
+
+@pytest.mark.parametrize(("step", "message"), [
+    ("no-such-assistant", "use case 'no-such-assistant' isn't registered"),
+    ("old-assistant", "use case 'old-assistant' isn't registered"),
+    ("hr-pipeline", "is a pipeline, and pipelines can't be steps"),
+])
+def test_a_pipeline_with_an_unusable_step_is_refused(monkeypatch, step, message):
+    import handler
+    mock_table = _registry_with_steps(monkeypatch)
+    result = handler.create_use_case(_pipeline("hr-assistant", step), "admin-user")
+    assert result["statusCode"] == 400
+    assert message in json.loads(result["body"])["error"]
+    mock_table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize(("steps", "message"), [
+    ([{"stepId": "a"}], "pipeline step 1 needs a stepId and a useCaseId"),
+    (["hr-assistant"], "pipeline step 1 needs a stepId and a useCaseId"),
+    ([{"stepId": "a", "useCaseId": "hr-assistant"}, {"stepId": "a", "useCaseId": "hr-assistant"}],
+     "two steps with stepId 'a'"),
+    ([{"stepId": "a", "useCaseId": "new-pipeline"}], "can't be the pipeline itself"),
+])
+def test_badly_formed_steps_are_refused(steps, message):
+    from handler import _validate
+    assert message in _validate({"useCaseId": "new-pipeline", "runtime": "pipeline", "pipeline": steps})
+
+
+def test_changing_steps_checks_them_too(monkeypatch):
+    import handler
+    mock_table = _registry_with_steps(monkeypatch)
+    result = handler.update_use_case("new-pipeline", {"pipeline": _pipeline("no-such-assistant")["pipeline"]},
+                                     "admin-user")
+    assert result["statusCode"] == 400
+    mock_table.update_item.assert_not_called()
+    result = handler.update_use_case("new-pipeline", {"pipeline": []}, "admin-user")
+    assert result["statusCode"] == 400
+
+
+def test_changing_valid_steps_is_accepted(monkeypatch):
+    import handler
+    mock_table = _registry_with_steps(monkeypatch)
+    result = handler.update_use_case("new-pipeline", {"pipeline": _pipeline("general-assistant")["pipeline"]},
+                                     "admin-user")
+    assert result["statusCode"] == 200, result
+    mock_table.update_item.assert_called_once()

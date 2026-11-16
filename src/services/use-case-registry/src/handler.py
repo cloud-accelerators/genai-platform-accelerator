@@ -209,8 +209,45 @@ def _validate(body: dict) -> str | None:
         steps = body.get("pipeline")
         if not steps or not isinstance(steps, list) or len(steps) == 0:
             return "pipeline (non-empty list of {stepId, useCaseId, description}) is required for pipeline runtime"
+        problem = _validate_step_shape(steps, body["useCaseId"])
+        if problem:
+            return problem
     return (_validate_index_name(knowledge_index(body)) or _validate_backend(body)
             or _validate_grounding_mode(body) or _validate_settings(body))
+
+
+def _validate_step_shape(steps: list, use_case_id: str) -> str | None:
+    """Reject steps without a stepId and useCaseId, repeated stepIds, or a pipeline that's its own step."""
+    seen: set[str] = set()
+    for number, step in enumerate(steps, start=1):
+        if (not isinstance(step, dict) or not isinstance(step.get("stepId"), str) or not step["stepId"]
+                or not isinstance(step.get("useCaseId"), str) or not step["useCaseId"]):
+            return f"pipeline step {number} needs a stepId and a useCaseId"
+        if step["stepId"] in seen:
+            return f"pipeline has two steps with stepId '{step['stepId']}'"
+        seen.add(step["stepId"])
+        if step["useCaseId"] == use_case_id:
+            return f"pipeline step '{step['stepId']}' can't be the pipeline itself"
+    return None
+
+
+@tracer.capture_method
+def _check_steps_registered(steps: list) -> str | None:
+    """Reject a step whose use case isn't registered and active, or is itself a pipeline.
+
+    Checked when a pipeline is registered or its steps change, so a mistake is
+    refused at once instead of failing the first question. A step deregistered
+    later still fails at question time, in pipeline-executor.
+    """
+    table = _table()
+    for step in steps:
+        item = table.get_item(Key={"useCaseId": step["useCaseId"]}).get("Item")
+        if not item or not item.get("active", False):
+            return f"pipeline step '{step['stepId']}': use case '{step['useCaseId']}' isn't registered"
+        if item.get("runtime") == "pipeline":
+            return (f"pipeline step '{step['stepId']}': use case '{step['useCaseId']}' is a pipeline, "
+                    "and pipelines can't be steps")
+    return None
 
 
 @tracer.capture_method
@@ -248,6 +285,8 @@ def get_use_case(use_case_id: str, full: bool) -> dict:
 @tracer.capture_method
 def create_use_case(body: dict, caller: str) -> dict:
     err = _validate(body)
+    if not err and body["runtime"] == "pipeline":
+        err = _check_steps_registered(body["pipeline"])
     if err:
         return error(err, 400)
 
@@ -303,6 +342,12 @@ def update_use_case(use_case_id: str, body: dict, caller: str) -> dict:
     err = _validate_backend(body) or _validate_grounding_mode(body) or _validate_settings(body)
     if not err and "knowledgeIndexName" in body:
         err = _validate_index_name(str(body["knowledgeIndexName"]))
+    if not err and "pipeline" in body:
+        steps = body["pipeline"]
+        if not isinstance(steps, list) or not steps:
+            err = "pipeline must be a non-empty list of {stepId, useCaseId, description}"
+        else:
+            err = _validate_step_shape(steps, use_case_id) or _check_steps_registered(steps)
     if err:
         return error(err, 400)
     now   = datetime.now(UTC).isoformat()

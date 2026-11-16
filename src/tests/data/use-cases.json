@@ -76,5 +76,23 @@
     "enableLlmJudge": false,
     "enableSemanticCache": false,
     "systemPrompt": "Answer in one short sentence."
+  },
+  {
+    "useCaseId": "system-test-agent-pipeline",
+    "displayName": "System test (pipeline with an agent step)",
+    "runtime": "pipeline",
+    "enableSemanticCache": false,
+    "pipeline": [
+      {
+        "stepId": "research",
+        "useCaseId": "system-test-agent",
+        "description": "Find the answer in the knowledge base"
+      },
+      {
+        "stepId": "shorten",
+        "useCaseId": "system-test",
+        "description": "Rewrite the answer in at most two sentences, keeping every figure"
+      }
+    ]
   }
 ]

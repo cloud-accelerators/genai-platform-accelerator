@@ -714,6 +714,21 @@ describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
   });
 });
 
+describe('AcceleratorOrchestrationStack pipeline steps in the Strands container', () => {
+  it('gives pipeline-executor the AgentCore Runtime ARN and leave to invoke it', () => {
+    const template = build();
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-pipeline-executor',
+      Environment: { Variables: Match.objectLike({ RUNTIME_STRANDS_RUNTIME_ARN: Match.anyValue() }) },
+    });
+    const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
+    const executorPolicy = policies.find(p => JSON.stringify(p.Properties.Roles).includes('PipelineExecutorFn'));
+    const document = JSON.stringify(executorPolicy.Properties.PolicyDocument);
+    expect(document).toContain('bedrock-agentcore:InvokeAgentRuntime');
+    expect(document).toContain('bedrock-agentcore:InvokeAgentRuntimeForUser');
+  });
+});
+
 describe('AcceleratorOrchestrationStack roles and access (ADR-023)', () => {
   const API_HANDLERS = [
     'accelerator-runtime-router', 'accelerator-query-status', 'accelerator-use-case-registry',

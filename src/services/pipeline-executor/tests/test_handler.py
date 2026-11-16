@@ -41,8 +41,8 @@ def _base_event(**overrides):
     return event
 
 
-def _uc_item(uc_id, runtime="simple-rag"):
-    return {"useCaseId": uc_id, "runtime": runtime, "active": True}
+def _uc_item(uc_id, runtime="simple-rag", **extra):
+    return {"useCaseId": uc_id, "runtime": runtime, "active": True, **extra}
 
 
 def _step_result(answer, sources=None, chunks=None, input_tokens=10, output_tokens=5):
@@ -275,7 +275,8 @@ def test_simple_rag_step_gets_previous_answers_as_step_context():
 def test_strands_step_gets_previous_answers_in_the_question():
     import handler
     uc_items = {"hr-assistant": _uc_item("hr-assistant"),
-                "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}
+                "it-helpdesk": _uc_item("it-helpdesk", runtime="strands",
+                                        strandsAgentFunctionName="accelerator-it-agent")}
     payloads = []
     def invoke(FunctionName, InvocationType, Payload):
         payloads.append(json.loads(Payload))
@@ -322,3 +323,67 @@ def test_crashed_step_runtime_stops_the_pipeline_with_an_error():
     assert "returned error" in result["error"]
     assert result["answer"] == ""
     assert mock_lambda.invoke.call_count == 1
+
+
+# ── Steps in the shared Strands container ─────────────────────────────────────
+
+def _run_with_container(uc_items, container_result=None):
+    """Run the pipeline with the Lambda and AgentCore clients mocked; returns (result, lambda, agentcore)."""
+    import handler
+    lambda_client = _make_lambda_mock({"accelerator-runtime-simple-rag": _step_result("rag answer")})
+    agentcore = MagicMock()
+    body = json.dumps(container_result or _step_result("container answer", sources=["kb.txt"])).encode()
+    agentcore.invoke_agent_runtime.return_value = {"response": MagicMock(read=lambda: body), "statusCode": 200}
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", lambda_client), \
+         patch("handler.get_runtime_agentcore_client", return_value=agentcore):
+        result = handler.handler(_base_event(), _ctx())
+    return result, lambda_client, agentcore
+
+
+def test_strands_step_without_its_own_lambda_runs_in_the_container():
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"),
+                "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}
+    result, lambda_client, agentcore = _run_with_container(uc_items)
+    assert "error" not in result, result
+    assert result["answer"] == "container answer"
+    assert result["sources"] == ["kb.txt"]
+    # The simple-rag step went to its Lambda; the strands step never reached the agent-Lambda adapter
+    invoked = [c.kwargs["FunctionName"] for c in lambda_client.invoke.call_args_list]
+    assert invoked == ["accelerator-runtime-simple-rag"]
+    kwargs = agentcore.invoke_agent_runtime.call_args.kwargs
+    assert kwargs["agentRuntimeArn"] == "arn:aws:bedrock-agentcore:eu-west-1:123456789012:runtime/strands-abc"
+    assert kwargs["runtimeUserId"] == "user-123"
+    payload = json.loads(kwargs["payload"])
+    assert payload["useCaseId"] == "it-helpdesk"
+    assert "rag answer" in payload["query"]          # the previous step's answer, in the question
+
+
+def test_strands_step_with_its_own_lambda_still_uses_it():
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"),
+                "it-helpdesk": _uc_item("it-helpdesk", runtime="strands",
+                                        strandsAgentFunctionName="accelerator-it-agent")}
+    _, lambda_client, agentcore = _run_with_container(uc_items)
+    agentcore.invoke_agent_runtime.assert_not_called()
+    invoked = [c.kwargs["FunctionName"] for c in lambda_client.invoke.call_args_list]
+    assert invoked == ["accelerator-runtime-simple-rag", "accelerator-runtime-strands"]
+
+
+def test_container_step_error_aborts_the_pipeline():
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"),
+                "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}
+    result, _, _ = _run_with_container(uc_items, container_result={"error": "agent failed"})
+    assert result["error"] == "pipeline-executor: step 'it' returned error: agent failed"
+
+
+def test_container_step_without_a_runtime_is_refused_before_any_step_runs(monkeypatch):
+    import handler
+    monkeypatch.setattr(handler, "AGENTCORE_RUNTIME_ARN", "")
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"),
+                "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}
+    lambda_client = _make_lambda_mock({})
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", lambda_client):
+        result = handler.handler(_base_event(), _ctx())
+    assert "no AgentCore Runtime is configured" in result["error"]
+    lambda_client.invoke.assert_not_called()
