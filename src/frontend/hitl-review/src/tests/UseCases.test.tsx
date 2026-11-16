@@ -384,3 +384,33 @@ describe("UseCaseForm: the deployment's defaults", () => {
   });
 });
 
+
+describe('UseCaseForm: notes for how settings apply by runtime', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS });
+  });
+
+  async function edit(useCase: UseCase) {
+    vi.mocked(getUseCase).mockResolvedValue(useCase);
+    render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    await screen.findByLabelText(/display name/i);
+  }
+
+  it("shows a pipeline's model settings, which apply to every step", async () => {
+    await edit({ ...HR, runtime: 'pipeline', pipeline: [{ stepId: 's', useCaseId: 'hr-assistant', description: '' }] });
+    expect(screen.getByLabelText(/^model/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/passages retrieved/i)).toBeInTheDocument();
+    expect(screen.getByText(/apply to every step of the pipeline/i)).toBeInTheDocument();
+  });
+
+  it('says an agent in its own Lambda uses these settings only if its code does', async () => {
+    await edit({ ...HR, runtime: 'strands', strandsAgentFunctionName: 'my-agent' });
+    expect(screen.getAllByText(/take effect only if its code uses them/i)).toHaveLength(2);
+  });
+
+  it('has no such note for an agent in the shared container', async () => {
+    await edit({ ...HR, runtime: 'strands' });
+    expect(screen.queryByText(/take effect only if its code uses them/i)).not.toBeInTheDocument();
+  });
+});

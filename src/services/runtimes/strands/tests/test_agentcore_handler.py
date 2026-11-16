@@ -346,17 +346,18 @@ class TestInvocations:
         def run_agent(query):
             # The agent calls its search tool once, as the real one would
             search = MockAgent.call_args.kwargs["tools"][0]
-            search(query="leave", top_k=3)
+            search(query="leave")
             return mock_result
 
         with patch("src.agentcore_handler.Agent") as MockAgent, \
              patch("src.agentcore_handler.BedrockModel"):
             MockAgent.return_value.side_effect = run_agent
             resp = test_client.post("/invocations", json={
-                "query": "leave?",
+                "query": "leave?", "ragTopK": 3,
                 "useCaseConfig": {"knowledgeIndexName": "hr-index", "vectorStoreBackend": "s3vectors"},
             })
 
+        # As many passages as the use case's ragTopK, not a number the agent picks
         sent = json.loads(handler_mod._lambda_client.invoke.call_args.kwargs["Payload"])
         assert sent == {"query": "leave", "topK": 3, "indexName": "hr-index",
                         "vectorStoreBackend": "s3vectors"}
@@ -396,3 +397,88 @@ class TestInvocations:
 
         assert resp.status_code == 500
         assert "error" in resp.json()
+
+
+class TestUseCaseSettings:
+    """The container follows the use case's settings as simple-rag does."""
+
+    def _result(self, answer="ok"):
+        result = MagicMock()
+        result.__str__ = lambda self: answer
+        result.stop_reason = "end_turn"
+        result.metrics = MagicMock(accumulated_usage={"inputTokens": 1, "outputTokens": 1})
+        return result
+
+    def test_answer_length_comes_from_max_tokens(self, handler_mod, test_client):
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel") as MockModel:
+            MockAgent.return_value.return_value = self._result()
+            test_client.post("/invocations", json={"query": "q", "activeModel": "m", "maxTokens": 512})
+        assert MockModel.call_args.kwargs["max_tokens"] == 512
+
+    def test_managed_prompt_is_used_and_its_variables_filled_in(self, handler_mod, test_client):
+        handler_mod._prompt_cache.clear()
+        handler_mod._prompt_client.get_prompt.return_value = {"variants": [{"templateConfiguration": {
+            "text": {"text": "You help with {{useCaseId}} questions."}}}]}
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"):
+            MockAgent.return_value.return_value = self._result()
+            test_client.post("/invocations", json={
+                "query": "q", "useCaseId": "hr-assistant",
+                "useCaseConfig": {"promptId": "P123", "promptVersion": "2", "systemPrompt": "inline"}})
+        handler_mod._prompt_client.get_prompt.assert_called_once_with(promptIdentifier="P123", promptVersion="2")
+        assert MockAgent.call_args.kwargs["system_prompt"].startswith("You help with hr-assistant questions.")
+
+    def test_inline_prompt_is_used_when_the_managed_one_cant_be_read(self, handler_mod, test_client):
+        handler_mod._prompt_cache.clear()
+        handler_mod._prompt_client.get_prompt.side_effect = RuntimeError("AccessDenied")
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"):
+            MockAgent.return_value.return_value = self._result()
+            test_client.post("/invocations", json={
+                "query": "q", "useCaseConfig": {"promptId": "P123", "systemPrompt": "inline"}})
+        assert MockAgent.call_args.kwargs["system_prompt"].startswith("inline")
+
+    def test_fallback_model_answers_when_the_active_one_is_throttled(self, handler_mod, test_client):
+        from strands.types.exceptions import ModelThrottledException
+        calls = []
+
+        def agent(model_id):
+            calls.append(model_id)
+            if model_id == "primary":
+                raise ModelThrottledException("throttled")
+            return self._result("from fallback")
+
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel", side_effect=lambda model_id, **_: model_id):
+            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q: agent(model))
+            resp = test_client.post("/invocations", json={
+                "query": "q", "activeModel": "primary", "fallbackModel": "backup"})
+        assert calls == ["primary", "backup"]
+        assert resp.json()["answer"] == "from fallback"
+
+    def test_other_errors_dont_fail_over(self, handler_mod, test_client):
+        calls = []
+
+        def agent(model_id):
+            calls.append(model_id)
+            raise ValueError("a bug, not an outage")
+
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel", side_effect=lambda model_id, **_: model_id):
+            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q: agent(model))
+            resp = test_client.post("/invocations", json={
+                "query": "q", "activeModel": "primary", "fallbackModel": "backup"})
+        assert calls == ["primary"]
+        assert resp.status_code == 500
+
+    def test_a_bedrock_outage_wrapped_in_another_error_fails_over(self, handler_mod):
+        from botocore.exceptions import ClientError
+        outage = ClientError({"Error": {"Code": "ServiceUnavailableException"}}, "Converse")
+        try:
+            try:
+                raise outage
+            except ClientError as inner:
+                raise RuntimeError("event loop failed") from inner
+        except RuntimeError as wrapped:
+            assert handler_mod._fails_over(wrapped)

@@ -479,3 +479,4 @@ fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6
 .form-section { font-size: 15px; margin: 24px 0 12px; padding-top: 16px; border-top: 1px solid var(--border); }
 .form-section:first-child { margin-top: 0; padding-top: 0; border-top: none; }
 .label-hint.warning { color: var(--red); }
+.section-note { color: var(--text-secondary); font-size: 13px; margin: -4px 0 12px; }

@@ -40,7 +40,7 @@ export interface FieldSpec {
 /** The form's sections, in order. */
 export const SECTIONS = [
   'Instructions',
-  'Model',
+  'How it answers',
   'Knowledge',
   'Answer quality',
   'Cache and conversation',
@@ -67,11 +67,11 @@ export const FIELDS: FieldSpec[] = [
     placeholder: '1' },
 
   // Model
-  { key: 'modelId', label: 'Model', kind: 'text', section: 'Model', runtimes: ANSWERING,
+  { key: 'modelId', label: 'Model', kind: 'text', section: 'How it answers',
     hint: 'A Bedrock model or inference profile ID', placeholder: DEFAULT },
-  { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'Model', runtimes: ANSWERING,
+  { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'How it answers',
     hint: 'Tried when the model fails', placeholder: DEFAULT },
-  { key: 'maxTokens', label: 'Longest answer (tokens)', kind: 'number', section: 'Model', runtimes: ANSWERING,
+  { key: 'maxTokens', label: 'Longest answer (tokens)', kind: 'number', section: 'How it answers',
     min: 1, step: 1, placeholder: DEFAULT },
 
   // Knowledge
@@ -84,8 +84,8 @@ export const FIELDS: FieldSpec[] = [
   { key: 'chunkStrategy', label: 'How documents are split', kind: 'select', section: 'Knowledge', runtimes: ANSWERING,
     options: [['', DEFAULT], ['semantic', 'By sentence (semantic)'], ['fixed', 'Fixed size'],
       ['hierarchical', 'Hierarchical']] },
-  { key: 'ragTopK', label: 'Passages retrieved', kind: 'number', section: 'Knowledge', runtimes: ANSWERING,
-    hint: 'How many passages each search returns', min: 1, step: 1, placeholder: DEFAULT },
+  { key: 'ragTopK', label: 'Passages retrieved', kind: 'number', section: 'How it answers',
+    hint: 'How many passages each search of the documents returns', min: 1, step: 1, placeholder: DEFAULT },
 
   // Answer quality
   { key: 'enableLlmJudge', label: 'Judge each answer', kind: 'checkbox', section: 'Answer quality', defaultOn: true,
@@ -104,7 +104,7 @@ export const FIELDS: FieldSpec[] = [
     hint: 'A Bedrock Prompt Management prompt for the judge' },
   { key: 'judgePromptVersion', label: 'Judge prompt version', kind: 'text', section: 'Answer quality',
     placeholder: '1' },
-  { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'Answer quality',
+  { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'How it answers',
     hint: "A different Bedrock guardrail from the deployment's", placeholder: DEFAULT },
 
   // Cache and conversation
@@ -188,5 +188,20 @@ export function numberProblem(spec: FieldSpec, value: FieldValue): string | null
     return `${spec.label} must be ${spec.max === undefined ? `at least ${spec.min}` : `from ${spec.min} to ${spec.max}`}.`;
   }
   if (spec.step === 1 && !Number.isInteger(n)) return `${spec.label} must be a whole number.`;
+  return null;
+}
+
+/**
+ * A note shown at the top of a section, where the settings in it work
+ * differently for the use case's runtime, or null.
+ */
+export function sectionNote(section: Section, runtime: Runtime, ownLambda: boolean): string | null {
+  if (runtime === 'pipeline' && section === 'How it answers') {
+    return "These apply to every step of the pipeline, in place of the steps' own. Each step keeps its own "
+      + 'instructions and documents.';
+  }
+  if (runtime === 'strands' && ownLambda && (section === 'Instructions' || section === 'How it answers')) {
+    return "This agent runs in its own Lambda: these settings are passed to it, but take effect only if its code uses them.";
+  }
   return null;
 }

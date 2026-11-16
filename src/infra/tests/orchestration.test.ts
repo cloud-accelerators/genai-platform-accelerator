@@ -714,6 +714,17 @@ describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
   });
 });
 
+describe('AcceleratorOrchestrationStack Strands container prompts', () => {
+  it('lets the container read Prompt Management prompts, for a use case with a promptId', () => {
+    const policies = Object.values(build().findResources('AWS::IAM::Policy')) as any[];
+    const containerPolicy = policies.find(p => JSON.stringify(p.Properties.Roles).includes('AgentCoreExecutionRole'));
+    const statements = containerPolicy.Properties.PolicyDocument.Statement as any[];
+    const prompts = statements.find(st => st.Sid === 'BedrockPrompts');
+    expect(prompts.Action).toBe('bedrock:GetPrompt');
+    expect(JSON.stringify(prompts.Resource)).toContain(':prompt/*');
+  });
+});
+
 describe('AcceleratorOrchestrationStack registry defaults', () => {
   it('lets the registry read the circuit breaker, for the defaults it shows administrators', () => {
     const template = build();

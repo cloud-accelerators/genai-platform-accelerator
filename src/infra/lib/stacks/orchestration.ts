@@ -455,6 +455,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: bedrockModelResources(this),
     }));
     agentcoreExecutionRole.addToPolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
+    // A use case's instructions can come from Bedrock Prompt Management (promptId)
+    agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
+      sid: "BedrockPrompts",
+      actions: ["bedrock:GetPrompt"],
+      resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:prompt/*`],
+    }));
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
       sid: "AgentCoreMemory",
       actions: [

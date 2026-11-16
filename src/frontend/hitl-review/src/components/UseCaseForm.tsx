@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults } from '../api';
 import { RUNTIMES, type PipelineStep, type UseCase } from '../types';
 import {
-  FIELDS, SECTIONS, apiValue, defaultText, fieldValue, numberProblem,
+  FIELDS, SECTIONS, apiValue, defaultText, fieldValue, numberProblem, sectionNote,
   type Defaults, type FieldSpec, type FieldValue,
 } from '../useCaseFields';
 
@@ -395,9 +395,11 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
           {SECTIONS.map(section => {
             const fields = FIELDS.filter(f => f.section === section && (!f.runtimes || f.runtimes.includes(runtime)));
             if (fields.length === 0) return null;
+            const note = sectionNote(section, runtime, form.agentPlace === 'lambda');
             return (
               <section key={section}>
                 <h2 className="form-section">{section}</h2>
+                {note && <p className="section-note">{note}</p>}
                 {fields.map(spec => (
                   <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving}
                     deployment={defaultText(spec, defaults)} deploymentValue={defaults?.[spec.key]}

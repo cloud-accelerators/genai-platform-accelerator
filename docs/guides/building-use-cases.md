@@ -223,7 +223,7 @@ A `simple-rag` step also searches its own knowledge index. A step with nothing i
 
 **How a pipeline is judged.** The judge runs once, after the last step, and decides whether the pipeline's answer can be delivered:
 
-- **Whose settings apply.** The pipeline's own, within the deployment's master switches: `enableLlmJudge`, `judgeGroundingMode`, `judgeConfidenceThreshold`, `enableHitlEscalation` and `enableSemanticCache` come from the pipeline use case. The steps' own settings are ignored inside a pipeline; they apply only when someone asks that use case directly.
+- **Whose settings apply.** The pipeline's own, within the deployment's master switches: `enableLlmJudge`, `judgeGroundingMode`, `judgeConfidenceThreshold`, `enableHitlEscalation` and `enableSemanticCache` come from the pipeline use case. The pipeline's `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId` and `ragTopK` also apply to every step. Each step keeps its own instructions (`systemPrompt` or `promptId`), its own documents (`knowledgeIndexName`, `vectorStoreBackend`) and, for an agent, where it runs; its other settings are ignored inside a pipeline and apply only when someone asks that use case directly.
 - **What it reads.** The user's original question and the last step's answer. It doesn't see the earlier steps' answers.
 - **What it checks the answer against.** The chunks every step retrieved for this request, combined into one list, with nothing to say which step found which. A `simple-rag` step adds the chunks its search returned (`ragTopK`, not its whole index). A `strands` step adds only what its knowledge base search returned, not the output of its other tools, and a step that searched nothing adds nothing.
 

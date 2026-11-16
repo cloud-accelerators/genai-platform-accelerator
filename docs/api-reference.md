@@ -182,6 +182,15 @@ Only administrators may register, change or deregister a use case. Administrator
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case.
 
+**Which runtimes use each setting.** The judge, human review, cache, conversation and budget settings, `suggestedQuestions` and `userFacing` work the same for every runtime. The rest depend on the runtime:
+
+| Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `pipeline` |
+|---|---|---|---|---|
+| `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | No: each step uses its own |
+| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes, for every step, in place of the steps' own |
+| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | No: each step uses its own |
+| `enableStreaming` | Yes | No: answers arrive whole | No | No |
+
 ---
 
 ## Human review
