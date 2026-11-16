@@ -32,7 +32,21 @@ export function createAuth(config: BaseAcceleratorConfig) {
     window.location.href = url.toString();
   }
 
-  async function handleCallback(code: string): Promise<void> {
+  // A sign-in code can be exchanged only once. React's development mode runs an
+  // app's start-up effect twice, so both runs share the first exchange instead of
+  // the second being refused and showing a false sign-in error.
+  const exchanges = new Map<string, Promise<void>>();
+
+  function handleCallback(code: string): Promise<void> {
+    let exchange = exchanges.get(code);
+    if (!exchange) {
+      exchange = exchangeCode(code);
+      exchanges.set(code, exchange);
+    }
+    return exchange;
+  }
+
+  async function exchangeCode(code: string): Promise<void> {
     const verifier = sessionStorage.getItem(VERIFIER_KEY);
     if (!verifier) throw new Error('PKCE verifier missing — try signing in again');
     const resp = await fetch(`${config.cognitoDomain}/oauth2/token`, {

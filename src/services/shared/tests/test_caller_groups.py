@@ -157,3 +157,15 @@ def test_platform_gate_in_iam_mode_uses_principal_groups(monkeypatch):
     assert require_platform_user(_event({"identity": {"userArn": SESSION_ARN}})) is None
     broad = "arn:aws:sts::123456789012:assumed-role/AdministratorAccess/alice"
     assert require_platform_user(_event({"identity": {"userArn": broad}}))["statusCode"] == 403
+
+
+@pytest.mark.parametrize(("request_context", "expected"), [
+    ({"authorizer": {"claims": {"sub": "u-1", "email": "alice@example.com"}}}, "alice@example.com"),
+    ({"authorizer": {"sub": "u-2", "email": "bob@corp.com", "name": "Bob"}}, "bob@corp.com"),
+    ({"authorizer": {"sub": "u-3", "email": "", "name": "Carol Jones"}}, "Carol Jones"),
+    ({"authorizer": {"sub": "u-4", "email": "", "name": ""}}, "u-4"),
+    ({"identity": {"userArn": SESSION_ARN}}, SESSION_ARN),
+])
+def test_caller_name_is_readable_and_falls_back_to_the_id(request_context, expected):
+    from utils import caller_name
+    assert caller_name(_event(request_context)) == expected

@@ -58,8 +58,10 @@ Use-case schema stored in DynamoDB:
     "active":                   true,
     "createdAt":                "...",
     "createdBy":                "...",   # caller ID of the administrator who registered it
+    "createdByName":            "...",   # their email or name, for showing in UIs
     "updatedAt":                "...",
-    "updatedBy":                "..."    # caller ID of the last administrator to change it
+    "updatedBy":                "...",   # caller ID of the last administrator to change it
+    "updatedByName":            "..."    # their email or name
   }
 """
 
@@ -79,6 +81,7 @@ from utils import (
     JUDGE_GROUNDING_MODES,
     available_vector_store_backends,
     caller_id,
+    caller_name,
     caller_roles,
     error,
     get_dynamodb_resource,
@@ -283,7 +286,7 @@ def get_use_case(use_case_id: str, full: bool) -> dict:
 
 
 @tracer.capture_method
-def create_use_case(body: dict, caller: str) -> dict:
+def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     err = _validate(body)
     if not err and body["runtime"] == "pipeline":
         err = _check_steps_registered(body["pipeline"])
@@ -318,8 +321,10 @@ def create_use_case(body: dict, caller: str) -> dict:
         "active":                   True,
         "createdAt":                now,
         "createdBy":                caller,
+        "createdByName":            name or caller,
         "updatedAt":                now,
         "updatedBy":                caller,
+        "updatedByName":            name or caller,
     }
     item.update({name: body[name] for name in OPTIONAL_SETTINGS if name in body})
     # Remove None values to keep DynamoDB clean
@@ -338,7 +343,7 @@ def create_use_case(body: dict, caller: str) -> dict:
 
 
 @tracer.capture_method
-def update_use_case(use_case_id: str, body: dict, caller: str) -> dict:
+def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None = None) -> dict:
     err = _validate_backend(body) or _validate_grounding_mode(body) or _validate_settings(body)
     if not err and "knowledgeIndexName" in body:
         err = _validate_index_name(str(body["knowledgeIndexName"]))
@@ -381,6 +386,9 @@ def update_use_case(use_case_id: str, body: dict, caller: str) -> dict:
     expr_parts.append("#updatedBy = :caller")
     names["#updatedBy"] = "updatedBy"
     values[":caller"] = caller
+    expr_parts.append("#updatedByName = :callerName")
+    names["#updatedByName"] = "updatedByName"
+    values[":callerName"] = name or caller
 
     table.update_item(
         Key={"useCaseId": use_case_id},
@@ -396,13 +404,13 @@ def update_use_case(use_case_id: str, body: dict, caller: str) -> dict:
 
 
 @tracer.capture_method
-def deregister_use_case(use_case_id: str, caller: str) -> dict:
+def deregister_use_case(use_case_id: str, caller: str, name: str | None = None) -> dict:
     """Soft-delete — sets active=false rather than deleting the item."""
     now = datetime.now(UTC).isoformat()
     _table().update_item(
         Key={"useCaseId": use_case_id},
-        UpdateExpression="SET active = :f, updatedAt = :now, updatedBy = :caller",
-        ExpressionAttributeValues={":f": False, ":now": now, ":caller": caller},
+        UpdateExpression="SET active = :f, updatedAt = :now, updatedBy = :caller, updatedByName = :callerName",
+        ExpressionAttributeValues={":f": False, ":now": now, ":caller": caller, ":callerName": name or caller},
         ConditionExpression="attribute_exists(useCaseId)",
     )
     logger.info("use_case_deregistered", extra=dict(use_case_id=use_case_id, caller=caller))
@@ -429,18 +437,18 @@ def handler(event: dict, context: LambdaContext) -> dict:
         refused = require_role(event, ADMIN)
         if refused:
             return refused
-        caller = caller_id(event)
+        caller, name = caller_id(event), caller_name(event)
 
         # Decimals, not floats: DynamoDB rejects floats (similarityThreshold)
         body = (json.loads(event.get("body") or "{}", parse_float=Decimal)
                 if method in ("POST", "PUT") else {})
 
         if method == "POST":
-            return create_use_case(body, caller)
+            return create_use_case(body, caller, name)
         if method == "PUT" and use_case_id:
-            return update_use_case(use_case_id, body, caller)
+            return update_use_case(use_case_id, body, caller, name)
         if method == "DELETE" and use_case_id:
-            return deregister_use_case(use_case_id, caller)
+            return deregister_use_case(use_case_id, caller, name)
 
         return error("Not found", 404)
 

@@ -100,7 +100,8 @@ export default function App() {
   const triggerToast = useCallback((message: string, type: ToastType = 'info') => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast({ message, type });
-    toastTimer.current = setTimeout(() => setToast(null), 3500);
+    // Errors stay until dismissed, so there's time to read them
+    if (type !== 'error') toastTimer.current = setTimeout(() => setToast(null), 3500);
   }, []);
 
   function openReview(review: Review) {
@@ -210,8 +211,16 @@ export default function App() {
       )}
 
       {toast && (
-        <div className={`toast toast--visible toast--${toast.type}`} aria-live="polite">
-          {toast.message}
+        <div
+          className={`toast toast--visible toast--${toast.type}`}
+          role={toast.type === 'error' ? 'alert' : 'status'}
+        >
+          <span>{toast.message}</span>
+          {toast.type === 'error' && (
+            <button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}>
+              ×
+            </button>
+          )}
         </div>
       )}
     </>
