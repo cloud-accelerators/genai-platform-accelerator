@@ -10,6 +10,7 @@ _REQUIRED_ENV = {
     "USE_CASE_REGISTRY_TABLE": "accelerator-use-case-registry",
     "SIMPLE_RAG_FN":           "accelerator-runtime-simple-rag",
     "STRANDS_FN":              "accelerator-runtime-strands",
+    "RUNTIME_STRANDS_RUNTIME_ARN": "arn:aws:bedrock-agentcore:eu-west-1:123456789012:runtime/strands-abc",
 }
 
 

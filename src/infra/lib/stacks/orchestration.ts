@@ -824,6 +824,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         // The runtimes a pipeline step can call
         SIMPLE_RAG_FN: runtimeSimpleRagFn.functionName,
         STRANDS_FN:    runtimeStrandsFn.functionName,
+        // strands steps without their own agent Lambda run in the shared container
+        RUNTIME_STRANDS_RUNTIME_ARN: strandsAgentcoreRuntime.agentRuntimeArn,
       },
       description: "Executes multi-agent pipelines - sequential use case chaining",
     });
@@ -836,6 +838,15 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["lambda:InvokeFunction"],
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
+    pipelineExecutorFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreRuntimeInvoke",
+      actions: [
+        "bedrock-agentcore:InvokeAgentRuntime",
+        "bedrock-agentcore:InvokeAgentRuntimeForUser",
+      ],
+      resources: [`arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:runtime/*`],
+    }));
+    strandsAgentcoreRuntime.grantInvoke(pipelineExecutorFn);
 
     // ── Lambda: Query Status (GET /query/{requestId} polling) ─────────────────
     const queryStatusFn = new AcceleratorFunction(this, "QueryStatusFn", {
