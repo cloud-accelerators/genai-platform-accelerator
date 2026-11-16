@@ -187,7 +187,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `pipeline` |
 |---|---|---|---|---|
 | `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | No: each step uses its own |
-| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes, for every step, in place of the steps' own |
+| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | No: each step uses its own |
 | `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | No: each step uses its own |
 | `enableStreaming` | Yes | No: answers arrive whole | No | No |
 

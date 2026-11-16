@@ -361,6 +361,10 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
           {runtime === 'pipeline' && (
             <fieldset className="form-group">
               <legend>Steps, in order</legend>
+              <p className="section-note">
+                Each step runs with its own model, instructions, documents, guardrail and limits, as when it's asked
+                directly. The judge, review, cache and budget settings below apply to the pipeline's final answer.
+              </p>
               {form.steps.map((step, i) => (
                 <div className="step-row" key={i}>
                   <input aria-label={`Step ${i + 1} ID`} value={step.stepId} disabled={saving}

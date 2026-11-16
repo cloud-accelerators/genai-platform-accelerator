@@ -397,11 +397,11 @@ describe('UseCaseForm: notes for how settings apply by runtime', () => {
     await screen.findByLabelText(/display name/i);
   }
 
-  it("shows a pipeline's model settings, which apply to every step", async () => {
+  it("hides model settings for a pipeline, whose steps use their own", async () => {
     await edit({ ...HR, runtime: 'pipeline', pipeline: [{ stepId: 's', useCaseId: 'hr-assistant', description: '' }] });
-    expect(screen.getByLabelText(/^model/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/passages retrieved/i)).toBeInTheDocument();
-    expect(screen.getByText(/apply to every step of the pipeline/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^model/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^guardrail/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/each step runs with its own model/i)).toBeInTheDocument();
   });
 
   it('says an agent in its own Lambda uses these settings only if its code does', async () => {

@@ -35,6 +35,7 @@ from utils import (
     ConversationStore,
     CostEnforcer,
     caller_id,
+    deployment_defaults,
     error,
     from_dynamodb,
     get_dynamodb_resource,
@@ -461,6 +462,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "similarityThreshold":    flags["similarityThreshold"],
             "startedAt":              started_at,
         }
+        if runtime == "pipeline":
+            # Each step runs with its own settings, and these where it has none,
+            # including the model the circuit breaker currently has active
+            runtime_request["deploymentDefaults"] = deployment_defaults(global_flags)
 
         # ── 7a. Async path — agent runtimes ──────────────────────────────────
         # strands and pipeline can take longer than the 29-second

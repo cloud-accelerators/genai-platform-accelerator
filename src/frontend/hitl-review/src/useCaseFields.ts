@@ -67,11 +67,11 @@ export const FIELDS: FieldSpec[] = [
     placeholder: '1' },
 
   // Model
-  { key: 'modelId', label: 'Model', kind: 'text', section: 'How it answers',
+  { key: 'modelId', label: 'Model', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
     hint: 'A Bedrock model or inference profile ID', placeholder: DEFAULT },
-  { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'How it answers',
+  { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
     hint: 'Tried when the model fails', placeholder: DEFAULT },
-  { key: 'maxTokens', label: 'Longest answer (tokens)', kind: 'number', section: 'How it answers',
+  { key: 'maxTokens', label: 'Longest answer (tokens)', kind: 'number', section: 'How it answers', runtimes: ANSWERING,
     min: 1, step: 1, placeholder: DEFAULT },
 
   // Knowledge
@@ -84,7 +84,7 @@ export const FIELDS: FieldSpec[] = [
   { key: 'chunkStrategy', label: 'How documents are split', kind: 'select', section: 'Knowledge', runtimes: ANSWERING,
     options: [['', DEFAULT], ['semantic', 'By sentence (semantic)'], ['fixed', 'Fixed size'],
       ['hierarchical', 'Hierarchical']] },
-  { key: 'ragTopK', label: 'Passages retrieved', kind: 'number', section: 'How it answers',
+  { key: 'ragTopK', label: 'Passages retrieved', kind: 'number', section: 'How it answers', runtimes: ANSWERING,
     hint: 'How many passages each search of the documents returns', min: 1, step: 1, placeholder: DEFAULT },
 
   // Answer quality
@@ -104,7 +104,7 @@ export const FIELDS: FieldSpec[] = [
     hint: 'A Bedrock Prompt Management prompt for the judge' },
   { key: 'judgePromptVersion', label: 'Judge prompt version', kind: 'text', section: 'Answer quality',
     placeholder: '1' },
-  { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'How it answers',
+  { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
     hint: "A different Bedrock guardrail from the deployment's", placeholder: DEFAULT },
 
   // Cache and conversation
@@ -196,10 +196,6 @@ export function numberProblem(spec: FieldSpec, value: FieldValue): string | null
  * differently for the use case's runtime, or null.
  */
 export function sectionNote(section: Section, runtime: Runtime, ownLambda: boolean): string | null {
-  if (runtime === 'pipeline' && section === 'How it answers') {
-    return "These apply to every step of the pipeline, in place of the steps' own. Each step keeps its own "
-      + 'instructions and documents.';
-  }
   if (runtime === 'strands' && ownLambda && (section === 'Instructions' || section === 'How it answers')) {
     return "This agent runs in its own Lambda: these settings are passed to it, but take effect only if its code uses them.";
   }

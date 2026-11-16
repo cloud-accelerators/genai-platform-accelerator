@@ -617,3 +617,17 @@ def test_deployment_defaults_match_what_the_router_gives_a_use_case_without_sett
                  "enableConversationMemory", "enableStreaming", "guardrailId",
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation"):
         assert shown[name] == used[name], name
+
+
+@pytest.mark.parametrize(("runtime", "carries"), [("pipeline", True), ("strands", False)])
+def test_a_pipeline_request_carries_the_deployment_defaults_for_its_steps(monkeypatch, runtime, carries):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, runtime)
+    result = handler.handler(_api_event("q", f"{runtime}-case"), _ctx())
+    assert result["statusCode"] == 202
+    _, sfn_input = calls["start_sfn"][0]
+    assert ("deploymentDefaults" in sfn_input) is carries
+    if carries:
+        # The circuit breaker's current model, so a step without its own follows a failover
+        assert sfn_input["deploymentDefaults"]["modelId"] == _circuit_ok()["activeModel"]
