@@ -150,3 +150,18 @@ def test_retrieval_error_returns_empty_with_error_flag(monkeypatch):
     assert result["chunks"] == []
     assert result["sources"] == []
     assert "error" in result
+
+
+def test_a_reviewed_answer_from_the_knowledge_base_is_named_as_one(monkeypatch):
+    import handler
+    monkeypatch.setattr(handler, "BEDROCK_KB_ID", "KB123")
+    mock_client = MagicMock()
+    mock_client.retrieve.return_value = {"retrievalResults": [
+        {"content": {"text": "Q: Do they make good pets?\nA: Yes, with training."}, "score": 0.9,
+         "location": {"s3Location": {"uri": "s3://k/documents/dogs/corrections/correction-rev-1.txt"}}},
+        {"content": {"text": "Breed standard"}, "score": 0.8,
+         "location": {"s3Location": {"uri": "s3://k/documents/dogs/standard.pdf"}}},
+    ]}
+    monkeypatch.setattr(handler, "_get_bedrock_agent_runtime", lambda: mock_client)
+    result = handler.handler({"query": "pets?", "indexName": "dogs", "vectorStoreBackend": "bedrock-kb"}, MagicMock())
+    assert [c["source"] for c in result["chunks"]] == ["Reviewed answer", "s3://k/documents/dogs/standard.pdf"]

@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    correction_source,
     get_dynamodb_resource,
     get_embedding,
     get_s3_client,
@@ -109,7 +110,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "text":            combined_text,
                 "correctedAnswer": corrected_answer,
                 "originalQuery":   original_query,
-                "source":          f"human-correction/{review_id}",
+                # Named so an answer's sources say what it is; the review stays traceable
+                "source":          correction_source(original_query),
+                "reviewId":        review_id or "",
                 "title":           "Human-verified correction",
                 "embedding":       embedding,
                 "isCorrected":     True,

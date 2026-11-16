@@ -240,3 +240,19 @@ def test_bedrock_kb_saves_correction_as_a_document_for_ingestion(monkeypatch):
     mock_vs.assert_not_called()
     table.update_item.assert_called_once()
     assert result["processed"] == 1
+
+
+def test_a_reviewed_answer_is_indexed_under_a_readable_source_name():
+    import handler
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(json.dumps(CORRECTION).encode())}
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.get_dynamodb_resource", return_value=MagicMock()), \
+         patch("handler.get_embedding", return_value=[0.1] * 1536), \
+         patch("handler.get_vector_store", return_value=_store()) as mock_vs:
+        handler.handler(_sqs_event(_s3_event("b", "corrections/rev-001.json")), _ctx())
+    document = mock_vs.return_value.index_chunk.call_args.args[2]
+    assert document["source"] == "Reviewed answer: What is the annual leave policy?"
+    # The review stays traceable
+    assert document["reviewId"] == "rev-001"
+    assert document["documentId"] == "correction-rev-001"
