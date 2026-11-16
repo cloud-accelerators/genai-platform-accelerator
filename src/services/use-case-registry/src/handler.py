@@ -12,6 +12,11 @@ Routes:
   PUT  /registry/{useCaseId}      — update a use case
   DELETE /registry/{useCaseId}    — deregister (soft delete: active=false; POST can re-register it)
 
+Only administrators (adminGroups) may register, change or deregister a use case,
+and only they see a use case's full settings; everyone else gets PUBLIC_FIELDS,
+what a client needs to offer the use case (ADR-023). Every write records the
+caller in createdBy or updatedBy.
+
 Use-case schema stored in DynamoDB:
   {
     "useCaseId":                "hr-assistant",          # 3-63 lowercase letters, numbers, hyphens; can't change
@@ -52,7 +57,9 @@ Use-case schema stored in DynamoDB:
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
     "active":                   true,
     "createdAt":                "...",
-    "updatedAt":                "..."
+    "createdBy":                "...",   # caller ID of the administrator who registered it
+    "updatedAt":                "...",
+    "updatedBy":                "..."    # caller ID of the last administrator to change it
   }
 """
 
@@ -67,14 +74,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    ADMIN,
     GROUNDED,
     JUDGE_GROUNDING_MODES,
     available_vector_store_backends,
+    caller_id,
+    caller_roles,
     error,
     get_dynamodb_resource,
     knowledge_index,
     logger,
     metrics,
+    require_platform_user,
+    require_role,
     success,
     tracer,
 )
@@ -82,6 +94,14 @@ from utils import (
 VALID_RUNTIMES = {"simple-rag", "strands", "pipeline"}
 
 CHUNK_STRATEGIES = ("fixed", "semantic", "hierarchical")
+
+# What a caller who isn't an administrator sees of a use case: enough to list and
+# ask it. The prompt, models, thresholds and index names are for administrators.
+PUBLIC_FIELDS = ("useCaseId", "displayName", "description", "category", "tags", "runtime", "active")
+
+
+def _public(item: dict) -> dict:
+    return {k: item[k] for k in PUBLIC_FIELDS if k in item}
 
 
 def _whole(minimum: int):
@@ -194,7 +214,7 @@ def _validate(body: dict) -> str | None:
 
 
 @tracer.capture_method
-def list_use_cases() -> dict:
+def list_use_cases(full: bool) -> dict:
     """Return every active use case, sorted by display name.
 
     A scan returns at most 1 MB per call, so it follows LastEvaluatedKey until
@@ -212,17 +232,21 @@ def list_use_cases() -> dict:
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
     items.sort(key=lambda x: (str(x.get("displayName") or x.get("useCaseId", "")).lower(),
                               x.get("useCaseId", "")))
+    if not full:
+        items = [_public(item) for item in items]
     return success({"useCases": items, "count": len(items)})
 
 
 @tracer.capture_method
-def get_use_case(use_case_id: str) -> dict:
+def get_use_case(use_case_id: str, full: bool) -> dict:
     item = _table().get_item(Key={"useCaseId": use_case_id}).get("Item")
-    return success(item) if item else error("Use case not found", 404)
+    if not item:
+        return error("Use case not found", 404)
+    return success(item if full else _public(item))
 
 
 @tracer.capture_method
-def create_use_case(body: dict) -> dict:
+def create_use_case(body: dict, caller: str) -> dict:
     err = _validate(body)
     if err:
         return error(err, 400)
@@ -254,7 +278,9 @@ def create_use_case(body: dict) -> dict:
         "guardrailId":              body.get("guardrailId"),
         "active":                   True,
         "createdAt":                now,
+        "createdBy":                caller,
         "updatedAt":                now,
+        "updatedBy":                caller,
     }
     item.update({name: body[name] for name in OPTIONAL_SETTINGS if name in body})
     # Remove None values to keep DynamoDB clean
@@ -267,13 +293,13 @@ def create_use_case(body: dict) -> dict:
                       ExpressionAttributeValues={":inactive": False})
 
     logger.info("use_case_created", extra=dict(use_case_id=body["useCaseId"],
-                                               runtime=body["runtime"]))
+                                               runtime=body["runtime"], caller=caller))
     metrics.add_metric("UseCaseRegistered", MetricUnit.Count, 1)
     return success(item, 201)
 
 
 @tracer.capture_method
-def update_use_case(use_case_id: str, body: dict) -> dict:
+def update_use_case(use_case_id: str, body: dict, caller: str) -> dict:
     err = _validate_backend(body) or _validate_grounding_mode(body) or _validate_settings(body)
     if not err and "knowledgeIndexName" in body:
         err = _validate_index_name(str(body["knowledgeIndexName"]))
@@ -307,6 +333,9 @@ def update_use_case(use_case_id: str, body: dict) -> dict:
 
     expr_parts.append("#updatedAt = :now")
     names["#updatedAt"] = "updatedAt"
+    expr_parts.append("#updatedBy = :caller")
+    names["#updatedBy"] = "updatedBy"
+    values[":caller"] = caller
 
     table.update_item(
         Key={"useCaseId": use_case_id},
@@ -316,21 +345,22 @@ def update_use_case(use_case_id: str, body: dict) -> dict:
         ConditionExpression="attribute_exists(useCaseId)",
     )
 
-    logger.info("use_case_updated", extra=dict(use_case_id=use_case_id))
-    return success({"useCaseId": use_case_id, "updatedAt": now})
+    logger.info("use_case_updated", extra=dict(use_case_id=use_case_id, caller=caller,
+                                               fields=[f for f in updatable if f in body]))
+    return success({"useCaseId": use_case_id, "updatedAt": now, "updatedBy": caller})
 
 
 @tracer.capture_method
-def deregister_use_case(use_case_id: str) -> dict:
+def deregister_use_case(use_case_id: str, caller: str) -> dict:
     """Soft-delete — sets active=false rather than deleting the item."""
     now = datetime.now(UTC).isoformat()
     _table().update_item(
         Key={"useCaseId": use_case_id},
-        UpdateExpression="SET active = :f, updatedAt = :now",
-        ExpressionAttributeValues={":f": False, ":now": now},
+        UpdateExpression="SET active = :f, updatedAt = :now, updatedBy = :caller",
+        ExpressionAttributeValues={":f": False, ":now": now, ":caller": caller},
         ConditionExpression="attribute_exists(useCaseId)",
     )
-    logger.info("use_case_deregistered", extra=dict(use_case_id=use_case_id))
+    logger.info("use_case_deregistered", extra=dict(use_case_id=use_case_id, caller=caller))
     metrics.add_metric("UseCaseDeregistered", MetricUnit.Count, 1)
     return success({"useCaseId": use_case_id, "active": False})
 
@@ -344,20 +374,28 @@ def handler(event: dict, context: LambdaContext) -> dict:
     use_case_id = path_params.get("useCaseId")
 
     try:
+        if method == "GET":
+            refused = require_platform_user(event)
+            if refused:
+                return refused
+            full = ADMIN in caller_roles(event)
+            return get_use_case(use_case_id, full) if use_case_id else list_use_cases(full)
+
+        refused = require_role(event, ADMIN)
+        if refused:
+            return refused
+        caller = caller_id(event)
+
         # Decimals, not floats: DynamoDB rejects floats (similarityThreshold)
         body = (json.loads(event.get("body") or "{}", parse_float=Decimal)
                 if method in ("POST", "PUT") else {})
 
-        if method == "GET" and not use_case_id:
-            return list_use_cases()
-        if method == "GET" and use_case_id:
-            return get_use_case(use_case_id)
         if method == "POST":
-            return create_use_case(body)
+            return create_use_case(body, caller)
         if method == "PUT" and use_case_id:
-            return update_use_case(use_case_id, body)
+            return update_use_case(use_case_id, body, caller)
         if method == "DELETE" and use_case_id:
-            return deregister_use_case(use_case_id)
+            return deregister_use_case(use_case_id, caller)
 
         return error("Not found", 404)
 

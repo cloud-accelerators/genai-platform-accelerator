@@ -12,29 +12,34 @@ The AWS GenAI Accelerator is a REST API: applications ask use cases questions, a
 | `iam` | A SigV4 signature from the caller's IAM role |
 | `api-key` | An API key in `x-api-key` |
 
-Requests and responses are JSON. To see the API used from a browser, the two [example frontends](guides/example-frontends.md) call it: `use-case-chat` asks questions and `hitl-review` decides reviews.
+**Roles.** Some routes are for administrators or reviewers only, set by the caller's groups ([Roles and access](configuration.md#roles-and-access)); the Endpoints table says which. Anyone else gets `403`.
+
+Requests and responses are JSON. To see the API used from a browser, the two [example frontends](guides/example-frontends.md) call it: `use-case-chat` asks questions, and `hitl-review`, the admin console, decides reviews and manages use cases.
 
 ## Endpoints
 
-| Method | Path | What it does |
-|---|---|---|
-| `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) |
-| `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `pipeline`) |
-| `GET` | `/registry` | [List the active use cases](#use-case-registry) |
-| `POST` | `/registry` | Register a use case, or re-register a deregistered one |
-| `GET` | `/registry/{useCaseId}` | Get a use case's settings |
-| `PUT` | `/registry/{useCaseId}` | Change a use case's settings |
-| `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) |
-| `GET` | `/hitl` | [List the answers waiting for human review](#human-review) |
-| `GET` | `/hitl/{reviewId}` | Get one review |
-| `PUT` | `/hitl/{reviewId}` | Approve or reject a review |
-| `DELETE` | `/sessions/{sessionId}` | [Erase a session](#erasing-a-session) (GDPR Article 17) |
+| Method | Path | What it does | Who |
+|---|---|---|---|
+| `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) | Any caller |
+| `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `pipeline`) | The caller who asked |
+| `GET` | `/registry` | [List the active use cases](#use-case-registry) | Any caller; full settings for administrators |
+| `POST` | `/registry` | Register a use case, or re-register a deregistered one | Administrators |
+| `GET` | `/registry/{useCaseId}` | Get a use case's settings | Any caller; full settings for administrators |
+| `PUT` | `/registry/{useCaseId}` | Change a use case's settings | Administrators |
+| `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) | Administrators |
+| `GET` | `/hitl` | [List the answers waiting for human review](#human-review) | Reviewers and administrators |
+| `GET` | `/hitl/{reviewId}` | Get one review | Reviewers and administrators |
+| `PUT` | `/hitl/{reviewId}` | Approve or reject a review | Reviewers and administrators, except the person who asked |
+| `DELETE` | `/sessions/{sessionId}` | [Erase a session](#erasing-a-session) (GDPR Article 17) | The session's caller |
+
+With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refuses callers outside those groups who aren't administrators or reviewers.
 
 **Errors** return the status code and a body such as `{"error": "query is required"}`:
 
 | Status | Means |
 |---|---|
 | `400` | The request is missing something or has a value of the wrong kind |
+| `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
 | `404` | The use case, request or review doesn't exist |
 | `409` | A conflict, such as registering a use case that's already active |
 | `429` | A daily token budget is used up |
@@ -134,10 +139,12 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 | `GET /registry` | — | `200` with `useCases` (every active use case, sorted by display name) and `count` |
 | `POST /registry` | The use case's fields (below) | `201` with the stored use case. `409` if an active use case has the same ID; a deregistered one is replaced |
 | `GET /registry/{useCaseId}` | — | `200` with the use case, or `404` |
-| `PUT /registry/{useCaseId}` | Only the fields to change | `200` with `useCaseId` and `updatedAt`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
+| `PUT /registry/{useCaseId}` | Only the fields to change | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
 | `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. The record stays, so `POST` can register it again |
 
 A field with the wrong type or an unknown value is rejected with `400`, naming the field.
+
+Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime` and `active`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case; they can't be set in a request.
 
 **Fields.** Only `useCaseId` and `runtime` are required, and `pipeline` for a pipeline. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one.
 
@@ -193,7 +200,7 @@ For reviewers: the answers the judge scored below a use case's confidence thresh
 | `correctedAnswer` | string | No | With `approve`: the answer the user gets, in place of the draft. It's also added to the use case's knowledge, so the same question is answered correctly next time |
 | `reviewerNotes` | string | No | Notes kept with the review |
 
-A review already decided returns `409`, as does a decision made in the first seconds after an escalation, before the review is ready: try again.
+A review already decided returns `409`, as does a decision made in the first seconds after an escalation, before the review is ready: try again. A decision on a review of the caller's own question returns `403`, for administrators too: another reviewer must decide it.
 
 ---
 

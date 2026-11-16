@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { appName, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -156,5 +156,51 @@ describe('checkGatewaySettings', () => {
   it('refuses both', () => {
     expect(() => checkGatewaySettings({ exampleGateway: true, agentcoreGatewayId: 'tools-abc123' }))
       .toThrow(/not both/);
+  });
+});
+
+describe('accessSettings', () => {
+  it('defaults to admins and reviewers, no platform gate, the groups claim and no principals', () => {
+    expect(accessSettings({})).toEqual({
+      adminGroups: ['admins'], reviewerGroups: ['reviewers'], userGroups: [],
+      oidcGroupsClaim: 'groups', principalGroups: {},
+    });
+  });
+
+  it('keeps settings that are given', () => {
+    expect(accessSettings({ adminGroups: ['platform-admins'], oidcGroupsClaim: 'roles' }))
+      .toMatchObject({ adminGroups: ['platform-admins'], reviewerGroups: ['reviewers'], oidcGroupsClaim: 'roles' });
+  });
+});
+
+describe('checkAccessSettings', () => {
+  it('accepts the defaults and the example config', () => {
+    expect(() => checkAccessSettings({})).not.toThrow();
+    const example = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/env.example.json'), 'utf-8'));
+    expect(() => checkAccessSettings(example)).not.toThrow();
+  });
+
+  it('refuses a deployment with no administrator or reviewer group', () => {
+    expect(() => checkAccessSettings({ adminGroups: [] })).toThrow(/adminGroups must name at least one group/);
+    expect(() => checkAccessSettings({ reviewerGroups: [] })).toThrow(/reviewerGroups must name at least one group/);
+  });
+
+  it('refuses * as a group name, which is reserved for open use cases', () => {
+    expect(() => checkAccessSettings({ userGroups: ['*'] })).toThrow(/userGroups can't contain "\*"/);
+    expect(() => checkAccessSettings({ principalGroups: { 'api-key:k1': ['*'] } })).toThrow(/principalGroups/);
+  });
+
+  it('refuses a group list that is not a list of names', () => {
+    expect(() => checkAccessSettings({ adminGroups: 'admins' as unknown as string[] })).toThrow(/list of group names/);
+    expect(() => checkAccessSettings({ reviewerGroups: [''] })).toThrow(/list of group names/);
+  });
+
+  it('refuses a principalGroups role ARN with a path, which would never match', () => {
+    expect(() => checkAccessSettings({
+      principalGroups: { 'arn:aws:iam::111122223333:role/service-role/ci-deployer': ['admins'] },
+    })).toThrow(/without the path/);
+    expect(() => checkAccessSettings({
+      principalGroups: { 'arn:aws:iam::111122223333:role/ci-deployer': ['admins'] },
+    })).not.toThrow();
   });
 });

@@ -23,5 +23,10 @@ for name, value in {
     "STRANDS_FN":           "accelerator-runtime-strands",
     "RUNTIME_STRANDS_FN":   "accelerator-runtime-strands",
     "PIPELINE_EXECUTOR_FN": "accelerator-pipeline-executor",
+    # Roles and the platform gate (ADR-023), as the CDK passes them by default
+    "ADMIN_GROUPS":         '["admins"]',
+    "REVIEWER_GROUPS":      '["reviewers"]',
+    "USER_GROUPS":          "[]",
+    "PRINCIPAL_GROUPS":     "{}",
 }.items():
     os.environ.setdefault(name, value)

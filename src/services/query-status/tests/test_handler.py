@@ -203,3 +203,16 @@ def test_someone_elses_request_looks_the_same_as_a_missing_one():
         missing = handler.handler(_event("req-001"), _ctx())
     assert other["statusCode"] == missing["statusCode"] == 404
     assert json.loads(other["body"]) == json.loads(missing["body"])
+
+
+# ── userGroups gate (ADR-023) ─────────────────────────────────────────────────
+
+def test_caller_outside_user_groups_is_refused(monkeypatch):
+    import handler
+    monkeypatch.setenv("USER_GROUPS", '["genai-users"]')
+    table = _mock_table(_ddb_item("COMPLETED", answer="25 days"))
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = table
+        result = handler.handler(_event("req-001"), _ctx())
+    assert result["statusCode"] == 403
+    table.get_item.assert_not_called()

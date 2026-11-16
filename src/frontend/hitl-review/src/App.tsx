@@ -2,7 +2,10 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import * as Auth from './auth';
 import ReviewList from './components/ReviewList';
 import ReviewDetail from './components/ReviewDetail';
+import UseCaseList from './components/UseCaseList';
+import UseCaseForm from './components/UseCaseForm';
 import { getReview } from './api';
+import { currentRoles, type Roles } from './roles';
 import type { Review } from './types';
 
 const PENDING_REVIEW_KEY = 'hitl.pendingReviewId';
@@ -24,7 +27,7 @@ function takeDeepLinkReviewId(params: URLSearchParams): string | null {
   }
 }
 
-type Screen = 'loading' | 'login' | 'list' | 'detail';
+type Screen = 'loading' | 'login' | 'no-role' | 'list' | 'detail' | 'use-cases' | 'use-case-form';
 
 type ToastType = 'success' | 'error' | 'info';
 
@@ -33,11 +36,17 @@ interface ToastState {
   type: ToastType;
 }
 
-/** HITL reviewer app: Cognito sign-in, then the pending review queue and review detail. */
+/**
+ * Admin console: Cognito sign-in, then the review queue for reviewers and the use
+ * case registry for administrators. Tabs follow the user's groups; the API checks
+ * every request itself.
+ */
 export default function App() {
   const [screen, setScreen] = useState<Screen>('loading');
   const [email, setEmail] = useState('');
+  const [roles, setRoles] = useState<Roles>({ admin: false, reviewer: false });
   const [selectedReview, setSelectedReview] = useState<Review | null>(null);
+  const [editingUseCase, setEditingUseCase] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -64,6 +73,13 @@ export default function App() {
         return;
       }
       setEmail(userEmail);
+      const userRoles = currentRoles();
+      setRoles(userRoles);
+      if (!userRoles.reviewer) {
+        // Neither a reviewer nor an administrator (administrators count as reviewers)
+        setScreen('no-role');
+        return;
+      }
       if (deepLinkId) {
         try {
           setSelectedReview(await getReview(deepLinkId));
@@ -97,7 +113,15 @@ export default function App() {
     setScreen('list');
   }
 
+  function openUseCaseForm(useCaseId: string | null) {
+    setEditingUseCase(useCaseId);
+    setScreen('use-case-form');
+  }
+
   if (screen === 'loading') return null;
+
+  const reviewsTab = screen === 'list' || screen === 'detail';
+  const useCasesTab = screen === 'use-cases' || screen === 'use-case-form';
 
   return (
     <>
@@ -107,7 +131,19 @@ export default function App() {
             <div className="brand-icon">⚡</div>
             <span className="brand-name">GenAI Accelerator</span>
             <span className="brand-sep">/</span>
-            <span className="brand-section">Human Review</span>
+            <span className="brand-section">Admin Console</span>
+            {roles.admin && (
+              <nav className="tabs" aria-label="Sections">
+                <button className={`tab${reviewsTab ? ' tab--active' : ''}`} aria-current={reviewsTab ? 'page' : undefined}
+                  onClick={backToList}>
+                  Reviews
+                </button>
+                <button className={`tab${useCasesTab ? ' tab--active' : ''}`} aria-current={useCasesTab ? 'page' : undefined}
+                  onClick={() => setScreen('use-cases')}>
+                  Use cases
+                </button>
+              </nav>
+            )}
           </div>
           <div className="topbar-user">
             <span>{email}</span>
@@ -131,6 +167,33 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {screen === 'no-role' && (
+        <div className="screen">
+          <div className="page-container">
+            <div className="empty-state">
+              <h2>No access yet</h2>
+              <p>
+                Your account isn&apos;t in a reviewer or administrator group. Ask an administrator to add
+                you, then sign out and sign in again.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {screen === 'use-cases' && (
+        <UseCaseList onNew={() => openUseCaseForm(null)} onEdit={openUseCaseForm} showToast={triggerToast} />
+      )}
+
+      {screen === 'use-case-form' && (
+        <UseCaseForm
+          useCaseId={editingUseCase}
+          onDone={() => setScreen('use-cases')}
+          onCancel={() => setScreen('use-cases')}
+          showToast={triggerToast}
+        />
       )}
 
       {screen === 'list' && (

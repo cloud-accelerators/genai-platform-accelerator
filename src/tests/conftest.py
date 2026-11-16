@@ -9,7 +9,7 @@ account:
 
 The fixtures here find the deployment from its config and stack outputs, refuse
 to run while any stack is deploying (or against prod without --allow-prod),
-sign in the test user, register the test use cases and upload the test
+sign in the test users, register the test use cases and upload the test
 documents. When the tests finish, everything the test use cases left behind is
 deleted, unless you pass --keep. With the UseCases stack deployed, they also
 upload the sample documents the example use cases need, if their folders are
@@ -41,6 +41,11 @@ from resource_names import ResourceNames, stack_name  # noqa: E402
 DATA = Path(__file__).parent / "data"
 SECRETS = Path.home() / ".accelerator"
 TEST_USER = SYSTEM_TEST_USER
+# A second user in a reviewer group decides the test reviews, because no one may
+# decide a review of their own question; a third, in no group, checks what
+# ordinary users are refused (ADR-023)
+TEST_REVIEWER = "system-test-reviewer@example.com"
+TEST_MEMBER = "system-test-member@example.com"
 CORE_STACKS = ["Foundation", "Security", "Knowledge", "Orchestration"]
 ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases"]
 POLL_SECONDS = 3
@@ -114,9 +119,11 @@ def deployment(request: pytest.FixtureRequest) -> Deployment:
 
 # ── Signing in ────────────────────────────────────────────────────────────────
 
-@pytest.fixture(scope="session")
-def token(deployment: Deployment) -> str:
-    """An ID token for the test user, which is created, with MFA set up, on first use."""
+def _sign_in(deployment: Deployment, username: str, totp_file: str, group: str | None) -> str:
+    """An ID token for a test user, created with MFA set up on first use, and in `group` if given.
+
+    The users share one password, kept in ~/.accelerator; each has its own MFA secret.
+    """
     if deployment.config.get("authMode", "cognito") != "cognito":
         pytest.skip("the test user sign-in supports authMode cognito only")
     pool, client = deployment.outputs["UserPoolId"], deployment.outputs["UserPoolClientId"]
@@ -129,12 +136,38 @@ def token(deployment: Deployment) -> str:
         password_file.chmod(0o600)
     password = password_file.read_text().strip()
     try:
-        idp.admin_get_user(UserPoolId=pool, Username=TEST_USER)
+        idp.admin_get_user(UserPoolId=pool, Username=username)
     except idp.exceptions.UserNotFoundException:
-        idp.admin_create_user(UserPoolId=pool, Username=TEST_USER, MessageAction="SUPPRESS", UserAttributes=[
-            {"Name": "email", "Value": TEST_USER}, {"Name": "email_verified", "Value": "true"}])
-        idp.admin_set_user_password(UserPoolId=pool, Username=TEST_USER, Password=password, Permanent=True)
-    return get_id_token(pool, client, TEST_USER, password, str(SECRETS / "system-test-totp"), region)
+        idp.admin_create_user(UserPoolId=pool, Username=username, MessageAction="SUPPRESS", UserAttributes=[
+            {"Name": "email", "Value": username}, {"Name": "email_verified", "Value": "true"}])
+        idp.admin_set_user_password(UserPoolId=pool, Username=username, Password=password, Permanent=True)
+    if group:
+        # Before signing in: a token carries the groups the user had when it was issued
+        try:
+            idp.admin_add_user_to_group(UserPoolId=pool, Username=username, GroupName=group)
+        except idp.exceptions.ResourceNotFoundException:
+            pytest.exit(f"The user pool has no group {group}. The stacks create it in a pool they create; "
+                        "with cognitoUserPoolId, create it in your pool first.", returncode=4)
+    return get_id_token(pool, client, username, password, str(SECRETS / totp_file), region)
+
+
+@pytest.fixture(scope="session")
+def token(deployment: Deployment) -> str:
+    """An ID token for the test user, an administrator, so it can register the test use cases."""
+    return _sign_in(deployment, TEST_USER, "system-test-totp", (deployment.config.get("adminGroups") or ["admins"])[0])
+
+
+@pytest.fixture(scope="session")
+def reviewer_token(deployment: Deployment) -> str:
+    """An ID token for the test reviewer, who decides the reviews of the test user's questions."""
+    return _sign_in(deployment, TEST_REVIEWER, "system-test-reviewer-totp",
+                    (deployment.config.get("reviewerGroups") or ["reviewers"])[0])
+
+
+@pytest.fixture(scope="session")
+def member_token(deployment: Deployment) -> str:
+    """An ID token for a test user in no group: an ordinary signed-in user."""
+    return _sign_in(deployment, TEST_MEMBER, "system-test-member-totp", None)
 
 
 # ── The test user's token budget ──────────────────────────────────────────────
@@ -257,6 +290,12 @@ class Api:
 @pytest.fixture(scope="session")
 def api(deployment: Deployment, token: str, token_budget: None) -> Api:
     return Api(deployment.outputs["ApiEndpoint"], token)
+
+
+@pytest.fixture(scope="session")
+def reviewer_api(deployment: Deployment, reviewer_token: str) -> Api:
+    """The API, signed in as the test reviewer."""
+    return Api(deployment.outputs["ApiEndpoint"], reviewer_token)
 
 
 # ── Test use cases and documents ──────────────────────────────────────────────

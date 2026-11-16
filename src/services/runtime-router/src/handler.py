@@ -47,6 +47,7 @@ from utils import (
     knowledge_index,
     logger,
     metrics,
+    require_platform_user,
     success,
     tracer,
     write_audit_record,
@@ -231,6 +232,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
         body    = json.loads(event.get("body") or "{}")
         query   = body.get("query", "").strip()
         user_id = caller_id(event)
+
+        # userGroups: refuse callers outside it before a use case is even looked up
+        refused = require_platform_user(event)
+        if refused:
+            return refused
 
         use_case_id = (
             (event.get("queryStringParameters") or {}).get("useCaseId") or

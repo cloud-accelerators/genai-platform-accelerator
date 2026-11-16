@@ -714,6 +714,53 @@ describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
   });
 });
 
+describe('AcceleratorOrchestrationStack roles and access (ADR-023)', () => {
+  const API_HANDLERS = [
+    'accelerator-runtime-router', 'accelerator-query-status', 'accelerator-use-case-registry',
+    'accelerator-hitl-review-api', 'accelerator-delete-session', 'accelerator-ws-handler',
+  ];
+
+  it.each(API_HANDLERS)('%s gets the role and gate settings, with defaults', (functionName) => {
+    build().hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: functionName,
+      Environment: { Variables: Match.objectLike({
+        ADMIN_GROUPS: '["admins"]', REVIEWER_GROUPS: '["reviewers"]',
+        USER_GROUPS: '[]', PRINCIPAL_GROUPS: '{}',
+      }) },
+    });
+  });
+
+  it('passes configured groups and principals as JSON', () => {
+    build({
+      authMode: 'iam', userGroups: ['genai-users'],
+      principalGroups: { 'arn:aws:iam::111122223333:role/ci-deployer': ['admins'] },
+    }).hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-runtime-router',
+      Environment: { Variables: Match.objectLike({
+        USER_GROUPS: '["genai-users"]',
+        PRINCIPAL_GROUPS: '{"arn:aws:iam::111122223333:role/ci-deployer":["admins"]}',
+      }) },
+    });
+  });
+
+  it('reads cognito:groups on WebSocket $connect in cognito mode', () => {
+    build().hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-ws-authorizer',
+      Environment: { Variables: Match.objectLike({ OIDC_GROUPS_CLAIM: 'cognito:groups' }) },
+    });
+  });
+
+  it('reads oidcGroupsClaim on WebSocket $connect in oidc mode', () => {
+    build({
+      authMode: 'oidc', oidcIssuerUrl: 'https://login.example.com/tenant/v2.0', oidcAudience: 'api-client',
+      oidcGroupsClaim: 'roles',
+    }).hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-ws-authorizer',
+      Environment: { Variables: Match.objectLike({ OIDC_GROUPS_CLAIM: 'roles' }) },
+    });
+  });
+});
+
 describe('AcceleratorOrchestrationStack with Bedrock Knowledge Bases', () => {
   // The ingestion policy is the one holding the Knowledge Base sync statement
   function ingestionStatements(template: Template): any[] {

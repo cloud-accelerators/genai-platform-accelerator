@@ -1,5 +1,6 @@
 """Unit tests for oidc-authorizer — JWT validation and IAM policy generation."""
 
+import json
 import os
 import sys
 from unittest.mock import MagicMock, patch
@@ -11,6 +12,7 @@ os.environ.update({
     "OIDC_ISSUER_URL":              "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_Test",
     "OIDC_AUDIENCE":                "test-client-id",
     "JWKS_CACHE_TTL_SECONDS":       "300",
+    "OIDC_GROUPS_CLAIM":            "groups",
     "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
     "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
 })
@@ -324,3 +326,41 @@ def test_fetch_json_refuses_anything_but_https(monkeypatch):
          pytest.raises(ValueError, match="isn't https"):
         handler._fetch_json("file:///etc/passwd")
     urlopen.assert_not_called()
+
+
+# ── Groups and issue time (ADR-023) ───────────────────────────────────────────
+
+def _context_for(claims: dict) -> dict:
+    import handler
+    mock_cls, _ = _mock_jwks()
+    with patch("handler.PyJWKClient", mock_cls), \
+         patch("handler.jwt.decode", return_value=claims):
+        return handler.handler(_event(), _ctx())["context"]
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    (["admins", "HR Staff"], ["admins", "HR Staff"]),
+    ("admins", ["admins"]),           # some providers send a single group as a string
+    (None, []),
+    ([], []),
+])
+def test_groups_are_passed_on_as_a_json_list(value, expected):
+    claims = {"sub": "u-1", "iat": 1_700_000_000}
+    if value is not None:
+        claims["groups"] = value
+    context = _context_for(claims)
+    # An authorizer context holds only strings, numbers and booleans
+    assert isinstance(context["groups"], str)
+    assert json.loads(context["groups"]) == expected
+
+
+def test_groups_come_from_the_configured_claim(monkeypatch):
+    import handler
+    monkeypatch.setattr(handler, "GROUPS_CLAIM", "cognito:groups")
+    context = _context_for({"sub": "u-1", "cognito:groups": ["reviewers"], "groups": ["other"]})
+    assert json.loads(context["groups"]) == ["reviewers"]
+
+
+def test_issue_time_is_passed_on():
+    assert _context_for({"sub": "u-1", "iat": 1_700_000_000})["iat"] == 1_700_000_000
+    assert _context_for({"sub": "u-1"})["iat"] == 0

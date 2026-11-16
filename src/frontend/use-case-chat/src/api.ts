@@ -38,6 +38,10 @@ async function request<T>(
     } catch {
       // not JSON — use the text as it is
     }
+    if (resp.status === 403 && message === 'Forbidden') {
+      // The deployment limits who may use it (userGroups) and this user isn't in a group that may
+      throw new Error("You don't have access to this assistant. Ask an administrator to add you to the right group.");
+    }
     throw new Error(`${resp.status}: ${message}`);
   }
   return { status: resp.status, data: (await resp.json()) as T };

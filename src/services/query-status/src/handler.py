@@ -23,7 +23,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import caller_id, error, get_dynamodb_resource, logger, metrics, success, tracer
+from utils import (
+    caller_id,
+    error,
+    get_dynamodb_resource,
+    logger,
+    metrics,
+    require_platform_user,
+    success,
+    tracer,
+)
 
 
 @tracer.capture_lambda_handler
@@ -35,6 +44,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     if not request_id:
         return error("requestId path parameter is required", 400)
+
+    refused = require_platform_user(event)
+    if refused:
+        return refused
 
     logger.append_keys(request_id=request_id)
 

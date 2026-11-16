@@ -382,6 +382,38 @@ export interface AcceleratorConfig {
   /** Seconds to cache JWKS keys and the API GW authorizer result (default 300). */
   oidcJwksCacheTtlSeconds?: number;
 
+  // Roles and access (ADR-023)
+  /**
+   * Groups whose members are administrators: they register, change and deregister use
+   * cases and see their full settings, and can do everything a reviewer can. Default
+   * `["admins"]`. Created as Cognito groups when the stacks create the user pool.
+   */
+  adminGroups?: string[];
+  /**
+   * Groups whose members are reviewers: they list, read and decide human reviews, but
+   * never a review of their own question. Default `["reviewers"]`. Created as Cognito
+   * groups when the stacks create the user pool.
+   */
+  reviewerGroups?: string[];
+  /**
+   * When set, only callers in one of these groups, or in an administrator or reviewer
+   * group, may use the platform; everyone else gets 403. Default `[]`: every signed-in
+   * caller. Recommended with `authMode: "iam"`, where any principal allowed to invoke the
+   * API counts as signed in.
+   */
+  userGroups?: string[];
+  /**
+   * The token claim holding the caller's groups when `authMode` is `oidc`, such as
+   * `groups` (Okta, Entra ID security groups) or `roles` (Entra ID app roles). Default `groups`.
+   */
+  oidcGroupsClaim?: string;
+  /**
+   * Groups for `iam` and `api-key` callers, which carry none: a map from caller to groups.
+   * Keys are an IAM role ARN without its path (matching any session of the role), an IAM
+   * user ARN, or `api-key:<api key ID>`. Default `{}`.
+   */
+  principalGroups?: Record<string, string[]>;
+
   /**
    * MCP servers available to the Strands AgentCore Runtime.
    * Each entry is connected once at container startup; its tools are injected
@@ -433,6 +465,7 @@ export function loadConfig(env: string): AcceleratorConfig {
   const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
   checkNoQuotedBooleans(config);
   checkGatewaySettings(config);
+  checkAccessSettings(config);
   return config as AcceleratorConfig;
 }
 
@@ -462,6 +495,77 @@ export function checkNoQuotedBooleans(value: unknown, path = ""): void {
     for (const [key, child] of Object.entries(value)) {
       if (key.startsWith("_")) continue;   // _comment fields are free text
       checkNoQuotedBooleans(child, path ? `${path}.${key}` : key);
+    }
+  }
+}
+
+/** The roles and access settings (ADR-023), with defaults filled in. */
+export interface AccessSettings {
+  /** Groups granting the administrator role. */
+  adminGroups: string[];
+  /** Groups granting the reviewer role. */
+  reviewerGroups: string[];
+  /** Groups allowed to use the platform; empty means every signed-in caller. */
+  userGroups: string[];
+  /** The OIDC token claim holding the caller's groups. */
+  oidcGroupsClaim: string;
+  /** Groups for `iam` and `api-key` callers, by caller. */
+  principalGroups: Record<string, string[]>;
+}
+
+/** The deployment's roles and access settings, with defaults for any left out. */
+export function accessSettings(
+  config: Pick<AcceleratorConfig, "adminGroups" | "reviewerGroups" | "userGroups" | "oidcGroupsClaim" | "principalGroups">,
+): AccessSettings {
+  return {
+    adminGroups:     config.adminGroups ?? ["admins"],
+    reviewerGroups:  config.reviewerGroups ?? ["reviewers"],
+    userGroups:      config.userGroups ?? [],
+    oidcGroupsClaim: config.oidcGroupsClaim ?? "groups",
+    principalGroups: config.principalGroups ?? {},
+  };
+}
+
+// A role ARN with a path never matches: an assumed-role session ARN doesn't carry the path
+const ROLE_ARN_WITH_PATH = /^arn:[^:]+:iam::\d{12}:role\/.+\/.+$/;
+
+/**
+ * Throws if the roles and access settings can't work: no administrator group, a
+ * group named `*` (reserved for use cases open to everyone), a group name that
+ * isn't a non-empty string, or a `principalGroups` role ARN with a path.
+ */
+export function checkAccessSettings(
+  config: Pick<AcceleratorConfig, "adminGroups" | "reviewerGroups" | "userGroups" | "oidcGroupsClaim" | "principalGroups">,
+): void {
+  const settings = accessSettings(config);
+  if (settings.adminGroups.length === 0) {
+    throw new Error("adminGroups must name at least one group, or no one could change use cases");
+  }
+  if (settings.reviewerGroups.length === 0) {
+    throw new Error("reviewerGroups must name at least one group, or no one could decide reviews");
+  }
+  const lists: [string, unknown][] = [
+    ["adminGroups", settings.adminGroups],
+    ["reviewerGroups", settings.reviewerGroups],
+    ["userGroups", settings.userGroups],
+    ...Object.entries(settings.principalGroups).map(([k, v]): [string, unknown] => [`principalGroups["${k}"]`, v]),
+  ];
+  for (const [name, groups] of lists) {
+    if (!Array.isArray(groups) || groups.some((g) => typeof g !== "string" || g.trim() === "")) {
+      throw new Error(`${name} must be a list of group names`);
+    }
+    if (groups.includes("*")) {
+      throw new Error(`${name} can't contain "*": it's reserved for use cases open to every signed-in caller`);
+    }
+  }
+  if (typeof settings.oidcGroupsClaim !== "string" || settings.oidcGroupsClaim.trim() === "") {
+    throw new Error("oidcGroupsClaim must name a token claim, such as groups or roles");
+  }
+  for (const key of Object.keys(settings.principalGroups)) {
+    if (ROLE_ARN_WITH_PATH.test(key)) {
+      throw new Error(
+        `principalGroups key ${key} has a role path, so it would never match: callers are matched on ` +
+        `arn:<partition>:iam::<account>:role/<RoleName>, without the path`);
     }
   }
 }

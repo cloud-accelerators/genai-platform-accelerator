@@ -126,3 +126,21 @@ describe('AcceleratorApi', () => {
     template.hasOutput('ApiKeyId', { Export: { Name: 'accelerator-api-key-id' } });
   });
 });
+
+describe('AcceleratorApi oidc authorizer groups (ADR-023)', () => {
+  const oidc = { authMode: 'oidc' as const, oidcIssuerUrl: 'https://login.example.com/t/v2.0', oidcAudience: 'api' };
+
+  it('reads the groups claim, by default "groups"', () => {
+    build(oidc).template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-oidc-authorizer',
+      Environment: { Variables: Match.objectLike({ OIDC_GROUPS_CLAIM: 'groups' }) },
+    });
+  });
+
+  it('reads the configured oidcGroupsClaim', () => {
+    build({ ...oidc, oidcGroupsClaim: 'roles' }).template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'accelerator-oidc-authorizer',
+      Environment: { Variables: Match.objectLike({ OIDC_GROUPS_CLAIM: 'roles' }) },
+    });
+  });
+});

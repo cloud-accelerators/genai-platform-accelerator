@@ -1,7 +1,12 @@
 import type { BaseAcceleratorConfig } from '@shared/config';
 
 /** Runtime config for the HITL reviewer app, injected as window.ACCELERATOR_CONFIG. */
-export type AcceleratorConfig = BaseAcceleratorConfig;
+export interface AcceleratorConfig extends BaseAcceleratorConfig {
+  /** The deployment's adminGroups: their members see the Use cases tab. */
+  adminGroups: string[];
+  /** The deployment's reviewerGroups: their members see the Reviews tab. */
+  reviewerGroups: string[];
+}
 
 declare global {
   interface Window {
@@ -14,12 +19,15 @@ declare global {
 //   apiBase          → AcceleratorOrchestration: ApiEndpoint
 //   cognitoDomain    → AcceleratorSecurity: CognitoHostedUiDomain (needs frontendUrls)
 //   cognitoClientId  → AcceleratorSecurity: UserPoolClientId
+//   adminGroups, reviewerGroups → env.<name>.json (defaults ["admins"], ["reviewers"])
 // redirectUri defaults to this page; it must be one of the deployment's frontendUrls.
 const defaults: AcceleratorConfig = {
   apiBase: 'https://REPLACE_API_ID.execute-api.REPLACE_REGION.amazonaws.com/v1',
   cognitoDomain: 'https://REPLACE_DOMAIN.auth.REPLACE_REGION.amazoncognito.com',
   cognitoClientId: 'REPLACE_CLIENT_ID',
   redirectUri: window.location.origin + window.location.pathname,
+  adminGroups: ['admins'],
+  reviewerGroups: ['reviewers'],
 };
 
 const config: AcceleratorConfig = { ...defaults, ...window.ACCELERATOR_CONFIG };

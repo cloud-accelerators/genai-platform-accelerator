@@ -4,6 +4,7 @@ import json
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
 from botocore.exceptions import ClientError
 
 os.environ.update({
@@ -17,12 +18,16 @@ os.environ.update({
 def _ctx():
     return MagicMock()
 
-def _event(method: str, review_id: str = None, body: dict = None, user: str = "reviewer-1") -> dict:
+def _event(method: str, review_id: str = None, body: dict = None, user: str = "reviewer-1",
+           groups: str | None = "reviewers") -> dict:
+    claims = {"sub": user}
+    if groups:
+        claims["cognito:groups"] = groups
     return {
         "httpMethod": method,
         "pathParameters": {"reviewId": review_id} if review_id else None,
         "body": json.dumps(body) if body else None,
-        "requestContext": {"authorizer": {"claims": {"sub": user}}},
+        "requestContext": {"authorizer": {"claims": claims}},
     }
 
 SAMPLE_ITEM = {
@@ -278,3 +283,63 @@ def test_decision_after_the_review_window_is_kept_without_notifying():
     # Not released back to PENDING
     assert all(":pending" not in c.kwargs.get("ExpressionAttributeValues", {})
                for c in table.update_item.call_args_list)
+
+
+# ── Roles and self-review (ADR-023) ───────────────────────────────────────────
+
+def _decide(table: MagicMock, event: dict) -> dict:
+    import handler
+    with patch("handler.get_dynamodb_resource") as mock_db, \
+         patch("handler.get_s3_client"), patch("handler.get_sfn_client"):
+        mock_db.return_value.Table.return_value = table
+        return handler.handler(event, _ctx())
+
+
+@pytest.mark.parametrize(("method", "review_id", "body"), [
+    ("GET", None, None),
+    ("GET", "rev-001", None),
+    ("PUT", "rev-001", {"action": "approve"}),
+])
+@pytest.mark.parametrize("groups", [None, "hr-staff"])
+def test_only_reviewers_and_administrators_use_the_review_routes(method, review_id, body, groups):
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
+    result = _decide(table, _event(method, review_id=review_id, body=body, groups=groups))
+    assert result["statusCode"] == 403
+    table.query.assert_not_called()
+    table.update_item.assert_not_called()
+
+
+def test_administrators_can_decide_reviews():
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1", "userId": "asker"}}
+    result = _decide(table, _event("PUT", review_id="rev-001", body={"action": "approve"},
+                                   user="admin-1", groups="admins"))
+    assert result["statusCode"] == 200
+
+
+@pytest.mark.parametrize("groups", ["reviewers", "admins", "admins,reviewers"])
+def test_no_one_decides_a_review_of_their_own_question(groups):
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1", "userId": "alice"}}
+    result = _decide(table, _event("PUT", review_id="rev-001", body={"action": "approve"},
+                                   user="alice", groups=groups))
+    assert result["statusCode"] == 403
+    assert "your own question" in json.loads(result["body"])["error"]
+    # Nothing was claimed, so another reviewer can still decide it
+    table.update_item.assert_not_called()
+
+
+def test_another_reviewer_decides_the_review():
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1", "userId": "alice"}}
+    result = _decide(table, _event("PUT", review_id="rev-001", body={"action": "approve"}, user="bob"))
+    assert result["statusCode"] == 200
+
+
+def test_a_review_with_no_asker_is_never_treated_as_the_reviewers_own():
+    # No userId on the review: "unknown" or any other reviewer ID must not match
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
+    result = _decide(table, _event("PUT", review_id="rev-001", body={"action": "reject"}, user="unknown"))
+    assert result["statusCode"] == 200

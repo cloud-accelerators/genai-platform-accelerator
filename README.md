@@ -193,11 +193,11 @@ aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAccele
   --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text
 ```
 
-Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails, get a token, upload a golden dataset, and run the system tests. To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
+Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails, get a token, make yourself an administrator, upload a golden dataset, and run the system tests. To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
 
 ### 6. Register your first use case
 
-Use cases are registered at runtime — no redeployment needed. If you deployed the example use cases (the quickest path above does), `hr-assistant` is already registered and this returns `409`: skip to step 7. `{TOKEN}` is an ID token for a Cognito user. If you've run the system tests, they created a test user, and this prints its token (valid for an hour):
+Use cases are registered at runtime — no redeployment needed. If you deployed the example use cases (the quickest path above does), `hr-assistant` is already registered and this returns `409`: skip to step 7. `{TOKEN}` is an ID token for a Cognito user in the `admins` group; only administrators can register use cases. If you've run the system tests, they created a test user in that group, and this prints its token (valid for an hour):
 
 ```bash
 POOL=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
@@ -207,7 +207,7 @@ python src/scripts/get_test_token.py --region YOUR_REGION --user-pool-id $POOL -
   --totp-secret-file ~/.accelerator/system-test-totp
 ```
 
-Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create a user and get a token.
+Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create a user and get a token, and [Administrators and reviewers](docs/guides/deployment.md#administrators-and-reviewers) how to add them to `admins`.
 
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
@@ -312,7 +312,7 @@ aws-genai-accelerator/
     ├── eval/golden-dataset.jsonl    ← Sample golden dataset for the nightly RAGAS evaluation
     │
     ├── frontend/
-    │   ├── hitl-review/             ← Example React reviewer UI (not production — shows how to call /hitl endpoints)
+    │   ├── hitl-review/             ← Example React admin console: reviews and use cases (not production — shows how to call /hitl and /registry)
     │   ├── shared/                  ← Sign-in and config code both example UIs use
     │   └── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers)
     │

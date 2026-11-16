@@ -76,6 +76,21 @@ export function createAuth(config: BaseAcceleratorConfig) {
     }
   }
 
+  /**
+   * The signed-in user's Cognito groups, from the ID token. For showing the right
+   * screens only: the API checks every request against the groups itself.
+   */
+  function getGroups(): string[] {
+    const token = getToken();
+    if (!token) return [];
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1])) as { 'cognito:groups'?: string[] };
+      return payload['cognito:groups'] ?? [];
+    } catch {
+      return [];
+    }
+  }
+
   function signOut(): void {
     localStorage.removeItem(TOKEN_KEY);
     const url = new URL(`${config.cognitoDomain}/logout`);
@@ -84,5 +99,5 @@ export function createAuth(config: BaseAcceleratorConfig) {
     window.location.href = url.toString();
   }
 
-  return { startLogin, handleCallback, getToken, getEmail, signOut };
+  return { startLogin, handleCallback, getToken, getEmail, getGroups, signOut };
 }

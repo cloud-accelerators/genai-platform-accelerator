@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import caller_id, get_dynamodb_resource, logger, metrics, tracer
+from utils import caller_id, get_dynamodb_resource, logger, metrics, require_platform_user, tracer
 
 _WS_TABLE = os.environ["WS_CONNECTIONS_TABLE"]
 
@@ -39,6 +39,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
     logger.append_keys(route_key=route_key, connection_id=connection_id)
 
     if route_key == "$connect":
+        # userGroups: a caller outside it can't connect, as on the REST API.
+        # Any status but 200 makes API Gateway refuse the connection.
+        refused = require_platform_user(event)
+        if refused:
+            return refused
         user_id = caller_id(event)
         table = get_dynamodb_resource().Table(_WS_TABLE)
         table.put_item(Item={

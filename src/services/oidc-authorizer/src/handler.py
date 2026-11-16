@@ -19,8 +19,10 @@ Cognito and Auth0 at .../.well-known/jwks.json), and some issuers end in a slash
 
 Validates the JWT's signature, audience and issuer, then returns an Allow policy
 for every route on the API so API Gateway can cache it. The sub, email and name
-claims are passed to downstream Lambdas in requestContext.authorizer. Any
-missing, invalid or expired token gets a 401.
+claims, the caller's groups (from the claim named by OIDC_GROUPS_CLAIM, as a
+JSON list, because an authorizer context holds only strings, numbers and
+booleans) and the token's issue time (iat) are passed to downstream Lambdas in
+requestContext.authorizer. Any missing, invalid or expired token gets a 401.
 """
 
 import json
@@ -38,6 +40,8 @@ ISSUER_URL = os.environ["OIDC_ISSUER_URL"]
 AUDIENCE   = os.environ["OIDC_AUDIENCE"]
 # How long fetched signing keys are reused before they're fetched again (oidcJwksCacheTtlSeconds)
 KEYS_CACHE_SECONDS = int(os.environ["JWKS_CACHE_TTL_SECONDS"])
+# The claim holding the caller's groups (oidcGroupsClaim; "cognito:groups" for Cognito)
+GROUPS_CLAIM = os.environ["OIDC_GROUPS_CLAIM"]
 
 # Well inside the function's 10-second timeout
 _FETCH_TIMEOUT_SECONDS = 5
@@ -124,6 +128,15 @@ def handler(event, context):
         raise Exception("Unauthorized")
 
 
+def _groups(value) -> list[str]:
+    """The groups claim as a list of names: providers send a list, or one name as a string."""
+    if isinstance(value, list):
+        return [str(item) for item in value if item not in (None, "")]
+    if isinstance(value, str) and value:
+        return [value]
+    return []
+
+
 def _build_policy(principal: str, effect: str, method_arn: str, claims: dict | None = None) -> dict:
     # Wildcard the stage+method so a cached policy covers all routes on this API
     parts     = method_arn.split(":")
@@ -146,5 +159,7 @@ def _build_policy(principal: str, effect: str, method_arn: str, claims: dict | N
             "sub":   claims.get("sub", ""),
             "email": claims.get("email", claims.get("preferred_username", "")),
             "name":  claims.get("name", ""),
+            "groups": json.dumps(_groups(claims.get(GROUPS_CLAIM))),
+            "iat":    int(claims["iat"]) if isinstance(claims.get("iat"), (int, float)) else 0,
         }
     return policy

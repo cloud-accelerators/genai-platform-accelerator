@@ -49,7 +49,7 @@ src/tests/
   pytest.ini       markers and settings
   data/            the test use cases and documents, including a scanned PDF
   system/
-    api/           sign-in, the API's refusals and the WebSocket API
+    api/           sign-in, roles, the API's refusals and the WebSocket API
     runtimes/      simple-rag, the Strands agent on AgentCore, and pipelines
     knowledge/     ingestion, and a use case on a Bedrock Knowledge Base
     checks/        guardrails and human review
@@ -65,10 +65,10 @@ Run them all after every deploy; together they take a few minutes. Run one folde
 
 | Folder | What it checks | Time and cost | Changes the deployment? |
 |---|---|---|---|
-| `api/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); the WebSocket API refusing a connection without a sign-in and pushing a result to the caller's own connection; erasing a session deleting its conversation turns and AgentCore Memory events; only the caller who asked being able to read an async answer | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
+| `api/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); the WebSocket API refusing a connection without a sign-in and pushing a result to the caller's own connection; erasing a session deleting its conversation turns and AgentCore Memory events; only the caller who asked being able to read an async answer; administrator and reviewer roles: only administrators changing use cases or seeing their full settings, and only reviewers seeing reviews | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
 | `runtimes/` | simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, and an agent whose Lambda is missing ending `FAILED`; a pipeline running every step; with `exampleGateway: true`, an agent answering with a tool from the example AgentCore Gateway | About a minute | Yes, for the run |
 | `knowledge/` | Ingestion of a text file and a scanned PDF (read with Textract); the registry refusing a backend the deployment doesn't have; where the deployment has a Bedrock Knowledge Base, a use case on it answering only from its own documents, and other use cases not seeing them | About a minute; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
-| `checks/` | Guardrails blocking a prompt attack and a denied topic; the judge scoring answers when it's on, and an answer with it off marked as not judged and not escalated; human review: escalate, approve, the correction reaching the feedback loop, and reject; a use case's own daily token budget, set through the registry, refusing questions once used up | About a minute | Yes, for the run |
+| `checks/` | Guardrails blocking a prompt attack and a denied topic; the judge scoring answers when it's on, and an answer with it off marked as not judged and not escalated; human review: escalate, the asker refused a decision on their own question, another reviewer approving, the correction reaching the feedback loop, and reject; a use case's own daily token budget, set through the registry, refusing questions once used up | About a minute | Yes, for the run |
 | `operations/` | The daily model lifecycle check finding every model in use, without emailing, and publishing the metric its alarm watches. With `-m disruptive`: turning human review off for the deployment in AppConfig delivering a low-scored answer instead of escalating it | Under a minute; free. The disruptive test takes about two minutes and asks a few questions | No model calls; it adds a datapoint to the `ModelsRetiring` metric. The disruptive test turns human review off for every use case for about a minute, then puts the flags back |
 | `network/` | Where the Lambdas run, which VPC endpoints exist and the AgentCore Runtime's network, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; security groups left behind by a teardown, skipped while AgentCore still holds them. Run it on its own after changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
 | `use_cases/` | The example use cases are registered and each answers through its runtime; the pipeline chains, including a repeated question in one conversation; the nightly evaluation scores every metric and publishes the scores its alarms watch. Skipped without the UseCases stack | About two minutes; the evaluation makes about 50 model calls, a few cents, outside the test user's budget | Its requests leave records against the example use cases, and it uploads sample documents and a golden dataset where there are none ([below](#test-data-and-clean-up)) |
@@ -92,7 +92,7 @@ pytest src/tests/system/network --env dev -v -rs
 ### Before they run
 
 - **They refuse** to run while any stack is deploying, or against `prod` unless you add `--allow-prod`.
-- **Tests that call the API sign in as the test user**, `system-test@example.com`. It's created on first use, and its password and MFA secret are kept in `~/.accelerator` (`system-test-password`, `system-test-totp`) so later runs sign in without setting up MFA again. To use the same user from the command line, see [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
+- **Tests that call the API sign in as the test user**, `system-test@example.com`, which is in the first `adminGroups` group so it can register the test use cases. Two more users check the roles: `system-test-reviewer@example.com`, in the first `reviewerGroups` group, decides the test reviews, because no one may decide a review of their own question; `system-test-member@example.com`, in no group, checks what ordinary users are refused. Each is created on first use, with a shared password and its own MFA secret kept in `~/.accelerator` (`system-test-password`, `system-test-totp`, `system-test-reviewer-totp`, `system-test-member-totp`), so later runs sign in without setting up MFA again. To use the test user from the command line, see [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 - **They check the test user's token budget.** See below.
 
 ### The token budget
@@ -146,7 +146,7 @@ python src/scripts/clean_up_system_test.py dev --use-case hitl-demo
 python src/scripts/clean_up_system_test.py dev --use-case hitl-demo --delete
 ```
 
-**To remove the test user as well,** delete it from the user pool and remove its local files. The next run creates it again and sets up MFA:
+**To remove the test users as well,** delete them from the user pool and remove their local files. The next run creates them again and sets up MFA:
 
 ```bash
 REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
@@ -154,7 +154,9 @@ APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-acce
 STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
 POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
 aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username system-test@example.com
-rm -f ~/.accelerator/system-test-password ~/.accelerator/system-test-totp ~/.accelerator/id-token
+aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username system-test-reviewer@example.com
+aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username system-test-member@example.com
+rm -f ~/.accelerator/system-test-password ~/.accelerator/system-test-totp ~/.accelerator/system-test-reviewer-totp ~/.accelerator/system-test-member-totp ~/.accelerator/id-token
 ```
 
 ### Markers

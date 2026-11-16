@@ -208,3 +208,22 @@ describe('AcceleratorSecurityStack', () => {
     });
   });
 });
+
+describe('Cognito role groups (ADR-023)', () => {
+  const groupNames = (template: Template) =>
+    Object.values(template.findResources('AWS::Cognito::UserPoolGroup'))
+      .map((g: any) => g.Properties.GroupName).sort();
+
+  it('creates the default administrator and reviewer groups in a new user pool', () => {
+    expect(groupNames(buildStack())).toEqual(['admins', 'reviewers']);
+  });
+
+  it('creates the configured groups, once each', () => {
+    expect(groupNames(buildStack({ adminGroups: ['platform-admins', 'ops'], reviewerGroups: ['hr-reviewers', 'ops'] })))
+      .toEqual(['hr-reviewers', 'ops', 'platform-admins']);
+  });
+
+  it('leaves an existing user pool\'s groups to its owner', () => {
+    expect(groupNames(buildStack({ cognitoUserPoolId: 'eu-west-2_abc' }))).toEqual([]);
+  });
+});
