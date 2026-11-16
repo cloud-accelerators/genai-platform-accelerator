@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
+from botocore.exceptions import ClientError
 from utils import (
     AgentCoreMemoryStore,
     ConversationStore,
@@ -66,7 +67,14 @@ def _list(event: dict, user_id: str) -> dict:
     limit = _limit(event)
     if limit is None:
         return error(f"limit must be a whole number from 1 to {MAX_LIMIT}", 400)
-    sessions = ConversationStore.list_for(user_id, limit)
+    try:
+        sessions = ConversationStore.list_for(user_id, limit)
+    except ClientError as exc:
+        # The index is built in the minutes after it's first deployed
+        if "backfilling" not in exc.response["Error"].get("Message", ""):
+            raise
+        logger.warning("sessions_index_building")
+        return error("The conversations list is still being built after an upgrade; try again in a few minutes", 503)
     return success({"sessions": sessions, "count": len(sessions)})
 
 

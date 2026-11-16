@@ -223,7 +223,7 @@ Each conversation is a session: one caller's questions to one use case, and the 
 
 | Request | Response |
 |---|---|
-| `GET /sessions` | `200` with `sessions`, the caller's conversations, most recently used first, and `count`. Each has `sessionId`, `useCaseId`, `title` (the start of its first question, up to 80 characters), `createdAt` and `updatedAt`. `limit` (1–100, default 50) sets how many |
+| `GET /sessions` | `200` with `sessions`, the caller's conversations, most recently used first, and `count`. Each has `sessionId`, `useCaseId`, `title` (the start of its first question, up to 80 characters), `createdAt` and `updatedAt`. `limit` (1–100, default 50) sets how many. For a few minutes after an upgrade adds the list, while DynamoDB builds its index, it returns `503`: try again |
 | `GET /sessions/{sessionId}` | `200` with the same fields and `turns`, oldest first, each with `role` (`user` or `assistant`), `content` and `createdAt`. `404` if it isn't the caller's, or has expired |
 
 ```json

@@ -121,6 +121,18 @@ def test_listing_is_behind_user_groups(table, monkeypatch):
     assert handler.handler(_event(method="GET"), _ctx())["statusCode"] == 403
 
 
+def test_listing_while_the_index_is_still_being_built_says_so(table):
+    import handler
+    from botocore.exceptions import ClientError
+    building = ClientError({"Error": {"Code": "ValidationException",
+                                      "Message": "Cannot read from backfilling global secondary index: byUser"}},
+                           "Query")
+    with patch("handler.ConversationStore.list_for", side_effect=building):
+        result = handler.handler(_event(method="GET"), _ctx())
+    assert result["statusCode"] == 503
+    assert "try again in a few minutes" in _body(result)["error"]
+
+
 # ── Reading one ───────────────────────────────────────────────────────────────
 
 def test_reads_the_callers_conversation_with_its_turns(table):
