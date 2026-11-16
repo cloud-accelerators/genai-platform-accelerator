@@ -196,7 +196,8 @@ export function numberProblem(spec: FieldSpec, value: FieldValue): string | null
  * differently for the use case's runtime, or null.
  */
 export function sectionNote(section: Section, runtime: Runtime, ownLambda: boolean): string | null {
-  if (runtime === 'strands' && ownLambda && (section === 'Instructions' || section === 'How it answers')) {
+  if (runtime === 'strands' && ownLambda
+      && (section === 'Instructions' || section === 'How it answers' || section === 'Knowledge')) {
     return "This agent runs in its own Lambda: these settings are passed to it, but take effect only if its code uses them.";
   }
   return null;

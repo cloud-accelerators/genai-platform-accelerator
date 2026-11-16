@@ -406,7 +406,8 @@ describe('UseCaseForm: notes for how settings apply by runtime', () => {
 
   it('says an agent in its own Lambda uses these settings only if its code does', async () => {
     await edit({ ...HR, runtime: 'strands', strandsAgentFunctionName: 'my-agent' });
-    expect(screen.getAllByText(/take effect only if its code uses them/i)).toHaveLength(2);
+    // Instructions, How it answers and Knowledge
+    expect(screen.getAllByText(/take effect only if its code uses them/i)).toHaveLength(3);
   });
 
   it('has no such note for an agent in the shared container', async () => {
