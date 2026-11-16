@@ -13,7 +13,7 @@ interface Props {
 // Fields with their own inputs; every other setting goes in the JSON box
 const FORM_FIELDS = ['useCaseId', 'displayName', 'description', 'category', 'runtime', 'systemPrompt'] as const;
 // Set by the registry, never sent back
-const READ_ONLY = ['active', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+const READ_ONLY = ['active', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'];
 
 type Fields = Record<(typeof FORM_FIELDS)[number], string>;
 
@@ -37,6 +37,8 @@ function otherSettings(useCase: UseCase): Record<string, unknown> {
 export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: Props) {
   const isNew = useCaseId === null;
   const [fields, setFields] = useState<Fields>(EMPTY);
+  // The values as loaded, so an edit sends only what changed, including a field cleared
+  const [loaded, setLoaded] = useState<Fields>(EMPTY);
   const [settings, setSettings] = useState('{}');
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -45,14 +47,16 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
     if (isNew) return;
     getUseCase(useCaseId)
       .then(uc => {
-        setFields({
+        const values: Fields = {
           useCaseId: uc.useCaseId,
           displayName: uc.displayName ?? '',
           description: uc.description ?? '',
           category: uc.category ?? '',
           runtime: uc.runtime,
           systemPrompt: uc.systemPrompt ?? '',
-        });
+        };
+        setFields(values);
+        setLoaded(values);
         setSettings(JSON.stringify(otherSettings(uc), null, 2));
       })
       .catch(err => {
@@ -75,17 +79,22 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
       showToast('Other settings must be a JSON object, such as {"enableLlmJudge": false}.', 'error');
       return;
     }
-    // Empty text inputs are left out, so the registry's defaults apply
-    const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== ''));
-    const body = { ...extra, ...given } as UseCase;
     setSaving(true);
     try {
       if (isNew) {
+        // Empty inputs are left out, so the registry's defaults apply
+        const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== ''));
+        const body = { ...extra, ...given } as UseCase;
         await createUseCase(body);
         showToast(`${body.useCaseId} registered.`, 'success');
       } else {
-        const { useCaseId: _id, ...changes } = body;
-        await updateUseCase(useCaseId, changes);
+        // Only what changed, so clearing a field clears it; a cleared name goes back to the ID
+        const changed = Object.fromEntries(
+          (Object.keys(fields) as (keyof Fields)[])
+            .filter(k => k !== 'useCaseId' && fields[k] !== loaded[k])
+            .map(k => [k, k === 'displayName' && fields[k].trim() === '' ? useCaseId : fields[k]]),
+        );
+        await updateUseCase(useCaseId, { ...extra, ...changed });
         showToast(`${useCaseId} saved.`, 'success');
       }
       onDone();

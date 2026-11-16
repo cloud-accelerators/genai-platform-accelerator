@@ -92,4 +92,18 @@ describe('ReviewList', () => {
       expect(screen.getByText('1')).toBeInTheDocument();
     });
   });
+
+  it('says when only the newest 50 reviews are shown', async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ ...PENDING_REVIEW, reviewId: `rev-${i}` }));
+    vi.mocked(listReviews).mockResolvedValue(many);
+    render(<ReviewList onOpenReview={onOpenReview} showToast={showToast} />);
+    expect(await screen.findByText(/showing the newest 50/i)).toBeInTheDocument();
+  });
+
+  it('says nothing about a limit for a shorter queue', async () => {
+    vi.mocked(listReviews).mockResolvedValue([PENDING_REVIEW]);
+    render(<ReviewList onOpenReview={onOpenReview} showToast={showToast} />);
+    await screen.findByText(/parental leave policy/i);
+    expect(screen.queryByText(/showing the newest/i)).not.toBeInTheDocument();
+  });
 });

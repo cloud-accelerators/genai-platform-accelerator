@@ -144,7 +144,7 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 
 A field with the wrong type or an unknown value is rejected with `400`, naming the field.
 
-Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime` and `active`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case; they can't be set in a request.
+Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime` and `active`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
 
 **Fields.** Only `useCaseId` and `runtime` are required, and `pipeline` for a pipeline. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one.
 

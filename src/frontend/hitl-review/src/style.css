@@ -404,6 +404,18 @@ textarea:focus { border-color: var(--blue); }
 .toast--visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast--success { background: #15803d; }
 .toast--error   { background: #b91c1c; }
+.toast { display: flex; align-items: center; gap: 12px; }
+.toast--visible { pointer-events: auto; }
+.toast-close {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: .8;
+}
+.toast-close:hover { opacity: 1; }
 
 /* ── Responsive ───────────────────────────────────────────────────────────── */
 @media (max-width: 860px) {
@@ -453,3 +465,5 @@ textarea:focus { border-color: var(--blue); }
 .form-group input:disabled { color: var(--text-secondary); background: var(--bg); }
 
 textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+.page-note { color: var(--text-secondary); font-size: 13px; margin-bottom: 12px; }

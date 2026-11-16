@@ -49,6 +49,10 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
   const [isLoading, setIsLoading] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  // Counts conversations, so an answer that arrives after the user has moved on
+  // to another conversation or use case isn't shown in the new one
+  const conversation = useRef(0);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -63,8 +67,10 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
         setSelectedUseCaseId(start.useCaseId);
         setChatTitle(start.displayName ?? start.useCaseId);
       })
-      .catch(() => {
-        // Keep default option — registry may not be seeded yet
+      .catch(err => {
+        // Say why, rather than looking like an empty registry: a refusal (403) or an outage
+        setLoadError(true);
+        showToast(`Couldn't load the use cases: ${err instanceof Error ? err.message : String(err)}`, 'error');
       });
   }, []);
 
@@ -73,6 +79,9 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
   }, [messages, isThinking]);
 
   const startNewChat = useCallback(() => {
+    conversation.current += 1;
+    setIsThinking(false);
+    setIsLoading(false);
     setMessages([]);
     setSessionId(null);
     setInputValue('');
@@ -100,9 +109,11 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
       { id: nextId(), role: 'user', content: query },
     ]);
     setIsThinking(true);
+    const asked = conversation.current;
 
     try {
       const result = await sendQuery(selectedUseCaseId, query, sessionId);
+      if (asked !== conversation.current) return;   // the user has started another conversation
       setIsThinking(false);
 
       if (result.sessionId) setSessionId(result.sessionId);
@@ -130,6 +141,7 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
         );
       }
     } catch (err) {
+      if (asked !== conversation.current) return;
       setIsThinking(false);
       setMessages(prev => [
         ...prev,
@@ -141,8 +153,10 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
       ]);
       showToast(`Query failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
-      setIsLoading(false);
-      inputRef.current?.focus();
+      if (asked === conversation.current) {
+        setIsLoading(false);
+        inputRef.current?.focus();
+      }
     }
   }
 
@@ -192,7 +206,9 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
             title="Select an AI use case"
           >
             {useCases.length === 0 ? (
-              <option value={config.defaultUseCaseId}>No use cases registered</option>
+              <option value={config.defaultUseCaseId}>
+                {loadError ? "Couldn't load use cases" : 'No use cases registered'}
+              </option>
             ) : (
               useCases.map(uc => (
                 <option key={uc.useCaseId} value={uc.useCaseId}>

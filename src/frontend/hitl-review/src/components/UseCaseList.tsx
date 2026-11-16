@@ -94,7 +94,9 @@ export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
                     <span className="use-case-chip">{uc.useCaseId}</span>
                   </td>
                   <td>{uc.runtime}</td>
-                  <td className="col-date">{uc.updatedBy ?? uc.createdBy ?? '—'}</td>
+                  <td className="col-date">
+                    {uc.updatedByName ?? uc.updatedBy ?? uc.createdByName ?? uc.createdBy ?? '—'}
+                  </td>
                   <td className="col-actions">
                     <button className="btn-review" onClick={() => onEdit(uc.useCaseId)} disabled={busyId !== null}>
                       Edit

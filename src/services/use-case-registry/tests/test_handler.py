@@ -568,3 +568,26 @@ def test_changing_valid_steps_is_accepted(monkeypatch):
                                      "admin-user")
     assert result["statusCode"] == 200, result
     mock_table.update_item.assert_called_once()
+
+
+def test_changes_record_a_name_people_can_read(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    caller = _caller("admins", sub="alice-sub")
+    caller["requestContext"]["authorizer"]["claims"]["email"] = "alice@example.com"
+    handler.handler({"httpMethod": "POST", "body": '{"useCaseId": "legal", "runtime": "simple-rag"}', **caller},
+                    MagicMock())
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert (item["createdBy"], item["createdByName"], item["updatedByName"]) == (
+        "alice-sub", "alice@example.com", "alice@example.com")
+    handler.handler({"httpMethod": "PUT", "body": '{"description": "x"}',
+                     "pathParameters": {"useCaseId": "hr-assistant"}, **caller}, MagicMock())
+    assert mock_table.update_item.call_args.kwargs["ExpressionAttributeValues"][":callerName"] == "alice@example.com"
+
+
+def test_names_are_for_administrators_only(monkeypatch):
+    import handler
+    _registry(monkeypatch, {**_FULL_ITEM, "updatedByName": "alice@example.com"})
+    result = handler.handler({"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-assistant"},
+                              **_caller("reviewers")}, MagicMock())
+    assert "updatedByName" not in json.loads(result["body"])

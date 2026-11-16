@@ -38,8 +38,10 @@ export interface UseCase {
   active?: boolean;
   createdAt?: string;
   createdBy?: string;
+  createdByName?: string;
   updatedAt?: string;
   updatedBy?: string;
+  updatedByName?: string;
   /** Every other setting, such as pipeline, modelId or enableLlmJudge */
   [setting: string]: unknown;
 }

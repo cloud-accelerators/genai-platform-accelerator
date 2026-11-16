@@ -1387,6 +1387,22 @@ def caller_id(event: dict, default: str = "anonymous") -> str:
             or default)
 
 
+def caller_name(event: dict) -> str:
+    """A name people can read for the caller, for showing who did something.
+
+    The token's email (Cognito, or the OIDC authorizer's email or
+    preferred_username) or name; otherwise the caller ID, which for `iam` is
+    already an ARN. Not for identifying the caller: use caller_id().
+    """
+    context    = event.get("requestContext") or {}
+    authorizer = context.get("authorizer") or {}
+    claims     = authorizer.get("claims") or {}
+    for value in (claims.get("email"), authorizer.get("email"), authorizer.get("name")):
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return caller_id(event)
+
+
 # ── Caller groups and platform roles (ADR-023) ────────────────────────────────
 ADMIN    = "admin"
 REVIEWER = "reviewer"

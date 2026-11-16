@@ -38,6 +38,12 @@ describe('UseCaseList', () => {
     expect(screen.getByText('bob')).toBeInTheDocument();
   });
 
+  it('shows the name of who last changed a use case, not their ID', async () => {
+    vi.mocked(listUseCases).mockResolvedValue([{ ...HR, updatedByName: 'bob@example.com' }]);
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
+    expect(await screen.findByText('bob@example.com')).toBeInTheDocument();
+  });
+
   it('deregisters after confirming', async () => {
     vi.mocked(listUseCases).mockResolvedValue([HR]);
     vi.mocked(deregisterUseCase).mockResolvedValue({});
@@ -98,9 +104,21 @@ describe('UseCaseForm', () => {
     expect(JSON.parse(settings)).toEqual({ enableLlmJudge: true });
     fireEvent.change(name, { target: { value: 'HR Assistant' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // Only what changed goes in a form field; the JSON settings are always sent
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
-      displayName: 'HR Assistant', description: 'HR policies', runtime: 'simple-rag',
-      systemPrompt: 'You are an HR assistant.', enableLlmJudge: true,
+      displayName: 'HR Assistant', enableLlmJudge: true,
+    }));
+  });
+
+  it('clears a field the administrator empties, and puts a cleared name back to the ID', async () => {
+    vi.mocked(getUseCase).mockResolvedValue(HR);
+    vi.mocked(updateUseCase).mockResolvedValue({});
+    render(<UseCaseForm useCaseId="hr-assistant" onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    fireEvent.change(await screen.findByLabelText(/system prompt/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
+      systemPrompt: '', displayName: 'hr-assistant', enableLlmJudge: true,
     }));
   });
 });

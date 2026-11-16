@@ -48,7 +48,8 @@ export default function App() {
   const triggerToast = useCallback((message: string, type: ToastType = 'info') => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast({ message, type });
-    toastTimer.current = setTimeout(() => setToast(null), 4000);
+    // Errors stay until dismissed, so there's time to read them
+    if (type !== 'error') toastTimer.current = setTimeout(() => setToast(null), 4000);
   }, []);
 
   if (screen === 'loading') return null;
@@ -61,8 +62,7 @@ export default function App() {
             <div className="login-logo">⚡</div>
             <h1>Use case chat</h1>
             <p className="login-subtitle">
-              Ask questions about financial reports, budget variances, policy documents, and
-              business data.
+              Sign in to ask the AI assistants your organisation has set up.
             </p>
             <button className="btn-primary" onClick={() => Auth.startLogin()}>
               Sign in with SSO
@@ -76,8 +76,16 @@ export default function App() {
       )}
 
       {toast && (
-        <div className={`toast toast--visible toast--${toast.type}`} aria-live="polite">
-          {toast.message}
+        <div
+          className={`toast toast--visible toast--${toast.type}`}
+          role={toast.type === 'error' ? 'alert' : 'status'}
+        >
+          <span>{toast.message}</span>
+          {toast.type === 'error' && (
+            <button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}>
+              ×
+            </button>
+          )}
         </div>
       )}
     </>

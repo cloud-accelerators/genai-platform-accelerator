@@ -85,7 +85,9 @@ To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "ht
 
 - **Only reviewers and administrators get in.** The admin console shows reviews to members of a reviewer or administrator group and use cases to administrators; anyone else sees a message asking them to get access. Group changes reach the console when the user signs in again. No one can decide a review of their own question: the console shows the API's refusal.
 - **Sessions last an hour.** The apps keep the ID token, not a refresh token, so you sign in again when it expires.
-- **Errors show the API's message**, for example `409: This review isn't ready for a decision yet` when a review is opened within seconds of being escalated.
+- **Errors show the API's message**, for example `409: This review isn't ready for a decision yet` when a review is opened within seconds of being escalated, and stay on screen until you dismiss them. In the chat app, a use case list that can't be loaded, such as when the deployment's `userGroups` doesn't include you, says so instead of showing an empty list.
+- **Editing a use case sends only what you changed.** Clearing a field clears it; clearing the display name puts it back to the use case ID.
+- **The Reviews tab shows the newest 50 reviews waiting**, as `GET /hitl` returns, and says so when there are that many.
 
 ## If something fails
 

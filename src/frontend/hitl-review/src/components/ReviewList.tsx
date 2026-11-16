@@ -9,6 +9,9 @@ interface Props {
 
 type LoadState = 'loading' | 'empty' | 'loaded';
 
+// GET /hitl returns at most this many reviews, the newest first
+const REVIEW_LIMIT = 50;
+
 function scoreClass(score: number | null): string {
   if (score == null) return '';
   if (score >= 4) return 'score--high';
@@ -96,6 +99,12 @@ export default function ReviewList({ onOpenReview, showToast }: Props) {
             <h2>All caught up</h2>
             <p>No pending reviews right now.</p>
           </div>
+        )}
+
+        {loadState === 'loaded' && reviews.length >= REVIEW_LIMIT && (
+          <p className="page-note">
+            Showing the newest {REVIEW_LIMIT} reviews waiting. Decide some to see older ones.
+          </p>
         )}
 
         {loadState === 'loaded' && (

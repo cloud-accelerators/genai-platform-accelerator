@@ -87,6 +87,22 @@ describe('App deep link (?reviewId=)', () => {
 
     await waitFor(() => expect(screen.getByText(/Could not open review missing/)).toBeInTheDocument());
   });
+
+  it('keeps an error on screen until it is dismissed', async () => {
+    vi.mocked(Auth.getEmail).mockReturnValue('reviewer@example.com');
+    vi.mocked(getReview).mockRejectedValue(new Error('Not found'));
+    visit('?reviewId=missing');
+    const timeout = vi.spyOn(window, 'setTimeout');
+
+    render(<App />);
+
+    await screen.findByText(/Could not open review missing/);
+    // No timer hides an error, unlike a success or information message
+    expect(timeout.mock.calls.some(([, ms]) => ms === 3500)).toBe(false);
+    screen.getByRole('button', { name: 'Dismiss' }).click();
+    await waitFor(() => expect(screen.queryByText(/Could not open review missing/)).not.toBeInTheDocument());
+    timeout.mockRestore();
+  });
 });
 
 describe('App tabs by role', () => {

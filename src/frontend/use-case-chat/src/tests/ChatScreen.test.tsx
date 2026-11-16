@@ -171,4 +171,26 @@ describe('ChatScreen', () => {
       expect(sendQuery).toHaveBeenCalled();
     });
   });
+
+  it("says when the use cases can't be loaded, rather than that there are none", async () => {
+    vi.mocked(listUseCases).mockRejectedValue(new Error("You don't have access to this assistant."));
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    expect(await screen.findByRole('option', { name: "Couldn't load use cases" })).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith(
+      "Couldn't load the use cases: You don't have access to this assistant.", 'error');
+  });
+
+  it('drops an answer that arrives after a new conversation was started', async () => {
+    let answer: (value: unknown) => void = () => {};
+    vi.mocked(sendQuery).mockReturnValue(new Promise(resolve => { answer = resolve; }) as never);
+    render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+    await userEvent.type(screen.getByLabelText(/query input/i), 'First question');
+    fireEvent.click(screen.getByLabelText(/send/i));
+    fireEvent.click(screen.getByText(/new conversation/i));
+    answer({ requestId: 'r1', useCaseId: 'hr-assistant', sessionId: 's1', runtime: 'strands',
+             answer: 'The late answer', sources: [], judgeScore: null, cached: false, escalated: false });
+    await waitFor(() => expect(screen.getByText(/How can I help/i)).toBeInTheDocument());
+    expect(screen.queryByText('The late answer')).not.toBeInTheDocument();
+  });
 });
+
