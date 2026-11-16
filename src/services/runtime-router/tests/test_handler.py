@@ -567,3 +567,33 @@ def test_caller_outside_user_groups_is_refused_before_any_work(monkeypatch):
     invoked.assert_not_called()
     resolved.assert_not_called()
     ddb.assert_not_called()
+
+
+# ── Request body checks ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("raw_body", "message"), [
+    ('{"query": ', "The request body must be a JSON object, and it isn't valid JSON"),
+    ('["What is the leave policy?"]', "The request body must be a JSON object"),
+    ('{"query": 5}', "query must be a string"),
+    ('{"query": ""}', "query is required"),
+    ('{"query": "Hi", "sessionId": 12}', "sessionId must be a string"),
+    ('{"query": "Hi", "connectionId": ["c"]}', "connectionId must be a string"),
+    ('{"query": "Hi", "useCaseId": 7}', "useCaseId must be a string"),
+])
+def test_a_bad_question_body_gets_400_with_the_reason(monkeypatch, raw_body, message):
+    import handler
+    invoked = MagicMock()
+    monkeypatch.setattr("handler._invoke", invoked)
+    event = {**_api_event("x"), "body": raw_body}
+    result = handler.handler(event, _ctx())
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == message
+    invoked.assert_not_called()
+
+
+def test_an_overlong_question_is_refused(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", MagicMock())
+    result = handler.handler(_api_event("x" * (handler.MAX_QUERY_CHARS + 1)), _ctx())
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == "query must be at most 10,000 characters"

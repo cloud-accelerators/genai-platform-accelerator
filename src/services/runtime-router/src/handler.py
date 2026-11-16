@@ -43,6 +43,7 @@ from utils import (
     get_sfn_client,
     invoke_agentcore_runtime,
     invoke_runtime_lambda,
+    json_body,
     judge_grounding_mode,
     knowledge_index,
     logger,
@@ -151,6 +152,24 @@ def _push_ws_result(connection_id: str, ws_callback_url: str, payload: dict) -> 
             logger.warning("ws_push_failed", extra=dict(error=str(exc)))
 
 
+# Far above any real question, and far below what the models accept; a longer
+# one is a mistake or an attempt to run up the token bill
+MAX_QUERY_CHARS = 10_000
+
+
+def _request_problem(body: dict) -> str | None:
+    """Why a question's body can't be used, or None. A missing query is checked by the caller."""
+    query = body.get("query")
+    if query is not None and not isinstance(query, str):
+        return "query must be a string"
+    if isinstance(query, str) and len(query) > MAX_QUERY_CHARS:
+        return f"query must be at most {MAX_QUERY_CHARS:,} characters"
+    for name in ("useCaseId", "sessionId", "connectionId"):
+        if body.get(name) is not None and not isinstance(body[name], str):
+            return f"{name} must be a string"
+    return None
+
+
 @tracer.capture_method
 def _resolve_use_case(use_case_id: str) -> dict:
     if not use_case_id or use_case_id == "default":
@@ -229,14 +248,20 @@ def handler(event: dict, context: LambdaContext) -> dict:
     logger.append_keys(request_id=request_id)
 
     try:
-        body    = json.loads(event.get("body") or "{}")
-        query   = body.get("query", "").strip()
         user_id = caller_id(event)
 
         # userGroups: refuse callers outside it before a use case is even looked up
         refused = require_platform_user(event)
         if refused:
             return refused
+
+        body, refused = json_body(event)
+        if refused:
+            return refused
+        problem = _request_problem(body)
+        if problem:
+            return error(problem, 400)
+        query = (body.get("query") or "").strip()
 
         use_case_id = (
             (event.get("queryStringParameters") or {}).get("useCaseId") or

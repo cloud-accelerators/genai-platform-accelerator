@@ -739,3 +739,17 @@ def test_a_change_is_type_checked_too(monkeypatch):
     result = handler.update_use_case("hr-assistant", {"runtime": "bedrock-agent"}, "admin-user")
     assert result["statusCode"] == 400
     mock_table.update_item.assert_not_called()
+
+
+@pytest.mark.parametrize("raw_body", ['{"useCaseId": ', '["legal"]', '"legal"'])
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_a_body_that_isnt_a_json_object_gets_400(monkeypatch, raw_body, method):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": method, "body": raw_body,
+                              "pathParameters": {"useCaseId": "hr-assistant"} if method == "PUT" else None,
+                              **_caller("admins")}, MagicMock())
+    assert result["statusCode"] == 400
+    assert "must be a JSON object" in json.loads(result["body"])["error"]
+    mock_table.put_item.assert_not_called()
+    mock_table.update_item.assert_not_called()

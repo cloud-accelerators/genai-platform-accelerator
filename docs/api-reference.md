@@ -38,7 +38,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 
 | Status | Means |
 |---|---|
-| `400` | The request is missing something or has a value of the wrong kind |
+| `400` | The request is missing something, has a value of the wrong kind or out of range, has a field the route doesn't know, or its body isn't a JSON object; the error says which |
 | `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
 | `404` | The use case, request or review doesn't exist |
 | `409` | A conflict, such as registering a use case that's already active |
@@ -56,7 +56,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 
 | Body field | Type | Required | Description |
 |---|---|---|---|
-| `query` | string | Yes | The question |
+| `query` | string | Yes | The question, up to 10,000 characters |
 | `sessionId` | string | No | Continue an earlier conversation: the `sessionId` from a previous answer. Without one, each user has one ongoing conversation per use case |
 | `connectionId` | string | No | Push the answer to this WebSocket connection when it's ready (async runtimes). It must be a connection the caller opened ([WebSocket push](guides/building-use-cases.md#real-time-results-websocket-push)) |
 

@@ -240,16 +240,20 @@ class Api:
         self.url, self.token = url.rstrip("/"), token
 
     def call(self, method: str, path: str, body: dict | None = None, token: str | None = "default",
-             budget_refusal_expected: bool = False) -> tuple[int, dict]:
+             budget_refusal_expected: bool = False, raw_body: str | None = None) -> tuple[int, dict]:
         """Send one request; returns the HTTP status and the JSON body. Pass token=None to send no token.
+
+        `raw_body` sends that text as the body instead of `body` as JSON, to test
+        how the API treats a body that isn't valid JSON.
 
         A refusal because the test user's daily token budget is used up fails
         the test with that reason, unless the test expects it.
         """
         bearer = self.token if token == "default" else token
         headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {bearer}"} if bearer else {})}
-        request = urllib.request.Request(self.url + path, method=method, headers=headers,
-                                         data=json.dumps(body).encode() if body is not None else None)
+        data = (raw_body.encode() if raw_body is not None
+                else json.dumps(body).encode() if body is not None else None)
+        request = urllib.request.Request(self.url + path, method=method, headers=headers, data=data)
         try:
             with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 — the deployment's own API
                 return response.status, json.loads(response.read() or b"{}")

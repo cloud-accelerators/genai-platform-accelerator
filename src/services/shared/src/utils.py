@@ -1523,6 +1523,22 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
+def json_body(event: dict, parse_float: Any = None) -> tuple[dict, dict | None]:
+    """The request's JSON body as a dict, and a 400 response to return when it isn't one.
+
+    A body that isn't valid JSON, or is JSON but not an object (a list, a string),
+    is the caller's mistake, so it gets 400 with a reason, not the 500 an
+    exception would give. No body counts as {}.
+    """
+    try:
+        body = json.loads(event.get("body") or "{}", parse_float=parse_float)
+    except ValueError:
+        return {}, error("The request body must be a JSON object, and it isn't valid JSON", 400)
+    if not isinstance(body, dict):
+        return {}, error("The request body must be a JSON object", 400)
+    return body, None
+
+
 def success(body: Any, status_code: int = 200) -> dict:
     return {
         "statusCode": status_code,

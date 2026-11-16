@@ -67,7 +67,6 @@ Use-case schema stored in DynamoDB:
   }
 """
 
-import json
 import os
 import re
 import sys
@@ -87,6 +86,7 @@ from utils import (
     caller_roles,
     error,
     get_dynamodb_resource,
+    json_body,
     knowledge_index,
     logger,
     metrics,
@@ -545,9 +545,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
             return refused
         caller, name = caller_id(event), caller_name(event)
 
-        # Decimals, not floats: DynamoDB rejects floats (similarityThreshold)
-        body = (json.loads(event.get("body") or "{}", parse_float=Decimal)
-                if method in ("POST", "PUT") else {})
+        body: dict = {}
+        if method in ("POST", "PUT"):
+            # Decimals, not floats: DynamoDB rejects floats (similarityThreshold)
+            body, refused = json_body(event, parse_float=Decimal)
+            if refused:
+                return refused
 
         if method == "POST":
             return create_use_case(body, caller, name)
