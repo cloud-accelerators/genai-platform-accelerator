@@ -367,6 +367,19 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.useCaseRegistryTable.grantReadWriteData(useCaseRegistryFn);
     fo.metricsTable.grantReadWriteData(useCaseRegistryFn);
     circuitBreakerFn.grantInvoke(useCaseRegistryFn);
+    // Read-only lists, so administrators choose guardrails, models, prompts and
+    // agent Lambdas by name. These calls can't be scoped to a resource.
+    useCaseRegistryFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "ListChoices",
+      actions: [
+        "bedrock:ListGuardrails",
+        "bedrock:ListInferenceProfiles",
+        "bedrock:ListFoundationModels",
+        "bedrock:ListPrompts",
+        "tag:GetResources",
+      ],
+      resources: ["*"],
+    }));
 
     // ── Lambda: Runtime — Simple RAG ─────────────────────────────────────────
     const runtimeSimpleRagFn = new AcceleratorFunction(this, "RuntimeSimpleRagFn", {

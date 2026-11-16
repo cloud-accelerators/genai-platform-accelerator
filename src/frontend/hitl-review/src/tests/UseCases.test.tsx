@@ -415,3 +415,78 @@ describe('UseCaseForm: notes for how settings apply by runtime', () => {
     expect(screen.queryByText(/take effect only if its code uses them/i)).not.toBeInTheDocument();
   });
 });
+
+describe('UseCaseForm: AWS resources chosen by name', () => {
+  const CHOICES = {
+    guardrails: [{ id: 'gr-123', name: 'accelerator-guardrail' }, { id: 'gr-hr', name: 'hr-strict' }],
+    models: [
+      { id: 'eu.anthropic.claude-sonnet-4-6', name: 'EU Claude Sonnet 4.6', kind: 'profile' as const },
+      { id: 'eu.anthropic.claude-haiku-4-5', name: 'EU Claude Haiku 4.5', kind: 'profile' as const },
+      { id: 'amazon.nova-pro-v1:0', name: 'Amazon Nova Pro', kind: 'model' as const },
+    ],
+    agentFunctions: [{ id: 'accelerator-research-assistant', name: 'accelerator-research-assistant' }],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(updateUseCase).mockResolvedValue({});
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS, choices: CHOICES });
+  });
+
+  async function edit(useCase: UseCase) {
+    vi.mocked(getUseCase).mockResolvedValue(useCase);
+    render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    await screen.findByLabelText(/display name/i);
+    await waitFor(() => expect(screen.getByLabelText(/^guardrail/i).tagName).toBe('SELECT'));
+  }
+
+  const optionTexts = (label: RegExp) =>
+    Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map(o => o.textContent);
+
+  it('offers guardrails by name, with the default first and not listed twice', async () => {
+    await edit(HR);
+    expect(optionTexts(/^guardrail/i)).toEqual(['accelerator-guardrail', 'hr-strict', 'Other…']);
+    fireEvent.change(screen.getByLabelText(/^guardrail/i), { target: { value: 'gr-hr' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { guardrailId: 'gr-hr' }));
+  });
+
+  it('groups models into inference profiles and foundation models', async () => {
+    await edit(HR);
+    const select = screen.getByLabelText(/^model/i) as HTMLSelectElement;
+    const groups = Array.from(select.querySelectorAll('optgroup')).map(g => g.label);
+    expect(groups).toEqual(['Inference profiles', 'Foundation models']);
+    // The default is the first choice, by name
+    expect(select.options[0].textContent).toBe('EU Claude Sonnet 4.6');
+  });
+
+  it("keeps a stored ID that's no longer found, and doesn't change it on save", async () => {
+    await edit({ ...HR, guardrailId: 'gr-deleted' });
+    expect(optionTexts(/^guardrail/i)).toContain('gr-deleted (not found)');
+    fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'HR' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { displayName: 'HR' }));
+  });
+
+  it('lets an administrator type an ID the list does not have', async () => {
+    await edit(HR);
+    fireEvent.change(screen.getByLabelText(/^model/i), { target: { value: '__other__' } });
+    fireEvent.change(screen.getByLabelText('Model ID'), { target: { value: 'us.meta.llama4-v1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { modelId: 'us.meta.llama4-v1' }));
+  });
+
+  it("falls back to a text input for a list the registry couldn't read", async () => {
+    await edit(HR);   // CHOICES has no prompts
+    expect(screen.getByLabelText(/^prompt management prompt/i).tagName).toBe('INPUT');
+  });
+
+  it("offers the deployment's agent Lambdas for an agent in its own Lambda", async () => {
+    await edit({ ...HR, runtime: 'strands', strandsAgentFunctionName: 'accelerator-research-assistant' });
+    const agent = document.getElementById('uc-agent-function') as HTMLSelectElement;
+    expect(agent.tagName).toBe('SELECT');
+    expect(agent.value).toBe('accelerator-research-assistant');
+    expect(Array.from(agent.options).map(o => o.textContent))
+      .toEqual(['Choose an agent Lambda…', 'accelerator-research-assistant', 'Other…']);
+  });
+});

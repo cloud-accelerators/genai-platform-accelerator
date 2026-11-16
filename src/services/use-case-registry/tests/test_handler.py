@@ -795,3 +795,62 @@ def _client_returning(flags: dict) -> MagicMock:
     client = MagicMock()
     client.invoke.side_effect = lambda **_: {"Payload": MagicMock(read=lambda: json.dumps(flags).encode())}
     return client
+
+
+# ── Choices for settings that name an AWS resource ────────────────────────────
+
+def _admin_list(monkeypatch) -> dict:
+    import handler
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    return json.loads(result["body"])
+
+
+def test_administrators_get_guardrails_models_prompts_and_agents_by_name(monkeypatch):
+    choices = _admin_list(monkeypatch)["choices"]
+    assert choices["guardrails"] == [
+        {"id": "gr-base", "name": "accelerator-guardrail", "description": ""},
+        {"id": "gr-hr", "name": "hr-strict", "description": "Blocks personal data"}]
+    assert choices["models"] == [
+        {"id": "eu.anthropic.claude-sonnet-4-6", "name": "EU Claude Sonnet 4.6", "kind": "profile"},
+        {"id": "amazon.nova-pro-v1:0", "name": "Amazon Nova Pro", "kind": "model"}]   # not the legacy one
+    assert choices["prompts"] == [{"id": "P1", "name": "hr-instructions", "description": ""}]
+    # Only the deployment's own agent Lambdas
+    assert choices["agentFunctions"] == [{"id": "accelerator-research-assistant",
+                                          "name": "accelerator-research-assistant"}]
+
+
+def test_agent_lambdas_are_found_by_their_tag(monkeypatch, aws_lists):
+    _admin_list(monkeypatch)
+    kwargs = aws_lists["resourcegroupstaggingapi"].get_resources.call_args.kwargs
+    assert kwargs["TagFilters"] == [{"Key": "AcceleratorRole", "Values": ["agent"]}]
+
+
+def test_a_list_that_cant_be_read_is_left_out_and_the_rest_still_come(monkeypatch, aws_lists):
+    aws_lists["bedrock-agent"].list_prompts.side_effect = RuntimeError("AccessDenied")
+    choices = _admin_list(monkeypatch)["choices"]
+    assert "prompts" not in choices
+    assert choices["guardrails"]
+
+
+def test_long_lists_are_read_page_by_page(monkeypatch, aws_lists):
+    aws_lists["bedrock"].list_guardrails.side_effect = [
+        {"guardrails": [{"id": "a", "name": "a"}], "nextToken": "t"},
+        {"guardrails": [{"id": "b", "name": "b"}]}]
+    choices = _admin_list(monkeypatch)["choices"]
+    assert [g["id"] for g in choices["guardrails"]] == ["a", "b"]
+    assert aws_lists["bedrock"].list_guardrails.call_args_list[1].kwargs == {"nextToken": "t"}
+
+
+def test_choices_are_read_at_most_every_few_minutes(monkeypatch, aws_lists):
+    _admin_list(monkeypatch)
+    _admin_list(monkeypatch)
+    assert aws_lists["bedrock"].list_guardrails.call_count == 1
+
+
+def test_other_callers_get_no_choices(monkeypatch, aws_lists):
+    import handler
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("reviewers")}, MagicMock())
+    assert "choices" not in json.loads(result["body"])
+    aws_lists["bedrock"].list_guardrails.assert_not_called()

@@ -1,4 +1,4 @@
-import type { UseCase } from './types';
+import type { Choices, UseCase } from './types';
 
 type Runtime = UseCase['runtime'];
 
@@ -35,6 +35,8 @@ export interface FieldSpec {
   step?: number;
   /** Only shown for these runtimes. */
   runtimes?: Runtime[];
+  /** A setting that names an AWS resource: chosen by name from this list when the registry sends it. */
+  choices?: keyof Choices;
 }
 
 /** The form's sections, in order. */
@@ -61,15 +63,17 @@ export const FIELDS: FieldSpec[] = [
   { key: 'systemPrompt', label: 'System prompt', kind: 'textarea', section: 'Instructions', runtimes: ANSWERING,
     hint: 'The instructions the model follows. Not used when a Prompt Management prompt is set.',
     placeholder: 'You are…' },
-  { key: 'promptId', label: 'Prompt Management prompt ID', kind: 'text', section: 'Instructions', runtimes: ANSWERING,
+  { key: 'promptId', label: 'Prompt Management prompt', kind: 'text', section: 'Instructions', runtimes: ANSWERING,
+    choices: 'prompts',
     hint: 'Instructions from Bedrock Prompt Management instead of the system prompt' },
   { key: 'promptVersion', label: 'Prompt version', kind: 'text', section: 'Instructions', runtimes: ANSWERING,
     placeholder: '1' },
 
   // Model
-  { key: 'modelId', label: 'Model', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
+  { key: 'modelId', label: 'Model', kind: 'text', section: 'How it answers', runtimes: ANSWERING, choices: 'models',
     hint: 'A Bedrock model or inference profile ID', placeholder: DEFAULT },
   { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
+    choices: 'models',
     hint: 'Tried when the model fails', placeholder: DEFAULT },
   { key: 'maxTokens', label: 'Longest answer (tokens)', kind: 'number', section: 'How it answers', runtimes: ANSWERING,
     min: 1, step: 1, placeholder: DEFAULT },
@@ -100,11 +104,12 @@ export const FIELDS: FieldSpec[] = [
     hint: 'Answers scoring below this go to human review. Higher is stricter; 6 sends every answer.' },
   { key: 'enableHitlEscalation', label: 'Send low-scoring answers to human review', kind: 'checkbox',
     section: 'Answer quality', defaultOn: true },
-  { key: 'judgePromptId', label: 'Custom judge prompt ID', kind: 'text', section: 'Answer quality',
+  { key: 'judgePromptId', label: 'Custom judge prompt', kind: 'text', section: 'Answer quality', choices: 'prompts',
     hint: 'A Bedrock Prompt Management prompt for the judge' },
   { key: 'judgePromptVersion', label: 'Judge prompt version', kind: 'text', section: 'Answer quality',
     placeholder: '1' },
   { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
+    choices: 'guardrails',
     hint: "A different Bedrock guardrail from the deployment's", placeholder: DEFAULT },
 
   // Cache and conversation
@@ -150,9 +155,12 @@ export type Defaults = Record<string, unknown>;
  * The deployment's default for a setting, in words, or null when it isn't known
  * (the registry didn't send it, or the setting has none).
  */
-export function defaultText(spec: FieldSpec, defaults: Defaults | undefined): string | null {
+export function defaultText(spec: FieldSpec, defaults: Defaults | undefined, choices?: Choices): string | null {
   if (!defaults || !(spec.key in defaults)) return null;
   const value = defaults[spec.key];
+  // A resource the default names is shown by its name
+  const named = spec.choices && choices?.[spec.choices]?.find(c => c.id === value);
+  if (named) return named.name;
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (spec.options) {
     const label = spec.options.find(([v]) => v === value)?.[1];

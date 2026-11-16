@@ -13,6 +13,14 @@ import { AcceleratorFunction } from "./accelerator-function";
 import { METRICS_SERVICE } from "../metrics";
 import { lambdaNetwork } from "../lambda-network";
 
+/**
+ * The tag that marks an agent Lambda, so the registry offers it in the admin
+ * console. StrandsUseCase sets it; tag your own agent Lambdas the same.
+ */
+export const AGENT_TAG_KEY = "AcceleratorRole";
+/** The value of {@link AGENT_TAG_KEY} on an agent Lambda. */
+export const AGENT_TAG_VALUE = "agent";
+
 /** Props for {@link StrandsUseCase}. */
 export interface StrandsUseCaseProps extends UseCaseListingProps {
   /**
@@ -236,6 +244,8 @@ export class StrandsUseCase extends Construct {
         ...props.environment,
       },
     });
+    // The registry offers tagged agent Lambdas as choices in the admin console
+    cdk.Tags.of(agentFn).add(AGENT_TAG_KEY, AGENT_TAG_VALUE);
 
     // Every Strands agent calls the model (Strands streams, so it needs both
     // actions) and searches the knowledge base through inbound-rag

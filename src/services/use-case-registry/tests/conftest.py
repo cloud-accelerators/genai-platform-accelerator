@@ -10,6 +10,7 @@ for name, value in {
     "CIRCUIT_BREAKER_FN": "accelerator-circuit-breaker",
     "BEDROCK_MODEL_ID":   "eu.anthropic.claude-sonnet-4-6",
     "MAX_TOKENS":         "2048",
+    "RESOURCE_PREFIX":    "accelerator",
 }.items():
     os.environ.setdefault(name, value)
 
@@ -41,3 +42,36 @@ def circuit_breaker(monkeypatch):
     import handler  # after _isolate_handler, so the test's own import gets this module
     monkeypatch.setattr(handler, "get_lambda_client", lambda: client)
     yield flags
+
+
+def _aws_clients() -> dict:
+    """Canned answers from the AWS list calls the registry makes for its choices."""
+    bedrock = MagicMock()
+    bedrock.list_guardrails.return_value = {"guardrails": [
+        {"id": "gr-hr", "name": "hr-strict", "description": "Blocks personal data"},
+        {"id": "gr-base", "name": "accelerator-guardrail"}]}
+    bedrock.list_inference_profiles.return_value = {"inferenceProfileSummaries": [
+        {"inferenceProfileId": "eu.anthropic.claude-sonnet-4-6", "inferenceProfileName": "EU Claude Sonnet 4.6",
+         "status": "ACTIVE"}]}
+    bedrock.list_foundation_models.return_value = {"modelSummaries": [
+        {"modelId": "amazon.nova-pro-v1:0", "modelName": "Nova Pro", "providerName": "Amazon",
+         "modelLifecycle": {"status": "ACTIVE"}},
+        {"modelId": "old.model-v1", "modelName": "Old", "providerName": "X",
+         "modelLifecycle": {"status": "LEGACY"}}]}
+    prompts = MagicMock()
+    prompts.list_prompts.return_value = {"promptSummaries": [{"id": "P1", "name": "hr-instructions"}]}
+    tagging = MagicMock()
+    tagging.get_resources.return_value = {"ResourceTagMappingList": [
+        {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:accelerator-research-assistant"},
+        {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:other-app-agent"}]}
+    return {"bedrock": bedrock, "bedrock-agent": prompts, "resourcegroupstaggingapi": tagging}
+
+
+@pytest.fixture(autouse=True)
+def aws_lists(monkeypatch):
+    """The registry's AWS list calls, answered without AWS, with the choices cache emptied."""
+    clients = _aws_clients()
+    import handler
+    monkeypatch.setattr(handler, "_client", lambda service: clients[service])
+    handler._choices_cache.update(at=0.0, value=None)
+    yield clients

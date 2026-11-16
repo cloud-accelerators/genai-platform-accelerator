@@ -1,6 +1,6 @@
 export { AcceleratorPrompt, AcceleratorPromptVersion, AcceleratorPromptProps } from "./accelerator-prompt";
 export { SimpleRagUseCase, SimpleRagUseCaseProps } from "./simple-rag-use-case";
-export { StrandsUseCase, StrandsUseCaseProps } from "./strands-use-case";
+export { StrandsUseCase, StrandsUseCaseProps, AGENT_TAG_KEY, AGENT_TAG_VALUE } from "./strands-use-case";
 export { MultiAgentPipeline, MultiAgentPipelineProps, PipelineStep } from "./multi-agent-pipeline";
 export { AcceleratorApi, AcceleratorApiProps } from "./accelerator-api";
 export { AcceleratorFunction, AcceleratorFunctionProps } from "./accelerator-function";
