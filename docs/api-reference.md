@@ -211,9 +211,9 @@ For reviewers: the answers the judge scored below a use case's confidence thresh
 |---|---|---|---|
 | `action` | `approve` \| `reject` | Yes | The decision |
 | `correctedAnswer` | string | No | With `approve`: the answer the user gets, in place of the draft. It's also added to the use case's knowledge, so the same question is answered correctly next time |
-| `reviewerNotes` | string | No | Notes kept with the review |
+| `reviewerNotes` | string | No | Notes kept with the review. The asker sees them in their conversation ([Answers sent for review](#answers-sent-for-review)) |
 
-A review already decided returns `409`, as does a decision made in the first seconds after an escalation, before the review is ready: try again. A decision on a review of the caller's own question returns `403`, for administrators too: another reviewer must decide it.
+The decision also shows in the asker's conversation: an approved answer replaces the message that it's in review. A review already decided returns `409`, as does a decision made in the first seconds after an escalation, before the review is ready: try again. A decision on a review of the caller's own question returns `403`, for administrators too: another reviewer must decide it.
 
 ---
 
@@ -224,7 +224,7 @@ Each conversation is a session: one caller's questions to one use case, and the 
 | Request | Response |
 |---|---|
 | `GET /sessions` | `200` with `sessions`, the caller's conversations, most recently used first, and `count`. Each has `sessionId`, `useCaseId`, `title` (the start of its first question, up to 80 characters), `createdAt` and `updatedAt`. `limit` (1–100, default 50) sets how many. For a few minutes after an upgrade adds the list, while DynamoDB builds its index, it returns `503`: try again |
-| `GET /sessions/{sessionId}` | `200` with the same fields and `turns`, oldest first, each with `role` (`user` or `assistant`), `content` and `createdAt`. `404` if it isn't the caller's, or has expired |
+| `GET /sessions/{sessionId}` | `200` with the same fields and `turns`, oldest first, each with `role` (`user` or `assistant`), `content` and `createdAt`. An answer also has its `requestId`, and one sent for human review has `review` ([below](#answers-sent-for-review)). `404` if it isn't the caller's, or has expired |
 
 ```json
 {
@@ -235,6 +235,18 @@ Each conversation is a session: one caller's questions to one use case, and the 
   "count": 1
 }
 ```
+
+### Answers sent for review
+
+An answer sent for human review is kept in the conversation as what the caller was told, that an expert will review it, with `review: "PENDING"`. The draft isn't kept there, so a follow-up question doesn't build on an answer nobody has checked, and nothing is learned from it for AgentCore Memory. When a reviewer decides, the turn changes:
+
+| `review` | `content` | Also |
+|---|---|---|
+| `PENDING` | "Your question has been escalated for expert review…" | |
+| `APPROVED` | The approved answer: the reviewer's correction, or the draft if they approved it as it was | `reviewerNotes`, `reviewedAt` |
+| `REJECTED` | "An expert reviewed this question and couldn't confirm an answer." | `reviewerNotes`, `reviewedAt` |
+
+Later questions in the conversation see the new content. To show a decision, a client reads the conversation again, for example every 30 seconds while an answer in it is `PENDING`, as the example chat app does. A review can take up to `hitlTimeoutHours` (24 by default), longer than a WebSocket connection usually lasts, so decisions aren't pushed. A question asked without a conversation (`enableConversationMemory` off) has nowhere to show its decision; the asker hears only by email, if they're subscribed to the `UserTopicArn` topic ([deployment guide](guides/deployment.md#notification-emails)).
 
 ## Erasing a session
 

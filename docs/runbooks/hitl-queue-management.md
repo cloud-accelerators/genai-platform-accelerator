@@ -54,7 +54,7 @@ curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
   -d '{"action": "reject", "reviewerNotes": "optional"}'
 ```
 
-Both actions send the Step Functions task token, which resumes the workflow and notifies the original user.
+Both actions send the Step Functions task token, which resumes the workflow and emails the original user if they're subscribed. The decision also shows in the user's conversation: the answer that waited for review becomes the approved answer, or says it couldn't be confirmed, with your notes, so write notes the user can read. If the conversation can't be updated (it expired or was erased), the decision still stands; `genai-accelerator-hitl-review-api` logs `review_not_shown_in_conversation` only for an error.
 
 ---
 
@@ -64,9 +64,9 @@ The review step waits up to `hitlTimeoutHours` (default 24). If no decision is s
 
 - The workflow ends in its `HitlReviewTimeout` state (error `ReviewTimeout`)
 - The review stays `PENDING` in `genai-accelerator-hitl-queue`, and can still be decided
-- The original user is **not notified** — they remain waiting
+- The original user is **not emailed**; their conversation shows the answer as still in review
 
-A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED` and an approved correction feeds the knowledge base. The API's response says `"userNotified": false`, and `genai-accelerator-hitl-review-api` logs `hitl_review_window_expired`.
+A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED`, an approved correction feeds the knowledge base, and the user's conversation shows it. The API's response says `"userNotified": false`, and `genai-accelerator-hitl-review-api` logs `hitl_review_window_expired`.
 
 A decision made in the first seconds after an escalation, before the workflow has saved its task token, gets `409` ("isn't ready for a decision yet") and the review stays `PENDING`; try again.
 

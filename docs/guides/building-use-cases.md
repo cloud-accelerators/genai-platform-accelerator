@@ -601,7 +601,7 @@ An answer goes to human review when all three of these hold:
 2. human review is on for the deployment and the use case (`enableHitlEscalation`)
 3. the judge's score is **below** the use case's confidence threshold (`judgeConfidenceThreshold`). A score at or above it passes: with a threshold of 4, an answer scored 4 is delivered and one scored 3 goes to human review
 
-The user is then told an expert will review the answer, instead of getting it. With human review off, an answer scored below the threshold is delivered anyway, with its score; either way it isn't cached. Where each setting is set:
+The user is then told an expert will review the answer, instead of getting it. Their conversation keeps that message, not the draft, until a reviewer decides; then it shows the approved answer, or that it couldn't be confirmed, with the reviewer's notes ([answers sent for review](../api-reference.md#answers-sent-for-review)). With human review off, an answer scored below the threshold is delivered anyway, with its score; either way it isn't cached. Where each setting is set:
 
 | Setting | Per use case | For the whole deployment |
 |---|---|---|

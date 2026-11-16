@@ -207,6 +207,14 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(actions('accelerator-hitl-review-api')).toEqual(expect.arrayContaining(['s3:PutObject']));
     });
 
+    test("the review API can show a decision in the asker's conversation", () => {
+      expect(actions('accelerator-hitl-review-api')).toEqual(
+        expect.arrayContaining(['dynamodb:Query', 'dynamodb:UpdateItem']));
+      expect(JSON.stringify(Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('HitlReviewApi'))))
+        .toContain('table/accelerator-conversations');
+    });
+
     test('ingestion can call Textract for scanned PDFs, and pre-validation, which never does, cannot', () => {
       expect(actions('accelerator-ingestion')).toContain('textract:DetectDocumentText');
       expect(actions('accelerator-pre-validation').filter(a => a.startsWith('textract:'))).toEqual([]);

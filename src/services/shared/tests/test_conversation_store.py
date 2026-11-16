@@ -155,3 +155,52 @@ def test_list_for_returns_only_the_callers_sessions_newest_first(table):
         store.claim(user, "hr-assistant", sid)
         store.append("user", sid)
     assert [s["sessionId"] for s in ConversationStore.list_for("user-a")] == ["s-3", "s-1"]
+
+
+# ── Reviews ───────────────────────────────────────────────────────────────────
+
+def _waiting(store):
+    from utils import ESCALATED_ANSWER
+    store.claim("user-a", "hr-assistant", "Q")
+    store.append("user", "Q")
+    store.append("assistant", ESCALATED_ANSWER, {"requestId": "req-1", "review": "PENDING"})
+
+
+def test_turns_show_an_answer_waiting_for_review(table):
+    from utils import ConversationStore
+    store = ConversationStore("s-1")
+    _waiting(store)
+    answer = store.turns()[1]
+    assert answer["requestId"] == "req-1" and answer["review"] == "PENDING"
+    assert "reviewerNotes" not in answer
+
+
+def test_an_approved_answer_replaces_the_one_waiting(table):
+    from utils import ConversationStore
+    store = ConversationStore("s-1")
+    _waiting(store)
+    assert store.record_review("req-1", "APPROVED", "25 days.", "Checked the handbook") is True
+    answer = store.turns()[1]
+    assert answer["content"] == "25 days."
+    assert answer["review"] == "APPROVED" and answer["reviewerNotes"] == "Checked the handbook"
+    assert answer["reviewedAt"]
+    # Later questions see the approved answer
+    assert store.get_history()[1]["content"] == [{"text": "25 days."}]
+
+
+def test_a_rejected_answer_says_it_couldnt_be_confirmed(table):
+    from utils import REJECTED_ANSWER, ConversationStore
+    store = ConversationStore("s-1")
+    _waiting(store)
+    assert store.record_review("req-1", "REJECTED", notes="Out of scope") is True
+    answer = store.turns()[1]
+    assert answer["content"] == REJECTED_ANSWER
+    assert answer["review"] == "REJECTED" and answer["reviewerNotes"] == "Out of scope"
+
+
+def test_a_review_of_an_answer_no_longer_kept_changes_nothing(table):
+    from utils import ConversationStore
+    store = ConversationStore("s-1")
+    _waiting(store)
+    assert store.record_review("req-other", "APPROVED", "x") is False
+    assert store.turns()[1]["review"] == "PENDING"

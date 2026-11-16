@@ -607,6 +607,15 @@ SESSION_RECORD = -1
 SESSION_TITLE_CHARS = 80
 # What a client-chosen session ID may be: AgentCore Memory's session ID rules, shorter
 SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+# What the caller is told, and the conversation keeps, while an answer waits for review
+ESCALATED_ANSWER = ("Your question has been escalated for expert review. "
+                    "You will receive a verified answer shortly.")
+# What the conversation keeps once a reviewer rejects the answer; their notes are kept beside it
+REJECTED_ANSWER = "An expert reviewed this question and couldn't confirm an answer."
+# A turn's review status: waiting, or the reviewer's decision
+REVIEW_PENDING, REVIEW_APPROVED, REVIEW_REJECTED = "PENDING", "APPROVED", "REJECTED"
+# What a turn shows the caller beyond role and content, when it has them
+_TURN_DETAILS = ("requestId", "review", "reviewerNotes", "reviewedAt")
 
 
 class ConversationStore:
@@ -623,7 +632,11 @@ class ConversationStore:
       Session record: userId, useCaseId, title, createdAt, updatedAt, ttl.
         Only it has userId, so the byUser index (userId, updatedAt) lists
         each caller's sessions and nothing else.
-      Turn: role ("user" | "assistant"), content, createdAt, ttl.
+      Turn: role ("user" | "assistant"), content, createdAt, ttl; an answer
+        also has requestId, and one sent for human review has review
+        (PENDING, then APPROVED or REJECTED), reviewerNotes and reviewedAt.
+        While it waits its content is ESCALATED_ANSWER, what the caller saw;
+        an approved answer replaces it.
       ttl: epoch seconds, 7 days after the session was last used by default
     """
     def __init__(self, session_id: str, max_turns: int = 20, ttl_days: int = 7):
@@ -705,11 +718,51 @@ class ConversationStore:
             if "LastEvaluatedKey" not in resp:
                 break
             kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
-        return [{"role": i["role"], "content": i["content"], "createdAt": i.get("createdAt", "")}
+        return [{"role": i["role"], "content": i["content"], "createdAt": i.get("createdAt", ""),
+                 **{k: i[k] for k in _TURN_DETAILS if i.get(k)}}
                 for i in items]
 
-    def append(self, role: str, content: str) -> None:
-        """Append a turn. Prunes oldest turns if over max_turns."""
+    def record_review(self, request_id: str, status: str, answer: str = "", notes: str = "") -> bool:
+        """Show a reviewer's decision on the answer to one request.
+
+        An approved answer replaces the turn's content, so the caller and later
+        questions see it; a rejected one is replaced by REJECTED_ANSWER.
+
+        Returns:
+            False if the session no longer has that answer (expired, erased or pruned).
+        """
+        import boto3.dynamodb.conditions as C
+        turn = next((i for i in self._table.query(KeyConditionExpression=self._turns_key()).get("Items", [])
+                     if i.get("requestId") == request_id and i.get("role") == "assistant"), None)
+        if not turn:
+            return False
+        update = "SET review = :status, reviewerNotes = :notes, reviewedAt = :now"
+        values = {":status": status, ":notes": notes, ":now": datetime.now(UTC).isoformat()}
+        content = answer if status == REVIEW_APPROVED else REJECTED_ANSWER
+        if content:
+            update += ", content = :answer"
+            values[":answer"] = content
+        try:
+            self._table.update_item(
+                Key={"sessionId": self.session_id, "turnIndex": turn["turnIndex"]},
+                UpdateExpression=update,
+                ExpressionAttributeValues=values,
+                ConditionExpression=C.Attr("requestId").eq(request_id),
+            )
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+            return False   # pruned and replaced in the meantime
+        return True
+
+    def append(self, role: str, content: str, details: dict | None = None) -> None:
+        """Append a turn. Prunes oldest turns if over max_turns.
+
+        Args:
+            role: "user" or "assistant".
+            content: the text.
+            details: for an answer, its requestId and, when it's sent for review, review.
+        """
         resp  = self._table.query(KeyConditionExpression=self._turns_key(), Select="COUNT")
         count = resp.get("Count", 0)
         last  = self._table.query(KeyConditionExpression=self._turns_key(),
@@ -739,6 +792,7 @@ class ConversationStore:
             "content":    content,
             "createdAt":  now,
             "ttl":        ttl,
+            **{k: v for k, v in (details or {}).items() if k in _TURN_DETAILS and v},
         })
         # Keep the session record as long as its turns, and list the session as just used
         try:
@@ -792,6 +846,26 @@ class ConversationStore:
 def session_summary(record: dict) -> dict:
     """A session record as the API returns it."""
     return {k: record.get(k, "") for k in ("sessionId", "useCaseId", "title", "createdAt", "updatedAt")}
+
+
+def save_turn(conv_store: "ConversationStore | None", memory_store: "AgentCoreMemoryStore | None",
+              session_id: str | None, user_id: str, query: str, answer: str,
+              request_id: str, in_review: bool = False) -> None:
+    """Add a question and its answer to the conversation, when the use case keeps one.
+
+    An answer sent for review is kept as what the caller was told
+    (ESCALATED_ANSWER), marked as waiting, until the reviewer's decision
+    replaces it. It isn't given to AgentCore Memory, so nothing is learned from
+    a draft nobody has checked.
+    """
+    if not conv_store:
+        return
+    with tracer.provider.in_subsegment("save-conversation"):
+        conv_store.append("user", query)
+        conv_store.append("assistant", ESCALATED_ANSWER if in_review else answer,
+                          {"requestId": request_id, "review": REVIEW_PENDING if in_review else None})
+    if memory_store and memory_store.is_enabled() and session_id and not in_review:
+        memory_store.store_event(session_id, user_id, query, answer)
 
 
 # ── AgentCore Memory Store ───────────────────────────────────────────────────

@@ -34,6 +34,9 @@ export interface QueryStatus {
   error?: string;
 }
 
+/** Where an answer sent for human review stands: waiting, or the reviewer's decision. */
+export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
 /** Answer details shown under an assistant message. */
 export interface MessageMeta {
   judgeScore?: number | null;
@@ -41,6 +44,10 @@ export interface MessageMeta {
   escalated?: boolean;
   sources?: string[];
   requestId?: string;
+  /** Set when the answer was sent for human review. */
+  review?: ReviewStatus;
+  /** What the reviewer noted with their decision. */
+  reviewerNotes?: string;
 }
 
 /** One chat message. */
@@ -67,6 +74,12 @@ export interface Turn {
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  /** An answer's request. */
+  requestId?: string;
+  /** Set when the answer was sent for human review; an approved answer is the content. */
+  review?: ReviewStatus;
+  reviewerNotes?: string;
+  reviewedAt?: string;
 }
 
 /** A conversation with its turns, from GET /sessions/{sessionId}. */

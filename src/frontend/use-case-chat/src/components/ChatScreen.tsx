@@ -1,13 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { listUseCases, sendQuery, listSessions, getSession, deleteSession } from '../api';
 import config from '../config';
-import type { UseCase, Message, SessionSummary } from '../types';
+import type { UseCase, Message, SessionSummary, Turn } from '../types';
 
 interface Props {
   email: string;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   onSignOut: () => void;
 }
+
+/** How often an open conversation with answers in review checks for the reviewers' decisions. */
+export const REVIEW_POLL_MS = 30_000;
 
 // Shown when a use case has no description of its own
 const DEFAULT_WELCOME = 'Ask a question to get started.';
@@ -31,6 +34,16 @@ function whenUsed(iso: string, now = new Date()): string {
   return when.toDateString() === now.toDateString()
     ? when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
     : when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+/** A conversation's turn as a chat message, with its review status. */
+function turnMessage(t: Turn): Message {
+  return {
+    id: nextId(), role: t.role, content: t.content,
+    ...(t.role === 'assistant' && {
+      meta: { requestId: t.requestId, review: t.review, reviewerNotes: t.reviewerNotes },
+    }),
+  };
 }
 
 function renderMarkdown(text: string): string {
@@ -94,6 +107,36 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isThinking]);
 
+  // While answers in this conversation wait for review, check for the decisions
+  const waiting = messages.some(m => m.meta?.review === 'PENDING');
+  const messagesNow = useRef(messages);
+  messagesNow.current = messages;
+  useEffect(() => {
+    if (!waiting || !sessionId) return;
+    const checking = conversation.current;
+    const timer = setInterval(() => {
+      getSession(sessionId)
+        .then(session => {
+          if (checking !== conversation.current) return;
+          const decided = new Map(session.turns
+            .filter(t => t.requestId && t.review && t.review !== 'PENDING')
+            .map(t => [t.requestId, t]));
+          const pending = (m: Message) =>
+            m.meta?.review === 'PENDING' && m.meta.requestId ? decided.get(m.meta.requestId) : undefined;
+          if (!messagesNow.current.some(pending)) return;
+          setMessages(prev => prev.map(m => {
+            const t = pending(m);
+            return t ? { ...m, content: t.content,
+                         meta: { ...m.meta, escalated: false, review: t.review, reviewerNotes: t.reviewerNotes } }
+                     : m;
+          }));
+          showToast('An expert has reviewed your question.', 'info');
+        })
+        .catch(() => { /* try again at the next check */ });
+    }, REVIEW_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, sessionId, showToast]);
+
   const startNewChat = useCallback(() => {
     conversation.current += 1;
     setIsThinking(false);
@@ -120,7 +163,7 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
       const session = await getSession(s.sessionId);
       if (opening !== conversation.current) return;   // the user has moved on
       setSessionId(session.sessionId);
-      setMessages(session.turns.map(t => ({ id: nextId(), role: t.role, content: t.content })));
+      setMessages(session.turns.map(turnMessage));
     } catch (err) {
       if (opening !== conversation.current) return;
       const message = err instanceof Error ? err.message : String(err);
@@ -189,6 +232,7 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
             escalated: result.escalated,
             sources: result.sources ?? [],
             requestId: result.requestId,
+            ...(result.escalated && { review: 'PENDING' as const }),
           },
         },
       ]);
@@ -371,9 +415,14 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
                       </div>
                     )}
 
+                    {msg.meta?.review === 'REJECTED' && msg.meta.reviewerNotes && (
+                      <div className="reviewer-notes">Reviewer's note: {msg.meta.reviewerNotes}</div>
+                    )}
+
                     {(msg.meta?.judgeScore != null ||
                       msg.meta?.cached ||
                       msg.meta?.escalated ||
+                      msg.meta?.review ||
                       msg.meta?.requestId) && (
                       <div className="message-meta">
                         {msg.meta.judgeScore != null && (
@@ -389,9 +438,20 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
                             ⚡ cached
                           </span>
                         )}
-                        {msg.meta.escalated && (
-                          <span className="meta-chip meta--hitl" title="Escalated for human review">
+                        {(msg.meta.review === 'PENDING' || (msg.meta.escalated && !msg.meta.review)) && (
+                          <span className="meta-chip meta--hitl" title="Waiting for an expert to review it">
                             👤 in review
+                          </span>
+                        )}
+                        {msg.meta.review === 'APPROVED' && (
+                          <span className="meta-chip meta--reviewed"
+                            title={msg.meta.reviewerNotes ? `Reviewer's note: ${msg.meta.reviewerNotes}` : 'Checked by an expert'}>
+                            ✓ expert-reviewed
+                          </span>
+                        )}
+                        {msg.meta.review === 'REJECTED' && (
+                          <span className="meta-chip meta--rejected" title="An expert couldn't confirm an answer">
+                            ✗ not confirmed
                           </span>
                         )}
                         {msg.meta.requestId && (

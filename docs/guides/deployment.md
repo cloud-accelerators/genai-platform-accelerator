@@ -196,6 +196,8 @@ Stacks with nothing to change are skipped quickly. To deploy only the stacks the
 
 **Updating a deployment from before conversation lists:** Foundation adds an index to the conversations table, so deploy it before Orchestration, as usual. DynamoDB builds the index from the existing conversations in the minutes after Foundation deploys; until then, `GET /sessions` and the chat app's conversation list answer that they're still being built. Wait for the index to be `ACTIVE` before running the system tests: `aws dynamodb describe-table --table-name <appName>-conversations --query 'Table.GlobalSecondaryIndexes[].IndexStatus'`. A question sent without a `sessionId` now starts a new conversation instead of continuing the caller's last one with that use case, so a client that wants follow-ups must send back the `sessionId` it's given. Conversations from before the update aren't listed, and expire within 7 days.
 
+**Updating a deployment from before review decisions in conversations:** reviews opened before the update don't record their conversation, so deciding one doesn't change what the asker sees in the chat; they still get the email if they're subscribed. Answers escalated after the update show their decisions.
+
 Re-run the system tests after any update.
 
 ---

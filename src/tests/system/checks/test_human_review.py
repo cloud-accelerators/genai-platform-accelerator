@@ -2,7 +2,8 @@
 
 system-test-hitl has a judge threshold of 6, above the top score of 5, so every
 answer escalates. The test user asks; the test reviewer decides, because no one
-may decide a review of their own question.
+may decide a review of their own question. The asker's conversation shows the
+answer as waiting for review, then the decision.
 """
 
 import time
@@ -39,6 +40,15 @@ def _decide(api, review_id: str, decision: dict) -> tuple[int, dict]:
     return status, body
 
 
+def _answer_in_conversation(api, result: dict) -> dict:
+    """The asker's conversation turn holding the answer to that request."""
+    status, conversation = api.call("GET", f"/sessions/{result['sessionId']}")
+    assert status == 200, conversation
+    turn = next((t for t in conversation["turns"] if t.get("requestId") == result["requestId"]), None)
+    assert turn, f"the answer isn't in the conversation: {conversation}"
+    return turn
+
+
 def _wait_for_status(api, review_id: str, wanted: str, timeout: int = 120) -> dict:
     deadline = time.monotonic() + timeout
     item: dict = {}
@@ -52,12 +62,13 @@ def _wait_for_status(api, review_id: str, wanted: str, timeout: int = 120) -> di
 
 @pytest.fixture(scope="module")
 def approved(api, reviewer_api, test_use_cases, test_documents):
-    _, review = _escalate_and_find_review(api, "How much is the home office allowance?")
+    result, review = _escalate_and_find_review(api, "How much is the home office allowance?")
+    waiting = _answer_in_conversation(api, result)
     # The asker, an administrator, can't decide it; nothing is claimed by trying
     own_status, own_body = _decide(api, review["reviewId"], {"action": "approve", "reviewerNotes": "Self-review"})
     status, body = _decide(reviewer_api, review["reviewId"], {
         "action": "approve", "correctedAnswer": CORRECTION, "reviewerNotes": "System test"})
-    return review, status, body, own_status, own_body
+    return review, status, body, own_status, own_body, result, waiting
 
 
 def test_low_score_answer_is_escalated_for_review(approved):
@@ -66,7 +77,7 @@ def test_low_score_answer_is_escalated_for_review(approved):
 
 
 def test_no_one_decides_a_review_of_their_own_question(approved):
-    *_, own_status, own_body = approved
+    _, _, _, own_status, own_body, *_ = approved
     assert own_status == 403, own_body
     assert "your own question" in own_body.get("error", ""), own_body
 
@@ -75,6 +86,20 @@ def test_approval_is_recorded(approved):
     _, status, body, *_ = approved
     assert status == 200, body
     assert body.get("status") == "APPROVED", body
+
+
+def test_the_conversation_keeps_what_the_asker_was_told_while_it_waits(approved):
+    *_, result, waiting = approved
+    assert waiting["review"] == "PENDING", waiting
+    assert waiting["content"] == result["answer"], waiting   # the escalation message, not the draft
+
+
+def test_the_approved_answer_appears_in_the_askers_conversation(approved, api):
+    *_, result, _ = approved
+    turn = _answer_in_conversation(api, result)
+    assert turn["review"] == "APPROVED", turn
+    assert turn["content"] == CORRECTION, turn
+    assert turn["reviewerNotes"] == "System test", turn
 
 
 def test_approved_correction_reaches_the_feedback_loop(approved, api, deployment):
@@ -86,7 +111,12 @@ def test_approved_correction_reaches_the_feedback_loop(approved, api, deployment
 
 
 def test_rejection_finishes_the_review(api, reviewer_api, test_use_cases, test_documents):
-    _, review = _escalate_and_find_review(api, "When must remote staff be on the team chat?")
+    result, review = _escalate_and_find_review(api, "When must remote staff be on the team chat?")
     status, body = _decide(reviewer_api, review["reviewId"], {"action": "reject", "reviewerNotes": "System test"})
     assert status == 200, body
     assert body.get("status") == "REJECTED", body
+    # The asker's conversation says it couldn't be confirmed, with the reviewer's notes
+    turn = _answer_in_conversation(api, result)
+    assert turn["review"] == "REJECTED", turn
+    assert turn["reviewerNotes"] == "System test", turn
+    assert turn["content"] != result["answer"], turn

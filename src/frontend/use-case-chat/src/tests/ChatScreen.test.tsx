@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import ChatScreen from '../components/ChatScreen';
+import ChatScreen, { REVIEW_POLL_MS } from '../components/ChatScreen';
 
 vi.mock('../api', () => ({
   listUseCases: vi.fn(),
@@ -312,6 +312,86 @@ describe('ChatScreen', () => {
       vi.mocked(listSessions).mockRejectedValue(new Error('500: boom'));
       render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
       expect(await screen.findByText("Couldn't load your conversations")).toBeInTheDocument();
+    });
+  });
+
+  describe('human review', () => {
+    const ESCALATED = 'Your question has been escalated for expert review. You will receive a verified answer shortly.';
+
+    it('shows the review status of answers in a reopened conversation', async () => {
+      vi.mocked(listUseCases).mockResolvedValue([HR]);
+      vi.mocked(listSessions).mockResolvedValue([{
+        sessionId: 's1', useCaseId: 'hr-assistant', title: 'Q', createdAt: '', updatedAt: '',
+      }]);
+      vi.mocked(getSession).mockResolvedValue({
+        sessionId: 's1', useCaseId: 'hr-assistant', title: 'Q', createdAt: '', updatedAt: '',
+        turns: [
+          { role: 'user', content: 'How many days leave?', createdAt: '' },
+          { role: 'assistant', content: '25 days.', createdAt: '', requestId: 'r1', review: 'APPROVED' },
+          { role: 'user', content: 'And sick pay?', createdAt: '' },
+          { role: 'assistant', content: "An expert reviewed this question and couldn't confirm an answer.",
+            createdAt: '', requestId: 'r2', review: 'REJECTED', reviewerNotes: 'Ask HR directly' },
+          { role: 'user', content: 'And parental leave?', createdAt: '' },
+          { role: 'assistant', content: ESCALATED, createdAt: '', requestId: 'r3', review: 'PENDING' },
+        ],
+      });
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      fireEvent.click(await screen.findByText('Q'));
+
+      expect(await screen.findByText('25 days.')).toBeInTheDocument();
+      expect(screen.getByText(/expert-reviewed/)).toBeInTheDocument();
+      expect(screen.getByText(/not confirmed/)).toBeInTheDocument();
+      expect(screen.getByText("Reviewer's note: Ask HR directly")).toBeInTheDocument();
+      expect(screen.getByText(/in review/)).toBeInTheDocument();
+    });
+
+    it("shows the reviewer's decision when it arrives while the conversation is open", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(sendQuery).mockResolvedValue({
+          requestId: 'r1', useCaseId: 'hr-assistant', runtime: 'simple-rag', sessionId: 's1',
+          answer: ESCALATED, sources: [], judgeScore: 2, cached: false, escalated: true,
+        });
+        vi.mocked(getSession).mockResolvedValue({
+          sessionId: 's1', useCaseId: 'hr-assistant', title: 'Q', createdAt: '', updatedAt: '',
+          turns: [
+            { role: 'user', content: 'How many days leave?', createdAt: '' },
+            { role: 'assistant', content: 'You get 25 days.', createdAt: '', requestId: 'r1', review: 'APPROVED' },
+          ],
+        });
+        render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+        await userEvent.type(screen.getByLabelText(/query input/i), 'How many days leave?');
+        fireEvent.click(screen.getByLabelText(/send/i));
+        expect(await screen.findByText(/in review/)).toBeInTheDocument();
+        expect(getSession).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(REVIEW_POLL_MS);
+
+        expect(await screen.findByText('You get 25 days.')).toBeInTheDocument();
+        expect(screen.getByText(/expert-reviewed/)).toBeInTheDocument();
+        expect(screen.queryByText(/in review/)).not.toBeInTheDocument();
+        expect(showToast).toHaveBeenCalledWith('An expert has reviewed your question.', 'info');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("doesn't check for decisions when nothing is in review", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(sendQuery).mockResolvedValue({
+          requestId: 'r1', useCaseId: 'hr-assistant', runtime: 'simple-rag', sessionId: 's1',
+          answer: 'You get 25 days.', sources: [], judgeScore: 5, cached: false, escalated: false,
+        });
+        render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+        await userEvent.type(screen.getByLabelText(/query input/i), 'How many days leave?');
+        fireEvent.click(screen.getByLabelText(/send/i));
+        await screen.findByText('You get 25 days.');
+        await vi.advanceTimersByTimeAsync(REVIEW_POLL_MS * 2);
+        expect(getSession).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
