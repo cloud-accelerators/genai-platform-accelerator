@@ -60,3 +60,24 @@ def test_json_body_can_read_decimals():
     from utils import json_body
     body, _ = json_body({"body": '{"similarityThreshold": 0.95}'}, parse_float=Decimal)
     assert body["similarityThreshold"] == Decimal("0.95")
+
+
+# ── correction_source ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Do they make good pets?", "Reviewed answer: Do they make good pets?"),
+    ("  How   heavy\ndo they get? ", "Reviewed answer: How heavy do they get?"),
+    ("", "Reviewed answer"),
+    (None, "Reviewed answer"),
+])
+def test_correction_source_names_the_question(question, expected):
+    from utils import correction_source
+    assert correction_source(question) == expected
+
+
+def test_correction_source_shortens_a_long_question():
+    from utils import correction_source
+    source = correction_source("Why " + "really " * 30 + "?")
+    assert source.startswith("Reviewed answer: Why really")
+    assert source.endswith("…")
+    assert len(source) <= len("Reviewed answer: ") + 80

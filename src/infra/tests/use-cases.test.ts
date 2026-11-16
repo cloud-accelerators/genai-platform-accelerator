@@ -133,6 +133,13 @@ describe('AcceleratorUseCasesStack', () => {
   });
 
   describe('Strands agent Lambda', () => {
+    it('tags the research assistant Lambda as an agent, so the admin console offers it', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-strands-research-assistant',
+        Tags: Match.arrayWith([{ Key: 'AcceleratorRole', Value: 'agent' }]),
+      });
+    });
+
     it('deploys accelerator-strands-research-assistant Lambda', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-strands-research-assistant',

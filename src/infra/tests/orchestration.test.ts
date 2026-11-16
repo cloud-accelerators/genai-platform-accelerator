@@ -714,6 +714,20 @@ describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
   });
 });
 
+describe('AcceleratorOrchestrationStack registry choices', () => {
+  it('lets the registry list guardrails, models, prompts and tagged agent Lambdas, read-only', () => {
+    const policies = Object.values(build().findResources('AWS::IAM::Policy')) as any[];
+    const registryPolicy = policies.find(p => JSON.stringify(p.Properties.Roles).includes('UseCaseRegistryFn'));
+    const statement = (registryPolicy.Properties.PolicyDocument.Statement as any[]).find(st => st.Sid === 'ListChoices');
+    expect(statement.Action).toEqual([
+      'bedrock:ListGuardrails', 'bedrock:ListInferenceProfiles', 'bedrock:ListFoundationModels',
+      'bedrock:ListPrompts', 'tag:GetResources',
+    ]);
+    // Only List and Get actions
+    expect((statement.Action as string[]).every(a => /:(List|Get)/.test(a))).toBe(true);
+  });
+});
+
 describe('AcceleratorOrchestrationStack Strands container prompts', () => {
   it('lets the container read Prompt Management prompts, for a use case with a promptId', () => {
     const policies = Object.values(build().findResources('AWS::IAM::Policy')) as any[];

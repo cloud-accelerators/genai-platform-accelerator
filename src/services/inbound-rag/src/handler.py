@@ -19,7 +19,7 @@ import boto3
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import get_embedding, get_vector_store, logger, metrics, tracer
+from utils import REVIEWED_ANSWER, get_embedding, get_vector_store, logger, metrics, tracer
 
 INDEX_NAME   = os.environ.get("INDEX_NAME", "accelerator-knowledge")
 BEDROCK_KB_ID = os.environ.get("BEDROCK_KB_ID", "")
@@ -55,6 +55,9 @@ def _retrieve_from_bkb(query: str, top_k: int, kb_id: str,
         source = (loc.get("s3Location", {}).get("uri", "")
                   or loc.get("webLocation", {}).get("url", "")
                   or "bedrock-kb")
+        # A reviewer-approved answer the feedback loop saved for the Knowledge Base
+        if "/corrections/correction-" in source:
+            source = REVIEWED_ANSWER
         score  = result.get("score", 0.0)
         chunks.append({"text": text, "source": source, "score": score})
         if source not in sources:

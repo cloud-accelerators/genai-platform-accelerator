@@ -26,6 +26,26 @@ export interface PipelineStep {
   description: string;
 }
 
+/** An AWS resource a setting can name, such as a guardrail or model, with the name to show. */
+export interface Choice {
+  id: string;
+  name: string;
+  description?: string;
+  /** Models only: an inference profile or a foundation model. */
+  kind?: 'profile' | 'model';
+}
+
+/**
+ * What the settings that name an AWS resource can be set to, from the registry.
+ * A list is missing when the registry couldn't read it.
+ */
+export interface Choices {
+  guardrails?: Choice[];
+  models?: Choice[];
+  prompts?: Choice[];
+  agentFunctions?: Choice[];
+}
+
 /** The runtimes a use case can run on. */
 export const RUNTIMES = ['simple-rag', 'strands', 'pipeline'] as const;
 

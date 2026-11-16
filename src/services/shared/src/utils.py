@@ -1523,6 +1523,19 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
+# How a reviewer-approved answer is named as a source, so an answer's sources say what it is
+REVIEWED_ANSWER = "Reviewed answer"
+_REVIEWED_QUESTION_CHARS = 80
+
+
+def correction_source(original_query: str) -> str:
+    """The source name of a reviewer-approved answer: "Reviewed answer: <question>", shortened."""
+    question = " ".join((original_query or "").split())
+    if len(question) > _REVIEWED_QUESTION_CHARS:
+        question = question[:_REVIEWED_QUESTION_CHARS - 1].rstrip() + "…"
+    return f"{REVIEWED_ANSWER}: {question}" if question else REVIEWED_ANSWER
+
+
 def deployment_defaults(global_flags: dict) -> dict:
     """The value each use case setting has when a use case leaves it out.
 

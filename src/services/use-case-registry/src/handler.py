@@ -8,7 +8,8 @@ and its specific configuration overrides.
 Routes:
   GET  /registry                  — list all use cases; administrators also get the
                                     deployment's defaults (what a use case gets for a
-                                    setting it leaves out)
+                                    setting it leaves out) and the choices for the
+                                    settings that name an AWS resource
   GET  /registry/{useCaseId}      — get one use case
   POST /registry                  — register a use case (409 if one with that ID is active)
   PUT  /registry/{useCaseId}      — update a use case
@@ -73,10 +74,12 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import UTC, datetime
 from decimal import Decimal
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
+import boto3
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
@@ -365,6 +368,109 @@ def _current_defaults() -> dict:
     return deployment_defaults(flags)
 
 
+# An agent Lambda is offered as a choice when it has this tag; StrandsUseCase sets it
+AGENT_TAG_KEY   = "AcceleratorRole"
+AGENT_TAG_VALUE = "agent"
+# The choices change rarely, so each warm Lambda reads them at most this often
+_CHOICES_SECONDS = 300
+_choices_cache: dict = {"at": 0.0, "value": None}
+
+
+def _client(service: str):
+    return boto3.client(service, region_name=os.environ.get("AWS_REGION", "eu-west-1"))
+
+
+def _pages(call, items_key: str, token_key: str = "nextToken", **kwargs) -> list:
+    """Every item from a paginated AWS list call."""
+    items: list = []
+    while True:
+        response = call(**kwargs)
+        items.extend(response.get(items_key, []))
+        token = response.get(token_key)
+        if not token:
+            return items
+        kwargs[token_key] = token
+
+
+def _guardrails() -> list[dict]:
+    found = _pages(_client("bedrock").list_guardrails, "guardrails")
+    return sorted(({"id": g["id"], "name": g.get("name") or g["id"], "description": g.get("description", "")}
+                   for g in found), key=lambda g: g["name"].lower())
+
+
+def _answers_text(model: dict) -> bool:
+    """Whether a model takes text and answers in text, so it can answer questions; not an embedding model."""
+    return "TEXT" in (model.get("inputModalities") or []) and "TEXT" in (model.get("outputModalities") or [])
+
+
+def _models() -> list[dict]:
+    """Cross-Region inference profiles, then on-demand foundation models, that answer in text.
+
+    An inference profile doesn't say what its model produces, so it's matched to
+    its foundation model, by the model ID at the end of the model's ARN.
+    """
+    bedrock = _client("bedrock")
+    profiles = _pages(bedrock.list_inference_profiles, "inferenceProfileSummaries", typeEquals="SYSTEM_DEFINED")
+    models = bedrock.list_foundation_models().get("modelSummaries", [])
+    active = [m for m in models if (m.get("modelLifecycle") or {}).get("status", "ACTIVE") == "ACTIVE"]
+    text_models = {m["modelId"] for m in active if _answers_text(m)}
+
+    def profile_answers_text(profile: dict) -> bool:
+        ids = {(m.get("modelArn") or "").split("/")[-1] for m in profile.get("models") or []}
+        return bool(ids) and ids <= text_models
+
+    choices = [{"id": p["inferenceProfileId"], "name": p.get("inferenceProfileName") or p["inferenceProfileId"],
+                "kind": "profile"} for p in profiles
+               if p.get("status", "ACTIVE") == "ACTIVE" and profile_answers_text(p)]
+    choices += [{"id": m["modelId"], "name": f"{m.get('providerName', '')} {m.get('modelName', m['modelId'])}".strip(),
+                 "kind": "model"} for m in active
+                if _answers_text(m) and "ON_DEMAND" in (m.get("inferenceTypesSupported") or [])]
+    return choices
+
+
+def _prompts() -> list[dict]:
+    found = _pages(_client("bedrock-agent").list_prompts, "promptSummaries")
+    return sorted(({"id": p["id"], "name": p.get("name") or p["id"], "description": p.get("description", "")}
+                   for p in found), key=lambda p: p["name"].lower())
+
+
+def _agent_functions() -> list[dict]:
+    """The deployment's agent Lambdas: named with its prefix and tagged as an agent."""
+    found = _pages(_client("resourcegroupstaggingapi").get_resources, "ResourceTagMappingList",
+                   token_key="PaginationToken", ResourceTypeFilters=["lambda:function"],
+                   TagFilters=[{"Key": AGENT_TAG_KEY, "Values": [AGENT_TAG_VALUE]}])
+    prefix = f"{os.environ['RESOURCE_PREFIX']}-"
+    names = sorted({r["ResourceARN"].split(":")[-1] for r in found})
+    return [{"id": n, "name": n} for n in names if n.startswith(prefix)]
+
+
+_CHOICE_SOURCES = {
+    "guardrails": _guardrails,
+    "models":     _models,
+    "prompts":    _prompts,
+    "agentFunctions": _agent_functions,
+}
+
+
+@tracer.capture_method
+def _current_choices() -> dict:
+    """What the settings that name an AWS resource can be set to, by name.
+
+    Each list is read separately and left out if it can't be read, so the admin
+    console falls back to a text input for that setting only.
+    """
+    if _choices_cache["value"] is not None and time.monotonic() - _choices_cache["at"] < _CHOICES_SECONDS:
+        return _choices_cache["value"]
+    choices: dict = {}
+    for name, source in _CHOICE_SOURCES.items():
+        try:
+            choices[name] = source()
+        except Exception:
+            logger.warning("registry_choices_unavailable", extra=dict(choice=name), exc_info=True)
+    _choices_cache.update(at=time.monotonic(), value=choices)
+    return choices
+
+
 @tracer.capture_method
 def list_use_cases(full: bool) -> dict:
     """Return every active use case, sorted by display name.
@@ -386,7 +492,8 @@ def list_use_cases(full: bool) -> dict:
                               x.get("useCaseId", "")))
     if not full:
         return success({"useCases": [_public(item) for item in items], "count": len(items)})
-    return success({"useCases": items, "count": len(items), "defaults": _current_defaults()})
+    return success({"useCases": items, "count": len(items), "defaults": _current_defaults(),
+                    "choices": _current_choices()})
 
 
 @tracer.capture_method

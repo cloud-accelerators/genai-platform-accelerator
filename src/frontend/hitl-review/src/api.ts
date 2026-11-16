@@ -1,6 +1,6 @@
 import config from './config';
 import { getToken } from './auth';
-import type { Review, SubmitReviewResult, UseCase } from './types';
+import type { Choices, Review, SubmitReviewResult, UseCase } from './types';
 
 interface FetchOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -77,10 +77,13 @@ export async function listUseCases(): Promise<UseCase[]> {
 }
 
 /**
- * List registered use cases, with the deployment's defaults: what a use case gets
- * for a setting it leaves out. Only administrators get the defaults.
+ * List registered use cases, with the deployment's defaults (what a use case gets
+ * for a setting it leaves out) and the choices for settings that name an AWS
+ * resource. Only administrators get the defaults and choices.
  */
-export function listUseCasesAndDefaults(): Promise<{ useCases: UseCase[]; defaults?: Record<string, unknown> }> {
+export function listUseCasesAndDefaults(): Promise<{
+  useCases: UseCase[]; defaults?: Record<string, unknown>; choices?: Choices;
+}> {
   return request('/registry');
 }
 

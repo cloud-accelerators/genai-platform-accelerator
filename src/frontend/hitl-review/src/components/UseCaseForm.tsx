@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults } from '../api';
-import { RUNTIMES, type PipelineStep, type UseCase } from '../types';
+import { RUNTIMES, type Choice, type Choices, type PipelineStep, type UseCase } from '../types';
+import Lookup from './Lookup';
 import {
   FIELDS, SECTIONS, apiValue, defaultText, fieldValue, numberProblem, sectionNote,
   type Defaults, type FieldSpec, type FieldValue,
@@ -134,12 +135,25 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
  * words, shown where the input is left empty, or null when it isn't known;
  * `deploymentValue` is the same default as the registry stores it.
  */
-function Field({ spec, value, deployment, deploymentValue, disabled, onChange }: {
-  spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown; disabled: boolean;
+function Field({ spec, value, deployment, deploymentValue, resources, disabled, onChange }: {
+  spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown;
+  /** For a setting that names an AWS resource, the resources to choose from by name. */
+  resources?: Choice[];
+  disabled: boolean;
   onChange: (value: FieldValue) => void;
 }) {
   const id = `uc-${spec.key}`;
   const hint = spec.hint && <span className="label-hint">{spec.hint}</span>;
+  if (resources) {
+    return (
+      <div className="form-group">
+        <label htmlFor={id}>{spec.label}{hint}</label>
+        <Lookup id={id} label={spec.label} value={String(value)} choices={resources} disabled={disabled}
+          emptyLabel={deployment || (deploymentValue === '' ? 'None' : 'Deployment default')}
+          emptyId={deploymentValue === '' ? undefined : deploymentValue} onChange={onChange} />
+      </div>
+    );
+  }
   if (spec.kind === 'checkbox') {
     return (
       <div className="form-group">
@@ -200,15 +214,17 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
   const [loaded, setLoaded] = useState<FormState>(EMPTY);
   const [stepChoices, setStepChoices] = useState<UseCase[]>([]);
   const [defaults, setDefaults] = useState<Defaults | undefined>();
+  const [choices, setChoices] = useState<Choices>({});
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     // Any registered use case but a pipeline can be a step; the defaults come with the list
     listUseCasesAndDefaults()
-      .then(({ useCases: all, defaults: deployment }) => {
+      .then(({ useCases: all, defaults: deployment, choices: resources }) => {
         setStepChoices(all.filter(uc => uc.runtime !== 'pipeline' && uc.useCaseId !== useCaseId));
         setDefaults(deployment);
+        setChoices(resources ?? {});
       })
       .catch(() => setStepChoices([]));
     if (isNew) return;
@@ -350,11 +366,15 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
                   onChange={() => setForm(f => ({ ...f, agentPlace: 'lambda' }))} />
                 Its own agent Lambda
               </label>
-              {form.agentPlace === 'lambda' && (
+              {form.agentPlace === 'lambda' && (choices.agentFunctions ? (
+                <Lookup id="uc-agent-function" label="Agent Lambda" value={form.agentFunctionName}
+                  choices={choices.agentFunctions} emptyLabel="Choose an agent Lambda…" disabled={saving}
+                  onChange={name => setForm(f => ({ ...f, agentFunctionName: name }))} />
+              ) : (
                 <input aria-label="Agent Lambda function name" value={form.agentFunctionName} disabled={saving}
                   placeholder="genai-accelerator-research-assistant"
                   onChange={e => setForm(f => ({ ...f, agentFunctionName: e.target.value }))} />
-              )}
+              ))}
             </fieldset>
           )}
 
@@ -406,7 +426,8 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
                 {note && <p className="section-note">{note}</p>}
                 {fields.map(spec => (
                   <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving}
-                    deployment={defaultText(spec, defaults)} deploymentValue={defaults?.[spec.key]}
+                    deployment={defaultText(spec, defaults, choices)} deploymentValue={defaults?.[spec.key]}
+                    resources={spec.choices && choices[spec.choices]}
                     onChange={value => setValue(spec.key, value)} />
                 ))}
               </section>
