@@ -550,3 +550,20 @@ def test_deployment_off_turns_a_feature_off_for_every_use_case(name, deployment,
     global_flags = {} if deployment is None else {name: deployment}
     uc = {} if use_case is None else {name: use_case}
     assert _effective_flags(uc, global_flags)[name] is expected
+
+
+# ── userGroups gate (ADR-023) ─────────────────────────────────────────────────
+
+def test_caller_outside_user_groups_is_refused_before_any_work(monkeypatch):
+    import handler
+    monkeypatch.setenv("USER_GROUPS", '["genai-users"]')
+    invoked, resolved, ddb = MagicMock(), MagicMock(), MagicMock()
+    monkeypatch.setattr("handler._invoke", invoked)
+    monkeypatch.setattr("handler._resolve_use_case", resolved)
+    monkeypatch.setattr("handler.get_dynamodb_resource", ddb)
+    result = handler.handler(_api_event("What is the leave policy?", "hr-assistant"), _ctx())
+    assert result["statusCode"] == 403
+    # No idempotency record, use case lookup, cache, circuit breaker or model call
+    invoked.assert_not_called()
+    resolved.assert_not_called()
+    ddb.assert_not_called()

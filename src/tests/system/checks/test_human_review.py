@@ -1,7 +1,8 @@
 """A low-scored answer goes to human review, and a decision finishes it.
 
 system-test-hitl has a judge threshold of 6, above the top score of 5, so every
-answer escalates.
+answer escalates. The test user asks; the test reviewer decides, because no one
+may decide a review of their own question.
 """
 
 import time
@@ -50,34 +51,42 @@ def _wait_for_status(api, review_id: str, wanted: str, timeout: int = 120) -> di
 
 
 @pytest.fixture(scope="module")
-def approved(api, test_use_cases, test_documents):
+def approved(api, reviewer_api, test_use_cases, test_documents):
     _, review = _escalate_and_find_review(api, "How much is the home office allowance?")
-    status, body = _decide(api, review["reviewId"], {
+    # The asker, an administrator, can't decide it; nothing is claimed by trying
+    own_status, own_body = _decide(api, review["reviewId"], {"action": "approve", "reviewerNotes": "Self-review"})
+    status, body = _decide(reviewer_api, review["reviewId"], {
         "action": "approve", "correctedAnswer": CORRECTION, "reviewerNotes": "System test"})
-    return review, status, body
+    return review, status, body, own_status, own_body
 
 
 def test_low_score_answer_is_escalated_for_review(approved):
-    review, _, _ = approved
+    review, *_ = approved
     assert review["useCaseId"] == "system-test-hitl"
 
 
+def test_no_one_decides_a_review_of_their_own_question(approved):
+    *_, own_status, own_body = approved
+    assert own_status == 403, own_body
+    assert "your own question" in own_body.get("error", ""), own_body
+
+
 def test_approval_is_recorded(approved):
-    _, status, body = approved
+    _, status, body, *_ = approved
     assert status == 200, body
     assert body.get("status") == "APPROVED", body
 
 
 def test_approved_correction_reaches_the_feedback_loop(approved, api, deployment):
-    review, _, _ = approved
+    review, *_ = approved
     s3 = deployment.session.client("s3")
     s3.head_object(Bucket=deployment.names.bucket("feedback"), Key=f"corrections/{review['reviewId']}.json")
     item = _wait_for_status(api, review["reviewId"], "RESOLVED")
     assert item.get("status") == "RESOLVED", f"the feedback loop didn't index the correction: {item.get('status')}"
 
 
-def test_rejection_finishes_the_review(api, test_use_cases, test_documents):
+def test_rejection_finishes_the_review(api, reviewer_api, test_use_cases, test_documents):
     _, review = _escalate_and_find_review(api, "When must remote staff be on the team chat?")
-    status, body = _decide(api, review["reviewId"], {"action": "reject", "reviewerNotes": "System test"})
+    status, body = _decide(reviewer_api, review["reviewId"], {"action": "reject", "reviewerNotes": "System test"})
     assert status == 200, body
     assert body.get("status") == "REJECTED", body

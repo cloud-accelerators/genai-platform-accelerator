@@ -417,3 +417,39 @@ textarea:focus { border-color: var(--blue); }
   .data-table th:nth-child(3),
   .data-table td:nth-child(3) { display: none; }
 }
+
+/* ── Admin console: tabs and use case form ───────────────────────────────── */
+.tabs { display: flex; gap: 4px; margin-left: 16px; }
+.tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 14px 10px 12px;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.tab:hover { color: var(--text-primary); }
+.tab--active { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
+
+.col-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.form-panel { max-width: 720px; margin-top: 16px; }
+
+.form-group input,
+.form-group select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--text-primary);
+  outline: none;
+}
+.form-group input:focus,
+.form-group select:focus { border-color: var(--blue); }
+.form-group input:disabled { color: var(--text-secondary); background: var(--bg); }
+
+textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

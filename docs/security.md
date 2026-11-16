@@ -23,11 +23,27 @@ What the AWS GenAI Accelerator secures itself, how it authenticates and authoris
 Every request is checked in two places, and neither is the client app:
 
 1. **API Gateway authenticates it**, by the deployment's `authMode`: a Cognito token issued by the deployment's user pool and not expired; an OIDC token whose signature, issuer, audience and expiry the platform's authorizer checks; a SigV4 signature from an IAM principal that IAM policy allows to invoke the API; or an API key. A request that fails gets `401` and never reaches a Lambda.
-2. **The Lambdas decide what the caller may do.** Each reads the caller's ID from what API Gateway verified: the token's `sub`, the IAM principal's ARN, or the API key's ID. Budgets, conversation history, async answers and session erasure are all keyed on it, so callers can't reach each other's.
+2. **The Lambdas decide what the caller may do.** Each reads the caller's ID and groups from what API Gateway verified: the token's `sub` and groups claim, the IAM principal's ARN, or the API key's ID, with groups for those two from the deployment's config. Budgets, conversation history, async answers and session erasure are all keyed on the ID, so callers can't reach each other's. The groups decide the caller's role (below); a refused request gets `403`.
 
 **The client app makes no access decisions.** Hiding a use case or a button in a UI doesn't stop anyone: a signed-in user can call the API directly with their own token. Everything the platform enforces, it enforces on the server. The client's only security job is keeping the user's token safe (secure storage, and no cross-site scripting in a web app).
 
-**Today, any signed-in caller can ask any use case, decide human reviews and change use cases.** Roles for administrators and reviewers, and limiting each use case to the groups allowed to use it, are designed ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)) but not built. Until they are, who can sign in is who can do everything, so limit sign-in to the people who should have that: with `cognito`, only users an administrator creates can sign in; with `oidc`, set your identity provider to let only assigned users sign in to the app (in Entra ID, "Assignment required"); with `iam`, grant `execute-api:Invoke` on the API only to the principals that need it.
+**Only administrators change use cases, and only reviewers decide human reviews** ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)). Membership of `adminGroups` and `reviewerGroups` grants the roles, in every auth mode ([Roles and access](configuration.md#roles-and-access)). Administrators see a use case's full settings; everyone else sees only what a client needs to offer it, not its prompt, models or index names. Every registration and change records who made it (`createdBy`, `updatedBy`). **No one decides a review of their own question**, administrators included, so no one can approve their own text into the knowledge base; their escalations wait for another reviewer.
+
+**Any signed-in caller can still ask any use case.** Limiting each use case to the groups allowed to use it is designed but not built yet. Until it is, limit who can sign in to the people who should reach every use case: with `cognito`, only users an administrator creates can sign in; with `oidc`, set your identity provider to let only assigned users sign in to the app (in Entra ID, "Assignment required"); with `iam`, any principal allowed `execute-api:Invoke` on the API is signed in, so set `userGroups` and list the allowed roles in `principalGroups`. `userGroups` limits the whole platform to its groups in any mode.
+
+### Who counts as one caller
+
+The platform keeps budgets, conversations and async answers per caller, and checks roles per caller, so it matters what it treats as one caller:
+
+| How the caller arrives | The caller ID | Worth knowing |
+|---|---|---|
+| `cognito` | The user's `sub` in the user pool | Stable for the life of the account. A user deleted and created again gets a new `sub`, so their old conversations, budget and reviews no longer count as theirs |
+| `oidc` | The token's `sub` | `sub` is unique only within one issuer, so changing `oidcIssuerUrl` makes everyone a new caller. Some providers give the same person a different `sub` in each app: Entra ID does, so tokens a user gets through two different client apps count as two callers |
+| `iam`, IAM user | The user's ARN | One caller per IAM user |
+| `iam`, assumed role | The role session's ARN, `arn:aws:sts::<account>:assumed-role/<RoleName>/<SessionName>` | **The session name counts.** People signing in through IAM Identity Center get their user name as the session name, so two people on the same permission set are separate callers, as they should be. A Lambda function's session name is its function name, so it's stable too. An ECS task's is its task ID and a CI job's is often its run ID, so each task or run is a new caller: its budget starts again, and an async answer one task asked for can't be fetched by another. Give a service a fixed session name when it assumes its role if it needs one identity. Groups from `principalGroups` match on the role, whatever the session name |
+| `api-key` | `api-key:<key ID>` | Everyone holding the key is one caller, with one budget, shared conversations and one set of groups |
+| Through the internal ALB (`private-alb-waf`) | None yet | Every user signed in at the ALB is one caller, with no groups, so they can ask use cases but can't administer or review |
+| Through a site's server calling as itself | The server | Every user of the site is one caller (see below) |
 
 ### Calling from another website or app
 

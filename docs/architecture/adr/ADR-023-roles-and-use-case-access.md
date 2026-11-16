@@ -164,6 +164,14 @@ The roles and access rules above don't depend on how a caller arrives. What chan
 
 Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCIPAL_GROUPS` (JSON); the OIDC authorizer gets `OIDC_GROUPS_CLAIM`.
 
+**Update (16-11-2026): sections 1, 2, 3 and 6, and the `userGroups` gate from section 4, are built (FR-36).** Use case access (`allowedGroups`, FR-83) and the revocation list (FR-110) aren't yet. Where the build differs from the text above:
+
+- **`DELETE /sessions/{sessionId}` isn't behind `userGroups`.** It erases only the caller's own data, so refusing it protects nothing, and a user removed from the platform keeps their right to erasure.
+- **Non-administrators also get `category`, `tags` and `active`** from the registry, alongside the ID, display name, description and runtime: they're for grouping use cases in a UI, and hold nothing an administrator set up in confidence.
+- **`principalGroups` also matches the exact caller ID**, so a key may name one role session as well as a role. A role ARN with a path is refused at deploy time, because requests carry the role's name but not its path, so it could never match.
+- **Lambda error responses now carry the CORS header**, as successful ones did, so a browser app can read a `403` and say why.
+- **The example reviewer UI became an admin console**: a Reviews tab for reviewers and a Use cases tab for administrators, shown by the user's groups, with the API still deciding.
+
 ## Consequences
 
 **Positive:**

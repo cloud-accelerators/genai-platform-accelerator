@@ -8,6 +8,7 @@ vi.mock('../auth', () => ({
   handleCallback: vi.fn(),
   getToken: vi.fn(() => 'token'),
   getEmail: vi.fn(),
+  getGroups: vi.fn(() => ['reviewers']),
   signOut: vi.fn(),
 }));
 
@@ -15,10 +16,15 @@ vi.mock('../api', () => ({
   getReview: vi.fn(),
   listReviews: vi.fn(() => Promise.resolve([])),
   submitReview: vi.fn(),
+  listUseCases: vi.fn(() => Promise.resolve([])),
+  getUseCase: vi.fn(),
+  createUseCase: vi.fn(),
+  updateUseCase: vi.fn(),
+  deregisterUseCase: vi.fn(),
 }));
 
 import * as Auth from '../auth';
-import { getReview } from '../api';
+import { getReview, listUseCases } from '../api';
 
 const REVIEW: Review = {
   reviewId: 'rev-042',
@@ -80,5 +86,36 @@ describe('App deep link (?reviewId=)', () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByText(/Could not open review missing/)).toBeInTheDocument());
+  });
+});
+
+describe('App tabs by role', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    visit('');
+    vi.mocked(Auth.getEmail).mockReturnValue('someone@example.com');
+  });
+
+  it('shows reviewers the review queue and no Use cases tab', async () => {
+    vi.mocked(Auth.getGroups).mockReturnValue(['reviewers']);
+    render(<App />);
+    expect(await screen.findByText(/pending reviews/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use cases' })).not.toBeInTheDocument();
+  });
+
+  it('gives administrators both tabs', async () => {
+    vi.mocked(Auth.getGroups).mockReturnValue(['admins']);
+    render(<App />);
+    expect(await screen.findByText(/pending reviews/i)).toBeInTheDocument();
+    screen.getByRole('button', { name: 'Use cases' }).click();
+    expect(await screen.findByRole('heading', { name: 'Use Cases' })).toBeInTheDocument();
+    expect(listUseCases).toHaveBeenCalled();
+  });
+
+  it('tells a user in neither group to ask for access', async () => {
+    vi.mocked(Auth.getGroups).mockReturnValue(['hr-staff']);
+    render(<App />);
+    expect(await screen.findByText(/no access yet/i)).toBeInTheDocument();
   });
 });

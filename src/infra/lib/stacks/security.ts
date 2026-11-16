@@ -3,7 +3,7 @@ import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import { Construct } from "constructs";
-import { AcceleratorConfig } from "../config";
+import { AcceleratorConfig, accessSettings } from "../config";
 import { FoundationOutputs } from "./foundation";
 import { resourceNames } from "../names";
 
@@ -55,6 +55,22 @@ export class AcceleratorSecurityStack extends cdk.Stack {
         removalPolicy: cdk.RemovalPolicy.RETAIN,
       });
       userPool = newPool;
+
+      // Role groups (ADR-023), so administrators only need to add users to them.
+      // Not for an existing pool (cognitoUserPoolId): its owner creates the groups,
+      // which may already exist.
+      const access = accessSettings(props.config);
+      const roleGroups: [string, string][] = [
+        ...access.adminGroups.map((g): [string, string] => [g, "Administrators: register and change use cases"]),
+        ...access.reviewerGroups.map((g): [string, string] => [g, "Reviewers: decide human reviews"]),
+      ];
+      new Map(roleGroups).forEach((description, groupName) => {
+        new cognito.CfnUserPoolGroup(this, `RoleGroup-${groupName.replace(/\//g, "-")}`, {
+          userPoolId: newPool.userPoolId,
+          groupName,
+          description,
+        });
+      });
     }
 
     // Browser UIs (frontendUrls) sign in through the Cognito hosted login page, which

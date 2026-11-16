@@ -25,7 +25,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, appName } from "../config";
+import { AcceleratorConfig, accessSettings, appName } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -155,6 +155,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
 
     // ── Shared env vars ──────────────────────────────────────────────────────
+    const access = accessSettings(config);
     const sharedEnv: Record<string, string> = {
       POWERTOOLS_SERVICE_NAME:            METRICS_SERVICE,
       POWERTOOLS_LOG_LEVEL:               "INFO",
@@ -198,6 +199,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       EVAL_DATASET_S3_KEY:        config.goldenDatasetS3Key,
       ENVIRONMENT:                props.tags.Environment ?? "dev",
       VECTOR_STORE_BACKEND:       config.vectorStoreBackend ?? "s3vectors",
+      // Roles and the platform gate (ADR-023): every API handler checks them
+      ADMIN_GROUPS:               JSON.stringify(access.adminGroups),
+      REVIEWER_GROUPS:            JSON.stringify(access.reviewerGroups),
+      USER_GROUPS:                JSON.stringify(access.userGroups),
+      PRINCIPAL_GROUPS:           JSON.stringify(access.principalGroups),
       ENABLE_PRE_VALIDATION:      String(config.enablePreValidation ?? true),
       BEDROCK_KB_ID:              fo.bedrockKnowledgeBaseId ?? "",
       BEDROCK_KB_DATA_SOURCE_ID:  fo.bedrockKnowledgeBaseDataSourceId ?? "",
@@ -1147,6 +1153,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
                 ? config.oidcAudience!
                 : so.userPoolClient.userPoolClientId,
               cacheTtlSeconds: config.oidcJwksCacheTtlSeconds ?? 300,
+              groupsClaim: config.authMode === "oidc" ? access.oidcGroupsClaim : "cognito:groups",
             }),
             { identitySource: ["route.request.querystring.token"] });
 

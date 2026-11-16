@@ -1,6 +1,6 @@
 import config from './config';
 import { getToken } from './auth';
-import type { Review, SubmitReviewResult } from './types';
+import type { Review, SubmitReviewResult, UseCase } from './types';
 
 interface FetchOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -31,7 +31,14 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
     } catch {
       // not JSON — use the text as it is
     }
-    throw new Error(`${resp.status}: ${message}`);
+    if (resp.status === 403 && message === 'Forbidden') {
+      // The API's generic refusal: the user isn't in a group that allows this
+      throw new Error(
+        "You don't have permission to do this. Ask an administrator to add you to the right group, then sign in again.",
+      );
+    }
+    // Other 403s explain themselves, such as a review of the user's own question
+    throw new Error(resp.status === 403 ? message : `${resp.status}: ${message}`);
   }
   return resp.json() as Promise<T>;
 }
@@ -62,4 +69,30 @@ export function submitReview(
       ...(reviewerNotes ? { reviewerNotes } : {}),
     },
   });
+}
+
+/** List registered use cases; administrators get every setting. */
+export async function listUseCases(): Promise<UseCase[]> {
+  const data = await request<{ useCases: UseCase[] }>('/registry');
+  return data.useCases;
+}
+
+/** Fetch one use case with every setting (administrators). */
+export function getUseCase(useCaseId: string): Promise<UseCase> {
+  return request<UseCase>(`/registry/${encodeURIComponent(useCaseId)}`);
+}
+
+/** Register a use case (administrators). */
+export function createUseCase(useCase: UseCase): Promise<UseCase> {
+  return request<UseCase>('/registry', { method: 'POST', body: useCase });
+}
+
+/** Change a use case's settings (administrators). */
+export function updateUseCase(useCaseId: string, changes: Partial<UseCase>): Promise<unknown> {
+  return request(`/registry/${encodeURIComponent(useCaseId)}`, { method: 'PUT', body: changes });
+}
+
+/** Deregister a use case (administrators); registering the same ID again restores it. */
+export function deregisterUseCase(useCaseId: string): Promise<unknown> {
+  return request(`/registry/${encodeURIComponent(useCaseId)}`, { method: 'DELETE' });
 }

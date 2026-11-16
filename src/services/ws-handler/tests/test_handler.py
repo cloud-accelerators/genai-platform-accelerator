@@ -150,3 +150,30 @@ def test_connect_records_the_user_from_the_jwt_authorizer():
         mock_db.return_value.Table.return_value = mock_table
         handler.handler(event, _ctx())
     assert mock_table.put_item.call_args[1]["Item"]["userId"] == "user-123"
+
+
+# ── userGroups gate (ADR-023) ─────────────────────────────────────────────────
+
+def test_connect_is_refused_outside_user_groups(monkeypatch):
+    import handler
+    monkeypatch.setenv("USER_GROUPS", '["genai-users"]')
+    mock_table = MagicMock()
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = mock_table
+        result = handler.handler(_event("$connect"), _ctx())
+    assert result["statusCode"] == 403
+    mock_table.put_item.assert_not_called()
+
+
+def test_connect_is_allowed_in_user_groups_from_the_jwt_authorizer(monkeypatch):
+    # $connect's Lambda authorizer passes groups as JSON, as the OIDC authorizer does
+    import handler
+    monkeypatch.setenv("USER_GROUPS", '["genai-users"]')
+    event = {"requestContext": {"routeKey": "$connect", "connectionId": "conn-abc",
+                                "authorizer": {"sub": "user-123", "groups": '["genai-users"]'}}}
+    mock_table = MagicMock()
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = mock_table
+        result = handler.handler(event, _ctx())
+    assert result["statusCode"] == 200
+    mock_table.put_item.assert_called_once()

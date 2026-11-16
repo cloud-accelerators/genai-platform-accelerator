@@ -7,7 +7,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
-import { AcceleratorConfig } from "../config";
+import { AcceleratorConfig, accessSettings } from "../config";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 
@@ -157,6 +157,7 @@ export class AcceleratorApi extends Construct {
           issuerUrl:       config.oidcIssuerUrl,
           audience:        config.oidcAudience,
           cacheTtlSeconds: cacheTtl,
+          groupsClaim:     accessSettings(config).oidcGroupsClaim,
         });
         authorizationType = apigateway.AuthorizationType.CUSTOM;
         authorizer = new apigateway.TokenAuthorizer(this, "OidcAuthorizer", {

@@ -4,7 +4,7 @@ How to add, change and remove the people who use a deployment with `authMode: "c
 
 The user pool has no self sign-up and requires MFA with an authenticator app. Every user is created by an administrator.
 
-**Every signed-in user can do everything.** The API checks only that a caller is signed in, so any user can ask questions, approve or reject reviews, and change use cases. Reviewer and admin roles aren't built yet, so only add people you'd trust with all three.
+**A new user can ask questions, and nothing more.** Changing use cases needs the administrator group and deciding reviews the reviewer group ([Roles](#roles-administrators-and-reviewers)). Every signed-in user can ask every use case, because limiting a use case to particular groups isn't built yet, so only add people who should reach all of them.
 
 ---
 
@@ -62,7 +62,21 @@ aws sns subscribe --region ${REGION} --topic-arn ${USER_TOPIC} --protocol email 
 
 SNS emails them a confirmation link; nothing arrives until they click it. A subscription without a filter policy gets every user's outcomes, which is only useful for testing.
 
-### Make them a reviewer
+## Roles: administrators and reviewers
+
+Only members of an administrator group can register or change use cases, and only members of a reviewer group (or administrators) can decide human reviews ([Roles and access](../configuration.md#roles-and-access)). The Security stack creates the groups named in `adminGroups` and `reviewerGroups`, by default `admins` and `reviewers`, in the user pool it creates; with your own pool (`cognitoUserPoolId`), create them first with `aws cognito-idp create-group`.
+
+```bash
+aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL} --username ${USER_EMAIL} --group-name admins
+aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL} --username ${USER_EMAIL} --group-name reviewers
+aws cognito-idp admin-list-groups-for-user --region ${REGION} --user-pool-id ${POOL} --username ${USER_EMAIL}
+```
+
+A token carries the groups the user had when they signed in, so the user signs out and in again to pick up a change. To take a role away, use `admin-remove-user-from-group`; tokens they already hold keep the role until they expire, within an hour.
+
+Reviewers can't decide reviews of their own questions, so someone who asks questions and reviews needs at least one other reviewer to decide theirs.
+
+### Send them review requests
 
 Review requests go to the expert topic, which `hitlNotificationEmail` is subscribed to at deploy time. To send them to another reviewer too:
 
@@ -72,7 +86,7 @@ aws sns subscribe --region ${REGION} --topic-arn ${EXPERT_TOPIC} --protocol emai
 
 ## A test user for scripts
 
-To call the API from the command line, for example to try the examples in the README or [getting started](../examples/README.md), use a test user with no inbox: `system-test@example.com`, the user the [system tests](../guides/testing.md#system-tests) sign in as. A system test run creates it, with its password and MFA secret in `~/.accelerator`, so if you've run them, skip to getting a token.
+To call the API from the command line, for example to try the examples in the README or [getting started](../examples/README.md), use a test user with no inbox: `system-test@example.com`, the user the [system tests](../guides/testing.md#system-tests) sign in as. A system test run creates it in the first administrator group, so it can register use cases, with its password and MFA secret in `~/.accelerator`; if you've run them, skip to getting a token.
 
 To create it by hand instead, with an address that isn't a real person's account. The `!` in the password is in single quotes because inside double quotes zsh reads it as a history reference:
 
@@ -85,6 +99,8 @@ aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
   --user-attributes Name=email,Value=${TEST_USER} Name=email_verified,Value=true
 aws cognito-idp admin-set-user-password --region ${REGION} --user-pool-id ${POOL} \
   --username ${TEST_USER} --password "$(cat ${SECRETS}/system-test-password)" --permanent
+aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL} \
+  --username ${TEST_USER} --group-name admins
 ```
 
 The pool requires MFA with an authenticator app and SRP sign-in, which the AWS CLI can't do on its own; `src/scripts/get_test_token.py` does both. On the first run it sets up MFA and saves the secret, and afterwards uses it. Run it in the project's virtual environment, which has its `pycognito` and `pyotp` packages:

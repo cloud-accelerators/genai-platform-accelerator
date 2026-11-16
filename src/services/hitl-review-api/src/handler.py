@@ -4,6 +4,9 @@ HITL Review API Lambda — REST endpoints for human reviewers.
   GET  /hitl              — list PENDING items
   GET  /hitl/{reviewId}   — get a single item
   PUT  /hitl/{reviewId}   — approve or reject
+
+Only reviewers (reviewerGroups) and administrators may use these routes, and no
+one, administrators included, may decide a review of their own question (ADR-023).
 """
 
 import json
@@ -17,6 +20,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
 from utils import (
+    REVIEWER,
     caller_id,
     error,
     get_dynamodb_resource,
@@ -24,6 +28,7 @@ from utils import (
     get_sfn_client,
     logger,
     metrics,
+    require_role,
     success,
     tracer,
 )
@@ -78,6 +83,13 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
     action = body.get("action")
     if action not in ("approve", "reject"):
         return error("action must be 'approve' or 'reject'", 400)
+
+    # The asker can't decide their own review. A review with no userId never matches.
+    asker = table.get_item(Key={"reviewId": review_id}).get("Item", {}).get("userId")
+    if asker and asker == reviewer_id:
+        logger.warning("hitl_self_review_refused", extra=dict(review_id=review_id, reviewer=reviewer_id))
+        metrics.add_metric("HITLSelfReviewRefused", MetricUnit.Count, 1)
+        return error("You can't decide a review of your own question. Another reviewer must decide it.", 403)
 
     now        = datetime.now(UTC).isoformat()
     new_status = "APPROVED" if action == "approve" else "REJECTED"
@@ -201,6 +213,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
     reviewer_id = caller_id(event, default="unknown")
 
     try:
+        refused = require_role(event, REVIEWER)
+        if refused:
+            return refused
         if http_method == "GET" and not review_id:
             return list_pending(table)
         if http_method == "GET" and review_id:

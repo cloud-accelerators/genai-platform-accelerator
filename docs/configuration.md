@@ -184,6 +184,12 @@ Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for a 
 
 Which mechanism the API Gateway uses to authenticate callers — Cognito for new deployments, OIDC for existing enterprise IdPs, IAM for AWS-to-AWS calls, or API keys for partner integrations.
 
+**A deployment has one `authMode`.** Every route on the API uses the same sign-in method, and the `oidc` authorizer trusts one issuer, so one deployment can't take browser users through Cognito and AWS workloads through IAM signing at the same time. The internal ALB of `private-alb-waf` is the only exception (below). If you need two kinds of caller:
+
+- **Use `oidc` for both**, if your identity provider can issue tokens to services as well as people (client credentials, supported by Entra ID, Okta, Auth0 and Keycloak). Each service is then its own caller, and can be given groups like a person.
+- **Have one backend call for the others**: for example a web server that signs requests with its IAM role. Every user of that backend then counts as one caller (see [Who counts as one caller](security.md#who-counts-as-one-caller)).
+- **Run two deployments**, each with its own `appName` and `authMode`. They share nothing: not the use cases, documents, budgets or review queue.
+
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `authMode` | enum | `cognito` | Global only (infra) | API Gateway authorizer |
@@ -202,11 +208,12 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 
 ### What each mode supports
 
-The Lambdas use the caller's identity for per-user token budgets, conversation sessions, session deletion and WebSocket connection ownership, so what a mode can identify decides what works:
+The Lambdas use the caller's identity for per-user token budgets, conversation sessions, session deletion and WebSocket connection ownership, and the caller's groups for [roles and access](#roles-and-access), so what a mode can identify decides what works:
 
 | | `cognito` | `oidc` | `iam` | `api-key` |
 |---|---|---|---|---|
-| Each caller identified (own budget, own sessions) | Yes, per user | Yes, per user | Yes, per IAM role or user | No: everyone holding the key is one caller |
+| Each caller identified (own budget, own sessions) | Yes, per user | Yes, per user | Yes, per IAM user or role session: callers on one role with different session names are different callers | No: everyone holding the key is one caller |
+| Where the caller's groups come from | Cognito user pool groups | The token claim named by `oidcGroupsClaim` | `principalGroups` in the config | `principalGroups` in the config, one set for everyone holding the key |
 | WebSocket push (with `regional-waf`) | Yes | Yes | Yes | No: clients poll `GET /query/{requestId}` |
 | Example frontends and `frontendUrls` | Yes | No | No | No |
 
@@ -218,12 +225,40 @@ The Lambdas use the caller's identity for per-user token budgets, conversation s
 |---|---|---|
 | Staff or customers signing in to a web app, with no identity provider to reuse | `cognito` | The stacks create the user pool, and the example frontends work with it |
 | Staff who already sign in with Entra ID, Okta, Auth0, Ping or Keycloak, including SAML providers through their OIDC endpoint | `oidc` | Users keep one sign-in, and the IdP stays where accounts are managed |
-| Another AWS workload calling the API: a Lambda, an ECS service or a CI pipeline | `iam` | Requests are signed with the workload's IAM role, so there's no secret to store or rotate |
+| Another AWS workload calling the API: a Lambda, an ECS service or a CI pipeline | `iam` | Requests are signed with the workload's IAM role, so there's no secret to store or rotate. Any principal allowed to invoke the API counts as signed in, including roles with broad permissions such as AdministratorAccess, so also set `userGroups` and list the allowed roles in `principalGroups` |
 | An outside partner's system with no AWS credentials | `api-key` | The simplest to hand over, but everyone using a key is one caller, with one budget and shared sessions |
 
 **SAML enterprises:** SAML is not used directly for API authentication — use `authMode=oidc` instead. Every major SAML IdP (Okta, Entra ID, Ping, Keycloak) also exposes an OIDC endpoint; the OIDC authorizer validates those tokens without any SAML assertions reaching the Accelerator.
 
-See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
+Which caller each mode identifies, and the details that matter, such as session names in `iam` mode, are in [Who counts as one caller](security.md#who-counts-as-one-caller). See [ADR-009](architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
+
+### Roles and access
+
+Who may change use cases and decide reviews, and optionally who may use the platform at all ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)). The checks are always on; there's no setting to turn them off.
+
+| Role | Allowed to |
+|---|---|
+| Administrator | Register, change and deregister use cases, and see their full settings. Everything a reviewer can do |
+| Reviewer | List, read and decide human reviews, but never a review of their own question; administrators can't either |
+| Any signed-in caller | Ask use cases, list them (without their prompts, models or index names), fetch their own async answers and erase their own sessions |
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `adminGroups` | string[] | `["admins"]` | Global only (infra) | Groups whose members are administrators. The Security stack creates them as Cognito groups when it creates the user pool. At least one |
+| `reviewerGroups` | string[] | `["reviewers"]` | Global only (infra) | Groups whose members are reviewers. Created as Cognito groups like `adminGroups`. At least one |
+| `userGroups` | string[] | `[]` (every signed-in caller) | Global only (infra) | When set, only callers in one of these groups, or in an administrator or reviewer group, may use any route; everyone else gets `403`. Recommended with `iam`. Setting it without adding your users to a group locks out everyone but administrators and reviewers |
+| `oidcGroupsClaim` | string | `groups` | Global only (infra) | With `authMode: "oidc"`, the token claim holding the caller's groups: `groups` for Okta and Entra ID security groups (Entra ID sends group object IDs, not names), `roles` for Entra ID app roles, which are recommended because a user in more than 200 groups gets no `groups` claim at all |
+| `principalGroups` | map of caller to string[] | `{}` | Global only (infra) | With `iam` or `api-key`, the groups each caller is in. Keys are an IAM role ARN (`arn:aws:iam::111122223333:role/ci-deployer`), which matches every session of the role; an IAM user ARN; or `api-key:<key ID>` (the `ApiKeyId` stack output, so add it after the first deploy). Write a role ARN **without its path**: requests carry the role's name but not its path, so `role/service-role/ci-deployer` would never match, and the deploy refuses it |
+
+No group name may be `*`, which is kept for use cases open to every signed-in caller.
+
+**Groups must come from something users can't change.** Cognito groups can only be changed by an administrator. With `oidc`, check that your identity provider fills the groups claim from groups or app roles that administrators assign, not from a profile field users can edit.
+
+**With `oidc`, limit who can sign in to the app in your identity provider**, for example Entra ID's "Assignment required" setting. Every signed-in caller can ask the use cases, so anyone your identity provider lets in can use the platform; if you can't change that setting, set `userGroups`.
+
+**Group changes take effect on the user's next token**, within an hour with Cognito: sign out and in again to pick one up at once. `principalGroups` changes take effect when the Orchestration stack is deployed.
+
+[Managing users](runbooks/managing-users.md#roles-administrators-and-reviewers) shows how to add someone to a group.
 
 ---
 

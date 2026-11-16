@@ -4,10 +4,12 @@ The repository has two small React apps in `src/frontend/` that show how a brows
 
 | App | For | What it does |
 |---|---|---|
-| `hitl-review` | Reviewers | Lists the answers waiting for human review (`GET /hitl`). Opening one shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes; an approved correction goes into the knowledge base through the feedback loop. Expert emails link straight to a review when `hitlReviewUrl` points at it. |
+| `hitl-review` | Reviewers and administrators | An admin console with two tabs. **Reviews**, for reviewers: lists the answers waiting for human review (`GET /hitl`). Opening one shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes; an approved correction goes into the knowledge base through the feedback loop. Expert emails link straight to a review when `hitlReviewUrl` points at it. **Use cases**, for administrators only: lists the registered use cases with who last changed them, and registers, edits and deregisters them (`/registry`); the common settings have their own inputs and the rest are edited as JSON. A user in neither group is told to ask for access. |
 | `use-case-chat` | End users | A chat screen for trying any registered use case. Pick a registered use case, ask questions (`POST /query`), and follow-ups continue the same conversation. Each answer shows the judge's score, whether it came from the cache, whether it was escalated for review, and its sources. Async runtimes (`strands`, `pipeline`) answer `202`, and the app polls `GET /query/{requestId}` until the answer is ready. |
 
 Both sign in through the Cognito hosted sign-in page, so they need `authMode: "cognito"`. Neither uses the WebSocket API, so answers aren't streamed.
+
+The admin console shows tabs by the user's Cognito groups, compared with the deployment's `adminGroups` and `reviewerGroups`, which `frontend_config.py` copies into its `config.js`. That only decides what's shown: the API checks the groups on every request, and the console shows its refusal, such as a reviewer trying to decide a review of their own question. To use it, add yourself to the groups ([Roles: administrators and reviewers](../runbooks/managing-users.md#roles-administrators-and-reviewers)).
 
 The hosted copies aren't part of the stacks. To host one, build it (`npm run build`), put `dist/` and a `config.js` beside its `index.html` on any static host, and add that URL to `frontendUrls`.
 
@@ -81,7 +83,7 @@ To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "ht
 
 ## Things to know
 
-- **Anyone signed in can review.** The review UI shows the queue to every user in the pool, and the API lets any of them approve or reject. Reviewer and admin roles aren't built yet.
+- **Only reviewers and administrators get in.** The admin console shows reviews to members of a reviewer or administrator group and use cases to administrators; anyone else sees a message asking them to get access. Group changes reach the console when the user signs in again. No one can decide a review of their own question: the console shows the API's refusal.
 - **Sessions last an hour.** The apps keep the ID token, not a refresh token, so you sign in again when it expires.
 - **Errors show the API's message**, for example `409: This review isn't ready for a decision yet` when a review is opened within seconds of being escalated.
 

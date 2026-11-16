@@ -108,4 +108,10 @@ describe('api', () => {
 
     await expect(sendQuery('hr', 'hi', null)).rejects.toThrow('429: Daily token budget exceeded');
   });
+
+  it('explains a refusal from a deployment that limits who may use it', async () => {
+    fetchMock.mockReturnValueOnce(reply(403, { error: 'Forbidden' }));
+
+    await expect(sendQuery('hr', 'hi', null)).rejects.toThrow(/don't have access to this assistant/);
+  });
 });

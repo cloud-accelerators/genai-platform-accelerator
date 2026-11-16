@@ -20,6 +20,8 @@ export interface JwtAuthorizerProps {
   audience: string;
   /** How long API Gateway caches an authorizer result, and the Lambda its signing keys, in seconds. */
   cacheTtlSeconds: number;
+  /** The token claim holding the caller's groups, passed on to the Lambdas: `cognito:groups` for Cognito. */
+  groupsClaim: string;
 }
 
 /**
@@ -61,6 +63,7 @@ export function jwtAuthorizerFunction(scope: Construct, id: string, props: JwtAu
       OIDC_ISSUER_URL:         props.issuerUrl,
       OIDC_AUDIENCE:           props.audience,
       JWKS_CACHE_TTL_SECONDS:  String(props.cacheTtlSeconds),
+      OIDC_GROUPS_CLAIM:       props.groupsClaim,
     },
   });
 }

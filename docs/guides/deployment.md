@@ -120,9 +120,10 @@ Work through these once the stacks are deployed:
 
 1. Confirm the two subscription emails ([below](#notification-emails)).
 2. Create a user and get a token for the API ([below](#signing-in-for-the-first-api-calls)).
-3. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
-4. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
-5. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
+3. Make yourself an administrator, and your reviewers reviewers ([below](#administrators-and-reviewers)).
+4. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
+5. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
+6. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
 
 ### Notification emails
 
@@ -146,6 +147,10 @@ Without a filter policy the subscriber gets every user's outcomes, which is only
 ### Signing in for the first API calls
 
 `{TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so use a test user and get a token with `src/scripts/get_test_token.py`, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
+
+### Administrators and reviewers
+
+Until someone is in an administrator group, no one can register or change use cases, and until someone is in a reviewer group, no one can decide reviews. Add the people who run the platform to `admins` and the people who decide reviews to `reviewers` ([Roles: administrators and reviewers](../runbooks/managing-users.md#roles-administrators-and-reviewers)), or the groups you named in `adminGroups` and `reviewerGroups`. With `oidc`, assign the groups or app roles in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([Roles and access](../configuration.md#roles-and-access)).
 
 ### The golden dataset
 
@@ -186,6 +191,8 @@ Stacks with nothing to change are skipped quickly. To deploy only the stacks the
 
 - `appName` names every resource, so changing it means [removing the deployment](#removing-a-deployment) and deploying again.
 - Switching `serviceNetwork` from `vpc` to `public` needs a particular stack order ([switching an existing deployment](../configuration.md#switching-an-existing-deployment)).
+
+**Updating a deployment from before administrator and reviewer roles:** as soon as Orchestration is deployed, only members of `adminGroups` can change use cases and only members of `reviewerGroups` can decide reviews, and the Security stack creates the two groups. Add your administrators and reviewers to them straight after deploying Security ([Administrators and reviewers](#administrators-and-reviewers)); they sign out and in again to get a token with the groups. Applications that only ask questions are unaffected, but they no longer see a use case's prompt, models or index names in `GET /registry`.
 
 Re-run the system tests after any update.
 

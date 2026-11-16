@@ -1387,6 +1387,118 @@ def caller_id(event: dict, default: str = "anonymous") -> str:
             or default)
 
 
+# ── Caller groups and platform roles (ADR-023) ────────────────────────────────
+ADMIN    = "admin"
+REVIEWER = "reviewer"
+
+# An assumed-role session ARN, as SigV4-signed requests identify a role's caller
+_ASSUMED_ROLE = re.compile(r"^arn:([^:]+):sts::(\d{12}):assumed-role/([^/]+)/[^/]+$")
+
+
+def _group_names(value: Any) -> list[str]:
+    """Group names from a claim or authorizer context value.
+
+    Accepts a list, a JSON list (the OIDC authorizer's context), or names
+    separated by commas or spaces, with or without brackets (how API Gateway
+    passes a token's list claim as a string). Cognito group names can't contain
+    spaces or commas, so splitting a plain string is safe.
+    """
+    if isinstance(value, list):
+        items = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, list):
+            items = parsed
+        else:
+            items = re.split(r"[\s,]+", value.strip().strip("[]"))
+    else:
+        return []
+    return [name for name in (str(item).strip() for item in items) if name]
+
+
+def principal_role_arn(caller: str) -> str:
+    """The IAM role ARN for an assumed-role session ARN; any other caller ID unchanged.
+
+    An assumed-role ARN doesn't carry the role's path, so the result never has
+    one either: `principalGroups` keys are written without the path.
+    """
+    match = _ASSUMED_ROLE.match(caller)
+    return f"arn:{match[1]}:iam::{match[2]}:role/{match[3]}" if match else caller
+
+
+def caller_groups(event: dict) -> frozenset[str]:
+    """The caller's groups, read the same way in every auth mode.
+
+    cognito  — the `cognito:groups` claim
+    oidc     — the groups the OIDC authorizer passed on (`oidcGroupsClaim`);
+               also WebSocket $connect in cognito mode, where it reads `cognito:groups`
+    iam      — `principalGroups` for the caller ID, or for an assumed role's role ARN
+    api-key  — `principalGroups` for `api-key:{apiKeyId}`
+    A caller with none of these has no groups.
+    """
+    context    = event.get("requestContext") or {}
+    authorizer = context.get("authorizer") or {}
+    claims     = authorizer.get("claims") or {}
+    if claims.get("sub"):
+        return frozenset(_group_names(claims.get("cognito:groups")))
+    if authorizer.get("sub"):
+        return frozenset(_group_names(authorizer.get("groups")))
+    identity = context.get("identity") or {}
+    if identity.get("userArn") or identity.get("apiKeyId"):
+        mapping = json.loads(os.environ["PRINCIPAL_GROUPS"])
+        caller  = caller_id(event)
+        return frozenset(_group_names(mapping.get(caller))
+                         + _group_names(mapping.get(principal_role_arn(caller))))
+    return frozenset()
+
+
+def _configured_groups(name: str) -> frozenset[str]:
+    """A group list the CDK passes as JSON (ADMIN_GROUPS, REVIEWER_GROUPS, USER_GROUPS)."""
+    return frozenset(json.loads(os.environ[name]))
+
+
+def caller_roles(event: dict) -> frozenset[str]:
+    """The platform roles the caller's groups grant: ADMIN, REVIEWER, both or neither."""
+    groups = caller_groups(event)
+    roles  = set()
+    if groups & _configured_groups("ADMIN_GROUPS"):
+        roles.add(ADMIN)
+    if groups & _configured_groups("REVIEWER_GROUPS"):
+        roles.add(REVIEWER)
+    return frozenset(roles)
+
+
+def require_role(event: dict, role: str) -> dict | None:
+    """A 403 response unless the caller has the role; None when they may go on.
+
+    Administrators can do everything a reviewer can, so they pass a REVIEWER check.
+    """
+    roles = caller_roles(event)
+    if role in roles or ADMIN in roles:
+        return None
+    logger.warning("caller_refused", extra=dict(caller=caller_id(event), needs_role=role))
+    return error("Forbidden", 403)
+
+
+def require_platform_user(event: dict) -> dict | None:
+    """A 403 response if `userGroups` is set and the caller is in none of its groups.
+
+    Empty `userGroups` (the default) lets every signed-in caller through. When set,
+    administrators and reviewers always pass, so they can't lock themselves out.
+    """
+    allowed = _configured_groups("USER_GROUPS")
+    if not allowed:
+        return None
+    allowed |= _configured_groups("ADMIN_GROUPS") | _configured_groups("REVIEWER_GROUPS")
+    if caller_groups(event) & allowed:
+        return None
+    logger.warning("caller_refused", extra=dict(caller=caller_id(event), needs="userGroups"))
+    return error("Forbidden", 403)
+
+
 # ── API Gateway response helpers ──────────────────────────────────────────────
 def _json_default(value: Any) -> Any:
     """JSON for values json.dumps can't handle: DynamoDB numbers as numbers, the rest as text."""
@@ -1412,6 +1524,7 @@ def error(message: str, status_code: int = 500, details: Any = None) -> dict:
         body["details"] = details
     return {
         "statusCode": status_code,
-        "headers": {"Content-Type": "application/json"},
+        # The CORS header too, so a browser app can read the error, a 403 included
+        "headers": {"Content-Type": "application/json", "Access-Control-Allow-Origin": "*"},
         "body": json.dumps(body),
     }

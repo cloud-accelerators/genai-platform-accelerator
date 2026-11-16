@@ -18,3 +18,28 @@ export interface SubmitReviewResult {
   reviewId: string;
   status: string;
 }
+
+/** The runtimes a use case can run on. */
+export const RUNTIMES = ['simple-rag', 'strands', 'pipeline'] as const;
+
+/**
+ * A use case from the registry. Callers who aren't administrators get only
+ * useCaseId, displayName, description, category, tags, runtime and active.
+ */
+export interface UseCase {
+  useCaseId: string;
+  runtime: (typeof RUNTIMES)[number];
+  displayName?: string;
+  description?: string;
+  category?: string;
+  tags?: string[];
+  systemPrompt?: string;
+  knowledgeIndexName?: string;
+  active?: boolean;
+  createdAt?: string;
+  createdBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+  /** Every other setting, such as pipeline, modelId or enableLlmJudge */
+  [setting: string]: unknown;
+}
