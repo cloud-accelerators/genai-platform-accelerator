@@ -115,3 +115,12 @@ def test_sources_defaults_to_empty_list_when_absent():
         handler.handler(event, _ctx())
     item = mock_table.put_item.call_args[1]["Item"]
     assert item["sources"] == []
+
+
+def test_keeps_the_conversation_the_answer_belongs_to():
+    import handler
+    mock_table = MagicMock()
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value = mock_table
+        handler.handler(_base_event(sessionId="sess-1"), _ctx())
+    assert mock_table.put_item.call_args[1]["Item"]["sessionId"] == "sess-1"

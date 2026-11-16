@@ -361,3 +361,47 @@ def test_a_bad_decision_body_gets_400_and_decides_nothing(raw_body, message):
     assert result["statusCode"] == 400
     assert json.loads(result["body"])["error"] == message
     table.update_item.assert_not_called()
+
+
+# ── The decision in the asker's conversation ──────────────────────────────────
+
+IN_A_CONVERSATION = {**SAMPLE_ITEM, "taskToken": "token-1", "requestId": "req-9", "sessionId": "sess-1"}
+
+
+def test_approval_is_shown_in_the_askers_conversation():
+    store = MagicMock()
+    with patch("handler.ConversationStore", return_value=store) as store_cls:
+        result, *_ = _approve(IN_A_CONVERSATION)
+    assert result["statusCode"] == 200
+    store_cls.assert_called_once_with("sess-1")
+    store.record_review.assert_called_once_with("req-9", "APPROVED", "Employees get 25 days.", "")
+
+
+def test_rejection_is_shown_with_the_reviewers_notes():
+    import handler
+    table = MagicMock()
+    table.get_item.return_value = {"Item": IN_A_CONVERSATION}
+    store = MagicMock()
+    with patch("handler.get_dynamodb_resource") as mock_db, patch("handler.get_s3_client"), \
+         patch("handler.get_sfn_client"), patch("handler.ConversationStore", return_value=store):
+        mock_db.return_value.Table.return_value = table
+        result = handler.handler(_event("PUT", review_id="rev-001",
+                                        body={"action": "reject", "reviewerNotes": "Policy changed in May"}), _ctx())
+    assert result["statusCode"] == 200
+    store.record_review.assert_called_once_with("req-9", "REJECTED", "", "Policy changed in May")
+
+
+def test_a_review_without_a_conversation_is_decided_as_before():
+    with patch("handler.ConversationStore") as store_cls:
+        result, *_ = _approve({**SAMPLE_ITEM, "taskToken": "token-1", "requestId": "req-9"})
+    assert result["statusCode"] == 200
+    store_cls.assert_not_called()
+
+
+def test_a_conversation_that_cant_be_updated_doesnt_undo_the_decision():
+    store = MagicMock()
+    store.record_review.side_effect = RuntimeError("DynamoDB unavailable")
+    with patch("handler.ConversationStore", return_value=store):
+        result, table, _, sfn = _approve(IN_A_CONVERSATION)
+    assert result["statusCode"] == 200
+    sfn.send_task_success.assert_called_once()

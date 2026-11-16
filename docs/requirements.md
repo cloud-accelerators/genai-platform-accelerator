@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.47 — 16-11-2026
+**Version:** 1.48 — 16-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -57,6 +57,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.45 | 16&#8209;11&#8209;2026 | Added FR-114 (more than one sign-in method per deployment); FR-48 widened from routing review emails to per-use-case reviewer groups that decide who sees and decides each use case's reviews, with no bypass for administrators |
 | 1.46 | 16&#8209;11&#8209;2026 | Added FR-115 (tools per use case) and FR-116 (bring your own agent container); FR-5 is Partial: a pipeline step can't run in the shared Strands container |
 | 1.47 | 16&#8209;11&#8209;2026 | Added FR-117 (conversations owned and listed per caller), Done: a session is one conversation, not one per user and use case, and only its owner can use it; FR-105's tests still to add no longer include exhausted budgets or one user's requests and sessions refused to another, which are tested |
+| 1.48 | 16&#8209;11&#8209;2026 | Added FR-118 (review decisions in the asker's conversation), Done; FR-Flow5 and the review state changes say where the asker sees the decision |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -64,7 +65,7 @@ Versions 1.0–1.4 record changes to the requirements before this document was w
 
 **Changing this document.** Bump the minor version and add a row when a requirement is added, removed or reprioritised, or a phase changes; a new ADR usually means one. A status change alone doesn't need a new version.
 
-**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-118; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
+**IDs.** Every requirement has a permanent ID, numbered in one sequence (FR-1, FR-2 … and NFR-1, NFR-2 …), with no phase in it. Its phase is the table it sits in: moving a requirement to another phase moves its row, and its ID stays. A new requirement takes the next free number, now FR-119; a removed one moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now) and its ID isn't reused.
 
 **Order.** Rows in every table are in ID order, so a new requirement is always the last row of its phase's table, and a requirement that changes phase goes to its place by ID in the new table. A change of priority doesn't move a row. The revision history names the IDs each version adds; [2. Phasing & Priorities](#2-phasing--priorities) says what comes first.
 
@@ -126,7 +127,7 @@ The flows are drawn as sequence diagrams in [Request flows](architecture/request
 
 **FR-Flow4 — Ask an agent (async).** For `strands` and `pipeline`, the user gets `202` and a `requestId` at once, then polls `GET /query/{requestId}` or receives the result on their WebSocket connection.
 
-**FR-Flow5 — Human review.** An answer scored below the threshold is escalated: the user is told an expert will review it, and the reviewers are notified. A reviewer approves, optionally with a corrected answer, or rejects; an approved correction is indexed into the use case's knowledge.
+**FR-Flow5 — Human review.** An answer scored below the threshold is escalated: the user is told an expert will review it, and the reviewers are notified. A reviewer approves, optionally with a corrected answer, or rejects; an approved correction is indexed into the use case's knowledge. The user sees the decision in their conversation: the approved answer, or that it couldn't be confirmed, with the reviewer's notes.
 
 **FR-Flow6 — Find and erase conversations.** A user lists their conversations with `GET /sessions`, reopens one with `GET /sessions/{sessionId}` to carry on, and deletes one with `DELETE /sessions/{sessionId}`.
 
@@ -183,8 +184,8 @@ Boundary rules:
 | Ask a question (sync) | Audit record written; without a `sessionId`, a new session record owned by the caller; conversation turn added; answer cached if it qualifies | Token usage counted against the budgets; metrics and traces emitted |
 | Ask a question (async) | Async result `RUNNING` → `COMPLETED`, `ESCALATED` or `FAILED` | The same as sync, run by the agent-execution workflow; the result is pushed to the caller's WebSocket connection if given |
 | Answer escalated | Review record `PENDING`; human review workflow waiting | Expert notification email |
-| Review approved | Review `RESOLVED`; workflow `SUCCEEDED` | Correction saved and indexed into the use case's knowledge; outcome notification to subscribed users |
-| Review rejected | Review `RESOLVED`; workflow `SUCCEEDED` | Outcome notification; no correction |
+| Review approved | Review `RESOLVED`; workflow `SUCCEEDED`; the asker's conversation shows the approved answer | Correction saved and indexed into the use case's knowledge; outcome notification to subscribed users |
+| Review rejected | Review `RESOLVED`; workflow `SUCCEEDED`; the asker's conversation says the answer couldn't be confirmed, with the reviewer's notes | Outcome notification; no correction |
 | Delete a session | The session's record and conversation turns, and the caller's AgentCore Memory events and extracted memories for it, deleted | Audit records and reviews of its answers stay ([what an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes)) |
 
 ## 7. Functional Requirements
@@ -252,6 +253,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-83 | Use case access control | **Must:** let administrators limit each use case to the users or groups allowed to use it, enforced on every query, in every auth mode. **Why:** any signed-in user can query any use case, so anyone with an account can ask the HR, legal or finance assistant and get answers drawn from documents meant for others. **Gap:** nothing in the registry restricts a use case. Designed in [ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md): an `allowedGroups` field, required on every use case (`["*"]` opens it to every signed-in caller, so a use case is open only on purpose; use cases registered before it count as open), checked by the router before the cache and, for a pipeline, on every step; the registry lists only the use cases a caller may ask, and administrators get no bypass. Builds on the groups FR-36 adds. | High | Not&nbsp;started |
 | FR-88 | Capacity settings and service quotas | **Must:** make every capacity limit the platform sets a configuration field with a documented default, and document the AWS quotas a deployment needs for its expected load, with how to work them out. **Why:** the REST stage throttle (100 requests a second, burst 200) and the API-key usage plan are hardcoded, and the AWS WAF rule blocks an IP after 1,000 requests in 5 minutes. A customer portal or app backend calling the API from one IP is blocked at about 3 requests a second. A sync query also keeps two or three Lambdas running for its whole duration, and the account's Lambda concurrency (1,000 by default, often lower in new accounts) and Bedrock tokens-per-minute quotas run out well before the API does, as unexplained throttling. **Gap:** add config fields for the stage throttle, the usage plan and the WAF per-IP limit, with an option to exempt or separately limit a trusted backend; add the quotas to the [design envelope](design-envelope.md)'s prerequisites with the load arithmetic; optionally reserve concurrency for the runtime router. Quota increases are self-serve through Service Quotas. | High | Not&nbsp;started |
 | FR-117 | Conversations owned and listed per caller | **Must:** make each conversation its own session, owned by the caller who started it, and let callers list, reopen and delete their conversations. **Why:** a session was one per user and use case, worked out from their IDs, so a client's "New conversation" didn't start a fresh one and the model still saw the earlier turns; the router accepted any session ID without checking whose it was; and nothing let a user find a past conversation. A question without a `sessionId` now starts a new session, and each session has a record naming its owner and use case, checked on every question; `GET /sessions` lists the caller's conversations, most recently used first, and `GET /sessions/{sessionId}` returns one's turns. Someone else's session is `404` on every route, and a session can't move to another use case. The example chat app lists conversations in its sidebar, reopens them and deletes them. | High | Done |
+| FR-118 | Review decisions in the asker's conversation | **Must:** show a reviewer's decision to the user who asked, in their conversation. **Why:** an answer sent for review told the user an expert would reply, but the decision only reached them by email, and only if an operator had subscribed them; the chat showed "in review" for ever. The conversation also kept the unchecked draft, which follow-up questions built on, and an escalated `simple-rag` answer wasn't kept at all. An answer sent for review is now kept as what the user was told, marked `PENDING`; the review records its conversation; and the decision replaces it with the approved answer, or says it couldn't be confirmed, with the reviewer's notes. Clients read it with `GET /sessions/{sessionId}`; the example chat app checks every 30 seconds while an answer waits, and on reopening. Not pushed by WebSocket: a review can outlast any connection. | High | Done |
 
 ### Phase C — Architecture improvements
 

@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    ESCALATED_ANSWER,
     SESSION_ID_PATTERN,
     AgentCoreMemoryStore,
     ConversationStore,
@@ -52,6 +53,7 @@ from utils import (
     logger,
     metrics,
     require_platform_user,
+    save_turn,
     success,
     tracer,
     write_audit_record,
@@ -250,18 +252,6 @@ def _effective_flags(use_case: dict, global_flags: dict) -> dict:
     }
 
 
-def _save_turn(conv_store: ConversationStore | None, memory_store: AgentCoreMemoryStore,
-               session_id: str | None, user_id: str, query: str, answer: str) -> None:
-    """Add the question and answer to the conversation, when the use case keeps one."""
-    if not conv_store:
-        return
-    with tracer.provider.in_subsegment("save-conversation"):
-        conv_store.append("user",      query)
-        conv_store.append("assistant", answer)
-    if memory_store.is_enabled() and session_id:
-        memory_store.store_event(session_id, user_id, query, answer)
-
-
 @tracer.capture_lambda_handler
 @logger.inject_lambda_context(log_event=False)
 @metrics.log_metrics(capture_cold_start_metric=True)
@@ -456,8 +446,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 if connection_id and os.environ.get("WS_CALLBACK_URL"):
                     _push_ws_result(connection_id, os.environ["WS_CALLBACK_URL"], cached_payload)
                 # Keep it in the conversation, so a follow-up has the context
-                _save_turn(conv_store, memory_store, session_id, user_id,
-                           query, cache_result["answer"])
+                save_turn(conv_store, memory_store, session_id, user_id,
+                           query, cache_result["answer"], request_id)
                 return success(cached_payload)
             metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
 
@@ -565,9 +555,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # ── 8. Record token usage ────────────────────────────────────────────
         _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
 
-        # ── 9. Store conversation turn ───────────────────────────────────────
-        if answer and not guardrail_intervened:
-            _save_turn(conv_store, memory_store, session_id, user_id, query, answer)
+        # The conversation turn is saved once the judge has decided whether the
+        # answer goes to review (step 11, or step 13 when it doesn't)
+        keep_turn = bool(answer) and not guardrail_intervened
 
         # ── 10. LLM-as-Judge ─────────────────────────────────────────────────
         # An answer the judge didn't score (judge off, or blocked by the
@@ -628,6 +618,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 with tracer.provider.in_subsegment("start-hitl-sfn"):
                     _start_sfn(hitl_sfn_arn, {
                         "requestId":      request_id,
+                        "sessionId":      session_id or "",
                         "userId":         user_id,
                         "useCaseId":      use_case_id,
                         "runtime":        runtime,
@@ -640,18 +631,20 @@ def handler(event: dict, context: LambdaContext) -> dict:
             else:
                 # Fallback: direct Lambda call if SFN not yet deployed
                 _invoke(os.environ["QUALITY_EXCEPTION_FN"], {
-                    "requestId": request_id, "userId": user_id,
+                    "requestId": request_id, "sessionId": session_id or "", "userId": user_id,
                     "useCaseId": use_case_id, "runtime": runtime,
                     "query": query, "draftAnswer": answer,
                     "judgeScore": judge_score, "judgeReasoning": judge_reasoning,
                     "sources": sources,
                 })
             write_audit_record({**audit_record, "escalated": True})
+            if keep_turn:
+                save_turn(conv_store, memory_store, session_id, user_id, query, answer,
+                           request_id, in_review=True)
             return success({
                 "requestId": request_id, "useCaseId": use_case_id,
                 "sessionId": session_id,
-                "answer": ("Your question has been escalated for expert review. "
-                           "You will receive a verified answer shortly."),
+                "answer": ESCALATED_ANSWER,
                 "escalated": True, "estimatedResponseTime": "15 minutes",
             })
 
@@ -665,6 +658,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "sources": sources, "judgeScore": judge_score,
                 "namespace": use_case_id,
             })
+
+        if keep_turn:
+            save_turn(conv_store, memory_store, session_id, user_id, query, answer, request_id)
 
         # ── 13. Audit log ─────────────────────────────────────────────────────
         if not guardrail_intervened:

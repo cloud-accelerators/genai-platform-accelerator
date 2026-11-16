@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    ESCALATED_ANSWER,
     AgentCoreMemoryStore,
     ConversationStore,
     CostEnforcer,
@@ -41,6 +42,7 @@ from utils import (
     knowledge_index,
     logger,
     metrics,
+    save_turn,
     tracer,
     write_audit_record,
 )
@@ -148,18 +150,15 @@ def handler(event: dict, context: LambdaContext) -> dict:
     # ── 1. Record token usage ────────────────────────────────────────────────
     _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
 
-    # ── 2. Store conversation turn ───────────────────────────────────────────
+    # ── 2. Conversation turn ─────────────────────────────────────────────────
+    # Saved once the judge has decided whether the answer goes to review
+    conv_store = None
     if flags["enableConversationMemory"] and session_id and answer and not guardrail_intervened:
         conv_store = ConversationStore(
             session_id=session_id,
             max_turns=int(os.environ.get("MAX_CONVERSATION_TURNS", "20")),
         )
-        with tracer.provider.in_subsegment("save-conversation"):
-            conv_store.append("user",      query)
-            conv_store.append("assistant", answer)
-        memory_store = AgentCoreMemoryStore()
-        if memory_store.is_enabled():
-            memory_store.store_event(session_id, user_id, query, answer)
+    memory_store = AgentCoreMemoryStore() if conv_store else None
 
     # ── 3. LLM-as-Judge ─────────────────────────────────────────────────────
     # An answer the judge didn't score (judge off, or blocked by the guardrail)
@@ -219,6 +218,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 stateMachineArn=hitl_sfn_arn,
                 input=json.dumps({
                     "requestId":      request_id,
+                    "sessionId":      session_id or "",
                     "userId":         user_id,
                     "useCaseId":      use_case_id,
                     "runtime":        runtime,
@@ -231,16 +231,16 @@ def handler(event: dict, context: LambdaContext) -> dict:
             )
 
         write_audit_record({**audit_record, "escalated": True})
-        escalated_answer = ("Your question has been escalated for expert review. "
-                            "You will receive a verified answer shortly.")
+        save_turn(conv_store, memory_store, session_id, user_id, query, answer,
+                  request_id, in_review=True)
         _write_result(request_id, "ESCALATED", user_id,
                       useCaseId=use_case_id, sessionId=session_id or "",
-                      answer=escalated_answer,
+                      answer=ESCALATED_ANSWER,
                       escalated=True)
         if connection_id and ws_callback_url:
             _push_ws_result(connection_id, ws_callback_url, {
                 "requestId": request_id, "status": "ESCALATED",
-                "answer": escalated_answer, "escalated": True,
+                "answer": ESCALATED_ANSWER, "escalated": True,
             })
         return {"requestId": request_id, "status": "ESCALATED"}
 
@@ -254,6 +254,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "sources": sources, "judgeScore": judge_score,
             "namespace": use_case_id,
         })
+
+    save_turn(conv_store, memory_store, session_id, user_id, query, answer, request_id)
 
     # ── 6. Audit log ─────────────────────────────────────────────────────────
     metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)

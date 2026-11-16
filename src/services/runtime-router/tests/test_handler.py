@@ -374,7 +374,14 @@ def test_normal_answer_is_still_judged_and_escalated(monkeypatch):
     assert body["escalated"] is True   # score 5 is below the use case's threshold of 6
     assert os.environ["LLM_JUDGE_FN"] in [fn for fn, _ in calls["invoked"]]
     assert len(calls["sfn"]) == 1
-    calls["conv_store"].append.assert_called()
+    # The conversation keeps what the caller was told, waiting for review, not the draft
+    from utils import ESCALATED_ANSWER
+    appended = [c.args for c in calls["conv_store"].append.call_args_list]
+    assert appended[0] == ("user", "how much leave?")
+    assert appended[1][:2] == ("assistant", ESCALATED_ANSWER)
+    assert appended[1][2]["review"] == "PENDING" and appended[1][2]["requestId"] == body["requestId"]
+    # The review knows the conversation, so its decision can be shown there
+    assert calls["sfn"][0]["sessionId"] == body["sessionId"]
     # Escalated requests are audited too, with the model's answer and the session
     assert len(calls["audit"]) == 1
     assert calls["audit"][0]["escalated"] is True
@@ -500,7 +507,7 @@ def test_cached_answer_is_kept_in_the_conversation(monkeypatch):
     result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
 
     assert json.loads(result["body"])["cached"] is True
-    appended = [c.args for c in calls["conv_store"].append.call_args_list]
+    appended = [c.args[:2] for c in calls["conv_store"].append.call_args_list]
     assert appended == [("user", "how much leave?"), ("assistant", "25 days.")]
 
 def _cache_test(monkeypatch, judge: dict) -> list:
@@ -683,3 +690,13 @@ def test_a_pipeline_request_carries_the_deployment_defaults_for_its_steps(monkey
     if carries:
         # The circuit breaker's current model, so a step without its own follows a failover
         assert sfn_input["deploymentDefaults"]["modelId"] == _circuit_ok()["activeModel"]
+
+
+def test_an_answer_that_isnt_escalated_is_kept_with_its_request_id(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    body = json.loads(handler.handler(_api_event("how much leave?", "rag-case"), _ctx())["body"])
+    assert body.get("escalated") is not True
+    assistant = calls["conv_store"].append.call_args_list[1].args
+    assert assistant[:2] == ("assistant", "25 days.")
+    assert assistant[2] == {"requestId": body["requestId"], "review": None}

@@ -664,6 +664,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.hitlTable.grantReadWriteData(hitlReviewApiFn);
     fo.metricsTable.grantReadWriteData(hitlReviewApiFn);
     fo.feedbackBucket.grantPut(hitlReviewApiFn, "corrections/*");   // approved corrections for the feedback loop
+    // Shows each decision in the asker's conversation
+    fo.conversationTable.grantReadWriteData(hitlReviewApiFn);
     hitlReviewApiFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "SfnTaskToken",
       actions: ["states:SendTaskSuccess", "states:SendTaskFailure"],

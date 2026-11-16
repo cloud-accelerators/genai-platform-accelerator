@@ -7,6 +7,10 @@ HITL Review API Lambda — REST endpoints for human reviewers.
 
 Only reviewers (reviewerGroups) and administrators may use these routes, and no
 one, administrators included, may decide a review of their own question (ADR-023).
+
+A decision is also shown in the asker's conversation: the answer that waited
+for review becomes the approved answer, or says it couldn't be confirmed, with
+the reviewer's notes, so a chat app can show it when the asker looks again.
 """
 
 import json
@@ -20,7 +24,10 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
 from utils import (
+    REVIEW_APPROVED,
+    REVIEW_REJECTED,
     REVIEWER,
+    ConversationStore,
     caller_id,
     error,
     get_dynamodb_resource,
@@ -36,6 +43,24 @@ from utils import (
 
 # How long after a review is created its workflow may still be saving the task token
 _TOKEN_WAIT_SECONDS = 300
+
+
+@tracer.capture_method
+def _show_in_conversation(item: dict, status: str, answer: str, notes: str) -> None:
+    """Show the decision in the asker's conversation.
+
+    It never undoes the decision: a conversation that's gone (expired, erased,
+    or a question asked without one) just has nothing to show it in.
+    """
+    session_id, request_id = item.get("sessionId"), item.get("requestId")
+    if not session_id or not request_id:
+        return
+    try:
+        shown = ConversationStore(session_id).record_review(request_id, status, answer, notes)
+        logger.info("review_shown_in_conversation", extra=dict(shown=shown))
+    except Exception:
+        logger.exception("review_not_shown_in_conversation")
+        metrics.add_metric("HITLConversationUpdateFailed", MetricUnit.Count, 1)
 
 
 def _age_seconds(item: dict) -> float:
@@ -97,6 +122,8 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
 
     now        = datetime.now(UTC).isoformat()
     new_status = "APPROVED" if action == "approve" else "REJECTED"
+    conversation_status = REVIEW_APPROVED if action == "approve" else REVIEW_REJECTED
+    notes = body.get("reviewerNotes", "") or ""
 
     table.update_item(
         Key={"reviewId": review_id},
@@ -187,6 +214,7 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
                 # won't be told. The decision and any correction still stand.
                 logger.warning("hitl_review_window_expired", extra=dict(review_id=review_id))
                 metrics.add_metric("HITLDecidedAfterTimeout", MetricUnit.Count, 1)
+                _show_in_conversation(item, conversation_status, approved_answer, notes)
                 return success({"reviewId": review_id, "status": new_status,
                                 "userNotified": False,
                                 "note": "The review window had expired, so the user wasn't notified."})
@@ -200,6 +228,7 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
         _release(table, review_id, new_status)
         return error("The review could not be completed and nothing was applied. Try again.", 500)
 
+    _show_in_conversation(item, conversation_status, approved_answer, notes)
     logger.info("hitl_review_submitted",
                 extra=dict(review_id=review_id, action=action, reviewer=reviewer_id))
     return success({"reviewId": review_id, "status": new_status})

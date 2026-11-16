@@ -141,6 +141,7 @@ def test_low_judge_score_triggers_hitl_escalation(monkeypatch):
     mock_sfn.start_execution.assert_called_once()
     sfn_input = json.loads(mock_sfn.start_execution.call_args[1]["input"])
     assert sfn_input["requestId"] == "req-001"
+    assert sfn_input["sessionId"] == "session-abc"
     assert sfn_input["judgeScore"] == 1
 
 
@@ -347,3 +348,23 @@ def test_async_answer_that_doesnt_answer_is_not_cached(monkeypatch):
 def test_async_real_answer_is_cached_under_its_use_case(monkeypatch):
     stores = _stores_for(monkeypatch, {"score": 5, "reasoning": "ok", "answersQuestion": True})
     assert len(stores) == 1 and stores[0]["namespace"] == "hr-assistant"
+
+
+def test_an_escalated_answer_is_kept_as_waiting_for_review_not_as_the_draft(monkeypatch):
+    import handler
+    from utils import ESCALATED_ANSWER
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _judge_fail())
+    conv = MagicMock()
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.get_sfn_client"), \
+         patch("handler.ConversationStore", return_value=conv), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = True
+        handler.handler(_base_event(), _ctx())
+    appended = [c.args for c in conv.append.call_args_list]
+    assert appended[0] == ("user", "What is the parental leave policy?")
+    assert appended[1] == ("assistant", ESCALATED_ANSWER, {"requestId": "req-001", "review": "PENDING"})
+    # Nothing is learned from a draft nobody has checked
+    mock_mem.return_value.store_event.assert_not_called()

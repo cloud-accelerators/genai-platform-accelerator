@@ -32,6 +32,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     item = {
         "reviewId":       review_id,
         "requestId":      event.get("requestId"),
+        # The conversation the answer belongs to, so the decision can be shown there
+        "sessionId":      event.get("sessionId") or "",
         "userId":         event.get("userId"),
         "useCaseId":      event.get("useCaseId"),
         "query":          event.get("query"),

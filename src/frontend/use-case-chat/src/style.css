@@ -332,6 +332,9 @@ body {
 .meta--score-low  { background: #fee2e2; color: #b91c1c; }
 .meta--cache      { background: #ede9fe; color: #6d28d9; }
 .meta--hitl       { background: #fff7ed; color: #c2410c; }
+.meta--reviewed   { background: #dcfce7; color: #15803d; }
+.meta--rejected   { background: #fee2e2; color: #b91c1c; }
+.reviewer-notes   { margin-top: 8px; font-size: 12px; color: var(--text-muted); font-style: italic; }
 .meta--id         { background: #f3f4f6; color: var(--text-muted); font-family: monospace; font-size: 10px; }
 
 /* ── Thinking animation ───────────────────────────────────────────────────── */
