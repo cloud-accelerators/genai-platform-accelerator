@@ -42,6 +42,8 @@ sequenceDiagram
     PV-->>RR: safe (Rekognition + Comprehend checks passed)
     RR->>UCR: get_use_case(useCaseId)
     UCR-->>RR: {runtime, systemPrompt, knowledgeIndexName, ...}
+    RR->>DDB: the session: check it's the caller's, or start a new one; load its turns (conversations)
+    DDB-->>RR: earlier turns (none in a new conversation)
     RR->>SC: lookup(useCaseId:hash(query))
     SC-->>RR: cache miss
     RR->>SR: invoke(query, modelId, systemPrompt, sessionId?)
@@ -55,14 +57,15 @@ sequenceDiagram
     RR->>LJ: validate(query, answer, sources)
     LJ-->>RR: {score: 4, passed: true}
     RR->>SC: store(useCaseId:hash(query), answer)
+    RR->>DDB: save the question and answer to the conversation
     RR->>DDB: write audit record (genai-accelerator-metrics)
     RR-->>GW: {requestId, answer, sources, judgeScore, sessionId}
     GW-->>C: 200 OK
 ```
 
-**Cache hit:** if step 11 returns a hit (cosine similarity ≥ `similarityThreshold`), steps 12–21 are skipped and the cached answer is returned directly. It's still added to the conversation, so a follow-up question keeps its context. A question in a conversation that already has turns skips the cache, so its answer can use that context.
+**Cache hit:** if step 14 returns a hit (cosine similarity ≥ `similarityThreshold`), steps 15–25 are skipped and the cached answer is returned directly. It's still added to the conversation, so a follow-up question keeps its context. A question in a conversation that already has turns skips the cache, so its answer can use that context.
 
-**Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN (see section 4 below), writes the audit record with `escalated: true` and the model's draft as `answer`, and returns an escalation message instead of the draft. The async post-processor does the same for the agent runtimes.
+**Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN (see section 4 below), writes the audit record with `escalated: true` and the model's draft as `answer`, and returns an escalation message instead of the draft. The conversation keeps that message, marked as waiting for review, not the draft; the reviewer's decision replaces it later (section 4). The async post-processor does the same for the agent runtimes.
 
 **Guardrail block:** if Bedrock stops the reply because the guardrail intervened, simple-rag returns `guardrailIntervened: true` and the router skips the judge, HITL, cache write and conversation history. It still records token usage and writes the audit record, and returns the guardrail's blocked message with `judgeScore: null`.
 
@@ -89,16 +92,16 @@ sequenceDiagram
     Note over RR: circuit-breaker · cost-enforcer · pre-validation · registry lookup (same as sync)
     C->>GW: POST /query {query, useCaseId}
     GW->>RR: invoke
-    RR->>SFN: StartExecution({requestId, query, useCaseId, modelId})
-    RR-->>GW: {requestId, status: "PENDING"}
+    RR->>SFN: StartExecution({requestId, query, useCaseId, sessionId, modelId})
+    RR-->>GW: {requestId, sessionId, status: "running"}
     GW-->>C: 202 Accepted
 
     loop Poll until COMPLETED, ESCALATED or FAILED
         C->>GW: GET /query/{requestId}
         GW->>QS: invoke
         QS->>DDB: get(requestId)
-        DDB-->>QS: {status: PENDING}
-        QS-->>C: 200 {status: PENDING}
+        DDB-->>QS: {status: RUNNING}
+        QS-->>C: 202 {status: RUNNING}
     end
 
     SFN->>AD: DispatchAgent task (12-min Lambda timeout)
@@ -109,6 +112,7 @@ sequenceDiagram
     SFN->>AP: PostProcess task
     AP->>LJ: validate(query, answer, sources)
     LJ-->>AP: {score, passed}
+    Note over AP: saves the question and answer to the conversation
     AP->>DDB: write {requestId, status: COMPLETED, answer, sources, judgeScore}
     AP-->>SFN: task success
 
@@ -219,13 +223,15 @@ sequenceDiagram
     participant Expert as Human Expert
     participant HRU as HITL Review UI
     participant HAPI as hitl-review-api
+    participant CONV as DynamoDB (conversations)
     participant User as Original User
 
     Note over RR: judgeScore < judgeConfidenceThreshold
-    RR->>SFN: StartExecution({requestId, query, answer, sources, reviewId})
+    RR->>CONV: save the escalation message, review PENDING
+    RR->>SFN: StartExecution({requestId, sessionId, query, draftAnswer, sources})
 
     SFN->>QE: WriteHitlRecord
-    QE->>DDB: write {reviewId, query, answer, status: PENDING}
+    QE->>DDB: write {reviewId, requestId, sessionId, query, draftAnswer, status: PENDING}
     QE-->>SFN: {reviewId}
 
     SFN->>HN: NotifyExpertAndWait — stores task token, starts 24 h timeout
@@ -239,11 +245,13 @@ sequenceDiagram
     Expert->>HRU: Submit decision (approve with the final answer, or reject)
     HRU->>HAPI: PUT /hitl/{reviewId} {action, correctedAnswer, reviewerNotes?}
     HAPI->>SFN: SendTaskSuccess(taskToken, {action, correctedAnswer, reviewerNotes})
+    HAPI->>CONV: replace the escalation message: the approved answer, or "couldn't confirm", with the notes
+    User->>CONV: sees the decision when the chat app reads the conversation (GET /sessions/{sessionId})
 
     Note over SFN: ▶ Resumed
 
     SFN->>HN: NotifyUser (outcome)
-    HN->>User: Email — approved response or corrected answer
+    HN->>User: Email — approved response or corrected answer (subscribed users only)
 
     SFN-->>SFN: Done (HitlReviewApproved or HitlReviewRejected)
 ```

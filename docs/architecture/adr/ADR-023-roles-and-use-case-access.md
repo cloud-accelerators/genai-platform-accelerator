@@ -171,6 +171,7 @@ Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCI
 - **`principalGroups` also matches the exact caller ID**, so a key may name one role session as well as a role. A role ARN with a path is refused at deploy time, because requests carry the role's name but not its path, so it could never match.
 - **Lambda error responses now carry the CORS header**, as successful ones did, so a browser app can read a `403` and say why.
 - **The example reviewer UI became an admin console**: a Reviews tab for reviewers and a Use cases tab for administrators, shown by the user's groups, with the API still deciding.
+- **Later routes (16-11-2026):** `GET /sessions` and `GET /sessions/{sessionId}`, a caller's own conversations, are behind `userGroups` like asking a question; erasing one still isn't. Each session is owned by the caller who started it, and someone else's is `404` on every route (FR-117).
 
 ## Consequences
 

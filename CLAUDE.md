@@ -254,7 +254,7 @@ Key values:
 
 ## Adding a new use case
 
-Register at runtime (no CDK deploy needed):
+Register at runtime (no CDK deploy needed), with an administrator's token, or in the admin console's Use cases tab:
 ```bash
 curl -X POST https://{api}/registry \
   -H "Authorization: Bearer {token}" \
