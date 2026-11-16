@@ -73,7 +73,7 @@ export interface StrandsUseCaseProps extends UseCaseListingProps {
    */
   knowledgeIndexName?: string;
 
-  /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
+  /** Score threshold 1–6. Below this value escalates to HITL; 6 escalates every answer. Defaults to 3. */
   judgeConfidenceThreshold?: number;
 
   /**

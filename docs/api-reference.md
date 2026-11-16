@@ -169,7 +169,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `pipeline` | list of `{stepId, useCaseId, description}` | — | `pipeline` only: the steps, in order ([building a pipeline](guides/building-use-cases.md#building-a-pipeline-use-case)). Each `useCaseId` must be a registered use case that isn't a pipeline, and each `stepId` unique, or the request gets `400` |
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
 | `judgeGroundingMode` | `grounded` \| `coherence` | `grounded` | How strictly the judge checks answers ([grounding modes](guides/building-use-cases.md#grounding-modes)) |
-| `judgeConfidenceThreshold` | whole number, 1–6 | `judgeConfidenceThreshold` | The lowest score the use case accepts ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
+| `judgeConfidenceThreshold` | whole number, 1–6 | `judgeConfidenceThreshold` | The lowest score the use case accepts; 6 sends every answer to human review ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
 | `judgePromptId`, `judgePromptVersion` | string | —, `"1"` | A [custom judge prompt](guides/building-use-cases.md#per-use-case-judge-prompts) |
 | `enableSemanticCache` | boolean | `true` | Answer repeat questions from the semantic cache |

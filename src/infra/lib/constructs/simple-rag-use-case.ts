@@ -41,7 +41,7 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps {
   promptVersion?: string;
   /** How strictly the judge checks answers. Defaults to "grounded". */
   judgeGroundingMode?: JudgeGroundingMode;
-  /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
+  /** Score threshold 1–6. Below this value escalates to HITL; 6 escalates every answer. Defaults to 3. */
   judgeConfidenceThreshold?: number;
   /** Run the LLM-as-Judge on the answers. Defaults to true. */
   enableLlmJudge?: boolean;

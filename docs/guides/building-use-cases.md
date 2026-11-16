@@ -398,7 +398,7 @@ All three constructs take the same props for the judge, human review and the sem
 |---|---|---|---|
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer. Turn it off for agents that use more than their knowledge base ([which settings to use](#which-settings-to-use)) |
 | `judgeGroundingMode` | `"grounded"` \| `"coherence"` | `"grounded"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers |
-| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–5: an answer scored below it goes to human review |
+| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–6: an answer scored below it goes to human review; 6 sends every answer |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the confidence threshold to human review ([when an answer goes to human review](#when-an-answer-goes-to-human-review)) |
 | `judgePromptId`, `judgePromptVersion` | string | — | A [custom judge prompt](#per-use-case-judge-prompts) in Bedrock Prompt Management |
 | `enableSemanticCache` | boolean | `true`; `false` on `StrandsUseCase` | Answer repeat questions from the [semantic cache](../configuration.md#semantic-cache). Turn it off when answers depend on tool calls, live data or memory |
@@ -591,6 +591,7 @@ The confidence threshold is the lowest score a use case accepts. With human revi
 | `3` (default) | Answers scored 1–2 | General information, low-stakes Q&A |
 | `4` | Answers scored 1–3: anything beyond trivial paraphrasing, or that only partly answers | HR, policy, internal knowledge |
 | `5` | Answers scored 1–4: anything not fully supported, or with gaps in its answer | Legal, compliance, regulated content |
+| `6` | Every answer goes to review, since no score reaches 6 | Checking human review works, and use cases where a person approves every answer before it's sent |
 
 ### When an answer goes to human review
 

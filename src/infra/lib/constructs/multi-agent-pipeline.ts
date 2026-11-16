@@ -32,7 +32,7 @@ export interface MultiAgentPipelineProps extends UseCaseListingProps {
    * chunks every step retrieved. Defaults to "grounded".
    */
   judgeGroundingMode?: JudgeGroundingMode;
-  /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
+  /** Score threshold 1–6. Below this value escalates to HITL; 6 escalates every answer. Defaults to 3. */
   judgeConfidenceThreshold?: number;
   /**
    * Run the LLM-as-Judge on the pipeline's final answer. Defaults to true. The steps' own
