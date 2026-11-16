@@ -27,11 +27,12 @@ def test_validate_invalid_runtime():
 def test_validate_rejects_the_removed_bedrock_agent_runtime():
     # bedrock-agent was removed (ADR-020)
     from handler import _validate
-    err = _validate({
-        "useCaseId": "uc-test", "runtime": "bedrock-agent",
-        "bedrockAgentId": "abc", "bedrockAgentAliasId": "def",
-    })
+    err = _validate({"useCaseId": "uc-test", "runtime": "bedrock-agent"})
     assert err == "runtime must be one of: pipeline, simple-rag, strands"
+    # Its fields are gone too, so they're refused rather than stored
+    err = _validate({"useCaseId": "uc-test", "runtime": "strands",
+                     "bedrockAgentId": "abc", "bedrockAgentAliasId": "def"})
+    assert err.startswith("unknown fields: bedrockAgentAliasId, bedrockAgentId.")
 
 def test_validate_strands_without_fn_uses_agentcore():
     # No strandsAgentFunctionName: the use case runs in the AgentCore container
@@ -670,4 +671,71 @@ def test_required_settings_cant_be_removed(monkeypatch, field):
     result = handler.update_use_case("hr-assistant", {field: None}, "admin-user")
     assert result["statusCode"] == 400
     assert f"{field} can't be removed" in json.loads(result["body"])["error"]
+    mock_table.update_item.assert_not_called()
+
+
+
+# ── Every field checked, unknown fields refused ───────────────────────────────
+
+@pytest.mark.parametrize(("field", "value", "message"), [
+    ("enableLlmJudge", "false", "enableLlmJudge must be true or false"),
+    ("enableSemanticCache", 0, "enableSemanticCache must be true or false"),
+    ("enableHitlEscalation", "no", "enableHitlEscalation must be true or false"),
+    ("active", "true", "active must be true or false"),
+    ("judgeConfidenceThreshold", 7, "judgeConfidenceThreshold must be a whole number from 1 to 6"),
+    ("judgeConfidenceThreshold", "3", "judgeConfidenceThreshold must be a whole number from 1 to 6"),
+    ("judgeConfidenceThreshold", 0, "judgeConfidenceThreshold must be a whole number from 1 to 6"),
+    ("ragTopK", 0, "ragTopK must be a whole number, 1 or more"),
+    ("ragTopK", "5", "ragTopK must be a whole number, 1 or more"),
+    ("tags", "hr", "tags must be a list of strings"),
+    ("tags", ["hr", 3], "tags must be a list of strings"),
+    ("displayName", "", "displayName must be a non-empty string"),
+    ("description", 5, "description must be a string"),
+    ("systemPrompt", ["You are"], "systemPrompt must be a string"),
+    ("modelId", "", "modelId must be a non-empty string"),
+    ("guardrailId", 12, "guardrailId must be a non-empty string"),
+    ("promptId", "", "promptId must be a non-empty string"),
+    ("strandsAgentFunctionName", None, None),   # null: a removal on PUT, not a type error
+])
+def test_every_field_is_type_checked(field, value, message):
+    from handler import _validate
+    assert _validate({"useCaseId": "uc-test", "runtime": "strands", field: value}) == message
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("judgeConfidenceThreshold", 1), ("judgeConfidenceThreshold", 6), ("ragTopK", 5),
+    ("tags", []), ("tags", ["hr"]), ("description", ""), ("category", ""), ("systemPrompt", ""),
+    ("strandsAgentFunctionName", ""), ("enableLlmJudge", False),
+])
+def test_valid_values_are_accepted(field, value):
+    from handler import _validate
+    assert _validate({"useCaseId": "uc-test", "runtime": "strands", field: value}) is None
+
+
+def test_a_misspelt_field_is_refused_not_ignored(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"judgeGroundingmode": "coherence"}, "admin-user")
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"].startswith("unknown field: judgeGroundingmode.")
+    mock_table.update_item.assert_not_called()
+
+
+def test_fields_read_back_from_the_registry_are_accepted_but_not_stored(monkeypatch):
+    # A client may send back what it read; the registry sets these itself
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"description": "New", "createdBy": "someone",
+                                                      "updatedAt": "2020-01-01"}, "admin-user")
+    assert result["statusCode"] == 200
+    assert "someone" not in mock_table.update_item.call_args.kwargs["ExpressionAttributeValues"].values()
+
+
+def test_a_change_is_type_checked_too(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"enableLlmJudge": "false"}, "admin-user")
+    assert result["statusCode"] == 400
+    result = handler.update_use_case("hr-assistant", {"runtime": "bedrock-agent"}, "admin-user")
+    assert result["statusCode"] == 400
     mock_table.update_item.assert_not_called()

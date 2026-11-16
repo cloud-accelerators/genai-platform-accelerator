@@ -173,6 +173,75 @@ def _validate_settings(body: dict) -> str | None:
                 return f"{name} {problem}"
     return None
 
+
+def _string(value) -> str | None:
+    return None if isinstance(value, str) else "must be a string"
+
+
+def _string_list(value) -> str | None:
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return None
+    return "must be a list of strings"
+
+
+def _whole_from_to(lowest: int, highest: int):
+    def check(value) -> str | None:
+        if isinstance(value, bool) or not isinstance(value, int) or not lowest <= value <= highest:
+            return f"must be a whole number from {lowest} to {highest}"
+        return None
+    return check
+
+
+# Every field the registry accepts, with its check. useCaseId, runtime, pipeline,
+# knowledgeIndexName, vectorStoreBackend and judgeGroundingMode have checks of
+# their own, which need more than the value.
+FIELD_CHECKS = {
+    "displayName":              _text,
+    "description":              _string,
+    "category":                 _string,
+    "tags":                     _string_list,
+    "systemPrompt":             _string,
+    "promptId":                 _text,
+    "promptVersion":            _text,
+    "judgePromptId":            _text,
+    "judgePromptVersion":       _text,
+    "modelId":                  _text,
+    "guardrailId":              _text,
+    "strandsAgentFunctionName": _string,           # empty: the shared Strands container
+    "ragTopK":                  _whole(1),
+    "judgeConfidenceThreshold": _whole_from_to(1, 6),  # 6 sends every answer to review
+    "enableSemanticCache":      _boolean,
+    "enableLlmJudge":           _boolean,
+    "enableHitlEscalation":     _boolean,
+    "active":                   _boolean,
+    **OPTIONAL_SETTINGS,
+}
+_CHECKED_ELSEWHERE = {"useCaseId", "runtime", "pipeline", "knowledgeIndexName",
+                      "vectorStoreBackend", "judgeGroundingMode"}
+# Set by the registry; accepted in a request, so a client can send back what it
+# read, but never stored from one
+READ_ONLY_FIELDS = {"createdAt", "createdBy", "createdByName", "updatedAt", "updatedBy", "updatedByName"}
+KNOWN_FIELDS = set(FIELD_CHECKS) | _CHECKED_ELSEWHERE | READ_ONLY_FIELDS
+
+
+def _validate_fields(body: dict) -> str | None:
+    """Reject a field the registry doesn't know, or one with the wrong type or range.
+
+    A misspelt field would otherwise be ignored without a word, leaving the
+    setting the caller meant to change as it was. null is a removal (PUT), so
+    it isn't type-checked here.
+    """
+    unknown = sorted(set(body) - KNOWN_FIELDS)
+    if unknown:
+        return (f"unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}. "
+                "The API reference lists the use case fields")
+    for name, check in FIELD_CHECKS.items():
+        if body.get(name) is not None:
+            problem = check(body[name])
+            if problem:
+                return f"{name} {problem}"
+    return None
+
 # Index names every backend accepts (the S3 Vectors rules, which are the strictest)
 _INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 
@@ -214,6 +283,9 @@ def _table():
 
 def _validate(body: dict) -> str | None:
     """Return an error string if body is invalid, else None."""
+    unknown_or_wrong = _validate_fields(body)
+    if unknown_or_wrong:
+        return unknown_or_wrong
     if not body.get("useCaseId"):
         return "useCaseId is required"
     if not isinstance(body["useCaseId"], str) or not _USE_CASE_ID.match(body["useCaseId"]):
@@ -371,7 +443,10 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
     if kept_required:
         return error(f"{kept_required[0]} can't be removed", 400)
     given = {k: v for k, v in body.items() if v is not None}
-    err = _validate_backend(given) or _validate_grounding_mode(given) or _validate_settings(given)
+    err = (_validate_fields(body) or _validate_backend(given) or _validate_grounding_mode(given)
+           or _validate_settings(given))
+    if not err and "runtime" in given and given["runtime"] not in VALID_RUNTIMES:
+        err = f"runtime must be one of: {', '.join(sorted(VALID_RUNTIMES))}"
     if not err and "knowledgeIndexName" in given:
         err = _validate_index_name(str(given["knowledgeIndexName"]))
     if not err and "pipeline" in given:

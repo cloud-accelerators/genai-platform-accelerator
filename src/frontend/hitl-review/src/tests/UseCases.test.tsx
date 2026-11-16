@@ -77,12 +77,12 @@ describe('UseCaseForm', () => {
     vi.mocked(listUseCases).mockResolvedValue([HR, PIPELINE, AGENT]);
   });
 
-  it('registers a use case with the form fields and the JSON settings', async () => {
+  it('registers a use case with what was filled in', async () => {
     vi.mocked(createUseCase).mockResolvedValue(HR);
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
     fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'Legal' } });
-    fireEvent.change(screen.getByLabelText(/other settings/i), { target: { value: '{"enableLlmJudge": false}' } });
+    fireEvent.click(screen.getByLabelText(/judge each answer/i));
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
       useCaseId: 'legal', displayName: 'Legal', runtime: 'simple-rag', enableLlmJudge: false,
@@ -90,13 +90,9 @@ describe('UseCaseForm', () => {
     expect(onDone).toHaveBeenCalled();
   });
 
-  it('refuses settings that are not a JSON object', async () => {
+  it('has no free-form JSON: every setting has its own input', () => {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
-    fireEvent.change(screen.getByLabelText(/other settings/i), { target: { value: '[1, 2]' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
-    expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/JSON object/), 'error');
-    expect(createUseCase).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/other settings/i)).not.toBeInTheDocument();
   });
 
   it('loads a use case and saves changes without its ID or who changed it', async () => {
@@ -105,10 +101,7 @@ describe('UseCaseForm', () => {
     render(<UseCaseForm useCaseId="hr-assistant" onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     const name = await screen.findByLabelText(/display name/i);
     expect(screen.getByLabelText(/use case id/i)).toBeDisabled();
-    // Every known setting has its own input, so the advanced JSON is empty
     expect(screen.getByLabelText(/judge each answer/i)).toBeChecked();
-    const advanced = (screen.getByLabelText(/other settings/i) as HTMLTextAreaElement).value;
-    expect(JSON.parse(advanced)).toEqual({});
     fireEvent.change(name, { target: { value: 'HR Assistant' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     // Only what changed
@@ -327,11 +320,10 @@ describe('UseCaseForm: every setting as an input', () => {
     expect(screen.getByLabelText(/what the judge checks/i)).toBeInTheDocument();
   });
 
-  it('keeps fields the form has no input for in the advanced JSON, and sends them back', async () => {
-    await edit({ ...HR, someNewSetting: 'x' });
-    const advanced = screen.getByLabelText(/other settings/i) as HTMLTextAreaElement;
-    expect(JSON.parse(advanced.value)).toEqual({ someNewSetting: 'x' });
+  it("never sends back a field it doesn't know, which the registry would refuse", async () => {
+    await edit({ ...HR, someOldSetting: 'x' });
+    fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'HR' } });
     save();
-    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { someNewSetting: 'x' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { displayName: 'HR' }));
   });
 });

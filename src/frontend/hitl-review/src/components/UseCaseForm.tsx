@@ -15,14 +15,10 @@ interface Props {
 
 // Laid out by the form itself, apart from the FIELDS table
 const BASICS = ['useCaseId', 'displayName', 'description', 'category', 'tags', 'runtime'] as const;
-const STRUCTURED = ['suggestedQuestions', 'userFacing', 'strandsAgentFunctionName', 'pipeline'];
-// Set by the registry, never sent back
-const READ_ONLY = ['active', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'];
-const KNOWN = new Set<string>([...BASICS, ...STRUCTURED, ...READ_ONLY, ...FIELDS.map(f => f.key)]);
 
 type Basics = Record<(typeof BASICS)[number], string>;
 
-/** Everything the form edits, apart from the advanced JSON. */
+/** Everything the form edits. */
 interface FormState {
   basics: Basics;
   values: Record<string, FieldValue>;
@@ -55,10 +51,6 @@ function fromUseCase(uc: Partial<UseCase>): FormState {
 }
 
 const EMPTY = fromUseCase({});
-
-function otherSettings(useCase: UseCase): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(useCase).filter(([k]) => !KNOWN.has(k)));
-}
 
 function tagList(text: string): string[] {
   return text.split(',').map(t => t.trim()).filter(Boolean);
@@ -94,8 +86,8 @@ function problem(form: FormState): string | null {
 }
 
 /** The body to register a new use case: only what's set, so the registry's defaults apply to the rest. */
-function createBody(form: FormState, extra: Record<string, unknown>): UseCase {
-  const body: Record<string, unknown> = { ...extra };
+function createBody(form: FormState): UseCase {
+  const body: Record<string, unknown> = {};
   const { tags, ...text } = form.basics;
   for (const [key, value] of Object.entries(text)) if (value.trim() !== '') body[key] = value;
   if (tagList(tags).length) body.tags = tagList(tags);
@@ -115,8 +107,8 @@ function createBody(form: FormState, extra: Record<string, unknown>): UseCase {
  * The body to change a use case: only what changed. A setting emptied goes back
  * to the deployment's default (null removes it), and a cleared name to the ID.
  */
-function changeBody(id: string, form: FormState, loaded: FormState, extra: Record<string, unknown>) {
-  const body: Record<string, unknown> = { ...extra };
+function changeBody(id: string, form: FormState, loaded: FormState) {
+  const body: Record<string, unknown> = {};
   for (const key of ['displayName', 'description', 'category', 'runtime'] as const) {
     if (form.basics[key] !== loaded.basics[key]) {
       body[key] = key === 'displayName' && form.basics[key].trim() === '' ? id : form.basics[key];
@@ -179,14 +171,12 @@ function Field({ spec, value, disabled, onChange }: {
 /**
  * Register a use case, or change one. Every registry setting has its own input,
  * grouped by what it controls; one left empty uses the deployment's default.
- * Any field the form doesn't know is kept in the advanced JSON.
  */
 export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: Props) {
   const isNew = useCaseId === null;
   const [form, setForm] = useState<FormState>(EMPTY);
   // The values as loaded, so an edit sends only what changed
   const [loaded, setLoaded] = useState<FormState>(EMPTY);
-  const [advanced, setAdvanced] = useState('{}');
   const [stepChoices, setStepChoices] = useState<UseCase[]>([]);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -202,7 +192,6 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
         const values = fromUseCase(uc);
         setForm(values);
         setLoaded(values);
-        setAdvanced(JSON.stringify(otherSettings(uc), null, 2));
       })
       .catch(err => {
         showToast(`Failed to load ${useCaseId}: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -240,14 +229,6 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
   }
 
   async function handleSave() {
-    let extra: Record<string, unknown>;
-    try {
-      extra = JSON.parse(advanced || '{}') as Record<string, unknown>;
-      if (typeof extra !== 'object' || extra === null || Array.isArray(extra)) throw new Error();
-    } catch {
-      showToast('Advanced settings must be a JSON object, such as {"someField": "value"}.', 'error');
-      return;
-    }
     const issue = problem(form);
     if (issue) {
       showToast(issue, 'error');
@@ -256,11 +237,11 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
     setSaving(true);
     try {
       if (isNew) {
-        const body = createBody(form, extra);
+        const body = createBody(form);
         await createUseCase(body);
         showToast(`${body.useCaseId} registered.`, 'success');
       } else {
-        await updateUseCase(useCaseId, changeBody(useCaseId, form, loaded, extra));
+        await updateUseCase(useCaseId, changeBody(useCaseId, form, loaded));
         showToast(`${useCaseId} saved.`, 'success');
       }
       onDone();
@@ -421,20 +402,6 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
               Apps that let people choose an assistant leave it out; it can still be called by its ID.
             </span>
           </div>
-
-          <details className="form-advanced" open={advanced.trim() !== '{}'}>
-            <summary>Advanced: other settings (JSON)</summary>
-            <div className="form-group">
-              <label htmlFor="uc-advanced">
-                Other settings (JSON)
-                <span className="label-hint">
-                  Registry fields this form has no input for, such as ones added in a later version. Usually empty.
-                </span>
-              </label>
-              <textarea id="uc-advanced" className="code" rows={6} value={advanced} disabled={saving}
-                onChange={e => setAdvanced(e.target.value)} />
-            </div>
-          </details>
 
           <div className="review-actions">
             <button className="btn-primary" onClick={handleSave} disabled={saving || !basics.useCaseId}>

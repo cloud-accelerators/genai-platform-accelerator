@@ -142,7 +142,7 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 | `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active` or `pipeline`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
 | `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. The record stays, so `POST` can register it again |
 
-A field with the wrong type or an unknown value is rejected with `400`, naming the field.
+Every field is checked: one with the wrong type, a value out of range or an unknown value is refused with `400`, naming the field, and so is a field the registry doesn't know, such as a misspelt name, rather than being ignored. `createdAt`, `createdBy`, `createdByName`, `updatedAt`, `updatedBy` and `updatedByName` are accepted, so a client can send back what it read, but never stored. The registry doesn't check that a model, guardrail, prompt or agent Lambda it's given exists; a wrong one fails when the use case is asked.
 
 Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime`, `active`, `suggestedQuestions` and `userFacing`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
 
@@ -169,7 +169,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `pipeline` | list of `{stepId, useCaseId, description}` | — | `pipeline` only: the steps, in order ([building a pipeline](guides/building-use-cases.md#building-a-pipeline-use-case)). Each `useCaseId` must be a registered use case that isn't a pipeline, and each `stepId` unique, or the request gets `400` |
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
 | `judgeGroundingMode` | `grounded` \| `coherence` | `grounded` | How strictly the judge checks answers ([grounding modes](guides/building-use-cases.md#grounding-modes)) |
-| `judgeConfidenceThreshold` | number, 1–5 | `judgeConfidenceThreshold` | The lowest score the use case accepts ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
+| `judgeConfidenceThreshold` | whole number, 1–6 | `judgeConfidenceThreshold` | The lowest score the use case accepts ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
 | `judgePromptId`, `judgePromptVersion` | string | —, `"1"` | A [custom judge prompt](guides/building-use-cases.md#per-use-case-judge-prompts) |
 | `enableSemanticCache` | boolean | `true` | Answer repeat questions from the semantic cache |
