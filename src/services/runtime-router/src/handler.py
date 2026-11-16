@@ -432,7 +432,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 write_audit_record({
                     "requestId": request_id, "userId": user_id,
                     "useCaseId": use_case_id, "runtime": runtime,
-                    "query": query, "cacheHit": True, "startedAt": started_at,
+                    "sessionId": session_id,
+                    "query": query, "answer": cache_result["answer"],
+                    "sources": cache_result.get("sources", []),
+                    "cacheHit": True, "startedAt": started_at,
                 })
                 cached_payload = {
                     "requestId": request_id, "useCaseId": use_case_id,
@@ -455,6 +458,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
         all_runtimes = set(RUNTIME_FN_MAP) | ASYNC_RUNTIMES
         if runtime not in all_runtimes:
             return error(f"Unknown runtime: {runtime}", 500)
+
+        # A strands agent shapes its answer with the user's long-term memories
+        personalised = bool(long_term_memories) and runtime == "strands"
+        if personalised and use_cache:
+            metrics.add_metric("CacheSkippedPersonalised", MetricUnit.Count, 1)
+            logger.info("cache_store_skipped_personalised", extra=dict(memories=len(long_term_memories)))
 
         runtime_request = {
             "requestId":              request_id,
@@ -479,7 +488,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "enableHitlEscalation":   flags["enableHitlEscalation"],
             "enableSemanticCache":    flags["enableSemanticCache"],
             "enableConversationMemory": flags["enableConversationMemory"],
-            "useCache":               use_cache,
+            # Whether the post-processor may store the answer. Not an answer
+            # shaped by the user's long-term memories: the cache is shared by
+            # everyone who asks the use case, so it would hand one person's
+            # circumstances to another. Only strands uses the memories.
+            "useCache":               use_cache and not personalised,
             "similarityThreshold":    flags["similarityThreshold"],
             "startedAt":              started_at,
         }
