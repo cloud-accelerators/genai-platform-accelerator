@@ -139,7 +139,7 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 | `GET /registry` | — | `200` with `useCases` (every active use case, sorted by display name) and `count` |
 | `POST /registry` | The use case's fields (below) | `201` with the stored use case. `409` if an active use case has the same ID; a deregistered one is replaced |
 | `GET /registry/{useCaseId}` | — | `200` with the use case, or `404` |
-| `PUT /registry/{useCaseId}` | Only the fields to change | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
+| `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active` or `pipeline`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
 | `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. The record stays, so `POST` can register it again |
 
 A field with the wrong type or an unknown value is rejected with `400`, naming the field.

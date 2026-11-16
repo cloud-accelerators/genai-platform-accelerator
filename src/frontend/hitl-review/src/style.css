@@ -475,3 +475,8 @@ fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6
 .step-row { display: grid; grid-template-columns: 1fr 1.4fr 2fr auto; gap: 8px; margin-bottom: 8px; align-items: center; }
 .step-actions { display: flex; gap: 2px; }
 @media (max-width: 640px) { .step-row { grid-template-columns: 1fr; } }
+
+.form-section { font-size: 15px; margin: 24px 0 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.form-section:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+.form-advanced { margin: 16px 0; }
+.form-advanced summary { cursor: pointer; font-size: 13px; font-weight: 600; margin-bottom: 8px; }

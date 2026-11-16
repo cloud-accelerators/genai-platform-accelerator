@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { getUseCase, createUseCase, updateUseCase, listUseCases } from '../api';
 import { RUNTIMES, type PipelineStep, type UseCase } from '../types';
+import {
+  FIELDS, SECTIONS, apiValue, fieldValue, numberProblem, type FieldSpec, type FieldValue,
+} from '../useCaseFields';
 
 interface Props {
   /** The use case to change, or null to register a new one. */
@@ -10,18 +13,19 @@ interface Props {
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-// Text fields with their own inputs
-const TEXT_FIELDS = ['useCaseId', 'displayName', 'description', 'category', 'runtime', 'systemPrompt'] as const;
-// Settings with their own inputs, kept out of the JSON box
+// Laid out by the form itself, apart from the FIELDS table
+const BASICS = ['useCaseId', 'displayName', 'description', 'category', 'tags', 'runtime'] as const;
 const STRUCTURED = ['suggestedQuestions', 'userFacing', 'strandsAgentFunctionName', 'pipeline'];
 // Set by the registry, never sent back
 const READ_ONLY = ['active', 'createdAt', 'createdBy', 'createdByName', 'updatedAt', 'updatedBy', 'updatedByName'];
+const KNOWN = new Set<string>([...BASICS, ...STRUCTURED, ...READ_ONLY, ...FIELDS.map(f => f.key)]);
 
-type Text = Record<(typeof TEXT_FIELDS)[number], string>;
+type Basics = Record<(typeof BASICS)[number], string>;
 
-/** Everything the form edits, apart from the JSON box. */
+/** Everything the form edits, apart from the advanced JSON. */
 interface FormState {
-  text: Text;
+  basics: Basics;
+  values: Record<string, FieldValue>;
   /** Suggested questions, one per line. */
   questions: string;
   userFacing: boolean;
@@ -31,25 +35,17 @@ interface FormState {
   steps: PipelineStep[];
 }
 
-const EMPTY: FormState = {
-  text: { useCaseId: '', displayName: '', description: '', category: '', runtime: 'simple-rag', systemPrompt: '' },
-  questions: '',
-  userFacing: true,
-  agentPlace: 'container',
-  agentFunctionName: '',
-  steps: [],
-};
-
-function fromUseCase(uc: UseCase): FormState {
+function fromUseCase(uc: Partial<UseCase>): FormState {
   return {
-    text: {
-      useCaseId: uc.useCaseId,
+    basics: {
+      useCaseId: uc.useCaseId ?? '',
       displayName: uc.displayName ?? '',
       description: uc.description ?? '',
       category: uc.category ?? '',
-      runtime: uc.runtime,
-      systemPrompt: uc.systemPrompt ?? '',
+      tags: (uc.tags ?? []).join(', '),
+      runtime: uc.runtime ?? 'simple-rag',
     },
+    values: Object.fromEntries(FIELDS.map(f => [f.key, fieldValue(f, uc)])),
     questions: (uc.suggestedQuestions ?? []).join('\n'),
     userFacing: uc.userFacing !== false,
     agentPlace: uc.strandsAgentFunctionName ? 'lambda' : 'container',
@@ -58,33 +54,38 @@ function fromUseCase(uc: UseCase): FormState {
   };
 }
 
+const EMPTY = fromUseCase({});
+
 function otherSettings(useCase: UseCase): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(useCase).filter(
-      ([k]) => !(TEXT_FIELDS as readonly string[]).includes(k) && !STRUCTURED.includes(k) && !READ_ONLY.includes(k),
-    ),
-  );
+  return Object.fromEntries(Object.entries(useCase).filter(([k]) => !KNOWN.has(k)));
+}
+
+function tagList(text: string): string[] {
+  return text.split(',').map(t => t.trim()).filter(Boolean);
 }
 
 /** The structured settings as the registry stores them, for the use case's runtime. */
 function structured(form: FormState): Record<string, unknown> {
-  const questions = form.questions.split('\n').map(q => q.trim()).filter(Boolean);
   return {
-    suggestedQuestions: questions,
+    suggestedQuestions: form.questions.split('\n').map(q => q.trim()).filter(Boolean),
     userFacing: form.userFacing,
-    ...(form.text.runtime === 'strands' && {
+    ...(form.basics.runtime === 'strands' && {
       strandsAgentFunctionName: form.agentPlace === 'lambda' ? form.agentFunctionName.trim() : '',
     }),
-    ...(form.text.runtime === 'pipeline' && { pipeline: form.steps }),
+    ...(form.basics.runtime === 'pipeline' && { pipeline: form.steps }),
   };
 }
 
 /** A problem with the form to fix before saving, or null. */
 function problem(form: FormState): string | null {
-  if (form.text.runtime === 'strands' && form.agentPlace === 'lambda' && !form.agentFunctionName.trim()) {
+  for (const spec of FIELDS) {
+    const issue = numberProblem(spec, form.values[spec.key]);
+    if (issue) return issue;
+  }
+  if (form.basics.runtime === 'strands' && form.agentPlace === 'lambda' && !form.agentFunctionName.trim()) {
     return "Enter the agent Lambda's function name, or choose the shared container.";
   }
-  if (form.text.runtime === 'pipeline') {
+  if (form.basics.runtime === 'pipeline') {
     if (form.steps.length === 0) return 'A pipeline needs at least one step.';
     if (form.steps.some(s => !s.stepId.trim() || !s.useCaseId)) return 'Every step needs a step ID and a use case.';
   }
@@ -92,18 +93,100 @@ function problem(form: FormState): string | null {
   return null;
 }
 
+/** The body to register a new use case: only what's set, so the registry's defaults apply to the rest. */
+function createBody(form: FormState, extra: Record<string, unknown>): UseCase {
+  const body: Record<string, unknown> = { ...extra };
+  const { tags, ...text } = form.basics;
+  for (const [key, value] of Object.entries(text)) if (value.trim() !== '') body[key] = value;
+  if (tagList(tags).length) body.tags = tagList(tags);
+  for (const spec of FIELDS) {
+    const value = apiValue(spec, form.values[spec.key]);
+    if (value !== undefined && !(spec.kind === 'checkbox' && value === spec.defaultOn)) body[spec.key] = value;
+  }
+  const chosen = structured(form);
+  if ((chosen.suggestedQuestions as string[]).length) body.suggestedQuestions = chosen.suggestedQuestions;
+  if (chosen.userFacing === false) body.userFacing = false;
+  if (chosen.strandsAgentFunctionName) body.strandsAgentFunctionName = chosen.strandsAgentFunctionName;
+  if (chosen.pipeline) body.pipeline = chosen.pipeline;
+  return body as UseCase;
+}
+
 /**
- * Register a use case, or change one. The common settings, where a strands agent
- * runs, a pipeline's steps and whether people ask it directly have their own inputs; the
- * rest (models, thresholds, judge and cache switches) are edited as JSON, as in
- * POST /registry.
+ * The body to change a use case: only what changed. A setting emptied goes back
+ * to the deployment's default (null removes it), and a cleared name to the ID.
+ */
+function changeBody(id: string, form: FormState, loaded: FormState, extra: Record<string, unknown>) {
+  const body: Record<string, unknown> = { ...extra };
+  for (const key of ['displayName', 'description', 'category', 'runtime'] as const) {
+    if (form.basics[key] !== loaded.basics[key]) {
+      body[key] = key === 'displayName' && form.basics[key].trim() === '' ? id : form.basics[key];
+    }
+  }
+  if (form.basics.tags !== loaded.basics.tags) body.tags = tagList(form.basics.tags);
+  for (const spec of FIELDS) {
+    const now = apiValue(spec, form.values[spec.key]);
+    const before = apiValue(spec, loaded.values[spec.key]);
+    if (JSON.stringify(now) !== JSON.stringify(before)) body[spec.key] = now === undefined ? null : now;
+  }
+  const now = structured(form);
+  const before = structured(loaded);
+  for (const [key, value] of Object.entries(now)) {
+    if (JSON.stringify(value) !== JSON.stringify(before[key])) body[key] = value;
+  }
+  return body;
+}
+
+/** One setting's input, by its kind. */
+function Field({ spec, value, disabled, onChange }: {
+  spec: FieldSpec; value: FieldValue; disabled: boolean; onChange: (value: FieldValue) => void;
+}) {
+  const id = `uc-${spec.key}`;
+  const hint = spec.hint && <span className="label-hint">{spec.hint}</span>;
+  if (spec.kind === 'checkbox') {
+    return (
+      <div className="form-group">
+        <label className="choice">
+          <input id={id} type="checkbox" checked={value === true} disabled={disabled}
+            onChange={e => onChange(e.target.checked)} />
+          {spec.label}
+        </label>
+        {hint}
+      </div>
+    );
+  }
+  const options = spec.kind === 'tristate'
+    ? [['', 'Deployment default'], ['on', 'On'], ['off', 'Off']]
+    : spec.options;
+  return (
+    <div className="form-group">
+      <label htmlFor={id}>{spec.label}{hint}</label>
+      {options ? (
+        <select id={id} value={String(value)} disabled={disabled} onChange={e => onChange(e.target.value)}>
+          {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </select>
+      ) : spec.kind === 'textarea' ? (
+        <textarea id={id} rows={6} value={String(value)} disabled={disabled} placeholder={spec.placeholder}
+          onChange={e => onChange(e.target.value)} />
+      ) : (
+        <input id={id} type={spec.kind === 'number' ? 'number' : 'text'} value={String(value)} disabled={disabled}
+          placeholder={spec.placeholder} min={spec.min} max={spec.max} step={spec.step}
+          onChange={e => onChange(e.target.value)} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Register a use case, or change one. Every registry setting has its own input,
+ * grouped by what it controls; one left empty uses the deployment's default.
+ * Any field the form doesn't know is kept in the advanced JSON.
  */
 export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: Props) {
   const isNew = useCaseId === null;
   const [form, setForm] = useState<FormState>(EMPTY);
-  // The values as loaded, so an edit sends only what changed, including a field cleared
+  // The values as loaded, so an edit sends only what changed
   const [loaded, setLoaded] = useState<FormState>(EMPTY);
-  const [settings, setSettings] = useState('{}');
+  const [advanced, setAdvanced] = useState('{}');
   const [stepChoices, setStepChoices] = useState<UseCase[]>([]);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -119,7 +202,7 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
         const values = fromUseCase(uc);
         setForm(values);
         setLoaded(values);
-        setSettings(JSON.stringify(otherSettings(uc), null, 2));
+        setAdvanced(JSON.stringify(otherSettings(uc), null, 2));
       })
       .catch(err => {
         showToast(`Failed to load ${useCaseId}: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -128,8 +211,12 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
       .finally(() => setLoading(false));
   }, [useCaseId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function setText(name: keyof Text, value: string) {
-    setForm(f => ({ ...f, text: { ...f.text, [name]: value } }));
+  function setBasic(name: keyof Basics, value: string) {
+    setForm(f => ({ ...f, basics: { ...f.basics, [name]: value } }));
+  }
+
+  function setValue(key: string, value: FieldValue) {
+    setForm(f => ({ ...f, values: { ...f.values, [key]: value } }));
   }
 
   function setStep(index: number, change: Partial<PipelineStep>) {
@@ -155,10 +242,10 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
   async function handleSave() {
     let extra: Record<string, unknown>;
     try {
-      extra = JSON.parse(settings || '{}') as Record<string, unknown>;
+      extra = JSON.parse(advanced || '{}') as Record<string, unknown>;
       if (typeof extra !== 'object' || extra === null || Array.isArray(extra)) throw new Error();
     } catch {
-      showToast('Other settings must be a JSON object, such as {"enableLlmJudge": false}.', 'error');
+      showToast('Advanced settings must be a JSON object, such as {"someField": "value"}.', 'error');
       return;
     }
     const issue = problem(form);
@@ -168,29 +255,12 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
     }
     setSaving(true);
     try {
-      const now = structured(form);
       if (isNew) {
-        // Empty inputs are left out, so the registry's defaults apply
-        const given = Object.fromEntries(Object.entries(form.text).filter(([, v]) => v.trim() !== ''));
-        const chosen = Object.fromEntries(Object.entries(now).filter(([k, v]) =>
-          !(k === 'userFacing' && v === true) && !(Array.isArray(v) && k === 'suggestedQuestions' && v.length === 0)
-          && v !== ''));
-        const body = { ...extra, ...given, ...chosen } as UseCase;
+        const body = createBody(form, extra);
         await createUseCase(body);
         showToast(`${body.useCaseId} registered.`, 'success');
       } else {
-        // Only what changed, so clearing a field clears it; a cleared name goes back to the ID
-        const text = form.text;
-        const changedText = Object.fromEntries(
-          (Object.keys(text) as (keyof Text)[])
-            .filter(k => k !== 'useCaseId' && text[k] !== loaded.text[k])
-            .map(k => [k, k === 'displayName' && text[k].trim() === '' ? useCaseId : text[k]]),
-        );
-        const before = structured(loaded);
-        const changedStructured = Object.fromEntries(
-          Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k])),
-        );
-        await updateUseCase(useCaseId, { ...extra, ...changedText, ...changedStructured });
+        await updateUseCase(useCaseId, changeBody(useCaseId, form, loaded, extra));
         showToast(`${useCaseId} saved.`, 'success');
       }
       onDone();
@@ -203,7 +273,8 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
 
   if (loading) return <div className="loading-state">Loading use case…</div>;
 
-  const { text } = form;
+  const { basics } = form;
+  const runtime = basics.runtime as UseCase['runtime'];
 
   return (
     <div className="screen" id="screen-use-case-form">
@@ -214,41 +285,53 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
         <h1 className="page-title">{isNew ? 'Register a use case' : `Edit ${useCaseId}`}</h1>
 
         <div className="review-panel form-panel">
+          <h2 className="form-section">Basics</h2>
           <div className="form-group">
             <label htmlFor="uc-id">
               Use case ID
               <span className="label-hint">3–63 lowercase letters, numbers or hyphens. Can't be changed later.</span>
             </label>
-            <input id="uc-id" value={text.useCaseId} disabled={!isNew || saving}
-              onChange={e => setText('useCaseId', e.target.value)} placeholder="hr-assistant" />
+            <input id="uc-id" value={basics.useCaseId} disabled={!isNew || saving}
+              onChange={e => setBasic('useCaseId', e.target.value)} placeholder="hr-assistant" />
           </div>
           <div className="form-group">
             <label htmlFor="uc-name">Display name</label>
-            <input id="uc-name" value={text.displayName} disabled={saving}
-              onChange={e => setText('displayName', e.target.value)} placeholder="HR Policy Assistant" />
+            <input id="uc-name" value={basics.displayName} disabled={saving}
+              onChange={e => setBasic('displayName', e.target.value)} placeholder="The use case ID" />
           </div>
           <div className="form-group">
             <label htmlFor="uc-description">
               Description
               <span className="label-hint">Chat apps show it when a conversation starts</span>
             </label>
-            <input id="uc-description" value={text.description} disabled={saving}
-              onChange={e => setText('description', e.target.value)} />
+            <input id="uc-description" value={basics.description} disabled={saving}
+              onChange={e => setBasic('description', e.target.value)} />
           </div>
           <div className="form-group">
             <label htmlFor="uc-category">Category</label>
-            <input id="uc-category" value={text.category} disabled={saving}
-              onChange={e => setText('category', e.target.value)} placeholder="HR" />
+            <input id="uc-category" value={basics.category} disabled={saving}
+              onChange={e => setBasic('category', e.target.value)} placeholder="HR" />
           </div>
           <div className="form-group">
-            <label htmlFor="uc-runtime">Runtime</label>
-            <select id="uc-runtime" value={text.runtime} disabled={saving}
-              onChange={e => setText('runtime', e.target.value)}>
+            <label htmlFor="uc-tags">Tags<span className="label-hint">Separated by commas</span></label>
+            <input id="uc-tags" value={basics.tags} disabled={saving}
+              onChange={e => setBasic('tags', e.target.value)} placeholder="hr, policies" />
+          </div>
+          <div className="form-group">
+            <label htmlFor="uc-runtime">
+              Runtime
+              <span className="label-hint">
+                simple-rag answers from documents; strands is an agent that can use tools; pipeline runs other use
+                cases in order
+              </span>
+            </label>
+            <select id="uc-runtime" value={basics.runtime} disabled={saving}
+              onChange={e => setBasic('runtime', e.target.value)}>
               {RUNTIMES.map(r => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
 
-          {text.runtime === 'strands' && (
+          {runtime === 'strands' && (
             <fieldset className="form-group">
               <legend>Where the agent runs</legend>
               <label className="choice">
@@ -269,7 +352,7 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
             </fieldset>
           )}
 
-          {text.runtime === 'pipeline' && (
+          {runtime === 'pipeline' && (
             <fieldset className="form-group">
               <legend>Steps, in order</legend>
               {form.steps.map((step, i) => (
@@ -303,14 +386,21 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
             </fieldset>
           )}
 
-          <div className="form-group">
-            <label htmlFor="uc-prompt">
-              System prompt
-              <span className="label-hint">Used when the use case has no promptId</span>
-            </label>
-            <textarea id="uc-prompt" rows={6} value={text.systemPrompt} disabled={saving}
-              onChange={e => setText('systemPrompt', e.target.value)} placeholder="You are…" />
-          </div>
+          {SECTIONS.map(section => {
+            const fields = FIELDS.filter(f => f.section === section && (!f.runtimes || f.runtimes.includes(runtime)));
+            if (fields.length === 0) return null;
+            return (
+              <section key={section}>
+                <h2 className="form-section">{section}</h2>
+                {fields.map(spec => (
+                  <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving}
+                    onChange={value => setValue(spec.key, value)} />
+                ))}
+              </section>
+            );
+          })}
+
+          <h2 className="form-section">Chat apps</h2>
           <div className="form-group">
             <label htmlFor="uc-questions">
               Suggested questions
@@ -331,19 +421,23 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
               Apps that let people choose an assistant leave it out; it can still be called by its ID.
             </span>
           </div>
-          <div className="form-group">
-            <label htmlFor="uc-settings">
-              Other settings (JSON)
-              <span className="label-hint">
-                Any other registry field, such as knowledgeIndexName, modelId or enableLlmJudge.
-                See the use case fields in the API reference.
-              </span>
-            </label>
-            <textarea id="uc-settings" className="code" rows={10} value={settings} disabled={saving}
-              onChange={e => setSettings(e.target.value)} />
-          </div>
+
+          <details className="form-advanced" open={advanced.trim() !== '{}'}>
+            <summary>Advanced: other settings (JSON)</summary>
+            <div className="form-group">
+              <label htmlFor="uc-advanced">
+                Other settings (JSON)
+                <span className="label-hint">
+                  Registry fields this form has no input for, such as ones added in a later version. Usually empty.
+                </span>
+              </label>
+              <textarea id="uc-advanced" className="code" rows={6} value={advanced} disabled={saving}
+                onChange={e => setAdvanced(e.target.value)} />
+            </div>
+          </details>
+
           <div className="review-actions">
-            <button className="btn-primary" onClick={handleSave} disabled={saving || !text.useCaseId}>
+            <button className="btn-primary" onClick={handleSave} disabled={saving || !basics.useCaseId}>
               {saving ? 'Saving…' : isNew ? 'Register' : 'Save'}
             </button>
             <button className="btn-secondary" onClick={onCancel} disabled={saving}>

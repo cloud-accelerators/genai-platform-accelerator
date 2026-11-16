@@ -105,14 +105,15 @@ describe('UseCaseForm', () => {
     render(<UseCaseForm useCaseId="hr-assistant" onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     const name = await screen.findByLabelText(/display name/i);
     expect(screen.getByLabelText(/use case id/i)).toBeDisabled();
-    // Settings without their own input are in the JSON box; registry-set fields aren't
-    const settings = (screen.getByLabelText(/other settings/i) as HTMLTextAreaElement).value;
-    expect(JSON.parse(settings)).toEqual({ enableLlmJudge: true });
+    // Every known setting has its own input, so the advanced JSON is empty
+    expect(screen.getByLabelText(/judge each answer/i)).toBeChecked();
+    const advanced = (screen.getByLabelText(/other settings/i) as HTMLTextAreaElement).value;
+    expect(JSON.parse(advanced)).toEqual({});
     fireEvent.change(name, { target: { value: 'HR Assistant' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    // Only what changed goes in a form field; the JSON settings are always sent
+    // Only what changed
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
-      displayName: 'HR Assistant', enableLlmJudge: true,
+      displayName: 'HR Assistant',
     }));
   });
 
@@ -120,11 +121,12 @@ describe('UseCaseForm', () => {
     vi.mocked(getUseCase).mockResolvedValue(HR);
     vi.mocked(updateUseCase).mockResolvedValue({});
     render(<UseCaseForm useCaseId="hr-assistant" onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(await screen.findByLabelText(/system prompt/i), { target: { value: '' } });
+    fireEvent.change(await screen.findByLabelText(/^system prompt/i), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // An emptied setting is removed (null), so the deployment's default applies again
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
-      systemPrompt: '', displayName: 'hr-assistant', enableLlmJudge: true,
+      systemPrompt: null, displayName: 'hr-assistant',
     }));
   });
 });
@@ -177,7 +179,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
 
   it('registers a strands agent in its own Lambda, or in the shared container by default', async () => {
     newForm();
-    fireEvent.change(screen.getByLabelText('Runtime'), { target: { value: 'strands' } });
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'strands' } });
     expect(screen.getByLabelText(/shared strands container/i)).toBeChecked();
     fireEvent.click(screen.getByLabelText(/its own agent lambda/i));
     fireEvent.change(screen.getByLabelText(/agent lambda function name/i), { target: { value: 'my-agent' } });
@@ -197,7 +199,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
 
   it('builds a pipeline from registered use cases, leaving pipelines out of the choices', async () => {
     newForm();
-    fireEvent.change(screen.getByLabelText('Runtime'), { target: { value: 'pipeline' } });
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'pipeline' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add a step' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add a step' }));
     const first = screen.getByLabelText('Step 1 use case');
@@ -219,7 +221,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
 
   it('refuses a pipeline without steps, or with a step missing its use case', () => {
     newForm();
-    fireEvent.change(screen.getByLabelText('Runtime'), { target: { value: 'pipeline' } });
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'pipeline' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     expect(showToast).toHaveBeenCalledWith('A pipeline needs at least one step.', 'error');
     fireEvent.click(screen.getByRole('button', { name: 'Add a step' }));
@@ -248,3 +250,88 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
   });
 });
 
+
+describe('UseCaseForm: every setting as an input', () => {
+  const showToast = vi.fn();
+  const onDone = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCases).mockResolvedValue([HR]);
+    vi.mocked(createUseCase).mockResolvedValue(HR);
+    vi.mocked(updateUseCase).mockResolvedValue({});
+  });
+
+  async function edit(useCase: UseCase) {
+    vi.mocked(getUseCase).mockResolvedValue(useCase);
+    render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    await screen.findByLabelText(/display name/i);
+  }
+
+  function save() {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  }
+
+  it('shows a stored "grounded" as the default, and switches to coherence', async () => {
+    await edit({ ...HR, judgeGroundingMode: 'grounded' });
+    const mode = screen.getByLabelText(/what the judge checks/i) as HTMLSelectElement;
+    expect(mode.value).toBe('');
+    fireEvent.change(mode, { target: { value: 'coherence' } });
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { judgeGroundingMode: 'coherence' }));
+  });
+
+  it('removes a setting put back to the deployment default', async () => {
+    await edit({ ...HR, judgeGroundingMode: 'coherence', judgeConfidenceThreshold: 4, enableStreaming: true });
+    fireEvent.change(screen.getByLabelText(/what the judge checks/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/lowest score delivered/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/stream answers/i), { target: { value: '' } });
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
+      judgeGroundingMode: null, judgeConfidenceThreshold: null, enableStreaming: null,
+    }));
+  });
+
+  it('sends numbers as numbers and refuses ones out of range', async () => {
+    await edit(HR);
+    fireEvent.change(screen.getByLabelText(/lowest score delivered/i), { target: { value: '7' } });
+    save();
+    expect(showToast).toHaveBeenCalledWith('Lowest score delivered without review must be from 1 to 6.', 'error');
+    expect(updateUseCase).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/lowest score delivered/i), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(/how alike a question/i), { target: { value: '0.95' } });
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
+      judgeConfidenceThreshold: 3, similarityThreshold: 0.95,
+    }));
+  });
+
+  it('registers only the switches turned away from their defaults', async () => {
+    render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'quiet-one' } });
+    expect(screen.getByLabelText(/judge each answer/i)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/answer repeat questions from the cache/i));
+    fireEvent.change(screen.getByLabelText(/remember the conversation/i), { target: { value: 'off' } });
+    fireEvent.change(screen.getByLabelText(/^tags/i), { target: { value: 'hr, demo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
+      useCaseId: 'quiet-one', runtime: 'simple-rag', tags: ['hr', 'demo'],
+      enableSemanticCache: false, enableConversationMemory: false,
+    }));
+  });
+
+  it('shows only the settings that apply to the runtime', async () => {
+    await edit({ ...HR, runtime: 'pipeline', pipeline: [{ stepId: 's', useCaseId: 'hr-assistant', description: '' }] });
+    expect(screen.queryByLabelText(/knowledge index/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^system prompt/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/what the judge checks/i)).toBeInTheDocument();
+  });
+
+  it('keeps fields the form has no input for in the advanced JSON, and sends them back', async () => {
+    await edit({ ...HR, someNewSetting: 'x' });
+    const advanced = screen.getByLabelText(/other settings/i) as HTMLTextAreaElement;
+    expect(JSON.parse(advanced.value)).toEqual({ someNewSetting: 'x' });
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { someNewSetting: 'x' }));
+  });
+});

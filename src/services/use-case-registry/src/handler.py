@@ -359,13 +359,23 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     return success(item, 201)
 
 
+# Settings a change can't remove (send null), because the use case needs them
+_NOT_REMOVABLE = ("runtime", "active", "pipeline")
+
+
 @tracer.capture_method
 def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None = None) -> dict:
-    err = _validate_backend(body) or _validate_grounding_mode(body) or _validate_settings(body)
-    if not err and "knowledgeIndexName" in body:
-        err = _validate_index_name(str(body["knowledgeIndexName"]))
-    if not err and "pipeline" in body:
-        steps = body["pipeline"]
+    """Change the settings in body; a setting set to null is removed, so the deployment's value applies again."""
+    removed = [k for k, v in body.items() if v is None]
+    kept_required = [k for k in removed if k in _NOT_REMOVABLE]
+    if kept_required:
+        return error(f"{kept_required[0]} can't be removed", 400)
+    given = {k: v for k, v in body.items() if v is not None}
+    err = _validate_backend(given) or _validate_grounding_mode(given) or _validate_settings(given)
+    if not err and "knowledgeIndexName" in given:
+        err = _validate_index_name(str(given["knowledgeIndexName"]))
+    if not err and "pipeline" in given:
+        steps = given["pipeline"]
         if not isinstance(steps, list) or not steps:
             err = "pipeline must be a non-empty list of {stepId, useCaseId, description}"
         else:
@@ -386,16 +396,18 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation",
                  "guardrailId", "active", *OPTIONAL_SETTINGS]
 
-    expr_parts, names, values = [], {}, {":now": now}
+    expr_parts, remove_parts, names, values = [], [], {}, {":now": now}
     for field in updatable:
-        if field in body:
-            safe = f"#{field}"
-            val  = f":{field}"
-            expr_parts.append(f"{safe} = {val}")
-            names[safe] = field
-            values[val] = body[field]
+        if field not in body:
+            continue
+        names[f"#{field}"] = field
+        if body[field] is None:
+            remove_parts.append(f"#{field}")
+        else:
+            expr_parts.append(f"#{field} = :{field}")
+            values[f":{field}"] = body[field]
 
-    if not expr_parts:
+    if not expr_parts and not remove_parts:
         return error("No updatable fields provided", 400)
 
     expr_parts.append("#updatedAt = :now")
@@ -409,14 +421,16 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
 
     table.update_item(
         Key={"useCaseId": use_case_id},
-        UpdateExpression="SET " + ", ".join(expr_parts),
+        UpdateExpression="SET " + ", ".join(expr_parts)
+                         + (" REMOVE " + ", ".join(remove_parts) if remove_parts else ""),
         ExpressionAttributeNames=names,
         ExpressionAttributeValues=values,
         ConditionExpression="attribute_exists(useCaseId)",
     )
 
     logger.info("use_case_updated", extra=dict(use_case_id=use_case_id, caller=caller,
-                                               fields=[f for f in updatable if f in body]))
+                                               fields=[f for f in updatable if f in body],
+                                               removed=[f for f in updatable if f in removed]))
     return success({"useCaseId": use_case_id, "updatedAt": now, "updatedBy": caller})
 
 

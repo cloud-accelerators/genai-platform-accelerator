@@ -639,3 +639,35 @@ def test_chat_fields_are_stored_and_shown_to_everyone(monkeypatch):
     public = json.loads(result["body"])
     assert public["userFacing"] is False
     assert public["suggestedQuestions"] == ["How many days of annual leave do I get?"]
+
+
+# ── Removing a setting (null) ─────────────────────────────────────────────────
+
+def test_null_removes_a_setting_so_the_deployment_value_applies(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"dailyTokenBudget": None, "modelId": None,
+                                                      "description": "New"}, "admin-user")
+    assert result["statusCode"] == 200, result
+    kwargs = mock_table.update_item.call_args.kwargs
+    assert kwargs["UpdateExpression"].endswith(" REMOVE #modelId, #dailyTokenBudget")
+    assert "#description = :description" in kwargs["UpdateExpression"]
+    assert ":dailyTokenBudget" not in kwargs["ExpressionAttributeValues"]
+
+
+def test_a_change_can_only_remove(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"modelId": None}, "admin-user")
+    assert result["statusCode"] == 200
+    assert "REMOVE #modelId" in mock_table.update_item.call_args.kwargs["UpdateExpression"]
+
+
+@pytest.mark.parametrize("field", ["runtime", "active", "pipeline"])
+def test_required_settings_cant_be_removed(monkeypatch, field):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {field: None}, "admin-user")
+    assert result["statusCode"] == 400
+    assert f"{field} can't be removed" in json.loads(result["body"])["error"]
+    mock_table.update_item.assert_not_called()
