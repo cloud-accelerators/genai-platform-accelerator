@@ -150,7 +150,7 @@ aws s3 cp /tmp/correction.json \
 
 ## Verifying a correction was indexed
 
-After the Lambda runs, the HITL record should be `RESOLVED` and the log should show `correction_indexed`. Each correction is stored with the key `correction-{reviewId}`, `reviewId` and a readable `source`, `Reviewed answer: <the question>`, in the use case's `knowledgeIndexName`; that's the name answers list it under. With a Bedrock Knowledge Base, the correction is saved as `documents/<useCaseId>/corrections/correction-{reviewId}.txt` and listed as `Reviewed answer`.
+After the Lambda runs, the HITL record should be `RESOLVED` and the log should show `correction_indexed`. Each correction is stored with the key and `documentId` `correction-{reviewId}`, which ties it to its review, and a readable `source`, `Reviewed answer: <the question>`, in the use case's `knowledgeIndexName`; that's the name answers list it under. With a Bedrock Knowledge Base, the correction is saved as `documents/<useCaseId>/corrections/correction-{reviewId}.txt` and listed as `Reviewed answer`.
 
 **Corrections indexed before readable names** are listed as `human-correction/{reviewId}`. To rename them, write their files again, which runs the feedback loop on each and replaces the stored record (the reviews stay `RESOLVED`). `BUCKET` and `REGION` are set as in the steps above:
 

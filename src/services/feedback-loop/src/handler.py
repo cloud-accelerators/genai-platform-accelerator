@@ -110,7 +110,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "text":            combined_text,
                 "correctedAnswer": corrected_answer,
                 "originalQuery":   original_query,
-                # Named so an answer's sources say what it is; the review stays traceable
+                # Named so an answer's sources say what it is; documentId ties it to the
+                # review (S3 Vectors keeps only some fields, not reviewId)
                 "source":          correction_source(original_query),
                 "reviewId":        review_id or "",
                 "title":           "Human-verified correction",
