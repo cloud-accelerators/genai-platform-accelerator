@@ -813,7 +813,8 @@ def test_administrators_get_guardrails_models_prompts_and_agents_by_name(monkeyp
         {"id": "gr-hr", "name": "hr-strict", "description": "Blocks personal data"}]
     assert choices["models"] == [
         {"id": "eu.anthropic.claude-sonnet-4-6", "name": "EU Claude Sonnet 4.6", "kind": "profile"},
-        {"id": "amazon.nova-pro-v1:0", "name": "Amazon Nova Pro", "kind": "model"}]   # not the legacy one
+        {"id": "amazon.nova-pro-v1:0", "name": "Amazon Nova Pro", "kind": "model"}]
+    # Not the embedding model or its profile, the retired model, or one that's only reached through a profile
     assert choices["prompts"] == [{"id": "P1", "name": "hr-instructions", "description": ""}]
     # Only the deployment's own agent Lambdas
     assert choices["agentFunctions"] == [{"id": "accelerator-research-assistant",

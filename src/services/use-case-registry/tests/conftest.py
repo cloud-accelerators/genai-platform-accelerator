@@ -52,12 +52,21 @@ def _aws_clients() -> dict:
         {"id": "gr-base", "name": "accelerator-guardrail"}]}
     bedrock.list_inference_profiles.return_value = {"inferenceProfileSummaries": [
         {"inferenceProfileId": "eu.anthropic.claude-sonnet-4-6", "inferenceProfileName": "EU Claude Sonnet 4.6",
-         "status": "ACTIVE"}]}
+         "status": "ACTIVE",
+         "models": [{"modelArn": "arn:aws:bedrock:eu-west-1::foundation-model/anthropic.claude-sonnet-4-6"}]},
+        {"inferenceProfileId": "global.cohere.embed-v4:0", "inferenceProfileName": "Global Cohere Embed v4",
+         "status": "ACTIVE", "models": [{"modelArn": "arn:aws:bedrock:::foundation-model/cohere.embed-v4:0"}]}]}
+    text = {"inputModalities": ["TEXT", "IMAGE"], "outputModalities": ["TEXT"]}
     bedrock.list_foundation_models.return_value = {"modelSummaries": [
+        {"modelId": "anthropic.claude-sonnet-4-6", "modelName": "Claude Sonnet 4.6", "providerName": "Anthropic",
+         "inferenceTypesSupported": ["INFERENCE_PROFILE"], "modelLifecycle": {"status": "ACTIVE"}, **text},
         {"modelId": "amazon.nova-pro-v1:0", "modelName": "Nova Pro", "providerName": "Amazon",
+         "inferenceTypesSupported": ["ON_DEMAND"], "modelLifecycle": {"status": "ACTIVE"}, **text},
+        {"modelId": "cohere.embed-v4:0", "modelName": "Embed v4", "providerName": "Cohere",
+         "inferenceTypesSupported": ["ON_DEMAND"], "inputModalities": ["TEXT"], "outputModalities": ["EMBEDDING"],
          "modelLifecycle": {"status": "ACTIVE"}},
         {"modelId": "old.model-v1", "modelName": "Old", "providerName": "X",
-         "modelLifecycle": {"status": "LEGACY"}}]}
+         "inferenceTypesSupported": ["ON_DEMAND"], "modelLifecycle": {"status": "LEGACY"}, **text}]}
     prompts = MagicMock()
     prompts.list_prompts.return_value = {"promptSummaries": [{"id": "P1", "name": "hr-instructions"}]}
     tagging = MagicMock()

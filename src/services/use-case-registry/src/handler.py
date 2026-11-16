@@ -398,16 +398,33 @@ def _guardrails() -> list[dict]:
                    for g in found), key=lambda g: g["name"].lower())
 
 
+def _answers_text(model: dict) -> bool:
+    """Whether a model takes text and answers in text, so it can answer questions; not an embedding model."""
+    return "TEXT" in (model.get("inputModalities") or []) and "TEXT" in (model.get("outputModalities") or [])
+
+
 def _models() -> list[dict]:
-    """Cross-Region inference profiles, then on-demand foundation models, that produce text."""
+    """Cross-Region inference profiles, then on-demand foundation models, that answer in text.
+
+    An inference profile doesn't say what its model produces, so it's matched to
+    its foundation model, by the model ID at the end of the model's ARN.
+    """
     bedrock = _client("bedrock")
     profiles = _pages(bedrock.list_inference_profiles, "inferenceProfileSummaries", typeEquals="SYSTEM_DEFINED")
-    models = bedrock.list_foundation_models(byOutputModality="TEXT", byInferenceType="ON_DEMAND")
+    models = bedrock.list_foundation_models().get("modelSummaries", [])
+    active = [m for m in models if (m.get("modelLifecycle") or {}).get("status", "ACTIVE") == "ACTIVE"]
+    text_models = {m["modelId"] for m in active if _answers_text(m)}
+
+    def profile_answers_text(profile: dict) -> bool:
+        ids = {(m.get("modelArn") or "").split("/")[-1] for m in profile.get("models") or []}
+        return bool(ids) and ids <= text_models
+
     choices = [{"id": p["inferenceProfileId"], "name": p.get("inferenceProfileName") or p["inferenceProfileId"],
-                "kind": "profile"} for p in profiles if p.get("status", "ACTIVE") == "ACTIVE"]
+                "kind": "profile"} for p in profiles
+               if p.get("status", "ACTIVE") == "ACTIVE" and profile_answers_text(p)]
     choices += [{"id": m["modelId"], "name": f"{m.get('providerName', '')} {m.get('modelName', m['modelId'])}".strip(),
-                 "kind": "model"} for m in models.get("modelSummaries", [])
-                if (m.get("modelLifecycle") or {}).get("status", "ACTIVE") == "ACTIVE"]
+                 "kind": "model"} for m in active
+                if _answers_text(m) and "ON_DEMAND" in (m.get("inferenceTypesSupported") or [])]
     return choices
 
 
