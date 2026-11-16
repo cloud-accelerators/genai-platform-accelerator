@@ -6,9 +6,15 @@ POST /invocations with the standard Accelerator runtime contract and expects
 the same response shape as Lambda-based runtimes.
 
 Input (POST /invocations):
-  requestId, query, userId, useCaseId, useCaseConfig, activeModel,
+  requestId, query, userId, useCaseId, useCaseConfig, activeModel, fallbackModel,
   guardrailId, ragTopK, maxTokens, conversationHistory, longTermMemories,
   enableStreaming, sessionId
+
+The agent follows the use case's settings as simple-rag does: its instructions
+from Bedrock Prompt Management (useCaseConfig promptId and promptVersion) or its
+systemPrompt, at most maxTokens per answer, ragTopK passages per search, and the
+fallback model when the active model is overloaded or unavailable. It doesn't
+stream (enableStreaming is ignored).
 
 Output:
   { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened, error? }
@@ -37,12 +43,14 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import boto3
 import httpx2
 import uvicorn
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
+from botocore.exceptions import ClientError
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from mcp.client.sse import sse_client
@@ -50,6 +58,7 @@ from mcp.client.streamable_http import create_mcp_http_client, streamable_http_c
 from strands import Agent, tool
 from strands.models.bedrock import BedrockModel
 from strands.tools.mcp import MCPClient
+from strands.types.exceptions import ModelThrottledException
 
 # Uvicorn configures only its own loggers; without this, this module's info
 # messages (such as gateway_connected) never reach the Runtime's log
@@ -58,6 +67,17 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
 logger = logging.getLogger(__name__)
 
 _lambda_client = boto3.client("lambda")
+_prompt_client = boto3.client("bedrock-agent")
+
+# Bedrock errors where another model may still answer, as the shared utils' failover uses
+_FAILOVER_ERRORS = frozenset({
+    "ThrottlingException", "ModelNotReadyException", "ModelErrorException",
+    "ServiceUnavailableException", "ModelTimeoutException",
+})
+
+# Prompt Management templates, kept for 5 minutes as the shared utils keep them
+_PROMPT_CACHE_SECONDS = 300
+_prompt_cache: dict[str, tuple[str, float]] = {}
 
 # MCP state — populated once at container startup, shared across all requests
 _mcp_tools: list = []
@@ -217,11 +237,12 @@ async def lifespan(app: FastAPI):
 DEFAULT_INDEX = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 
 
-def _search_tool(use_case_cfg: dict, retrieved: list[dict]):
+def _search_tool(use_case_cfg: dict, retrieved: list[dict], top_k: int):
     """A search tool scoped to this request's use case.
 
-    It searches the use case's own index and backend, and collects every chunk
-    it returns in `retrieved`, which the response sends back for LLM-as-Judge.
+    It searches the use case's own index and backend for `top_k` passages (the
+    use case's ragTopK), and collects every chunk it returns in `retrieved`,
+    which the response sends back for LLM-as-Judge.
     """
     # Same rule as knowledge_index() in the shared utils, which this container doesn't have
     use_case_id = use_case_cfg.get("useCaseId")
@@ -230,7 +251,7 @@ def _search_tool(use_case_cfg: dict, retrieved: list[dict]):
     backend    = use_case_cfg.get("vectorStoreBackend")
 
     @tool
-    def search_knowledge_base(query: str, top_k: int = 5) -> str:
+    def search_knowledge_base(query: str) -> str:
         """Search the enterprise knowledge base for relevant document chunks."""
         payload = {"query": query, "topK": top_k, "indexName": index_name}
         if backend:
@@ -249,13 +270,44 @@ def _search_tool(use_case_cfg: dict, retrieved: list[dict]):
     return search_knowledge_base
 
 
-def _system_prompt(use_case_cfg: dict, long_term_memories: list[str]) -> str:
-    base = use_case_cfg.get(
-        "systemPrompt",
+def _managed_prompt(prompt_id: str, version: str, variables: dict) -> str | None:
+    """A Bedrock Prompt Management template with its {{variables}} filled in, or None if it can't be read.
+
+    The same as resolve_prompt() in the shared utils, which this container doesn't have.
+    """
+    key = f"{prompt_id}:{version}"
+    template, expiry = _prompt_cache.get(key, ("", 0.0))
+    if not template or time.time() >= expiry:
+        try:
+            response = _prompt_client.get_prompt(promptIdentifier=prompt_id, promptVersion=version)
+            variant  = (response.get("variants") or [{}])[0]
+            template = variant.get("templateConfiguration", {}).get("text", {}).get("text") or ""
+        except Exception:
+            logger.exception("strands_prompt_resolve_failed prompt_id=%s version=%s", prompt_id, version)
+            return None
+        if not template:
+            logger.warning("strands_prompt_empty prompt_id=%s", prompt_id)
+            return None
+        _prompt_cache[key] = (template, time.time() + _PROMPT_CACHE_SECONDS)
+    values = {"date": datetime.now(UTC).strftime("%Y-%m-%d"), "promptId": prompt_id,
+              "promptVersion": version, **variables}
+    for name, value in values.items():
+        template = template.replace(f"{{{{{name}}}}}", str(value))
+    return template
+
+
+def _system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dict | None = None) -> str:
+    """The agent's instructions: the use case's managed prompt, else its systemPrompt, else a default."""
+    event = event or {}
+    managed = None
+    if use_case_cfg.get("promptId"):
+        managed = _managed_prompt(use_case_cfg["promptId"], str(use_case_cfg.get("promptVersion") or "1"),
+                                  {"useCaseId": event.get("useCaseId", ""), "userName": event.get("userId", "")})
+    base = managed or use_case_cfg.get("systemPrompt") or (
         "You are a trusted enterprise AI assistant. "
         "Use the search_knowledge_base tool to find relevant information. "
         "Always cite your sources. "
-        "If the answer is not in the knowledge base, say so clearly.",
+        "If the answer is not in the knowledge base, say so clearly."
     )
     if long_term_memories:
         memory_block = "\n".join(f"- {m}" for m in long_term_memories)
@@ -263,6 +315,20 @@ def _system_prompt(use_case_cfg: dict, long_term_memories: list[str]) -> str:
                 "Use it to shape your answer, not as a source of facts: always search the knowledge base "
                 f"for the answer itself.\n{memory_block}")
     return base
+
+
+def _fails_over(exc: BaseException) -> bool:
+    """Whether the model call failed in a way another model might not: overloaded or unavailable."""
+    seen: set[int] = set()
+    error: BaseException | None = exc
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, ModelThrottledException):
+            return True
+        if isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") in _FAILOVER_ERRORS:
+            return True
+        error = error.__cause__ or error.__context__
+    return False
 
 
 app = FastAPI(lifespan=lifespan)
@@ -275,23 +341,40 @@ async def invocations(request: Request) -> JSONResponse:
 
         query              = event.get("query", "")
         model_id           = event.get("activeModel") or os.environ["BEDROCK_MODEL_ID"]
+        fallback_model     = event.get("fallbackModel") or ""
         guardrail_id       = event.get("guardrailId", "")
         use_case_cfg       = event.get("useCaseConfig", {})
         long_term_memories = event.get("longTermMemories", [])
+        rag_top_k          = int(event.get("ragTopK") or os.environ.get("RAG_TOP_K", "5"))
+        max_tokens         = event.get("maxTokens")
 
         model_kwargs: dict = {}
         if guardrail_id:
             model_kwargs["guardrail_id"] = guardrail_id
             model_kwargs["guardrail_version"] = "DRAFT"
+        if max_tokens:
+            model_kwargs["max_tokens"] = int(max_tokens)
+        system_prompt = _system_prompt(use_case_cfg, long_term_memories, event)
 
         retrieved: list[dict] = []
-        agent = Agent(
-            model=BedrockModel(model_id=model_id, **model_kwargs),
-            tools=[_search_tool(use_case_cfg, retrieved), *_mcp_tools, *_gateway_tools()],
-            system_prompt=_system_prompt(use_case_cfg, long_term_memories),
-        )
 
-        result = agent(query)
+        def run(model: str):
+            retrieved.clear()
+            agent = Agent(
+                model=BedrockModel(model_id=model, **model_kwargs),
+                tools=[_search_tool(use_case_cfg, retrieved, rag_top_k), *_mcp_tools, *_gateway_tools()],
+                system_prompt=system_prompt,
+            )
+            return agent(query)
+
+        try:
+            result = run(model_id)
+        except Exception as exc:
+            # Overloaded or unavailable: try the fallback model once, as simple-rag does
+            if not fallback_model or fallback_model == model_id or not _fails_over(exc):
+                raise
+            logger.warning("strands_model_failover from=%s to=%s error=%s", model_id, fallback_model, exc)
+            result = run(fallback_model)
 
         sources = list(dict.fromkeys(c["source"] for c in retrieved if c.get("source")))
         usage = getattr(result.metrics, "accumulated_usage", None) or {}

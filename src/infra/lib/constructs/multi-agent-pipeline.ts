@@ -1,6 +1,6 @@
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import { Construct } from "constructs";
-import { JudgeGroundingMode, registerUseCase } from "./use-case-registry-entry";
+import { JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseListingProps } from "./use-case-registry-entry";
 
 /** One step of a {@link MultiAgentPipeline}. */
 export interface PipelineStep {
@@ -13,7 +13,7 @@ export interface PipelineStep {
 }
 
 /** Props for {@link MultiAgentPipeline}. */
-export interface MultiAgentPipelineProps {
+export interface MultiAgentPipelineProps extends UseCaseListingProps {
   /**
    * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
    * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
@@ -32,7 +32,7 @@ export interface MultiAgentPipelineProps {
    * chunks every step retrieved. Defaults to "grounded".
    */
   judgeGroundingMode?: JudgeGroundingMode;
-  /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
+  /** Score threshold 1–6. Below this value escalates to HITL; 6 escalates every answer. Defaults to 3. */
   judgeConfidenceThreshold?: number;
   /**
    * Run the LLM-as-Judge on the pipeline's final answer. Defaults to true. The steps' own
@@ -116,6 +116,7 @@ export class MultiAgentPipeline extends Construct {
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.dailyTokenBudget) item["dailyTokenBudget"] = { N: String(props.dailyTokenBudget) };
 
+    Object.assign(item, listingAttributes(props.useCaseId, props));
     registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 }

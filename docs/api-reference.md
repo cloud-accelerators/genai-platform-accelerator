@@ -38,7 +38,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 
 | Status | Means |
 |---|---|
-| `400` | The request is missing something or has a value of the wrong kind |
+| `400` | The request is missing something, has a value of the wrong kind or out of range, has a field the route doesn't know, or its body isn't a JSON object; the error says which |
 | `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
 | `404` | The use case, request or review doesn't exist |
 | `409` | A conflict, such as registering a use case that's already active |
@@ -56,7 +56,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 
 | Body field | Type | Required | Description |
 |---|---|---|---|
-| `query` | string | Yes | The question |
+| `query` | string | Yes | The question, up to 10,000 characters |
 | `sessionId` | string | No | Continue an earlier conversation: the `sessionId` from a previous answer. Without one, each user has one ongoing conversation per use case |
 | `connectionId` | string | No | Push the answer to this WebSocket connection when it's ready (async runtimes). It must be a connection the caller opened ([WebSocket push](guides/building-use-cases.md#real-time-results-websocket-push)) |
 
@@ -136,15 +136,15 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 
 | Request | Body | Returns |
 |---|---|---|
-| `GET /registry` | — | `200` with `useCases` (every active use case, sorted by display name) and `count` |
+| `GET /registry` | — | `200` with `useCases` (every active use case, sorted by display name) and `count`. Administrators also get `defaults`: the value each setting has when a use case leaves it out, from the deployment's configuration and the current AppConfig flags, such as `{"modelId": "eu.anthropic.claude-sonnet-4-6", "maxTokens": 2048, "judgeConfidenceThreshold": 3, …}`. `enableLlmJudge`, `enableSemanticCache` and `enableHitlEscalation` there are the deployment's switches: when one is `false`, it's off for every use case |
 | `POST /registry` | The use case's fields (below) | `201` with the stored use case. `409` if an active use case has the same ID; a deregistered one is replaced |
 | `GET /registry/{useCaseId}` | — | `200` with the use case, or `404` |
-| `PUT /registry/{useCaseId}` | Only the fields to change | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
+| `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active` or `pipeline`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
 | `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. The record stays, so `POST` can register it again |
 
-A field with the wrong type or an unknown value is rejected with `400`, naming the field.
+Every field is checked: one with the wrong type, a value out of range or an unknown value is refused with `400`, naming the field, and so is a field the registry doesn't know, such as a misspelt name, rather than being ignored. `createdAt`, `createdBy`, `createdByName`, `updatedAt`, `updatedBy` and `updatedByName` are accepted, so a client can send back what it read, but never stored. The registry doesn't check that a model, guardrail, prompt or agent Lambda it's given exists; a wrong one fails when the use case is asked.
 
-Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime` and `active`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
+Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime`, `active`, `suggestedQuestions` and `userFacing`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
 
 **Fields.** Only `useCaseId` and `runtime` are required, and `pipeline` for a pipeline. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one.
 
@@ -152,7 +152,9 @@ Only administrators may register, change or deregister a use case. Administrator
 |---|---|---|---|
 | `useCaseId` | string | — | The use case's ID, such as `hr-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
 | `runtime` | `simple-rag` \| `strands` \| `pipeline` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)) |
-| `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry |
+| `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
+| `suggestedQuestions` | list of up to 4 strings, each 1–200 characters | none | Example questions a chat UI offers when a conversation starts |
+| `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
 | `systemPrompt` | string | — | The model's instructions, written inline |
 | `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
 | `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
@@ -167,7 +169,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `pipeline` | list of `{stepId, useCaseId, description}` | — | `pipeline` only: the steps, in order ([building a pipeline](guides/building-use-cases.md#building-a-pipeline-use-case)). Each `useCaseId` must be a registered use case that isn't a pipeline, and each `stepId` unique, or the request gets `400` |
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
 | `judgeGroundingMode` | `grounded` \| `coherence` | `grounded` | How strictly the judge checks answers ([grounding modes](guides/building-use-cases.md#grounding-modes)) |
-| `judgeConfidenceThreshold` | number, 1–5 | `judgeConfidenceThreshold` | The lowest score the use case accepts ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
+| `judgeConfidenceThreshold` | whole number, 1–6 | `judgeConfidenceThreshold` | The lowest score the use case accepts; 6 sends every answer to human review ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
 | `judgePromptId`, `judgePromptVersion` | string | —, `"1"` | A [custom judge prompt](guides/building-use-cases.md#per-use-case-judge-prompts) |
 | `enableSemanticCache` | boolean | `true` | Answer repeat questions from the semantic cache |
@@ -179,6 +181,15 @@ Only administrators may register, change or deregister a use case. Administrator
 | `active` | boolean | `true` | `PUT` only: `false` deregisters it, like `DELETE` |
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case.
+
+**Which runtimes use each setting.** The judge, human review, cache, conversation and budget settings, `suggestedQuestions` and `userFacing` work the same for every runtime. The rest depend on the runtime:
+
+| Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `pipeline` |
+|---|---|---|---|---|
+| `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | No: each step uses its own |
+| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | No: each step uses its own |
+| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | No: each step uses its own |
+| `enableStreaming` | Yes | No: answers arrive whole | No | No |
 
 ---
 

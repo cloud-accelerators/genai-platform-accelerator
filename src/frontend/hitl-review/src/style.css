@@ -467,3 +467,16 @@ textarea:focus { border-color: var(--blue); }
 textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
 .page-note { color: var(--text-secondary); font-size: 13px; margin-bottom: 12px; }
+
+fieldset.form-group { border: none; }
+fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.choice { display: flex; align-items: center; gap: 8px; font-weight: 400 !important; margin-bottom: 6px; }
+.choice input { width: auto; }
+.step-row { display: grid; grid-template-columns: 1fr 1.4fr 2fr auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+.step-actions { display: flex; gap: 2px; }
+@media (max-width: 640px) { .step-row { grid-template-columns: 1fr; } }
+
+.form-section { font-size: 15px; margin: 24px 0 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.form-section:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+.label-hint.warning { color: var(--red); }
+.section-note { color: var(--text-secondary); font-size: 13px; margin: -4px 0 12px; }

@@ -567,3 +567,67 @@ def test_caller_outside_user_groups_is_refused_before_any_work(monkeypatch):
     invoked.assert_not_called()
     resolved.assert_not_called()
     ddb.assert_not_called()
+
+
+# ── Request body checks ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("raw_body", "message"), [
+    ('{"query": ', "The request body must be a JSON object, and it isn't valid JSON"),
+    ('["What is the leave policy?"]', "The request body must be a JSON object"),
+    ('{"query": 5}', "query must be a string"),
+    ('{"query": ""}', "query is required"),
+    ('{"query": "Hi", "sessionId": 12}', "sessionId must be a string"),
+    ('{"query": "Hi", "connectionId": ["c"]}', "connectionId must be a string"),
+    ('{"query": "Hi", "useCaseId": 7}', "useCaseId must be a string"),
+])
+def test_a_bad_question_body_gets_400_with_the_reason(monkeypatch, raw_body, message):
+    import handler
+    invoked = MagicMock()
+    monkeypatch.setattr("handler._invoke", invoked)
+    event = {**_api_event("x"), "body": raw_body}
+    result = handler.handler(event, _ctx())
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == message
+    invoked.assert_not_called()
+
+
+def test_an_overlong_question_is_refused(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._invoke", MagicMock())
+    result = handler.handler(_api_event("x" * (handler.MAX_QUERY_CHARS + 1)), _ctx())
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == "query must be at most 10,000 characters"
+
+
+# ── The defaults the admin console shows match what the router uses ───────────
+
+@pytest.mark.parametrize("flags", [
+    {},
+    {"activeModel": "eu.fallback", "fallbackModel": "eu.other", "enableLlmJudge": False,
+     "enableStreaming": True, "enableConversationMemory": False, "enableSemanticCache": False},
+])
+def test_deployment_defaults_match_what_the_router_gives_a_use_case_without_settings(flags):
+    import handler
+    from utils import deployment_defaults
+    used = handler._effective_flags({}, flags)
+    shown = deployment_defaults(flags)
+    assert shown["modelId"] == used["activeModel"]
+    assert shown["fallbackModelId"] == used["fallbackModel"]
+    for name in ("maxTokens", "similarityThreshold", "judgeConfidenceThreshold", "maxConversationTurns",
+                 "enableConversationMemory", "enableStreaming", "guardrailId",
+                 "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation"):
+        assert shown[name] == used[name], name
+
+
+@pytest.mark.parametrize(("runtime", "carries"), [("pipeline", True), ("strands", False)])
+def test_a_pipeline_request_carries_the_deployment_defaults_for_its_steps(monkeypatch, runtime, carries):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, runtime)
+    result = handler.handler(_api_event("q", f"{runtime}-case"), _ctx())
+    assert result["statusCode"] == 202
+    _, sfn_input = calls["start_sfn"][0]
+    assert ("deploymentDefaults" in sfn_input) is carries
+    if carries:
+        # The circuit breaker's current model, so a step without its own follows a failover
+        assert sfn_input["deploymentDefaults"]["modelId"] == _circuit_ok()["activeModel"]

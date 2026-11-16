@@ -343,3 +343,21 @@ def test_a_review_with_no_asker_is_never_treated_as_the_reviewers_own():
     table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
     result = _decide(table, _event("PUT", review_id="rev-001", body={"action": "reject"}, user="unknown"))
     assert result["statusCode"] == 200
+
+
+# ── Request body checks ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("raw_body", "message"), [
+    ('{"action": ', "The request body must be a JSON object, and it isn't valid JSON"),
+    ('["approve"]', "The request body must be a JSON object"),
+    ('{"action": "approve", "correctedAnswer": 340}', "correctedAnswer must be a string"),
+    ('{"action": "reject", "reviewerNotes": ["no"]}', "reviewerNotes must be a string"),
+])
+def test_a_bad_decision_body_gets_400_and_decides_nothing(raw_body, message):
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1", "userId": "asker"}}
+    event = {**_event("PUT", review_id="rev-001"), "body": raw_body}
+    result = _decide(table, event)
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == message
+    table.update_item.assert_not_called()

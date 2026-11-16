@@ -4,4 +4,4 @@ export { StrandsUseCase, StrandsUseCaseProps } from "./strands-use-case";
 export { MultiAgentPipeline, MultiAgentPipelineProps, PipelineStep } from "./multi-agent-pipeline";
 export { AcceleratorApi, AcceleratorApiProps } from "./accelerator-api";
 export { AcceleratorFunction, AcceleratorFunctionProps } from "./accelerator-function";
-export { registerUseCase, JudgeGroundingMode } from "./use-case-registry-entry";
+export { registerUseCase, JudgeGroundingMode, UseCaseListingProps } from "./use-case-registry-entry";

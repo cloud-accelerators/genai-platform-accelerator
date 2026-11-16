@@ -189,7 +189,7 @@ export interface AcceleratorConfig {
   // Global defaults
   /** Minimum cosine similarity for a semantic cache hit, 0–1 (e.g. 0.92). */
   similarityThreshold: number;
-  /** Minimum judge score (1–5) before HITL escalation is triggered. */
+  /** Minimum judge score (1–6) before HITL escalation is triggered; 6 escalates every answer. */
   judgeConfidenceThreshold: number;
   /** Number of chunks retrieved from the vector store per query. */
   ragTopK: number;

@@ -209,7 +209,7 @@ Key values:
 | `bedrockModelId` | Primary LLM for inference |
 | `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku) |
 | `similarityThreshold` | Cache hit threshold 0–1 (default: 0.92) |
-| `judgeConfidenceThreshold` | Min score 1–5 before HITL (default: 3) |
+| `judgeConfidenceThreshold` | Min score 1–6 before HITL (default: 3; 6 sends every answer to review) |
 | `fallbackModelId` | Secondary model promoted by circuit-breaker on failures |
 | `modelFailoverThreshold` | Failure count before circuit-breaker promotes fallback model |
 | `guardrail` | Topic deny, PII handling, competitor blocking |

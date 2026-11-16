@@ -18,3 +18,45 @@ def test_other_values_are_still_sent_as_text():
     from utils import success
     when = datetime(2026, 11, 4, 13, 0, tzinfo=UTC)
     assert json.loads(success({"at": when})["body"]) == {"at": str(when)}
+
+
+# ── json_body ─────────────────────────────────────────────────────────────────
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ('{"query": "Hi"}', {"query": "Hi"}),
+    (None, {}),
+    ("", {}),
+])
+def test_json_body_reads_an_object(raw, expected):
+    from utils import json_body
+    body, refused = json_body({"body": raw})
+    assert (body, refused) == (expected, None)
+
+
+@pytest.mark.parametrize(("raw", "reason"), [
+    ('{"query": ', "isn't valid JSON"),
+    ("not json", "isn't valid JSON"),
+    ("[1, 2]", "must be a JSON object"),
+    ('"hello"', "must be a JSON object"),
+    ("42", "must be a JSON object"),
+    ("null", "must be a JSON object"),
+])
+def test_json_body_refuses_anything_but_an_object_with_400(raw, reason):
+    import json
+
+    from utils import json_body
+    body, refused = json_body({"body": raw})
+    assert body == {}
+    assert refused["statusCode"] == 400
+    assert reason in json.loads(refused["body"])["error"]
+
+
+def test_json_body_can_read_decimals():
+    from decimal import Decimal
+
+    from utils import json_body
+    body, _ = json_body({"body": '{"similarityThreshold": 0.95}'}, parse_float=Decimal)
+    assert body["similarityThreshold"] == Decimal("0.95")

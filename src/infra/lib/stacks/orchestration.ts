@@ -357,11 +357,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       code: serviceCode("../services/use-case-registry"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: sharedEnv,
+      environment: {
+        ...sharedEnv,
+        // Read for the deployment's current defaults, which administrators see
+        CIRCUIT_BREAKER_FN: circuitBreakerFn.functionName,
+      },
       description: "CRUD API for registered use cases and their runtime config",
     });
     fo.useCaseRegistryTable.grantReadWriteData(useCaseRegistryFn);
     fo.metricsTable.grantReadWriteData(useCaseRegistryFn);
+    circuitBreakerFn.grantInvoke(useCaseRegistryFn);
 
     // ── Lambda: Runtime — Simple RAG ─────────────────────────────────────────
     const runtimeSimpleRagFn = new AcceleratorFunction(this, "RuntimeSimpleRagFn", {
@@ -450,6 +455,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: bedrockModelResources(this),
     }));
     agentcoreExecutionRole.addToPolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
+    // A use case's instructions can come from Bedrock Prompt Management (promptId)
+    agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
+      sid: "BedrockPrompts",
+      actions: ["bedrock:GetPrompt"],
+      resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:prompt/*`],
+    }));
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
       sid: "AgentCoreMemory",
       actions: [

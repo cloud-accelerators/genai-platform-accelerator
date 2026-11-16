@@ -16,6 +16,12 @@ its own agent Lambda (strandsAgentFunctionName) through their runtime Lambdas, a
 any other strands use case in the shared Strands container on AgentCore Runtime,
 as the agent dispatcher runs it when the use case is asked directly.
 
+Each step runs with its own settings, as if it were asked directly: its model,
+fallback model, answer length, guardrail and passages retrieved come from its
+registry record, or the deployment's defaults where it sets none. Only the
+judge, human review, cache, conversation and budget settings are the
+pipeline's, since they apply to the final answer.
+
 All chunks from all steps are collected and returned, so the LLM-as-Judge
 checks the final answer against everything the steps retrieved. It runs once,
 in the async postprocessor, with the pipeline use case's settings.
@@ -30,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    deployment_defaults,
     from_dynamodb,
     get_dynamodb_resource,
     get_runtime_agentcore_client,
@@ -82,6 +89,21 @@ def _invoke_step_container(payload: dict, session_id: str) -> dict:
     )
 
 
+def _step_settings(step_use_case: dict, defaults: dict) -> dict:
+    """A step's model, fallback, answer length, guardrail and passages: its own, else the deployment's.
+
+    So a step behaves the same in a pipeline as when it's asked directly, and its
+    guardrail always applies.
+    """
+    return {
+        "activeModel":   step_use_case.get("modelId") or defaults["modelId"],
+        "fallbackModel": step_use_case.get("fallbackModelId") or defaults["fallbackModelId"],
+        "maxTokens":     int(step_use_case.get("maxTokens") or defaults["maxTokens"]),
+        "guardrailId":   step_use_case.get("guardrailId") or defaults["guardrailId"],
+        "ragTopK":       int(step_use_case.get("ragTopK") or defaults["ragTopK"]),
+    }
+
+
 def _build_step_context(step: dict, step_context: list) -> str:
     """The previous steps' answers and this step's task, for the next step."""
     if not step_context:
@@ -116,6 +138,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
     logger.append_keys(request_id=request_id, use_case_id=use_case_id)
 
     pipeline_steps = event.get("useCaseConfig", {}).get("pipeline", [])
+    # The router sends the deployment's current defaults; without them (a request
+    # started before it did), the deploy-time values
+    defaults = event.get("deploymentDefaults") or deployment_defaults({})
     if not pipeline_steps:
         return {
             "error": "pipeline-executor: no pipeline steps defined in useCaseConfig",
@@ -188,6 +213,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         step_payload = {
             **event,
+            **_step_settings(step_use_case, defaults),
             "query":         step_query,
             "stepContext":   step_ctx,
             "useCaseId":     step_uc_id,

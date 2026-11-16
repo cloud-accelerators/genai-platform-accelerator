@@ -5,7 +5,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { JudgeGroundingMode, registerUseCase } from "./use-case-registry-entry";
+import { JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseListingProps } from "./use-case-registry-entry";
 import { bedrockModelResources } from "../bedrock-iam";
 import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
@@ -14,7 +14,7 @@ import { METRICS_SERVICE } from "../metrics";
 import { lambdaNetwork } from "../lambda-network";
 
 /** Props for {@link StrandsUseCase}. */
-export interface StrandsUseCaseProps {
+export interface StrandsUseCaseProps extends UseCaseListingProps {
   /**
    * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
    * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
@@ -73,7 +73,7 @@ export interface StrandsUseCaseProps {
    */
   knowledgeIndexName?: string;
 
-  /** Score threshold 1–5. Below this value escalates to HITL. Defaults to 3. */
+  /** Score threshold 1–6. Below this value escalates to HITL; 6 escalates every answer. Defaults to 3. */
   judgeConfidenceThreshold?: number;
 
   /**
@@ -205,6 +205,7 @@ export class StrandsUseCase extends Construct {
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.dailyTokenBudget)   item["dailyTokenBudget"]   = { N: String(props.dailyTokenBudget) };
 
+    Object.assign(item, listingAttributes(props.useCaseId, props));
     registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 

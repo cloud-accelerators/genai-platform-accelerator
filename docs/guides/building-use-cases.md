@@ -223,7 +223,7 @@ A `simple-rag` step also searches its own knowledge index. A step with nothing i
 
 **How a pipeline is judged.** The judge runs once, after the last step, and decides whether the pipeline's answer can be delivered:
 
-- **Whose settings apply.** The pipeline's own, within the deployment's master switches: `enableLlmJudge`, `judgeGroundingMode`, `judgeConfidenceThreshold`, `enableHitlEscalation` and `enableSemanticCache` come from the pipeline use case. The steps' own settings are ignored inside a pipeline; they apply only when someone asks that use case directly.
+- **Whose settings apply.** The pipeline's own, within the deployment's master switches: `enableLlmJudge`, `judgeGroundingMode`, `judgeConfidenceThreshold`, `enableHitlEscalation` and `enableSemanticCache` come from the pipeline use case. Each step otherwise runs with its own settings, as when it's asked directly: its instructions, documents, model, fallback model, answer length, guardrail and passages retrieved, with the deployment's values for any it doesn't set. So a step behaves the same inside a pipeline as on its own, and its guardrail always applies. Only its judge, human review, cache, conversation and budget settings are ignored inside a pipeline.
 - **What it reads.** The user's original question and the last step's answer. It doesn't see the earlier steps' answers.
 - **What it checks the answer against.** The chunks every step retrieved for this request, combined into one list, with nothing to say which step found which. A `simple-rag` step adds the chunks its search returned (`ragTopK`, not its whole index). A `strands` step adds only what its knowledge base search returned, not the output of its other tools, and a step that searched nothing adds nothing.
 
@@ -398,7 +398,7 @@ All three constructs take the same props for the judge, human review and the sem
 |---|---|---|---|
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer. Turn it off for agents that use more than their knowledge base ([which settings to use](#which-settings-to-use)) |
 | `judgeGroundingMode` | `"grounded"` \| `"coherence"` | `"grounded"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers |
-| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–5: an answer scored below it goes to human review |
+| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–6: an answer scored below it goes to human review; 6 sends every answer |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the confidence threshold to human review ([when an answer goes to human review](#when-an-answer-goes-to-human-review)) |
 | `judgePromptId`, `judgePromptVersion` | string | — | A [custom judge prompt](#per-use-case-judge-prompts) in Bedrock Prompt Management |
 | `enableSemanticCache` | boolean | `true`; `false` on `StrandsUseCase` | Answer repeat questions from the [semantic cache](../configuration.md#semantic-cache). Turn it off when answers depend on tool calls, live data or memory |
@@ -591,6 +591,7 @@ The confidence threshold is the lowest score a use case accepts. With human revi
 | `3` (default) | Answers scored 1–2 | General information, low-stakes Q&A |
 | `4` | Answers scored 1–3: anything beyond trivial paraphrasing, or that only partly answers | HR, policy, internal knowledge |
 | `5` | Answers scored 1–4: anything not fully supported, or with gaps in its answer | Legal, compliance, regulated content |
+| `6` | Every answer goes to review, since no score reaches 6 | Checking human review works, and use cases where a person approves every answer before it's sent |
 
 ### When an answer goes to human review
 

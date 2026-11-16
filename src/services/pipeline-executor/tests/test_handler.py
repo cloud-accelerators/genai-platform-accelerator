@@ -387,3 +387,58 @@ def test_container_step_without_a_runtime_is_refused_before_any_step_runs(monkey
         result = handler.handler(_base_event(), _ctx())
     assert "no AgentCore Runtime is configured" in result["error"]
     lambda_client.invoke.assert_not_called()
+
+
+# ── Each step with its own settings ───────────────────────────────────────────
+
+_DEFAULTS = {"modelId": "eu.default-model", "fallbackModelId": "eu.default-fallback", "maxTokens": 2048,
+             "guardrailId": "gr-default", "ragTopK": 5}
+
+
+def _payloads_for(uc_items: dict, **event_overrides) -> list[dict]:
+    import handler
+    payloads = []
+
+    def invoke(FunctionName, InvocationType, Payload):
+        payloads.append(json.loads(Payload))
+        return {"Payload": MagicMock(read=lambda: json.dumps(_step_result("a")).encode())}
+
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke
+    event = _base_event(**{"activeModel": "eu.pipeline-model", "maxTokens": 999, "guardrailId": "gr-pipeline",
+                           "ragTopK": 9, "deploymentDefaults": _DEFAULTS, **event_overrides})
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", mock_lambda):
+        handler.handler(event, _ctx())
+    return payloads
+
+
+def test_each_step_uses_its_own_model_length_guardrail_and_passages():
+    uc_items = {
+        "hr-assistant": _uc_item("hr-assistant", modelId="eu.strong", maxTokens=4000,
+                                 guardrailId="gr-hr-strict", ragTopK=8, fallbackModelId="eu.strong-backup"),
+        "it-helpdesk": _uc_item("it-helpdesk", modelId="eu.cheap", maxTokens=300),
+    }
+    first, second = _payloads_for(uc_items)
+    assert (first["activeModel"], first["fallbackModel"], first["maxTokens"], first["guardrailId"],
+            first["ragTopK"]) == ("eu.strong", "eu.strong-backup", 4000, "gr-hr-strict", 8)
+    # What the second step doesn't set comes from the deployment, never from the pipeline
+    assert (second["activeModel"], second["maxTokens"], second["guardrailId"], second["ragTopK"],
+            second["fallbackModel"]) == ("eu.cheap", 300, "gr-default", 5, "eu.default-fallback")
+
+
+def test_a_step_without_settings_gets_the_deployments_not_the_pipelines():
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk")}
+    for payload in _payloads_for(uc_items):
+        assert payload["activeModel"] == "eu.default-model"
+        assert payload["guardrailId"] == "gr-default"
+        assert payload["maxTokens"] == 2048
+
+
+def test_without_defaults_from_the_router_the_deploy_time_values_apply(monkeypatch):
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "eu.env-model")
+    monkeypatch.setenv("GUARDRAIL_ID", "gr-env")
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk")}
+    payloads = _payloads_for(uc_items, deploymentDefaults=None)
+    assert payloads[0]["activeModel"] == "eu.env-model"
+    assert payloads[0]["guardrailId"] == "gr-env"

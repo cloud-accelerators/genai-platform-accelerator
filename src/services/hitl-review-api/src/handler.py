@@ -26,6 +26,7 @@ from utils import (
     get_dynamodb_resource,
     get_s3_client,
     get_sfn_client,
+    json_body,
     logger,
     metrics,
     require_role,
@@ -83,6 +84,9 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
     action = body.get("action")
     if action not in ("approve", "reject"):
         return error("action must be 'approve' or 'reject'", 400)
+    for name in ("correctedAnswer", "reviewerNotes"):
+        if body.get(name) is not None and not isinstance(body[name], str):
+            return error(f"{name} must be a string", 400)
 
     # The asker can't decide their own review. A review with no userId never matches.
     asker = table.get_item(Key={"reviewId": review_id}).get("Item", {}).get("userId")
@@ -221,11 +225,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         if http_method == "GET" and review_id:
             return get_item(table, review_id)
         if http_method == "PUT" and review_id:
-            return submit_correction(
-                table, review_id,
-                json.loads(event.get("body") or "{}"),
-                reviewer_id,
-            )
+            body, refused = json_body(event)
+            if refused:
+                return refused
+            return submit_correction(table, review_id, body, reviewer_id)
         return error("Not found", 404)
 
     except ClientError as e:

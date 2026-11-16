@@ -27,11 +27,12 @@ def test_validate_invalid_runtime():
 def test_validate_rejects_the_removed_bedrock_agent_runtime():
     # bedrock-agent was removed (ADR-020)
     from handler import _validate
-    err = _validate({
-        "useCaseId": "uc-test", "runtime": "bedrock-agent",
-        "bedrockAgentId": "abc", "bedrockAgentAliasId": "def",
-    })
+    err = _validate({"useCaseId": "uc-test", "runtime": "bedrock-agent"})
     assert err == "runtime must be one of: pipeline, simple-rag, strands"
+    # Its fields are gone too, so they're refused rather than stored
+    err = _validate({"useCaseId": "uc-test", "runtime": "strands",
+                     "bedrockAgentId": "abc", "bedrockAgentAliasId": "def"})
+    assert err.startswith("unknown fields: bedrockAgentAliasId, bedrockAgentId.")
 
 def test_validate_strands_without_fn_uses_agentcore():
     # No strandsAgentFunctionName: the use case runs in the AgentCore container
@@ -467,7 +468,8 @@ def test_other_callers_see_only_the_public_fields(monkeypatch, path):
                               **_caller("reviewers")}, MagicMock())
     body = json.loads(result["body"])
     item = body["useCases"][0] if path is None else body
-    assert set(item) == set(handler.PUBLIC_FIELDS)
+    # Only public fields, and every public field the record has
+    assert set(item) == set(handler.PUBLIC_FIELDS) & set(_FULL_ITEM)
     assert "systemPrompt" not in item
 
 
@@ -591,3 +593,205 @@ def test_names_are_for_administrators_only(monkeypatch):
     result = handler.handler({"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-assistant"},
                               **_caller("reviewers")}, MagicMock())
     assert "updatedByName" not in json.loads(result["body"])
+
+
+# ── Chat UI fields: suggestedQuestions and userFacing ────────────────────────────
+
+@pytest.mark.parametrize("value", [
+    ["How many days of annual leave do I get?"],
+    ["a", "b", "c", "d"],
+    [],
+])
+def test_suggested_questions_are_accepted(value):
+    from handler import _validate_settings
+    assert _validate_settings({"suggestedQuestions": value}) is None
+
+
+@pytest.mark.parametrize("value", [
+    "How many days?",                 # not a list
+    ["a", "b", "c", "d", "e"],        # too many
+    [""],                             # empty question
+    ["x" * 201],                      # too long
+    [42],                             # not text
+])
+def test_bad_suggested_questions_are_refused(value):
+    from handler import _validate_settings
+    assert "suggestedQuestions must be a list of up to 4 questions" in _validate_settings({"suggestedQuestions": value})
+
+
+def test_user_facing_must_be_true_or_false():
+    from handler import _validate_settings
+    assert _validate_settings({"userFacing": False}) is None
+    assert _validate_settings({"userFacing": "no"}) == "userFacing must be true or false"
+
+
+def test_chat_fields_are_stored_and_shown_to_everyone(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch)
+    body = {"useCaseId": "hr-step", "runtime": "simple-rag", "userFacing": False,
+            "suggestedQuestions": ["How many days of annual leave do I get?"]}
+    handler.handler({"httpMethod": "POST", "body": json.dumps(body), **_caller("admins")}, MagicMock())
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["userFacing"] is False
+    assert item["suggestedQuestions"] == ["How many days of annual leave do I get?"]
+    _registry(monkeypatch, item)
+    result = handler.handler({"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-step"},
+                              **_caller(None)}, MagicMock())
+    public = json.loads(result["body"])
+    assert public["userFacing"] is False
+    assert public["suggestedQuestions"] == ["How many days of annual leave do I get?"]
+
+
+# ── Removing a setting (null) ─────────────────────────────────────────────────
+
+def test_null_removes_a_setting_so_the_deployment_value_applies(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"dailyTokenBudget": None, "modelId": None,
+                                                      "description": "New"}, "admin-user")
+    assert result["statusCode"] == 200, result
+    kwargs = mock_table.update_item.call_args.kwargs
+    assert kwargs["UpdateExpression"].endswith(" REMOVE #modelId, #dailyTokenBudget")
+    assert "#description = :description" in kwargs["UpdateExpression"]
+    assert ":dailyTokenBudget" not in kwargs["ExpressionAttributeValues"]
+
+
+def test_a_change_can_only_remove(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"modelId": None}, "admin-user")
+    assert result["statusCode"] == 200
+    assert "REMOVE #modelId" in mock_table.update_item.call_args.kwargs["UpdateExpression"]
+
+
+@pytest.mark.parametrize("field", ["runtime", "active", "pipeline"])
+def test_required_settings_cant_be_removed(monkeypatch, field):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {field: None}, "admin-user")
+    assert result["statusCode"] == 400
+    assert f"{field} can't be removed" in json.loads(result["body"])["error"]
+    mock_table.update_item.assert_not_called()
+
+
+
+# ── Every field checked, unknown fields refused ───────────────────────────────
+
+@pytest.mark.parametrize(("field", "value", "message"), [
+    ("enableLlmJudge", "false", "enableLlmJudge must be true or false"),
+    ("enableSemanticCache", 0, "enableSemanticCache must be true or false"),
+    ("enableHitlEscalation", "no", "enableHitlEscalation must be true or false"),
+    ("active", "true", "active must be true or false"),
+    ("judgeConfidenceThreshold", 7, "judgeConfidenceThreshold must be a whole number from 1 to 6"),
+    ("judgeConfidenceThreshold", "3", "judgeConfidenceThreshold must be a whole number from 1 to 6"),
+    ("judgeConfidenceThreshold", 0, "judgeConfidenceThreshold must be a whole number from 1 to 6"),
+    ("ragTopK", 0, "ragTopK must be a whole number, 1 or more"),
+    ("ragTopK", "5", "ragTopK must be a whole number, 1 or more"),
+    ("tags", "hr", "tags must be a list of strings"),
+    ("tags", ["hr", 3], "tags must be a list of strings"),
+    ("displayName", "", "displayName must be a non-empty string"),
+    ("description", 5, "description must be a string"),
+    ("systemPrompt", ["You are"], "systemPrompt must be a string"),
+    ("modelId", "", "modelId must be a non-empty string"),
+    ("guardrailId", 12, "guardrailId must be a non-empty string"),
+    ("promptId", "", "promptId must be a non-empty string"),
+    ("strandsAgentFunctionName", None, None),   # null: a removal on PUT, not a type error
+])
+def test_every_field_is_type_checked(field, value, message):
+    from handler import _validate
+    assert _validate({"useCaseId": "uc-test", "runtime": "strands", field: value}) == message
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("judgeConfidenceThreshold", 1), ("judgeConfidenceThreshold", 6), ("ragTopK", 5),
+    ("tags", []), ("tags", ["hr"]), ("description", ""), ("category", ""), ("systemPrompt", ""),
+    ("strandsAgentFunctionName", ""), ("enableLlmJudge", False),
+])
+def test_valid_values_are_accepted(field, value):
+    from handler import _validate
+    assert _validate({"useCaseId": "uc-test", "runtime": "strands", field: value}) is None
+
+
+def test_a_misspelt_field_is_refused_not_ignored(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"judgeGroundingmode": "coherence"}, "admin-user")
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"].startswith("unknown field: judgeGroundingmode.")
+    mock_table.update_item.assert_not_called()
+
+
+def test_fields_read_back_from_the_registry_are_accepted_but_not_stored(monkeypatch):
+    # A client may send back what it read; the registry sets these itself
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"description": "New", "createdBy": "someone",
+                                                      "updatedAt": "2020-01-01"}, "admin-user")
+    assert result["statusCode"] == 200
+    assert "someone" not in mock_table.update_item.call_args.kwargs["ExpressionAttributeValues"].values()
+
+
+def test_a_change_is_type_checked_too(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"enableLlmJudge": "false"}, "admin-user")
+    assert result["statusCode"] == 400
+    result = handler.update_use_case("hr-assistant", {"runtime": "bedrock-agent"}, "admin-user")
+    assert result["statusCode"] == 400
+    mock_table.update_item.assert_not_called()
+
+
+@pytest.mark.parametrize("raw_body", ['{"useCaseId": ', '["legal"]', '"legal"'])
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_a_body_that_isnt_a_json_object_gets_400(monkeypatch, raw_body, method):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": method, "body": raw_body,
+                              "pathParameters": {"useCaseId": "hr-assistant"} if method == "PUT" else None,
+                              **_caller("admins")}, MagicMock())
+    assert result["statusCode"] == 400
+    assert "must be a JSON object" in json.loads(result["body"])["error"]
+    mock_table.put_item.assert_not_called()
+    mock_table.update_item.assert_not_called()
+
+
+# ── Deployment defaults for administrators ────────────────────────────────────
+
+def test_administrators_get_the_deployment_defaults_with_the_list(monkeypatch, circuit_breaker):
+    import handler
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: _client_returning(circuit_breaker))
+    _registry(monkeypatch, _FULL_ITEM)
+    circuit_breaker.update(activeModel="eu.fallback-model", enableLlmJudge=False)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    defaults = json.loads(result["body"])["defaults"]
+    # The circuit breaker's current model, which may be the fallback, and its master switches
+    assert defaults["modelId"] == "eu.fallback-model"
+    assert defaults["enableLlmJudge"] is False
+    assert defaults["maxTokens"] == 2048
+    assert defaults["judgeConfidenceThreshold"] == 3
+    assert defaults["judgeGroundingMode"] == "grounded"
+
+
+def test_other_callers_get_no_defaults(monkeypatch):
+    import handler
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("reviewers")}, MagicMock())
+    assert "defaults" not in json.loads(result["body"])
+
+
+def test_defaults_still_load_when_the_circuit_breaker_cant_be_read(monkeypatch):
+    import handler
+    broken = MagicMock()
+    broken.invoke.side_effect = RuntimeError("throttled")
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: broken)
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    assert result["statusCode"] == 200
+    # The configured model, as deployed
+    assert json.loads(result["body"])["defaults"]["modelId"] == os.environ["BEDROCK_MODEL_ID"]
+
+
+def _client_returning(flags: dict) -> MagicMock:
+    client = MagicMock()
+    client.invoke.side_effect = lambda **_: {"Payload": MagicMock(read=lambda: json.dumps(flags).encode())}
+    return client

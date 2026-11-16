@@ -3,6 +3,7 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Template } from 'aws-cdk-lib/assertions';
 import { MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
+import { listingAttributes } from '../lib/constructs/use-case-registry-entry';
 import { TEST_ENV } from './fixtures/stack-builder';
 
 // Each use case construct writes its human review setting to the registry,
@@ -96,5 +97,41 @@ describe('use case constructs: use case ID', () => {
 
   it.each(['HR_Assistant', 'hr assistant', 'hr', '-hr-assistant'])('rejects %s at synth', (useCaseId) => {
     expect(() => register(useCaseId)).toThrow(/must be 3-63 lowercase letters/);
+  });
+});
+
+describe('use case constructs: how chat UIs list them', () => {
+  it('write suggested questions and userFacing when given, and leave them out otherwise', () => {
+    expect(listingAttributes('hr', { suggestedQuestions: ['How much leave?'], userFacing: false })).toEqual({
+      suggestedQuestions: { L: [{ S: 'How much leave?' }] }, userFacing: { BOOL: false },
+    });
+    expect(listingAttributes('hr', {})).toEqual({});
+  });
+
+  it('refuse suggested questions the registry API would refuse', () => {
+    expect(() => listingAttributes('hr', { suggestedQuestions: ['a', 'b', 'c', 'd', 'e'] }))
+      .toThrow(/hr: suggestedQuestions must be up to 4 questions/);
+    expect(() => listingAttributes('hr', { suggestedQuestions: [' '] })).toThrow(/suggestedQuestions/);
+    expect(() => listingAttributes('hr', { suggestedQuestions: ['x'.repeat(201)] })).toThrow(/suggestedQuestions/);
+  });
+
+  it('pass them through every construct into the registry record', () => {
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, 'TestListing', { env: TEST_ENV });
+    const registryTable = new dynamodb.Table(stack, 'Registry', {
+      partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+    });
+    new SimpleRagUseCase(stack, 'Rag', {
+      useCaseId: 'rag-test', displayName: 'Rag', description: 'd', registryTable,
+      knowledgeBucket: new s3.Bucket(stack, 'Knowledge'), userFacing: false,
+    });
+    new MultiAgentPipeline(stack, 'Pipeline', {
+      useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd', registryTable,
+      pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
+      suggestedQuestions: ['How much leave?'],
+    });
+    const [rag, pipeline] = records(Template.fromStack(stack));
+    expect(rag).toMatch(/userFacing\\?":\{\\?"BOOL\\?":false/);
+    expect(pipeline).toContain('How much leave?');
   });
 });

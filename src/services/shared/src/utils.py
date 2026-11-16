@@ -1523,6 +1523,55 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
+def deployment_defaults(global_flags: dict) -> dict:
+    """The value each use case setting has when a use case leaves it out.
+
+    From the deployment's environment variables and the circuit breaker's
+    current AppConfig flags (`global_flags`), the same way the router works out
+    a use case's settings, so the admin console shows what a use case would
+    actually get. enableSemanticCache, enableLlmJudge and enableHitlEscalation
+    are the deployment's master switches: off there, they're off for every use
+    case. dailyTokenBudget 0 means no cap.
+    """
+    return {
+        "modelId":                  global_flags.get("activeModel") or os.environ["BEDROCK_MODEL_ID"],
+        "fallbackModelId":          global_flags.get("fallbackModel") or os.environ.get("FALLBACK_MODEL_ID", ""),
+        "maxTokens":                int(os.environ.get("MAX_TOKENS", "2048")),
+        "ragTopK":                  int(os.environ.get("RAG_TOP_K", "5")),
+        "chunkStrategy":            os.environ.get("DEFAULT_CHUNK_STRATEGY", "semantic"),
+        "vectorStoreBackend":       os.environ.get("VECTOR_STORE_BACKEND", "s3vectors"),
+        "judgeGroundingMode":       GROUNDED,
+        "judgeConfidenceThreshold": int(os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3")),
+        "similarityThreshold":      float(os.environ.get("SIMILARITY_THRESHOLD", "0.92")),
+        "maxConversationTurns":     int(os.environ.get("MAX_CONVERSATION_TURNS", "20")),
+        "enableConversationMemory": global_flags.get("enableConversationMemory", True),
+        "enableStreaming":          global_flags.get("enableStreaming", False),
+        "guardrailId":              os.environ.get("GUARDRAIL_ID", ""),
+        "promptVersion":            "1",
+        "judgePromptVersion":       "1",
+        "dailyTokenBudget":         0,
+        "enableSemanticCache":      global_flags.get("enableSemanticCache", True) is not False,
+        "enableLlmJudge":           global_flags.get("enableLlmJudge", True) is not False,
+        "enableHitlEscalation":     global_flags.get("enableHitlEscalation", True) is not False,
+    }
+
+
+def json_body(event: dict, parse_float: Any = None) -> tuple[dict, dict | None]:
+    """The request's JSON body as a dict, and a 400 response to return when it isn't one.
+
+    A body that isn't valid JSON, or is JSON but not an object (a list, a string),
+    is the caller's mistake, so it gets 400 with a reason, not the 500 an
+    exception would give. No body counts as {}.
+    """
+    try:
+        body = json.loads(event.get("body") or "{}", parse_float=parse_float)
+    except ValueError:
+        return {}, error("The request body must be a JSON object, and it isn't valid JSON", 400)
+    if not isinstance(body, dict):
+        return {}, error("The request body must be a JSON object", 400)
+    return body, None
+
+
 def success(body: Any, status_code: int = 200) -> dict:
     return {
         "statusCode": status_code,

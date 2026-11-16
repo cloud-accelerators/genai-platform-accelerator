@@ -6,7 +6,9 @@ defines which runtime to use (simple-rag / strands / pipeline)
 and its specific configuration overrides.
 
 Routes:
-  GET  /registry                  — list all use cases
+  GET  /registry                  — list all use cases; administrators also get the
+                                    deployment's defaults (what a use case gets for a
+                                    setting it leaves out)
   GET  /registry/{useCaseId}      — get one use case
   POST /registry                  — register a use case (409 if one with that ID is active)
   PUT  /registry/{useCaseId}      — update a use case
@@ -55,6 +57,8 @@ Use-case schema stored in DynamoDB:
     "enableConversationMemory": true,
     "fallbackModelId":          "...",   # model tried when this use case's model fails
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
+    "suggestedQuestions":       ["How many days of annual leave do I get?"],  # up to 4, shown by chat UIs
+    "userFacing":               false,   # false: people don't ask it directly, such as a pipeline-only step
     "active":                   true,
     "createdAt":                "...",
     "createdBy":                "...",   # caller ID of the administrator who registered it
@@ -83,8 +87,11 @@ from utils import (
     caller_id,
     caller_name,
     caller_roles,
+    deployment_defaults,
     error,
     get_dynamodb_resource,
+    get_lambda_client,
+    json_body,
     knowledge_index,
     logger,
     metrics,
@@ -100,7 +107,8 @@ CHUNK_STRATEGIES = ("fixed", "semantic", "hierarchical")
 
 # What a caller who isn't an administrator sees of a use case: enough to list and
 # ask it. The prompt, models, thresholds and index names are for administrators.
-PUBLIC_FIELDS = ("useCaseId", "displayName", "description", "category", "tags", "runtime", "active")
+PUBLIC_FIELDS = ("useCaseId", "displayName", "description", "category", "tags", "runtime", "active",
+                 "suggestedQuestions", "userFacing")
 
 
 def _public(item: dict) -> dict:
@@ -129,6 +137,18 @@ def _text(value) -> str | None:
     return None if isinstance(value, str) and value else "must be a non-empty string"
 
 
+MAX_SUGGESTED_QUESTIONS = 4
+MAX_QUESTION_LENGTH = 200
+
+
+def _suggested_questions(value) -> str | None:
+    if (not isinstance(value, list) or len(value) > MAX_SUGGESTED_QUESTIONS
+            or any(not isinstance(q, str) or not q.strip() or len(q) > MAX_QUESTION_LENGTH for q in value)):
+        return (f"must be a list of up to {MAX_SUGGESTED_QUESTIONS} questions, "
+                f"each 1-{MAX_QUESTION_LENGTH} characters")
+    return None
+
+
 def _chunk_strategy(value) -> str | None:
     return None if value in CHUNK_STRATEGIES else f"must be one of: {', '.join(CHUNK_STRATEGIES)}"
 
@@ -144,6 +164,8 @@ OPTIONAL_SETTINGS = {
     "enableConversationMemory": _boolean,
     "fallbackModelId":          _text,
     "chunkStrategy":            _chunk_strategy,
+    "suggestedQuestions":       _suggested_questions,
+    "userFacing":               _boolean,   # left out, people ask it directly
 }
 
 
@@ -151,6 +173,75 @@ def _validate_settings(body: dict) -> str | None:
     """Reject a per-use-case setting with the wrong type or range."""
     for name, check in OPTIONAL_SETTINGS.items():
         if name in body:
+            problem = check(body[name])
+            if problem:
+                return f"{name} {problem}"
+    return None
+
+
+def _string(value) -> str | None:
+    return None if isinstance(value, str) else "must be a string"
+
+
+def _string_list(value) -> str | None:
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return None
+    return "must be a list of strings"
+
+
+def _whole_from_to(lowest: int, highest: int):
+    def check(value) -> str | None:
+        if isinstance(value, bool) or not isinstance(value, int) or not lowest <= value <= highest:
+            return f"must be a whole number from {lowest} to {highest}"
+        return None
+    return check
+
+
+# Every field the registry accepts, with its check. useCaseId, runtime, pipeline,
+# knowledgeIndexName, vectorStoreBackend and judgeGroundingMode have checks of
+# their own, which need more than the value.
+FIELD_CHECKS = {
+    "displayName":              _text,
+    "description":              _string,
+    "category":                 _string,
+    "tags":                     _string_list,
+    "systemPrompt":             _string,
+    "promptId":                 _text,
+    "promptVersion":            _text,
+    "judgePromptId":            _text,
+    "judgePromptVersion":       _text,
+    "modelId":                  _text,
+    "guardrailId":              _text,
+    "strandsAgentFunctionName": _string,           # empty: the shared Strands container
+    "ragTopK":                  _whole(1),
+    "judgeConfidenceThreshold": _whole_from_to(1, 6),  # 6 sends every answer to review
+    "enableSemanticCache":      _boolean,
+    "enableLlmJudge":           _boolean,
+    "enableHitlEscalation":     _boolean,
+    "active":                   _boolean,
+    **OPTIONAL_SETTINGS,
+}
+_CHECKED_ELSEWHERE = {"useCaseId", "runtime", "pipeline", "knowledgeIndexName",
+                      "vectorStoreBackend", "judgeGroundingMode"}
+# Set by the registry; accepted in a request, so a client can send back what it
+# read, but never stored from one
+READ_ONLY_FIELDS = {"createdAt", "createdBy", "createdByName", "updatedAt", "updatedBy", "updatedByName"}
+KNOWN_FIELDS = set(FIELD_CHECKS) | _CHECKED_ELSEWHERE | READ_ONLY_FIELDS
+
+
+def _validate_fields(body: dict) -> str | None:
+    """Reject a field the registry doesn't know, or one with the wrong type or range.
+
+    A misspelt field would otherwise be ignored without a word, leaving the
+    setting the caller meant to change as it was. null is a removal (PUT), so
+    it isn't type-checked here.
+    """
+    unknown = sorted(set(body) - KNOWN_FIELDS)
+    if unknown:
+        return (f"unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}. "
+                "The API reference lists the use case fields")
+    for name, check in FIELD_CHECKS.items():
+        if body.get(name) is not None:
             problem = check(body[name])
             if problem:
                 return f"{name} {problem}"
@@ -197,6 +288,9 @@ def _table():
 
 def _validate(body: dict) -> str | None:
     """Return an error string if body is invalid, else None."""
+    unknown_or_wrong = _validate_fields(body)
+    if unknown_or_wrong:
+        return unknown_or_wrong
     if not body.get("useCaseId"):
         return "useCaseId is required"
     if not isinstance(body["useCaseId"], str) or not _USE_CASE_ID.match(body["useCaseId"]):
@@ -254,6 +348,24 @@ def _check_steps_registered(steps: list) -> str | None:
 
 
 @tracer.capture_method
+def _current_defaults() -> dict:
+    """The deployment's defaults, with the circuit breaker's current AppConfig flags.
+
+    If the circuit breaker can't be read, the deploy-time values are used, so the
+    list still loads; the model shown is then the configured one, not a fallback
+    the circuit breaker may have switched to.
+    """
+    flags: dict = {}
+    try:
+        response = get_lambda_client().invoke(FunctionName=os.environ["CIRCUIT_BREAKER_FN"],
+                                              InvocationType="RequestResponse", Payload=b"{}")
+        flags = json.loads(response["Payload"].read()) or {}
+    except Exception:
+        logger.warning("registry_defaults_without_flags", exc_info=True)
+    return deployment_defaults(flags)
+
+
+@tracer.capture_method
 def list_use_cases(full: bool) -> dict:
     """Return every active use case, sorted by display name.
 
@@ -273,8 +385,8 @@ def list_use_cases(full: bool) -> dict:
     items.sort(key=lambda x: (str(x.get("displayName") or x.get("useCaseId", "")).lower(),
                               x.get("useCaseId", "")))
     if not full:
-        items = [_public(item) for item in items]
-    return success({"useCases": items, "count": len(items)})
+        return success({"useCases": [_public(item) for item in items], "count": len(items)})
+    return success({"useCases": items, "count": len(items), "defaults": _current_defaults()})
 
 
 @tracer.capture_method
@@ -342,13 +454,26 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     return success(item, 201)
 
 
+# Settings a change can't remove (send null), because the use case needs them
+_NOT_REMOVABLE = ("runtime", "active", "pipeline")
+
+
 @tracer.capture_method
 def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None = None) -> dict:
-    err = _validate_backend(body) or _validate_grounding_mode(body) or _validate_settings(body)
-    if not err and "knowledgeIndexName" in body:
-        err = _validate_index_name(str(body["knowledgeIndexName"]))
-    if not err and "pipeline" in body:
-        steps = body["pipeline"]
+    """Change the settings in body; a setting set to null is removed, so the deployment's value applies again."""
+    removed = [k for k, v in body.items() if v is None]
+    kept_required = [k for k in removed if k in _NOT_REMOVABLE]
+    if kept_required:
+        return error(f"{kept_required[0]} can't be removed", 400)
+    given = {k: v for k, v in body.items() if v is not None}
+    err = (_validate_fields(body) or _validate_backend(given) or _validate_grounding_mode(given)
+           or _validate_settings(given))
+    if not err and "runtime" in given and given["runtime"] not in VALID_RUNTIMES:
+        err = f"runtime must be one of: {', '.join(sorted(VALID_RUNTIMES))}"
+    if not err and "knowledgeIndexName" in given:
+        err = _validate_index_name(str(given["knowledgeIndexName"]))
+    if not err and "pipeline" in given:
+        steps = given["pipeline"]
         if not isinstance(steps, list) or not steps:
             err = "pipeline must be a non-empty list of {stepId, useCaseId, description}"
         else:
@@ -369,16 +494,18 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation",
                  "guardrailId", "active", *OPTIONAL_SETTINGS]
 
-    expr_parts, names, values = [], {}, {":now": now}
+    expr_parts, remove_parts, names, values = [], [], {}, {":now": now}
     for field in updatable:
-        if field in body:
-            safe = f"#{field}"
-            val  = f":{field}"
-            expr_parts.append(f"{safe} = {val}")
-            names[safe] = field
-            values[val] = body[field]
+        if field not in body:
+            continue
+        names[f"#{field}"] = field
+        if body[field] is None:
+            remove_parts.append(f"#{field}")
+        else:
+            expr_parts.append(f"#{field} = :{field}")
+            values[f":{field}"] = body[field]
 
-    if not expr_parts:
+    if not expr_parts and not remove_parts:
         return error("No updatable fields provided", 400)
 
     expr_parts.append("#updatedAt = :now")
@@ -392,14 +519,16 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
 
     table.update_item(
         Key={"useCaseId": use_case_id},
-        UpdateExpression="SET " + ", ".join(expr_parts),
+        UpdateExpression="SET " + ", ".join(expr_parts)
+                         + (" REMOVE " + ", ".join(remove_parts) if remove_parts else ""),
         ExpressionAttributeNames=names,
         ExpressionAttributeValues=values,
         ConditionExpression="attribute_exists(useCaseId)",
     )
 
     logger.info("use_case_updated", extra=dict(use_case_id=use_case_id, caller=caller,
-                                               fields=[f for f in updatable if f in body]))
+                                               fields=[f for f in updatable if f in body],
+                                               removed=[f for f in updatable if f in removed]))
     return success({"useCaseId": use_case_id, "updatedAt": now, "updatedBy": caller})
 
 
@@ -439,9 +568,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
             return refused
         caller, name = caller_id(event), caller_name(event)
 
-        # Decimals, not floats: DynamoDB rejects floats (similarityThreshold)
-        body = (json.loads(event.get("body") or "{}", parse_float=Decimal)
-                if method in ("POST", "PUT") else {})
+        body: dict = {}
+        if method in ("POST", "PUT"):
+            # Decimals, not floats: DynamoDB rejects floats (similarityThreshold)
+            body, refused = json_body(event, parse_float=Decimal)
+            if refused:
+                return refused
 
         if method == "POST":
             return create_use_case(body, caller, name)
