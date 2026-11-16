@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/auth.ts","./src/config.ts","./src/main.tsx","./src/types.ts","./src/components/chatscreen.tsx","./src/tests/chatscreen.test.tsx","./src/tests/api.test.ts","./src/tests/auth.test.ts","./src/tests/setup.ts","./vite.config.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/api.ts","./src/auth.ts","./src/config.ts","./src/main.tsx","./src/types.ts","./src/components/chatscreen.tsx","./src/tests/chatscreen.test.tsx","./src/tests/api.test.ts","./src/tests/setup.ts","./vite.config.ts"],"version":"5.9.3"}
