@@ -6,6 +6,9 @@ import ChatScreen from '../components/ChatScreen';
 vi.mock('../api', () => ({
   listUseCases: vi.fn(),
   sendQuery: vi.fn(),
+  listSessions: vi.fn(),
+  getSession: vi.fn(),
+  deleteSession: vi.fn(),
 }));
 
 vi.mock('../config', () => ({
@@ -18,8 +21,8 @@ vi.mock('../config', () => ({
   },
 }));
 
-import { listUseCases, sendQuery } from '../api';
-import type { UseCase } from '../types';
+import { listUseCases, sendQuery, listSessions, getSession, deleteSession } from '../api';
+import type { UseCase, SessionSummary } from '../types';
 
 const HR: UseCase = {
   useCaseId: 'hr-assistant', displayName: 'HR Policy Assistant', runtime: 'simple-rag', active: true,
@@ -38,6 +41,7 @@ describe('ChatScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listUseCases).mockResolvedValue([]);
+    vi.mocked(listSessions).mockResolvedValue([]);
   });
 
   it("welcomes with the use case's description and suggested questions", async () => {
@@ -212,5 +216,102 @@ describe('ChatScreen', () => {
     await waitFor(() => expect(screen.getByText(/How can I help/i)).toBeInTheDocument());
     expect(screen.queryByText('The late answer')).not.toBeInTheDocument();
   });
-});
 
+  describe('conversations', () => {
+    const LEAVE: SessionSummary = {
+      sessionId: 's-leave', useCaseId: 'hr-assistant', title: 'How many days leave?',
+      createdAt: '2026-11-15T09:00:00+00:00', updatedAt: '2026-11-15T09:05:00+00:00',
+    };
+    const RETIRED: SessionSummary = { ...LEAVE, sessionId: 's-old', useCaseId: 'retired', title: 'Old question' };
+
+    it("lists the caller's conversations with their assistant", async () => {
+      vi.mocked(listUseCases).mockResolvedValue([HR, GENERAL]);
+      vi.mocked(listSessions).mockResolvedValue([LEAVE]);
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      expect(await screen.findByText('How many days leave?')).toBeInTheDocument();
+      expect(await screen.findByText(/HR Policy Assistant ·/)).toBeInTheDocument();
+    });
+
+    it('opens a conversation in its own use case and continues it', async () => {
+      vi.mocked(listUseCases).mockResolvedValue([GENERAL, HR]);
+      vi.mocked(listSessions).mockResolvedValue([LEAVE]);
+      vi.mocked(getSession).mockResolvedValue({
+        ...LEAVE,
+        turns: [
+          { role: 'user', content: 'How many days leave?', createdAt: '' },
+          { role: 'assistant', content: 'You get 25 days.', createdAt: '' },
+        ],
+      });
+      vi.mocked(sendQuery).mockReturnValue(new Promise(() => {}));
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      await screen.findByText(/HR Policy Assistant ·/);
+      fireEvent.click(screen.getByText('How many days leave?'));
+
+      expect(await screen.findByText('You get 25 days.')).toBeInTheDocument();
+      expect(screen.getByRole('combobox')).toHaveValue('hr-assistant');
+      await userEvent.type(screen.getByLabelText(/query input/i), 'And part-time?');
+      fireEvent.click(screen.getByLabelText(/send/i));
+      await waitFor(() => expect(sendQuery).toHaveBeenCalledWith('hr-assistant', 'And part-time?', 's-leave'));
+    });
+
+    it("won't open a conversation whose assistant is no longer offered", async () => {
+      vi.mocked(listUseCases).mockResolvedValue([HR]);
+      vi.mocked(listSessions).mockResolvedValue([RETIRED]);
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      fireEvent.click(await screen.findByText('Old question'));
+      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('no longer available'), 'info');
+      expect(getSession).not.toHaveBeenCalled();
+    });
+
+    it('says when a conversation has expired', async () => {
+      vi.mocked(listUseCases).mockResolvedValue([HR]);
+      vi.mocked(listSessions).mockResolvedValue([LEAVE]);
+      vi.mocked(getSession).mockRejectedValue(new Error('404: Conversation not found'));
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      await screen.findByText(/HR Policy Assistant ·/);
+      fireEvent.click(screen.getByText('How many days leave?'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+        'That conversation has expired or been deleted.', 'error'));
+    });
+
+    it('deletes a conversation after asking', async () => {
+      vi.mocked(listUseCases).mockResolvedValue([HR]);
+      vi.mocked(listSessions).mockResolvedValue([LEAVE]);
+      vi.mocked(deleteSession).mockResolvedValue();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      fireEvent.click(await screen.findByLabelText('Delete conversation: How many days leave?'));
+      expect(confirm).toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByText('How many days leave?')).not.toBeInTheDocument());
+      expect(deleteSession).toHaveBeenCalledWith('s-leave');
+      confirm.mockRestore();
+    });
+
+    it('keeps a conversation when deleting is cancelled', async () => {
+      vi.mocked(listSessions).mockResolvedValue([LEAVE]);
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      fireEvent.click(await screen.findByLabelText('Delete conversation: How many days leave?'));
+      expect(deleteSession).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+
+    it('lists a new conversation once it has an answer', async () => {
+      vi.mocked(sendQuery).mockResolvedValue({
+        requestId: 'r1', useCaseId: 'hr-assistant', runtime: 'simple-rag', sessionId: 's-new',
+        answer: 'An answer.', sources: [], judgeScore: 4, cached: false, escalated: false,
+      });
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(1));
+      await userEvent.type(screen.getByLabelText(/query input/i), 'First question');
+      fireEvent.click(screen.getByLabelText(/send/i));
+      await waitFor(() => expect(listSessions).toHaveBeenCalledTimes(2));
+    });
+
+    it("says when the conversations can't be loaded", async () => {
+      vi.mocked(listSessions).mockRejectedValue(new Error('500: boom'));
+      render(<ChatScreen email={email} showToast={showToast} onSignOut={onSignOut} />);
+      expect(await screen.findByText("Couldn't load your conversations")).toBeInTheDocument();
+    });
+  });
+});

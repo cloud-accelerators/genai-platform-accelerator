@@ -79,7 +79,7 @@ flowchart TB
 
 **Model failover:** `invoke_model` and `invoke_model_stream` both accept a `fallback_model_id`. On a retryable error (throttling, service unavailable) the call is retried with the fallback. The `circuit-breaker` Lambda tracks per-model failure counts in DynamoDB and promotes the fallback model globally once `modelFailoverThreshold` is exceeded — without requiring a redeploy.
 
-**Multi-turn sessions:** conversation history is retrieved from `genai-accelerator-conversations` (keyed by `sessionId`) and injected into the prompt. Sessions skip the semantic cache to avoid returning stale answers mid-conversation.
+**Multi-turn sessions:** each conversation is its own session, started by a question without a `sessionId` and owned by the caller who started it; its history is retrieved from `genai-accelerator-conversations` (keyed by `sessionId`) and injected into the prompt. Sessions skip the semantic cache to avoid returning stale answers mid-conversation.
 
 ---
 

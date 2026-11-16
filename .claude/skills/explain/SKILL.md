@@ -34,7 +34,7 @@ Every runtime returns: `{answer, sources, chunks, inputTokens, outputTokens, err
 The router handles everything else — runtimes only retrieve + generate.
 
 ### ConversationStore
-- Key: SHA256(userId:useCaseId)[:32]
+- Key: one session per conversation, a new ID from the router unless the client continues one; the session record (turnIndex -1) names its owner, checked on every question
 - Stores turns as {role, content} in DynamoDB with turnIndex sort key
 - TTL: 7 days by default
 - Pruning: removes oldest 2 items (1 turn pair) when at max_turns

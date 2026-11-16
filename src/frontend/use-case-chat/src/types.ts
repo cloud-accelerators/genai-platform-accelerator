@@ -50,3 +50,26 @@ export interface Message {
   content: string;
   meta?: MessageMeta;
 }
+
+/** One of the caller's conversations, from GET /sessions. */
+export interface SessionSummary {
+  sessionId: string;
+  useCaseId: string;
+  /** The start of the conversation's first question. */
+  title: string;
+  createdAt: string;
+  /** When it was last asked a question. */
+  updatedAt: string;
+}
+
+/** One turn of a conversation. */
+export interface Turn {
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
+/** A conversation with its turns, from GET /sessions/{sessionId}. */
+export interface Session extends SessionSummary {
+  turns: Turn[];
+}

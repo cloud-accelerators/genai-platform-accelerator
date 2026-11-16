@@ -4,7 +4,8 @@ Runtime Router Lambda — entry point for every POST /query request.
 Runs the shared request pipeline, then dispatches to the use case's runtime:
   - Guards: idempotency, circuit breaker, cost and per-use-case token budgets,
     pre-validation
-  - Context: use-case registry lookup, conversation memory (ConversationStore),
+  - Context: use-case registry lookup, the caller's own session (a new one per
+    conversation), conversation memory (ConversationStore),
     semantic cache lookup
   - Dispatch: simple-rag runs synchronously; strands and pipeline start the agent execution Step Functions workflow and return 202
   - After a sync answer: LLM-as-Judge, HITL escalation below the confidence
@@ -31,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    SESSION_ID_PATTERN,
     AgentCoreMemoryStore,
     ConversationStore,
     CostEnforcer,
@@ -168,6 +170,26 @@ def _request_problem(body: dict) -> str | None:
     for name in ("useCaseId", "sessionId", "connectionId"):
         if body.get(name) is not None and not isinstance(body[name], str):
             return f"{name} must be a string"
+    if body.get("sessionId") and not SESSION_ID_PATTERN.match(body["sessionId"]):
+        return ("sessionId must be 1 to 64 letters, digits, hyphens and underscores, "
+                "starting with a letter or digit")
+    return None
+
+
+@tracer.capture_method
+def _session_problem(session_id: str, user_id: str, use_case_id: str, query: str) -> dict | None:
+    """A refusal if the session is someone else's or another use case's, or None.
+
+    A session nobody has used yet becomes the caller's, so a client may choose its own ID.
+    """
+    record = ConversationStore(session_id).claim(user_id, use_case_id, query)
+    if record.get("userId") != user_id:
+        # Not found, rather than forbidden, so an ID says nothing about someone else's sessions
+        logger.warning("session_refused", extra=dict(session_id=session_id, reason="owner"))
+        metrics.add_metric("SessionRefused", MetricUnit.Count, 1)
+        return error("Conversation not found", 404)
+    if record.get("useCaseId") != use_case_id:
+        return error("This conversation is with another use case; start a new one", 400)
     return None
 
 
@@ -373,9 +395,18 @@ def handler(event: dict, context: LambdaContext) -> dict:
         conv_store = None
         memory_store = AgentCoreMemoryStore()
 
+        # Each conversation is its own session: a new one unless the client continues
+        # one, which must be the caller's own, with this use case
+        if session_id:
+            with tracer.provider.in_subsegment("check-session"):
+                refused = _session_problem(session_id, user_id, use_case_id, query)
+            if refused:
+                return refused
+        elif flags["enableConversationMemory"]:
+            session_id = ConversationStore.new_session_id()
+            ConversationStore(session_id).claim(user_id, use_case_id, query)
+
         if flags["enableConversationMemory"]:
-            if not session_id:
-                session_id = ConversationStore.session_id_for(user_id, use_case_id)
             conv_store = ConversationStore(
                 session_id=session_id,
                 max_turns=flags["maxConversationTurns"],

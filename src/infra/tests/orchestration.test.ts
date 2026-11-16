@@ -217,8 +217,8 @@ describe('AcceleratorOrchestrationStack', () => {
         expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));
     });
 
-    test('delete-session can erase a session\'s AgentCore Memory, and the router cannot', () => {
-      expect(actions('accelerator-delete-session')).toEqual(expect.arrayContaining([
+    test('the sessions Lambda can erase a session\'s AgentCore Memory, and the router cannot', () => {
+      expect(actions('accelerator-sessions')).toEqual(expect.arrayContaining([
         'bedrock-agentcore:ListEvents', 'bedrock-agentcore:DeleteEvent',
         'bedrock-agentcore:ListMemoryRecords', 'bedrock-agentcore:BatchDeleteMemoryRecords',
       ]));
@@ -261,8 +261,16 @@ describe('AcceleratorOrchestrationStack', () => {
       template.hasResourceProperties('AWS::ApiGateway::Authorizer', { Type: 'COGNITO_USER_POOLS' });
     });
 
-    it('registers all 11 routes', () => {
-      expect(routes()).toHaveLength(11);
+    it('registers all 13 routes', () => {
+      expect(routes()).toHaveLength(13);
+    });
+
+    it('lists, reads and erases sessions through the sessions Lambda', () => {
+      const sessionMethods = routes()
+        .filter(m => JSON.stringify(m.Properties.Integration).includes('SessionsFn'))
+        .map(m => m.Properties.HttpMethod)
+        .sort();
+      expect(sessionMethods).toEqual(['DELETE', 'GET', 'GET']);
     });
 
     it('every route uses the Cognito authorizer', () => {
@@ -398,7 +406,7 @@ describe('AcceleratorOrchestrationStack', () => {
     it.each([
       ['accelerator-runtime-router',      ['COST_BUDGET_TABLE', 'CONVERSATION_TABLE', 'AGENTCORE_MEMORY_NAMESPACE_ROOT']],
       ['accelerator-async-postprocessor', ['COST_BUDGET_TABLE', 'CONVERSATION_TABLE']],
-      ['accelerator-delete-session',      ['CONVERSATION_TABLE', 'AGENTCORE_MEMORY_ID', 'AGENTCORE_MEMORY_NAMESPACE_ROOT']],
+      ['accelerator-sessions',      ['CONVERSATION_TABLE', 'AGENTCORE_MEMORY_ID', 'AGENTCORE_MEMORY_NAMESPACE_ROOT']],
       ['accelerator-runtime-simple-rag',  ['INBOUND_RAG_FN', 'COST_BUDGET_TABLE']],
       ['accelerator-agent-dispatcher',    ['RUNTIME_STRANDS_FN', 'PIPELINE_EXECUTOR_FN']],
       ['accelerator-pipeline-executor',   ['SIMPLE_RAG_FN', 'STRANDS_FN']],
@@ -771,7 +779,7 @@ describe('AcceleratorOrchestrationStack pipeline steps in the Strands container'
 describe('AcceleratorOrchestrationStack roles and access (ADR-023)', () => {
   const API_HANDLERS = [
     'accelerator-runtime-router', 'accelerator-query-status', 'accelerator-use-case-registry',
-    'accelerator-hitl-review-api', 'accelerator-delete-session', 'accelerator-ws-handler',
+    'accelerator-hitl-review-api', 'accelerator-sessions', 'accelerator-ws-handler',
   ];
 
   it.each(API_HANDLERS)('%s gets the role and gate settings, with defaults', (functionName) => {

@@ -320,8 +320,13 @@ def _setup_sync(monkeypatch, runtime_result: dict, **use_case_overrides) -> dict
                         MagicMock(return_value=MagicMock(is_enabled=lambda: False)))
     conv_store = MagicMock()
     conv_store.get_history.return_value = []
-    monkeypatch.setattr("handler.ConversationStore", MagicMock(return_value=conv_store))
+    # A session the caller owns, with the use case asked
+    conv_store.claim.side_effect = lambda user, use_case, query: {"userId": user, "useCaseId": use_case}
+    store_cls = MagicMock(return_value=conv_store)
+    store_cls.new_session_id.return_value = "new-session"
+    monkeypatch.setattr("handler.ConversationStore", store_cls)
     calls["conv_store"] = conv_store
+    calls["store_cls"] = store_cls
     monkeypatch.setattr("handler._resolve_use_case", lambda uc_id: {
         "useCaseId": uc_id, "runtime": "simple-rag", "active": True,
         "enableConversationMemory": True, "enableSemanticCache": True,
@@ -569,6 +574,51 @@ def test_caller_outside_user_groups_is_refused_before_any_work(monkeypatch):
     ddb.assert_not_called()
 
 
+# ── Sessions ──────────────────────────────────────────────────────────────────
+
+SESSION_ID_RULE = ("sessionId must be 1 to 64 letters, digits, hyphens and underscores, "
+                   "starting with a letter or digit")
+
+
+def test_a_question_without_a_session_starts_a_new_one(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    result = handler.handler(_api_event("How many days leave?", "rag-case"), _ctx())
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"])["sessionId"] == "new-session"
+    calls["store_cls"].assert_any_call("new-session")
+    calls["conv_store"].claim.assert_called_with("test-user-123", "rag-case", "How many days leave?")
+
+
+def test_a_question_continues_the_callers_own_session(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    result = handler.handler(_api_event("And for part-time staff?", "rag-case", "my-session"), _ctx())
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"])["sessionId"] == "my-session"
+    calls["store_cls"].new_session_id.assert_not_called()
+
+
+def test_someone_elses_session_is_not_found(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    calls["conv_store"].claim.side_effect = None
+    calls["conv_store"].claim.return_value = {"userId": "someone-else", "useCaseId": "rag-case"}
+    result = handler.handler(_api_event("What did they ask?", "rag-case", "their-session"), _ctx())
+    assert result["statusCode"] == 404
+    assert json.loads(result["body"])["error"] == "Conversation not found"
+    assert not any(fn == os.environ["RUNTIME_SIMPLE_RAG_FN"] for fn, _ in calls["invoked"])
+
+
+def test_a_session_with_another_use_case_is_refused(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    calls["conv_store"].claim.side_effect = None
+    calls["conv_store"].claim.return_value = {"userId": "test-user-123", "useCaseId": "it-helpdesk"}
+    result = handler.handler(_api_event("Q", "rag-case", "my-session"), _ctx())
+    assert result["statusCode"] == 400
+
+
 # ── Request body checks ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("raw_body", "message"), [
@@ -577,6 +627,8 @@ def test_caller_outside_user_groups_is_refused_before_any_work(monkeypatch):
     ('{"query": 5}', "query must be a string"),
     ('{"query": ""}', "query is required"),
     ('{"query": "Hi", "sessionId": 12}', "sessionId must be a string"),
+    ('{"query": "Hi", "sessionId": "has spaces"}', SESSION_ID_RULE),
+    ('{"query": "Hi", "sessionId": "' + "s" * 65 + '"}', SESSION_ID_RULE),
     ('{"query": "Hi", "connectionId": ["c"]}', "connectionId must be a string"),
     ('{"query": "Hi", "useCaseId": 7}', "useCaseId must be a string"),
 ])

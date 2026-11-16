@@ -194,6 +194,8 @@ Stacks with nothing to change are skipped quickly. To deploy only the stacks the
 
 **Updating a deployment from before administrator and reviewer roles:** as soon as Orchestration is deployed, only members of `adminGroups` can change use cases and only members of `reviewerGroups` can decide reviews, and the Security stack creates the two groups. Add your administrators and reviewers to them straight after deploying Security ([Administrators and reviewers](#administrators-and-reviewers)); they sign out and in again to get a token with the groups. Applications that only ask questions are unaffected, but they no longer see a use case's prompt, models or index names in `GET /registry`.
 
+**Updating a deployment from before conversation lists:** Foundation adds an index to the conversations table, so deploy it before Orchestration, as usual. DynamoDB builds the index from the existing conversations in the minutes after Foundation deploys; until then, `GET /sessions` and the chat app's conversation list answer that they're still being built. Wait for the index to be `ACTIVE` before running the system tests: `aws dynamodb describe-table --table-name <appName>-conversations --query 'Table.GlobalSecondaryIndexes[].IndexStatus'`. A question sent without a `sessionId` now starts a new conversation instead of continuing the caller's last one with that use case, so a client that wants follow-ups must send back the `sessionId` it's given. Conversations from before the update aren't listed, and expire within 7 days.
+
 Re-run the system tests after any update.
 
 ---

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { listUseCases, sendQuery } from '../api';
+import { listUseCases, sendQuery, listSessions, getSession, deleteSession } from '../api';
 import config from '../config';
-import type { UseCase, Message } from '../types';
+import type { UseCase, Message, SessionSummary } from '../types';
 
 interface Props {
   email: string;
@@ -22,6 +22,15 @@ function scoreClass(score: number | null | undefined): string {
   if (score >= 4) return 'meta--score-high';
   if (score >= 3) return 'meta--score-mid';
   return 'meta--score-low';
+}
+
+/** When a conversation was last used: the time today, otherwise the date. */
+function whenUsed(iso: string, now = new Date()): string {
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return '';
+  return when.toDateString() === now.toDateString()
+    ? when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
 function renderMarkdown(text: string): string {
@@ -46,6 +55,9 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
   const [inputValue, setInputValue] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  // The caller's past conversations, newest first; null until loaded, or if they couldn't be
+  const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
+  const [sessionsError, setSessionsError] = useState(false);
   // Counts conversations, so an answer that arrives after the user has moved on
   // to another conversation or use case isn't shown in the new one
   const conversation = useRef(0);
@@ -70,6 +82,14 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
       });
   }, []);
 
+  const refreshSessions = useCallback(() => {
+    listSessions()
+      .then(items => { setSessions(items); setSessionsError(false); })
+      .catch(() => setSessionsError(true));
+  }, []);
+
+  useEffect(refreshSessions, [refreshSessions]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isThinking]);
@@ -83,6 +103,47 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
     setInputValue('');
     inputRef.current?.focus();
   }, []);
+
+  async function openSession(s: SessionSummary) {
+    if (s.sessionId === sessionId) return;
+    const useCase = useCases.find(uc => uc.useCaseId === s.useCaseId);
+    if (!useCase) {
+      showToast('That assistant is no longer available, so its conversation can\'t be continued.', 'info');
+      return;
+    }
+    startNewChat();
+    const opening = conversation.current;
+    setSelectedUseCaseId(useCase.useCaseId);
+    setChatTitle(useCase.displayName ?? useCase.useCaseId);
+    setIsThinking(true);
+    try {
+      const session = await getSession(s.sessionId);
+      if (opening !== conversation.current) return;   // the user has moved on
+      setSessionId(session.sessionId);
+      setMessages(session.turns.map(t => ({ id: nextId(), role: t.role, content: t.content })));
+    } catch (err) {
+      if (opening !== conversation.current) return;
+      const message = err instanceof Error ? err.message : String(err);
+      showToast(message.startsWith('404')
+        ? 'That conversation has expired or been deleted.'
+        : `Couldn't open the conversation: ${message}`, 'error');
+      refreshSessions();
+    } finally {
+      if (opening === conversation.current) setIsThinking(false);
+    }
+  }
+
+  async function removeSession(s: SessionSummary) {
+    if (!window.confirm(`Delete "${s.title}"? This deletes the conversation and what the assistant remembered from it, and can't be undone.`)) return;
+    try {
+      await deleteSession(s.sessionId);
+      setSessions(prev => prev?.filter(x => x.sessionId !== s.sessionId) ?? null);
+      if (s.sessionId === sessionId) startNewChat();
+      showToast('Conversation deleted.', 'success');
+    } catch (err) {
+      showToast(`Couldn't delete the conversation: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    }
+  }
 
   function handleUseCaseChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const id = e.target.value;
@@ -113,6 +174,8 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
       setIsThinking(false);
 
       if (result.sessionId) setSessionId(result.sessionId);
+      // A new conversation joins the list, and a continued one moves to the top
+      refreshSessions();
 
       setMessages(prev => [
         ...prev,
@@ -224,15 +287,28 @@ export default function ChatScreen({ email, showToast, onSignOut }: Props) {
           </button>
         </div>
 
-        <div className="sidebar-section">
-          <div className="sidebar-label">Session ID</div>
-          <div className="session-id" title="Multi-turn session identifier">
-            {sessionId
-              ? sessionId.length > 18
-                ? sessionId.slice(0, 18) + '…'
-                : sessionId
-              : '—'}
-          </div>
+        <div className="sidebar-section sidebar-section--conversations">
+          <div className="sidebar-label">Conversations</div>
+          {sessionsError && <div className="sessions-note">Couldn't load your conversations</div>}
+          {sessions?.length === 0 && <div className="sessions-note">None yet</div>}
+          <ul className="sessions">
+            {sessions?.map(s => {
+              const useCase = useCases.find(uc => uc.useCaseId === s.useCaseId);
+              return (
+                <li key={s.sessionId} className={`session${s.sessionId === sessionId ? ' session--active' : ''}`}>
+                  <button className="session-open" onClick={() => openSession(s)}
+                    title={useCase ? s.title : `${s.title} (this assistant is no longer available)`}>
+                    <span className="session-title">{s.title || 'Untitled'}</span>
+                    <span className="session-meta">
+                      {useCase?.displayName ?? s.useCaseId} · {whenUsed(s.updatedAt)}
+                    </span>
+                  </button>
+                  <button className="session-delete" onClick={() => removeSession(s)}
+                    aria-label={`Delete conversation: ${s.title}`} title="Delete conversation">×</button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
 
         <div className="sidebar-footer">

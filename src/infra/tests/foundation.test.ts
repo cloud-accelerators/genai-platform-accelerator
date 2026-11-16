@@ -122,6 +122,21 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
+    it('conversation table lists each caller\'s sessions by most recently used', () => {
+      template.hasResourceProperties('AWS::DynamoDB::Table', {
+        TableName: 'accelerator-conversations',
+        GlobalSecondaryIndexes: Match.arrayWith([
+          Match.objectLike({
+            IndexName: 'byUser',
+            KeySchema: [
+              { AttributeName: 'userId', KeyType: 'HASH' },
+              { AttributeName: 'updatedAt', KeyType: 'RANGE' },
+            ],
+          }),
+        ]),
+      });
+    });
+
     it('conversation table has TTL and composite key', () => {
       template.hasResourceProperties('AWS::DynamoDB::Table', {
         TableName: 'accelerator-conversations',

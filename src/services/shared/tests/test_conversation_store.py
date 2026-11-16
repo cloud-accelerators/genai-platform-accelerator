@@ -1,58 +1,157 @@
 """Unit tests for ConversationStore in shared utils."""
 
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
+import boto3
+import pytest
+from moto import mock_aws
 
 os.environ.setdefault("CONVERSATION_TABLE",          "accelerator-conversations")
 os.environ.setdefault("EMBEDDING_MODEL_ID",          "amazon.titan-embed-text-v2:0")
 os.environ.setdefault("POWERTOOLS_SERVICE_NAME",     "accelerator-test")
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE","GenAIAccelerator")
+os.environ.setdefault("AWS_DEFAULT_REGION",          "eu-west-1")
 
-def test_session_id_deterministic():
-    from utils import ConversationStore
-    sid1 = ConversationStore.session_id_for("user123", "hr-assistant")
-    sid2 = ConversationStore.session_id_for("user123", "hr-assistant")
-    assert sid1 == sid2
 
-def test_session_id_user_isolated():
-    from utils import ConversationStore
-    sid1 = ConversationStore.session_id_for("user-A", "hr-assistant")
-    sid2 = ConversationStore.session_id_for("user-B", "hr-assistant")
-    assert sid1 != sid2
+@pytest.fixture
+def table():
+    """The conversations table, as Foundation creates it, with the byUser index."""
+    with mock_aws():
+        ddb = boto3.resource("dynamodb", region_name="eu-west-1")
+        t = ddb.create_table(
+            TableName=os.environ["CONVERSATION_TABLE"],
+            KeySchema=[{"AttributeName": "sessionId", "KeyType": "HASH"},
+                       {"AttributeName": "turnIndex", "KeyType": "RANGE"}],
+            AttributeDefinitions=[{"AttributeName": "sessionId", "AttributeType": "S"},
+                                  {"AttributeName": "turnIndex", "AttributeType": "N"},
+                                  {"AttributeName": "userId", "AttributeType": "S"},
+                                  {"AttributeName": "updatedAt", "AttributeType": "S"}],
+            GlobalSecondaryIndexes=[{
+                "IndexName": "byUser",
+                "KeySchema": [{"AttributeName": "userId", "KeyType": "HASH"},
+                              {"AttributeName": "updatedAt", "KeyType": "RANGE"}],
+                "Projection": {"ProjectionType": "ALL"},
+            }],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        with patch("utils.get_dynamodb_resource", return_value=ddb):
+            yield t
 
-def test_session_id_use_case_isolated():
-    from utils import ConversationStore
-    sid1 = ConversationStore.session_id_for("user123", "hr-assistant")
-    sid2 = ConversationStore.session_id_for("user123", "contract-review")
-    assert sid1 != sid2
 
-def test_session_id_length():
-    from utils import ConversationStore
-    sid = ConversationStore.session_id_for("u", "uc")
-    assert len(sid) == 32
+def _record(table, session_id):
+    return table.get_item(Key={"sessionId": session_id, "turnIndex": -1}).get("Item")
 
-def test_get_history_empty():
-    from utils import ConversationStore
-    mock_table = MagicMock()
-    mock_table.query.return_value = {"Items": []}
-    with patch("utils.get_dynamodb_resource") as mock_db:
-        mock_db.return_value.Table.return_value = mock_table
-        store   = ConversationStore("session-x", max_turns=20)
-        history = store.get_history()
-    assert history == []
 
-def test_get_history_formats_correctly():
+# ── Session IDs and owners ────────────────────────────────────────────────────
+
+def test_new_session_ids_differ():
     from utils import ConversationStore
-    mock_table = MagicMock()
-    mock_table.query.return_value = {"Items": [
-        {"sessionId": "s", "turnIndex": 0, "role": "user",      "content": "Hello"},
-        {"sessionId": "s", "turnIndex": 1, "role": "assistant",  "content": "Hi!"},
-    ]}
-    with patch("utils.get_dynamodb_resource") as mock_db:
-        mock_db.return_value.Table.return_value = mock_table
-        store   = ConversationStore("s", max_turns=20)
-        history = store.get_history()
-    assert len(history) == 2
-    assert history[0]["role"] == "user"
-    assert history[0]["content"] == [{"text": "Hello"}]
-    assert history[1]["role"] == "assistant"
+    assert ConversationStore.new_session_id() != ConversationStore.new_session_id()
+
+
+def test_new_session_ids_pass_the_session_id_check():
+    from utils import SESSION_ID_PATTERN, ConversationStore
+    assert SESSION_ID_PATTERN.match(ConversationStore.new_session_id())
+
+
+@pytest.mark.parametrize("session_id", ["", "-starts-with-hyphen", "has space", "a" * 65, "semi;colon"])
+def test_session_id_check_refuses(session_id):
+    from utils import SESSION_ID_PATTERN
+    assert not SESSION_ID_PATTERN.match(session_id)
+
+
+def test_claim_makes_the_caller_the_owner(table):
+    from utils import ConversationStore
+    record = ConversationStore("s-1").claim("user-a", "hr-assistant", "  How   many days\nleave? ")
+    assert record["userId"] == "user-a"
+    stored = _record(table, "s-1")
+    assert stored["useCaseId"] == "hr-assistant"
+    assert stored["title"] == "How many days leave?"
+
+
+def test_claim_keeps_the_first_owner(table):
+    from utils import ConversationStore
+    ConversationStore("s-1").claim("user-a", "hr-assistant", "Q")
+    record = ConversationStore("s-1").claim("user-b", "it-helpdesk", "Q")
+    assert record["userId"] == "user-a"
+    assert record["useCaseId"] == "hr-assistant"
+
+
+def test_title_is_cut_short(table):
+    from utils import SESSION_TITLE_CHARS, ConversationStore
+    ConversationStore("s-1").claim("user-a", "hr-assistant", "x" * 500)
+    assert len(_record(table, "s-1")["title"]) == SESSION_TITLE_CHARS
+
+
+# ── Turns ─────────────────────────────────────────────────────────────────────
+
+def test_get_history_empty(table):
+    from utils import ConversationStore
+    assert ConversationStore("s-x").get_history() == []
+
+
+def test_history_leaves_out_the_session_record(table):
+    from utils import ConversationStore
+    store = ConversationStore("s-1")
+    store.claim("user-a", "hr-assistant", "Hello")
+    store.append("user", "Hello")
+    store.append("assistant", "Hi!")
+    assert store.get_history() == [
+        {"role": "user", "content": [{"text": "Hello"}]},
+        {"role": "assistant", "content": [{"text": "Hi!"}]},
+    ]
+    assert [t["content"] for t in store.turns()] == ["Hello", "Hi!"]
+
+
+def test_pruning_keeps_the_newest_turns_in_order(table):
+    from utils import ConversationStore
+    store = ConversationStore("s-1", max_turns=2)
+    store.claim("user-a", "hr-assistant", "q0")
+    for i in range(4):
+        store.append("user", f"q{i}")
+        store.append("assistant", f"a{i}")
+    # Two turns kept, the newest, none overwritten
+    assert [t["content"] for t in store.turns()] == ["q2", "a2", "q3", "a3"]
+    assert _record(table, "s-1") is not None
+
+
+def test_append_marks_the_session_as_just_used(table):
+    from utils import ConversationStore
+    store = ConversationStore("s-1")
+    store.claim("user-a", "hr-assistant", "Q")
+    table.update_item(Key={"sessionId": "s-1", "turnIndex": -1},
+                      UpdateExpression="SET updatedAt = :u, #t = :t",
+                      ExpressionAttributeNames={"#t": "ttl"},
+                      ExpressionAttributeValues={":u": "2000-01-01T00:00:00+00:00", ":t": 1})
+    store.append("user", "Q")
+    record = _record(table, "s-1")
+    assert record["updatedAt"] > "2000-01-01T00:00:00+00:00"
+    assert record["ttl"] > 1
+
+
+def test_append_without_a_session_record_doesnt_make_one(table):
+    from utils import ConversationStore
+    ConversationStore("s-1").append("user", "Q")
+    assert _record(table, "s-1") is None
+
+
+def test_clear_deletes_the_turns_and_the_record(table):
+    from utils import ConversationStore
+    store = ConversationStore("s-1")
+    store.claim("user-a", "hr-assistant", "Q")
+    store.append("user", "Q")
+    store.append("assistant", "A")
+    store.clear()
+    assert table.scan()["Items"] == []
+
+
+# ── Listing ───────────────────────────────────────────────────────────────────
+
+def test_list_for_returns_only_the_callers_sessions_newest_first(table):
+    from utils import ConversationStore
+    for sid, user in (("s-1", "user-a"), ("s-2", "user-b"), ("s-3", "user-a")):
+        store = ConversationStore(sid)
+        store.claim(user, "hr-assistant", sid)
+        store.append("user", sid)
+    assert [s["sessionId"] for s in ConversationStore.list_for("user-a")] == ["s-3", "s-1"]

@@ -77,7 +77,7 @@ src/
   services/query-status/           GET /query/{requestId} — polls genai-accelerator-async-results for async responses
   services/agent-failure-handler/  SFN catch state — writes FAILED to genai-accelerator-async-results, pushes to WebSocket
   services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in genai-accelerator-ws-connections
-  services/delete-session/         DELETE /sessions/{sessionId} — GDPR right-to-erasure of conversation turns and AgentCore Memory
+  services/sessions/               GET /sessions, GET and DELETE /sessions/{sessionId} — the caller's own conversations; DELETE is GDPR erasure of turns and AgentCore Memory
   services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc
   services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
 
@@ -222,7 +222,7 @@ Key values:
 | `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
 | `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
 | `genai-accelerator-use-case-registry` | Registered use cases + runtime config | `useCaseId` |
-| `genai-accelerator-conversations` | Multi-turn session history | `sessionId` + `turnIndex` |
+| `genai-accelerator-conversations` | Conversations: one session each, its owner's record at `turnIndex` -1, then its turns; `byUser` index lists a caller's | `sessionId` + `turnIndex` |
 | `genai-accelerator-cost-budgets` | Daily token usage counters | `budgetKey` (date-scoped) |
 | `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
 | `genai-accelerator-async-results` | Async agent execution results (TTL 24h) | `requestId` |

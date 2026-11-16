@@ -885,11 +885,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     asyncResultsTable.grantReadData(queryStatusFn);
     fo.metricsTable.grantReadWriteData(queryStatusFn);
 
-    // ── Lambda: Delete Session (GDPR Article 17 right-to-erasure) ────────────
-    const deleteSessionFn = new AcceleratorFunction(this, "DeleteSessionFn", {
+    // ── Lambda: Sessions (the caller's conversations; GDPR Article 17 erasure) ─
+    const sessionsFn = new AcceleratorFunction(this, "SessionsFn", {
       ...vpcLambdaDefaults,
-      functionName: names.name("delete-session"),
-      code: serviceCode("../services/delete-session"),
+      functionName: names.name("sessions"),
+      code: serviceCode("../services/sessions"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -897,12 +897,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         AGENTCORE_MEMORY_ID:             fo.agentcoreMemoryId,
         AGENTCORE_MEMORY_NAMESPACE_ROOT: MEMORY_NAMESPACE_ROOT,
       },
-      description: "GDPR Article 17 - deletes a session's conversation turns and AgentCore Memory",
+      description: "Lists, reads and erases the caller's own conversations (GDPR Article 17 erasure)",
     });
-    fo.conversationTable.grantReadWriteData(deleteSessionFn);
-    fo.metricsTable.grantReadWriteData(deleteSessionFn);
+    fo.conversationTable.grantReadWriteData(sessionsFn);
+    fo.metricsTable.grantReadWriteData(sessionsFn);
     // Erases the caller's events in the session and the memories extracted from them
-    deleteSessionFn.addToRolePolicy(new iam.PolicyStatement({
+    sessionsFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreMemoryErase",
       actions: [
         "bedrock-agentcore:ListEvents",
@@ -1273,10 +1273,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     hitlItemResource.addMethod("GET", li(hitlReviewApiFn), authOpts);
     hitlItemResource.addMethod("PUT", li(hitlReviewApiFn), authOpts);
 
-    // /sessions/{sessionId} — GDPR Article 17 right-to-erasure
+    // /sessions — the caller's own conversations; DELETE is GDPR Article 17 erasure
     const sessionsResource = api.root.addResource("sessions");
+    sessionsResource.addMethod("GET", li(sessionsFn), authOpts);
     const sessionItemResource = sessionsResource.addResource("{sessionId}");
-    sessionItemResource.addMethod("DELETE", li(deleteSessionFn), authOpts);
+    sessionItemResource.addMethod("GET", li(sessionsFn), authOpts);
+    sessionItemResource.addMethod("DELETE", li(sessionsFn), authOpts);
 
     // ── Internal ALB + WAF (private-alb-waf mode only) ───────────────────────
     // An internal Application Load Balancer sits in front of the private API GW.
