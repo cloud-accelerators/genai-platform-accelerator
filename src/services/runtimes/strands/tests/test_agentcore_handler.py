@@ -173,6 +173,15 @@ class TestGatewayTools:
         assert handler_mod._gateway["tools"] == [one, two, three]
         assert client.list_tools_sync.call_args_list[1].kwargs["pagination_token"] == "next"
 
+    def test_connection_log_names_the_tools(self, handler_mod, caplog):
+        # A tool the Gateway hasn't listed yet shows in the log, not just a count
+        hours, search = MagicMock(tool_name="hr___get_office_hours"), MagicMock(tool_name="x_search")
+        client = MagicMock()
+        client.list_tools_sync.return_value = _Page([hours, search])
+        with patch("src.agentcore_handler.MCPClient", return_value=client), caplog.at_level("INFO"):
+            handler_mod._connect_gateway()
+        assert "tool_count=2 tools=hr___get_office_hours,x_search" in caplog.text
+
     def test_tools_missing_at_startup_are_read_again_soon(self, handler_mod):
         # The Gateway's targets can still be starting when the container starts
         tool = MagicMock()
