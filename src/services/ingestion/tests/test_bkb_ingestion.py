@@ -128,6 +128,10 @@ def test_failed_sync_marks_document_failed_and_raises(bkb):
         handler.ingest_document(BUCKET, KEY)
 
     assert _statuses(table)[-1] == "FAILED"
+    # When it failed, so a caller waiting for the document knows it's finished
+    failed = table.update_item.call_args_list[-1].kwargs
+    assert "failedAt = :at" in failed["UpdateExpression"]
+    assert failed["ExpressionAttributeValues"][":at"]
 
 
 def test_sync_still_running_at_the_deadline_stays_syncing(bkb):

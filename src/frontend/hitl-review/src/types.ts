@@ -93,3 +93,54 @@ export interface UseCase {
   /** Every other setting, such as pipeline, modelId or enableLlmJudge */
   [setting: string]: unknown;
 }
+
+/** Where a document is in ingestion. QUEUED: uploaded, and ingestion hasn't started on it yet. */
+export type DocumentStatus =
+  | 'QUEUED' | 'PROCESSING' | 'COMPLETE' | 'FAILED' | 'SYNCING' | 'WAITING_FOR_SYNC' | 'DELETING';
+
+/** A document in a use case's folder, with its ingestion status. */
+export interface UseCaseDocument {
+  /** File name in the use case's folder, such as leave-policy.pdf. */
+  name: string;
+  size: number;
+  uploadedAt: string;
+  status: DocumentStatus;
+  chunksIndexed: number | null;
+  completedAt?: string | null;
+  errorMessage?: string | null;
+}
+
+/** One page of a use case's documents, and what an upload can be. */
+export interface DocumentPage {
+  documents: UseCaseDocument[];
+  nextToken: string | null;
+  /** File extensions the use case's vector store reads, without the dot. */
+  fileTypes: string[];
+  maxUploadBytes: number;
+}
+
+/** Where and how to upload one file, from the documents API. */
+export interface UploadTicket {
+  name: string;
+  uploadUrl: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  expiresIn: number;
+  /** A document of that name is already there, and the upload replaces it. */
+  replaces: boolean;
+}
+
+/** An answer a reviewer approved, which the use case's index returns to later questions. */
+export interface ReviewedAnswer {
+  reviewId: string;
+  question: string;
+  answer: string;
+  reviewedAt?: string | null;
+  reviewedBy?: string | null;
+}
+
+/** One page of a use case's reviewed answers. */
+export interface ReviewedAnswerPage {
+  corrections: ReviewedAnswer[];
+  nextToken: string | null;
+}

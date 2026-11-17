@@ -1,0 +1,317 @@
+"""Unit tests for the documents Lambda — a use case's documents and reviewed answers, for administrators."""
+
+import base64
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlparse
+
+import boto3
+import pytest
+from moto import mock_aws
+
+os.environ.update({
+    "KNOWLEDGE_BUCKET":             "accelerator-knowledge-test",
+    "INGESTION_TABLE":              "accelerator-ingestion",
+    "USE_CASE_REGISTRY_TABLE":      "accelerator-use-case-registry",
+    "HITL_TABLE":                   "accelerator-hitl-queue",
+    "ADMIN_GROUPS":                 json.dumps(["admins"]),
+    "REVIEWER_GROUPS":              json.dumps(["reviewers"]),
+    "USER_GROUPS":                  json.dumps([]),
+    "VECTOR_STORE_BACKEND":         "s3vectors",
+    "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
+    "AWS_DEFAULT_REGION":           "eu-west-1",
+    "AWS_REGION":                   "eu-west-1",
+    "AWS_ACCESS_KEY_ID":            "testing",
+    "AWS_SECRET_ACCESS_KEY":        "testing",
+})
+
+BUCKET = os.environ["KNOWLEDGE_BUCKET"]
+
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-documents"
+    ctx.function_memory_size = 128
+    ctx.aws_request_id = "test-request-id"
+    ctx.invoked_function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:test"
+    return ctx
+
+
+def _event(method="GET", use_case="hr", resource="/registry/{useCaseId}/documents", groups="admins",
+           query=None, body=None, review_id=None):
+    claims = {"sub": "admin-1", "email": "admin@example.com"}
+    if groups:
+        claims["cognito:groups"] = groups
+    params = {"useCaseId": use_case}
+    if review_id:
+        params["reviewId"] = review_id
+    return {
+        "httpMethod": method, "resource": resource, "pathParameters": params,
+        "queryStringParameters": query,
+        "body": json.dumps(body) if body is not None else None,
+        "requestContext": {"authorizer": {"claims": claims}},
+    }
+
+
+@pytest.fixture
+def aws():
+    with mock_aws():
+        s3 = boto3.client("s3", region_name="eu-west-1")
+        s3.create_bucket(Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": "eu-west-1"})
+        ddb = boto3.resource("dynamodb", region_name="eu-west-1")
+        ddb.create_table(TableName="accelerator-ingestion", BillingMode="PAY_PER_REQUEST",
+                         KeySchema=[{"AttributeName": "documentId", "KeyType": "HASH"}],
+                         AttributeDefinitions=[{"AttributeName": "documentId", "AttributeType": "S"}])
+        registry = ddb.create_table(
+            TableName="accelerator-use-case-registry", BillingMode="PAY_PER_REQUEST",
+            KeySchema=[{"AttributeName": "useCaseId", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "useCaseId", "AttributeType": "S"}])
+        registry.put_item(Item={"useCaseId": "hr", "runtime": "simple-rag", "active": True})
+        registry.put_item(Item={"useCaseId": "kb", "runtime": "simple-rag", "active": True,
+                                "vectorStoreBackend": "bedrock-kb"})
+        ddb.create_table(
+            TableName="accelerator-hitl-queue", BillingMode="PAY_PER_REQUEST",
+            KeySchema=[{"AttributeName": "reviewId", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "reviewId", "AttributeType": "S"},
+                                  {"AttributeName": "status", "AttributeType": "S"},
+                                  {"AttributeName": "createdAt", "AttributeType": "S"}],
+            GlobalSecondaryIndexes=[{
+                "IndexName": "byStatus",
+                "KeySchema": [{"AttributeName": "status", "KeyType": "HASH"},
+                              {"AttributeName": "createdAt", "KeyType": "RANGE"}],
+                "Projection": {"ProjectionType": "ALL"},
+            }])
+        yield s3, ddb
+
+
+def _call(event):
+    import handler
+    resp = handler.handler(event, _ctx())
+    return resp["statusCode"], json.loads(resp["body"])
+
+
+# ── Who may call ─────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("groups", [None, "reviewers"])
+def test_only_administrators_may_use_the_routes(aws, groups):
+    status, _ = _call(_event(groups=groups))
+    assert status == 403
+
+
+def test_an_unregistered_use_case_is_not_found(aws):
+    status, body = _call(_event(use_case="nope"))
+    assert status == 404
+    assert body["error"] == "Use case not found"
+
+
+# ── Listing ──────────────────────────────────────────────────────────────────
+def test_lists_documents_with_their_ingestion_status(aws):
+    s3, ddb = aws
+    from utils import document_id
+    for name in ["policy.pdf", "guide.txt", "policy.pdf.metadata.json", "corrections/correction-r1.txt"]:
+        s3.put_object(Bucket=BUCKET, Key=f"documents/hr/{name}", Body=b"x" * 10)
+    s3.put_object(Bucket=BUCKET, Key="documents/other/policy.pdf", Body=b"x")
+    later = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
+    ddb.Table("accelerator-ingestion").put_item(Item={
+        "documentId": document_id(BUCKET, "documents/hr/policy.pdf"), "status": "COMPLETE",
+        "ingestedAt": later, "completedAt": later, "chunksIndexed": 7})
+
+    status, body = _call(_event())
+
+    assert status == 200
+    docs = {d["name"]: d for d in body["documents"]}
+    # Metadata files and Knowledge Base corrections aren't documents; other use cases' aren't listed
+    assert set(docs) == {"policy.pdf", "guide.txt"}
+    assert docs["policy.pdf"]["status"] == "COMPLETE"
+    assert docs["policy.pdf"]["chunksIndexed"] == 7
+    assert docs["policy.pdf"]["size"] == 10
+    # Uploaded, but ingestion hasn't written a record yet
+    assert docs["guide.txt"]["status"] == "QUEUED"
+    assert docs["guide.txt"]["chunksIndexed"] is None
+    assert body["nextToken"] is None
+    assert body["fileTypes"] == ["pdf", "docx", "html", "htm", "csv", "txt", "md"]
+    assert body["maxUploadBytes"] == 50 * 1024 * 1024
+
+
+def test_a_replaced_document_is_queued_until_ingestion_starts_on_it(aws):
+    s3, ddb = aws
+    from utils import document_id
+    s3.put_object(Bucket=BUCKET, Key="documents/hr/policy.pdf", Body=b"new")
+    earlier = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    ddb.Table("accelerator-ingestion").put_item(Item={
+        "documentId": document_id(BUCKET, "documents/hr/policy.pdf"), "status": "COMPLETE",
+        "ingestedAt": earlier, "chunksIndexed": 3})
+    _, body = _call(_event())
+    assert body["documents"][0]["status"] == "QUEUED"
+
+
+def test_listing_pages(aws, monkeypatch):
+    s3, _ = aws
+    import handler
+    monkeypatch.setattr(handler, "PAGE_SIZE", 2)
+    for i in range(3):
+        s3.put_object(Bucket=BUCKET, Key=f"documents/hr/doc-{i}.txt", Body=b"x")
+    _, first = _call(_event())
+    assert len(first["documents"]) == 2 and first["nextToken"]
+    _, second = _call(_event(query={"nextToken": first["nextToken"]}))
+    assert [d["name"] for d in second["documents"]] == ["doc-2.txt"]
+    assert second["nextToken"] is None
+
+
+def test_a_bad_next_token_is_refused(aws):
+    status, _ = _call(_event(query={"nextToken": "not base64 json!"}))
+    assert status == 400
+
+
+# ── Uploading ────────────────────────────────────────────────────────────────
+def test_upload_url_is_signed_for_the_file_size_and_type(aws):
+    status, body = _call(_event(method="POST", body={
+        "fileName": "Leave policy.pdf", "size": 1234, "contentType": "application/pdf"}))
+    assert status == 201
+    url = urlparse(body["uploadUrl"])
+    assert url.netloc == f"{BUCKET}.s3.eu-west-1.amazonaws.com"
+    assert url.path == "/documents/hr/Leave%20policy.pdf"
+    signed = parse_qs(url.query)["X-Amz-SignedHeaders"][0].split(";")
+    assert {"content-length", "content-type", "host"} <= set(signed)
+    assert body["headers"] == {"Content-Type": "application/pdf"}
+    assert body["method"] == "PUT"
+    assert body["replaces"] is False
+
+
+def test_upload_url_says_when_it_replaces_a_document(aws):
+    s3, _ = aws
+    s3.put_object(Bucket=BUCKET, Key="documents/hr/policy.pdf", Body=b"x")
+    _, body = _call(_event(method="POST", body={"fileName": "policy.pdf", "size": 5}))
+    assert body["replaces"] is True
+
+
+@pytest.mark.parametrize(("body", "message"), [
+    ({"size": 5}, "fileName is required"),
+    ({"fileName": "a/b.pdf", "size": 5}, "without folders"),
+    ({"fileName": "..pdf", "size": 5}, "leading dot"),
+    ({"fileName": "x.pdf.metadata.json", "size": 5}, "metadata"),
+    ({"fileName": "sheet.xlsx", "size": 5}, ".pdf, .docx, .html, .htm, .csv, .txt, .md"),
+    ({"fileName": "noext", "size": 5}, "Convert the file"),
+    ({"fileName": "a.pdf"}, "size must be"),
+    ({"fileName": "a.pdf", "size": 0}, "size must be"),
+    ({"fileName": "a.pdf", "size": True}, "size must be"),
+    ({"fileName": "a.pdf", "size": 50 * 1024 * 1024 + 1}, "size must be"),
+])
+def test_upload_is_refused(aws, body, message):
+    status, resp = _call(_event(method="POST", body=body))
+    assert status == 400
+    assert message in resp["error"]
+
+
+def test_knowledge_base_use_cases_take_the_types_bedrock_reads(aws):
+    status, _ = _call(_event(method="POST", use_case="kb", body={"fileName": "sheet.xlsx", "size": 5}))
+    assert status == 201
+
+
+# ── Deleting documents ───────────────────────────────────────────────────────
+def test_deleting_a_document_deletes_its_object(aws):
+    s3, _ = aws
+    s3.put_object(Bucket=BUCKET, Key="documents/hr/policy.pdf", Body=b"x")
+    status, body = _call(_event(method="DELETE", query={"name": "policy.pdf"}))
+    assert status == 202
+    assert body == {"name": "policy.pdf", "status": "DELETING"}
+    assert "Contents" not in s3.list_objects_v2(Bucket=BUCKET, Prefix="documents/hr/")
+
+
+@pytest.mark.parametrize(("query", "status"), [
+    (None, 400),
+    ({"name": "corrections/correction-r1.txt"}, 400),
+    ({"name": "../other/policy.pdf"}, 400),
+    ({"name": "missing.pdf"}, 404),
+])
+def test_deleting_a_document_is_refused(aws, query, status):
+    assert _call(_event(method="DELETE", query=query))[0] == status
+
+
+# ── Reviewed answers ─────────────────────────────────────────────────────────
+CORRECTIONS = "/registry/{useCaseId}/corrections"
+
+
+def _review(ddb, review_id, use_case="hr", status="RESOLVED", created="2026-11-01T10:00:00", **extra):
+    ddb.Table("accelerator-hitl-queue").put_item(Item={
+        "reviewId": review_id, "useCaseId": use_case, "status": status, "createdAt": created,
+        "query": f"Question {review_id}?", "draftAnswer": "Draft.", "correctedAnswer": f"Answer {review_id}.",
+        "reviewedAt": created, "reviewedBy": "reviewer-1", **extra})
+
+
+def test_lists_the_use_cases_reviewed_answers_newest_first(aws):
+    _, ddb = aws
+    _review(ddb, "r1", created="2026-11-01T10:00:00")
+    _review(ddb, "r2", created="2026-11-02T10:00:00")
+    _review(ddb, "r3", use_case="other")
+    _review(ddb, "r4", status="REJECTED")
+    _review(ddb, "r5", status="PENDING")
+    _review(ddb, "r6", correctionDeletedAt="2026-11-03T10:00:00")
+
+    status, body = _call(_event(resource=CORRECTIONS))
+
+    assert status == 200
+    assert [c["reviewId"] for c in body["corrections"]] == ["r2", "r1"]
+    assert body["corrections"][0] == {"reviewId": "r2", "question": "Question r2?", "answer": "Answer r2.",
+                                      "reviewedAt": "2026-11-02T10:00:00", "reviewedBy": "reviewer-1"}
+
+
+def test_deleting_a_reviewed_answer_removes_it_from_the_vector_store(aws, monkeypatch):
+    _, ddb = aws
+    import handler
+    _review(ddb, "r1")
+    store = MagicMock()
+    monkeypatch.setattr(handler, "get_vector_store", lambda backend: store)
+
+    status, body = _call(_event(method="DELETE", resource=CORRECTIONS + "/{reviewId}", review_id="r1"))
+
+    assert status == 200 and body == {"reviewId": "r1", "deleted": True}
+    store.delete_by_document.assert_called_once_with("hr", "correction-r1", chunk_keys=["correction-r1"])
+    item = ddb.Table("accelerator-hitl-queue").get_item(Key={"reviewId": "r1"})["Item"]
+    assert item["status"] == "RESOLVED"   # the review and its decision stay
+    assert item["correctionDeletedBy"] == "admin-1"
+    assert item["correctionDeletedByName"] == "admin@example.com"
+    # Gone from the listing, and a second delete is 404
+    assert _call(_event(resource=CORRECTIONS))[1]["corrections"] == []
+    assert _call(_event(method="DELETE", resource=CORRECTIONS + "/{reviewId}", review_id="r1"))[0] == 404
+
+
+def test_deleting_a_knowledge_base_reviewed_answer_deletes_its_document(aws, monkeypatch):
+    s3, ddb = aws
+    import handler
+    _review(ddb, "r1", use_case="kb")
+    s3.put_object(Bucket=BUCKET, Key="documents/kb/corrections/correction-r1.txt", Body=b"Q: A:")
+    monkeypatch.setattr(handler, "get_vector_store", lambda backend: pytest.fail("no vector store for bedrock-kb"))
+
+    status, _ = _call(_event(method="DELETE", use_case="kb", resource=CORRECTIONS + "/{reviewId}", review_id="r1"))
+
+    assert status == 200
+    assert "Contents" not in s3.list_objects_v2(Bucket=BUCKET, Prefix="documents/kb/")
+
+
+@pytest.mark.parametrize("review", [
+    {"use_case": "other"}, {"status": "REJECTED"}, {"status": "PENDING"},
+])
+def test_only_the_use_cases_approved_answers_can_be_deleted(aws, monkeypatch, review):
+    _, ddb = aws
+    import handler
+    _review(ddb, "r1", **review)
+    monkeypatch.setattr(handler, "get_vector_store", lambda backend: pytest.fail("nothing to delete"))
+    status, _ = _call(_event(method="DELETE", resource=CORRECTIONS + "/{reviewId}", review_id="r1"))
+    assert status == 404
+
+
+def test_corrections_listing_pages(aws, monkeypatch):
+    _, ddb = aws
+    import handler
+    monkeypatch.setattr(handler, "PAGE_SIZE", 1)
+    _review(ddb, "r1", created="2026-11-01T10:00:00")
+    _review(ddb, "r2", created="2026-11-02T10:00:00")
+    _, first = _call(_event(resource=CORRECTIONS))
+    assert [c["reviewId"] for c in first["corrections"]] == ["r2"]
+    token = json.loads(base64.urlsafe_b64decode(first["nextToken"]))
+    assert token["reviewId"] == "r2"
+    _, second = _call(_event(resource=CORRECTIONS, query={"nextToken": first["nextToken"]}))
+    assert [c["reviewId"] for c in second["corrections"]] == ["r1"]

@@ -51,6 +51,16 @@ describe('UseCaseList', () => {
 
   beforeEach(() => vi.clearAllMocks());
 
+  it('opens a use case\'s documents', async () => {
+    vi.mocked(listUseCases).mockResolvedValue([HR]);
+    const onDocuments = vi.fn();
+    const onEdit = vi.fn();
+    render(<UseCaseList onNew={vi.fn()} onEdit={onEdit} onDocuments={onDocuments} showToast={showToast} />);
+    fireEvent.click(await screen.findByLabelText('Documents of hr-assistant'));
+    expect(onDocuments).toHaveBeenCalledWith('hr-assistant');
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
   it('lists use cases with who last changed them', async () => {
     vi.mocked(listUseCases).mockResolvedValue([HR]);
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);

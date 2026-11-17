@@ -106,7 +106,7 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | Layer | Components |
 |---|---|
 | **Security** | WAF, Cognito, API Gateway REST, API Gateway WebSocket, Bedrock Guardrails |
-| **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, semantic-cache |
+| **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, documents, semantic-cache |
 | **Runtimes** | simple-rag *(sync)*, strands *(async via SFN)*, pipeline *(async via SFN)* |
 | **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `genai-accelerator-agent-execution` SFN |
 | **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `genai-accelerator-hitl-workflow` SFN |

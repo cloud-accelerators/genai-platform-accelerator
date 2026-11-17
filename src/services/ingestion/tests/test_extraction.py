@@ -179,3 +179,16 @@ def test_textract_still_running_leaves_the_document_processing(monkeypatch):
     # Only the PROCESSING record was written: no FAILED status, no error count
     assert table.put_item.call_args.kwargs["Item"]["status"] == "PROCESSING"
     table.update_item.assert_not_called()
+
+
+@pytest.mark.parametrize("ext", ["pdf", "docx", "html", "htm", "csv", "txt", "md"])
+def test_every_listed_file_type_has_a_reader(monkeypatch, ext):
+    # The documents API offers uploads of INGESTED_FILE_TYPES, so each must be read here
+    import handler
+    from utils import INGESTED_FILE_TYPES
+    assert ext in INGESTED_FILE_TYPES
+    assert set(INGESTED_FILE_TYPES) == {"pdf", "docx", "html", "htm", "csv", "txt", "md"}
+    monkeypatch.setattr(handler, "get_s3_client", lambda: _s3_returning(b"Hello there."))
+    monkeypatch.setattr(handler, "_extract_pdf", lambda *a: "pdf text")
+    monkeypatch.setattr(handler, "_extract_docx", lambda b: "docx text")
+    assert isinstance(handler.extract_text(f"documents/hr/file.{ext}", "bucket"), str)

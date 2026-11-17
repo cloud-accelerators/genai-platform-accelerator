@@ -93,6 +93,15 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       lifecycleRules: [
         { id: "archive-old-versions", noncurrentVersionExpiration: cdk.Duration.days(90) },
       ],
+      // The admin console uploads documents from the browser with presigned PUT URLs
+      // from the documents API. CORS only lets a page read S3's response; the signed
+      // URL is what allows the upload, so any origin is allowed, as on the REST API.
+      cors: [{
+        allowedMethods: [s3.HttpMethods.PUT],
+        allowedOrigins: ["*"],
+        allowedHeaders: ["*"],
+        maxAge: 3000,
+      }],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 

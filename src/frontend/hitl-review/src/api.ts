@@ -1,6 +1,8 @@
 import config from './config';
 import { getToken } from './auth';
-import type { Choices, Review, SubmitReviewResult, UseCase } from './types';
+import type {
+  Choices, DocumentPage, Review, ReviewedAnswerPage, SubmitReviewResult, UploadTicket, UseCase,
+} from './types';
 
 interface FetchOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -105,4 +107,40 @@ export function updateUseCase(useCaseId: string, changes: Partial<UseCase>): Pro
 /** Deregister a use case (administrators); registering the same ID again restores it. */
 export function deregisterUseCase(useCaseId: string): Promise<unknown> {
   return request(`/registry/${encodeURIComponent(useCaseId)}`, { method: 'DELETE' });
+}
+
+const documentsPath = (useCaseId: string) => `/registry/${encodeURIComponent(useCaseId)}/documents`;
+const correctionsPath = (useCaseId: string) => `/registry/${encodeURIComponent(useCaseId)}/corrections`;
+const page = (nextToken?: string | null) => (nextToken ? `?nextToken=${encodeURIComponent(nextToken)}` : '');
+
+/** One page of a use case's documents, with their ingestion status (administrators). */
+export function listDocuments(useCaseId: string, nextToken?: string | null): Promise<DocumentPage> {
+  return request<DocumentPage>(`${documentsPath(useCaseId)}${page(nextToken)}`);
+}
+
+/** Upload a file into a use case's folder: get a signed URL, then send the file straight to S3. */
+export async function uploadDocument(useCaseId: string, file: File): Promise<UploadTicket> {
+  const ticket = await request<UploadTicket>(documentsPath(useCaseId), {
+    method: 'POST',
+    body: { fileName: file.name, size: file.size, contentType: file.type || 'application/octet-stream' },
+  });
+  // No Authorization header: the signed URL is the permission, and S3 refuses both
+  const resp = await fetch(ticket.uploadUrl, { method: ticket.method, headers: ticket.headers, body: file });
+  if (!resp.ok) throw new Error(`The upload of ${file.name} failed (${resp.status}). Try again.`);
+  return ticket;
+}
+
+/** Delete a document from a use case's folder; ingestion then removes it from the index (administrators). */
+export function deleteDocument(useCaseId: string, name: string): Promise<unknown> {
+  return request(`${documentsPath(useCaseId)}?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+}
+
+/** One page of a use case's reviewed answers, newest first (administrators). */
+export function listReviewedAnswers(useCaseId: string, nextToken?: string | null): Promise<ReviewedAnswerPage> {
+  return request<ReviewedAnswerPage>(`${correctionsPath(useCaseId)}${page(nextToken)}`);
+}
+
+/** Stop a reviewed answer being retrieved for a use case's questions (administrators). */
+export function deleteReviewedAnswer(useCaseId: string, reviewId: string): Promise<unknown> {
+  return request(`${correctionsPath(useCaseId)}/${encodeURIComponent(reviewId)}`, { method: 'DELETE' });
 }

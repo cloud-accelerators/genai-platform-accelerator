@@ -227,6 +227,18 @@ describe('AcceleratorOrchestrationStack', () => {
         expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));
     });
 
+    test('the documents Lambda reaches only the documents folder, and can remove reviewed answers', () => {
+      const statements = statementsFor('accelerator-documents');
+      const s3Resources = JSON.stringify(statements.filter(s => JSON.stringify(s.Action).includes('s3:')));
+      expect(s3Resources).toContain('/documents/*');
+      expect(actions('accelerator-documents')).toEqual(expect.arrayContaining([
+        's3:ListBucket', 's3:DeleteObject*', 's3:PutObject', 'dynamodb:BatchGetItem', 'dynamodb:UpdateItem',
+        's3vectors:DeleteVectors',
+      ]));
+      const listing = statements.find(s => ([] as string[]).concat(s.Action).includes('s3:ListBucket')) as any;
+      expect(listing.Condition).toEqual({ StringLike: { 's3:prefix': ['documents/*'] } });
+    });
+
     test('the sessions Lambda can erase a session\'s AgentCore Memory, and the router cannot', () => {
       expect(actions('accelerator-sessions')).toEqual(expect.arrayContaining([
         'bedrock-agentcore:ListEvents', 'bedrock-agentcore:DeleteEvent',
@@ -271,8 +283,20 @@ describe('AcceleratorOrchestrationStack', () => {
       template.hasResourceProperties('AWS::ApiGateway::Authorizer', { Type: 'COGNITO_USER_POOLS' });
     });
 
-    it('registers all 13 routes', () => {
-      expect(routes()).toHaveLength(13);
+    it('registers all 18 routes', () => {
+      expect(routes()).toHaveLength(18);
+    });
+
+    it('manages documents and reviewed answers through the documents Lambda, under a use case', () => {
+      const paths = Object.fromEntries(Object.entries(template.findResources('AWS::ApiGateway::Resource'))
+        .map(([id, r]) => [id, r.Properties.PathPart]));
+      const documentMethods = routes()
+        .filter(m => JSON.stringify(m.Properties.Integration).includes('DocumentsFn'))
+        .map(m => `${m.Properties.HttpMethod} ${paths[m.Properties.ResourceId.Ref]}`)
+        .sort();
+      expect(documentMethods).toEqual([
+        'DELETE documents', 'DELETE {reviewId}', 'GET corrections', 'GET documents', 'POST documents',
+      ]);
     });
 
     it('lists, reads and erases sessions through the sessions Lambda', () => {
@@ -790,6 +814,7 @@ describe('AcceleratorOrchestrationStack roles and access (ADR-023)', () => {
   const API_HANDLERS = [
     'accelerator-runtime-router', 'accelerator-query-status', 'accelerator-use-case-registry',
     'accelerator-hitl-review-api', 'accelerator-sessions', 'accelerator-ws-handler',
+    'accelerator-documents',
   ];
 
   it.each(API_HANDLERS)('%s gets the role and gate settings, with defaults', (functionName) => {
