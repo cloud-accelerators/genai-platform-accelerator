@@ -519,11 +519,20 @@ export class AcceleratorFoundationStack extends cdk.Stack {
   }
 
   /**
-   * Looks up the Landing Zone VPC and creates the Lambdas' and the AgentCore
+   * Imports the Landing Zone VPC from the config and creates the Lambdas' and the AgentCore
    * Runtime's security groups and the VPC endpoints the settings use. Only with `serviceNetwork: "vpc"`.
    */
   private vpcNetwork(config: AcceleratorConfig, names: ResourceNames) {
-    const vpc = ec2.Vpc.fromLookup(this, "Vpc", { vpcId: config.vpcId });
+    // Built from the config rather than looked up, so synth needs no AWS calls
+    // and only the subnets named in the config are used. serviceNetwork() has
+    // checked these are all set and match.
+    const vpc = ec2.Vpc.fromVpcAttributes(this, "Vpc", {
+      vpcId: config.vpcId!,
+      vpcCidrBlock: config.vpcCidrBlock!,
+      availabilityZones: config.availabilityZones!,
+      privateSubnetIds: config.privateSubnetIds!,
+      privateSubnetRouteTableIds: config.privateSubnetRouteTableIds!,
+    });
 
     // ── Lambda security group ────────────────────────────────────────────────
     // All Lambda functions share this SG. Unrestricted egress — private subnets

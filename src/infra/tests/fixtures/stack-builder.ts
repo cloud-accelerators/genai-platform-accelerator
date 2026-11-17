@@ -7,31 +7,9 @@ export const REGION   = 'eu-west-1';
 export const TEST_ENV: cdk.Environment = { account: ACCOUNT, region: REGION };
 export const TEST_TAGS = { Environment: 'test', Owner: 'test' };
 
-const VPC_CONTEXT_KEY =
-  `vpc-provider:account=${ACCOUNT}:filter.vpc-id=${mockConfig.vpcId}` +
-  `:region=${REGION}:returnAsymmetricSubnets=true`;
-
+/** A CDK app for the tests. The VPC comes from the config, so it needs no lookup context. */
 export function createTestApp(): cdk.App {
-  const app = new cdk.App();
-  app.node.setContext(VPC_CONTEXT_KEY, {
-    vpcId: mockConfig.vpcId,
-    vpcCidrBlock: '10.0.0.0/16',
-    availabilityZones: mockConfig.availabilityZones,
-    ownerAccountId: ACCOUNT,
-    region: REGION,
-    subnetGroups: [
-      {
-        name: 'Private',
-        type: 'Private',
-        subnets: mockConfig.privateSubnetIds!.map((subnetId, i) => ({
-          subnetId,
-          availabilityZone: mockConfig.availabilityZones![i],
-          routeTableId: ['rtb-aaa111', 'rtb-bbb222'][i],
-        })),
-      },
-    ],
-  });
-  return app;
+  return new cdk.App();
 }
 
 export function buildFoundationStack(

@@ -130,10 +130,24 @@ export interface AcceleratorConfig {
   agentcoreInVpc?: boolean;
   /** VPC ID from your Landing Zone. Required when `serviceNetwork` is `vpc`. */
   vpcId?: string;
-  /** Two private subnet IDs for Lambda and ALB placement. Required when `serviceNetwork` is `vpc`. */
+  /**
+   * The VPC's IPv4 CIDR block, e.g. "10.0.0.0/16". The VPC endpoints, and the ALB in
+   * `private-alb-waf`, accept HTTPS from it. Required when `serviceNetwork` is `vpc`.
+   */
+  vpcCidrBlock?: string;
+  /**
+   * At least two private subnets, in different Availability Zones, for the Lambdas, the
+   * AgentCore Runtime, the VPC endpoints and the ALB. Each needs a route to the internet
+   * through a NAT. Required when `serviceNetwork` is `vpc`.
+   */
   privateSubnetIds?: string[];
-  /** AZs matching the subnets, e.g. ["eu-west-1a", "eu-west-1b"]. Required when `serviceNetwork` is `vpc`. */
+  /** The Availability Zone of each subnet, in the same order, e.g. ["eu-west-1a", "eu-west-1b"]. Required when `serviceNetwork` is `vpc`. */
   availabilityZones?: string[];
+  /**
+   * The route table of each subnet, in the same order. The S3 and DynamoDB gateway
+   * endpoints are added to them. Required when `serviceNetwork` is `vpc`.
+   */
+  privateSubnetRouteTableIds?: string[];
   /**
    * Keep CloudWatch log groups when their stack is deleted. Default `false`: log
    * groups are deleted with their stack, so a failed first deploy or a destroy
@@ -638,18 +652,18 @@ export function appName(config: Pick<AcceleratorConfig, "appName">): string {
 
 /**
  * The deployment's `serviceNetwork`, or the default `vpc`; throws for a
- * combination that needs a VPC it won't have, or a `vpc` deployment with no `vpcId`.
+ * combination that needs a VPC it won't have, or a `vpc` deployment whose
+ * VPC settings are missing or don't match.
  */
 export function serviceNetwork(
-  config: Pick<AcceleratorConfig, "serviceNetwork" | "vpcId" | "networkMode" | "vectorStoreBackend" | "agentcoreInVpc">,
+  config: Pick<AcceleratorConfig, "serviceNetwork" | "networkMode" | "vectorStoreBackend" | "agentcoreInVpc"
+    | "vpcId" | "vpcCidrBlock" | "privateSubnetIds" | "availabilityZones" | "privateSubnetRouteTableIds">,
 ): "vpc" | "public" {
   const network = config.serviceNetwork ?? "vpc";
   if (network !== "vpc" && network !== "public") {
     throw new Error(`serviceNetwork must be "vpc" or "public". Got "${network}"`);
   }
-  if (network === "vpc" && !config.vpcId) {
-    throw new Error('vpcId is required when serviceNetwork is "vpc"');
-  }
+  if (network === "vpc") checkVpcSettings(config);
   if (network === "public" && config.networkMode !== "regional-waf") {
     throw new Error(
       `serviceNetwork "public" needs networkMode "regional-waf": a ${config.networkMode} ` +
@@ -664,6 +678,32 @@ export function serviceNetwork(
     throw new Error('agentcoreInVpc can\'t be true with serviceNetwork "public": there\'s no VPC to run it in');
   }
   return network;
+}
+
+/** Throws unless the VPC settings describe the VPC completely and consistently. */
+function checkVpcSettings(
+  config: Pick<AcceleratorConfig,
+    "vpcId" | "vpcCidrBlock" | "privateSubnetIds" | "availabilityZones" | "privateSubnetRouteTableIds">,
+): void {
+  if (!config.vpcId) {
+    throw new Error('vpcId is required when serviceNetwork is "vpc"');
+  }
+  if (!config.vpcCidrBlock || !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(config.vpcCidrBlock)) {
+    throw new Error(
+      'vpcCidrBlock is required when serviceNetwork is "vpc": the VPC\'s IPv4 CIDR block, such as "10.0.0.0/16"');
+  }
+  const subnets = config.privateSubnetIds ?? [];
+  if (subnets.length < 2) {
+    throw new Error('serviceNetwork "vpc" needs at least two privateSubnetIds, in different Availability Zones');
+  }
+  for (const field of ["availabilityZones", "privateSubnetRouteTableIds"] as const) {
+    if ((config[field] ?? []).length !== subnets.length) {
+      throw new Error(`${field} needs one entry for each of the ${subnets.length} privateSubnetIds, in the same order`);
+    }
+  }
+  if (new Set(config.availabilityZones).size < 2) {
+    throw new Error("privateSubnetIds must be in at least two different Availability Zones");
+  }
 }
 
 /** Tags for every stack: `Project` defaults to `appName`, and `Environment` is always the deploy environment. */

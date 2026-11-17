@@ -6,29 +6,9 @@ import { mockConfig } from './fixtures/mock-config';
 const ACCOUNT = '123456789012';
 const REGION = 'eu-west-1';
 
-const VPC_CONTEXT_KEY =
-  `vpc-provider:account=${ACCOUNT}:filter.vpc-id=${mockConfig.vpcId}:region=${REGION}:returnAsymmetricSubnets=true`;
-
 function buildStack(config: typeof mockConfig = mockConfig): Template {
+  // The VPC comes from the config, so the app needs no lookup context
   const app = new cdk.App();
-  app.node.setContext(VPC_CONTEXT_KEY, {
-    vpcId: mockConfig.vpcId,
-    vpcCidrBlock: '10.0.0.0/16',
-    availabilityZones: mockConfig.availabilityZones,
-    ownerAccountId: ACCOUNT,
-    region: REGION,
-    subnetGroups: [
-      {
-        name: 'Private',
-        type: 'Private',
-        subnets: mockConfig.privateSubnetIds!.map((subnetId, i) => ({
-          subnetId,
-          availabilityZone: mockConfig.availabilityZones![i],
-          routeTableId: ['rtb-aaa111', 'rtb-bbb222'][i],
-        })),
-      },
-    ],
-  });
 
   const stack = new AcceleratorFoundationStack(app, 'TestFoundation', {
     config,
@@ -311,6 +291,44 @@ describe('AcceleratorFoundationStack', () => {
         expect(endpoint.Properties.PrivateDnsEnabled).toBe(true);
       },
     );
+  });
+
+  describe('VPC from the config', () => {
+    it('adds the S3 and DynamoDB gateway endpoints to the configured route tables', () => {
+      const gateways = Object.values(template.findResources('AWS::EC2::VPCEndpoint'))
+        .filter((r: any) => r.Properties.VpcEndpointType === 'Gateway') as any[];
+      expect(gateways).toHaveLength(2);
+      for (const g of gateways) {
+        expect(g.Properties.VpcId).toBe(mockConfig.vpcId);
+        expect(g.Properties.RouteTableIds).toEqual(mockConfig.privateSubnetRouteTableIds);
+      }
+    });
+
+    it('puts the interface endpoints in the configured subnets only', () => {
+      const t = buildStack({
+        ...mockConfig,
+        privateSubnetIds: ['subnet-aaa111', 'subnet-bbb222', 'subnet-ccc333'],
+        availabilityZones: ['eu-west-1a', 'eu-west-1b', 'eu-west-1c'],
+        privateSubnetRouteTableIds: ['rtb-aaa111', 'rtb-bbb222', 'rtb-ccc333'],
+      });
+      const endpoint = Object.values(t.findResources('AWS::EC2::VPCEndpoint'))
+        .find((r: any) => r.Properties.VpcEndpointType === 'Interface') as any;
+      expect(endpoint.Properties.SubnetIds).toEqual(['subnet-aaa111', 'subnet-bbb222', 'subnet-ccc333']);
+    });
+
+    it('lets the whole VPC CIDR reach the interface endpoints over HTTPS', () => {
+      template.hasResourceProperties('AWS::EC2::SecurityGroup', Match.objectLike({
+        GroupName: 'accelerator-lambda-sg',
+        SecurityGroupIngress: Match.arrayWith([
+          Match.objectLike({ CidrIp: mockConfig.vpcCidrBlock, FromPort: 443, ToPort: 443 }),
+        ]),
+      }));
+    });
+
+    it('refuses vpc settings that are missing', () => {
+      expect(() => buildStack({ ...mockConfig, privateSubnetRouteTableIds: undefined }))
+        .toThrow(/privateSubnetRouteTableIds needs one entry/);
+    });
   });
 
   describe('Strands image', () => {

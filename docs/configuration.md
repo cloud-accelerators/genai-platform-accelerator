@@ -34,15 +34,28 @@ The runbooks that change these settings, such as [Cost Budget Exhaustion](runboo
 
 ## Infrastructure
 
-Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`, the default ([Service network](#service-network)).
+Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`, the default ([Service network](#service-network)). The stacks take the VPC from these fields and never look it up, so synth needs no AWS access, and only the subnets you list are used. Synth refuses VPC fields that are missing or don't match each other.
+
+To find the values for your VPC (replace `vpc-0123456789abcdef0` with its ID):
+
+```bash
+export AWS_PAGER=""
+aws ec2 describe-vpcs --vpc-ids vpc-0123456789abcdef0 --query 'Vpcs[0].CidrBlock' --output text
+aws ec2 describe-route-tables --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'RouteTables[].{routeTable:RouteTableId,subnets:Associations[].SubnetId,nat:Routes[?NatGatewayId||InstanceId].DestinationCidrBlock}'
+aws ec2 describe-subnets --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'Subnets[].[SubnetId,AvailabilityZone]' --output text
+```
+
+A private subnet's route table is the one whose `nat` route is listed; a subnet with no association of its own uses the VPC's main route table.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `region` | string | Yes | AWS region to deploy into (e.g. `eu-west-1`) |
 | `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Project` names the deployment for cost reports and defaults to `appName`, so set it here only to use a different value; add `Application` too only if your tagging policy needs the workload's ID from an application inventory as well, and remove keys your organisation doesn't use. `Environment` is always added from the environment you deploy (`--context env=`), overriding any value here. Other keys have no defaults. See the Tags section below for `Backup` setup requirements. |
 | `vpcId` | string | With `serviceNetwork: "vpc"` | VPC ID from your Landing Zone |
-| `privateSubnetIds` | string[] | With `serviceNetwork: "vpc"` | Two private subnet IDs for Lambda and ALB placement |
-| `availabilityZones` | string[] | With `serviceNetwork: "vpc"` | AZs matching the subnets (e.g. `["eu-west-1a","eu-west-1b"]`) |
+| `vpcCidrBlock` | string | With `serviceNetwork: "vpc"` | The VPC's IPv4 CIDR block (e.g. `10.0.0.0/16`). The VPC endpoints, and the ALB in `private-alb-waf`, accept HTTPS from it |
+| `privateSubnetIds` | string[] | With `serviceNetwork: "vpc"` | At least two private subnets, in different Availability Zones, each with a route to the internet through a NAT. The Lambdas, the AgentCore Runtime, the interface VPC endpoints and the ALB go in these subnets only |
+| `availabilityZones` | string[] | With `serviceNetwork: "vpc"` | The Availability Zone of each subnet, in the same order (e.g. `["eu-west-1a","eu-west-1b"]`) |
+| `privateSubnetRouteTableIds` | string[] | With `serviceNetwork: "vpc"` | The route table of each subnet, in the same order. The S3 and DynamoDB gateway endpoints are added to them |
 | `retainLogsOnDelete` | boolean | No (default `false`) | Keep CloudWatch log groups when their stack is deleted. With `false`, every log group the stacks create (Lambda, Step Functions, API access, Bedrock invocation logs) is deleted with its stack, so a failed first deploy or a destroy and redeploy doesn't fail on a log group that already exists. Set `true` in production to keep logs after a stack is deleted; a retried first deploy then needs any leftover log groups deleted first. Log groups that AgentCore creates itself aren't managed by the stacks and are always kept. |
 | `appName` | string | No (default `genai-accelerator`) | The name of this deployment. Every resource name starts with it (`genai-accelerator-metrics`, `genai-accelerator-runtime-router`, `genai-accelerator-knowledge-<account>-<region>`; `genai_accelerator_…` where AWS allows no hyphens, such as AgentCore), it is the default `Project` tag (a `Project` in `tags` wins), and it names the AWS AppConfig application that holds the circuit-breaker flags. 2–20 characters: lowercase letters, numbers and hyphens, starting with a letter and not ending in a hyphen; the limit keeps bucket and load balancer names within AWS limits. Two deployments in the same account and Region need different values. **Choose it before the first deploy:** changing it later makes CloudFormation replace every named resource, and the kept tables and buckets stay behind under the old name with their data. To change it, run `teardown_environment.py` with the old value, then deploy with the new one. It also starts the default Cognito domain prefix (`<appName>-<account>`), which must not contain `aws`, `amazon` or `cognito`. |
 
