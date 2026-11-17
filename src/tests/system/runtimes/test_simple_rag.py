@@ -5,6 +5,7 @@ import pytest
 QUESTION = "How much is the home office allowance, and how do I claim it?"
 # Ways a model says the documents don't cover a question
 NOT_IN_DOCUMENTS = ("don't have", "do not have", "not contain", "doesn't contain", "does not contain",
+                    "don't contain", "don't include", "doesn't include",
                     "no information", "not mentioned", "not covered", "doesn't mention", "does not mention",
                     "unable to find", "couldn't find", "could not find", "not in the", "no details")
 

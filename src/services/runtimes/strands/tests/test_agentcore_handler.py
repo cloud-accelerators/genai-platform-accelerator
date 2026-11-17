@@ -5,6 +5,7 @@ Covers: MCP helper functions, /ping, /invocations happy path and error handling.
 External dependencies (boto3, strands.Agent, MCPClient, sse_client) are patched
 so no real AWS or MCP calls are made.
 """
+import ast
 import importlib
 import json
 import os
@@ -635,6 +636,6 @@ class TestPrivacyMaskNote:
         source = open(path).read()
         start = source.index("PRIVACY_MASK_NOTE = (")
         block = source[start:source.index(")", start) + 1]
-        namespace: dict = {}
-        exec(block, namespace)
-        assert namespace["PRIVACY_MASK_NOTE"] == handler_mod.PRIVACY_MASK_NOTE
+        # Parsed, not run: the adjacent string literals join into one constant
+        shared_note = ast.parse(block).body[0].value.value
+        assert shared_note == handler_mod.PRIVACY_MASK_NOTE
