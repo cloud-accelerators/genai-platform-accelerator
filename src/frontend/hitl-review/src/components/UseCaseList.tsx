@@ -1,27 +1,93 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { listUseCases, deregisterUseCase } from '../api';
-import type { UseCase } from '../types';
+import { RUNTIMES, type UseCase } from '../types';
+
+/** How the list is searched, filtered and sorted; kept by the app, so it's the same on coming back. */
+export interface ListView {
+  search: string;
+  runtime: '' | UseCase['runtime'];
+  /** '' for any, or who can ask: everyone signed in, or only named groups. */
+  access: '' | 'everyone' | 'groups';
+  category: string;
+  sort: SortKey;
+  descending: boolean;
+}
+
+type SortKey = 'name' | 'runtime' | 'category' | 'access' | 'changed';
+
+export const DEFAULT_VIEW: ListView = {
+  search: '', runtime: '', access: '', category: '', sort: 'name', descending: false,
+};
 
 interface Props {
   onNew: () => void;
   onEdit: (useCaseId: string) => void;
+  /** Register a new use case starting from this one's settings. */
+  onCopy?: (useCaseId: string) => void;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  view?: ListView;
+  onViewChange?: (view: ListView) => void;
+  /** The use case just saved, to highlight. */
+  highlight?: string | null;
 }
 
 type LoadState = 'loading' | 'empty' | 'loaded';
 
-/** Who can ask a use case, in words: everyone signed in, or its groups. */
-function whoCanAsk(allowedGroups?: string[]): string {
-  // No allowedGroups: registered before use cases said who can ask them, so open
-  if (!allowedGroups || allowedGroups.includes('*')) return 'Everyone signed in';
-  return allowedGroups.join(', ');
+/** Whether a use case is open to everyone signed in; one registered before allowedGroups existed is. */
+function isOpen(uc: UseCase): boolean {
+  return !uc.allowedGroups || uc.allowedGroups.includes('*');
 }
 
-/** Every registered use case, for administrators to register, change or deregister. */
-export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
+/** Who can ask a use case, in words: everyone signed in, or its groups. */
+function whoCanAsk(uc: UseCase): string {
+  return isOpen(uc) ? 'Everyone signed in' : (uc.allowedGroups ?? []).join(', ');
+}
+
+const nameOf = (uc: UseCase) => uc.displayName ?? uc.useCaseId;
+const changedBy = (uc: UseCase) => uc.updatedByName ?? uc.updatedBy ?? uc.createdByName ?? uc.createdBy ?? '';
+const changedAt = (uc: UseCase) => uc.updatedAt ?? uc.createdAt ?? '';
+
+/** The value a column sorts by. */
+const SORT_VALUE: Record<SortKey, (uc: UseCase) => string> = {
+  name:     uc => nameOf(uc).toLowerCase(),
+  runtime:  uc => uc.runtime,
+  category: uc => (uc.category ?? '').toLowerCase(),
+  access:   uc => (isOpen(uc) ? '' : whoCanAsk(uc)).toLowerCase(),
+  changed:  changedAt,
+};
+
+/** Whether a use case matches the search: its name, ID, description, category, tags or groups. */
+function matches(uc: UseCase, search: string): boolean {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = [uc.useCaseId, uc.displayName, uc.description, uc.category, ...(uc.tags ?? []),
+    ...(uc.allowedGroups ?? [])].filter(Boolean).join(' ').toLowerCase();
+  return words.every(w => text.includes(w));
+}
+
+/** A date and time in the reader's locale, or '' when there's none. */
+function when(iso: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** Every registered use case, for administrators to find, register, change, copy or deregister. */
+export default function UseCaseList({
+  onNew, onEdit, onCopy, showToast, view: givenView, onViewChange, highlight = null,
+}: Props) {
   const [useCases, setUseCases] = useState<UseCase[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Kept here when the app doesn't keep it
+  const [ownView, setOwnView] = useState<ListView>(DEFAULT_VIEW);
+  const view = givenView ?? ownView;
+  const highlighted = useRef<HTMLTableRowElement | null>(null);
+
+  function setView(change: Partial<ListView>) {
+    const next = { ...view, ...change };
+    if (onViewChange) onViewChange(next);
+    else setOwnView(next);
+  }
 
   async function load() {
     setLoadState('loading');
@@ -39,8 +105,12 @@ export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
     load();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (loadState === 'loaded') highlighted.current?.scrollIntoView?.({ block: 'center' });
+  }, [loadState]);
+
   async function handleDeregister(useCase: UseCase) {
-    const name = useCase.displayName ?? useCase.useCaseId;
+    const name = nameOf(useCase);
     if (!window.confirm(`Deregister ${name}? Users can no longer ask it. Registering ${useCase.useCaseId} again restores it.`)) {
       return;
     }
@@ -54,6 +124,36 @@ export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
     } finally {
       setBusyId(null);
     }
+  }
+
+  const categories = [...new Set(useCases.map(uc => uc.category).filter((c): c is string => Boolean(c)))].sort();
+  const filtered = useCases.filter(uc =>
+    matches(uc, view.search)
+    && (!view.runtime || uc.runtime === view.runtime)
+    && (!view.access || (view.access === 'everyone') === isOpen(uc))
+    && (!view.category || uc.category === view.category));
+  const value = SORT_VALUE[view.sort];
+  const shown = [...filtered].sort((a, b) => {
+    const order = value(a).localeCompare(value(b)) || a.useCaseId.localeCompare(b.useCaseId);
+    return view.descending ? -order : order;
+  });
+  const filtering = view.search || view.runtime || view.access || view.category;
+
+  function sortBy(key: SortKey) {
+    setView(view.sort === key ? { descending: !view.descending } : { sort: key, descending: key === 'changed' });
+  }
+
+  /** A column heading that sorts by the column; a function, not a component, so it isn't remounted. */
+  function header(label: string, sortKey: SortKey) {
+    const active = view.sort === sortKey;
+    return (
+      <th key={sortKey} aria-sort={active ? (view.descending ? 'descending' : 'ascending') : 'none'}>
+        <button type="button" className="sort-btn" onClick={() => sortBy(sortKey)}>
+          {label}
+          <span className="sort-arrow" aria-hidden="true">{active ? (view.descending ? '▼' : '▲') : '↕'}</span>
+        </button>
+      </th>
+    );
   }
 
   return (
@@ -84,44 +184,101 @@ export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
         )}
 
         {loadState === 'loaded' && (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Use Case</th>
-                <th>Runtime</th>
-                <th>Who Can Ask It</th>
-                <th>Last Changed By</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {useCases.map(uc => (
-                <tr key={uc.useCaseId}>
-                  <td>
-                    <div>{uc.displayName ?? uc.useCaseId}</div>
-                    <span className="use-case-chip">{uc.useCaseId}</span>
-                  </td>
-                  <td>{uc.runtime}</td>
-                  <td>{whoCanAsk(uc.allowedGroups)}</td>
-                  <td className="col-date">
-                    {uc.updatedByName ?? uc.updatedBy ?? uc.createdByName ?? uc.createdBy ?? '—'}
-                  </td>
-                  <td className="col-actions">
-                    <button className="btn-review" onClick={() => onEdit(uc.useCaseId)} disabled={busyId !== null}>
-                      Edit
-                    </button>
-                    <button
-                      className="btn-ghost"
-                      onClick={() => handleDeregister(uc)}
-                      disabled={busyId !== null}
-                    >
-                      {busyId === uc.useCaseId ? 'Deregistering…' : 'Deregister'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <div className="list-filters">
+              <input type="search" aria-label="Search use cases" value={view.search}
+                placeholder="Search by name, ID, description, category, tag or group"
+                onChange={e => setView({ search: e.target.value })} />
+              <select aria-label="Runtime" value={view.runtime}
+                onChange={e => setView({ runtime: e.target.value as ListView['runtime'] })}>
+                <option value="">Any runtime</option>
+                {RUNTIMES.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+              <select aria-label="Who can ask it" value={view.access}
+                onChange={e => setView({ access: e.target.value as ListView['access'] })}>
+                <option value="">Anyone or groups</option>
+                <option value="everyone">Everyone signed in</option>
+                <option value="groups">Only named groups</option>
+              </select>
+              {categories.length > 0 && (
+                <select aria-label="Category" value={view.category}
+                  onChange={e => setView({ category: e.target.value })}>
+                  <option value="">Any category</option>
+                  {categories.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              )}
+              {filtering && (
+                <button type="button" className="link-btn"
+                  onClick={() => setView({ search: '', runtime: '', access: '', category: '' })}>
+                  Clear filters
+                </button>
+              )}
+              <span className="list-count" role="status">
+                {filtering ? `${shown.length} of ${useCases.length}` : `${useCases.length}`} use case
+                {useCases.length === 1 && !filtering ? '' : 's'}
+              </span>
+            </div>
+
+            {shown.length === 0 ? (
+              <div className="empty-state">
+                <h2>No use cases match</h2>
+                <p>Change the search or filters to see more.</p>
+              </div>
+            ) : (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    {header('Use Case', 'name')}
+                    {header('Runtime', 'runtime')}
+                    {header('Category', 'category')}
+                    {header('Who Can Ask It', 'access')}
+                    {header('Last Changed', 'changed')}
+                    <th><span className="visually-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map(uc => (
+                    <tr key={uc.useCaseId} ref={uc.useCaseId === highlight ? highlighted : undefined}
+                      className={`row-link${uc.useCaseId === highlight ? ' row-highlight' : ''}`}
+                      onClick={e => {
+                        // A click on a button in the row is that button's, not the row's
+                        if (!(e.target as HTMLElement).closest('button') && busyId === null) onEdit(uc.useCaseId);
+                      }}>
+                      <td>
+                        <div>{nameOf(uc)}</div>
+                        <span className="use-case-chip">{uc.useCaseId}</span>
+                      </td>
+                      <td>{uc.runtime}</td>
+                      <td>{uc.category || '—'}</td>
+                      <td>{whoCanAsk(uc)}</td>
+                      <td className="col-date">
+                        <div>{changedBy(uc) || '—'}</div>
+                        {changedAt(uc) && <span className="col-sub">{when(changedAt(uc))}</span>}
+                      </td>
+                      <td className="col-actions">
+                        <button className="btn-review" onClick={() => onEdit(uc.useCaseId)} disabled={busyId !== null}>
+                          Edit
+                        </button>
+                        {onCopy && (
+                          <button className="btn-ghost" onClick={() => onCopy(uc.useCaseId)} disabled={busyId !== null}
+                            aria-label={`Copy ${uc.useCaseId}`}>
+                            Copy
+                          </button>
+                        )}
+                        <button
+                          className="btn-ghost"
+                          onClick={() => handleDeregister(uc)}
+                          disabled={busyId !== null}
+                        >
+                          {busyId === uc.useCaseId ? 'Deregistering…' : 'Deregister'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
         )}
       </div>
     </div>
