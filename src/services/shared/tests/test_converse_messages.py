@@ -84,3 +84,27 @@ def test_guard_content_becomes_text_without_a_guardrail():
         {"text": "Question: core hours?"},
     ]}]
     _invoke_with(_GUARDED, plain, "")
+
+
+# ── history_messages: earlier turns as an agent's starting messages ──────────
+
+def _turn(role, text):
+    return {"role": role, "content": [{"text": text}]}
+
+
+def test_history_messages_keeps_alternating_turns():
+    from utils import history_messages
+    history = [_turn("user", "Q1"), _turn("assistant", "A1")]
+    assert history_messages(history) == history
+
+
+def test_history_messages_ends_with_an_answer_and_starts_with_a_question():
+    from utils import history_messages
+    history = [_turn("assistant", "orphan"), _turn("user", "Q1"), _turn("user", "Q1 again"),
+               _turn("assistant", "A1"), _turn("user", "Q2, unanswered")]
+    assert history_messages(history) == [_turn("user", "Q1\n\nQ1 again"), _turn("assistant", "A1")]
+
+
+def test_history_messages_of_nothing_is_empty():
+    from utils import history_messages
+    assert history_messages(None) == []

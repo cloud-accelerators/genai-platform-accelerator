@@ -90,6 +90,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "activeModel":         event.get("activeModel", os.environ.get("BEDROCK_MODEL_ID", "")),
         "maxTokens":           event.get("maxTokens", 2048),
         "resolvedSystemPrompt": resolved_prompt,
+        # The session's earlier turns, so the agent can follow up; history_messages()
+        # in the shared utils makes them an Agent's starting messages
+        "conversationHistory": event.get("conversationHistory", []),
         "context": {
             "guardrailId": event.get("guardrailId", ""),
         }

@@ -618,6 +618,33 @@ REVIEW_PENDING, REVIEW_APPROVED, REVIEW_REJECTED = "PENDING", "APPROVED", "REJEC
 _TURN_DETAILS = ("requestId", "review", "reviewerNotes", "reviewedAt")
 
 
+def history_messages(history: list | None) -> list[dict]:
+    """A conversation's earlier turns as an agent's starting messages, in a shape Bedrock accepts.
+
+    Bedrock needs user and assistant messages to alternate, starting with the user,
+    and the question being asked adds the next user message, so the history must
+    end with an answer. A turn without text is dropped, consecutive turns from the
+    same side are joined, and a question left without an answer (one whose answer
+    failed) is dropped. Pass the result as a Strands Agent's ``messages``.
+    """
+    messages: list[dict] = []
+    for turn in history or []:
+        role = turn.get("role") if isinstance(turn, dict) else None
+        texts = [c.get("text") for c in turn.get("content") or [] if isinstance(c, dict)] if role else []
+        text = "\n\n".join(t for t in texts if isinstance(t, str) and t.strip())
+        if role not in ("user", "assistant") or not text:
+            continue
+        if not messages and role == "assistant":
+            continue
+        if messages and messages[-1]["role"] == role:
+            messages[-1]["content"][0]["text"] += "\n\n" + text
+        else:
+            messages.append({"role": role, "content": [{"text": text}]})
+    if messages and messages[-1]["role"] == "user":
+        messages.pop()
+    return messages
+
+
 class ConversationStore:
     """
     Manages multi-turn conversation history in DynamoDB.

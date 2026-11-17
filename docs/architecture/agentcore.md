@@ -17,9 +17,43 @@ AgentCore is Amazon Bedrock's managed agent infrastructure layer. The Accelerato
 
 ### Runtime
 
-Strands agents run as AgentCore Runtime containers, built by `cdk deploy` from `src/services/runtimes/strands` and pushed to the CDK bootstrap repository, tagged by their contents. The Runtime provides managed container lifecycle, auto-scaling, and session isolation. The Lambda adapter at [src/services/runtimes/strands/src/handler.py](../../src/services/runtimes/strands/src/handler.py) dispatches to either the Runtime container (preferred) or a named Lambda function (fallback before the image is built).
+A `strands` use case runs in one of two places. Without `strandsAgentFunctionName`, it runs in the **standard agent**: one container on AgentCore Runtime that every such use case shares, built by `cdk deploy` from `src/services/runtimes/strands` and pushed to the CDK bootstrap repository, tagged by its contents. The Runtime provides the container's lifecycle, scaling and per-session isolation. With `strandsAgentFunctionName`, it runs in that **dedicated agent Lambda**, which the agent dispatcher reaches through the Strands adapter at [src/services/runtimes/strands/src/handler.py](../../src/services/runtimes/strands/src/handler.py).
 
 Runtime tracing is off by default; see [Enabling AgentCore tracing](../configuration.md#enabling-agentcore-tracing) to switch it on.
+
+### The standard agent
+
+The standard agent is the platform's no-code agent: registering a `strands` use case without `strandsAgentFunctionName` gives you an agent, with no code to write and nothing to deploy. It isn't a container AWS supplies. It's this project's own image, [src/services/runtimes/strands](../../src/services/runtimes/strands):
+
+| Part | What it is |
+|---|---|
+| Base image | The official `python:3.12-slim` image from Docker Hub, pinned to an exact version and digest in the `Dockerfile` |
+| Packages | The [Strands Agents SDK](https://strandsagents.com/) (AWS's open-source agent library), the MCP client, and FastAPI and uvicorn to serve it, all pinned in `requirements.txt` ([updating them](../runbooks/agentcore-container-deployment.md#updating-packages-and-the-base-image)) |
+| Application | [agentcore_handler.py](../../src/services/runtimes/strands/src/agentcore_handler.py): the two routes AgentCore Runtime calls, `POST /invocations` and `GET /ping`, on port 8080 |
+
+**How each answer is made.** For every question, the container builds a fresh Strands agent from the use case's registry record and the request the router sends:
+
+- **Model:** the use case's `modelId`, or the deployment's model, or the fallback the circuit breaker has switched to, at most `maxTokens` per answer. If Bedrock is throttled or unavailable, it tries the fallback model once, as `simple-rag` does.
+- **Guardrail:** the use case's or the deployment's, applied to every model call.
+- **Instructions:** the use case's Prompt Management prompt (`promptId`, with `{{date}}`, `{{useCaseId}}` and `{{userName}}` filled in), or else its `systemPrompt`, or else built-in instructions: *"You are a trusted enterprise AI assistant. Use the search_knowledge_base tool to find relevant information. Always cite your sources. If the answer is not in the knowledge base, say so clearly."*
+- **Conversation:** the session's earlier turns, which the router loads from DynamoDB, become the agent's starting messages, so a follow-up question keeps its context. Turns are tidied into the alternating shape Bedrock needs: a question whose answer failed is left out.
+- **Long-term memory:** at the start of a conversation, the user's preferences from AgentCore Memory are added to the instructions, as context about the user rather than a source of facts ([Memory](#memory)).
+- **Tools:** `search_knowledge_base`, always, which searches the use case's own index and backend for `ragTopK` passages through `inbound-rag`; the model decides when to search, with what query and how often. Plus the tools of the AgentCore Gateway targets and MCP servers the use case's `allowedTools` names ([Which agents get the tools](#which-agents-get-the-tools)).
+
+It returns the answer, its sources, the passages it retrieved (which the judge checks), its token use and whether the guardrail intervened. The router then applies the judge, human review, the semantic cache, budgets and the audit record as for any runtime.
+
+**What it doesn't do.** It's a single agent with Strands' standard loop: the model calls tools until it can answer. It has no tools of its own beyond the knowledge base search, no planning step or sub-agents, and doesn't stream: answers arrive whole, asynchronously. For work across several use cases, use a [pipeline](../guides/building-use-cases.md#building-a-pipeline-use-case).
+
+**When to use something else.**
+
+| Need | Use |
+|---|---|
+| Answers from documents, plus tools you connect | The standard agent |
+| Tools or logic written in code, short-running (under 15 minutes) | A dedicated agent Lambda (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`; it receives the same request, including `conversationHistory` ([building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)) |
+| An agent loop AWS runs, with no container to maintain | AgentCore Harness, planned ([requirements](../requirements.md)) |
+| Your own agent image | Bring your own agent container, planned ([requirements](../requirements.md)) |
+
+Because the standard agent is this project's image, you own its updates: rebuild it when the base image or a package has a fix ([image scanning](../runbooks/agentcore-container-deployment.md#image-scanning)).
 
 ### Memory
 

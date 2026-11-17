@@ -176,3 +176,19 @@ def test_invoke_exception_returns_error(monkeypatch):
 
     assert "error" in result
     assert result["answer"] == ""
+
+
+def test_the_conversation_so_far_is_forwarded_to_the_agent(monkeypatch):
+    """A dedicated agent Lambda gets the session's earlier turns, so it can follow up."""
+    import handler
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+    history = [{"role": "user", "content": [{"text": "Q1"}]},
+               {"role": "assistant", "content": [{"text": "A1"}]}]
+
+    handler.handler(_event(useCaseConfig={"strandsAgentFunctionName": "accelerator-research-agent"},
+                           conversationHistory=history), _ctx())
+
+    forwarded = json.loads(mock_client.invoke.call_args[1]["Payload"])
+    assert forwarded["conversationHistory"] == history

@@ -541,3 +541,80 @@ class TestAllowedTools:
             tools = MockAgent.call_args.kwargs["tools"]
         # search_knowledge_base, always given, then only the allowed target's tool
         assert tools[1:] == [self.HOURS]
+
+
+# ── Conversation history ──────────────────────────────────────────────────────
+
+def _turn(role: str, text: str) -> dict:
+    return {"role": role, "content": [{"text": text}]}
+
+
+class TestHistoryMessages:
+    def test_turns_pass_through_in_order(self, handler_mod):
+        history = [_turn("user", "How much leave?"), _turn("assistant", "25 days.")]
+        assert handler_mod._history_messages(history) == history
+
+    def test_no_history_gives_no_messages(self, handler_mod):
+        assert handler_mod._history_messages([]) == []
+        assert handler_mod._history_messages(None) == []
+
+    def test_a_question_left_without_an_answer_is_dropped(self, handler_mod):
+        # The question being asked is the next user message, so the history must end with an answer
+        history = [_turn("user", "Q1"), _turn("assistant", "A1"), _turn("user", "Q2, whose answer failed")]
+        assert handler_mod._history_messages(history) == history[:2]
+
+    def test_turns_from_the_same_side_are_joined(self, handler_mod):
+        history = [_turn("user", "Q1"), _turn("user", "Q1 again"), _turn("assistant", "A1")]
+        assert handler_mod._history_messages(history) == [_turn("user", "Q1\n\nQ1 again"), _turn("assistant", "A1")]
+
+    def test_starts_with_a_question_and_skips_empty_or_unknown_turns(self, handler_mod):
+        history = [_turn("assistant", "orphan answer"), {"role": "system", "content": [{"text": "x"}]},
+                   _turn("user", "  "), _turn("user", "Q1"), {"bad": True}, _turn("assistant", "A1")]
+        assert handler_mod._history_messages(history) == [_turn("user", "Q1"), _turn("assistant", "A1")]
+
+
+class TestFollowUpQuestions:
+    def _result(self):
+        result = MagicMock()
+        result.__str__ = lambda self: "Part-timers get it pro rata."
+        result.metrics.accumulated_usage = {"inputTokens": 1, "outputTokens": 1}
+        result.stop_reason = "end_turn"
+        return result
+
+    def test_the_agent_starts_from_the_earlier_turns(self, handler_mod, test_client):
+        history = [_turn("user", "How much annual leave do staff get?"), _turn("assistant", "25 days a year.")]
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"):
+            MockAgent.return_value.return_value = self._result()
+            resp = test_client.post("/invocations", json={
+                "query": "What about part-timers?", "conversationHistory": history})
+        assert resp.status_code == 200
+        assert MockAgent.call_args.kwargs["messages"] == history
+        MockAgent.return_value.assert_called_once_with("What about part-timers?")
+
+    def test_a_retry_on_the_fallback_model_starts_from_the_same_turns(self, handler_mod, test_client):
+        from botocore.exceptions import ClientError
+        history = [_turn("user", "Q1"), _turn("assistant", "A1")]
+        throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "ConverseStream")
+        seen = []
+
+        def build(**kwargs):
+            seen.append(kwargs["messages"])
+            agent = MagicMock()
+            if len(seen) == 1:
+                # The first agent adds the question to its messages, then fails;
+                # the retry must start from the history again, not from that
+                def fail(question):
+                    kwargs["messages"].append(_turn("user", question))
+                    raise throttled
+                agent.side_effect = fail
+            else:
+                agent.return_value = self._result()
+            return agent
+
+        with patch("src.agentcore_handler.Agent", side_effect=build), \
+             patch("src.agentcore_handler.BedrockModel"):
+            resp = test_client.post("/invocations", json={
+                "query": "Q2", "activeModel": "primary", "fallbackModel": "backup", "conversationHistory": history})
+        assert resp.status_code == 200
+        assert seen[1] == history

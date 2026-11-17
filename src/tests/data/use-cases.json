@@ -48,6 +48,18 @@
     "systemPrompt": "Search the knowledge base before answering, and answer only from what it returns. If the answer is not there, say so."
   },
   {
+    "useCaseId": "system-test-agent-chat",
+    "displayName": "System test (agent conversation)",
+    "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
+    "allowedTools": [],
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "You are a helpful assistant. Answer in one short sentence, from the conversation. Don't search the knowledge base."
+  },
+  {
     "useCaseId": "system-test-pipeline",
     "displayName": "System test (pipeline)",
     "runtime": "pipeline",

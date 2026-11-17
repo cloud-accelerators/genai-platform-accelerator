@@ -10,6 +10,10 @@ Input (POST /invocations):
   guardrailId, ragTopK, maxTokens, conversationHistory, longTermMemories,
   enableStreaming, sessionId
 
+The agent continues the conversation: conversationHistory, the session's earlier
+turns as the router loads them, become the agent's starting messages, so a
+follow-up question keeps its context.
+
 The agent follows the use case's settings as simple-rag does: its instructions
 from Bedrock Prompt Management (useCaseConfig promptId and promptVersion) or its
 systemPrompt, at most maxTokens per answer, ragTopK passages per search, and the
@@ -350,6 +354,33 @@ def _system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dic
     return base
 
 
+def _history_messages(history: list) -> list[dict]:
+    """The conversation's earlier turns as the agent's starting messages, in a shape Bedrock accepts.
+
+    The same as history_messages() in the shared utils, which this container doesn't have. Bedrock needs user and assistant messages to alternate, starting with the user,
+    and the question being asked adds the next user message, so the history must
+    end with an answer. A turn without text is dropped, consecutive turns from the
+    same side are joined, and a question left without an answer (one whose answer
+    failed) is dropped.
+    """
+    messages: list[dict] = []
+    for turn in history or []:
+        role = turn.get("role") if isinstance(turn, dict) else None
+        texts = [c.get("text") for c in turn.get("content") or [] if isinstance(c, dict)] if role else []
+        text = "\n\n".join(t for t in texts if isinstance(t, str) and t.strip())
+        if role not in ("user", "assistant") or not text:
+            continue
+        if not messages and role == "assistant":
+            continue
+        if messages and messages[-1]["role"] == role:
+            messages[-1]["content"][0]["text"] += "\n\n" + text
+        else:
+            messages.append({"role": role, "content": [{"text": text}]})
+    if messages and messages[-1]["role"] == "user":
+        messages.pop()
+    return messages
+
+
 def _fails_over(exc: BaseException) -> bool:
     """Whether the model call failed in a way another model might not: overloaded or unavailable."""
     seen: set[int] = set()
@@ -378,6 +409,7 @@ async def invocations(request: Request) -> JSONResponse:
         guardrail_id       = event.get("guardrailId", "")
         use_case_cfg       = event.get("useCaseConfig", {})
         long_term_memories = event.get("longTermMemories", [])
+        history            = _history_messages(event.get("conversationHistory") or [])
         rag_top_k          = int(event.get("ragTopK") or os.environ.get("RAG_TOP_K", "5"))
         max_tokens         = event.get("maxTokens")
 
@@ -392,6 +424,7 @@ async def invocations(request: Request) -> JSONResponse:
         retrieved: list[dict] = []
 
         tools = _allowed_tools(use_case_cfg)
+        logger.info("agent_history use_case=%s messages=%d", event.get("useCaseId"), len(history))
         logger.info("agent_tools use_case=%s tools=%s", event.get("useCaseId"),
                     ",".join(sorted(str(getattr(t, "tool_name", "?")) for t in tools)) or "none")
 
@@ -401,6 +434,8 @@ async def invocations(request: Request) -> JSONResponse:
                 model=BedrockModel(model_id=model, **model_kwargs),
                 tools=[_search_tool(use_case_cfg, retrieved, rag_top_k), *tools],
                 system_prompt=system_prompt,
+                # A fresh copy each run: the agent adds to its messages as it works
+                messages=[{"role": m["role"], "content": [dict(c) for c in m["content"]]} for m in history],
             )
             return agent(query)
 
