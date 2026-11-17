@@ -204,3 +204,39 @@ def test_a_review_of_an_answer_no_longer_kept_changes_nothing(table):
     _waiting(store)
     assert store.record_review("req-other", "APPROVED", "x") is False
     assert store.turns()[1]["review"] == "PENDING"
+
+
+# ── Saving a turn ─────────────────────────────────────────────────────────────
+
+class _Memory:
+    """An AgentCore Memory store that records the events it's given."""
+    def __init__(self):
+        self.events = []
+
+    def is_enabled(self):
+        return True
+
+    def store_event(self, *args):
+        self.events.append(args)
+
+
+def test_save_turn_adds_the_question_and_answer(table):
+    from utils import ConversationStore, save_turn
+    store = ConversationStore("s-1")
+    store.claim("user-1", "hr-assistant", "How many days leave?")
+    memory = _Memory()
+    save_turn(store, memory, "s-1", "user-1", "How many days leave?", "25 days.", "req-1")
+    assert [t["content"] for t in store.turns()] == ["How many days leave?", "25 days."]
+    assert len(memory.events) == 1
+
+
+def test_a_late_answer_after_the_conversation_was_deleted_isnt_saved(table):
+    from utils import ConversationStore, save_turn
+    store = ConversationStore("s-1")
+    store.claim("user-1", "hr-assistant", "How many days leave?")
+    store.clear()   # DELETE /sessions/s-1 while an agent was still answering
+    memory = _Memory()
+    save_turn(store, memory, "s-1", "user-1", "How many days leave?", "25 days.", "req-1")
+    assert store.turns() == []
+    assert _record(table, "s-1") is None
+    assert memory.events == []
