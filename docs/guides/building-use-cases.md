@@ -61,7 +61,11 @@ A use case's documents are kept in a knowledge index, named by its `knowledgeInd
 The same index is used throughout:
 
 - **Ingestion.** A document uploaded to `documents/<useCaseId>/` goes into that use case's index. If the use case isn't registered yet, it goes into an index named after the folder, which is the one the use case gets when it's registered without a `knowledgeIndexName`.
-- **Retrieval.** `simple-rag` searches it, and so does the `strands` agent's search tool.
+- **Retrieval.** How a use case uses its documents depends on its runtime:
+  - `simple-rag` searches the index for every question and answers from what it finds.
+  - A `strands` agent in the shared container has a `search_knowledge_base` tool that searches it. The agent decides when to call it, so it may answer without searching ([the standard agent](../architecture/agentcore.md#the-standard-agent)).
+  - A `strands` agent in its own Lambda searches it only if its code does; the platform passes it the index name and backend.
+  - A `pipeline` has no documents of its own. Each step is a registered use case and searches its own index as its runtime does, so give each step the documents it needs.
 - **Judge grounding.** With `judgeGroundingSource: "bedrock-kb"`, the judge searches only this index ([how the judge chooses its grounding](../configuration.md#judge-grounding-source)).
 - **Corrections.** Answers corrected in human review are written back to it.
 
@@ -99,13 +103,13 @@ With OpenSearch Serverless or S3 Vectors, the ingestion Lambda reads these file 
 
 | Type | How it's read |
 |---|---|
-| PDF (`.pdf`) | Its text layer. A scanned PDF, with almost no text, is read with Amazon Textract, however many pages it has |
+| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF |
 | Word (`.docx`) | Its paragraphs. The older `.doc` format isn't read; save it as `.docx` |
 | HTML (`.html`, `.htm`) | The page's readable text, without its scripts and styles |
 | CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas |
 | Text and Markdown (`.txt`, `.md`) | As UTF-8 text |
 
-Any other file fails to ingest. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
+Any other file fails to ingest. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
 
 **2. Write your system prompt**
 

@@ -10,8 +10,10 @@ Supports three chunking strategies per use case:
   hierarchical — parent/child chunks (full section + sub-paragraphs)
 
 Also handles:
-  - PDF extraction via pypdf (digital) or Amazon Textract's asynchronous text
-    detection (scanned, any number of pages)
+  - PDF extraction page by page: from the text layer with pypdf, and pages with
+    almost no text (scans) with Amazon Textract's asynchronous text detection,
+    any number of pages
+  - A document too short to split is kept as one passage
   - DOCX extraction via python-docx
   - HTML (readable text only) and CSV (one line per row, values labelled
     with their column), with the standard library
@@ -85,6 +87,8 @@ BKB_POLL_SECONDS          = 15
 BKB_SAFETY_MS             = 60_000
 BKB_DONE_STATUSES         = ("COMPLETE", "FAILED", "STOPPED")
 TEXTRACT_POLL_SECONDS     = 5
+# A PDF page with less text than this has no real text layer (a scan), so it's read with Textract
+MIN_PAGE_TEXT_CHARS       = 20
 # Stop waiting for Textract this long before the Lambda times out
 TEXTRACT_SAFETY_MS        = 60_000
 # What S3 returns from HeadObject for a missing object
@@ -131,21 +135,37 @@ def extract_text(s3_key: str, bucket: str,
     raise ValueError(f"Unsupported file type: .{ext}")
 
 
-def _extract_pdf(pdf_bytes: bytes, s3_key: str, bucket: str, etag: str,  # noqa: PLR0913
-                 time_left_ms: Callable[[], int]) -> str:
-    """Try digital extraction first; fall back to Textract for scanned PDFs."""
+def _pdf_text_layer(pdf_bytes: bytes) -> list[str] | None:
+    """Each page's text from the PDF's text layer, or None if pypdf can't read the file."""
     try:
         import pypdf
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
-        text   = "\n\n".join(p.extract_text() or "" for p in reader.pages)
-        # pypdf returns near-empty text for scanned/image PDFs (no embedded text layer);
-        # under 100 chars means extraction failed — fall through to Textract OCR.
-        if len(text.strip()) > 100:
-            return text
+        return [page.extract_text() or "" for page in reader.pages]
     except Exception:
-        pass
+        logger.warning("pdf_text_layer_unreadable", exc_info=True)
+        return None
 
-    return _ocr_pdf(s3_key, bucket, etag, time_left_ms)
+
+def _extract_pdf(pdf_bytes: bytes, s3_key: str, bucket: str, etag: str,  # noqa: PLR0913
+                 time_left_ms: Callable[[], int]) -> str:
+    """Read each page from the PDF's text layer, and pages without one with Textract.
+
+    A page with almost no text (a scan, or a scanned page in a digital PDF) is
+    read with Textract; the rest come from the text layer, which is quicker and
+    free. Textract only runs when some page needs it.
+    """
+    layer = _pdf_text_layer(pdf_bytes)
+    if layer is None:
+        return _ocr_pdf(s3_key, bucket, etag, time_left_ms)
+    scanned = [i for i, text in enumerate(layer) if len(text.strip()) < MIN_PAGE_TEXT_CHARS]
+    if not scanned:
+        return "\n\n".join(layer)
+
+    logger.info("pdf_pages_for_ocr", extra=dict(pages=len(layer), scanned=len(scanned)))
+    ocr = _ocr_pdf_pages(s3_key, bucket, etag, time_left_ms)
+    # Textract numbers pages from 1
+    pages = [ocr.get(i + 1, "") if i in scanned else text for i, text in enumerate(layer)]
+    return "\n\n".join(p for p in pages if p.strip())
 
 
 _textract = None
@@ -158,10 +178,16 @@ def _get_textract_client():
     return _textract
 
 
+def _ocr_pdf(s3_key: str, bucket: str, etag: str, time_left_ms: Callable[[], int]) -> str:
+    """Every page of a scanned PDF, read with Textract, in page order."""
+    pages = _ocr_pdf_pages(s3_key, bucket, etag, time_left_ms)
+    return "\n\n".join(pages[p] for p in sorted(pages))
+
+
 @tracer.capture_method
-def _ocr_pdf(s3_key: str, bucket: str, etag: str,
-             time_left_ms: Callable[[], int]) -> str:
-    """Read a scanned PDF of any length with Textract's asynchronous text detection.
+def _ocr_pdf_pages(s3_key: str, bucket: str, etag: str,
+                   time_left_ms: Callable[[], int]) -> dict[int, str]:
+    """Read a PDF of any length with Textract's asynchronous text detection, by page number.
 
     The synchronous API reads one page only. The job's request token comes
     from the object and its ETag, so when this invocation runs out of time
@@ -202,7 +228,7 @@ def _ocr_pdf(s3_key: str, bucket: str, etag: str,
             resp = textract.get_document_text_detection(
                 JobId=job_id, MaxResults=1000, NextToken=resp["NextToken"])
         logger.info("textract_job_complete", extra=dict(job_id=job_id, pages=len(pages)))
-        return "\n\n".join("\n".join(pages[p]) for p in sorted(pages))
+        return {page: "\n".join(lines) for page, lines in pages.items()}
 
     raise TextractStillRunning(f"Textract job {job_id} for {s3_key} is still running")
 
@@ -567,6 +593,10 @@ def ingest_document(bucket: str, key: str,
             else:
                 chunks = [{"text": c, "chunkType": "standard"} for c in chunk_fixed(text)]
 
+        if not chunks and text.strip():
+            # The chunkers drop passages too short to stand alone, which is every
+            # passage of a very short document: keep the document whole instead
+            chunks = [{"text": text.strip(), "chunkType": "standard"}]
         logger.info("chunks_created", extra=dict(count=len(chunks), strategy=strategy))
 
         # Embed and index
