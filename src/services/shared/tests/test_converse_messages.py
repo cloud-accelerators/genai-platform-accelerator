@@ -108,3 +108,13 @@ def test_history_messages_ends_with_an_answer_and_starts_with_a_question():
 def test_history_messages_of_nothing_is_empty():
     from utils import history_messages
     assert history_messages(None) == []
+
+
+# ── with_privacy_note: what the guardrail's masks mean ───────────────────────
+
+def test_with_privacy_note_adds_the_note_once():
+    from utils import PRIVACY_MASK_NOTE, with_privacy_note
+    once = with_privacy_note("You are an HR assistant.")
+    assert once == f"You are an HR assistant.\n\n{PRIVACY_MASK_NOTE}"
+    assert with_privacy_note(once) == once
+    assert "{NAME}" in PRIVACY_MASK_NOTE

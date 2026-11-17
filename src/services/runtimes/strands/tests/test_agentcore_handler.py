@@ -618,3 +618,23 @@ class TestFollowUpQuestions:
                 "query": "Q2", "activeModel": "primary", "fallbackModel": "backup", "conversationHistory": history})
         assert resp.status_code == 200
         assert seen[1] == history
+
+
+# ── Privacy masks ─────────────────────────────────────────────────────────────
+
+class TestPrivacyMaskNote:
+    def test_every_agent_is_told_what_the_masks_mean(self, handler_mod):
+        for cfg in ({}, {"systemPrompt": "You are an HR assistant."}):
+            assert handler_mod.PRIVACY_MASK_NOTE in handler_mod._system_prompt(cfg, [])
+        with_memory = handler_mod._system_prompt({}, ["Prefers short answers"])
+        assert handler_mod.PRIVACY_MASK_NOTE in with_memory
+
+    def test_the_note_matches_the_shared_utils(self, handler_mod):
+        # The container keeps its own copy; the two must say the same
+        path = os.path.join(os.path.dirname(__file__), "../../../shared/src/utils.py")
+        source = open(path).read()
+        start = source.index("PRIVACY_MASK_NOTE = (")
+        block = source[start:source.index(")", start) + 1]
+        namespace: dict = {}
+        exec(block, namespace)
+        assert namespace["PRIVACY_MASK_NOTE"] == handler_mod.PRIVACY_MASK_NOTE
