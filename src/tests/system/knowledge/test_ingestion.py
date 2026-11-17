@@ -1,4 +1,4 @@
-"""Uploaded documents are indexed: text, scanned PDFs read with Textract (one page and several), HTML and CSV."""
+"""Uploaded documents are indexed: text, PDFs (digital, scanned, mixed and one sentence long), HTML and CSV."""
 
 import pytest
 
@@ -8,6 +8,8 @@ DOCUMENTS = [
     "family-leave-guide-scanned.pdf",
     "night-shift-guide.html",
     "regional-offices.csv",
+    "volunteering-days.pdf",
+    "expenses-guide-mixed.pdf",
 ]
 
 
@@ -45,3 +47,18 @@ def test_csv_row_is_read_with_its_column_names(api, test_use_cases, test_documen
     result = api.ask("system-test", "How many car parking spaces does the Dunmore office have?")
     assert result["httpStatus"] == 200, result
     assert "64" in result["answer"], result["answer"]
+
+
+def test_a_one_sentence_document_is_indexed_whole(api, test_use_cases, test_documents):
+    # 49 characters: shorter than the chunkers keep, so the document is kept as one passage
+    assert int(test_documents["volunteering-days.pdf"]["chunksIndexed"]) == 1
+    result = api.ask("system-test", "How many volunteering days do Harbourline staff get?")
+    assert result["httpStatus"] == 200, result
+    assert "6" in result["answer"], result["answer"]
+
+
+def test_a_scanned_page_in_a_digital_pdf_is_read(api, test_use_cases, test_documents):
+    # Page 1 has a text layer; the figure is only on page 2, which is an image
+    result = api.ask("system-test", "How much is paid for an overnight stay in London?")
+    assert result["httpStatus"] == 200, result
+    assert "132" in result["answer"], result["answer"]

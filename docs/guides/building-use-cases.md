@@ -99,13 +99,13 @@ With OpenSearch Serverless or S3 Vectors, the ingestion Lambda reads these file 
 
 | Type | How it's read |
 |---|---|
-| PDF (`.pdf`) | Its text layer. A scanned PDF, with almost no text, is read with Amazon Textract, however many pages it has |
+| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF |
 | Word (`.docx`) | Its paragraphs. The older `.doc` format isn't read; save it as `.docx` |
 | HTML (`.html`, `.htm`) | The page's readable text, without its scripts and styles |
 | CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas |
 | Text and Markdown (`.txt`, `.md`) | As UTF-8 text |
 
-Any other file fails to ingest. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
+Any other file fails to ingest. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
 
 **2. Write your system prompt**
 

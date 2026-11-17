@@ -192,3 +192,82 @@ def test_every_listed_file_type_has_a_reader(monkeypatch, ext):
     monkeypatch.setattr(handler, "_extract_pdf", lambda *a: "pdf text")
     monkeypatch.setattr(handler, "_extract_docx", lambda b: "docx text")
     assert isinstance(handler.extract_text(f"documents/hr/file.{ext}", "bucket"), str)
+
+
+# ── PDFs page by page ────────────────────────────────────────────────────────
+def _pdf(monkeypatch, layer, ocr=None):
+    """Read a PDF whose text layer is `layer` (None: unreadable) and whose Textract result is `ocr`."""
+    import handler
+    calls = []
+    monkeypatch.setattr(handler, "_pdf_text_layer", lambda b: layer)
+
+    def ocr_pages(key, bucket, etag, time_left_ms):
+        calls.append(key)
+        return ocr or {}
+    monkeypatch.setattr(handler, "_ocr_pdf_pages", ocr_pages)
+    return handler._extract_pdf(b"%PDF", "documents/hr/a.pdf", "bucket", '"e"', lambda: 600_000), calls
+
+
+def test_a_short_digital_pdf_is_read_from_its_text_layer(monkeypatch):
+    # TextEdit's "Save as PDF" of one sentence: real text, under 100 characters
+    text, calls = _pdf(monkeypatch, ["You can get up to 10 flexi days in a year."])
+    assert text == "You can get up to 10 flexi days in a year."
+    assert calls == []
+
+
+def test_a_scanned_pdf_is_read_with_textract(monkeypatch):
+    text, calls = _pdf(monkeypatch, ["", "  "], {1: "Page one", 2: "Page two"})
+    assert text == "Page one\n\nPage two"
+    assert len(calls) == 1
+
+
+def test_a_scanned_page_in_a_digital_pdf_is_read_with_textract(monkeypatch):
+    layer = ["The digital first page has plenty of text on it.", "", "The digital third page, also with text."]
+    ocr = {1: "OCR of page one", 2: "The scanned second page", 3: "OCR of page three"}
+    text, calls = _pdf(monkeypatch, layer, ocr)
+    # Digital pages keep their own text; only the scanned page comes from Textract
+    assert text.split("\n\n") == [layer[0], "The scanned second page", layer[2]]
+    assert len(calls) == 1
+
+
+def test_an_unreadable_pdf_is_read_with_textract(monkeypatch):
+    text, calls = _pdf(monkeypatch, None, {1: "Recovered text"})
+    assert text == "Recovered text"
+    assert len(calls) == 1
+
+
+# ── Short documents ──────────────────────────────────────────────────────────
+@pytest.mark.parametrize("strategy", ["fixed", "semantic", "hierarchical"])
+def test_a_document_too_short_to_split_is_kept_whole(monkeypatch, strategy):
+    import handler
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "opensearch")
+    table = MagicMock()
+    dynamodb = MagicMock()
+    dynamodb.Table.return_value = table
+    table.get_item.return_value = {"Item": {"useCaseId": "hr", "chunkStrategy": strategy}}
+    monkeypatch.setattr(handler, "get_dynamodb_resource", lambda: dynamodb)
+    monkeypatch.setattr(handler, "extract_text",
+                        lambda key, bucket, time_left_ms=None: "  Up to 10 flexi days a year.\n")
+    monkeypatch.setattr(handler, "get_embedding", lambda text: [0.1] * 4)
+    store = MagicMock()
+    store.delete_by_document.return_value = 0
+    monkeypatch.setattr(handler, "get_vector_store", lambda backend=None: store)
+
+    result = handler.ingest_document("bucket", "documents/hr/flexi.txt")
+
+    assert result["chunksIndexed"] == 1
+    assert store.index_chunk.call_args.args[2]["text"] == "Up to 10 flexi days a year."
+
+
+def test_an_empty_document_still_gives_no_chunks(monkeypatch):
+    import handler
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "opensearch")
+    dynamodb = MagicMock()
+    monkeypatch.setattr(handler, "get_dynamodb_resource", lambda: dynamodb)
+    monkeypatch.setattr(handler, "extract_text", lambda key, bucket, time_left_ms=None: "  \n ")
+    store = MagicMock()
+    store.delete_by_document.return_value = 0
+    monkeypatch.setattr(handler, "get_vector_store", lambda backend=None: store)
+
+    assert handler.ingest_document("bucket", "documents/hr/blank.txt")["chunksIndexed"] == 0
+    store.index_chunk.assert_not_called()
