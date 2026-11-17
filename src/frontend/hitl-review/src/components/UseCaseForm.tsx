@@ -133,15 +133,15 @@ function problem(form: FormState): Issue | null {
     return { message: 'Give at most 4 suggested questions.', target: 'uc-questions' };
   }
   if (form.access === 'groups' && tagList(form.groups).length === 0) {
-    return { message: 'Name at least one group who can ask it, or choose everyone signed in.', target: 'uc-groups' };
+    return { message: 'Name at least one allowed group, or choose All signed-in users.', target: 'uc-groups' };
   }
   if (form.access === 'groups' && tagList(form.groups).includes(EVERY_CALLER)) {
-    return { message: `"${EVERY_CALLER}" isn't a group name: choose everyone signed in instead.`, target: 'uc-groups' };
+    return { message: `"${EVERY_CALLER}" isn't a group name: choose All signed-in users instead.`, target: 'uc-groups' };
   }
   if (inContainer(form) && form.tools === 'chosen') {
     const entries = tagList(form.toolText);
     if (entries.includes(EVERY_TOOL)) {
-      return { message: `"${EVERY_TOOL}" isn't a tool source: choose every tool instead.`, target: 'uc-tools' };
+      return { message: `"${EVERY_TOOL}" isn't a tool source: choose All tools instead.`, target: 'uc-tools' };
     }
     const odd = entries.find(t => !/^(gateway|mcp):.+/.test(t));
     if (odd) {
@@ -236,7 +236,7 @@ function Field({ spec, value, deployment, deploymentValue, resources, disabled, 
   const inherits = deployment !== null && spec.kind !== 'checkbox';
   const reset = inherits && isSetHere(spec, value) && (
     <button type="button" className="link-btn" disabled={disabled} onClick={() => onChange('')}>
-      Use the deployment's value ({deployment || 'none'})
+      Reset to {deployment || 'none'}
     </button>
   );
   if (resources) {
@@ -263,7 +263,7 @@ function Field({ spec, value, deployment, deploymentValue, resources, disabled, 
         {/* A deployment master switch that's off overrides the use case */}
         {deployment === 'Off' && (
           <span className="label-hint warning">
-            Off for the whole deployment, so it stays off here until it's turned on again in AppConfig.
+            Off for the whole deployment, so off here too until turned on again in AppConfig.
           </span>
         )}
       </div>
@@ -445,16 +445,16 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
 
   // Every section in order, for the jump links, and whether it starts open
   const sections: { title: string; initiallyOpen: boolean }[] = [
-    { title: 'Basics', initiallyOpen: true },
-    { title: 'Who can ask it', initiallyOpen: true },
+    { title: 'General', initiallyOpen: true },
+    { title: 'Access', initiallyOpen: true },
     ...(runtime === 'strands' ? [{ title: 'Agent', initiallyOpen: true }] : []),
-    ...(runtime === 'pipeline' ? [{ title: 'Steps', initiallyOpen: true }] : []),
+    ...(runtime === 'pipeline' ? [{ title: 'Pipeline steps', initiallyOpen: true }] : []),
     ...settingSections.map(({ section, setHere }) => ({
       title: section as string,
       // Open where the use case sets something, and the instructions for a new one
-      initiallyOpen: setHere > 0 || (isNew && section === 'Instructions'),
+      initiallyOpen: setHere > 0 || (isNew && section === 'Prompt'),
     })),
-    { title: 'Chat apps', initiallyOpen: form.questions.trim() !== '' || !form.userFacing },
+    { title: 'Chat app display', initiallyOpen: form.questions.trim() !== '' || !form.userFacing },
   ];
   const isOpen = (title: string) => folds[title] ?? sections.find(x => x.title === title)?.initiallyOpen ?? true;
   const toggle = (title: string) => setFolds(f => ({ ...f, [title]: !isOpen(title) }));
@@ -539,7 +539,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
         </nav>
 
         <div className="review-panel form-panel">
-          <FormSection {...fold('Basics')}>
+          <FormSection {...fold('General')}>
             <div className="form-group">
               <label htmlFor="uc-id">
                 Use case ID
@@ -553,7 +553,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
             </div>
             <div className="form-group">
               <label htmlFor="uc-name">
-                Display name<span className="label-hint">Shown in apps. Defaults to the ID.</span>
+                Display name<span className="label-hint">Shown in apps. The use case ID if left empty.</span>
               </label>
               <input id="uc-name" value={basics.displayName} disabled={saving}
                 onChange={e => setBasic('displayName', e.target.value)} />
@@ -561,7 +561,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
             <div className="form-group">
               <label htmlFor="uc-description">
                 Description
-                <span className="label-hint">Chat apps show it when a conversation starts</span>
+                <span className="label-hint">Shown in chat apps when a conversation starts</span>
               </label>
               <input id="uc-description" value={basics.description} disabled={saving}
                 onChange={e => setBasic('description', e.target.value)} />
@@ -591,33 +591,33 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
             </div>
           </FormSection>
 
-          <FormSection {...fold('Who can ask it', form.access === 'everyone' ? 'Everyone signed in'
+          <FormSection {...fold('Access', form.access === 'everyone' ? 'All signed-in users'
             : tagList(form.groups).join(', ') || 'No groups yet')}>
-            <fieldset className="form-group" aria-label="Who can ask it">
+            <fieldset className="form-group" aria-label="Access">
               {!isNew && !form.accessSaved && (
                 <p className="section-note">
-                  Registered before use cases said who can ask them, so it's open to everyone signed in. Saving
-                  records your choice.
+                  Registered before access was recorded, so open to all signed-in users. Saving records the
+                  choice.
                 </p>
               )}
               <label className="choice">
                 <input type="radio" name="access" checked={form.access === 'everyone'} disabled={saving}
                   onChange={() => setForm(f => ({ ...f, access: 'everyone' }))} />
-                Everyone signed in
+                All signed-in users
               </label>
               <label className="choice">
                 <input type="radio" name="access" checked={form.access === 'groups'} disabled={saving}
                   onChange={() => setForm(f => ({ ...f, access: 'groups' }))} />
-                Only members of these groups
+                Specific groups
               </label>
               {form.access === 'groups' && (
                 <>
-                  <input id="uc-groups" aria-label="Groups who can ask it" value={form.groups} disabled={saving}
+                  <input id="uc-groups" aria-label="Allowed groups" value={form.groups} disabled={saving}
                     onChange={e => setForm(f => ({ ...f, groups: e.target.value }))} />
                   <FieldError issue={issue} id="uc-groups" />
                   <p className="section-note">
-                    Group names separated by commas, such as hr-staff, hr-managers. Administrators aren't let in by
-                    their role: add yourself to one of these groups to ask it.
+                    Group names separated by commas, such as hr-staff, hr-managers. Administrators need one of these
+                    groups too: the administrator role alone doesn't give access.
                     {runtime === 'pipeline' ? ' Callers also need access to every step.' : ''}
                   </p>
                 </>
@@ -626,20 +626,20 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
           </FormSection>
 
           {runtime === 'strands' && (
-            <FormSection {...fold('Agent', form.agentPlace === 'lambda' ? 'Its own Lambda'
-              : form.tools === 'every' ? 'Shared container, every tool'
+            <FormSection {...fold('Agent', form.agentPlace === 'lambda' ? 'Dedicated Lambda'
+              : form.tools === 'every' ? 'Shared container, all tools'
                 : `Shared container, ${chosenTools.length || 'no'} tool source${chosenTools.length === 1 ? '' : 's'}`)}>
               <fieldset className="form-group">
-                <legend>Where the agent runs</legend>
+                <legend>Hosting</legend>
                 <label className="choice">
                   <input type="radio" name="agent-place" checked={form.agentPlace === 'container'} disabled={saving}
                     onChange={() => setForm(f => ({ ...f, agentPlace: 'container' }))} />
-                  The shared Strands container
+                  Shared Strands container
                 </label>
                 <label className="choice">
                   <input type="radio" name="agent-place" checked={form.agentPlace === 'lambda'} disabled={saving}
                     onChange={() => setForm(f => ({ ...f, agentPlace: 'lambda' }))} />
-                  Its own agent Lambda
+                  Dedicated agent Lambda
                 </label>
                 {form.agentPlace === 'lambda' && (choices.agentFunctions ? (
                   <Lookup id="uc-agent-function" label="Agent Lambda" value={form.agentFunctionName}
@@ -653,23 +653,22 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
               </fieldset>
 
               {inContainer(form) && (
-                <fieldset className="form-group" aria-label="Tools it may use">
-                  <legend>Tools it may use</legend>
+                <fieldset className="form-group" aria-label="Tools">
+                  <legend>Tools</legend>
                   {!isNew && !form.toolsSaved && (
                     <p className="section-note">
-                      Registered before agents said which tools they use, so it has every tool. Saving records your
-                      choice.
+                      Registered before tools were recorded, so all tools are available. Saving records the choice.
                     </p>
                   )}
                   <label className="choice">
                     <input type="radio" name="tools" checked={form.tools === 'every'} disabled={saving}
                       onChange={() => setForm(f => ({ ...f, tools: 'every' }))} />
-                    Every tool the deployment has, including ones added later
+                    All tools (including ones added later)
                   </label>
                   <label className="choice">
                     <input type="radio" name="tools" checked={form.tools === 'chosen'} disabled={saving}
                       onChange={() => setForm(f => ({ ...f, tools: 'chosen' }))} />
-                    Only these
+                    Selected tools
                   </label>
                   {form.tools === 'chosen' && (choices.toolSources ? (
                     <>
@@ -686,7 +685,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                     </>
                   ) : (
                     <>
-                      <input id="uc-tools" aria-label="Tools it may use" value={form.toolText} disabled={saving}
+                      <input id="uc-tools" aria-label="Tools" value={form.toolText} disabled={saving}
                         onChange={e => setForm(f => ({ ...f, toolText: e.target.value }))} />
                       <p className="section-note">
                         Separated by commas, such as gateway:office-hours, mcp:jira
@@ -695,8 +694,8 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                   ))}
                   <FieldError issue={issue} id="uc-tools" />
                   <p className="section-note">
-                    The knowledge base search is always available. Choose none for an agent that only answers from
-                    its documents or the model's own knowledge.
+                    Knowledge Base search is always available. Select none for an agent that answers only from
+                    documents or the model's own knowledge.
                   </p>
                 </fieldset>
               )}
@@ -704,12 +703,12 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
           )}
 
           {runtime === 'pipeline' && (
-            <FormSection {...fold('Steps', `${form.steps.length} step${form.steps.length === 1 ? '' : 's'}`)}>
+            <FormSection {...fold('Pipeline steps', `${form.steps.length} step${form.steps.length === 1 ? '' : 's'}`)}>
               <fieldset className="form-group">
-                <legend>Steps, in order</legend>
+                <legend>Steps (run in order)</legend>
                 <p className="section-note">
-                  Each step runs with its own model, instructions, documents, guardrail and limits, as when it's asked
-                  directly. The judge, review, cache and budget settings below apply to the pipeline's final answer.
+                  Each step uses its own model, prompt, documents, guardrail and limits, as when asked directly.
+                  The judge, review, cache and budget settings below apply to the pipeline's final answer.
                 </p>
                 {form.steps.map((step, i) => (
                   <div className="step-row" key={i}>
@@ -750,7 +749,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
             const note = sectionNote(section, runtime, form.agentPlace === 'lambda');
             return (
               <FormSection key={section} {...fold(section,
-                setHere ? `${setHere} set here` : 'All from the deployment')}>
+                setHere ? `${setHere} customised` : 'None customised')}>
                 {note && <p className="section-note">{note}</p>}
                 {fields.map(spec => (
                   <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving} error={issue}
@@ -762,11 +761,11 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
             );
           })}
 
-          <FormSection {...fold('Chat apps')}>
+          <FormSection {...fold('Chat app display')}>
             <div className="form-group">
               <label htmlFor="uc-questions">
                 Suggested questions
-                <span className="label-hint">Up to 4, one per line. Chat apps offer them when a conversation starts.</span>
+                <span className="label-hint">Up to 4, one per line, offered when a conversation starts</span>
               </label>
               <textarea id="uc-questions" rows={4} value={form.questions} disabled={saving}
                 onChange={e => setForm(f => ({ ...f, questions: e.target.value }))} />
@@ -776,11 +775,11 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
               <label className="choice">
                 <input type="checkbox" checked={form.userFacing} disabled={saving}
                   onChange={e => setForm(f => ({ ...f, userFacing: e.target.checked }))} />
-                People ask this directly
+                Show in chat apps
               </label>
               <span className="label-hint">
-                Clear this for a use case that only makes sense as a pipeline step or when another system calls it.
-                Apps that let people choose an assistant leave it out; it can still be called by its ID.
+                Clear for a use case that's only a pipeline step or called by another system. Hidden from the list
+                of assistants, but still callable by ID.
               </span>
             </div>
           </FormSection>
