@@ -7,7 +7,7 @@ Add a new use case to the Accelerator registry.
 
 ## What to do
 
-1. Ask me for: useCaseId, name, description, runtime (simple-rag / strands / pipeline), and any overrides needed
+1. Ask me for: useCaseId, name, description, runtime (simple-rag / strands / pipeline), who may ask it (`allowedGroups`: `["*"]` for everyone signed in, or the groups whose members may), and any overrides needed. `allowedGroups` is required; administrators need one of its groups to ask it too, and a pipeline also needs access to every step, so check the steps' groups
 2. Validate the runtime choice against the use case requirements:
    - simple-rag: single retrieval + generation, document Q&A, policy lookup
    - strands: flexible reasoning, tool-heavy tasks, iterative research

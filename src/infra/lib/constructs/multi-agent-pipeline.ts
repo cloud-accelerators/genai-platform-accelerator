@@ -1,6 +1,8 @@
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import { Construct } from "constructs";
-import { JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseListingProps } from "./use-case-registry-entry";
+import {
+  accessAttributes, JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseAccessProps, UseCaseListingProps,
+} from "./use-case-registry-entry";
 
 /** One step of a {@link MultiAgentPipeline}. */
 export interface PipelineStep {
@@ -13,7 +15,7 @@ export interface PipelineStep {
 }
 
 /** Props for {@link MultiAgentPipeline}. */
-export interface MultiAgentPipelineProps extends UseCaseListingProps {
+export interface MultiAgentPipelineProps extends UseCaseListingProps, UseCaseAccessProps {
   /**
    * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
    * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
@@ -117,6 +119,7 @@ export class MultiAgentPipeline extends Construct {
     if (props.dailyTokenBudget) item["dailyTokenBudget"] = { N: String(props.dailyTokenBudget) };
 
     Object.assign(item, listingAttributes(props.useCaseId, props));
+    Object.assign(item, accessAttributes(props.useCaseId, props));
     registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 }

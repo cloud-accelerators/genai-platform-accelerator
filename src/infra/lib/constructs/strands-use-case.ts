@@ -5,7 +5,9 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseListingProps } from "./use-case-registry-entry";
+import {
+  accessAttributes, JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseAccessProps, UseCaseListingProps,
+} from "./use-case-registry-entry";
 import { bedrockModelResources } from "../bedrock-iam";
 import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
@@ -22,7 +24,7 @@ export const AGENT_TAG_KEY = "AcceleratorRole";
 export const AGENT_TAG_VALUE = "agent";
 
 /** Props for {@link StrandsUseCase}. */
-export interface StrandsUseCaseProps extends UseCaseListingProps {
+export interface StrandsUseCaseProps extends UseCaseListingProps, UseCaseAccessProps {
   /**
    * The use case's ID: 3-63 lowercase letters, numbers or hyphens, such as `hr-assistant`.
    * Used in requests, as its documents' folder and as its default knowledge index. Can't change.
@@ -214,6 +216,7 @@ export class StrandsUseCase extends Construct {
     if (props.dailyTokenBudget)   item["dailyTokenBudget"]   = { N: String(props.dailyTokenBudget) };
 
     Object.assign(item, listingAttributes(props.useCaseId, props));
+    Object.assign(item, accessAttributes(props.useCaseId, props));
     registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 

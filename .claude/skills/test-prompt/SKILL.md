@@ -40,6 +40,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
   -d '{
     "useCaseId": "hr-assistant-staging",
     "runtime": "simple-rag",
+    "allowedGroups": ["*"],
     "promptId": "{PROMPT_ID}",
     "promptVersion": "2",
     "knowledgeIndexName": "hr-assistant",

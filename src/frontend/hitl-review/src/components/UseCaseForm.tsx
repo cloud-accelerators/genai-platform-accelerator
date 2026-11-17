@@ -31,7 +31,16 @@ interface FormState {
   agentPlace: 'container' | 'lambda';
   agentFunctionName: string;
   steps: PipelineStep[];
+  /** Who can ask it: every signed-in user, or only members of `groups`. */
+  access: 'everyone' | 'groups';
+  /** Group names, separated by commas. */
+  groups: string;
+  /** Whether the record has allowedGroups; a use case registered before it existed hasn't, and is open. */
+  accessSaved: boolean;
 }
+
+/** The allowedGroups value that opens a use case to every signed-in user. */
+const EVERY_CALLER = '*';
 
 function fromUseCase(uc: Partial<UseCase>): FormState {
   return {
@@ -49,6 +58,11 @@ function fromUseCase(uc: Partial<UseCase>): FormState {
     agentPlace: uc.strandsAgentFunctionName ? 'lambda' : 'container',
     agentFunctionName: uc.strandsAgentFunctionName ?? '',
     steps: (uc.pipeline ?? []).map(s => ({ ...s })),
+    // A new use case starts on named groups, so it's open only when someone chooses that
+    access: uc.allowedGroups ? (uc.allowedGroups.includes(EVERY_CALLER) ? 'everyone' : 'groups')
+      : (uc.useCaseId ? 'everyone' : 'groups'),
+    groups: (uc.allowedGroups ?? []).filter(g => g !== EVERY_CALLER).join(', '),
+    accessSaved: Boolean(uc.allowedGroups),
   };
 }
 
@@ -67,6 +81,7 @@ function structured(form: FormState): Record<string, unknown> {
       strandsAgentFunctionName: form.agentPlace === 'lambda' ? form.agentFunctionName.trim() : '',
     }),
     ...(form.basics.runtime === 'pipeline' && { pipeline: form.steps }),
+    allowedGroups: form.access === 'everyone' ? [EVERY_CALLER] : tagList(form.groups),
   };
 }
 
@@ -84,6 +99,12 @@ function problem(form: FormState): string | null {
     if (form.steps.some(s => !s.stepId.trim() || !s.useCaseId)) return 'Every step needs a step ID and a use case.';
   }
   if (form.questions.split('\n').filter(q => q.trim()).length > 4) return 'Give at most 4 suggested questions.';
+  if (form.access === 'groups' && tagList(form.groups).length === 0) {
+    return 'Name at least one group who can ask it, or choose everyone signed in.';
+  }
+  if (form.access === 'groups' && tagList(form.groups).includes(EVERY_CALLER)) {
+    return `"${EVERY_CALLER}" isn't a group name: choose everyone signed in instead.`;
+  }
   return null;
 }
 
@@ -102,6 +123,7 @@ function createBody(form: FormState): UseCase {
   if (chosen.userFacing === false) body.userFacing = false;
   if (chosen.strandsAgentFunctionName) body.strandsAgentFunctionName = chosen.strandsAgentFunctionName;
   if (chosen.pipeline) body.pipeline = chosen.pipeline;
+  body.allowedGroups = chosen.allowedGroups;
   return body as UseCase;
 }
 
@@ -127,6 +149,8 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
   for (const [key, value] of Object.entries(now)) {
     if (JSON.stringify(value) !== JSON.stringify(before[key])) body[key] = value;
   }
+  // Saving one registered before allowedGroups existed records who can ask it
+  if (!loaded.accessSaved) body.allowedGroups = now.allowedGroups;
   return body;
 }
 
@@ -415,6 +439,37 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
               <button className="btn-secondary" onClick={addStep} disabled={saving}>Add a step</button>
             </fieldset>
           )}
+
+          <h2 className="form-section">Who can ask it</h2>
+          <fieldset className="form-group" aria-label="Who can ask it">
+            {!isNew && !form.accessSaved && (
+              <p className="section-note">
+                Registered before use cases said who can ask them, so it's open to everyone signed in. Saving
+                records your choice.
+              </p>
+            )}
+            <label className="choice">
+              <input type="radio" name="access" checked={form.access === 'everyone'} disabled={saving}
+                onChange={() => setForm(f => ({ ...f, access: 'everyone' }))} />
+              Everyone signed in
+            </label>
+            <label className="choice">
+              <input type="radio" name="access" checked={form.access === 'groups'} disabled={saving}
+                onChange={() => setForm(f => ({ ...f, access: 'groups' }))} />
+              Only members of these groups
+            </label>
+            {form.access === 'groups' && (
+              <>
+                <input aria-label="Groups who can ask it" value={form.groups} disabled={saving}
+                  placeholder="hr-staff, hr-managers"
+                  onChange={e => setForm(f => ({ ...f, groups: e.target.value }))} />
+                <p className="section-note">
+                  Separated by commas. Administrators aren't let in by their role: add yourself to one of these
+                  groups to ask it.{runtime === 'pipeline' ? " Callers also need access to every step." : ''}
+                </p>
+              </>
+            )}
+          </fieldset>
 
           {SECTIONS.map(section => {
             const fields = FIELDS.filter(f => f.section === section && (!f.runtimes || f.runtimes.includes(runtime)));

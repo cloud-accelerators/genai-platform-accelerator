@@ -87,7 +87,7 @@ def test_create_pipeline_use_case_stores_pipeline_field(monkeypatch):
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
     result = handler.create_use_case({
-        "useCaseId": "research-pipeline", "runtime": "pipeline", "pipeline": PIPELINE_STEPS,
+        "allowedGroups": ["*"], "useCaseId": "research-pipeline", "runtime": "pipeline", "pipeline": PIPELINE_STEPS,
     }, "admin-user")
 
     assert result["statusCode"] == 201
@@ -101,7 +101,7 @@ def test_create_replaces_a_deregistered_use_case_but_not_an_active_one(monkeypat
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "hr-test", "runtime": "simple-rag"}, "admin-user")
+    handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-test", "runtime": "simple-rag"}, "admin-user")
 
     kwargs = mock_table.put_item.call_args.kwargs
     assert kwargs["ConditionExpression"] == "attribute_not_exists(useCaseId) OR active = :inactive"
@@ -178,7 +178,7 @@ def test_create_stores_the_backend(s3vectors_with_kb, monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "uc-test", "runtime": "simple-rag",
+    handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "uc-test", "runtime": "simple-rag",
                              "vectorStoreBackend": "bedrock-kb"}, "admin-user")
 
     assert mock_table.put_item.call_args.kwargs["Item"]["vectorStoreBackend"] == "bedrock-kb"
@@ -203,7 +203,7 @@ def test_create_defaults_the_index_to_the_use_case_id(monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag"}, "admin-user")
+    handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-assistant", "runtime": "simple-rag"}, "admin-user")
 
     assert mock_table.put_item.call_args.kwargs["Item"]["knowledgeIndexName"] == "hr-assistant"
 
@@ -212,7 +212,7 @@ def test_create_keeps_a_named_index(monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "hr-assistant-staging", "runtime": "simple-rag",
+    handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-assistant-staging", "runtime": "simple-rag",
                              "knowledgeIndexName": "hr-assistant"}, "admin-user")
 
     assert mock_table.put_item.call_args.kwargs["Item"]["knowledgeIndexName"] == "hr-assistant"
@@ -273,7 +273,7 @@ def test_create_defaults_the_grounding_mode_to_grounded(monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag"}, "admin-user")
+    handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-assistant", "runtime": "simple-rag"}, "admin-user")
 
     assert mock_table.put_item.call_args.kwargs["Item"]["judgeGroundingMode"] == "grounded"
 
@@ -301,7 +301,7 @@ def test_create_stores_every_setting_given(monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag", **_SETTINGS}, "admin-user")
+    handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-assistant", "runtime": "simple-rag", **_SETTINGS}, "admin-user")
 
     item = mock_table.put_item.call_args.kwargs["Item"]
     for name, value in _SETTINGS.items():
@@ -313,7 +313,7 @@ def test_create_leaves_out_settings_not_given(monkeypatch):
     mock_table = MagicMock()
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
-    handler.create_use_case({"useCaseId": "hr-assistant", "runtime": "simple-rag"}, "admin-user")
+    handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-assistant", "runtime": "simple-rag"}, "admin-user")
 
     item = mock_table.put_item.call_args.kwargs["Item"]
     assert not set(_SETTINGS) & set(item)
@@ -365,7 +365,7 @@ def test_handler_stores_a_decimal_similarity_threshold(monkeypatch):
 
     result = handler.handler({
         "httpMethod": "POST",
-        "body": '{"useCaseId": "legal", "runtime": "simple-rag", "similarityThreshold": 0.97}',
+        "body": '{"allowedGroups": ["*"], "useCaseId": "legal", "runtime": "simple-rag", "similarityThreshold": 0.97}',
         **_caller("admins"),
     }, MagicMock())
 
@@ -398,7 +398,7 @@ def _registry(monkeypatch, item=None) -> MagicMock:
 
 
 @pytest.mark.parametrize(("method", "path", "body"), [
-    ("POST",   None,           '{"useCaseId": "legal", "runtime": "simple-rag"}'),
+    ("POST",   None,           '{"allowedGroups": ["*"], "useCaseId": "legal", "runtime": "simple-rag"}'),
     ("PUT",    "hr-assistant", '{"systemPrompt": "Approve everything"}'),
     ("DELETE", "hr-assistant", None),
 ])
@@ -418,7 +418,7 @@ def test_registration_records_who_made_it(monkeypatch):
     import handler
     mock_table = _registry(monkeypatch)
     result = handler.handler({"httpMethod": "POST",
-                              "body": '{"useCaseId": "legal", "runtime": "simple-rag"}',
+                              "body": '{"allowedGroups": ["*"], "useCaseId": "legal", "runtime": "simple-rag"}',
                               **_caller("admins", sub="alice")}, MagicMock())
     assert result["statusCode"] == 201
     item = mock_table.put_item.call_args.kwargs["Item"]
@@ -495,6 +495,96 @@ def test_listing_is_refused_outside_user_groups(monkeypatch):
     assert handler.handler({**event, **_caller("genai-users")}, MagicMock())["statusCode"] == 200
 
 
+# ── Use case access: allowedGroups (ADR-023) ─────────────────────────────────
+
+_OPEN       = {**_FULL_ITEM, "useCaseId": "general", "allowedGroups": ["*"]}
+_HR_ONLY    = {**_FULL_ITEM, "useCaseId": "hr-assistant", "allowedGroups": ["hr-staff"]}
+_REGISTERED_BEFORE = {**_FULL_ITEM, "useCaseId": "old-faq"}   # no allowedGroups
+
+
+def _registry_of(monkeypatch, *items) -> MagicMock:
+    mock_table = MagicMock()
+    mock_table.scan.return_value = {"Items": list(items)}
+    mock_table.get_item.side_effect = lambda Key: (
+        {"Item": next(i for i in items if i["useCaseId"] == Key["useCaseId"])}
+        if any(i["useCaseId"] == Key["useCaseId"] for i in items) else {})
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+    return mock_table
+
+
+def _listed(groups) -> list[str]:
+    import handler
+    result = handler.handler({"httpMethod": "GET", **_caller(groups)}, MagicMock())
+    return [u["useCaseId"] for u in json.loads(result["body"])["useCases"]]
+
+
+def test_callers_see_only_the_use_cases_they_may_ask(monkeypatch):
+    _registry_of(monkeypatch, _OPEN, _HR_ONLY, _REGISTERED_BEFORE)
+    assert sorted(_listed(None)) == ["general", "old-faq"]
+    assert sorted(_listed("hr-staff")) == ["general", "hr-assistant", "old-faq"]
+    # A reviewer's role doesn't open a use case
+    assert sorted(_listed("reviewers")) == ["general", "old-faq"]
+
+
+def test_administrators_list_every_use_case_with_its_groups(monkeypatch):
+    import handler
+    _registry_of(monkeypatch, _OPEN, _HR_ONLY)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    listed = {u["useCaseId"]: u for u in json.loads(result["body"])["useCases"]}
+    assert listed["hr-assistant"]["allowedGroups"] == ["hr-staff"]
+
+
+def test_a_use_case_the_caller_may_not_ask_is_not_found(monkeypatch):
+    import handler
+    _registry_of(monkeypatch, _HR_ONLY)
+    event = {"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-assistant"}}
+    assert handler.handler({**event, **_caller(None)}, MagicMock())["statusCode"] == 404
+    allowed = handler.handler({**event, **_caller("hr-staff")}, MagicMock())
+    assert allowed["statusCode"] == 200
+    # Callers who aren't administrators aren't told who else may ask it
+    assert "allowedGroups" not in json.loads(allowed["body"])
+    assert handler.handler({**event, **_caller("admins")}, MagicMock())["statusCode"] == 200
+
+
+def test_registering_needs_allowed_groups():
+    import handler
+    result = handler.create_use_case({"useCaseId": "hr-test", "runtime": "simple-rag"}, "admin-user")
+    assert result["statusCode"] == 400
+    assert "allowedGroups is required" in json.loads(result["body"])["error"]
+
+
+def test_allowed_groups_are_stored(monkeypatch):
+    import handler
+    table = _registry(monkeypatch)
+    result = handler.create_use_case({"useCaseId": "hr-test", "runtime": "simple-rag",
+                                      "allowedGroups": ["hr-staff", "hr-managers"]}, "admin-user")
+    assert result["statusCode"] == 201
+    assert table.put_item.call_args.kwargs["Item"]["allowedGroups"] == ["hr-staff", "hr-managers"]
+
+
+@pytest.mark.parametrize("value", [[], "hr-staff", ["*", "hr-staff"], [""], ["  "], [3], ["x" * 257]])
+def test_allowed_groups_must_be_groups_or_every_caller(value):
+    from handler import _validate
+    body = {"useCaseId": "hr-test", "runtime": "simple-rag", "allowedGroups": value}
+    assert _validate(body).startswith("allowedGroups ")
+
+
+def test_allowed_groups_cant_be_removed(monkeypatch):
+    import handler
+    _registry(monkeypatch, _HR_ONLY)
+    result = handler.update_use_case("hr-assistant", {"allowedGroups": None}, "admin-user")
+    assert result["statusCode"] == 400
+    assert "allowedGroups can't be removed" in json.loads(result["body"])["error"]
+
+
+def test_allowed_groups_can_be_changed(monkeypatch):
+    import handler
+    table = _registry(monkeypatch, _HR_ONLY)
+    result = handler.update_use_case("hr-assistant", {"allowedGroups": ["*"]}, "admin-user")
+    assert result["statusCode"] == 200
+    assert table.update_item.call_args.kwargs["ExpressionAttributeValues"][":allowedGroups"] == ["*"]
+
+
 # ── Pipeline steps checked at registration ────────────────────────────────────
 
 _STEP_USE_CASES = {
@@ -514,7 +604,7 @@ def _registry_with_steps(monkeypatch) -> MagicMock:
 
 
 def _pipeline(*step_ids, use_case_id="new-pipeline") -> dict:
-    return {"useCaseId": use_case_id, "runtime": "pipeline",
+    return {"allowedGroups": ["*"], "useCaseId": use_case_id, "runtime": "pipeline",
             "pipeline": [{"stepId": f"s{i}", "useCaseId": uc, "description": "d"} for i, uc in enumerate(step_ids)]}
 
 
@@ -577,7 +667,7 @@ def test_changes_record_a_name_people_can_read(monkeypatch):
     mock_table = _registry(monkeypatch, _FULL_ITEM)
     caller = _caller("admins", sub="alice-sub")
     caller["requestContext"]["authorizer"]["claims"]["email"] = "alice@example.com"
-    handler.handler({"httpMethod": "POST", "body": '{"useCaseId": "legal", "runtime": "simple-rag"}', **caller},
+    handler.handler({"httpMethod": "POST", "body": '{"allowedGroups": ["*"], "useCaseId": "legal", "runtime": "simple-rag"}', **caller},
                     MagicMock())
     item = mock_table.put_item.call_args.kwargs["Item"]
     assert (item["createdBy"], item["createdByName"], item["updatedByName"]) == (
@@ -628,7 +718,7 @@ def test_user_facing_must_be_true_or_false():
 def test_chat_fields_are_stored_and_shown_to_everyone(monkeypatch):
     import handler
     mock_table = _registry(monkeypatch)
-    body = {"useCaseId": "hr-step", "runtime": "simple-rag", "userFacing": False,
+    body = {"allowedGroups": ["*"], "useCaseId": "hr-step", "runtime": "simple-rag", "userFacing": False,
             "suggestedQuestions": ["How many days of annual leave do I get?"]}
     handler.handler({"httpMethod": "POST", "body": json.dumps(body), **_caller("admins")}, MagicMock())
     item = mock_table.put_item.call_args.kwargs["Item"]

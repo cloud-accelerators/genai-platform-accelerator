@@ -35,10 +35,15 @@ const HR: UseCase = {
   active: true,
   createdBy: 'alice',
   updatedBy: 'bob',
+  allowedGroups: ['*'],
 };
 
-const PIPELINE: UseCase = { useCaseId: 'hr-pipeline', displayName: 'HR pipeline', runtime: 'pipeline' };
-const AGENT: UseCase = { useCaseId: 'general-assistant', displayName: 'General Assistant', runtime: 'strands' };
+const PIPELINE: UseCase = {
+  useCaseId: 'hr-pipeline', displayName: 'HR pipeline', runtime: 'pipeline', allowedGroups: ['*'],
+};
+const AGENT: UseCase = {
+  useCaseId: 'general-assistant', displayName: 'General Assistant', runtime: 'strands', allowedGroups: ['hr-staff'],
+};
 
 describe('UseCaseList', () => {
   const showToast = vi.fn();
@@ -93,10 +98,11 @@ describe('UseCaseForm', () => {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
     fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'Legal' } });
+    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
     fireEvent.click(screen.getByLabelText(/judge each answer/i));
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
-      useCaseId: 'legal', displayName: 'Legal', runtime: 'simple-rag', enableLlmJudge: false,
+      useCaseId: 'legal', allowedGroups: ['*'], displayName: 'Legal', runtime: 'simple-rag', enableLlmJudge: false,
     }));
     expect(onDone).toHaveBeenCalled();
   });
@@ -179,6 +185,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
   function newForm() {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'new-one' } });
+    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
   }
 
   it('registers a strands agent in its own Lambda, or in the shared container by default', async () => {
@@ -189,7 +196,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
     fireEvent.change(screen.getByLabelText(/agent lambda function name/i), { target: { value: 'my-agent' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
-      { useCaseId: 'new-one', runtime: 'strands', strandsAgentFunctionName: 'my-agent' }));
+      { useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'strands', strandsAgentFunctionName: 'my-agent' }));
   });
 
   it('moves an agent from its own Lambda to the shared container', async () => {
@@ -215,7 +222,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
     fireEvent.click(screen.getByLabelText('Move step 2 up'));
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
-      useCaseId: 'new-one', runtime: 'pipeline',
+      useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'pipeline',
       pipeline: [
         { stepId: 'step-2', useCaseId: 'general-assistant', description: '' },
         { stepId: 'step-1', useCaseId: 'hr-assistant', description: 'Answer' },
@@ -241,7 +248,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
     fireEvent.click(screen.getByLabelText(/people ask this directly/i));
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
-      useCaseId: 'new-one', runtime: 'simple-rag',
+      useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'simple-rag',
       suggestedQuestions: ['How much leave?', 'Can I carry it over?'], userFacing: false,
     }));
   });
@@ -314,13 +321,14 @@ describe('UseCaseForm: every setting as an input', () => {
   it('registers only the switches turned away from their defaults', async () => {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'quiet-one' } });
+    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
     expect(screen.getByLabelText(/judge each answer/i)).toBeChecked();
     fireEvent.click(screen.getByLabelText(/answer repeat questions from the cache/i));
     fireEvent.change(screen.getByLabelText(/remember the conversation/i), { target: { value: 'off' } });
     fireEvent.change(screen.getByLabelText(/^tags/i), { target: { value: 'hr, demo' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
-      useCaseId: 'quiet-one', runtime: 'simple-rag', tags: ['hr', 'demo'],
+      useCaseId: 'quiet-one', allowedGroups: ['*'], runtime: 'simple-rag', tags: ['hr', 'demo'],
       enableSemanticCache: false, enableConversationMemory: false,
     }));
   });
@@ -488,5 +496,74 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
     expect(agent.value).toBe('accelerator-research-assistant');
     expect(Array.from(agent.options).map(o => o.textContent))
       .toEqual(['Choose an agent Lambda…', 'accelerator-research-assistant', 'Other…']);
+  });
+});
+
+describe('Who can ask a use case', () => {
+  const showToast = vi.fn();
+  const onDone = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR, PIPELINE, AGENT], defaults: DEFAULTS });
+    vi.mocked(createUseCase).mockResolvedValue(HR);
+    vi.mocked(updateUseCase).mockResolvedValue({});
+  });
+
+  async function edit(useCase: UseCase) {
+    vi.mocked(getUseCase).mockResolvedValue(useCase);
+    render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    await screen.findByLabelText(/display name/i);
+  }
+
+  it('lists who can ask each use case', async () => {
+    const { allowedGroups: _, ...registeredBefore } = { ...HR, useCaseId: 'old-faq', displayName: 'Old FAQ' };
+    vi.mocked(listUseCases).mockResolvedValue([HR, AGENT, registeredBefore]);
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
+    await screen.findByText('HR Policy Assistant');
+    expect(screen.getAllByText('Everyone signed in')).toHaveLength(2);
+    expect(screen.getByText('hr-staff')).toBeInTheDocument();
+  });
+
+  it('makes a new use case name its groups unless everyone signed in is chosen', async () => {
+    render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
+    expect(screen.getByLabelText(/only members of these groups/i)).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(showToast).toHaveBeenCalledWith(
+      'Name at least one group who can ask it, or choose everyone signed in.', 'error');
+    expect(createUseCase).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/groups who can ask it/i), { target: { value: 'legal-team, partners' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
+      { useCaseId: 'legal', allowedGroups: ['legal-team', 'partners'], runtime: 'simple-rag' }));
+  });
+
+  it('refuses * as a group name', () => {
+    render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
+    fireEvent.change(screen.getByLabelText(/groups who can ask it/i), { target: { value: '*' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(showToast).toHaveBeenCalledWith('"*" isn\'t a group name: choose everyone signed in instead.', 'error');
+  });
+
+  it('opens a restricted use case to everyone signed in', async () => {
+    await edit(AGENT);
+    expect(screen.getByLabelText(/groups who can ask it/i)).toHaveValue('hr-staff');
+    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('general-assistant', { allowedGroups: ['*'] }));
+  });
+
+  it('records the choice when a use case registered before it is saved', async () => {
+    const { allowedGroups: _, ...registeredBefore } = HR;
+    await edit(registeredBefore);
+    expect(screen.getByText(/registered before use cases said who can ask them/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/everyone signed in/i)).toBeChecked();
+    fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'HR' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant',
+      { displayName: 'HR', allowedGroups: ['*'] }));
   });
 });

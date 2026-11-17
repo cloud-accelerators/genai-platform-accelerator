@@ -14,7 +14,6 @@ Design work that's agreed but waiting to be built, tracked by its requirements. 
 |---|---|---|
 | [ADR&#8209;018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 (Phase D) |
 | [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | FR-88 to FR-99 (Phases B and C) |
-| [ADR&#8209;023](ADR-023-roles-and-use-case-access.md) | Roles and Use Case Access | FR-83 (Phase B); FR-110, FR-111, FR-112 (Phase C). Roles (FR-36) are built |
 
 ## Decisions not to do something
 
@@ -52,6 +51,7 @@ These records rule something out. Read the reasons before proposing it again.
 | [ADR&#8209;020](ADR-020-bedrock-agent-runtime-legacy.md) | Remove the bedrock-agent Runtime | Accepted | 04&#8209;11&#8209;2026 | The `bedrock-agent` runtime was removed because Bedrock Agents Classic is in maintenance mode; `strands` is the agent runtime, and an AgentCore harness runtime is planned (FR-41). |
 | [ADR&#8209;021](ADR-021-service-network.md) | Conditional VPC Endpoints and a Public Service Network | Accepted | 06&#8209;11&#8209;2026 | VPC interface endpoints are created only when a feature uses them, and `serviceNetwork: "public"` can run the Lambdas outside a VPC, cutting idle cost. FR-40. |
 | [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | Proposed | 07&#8209;11&#8209;2026 | Each use case declares its audience (internal or external) and data class, and the platform applies the controls each needs, so staff and customer use cases can share a deployment. FR-88 to FR-99. |
+| [ADR&#8209;023](ADR-023-roles-and-use-case-access.md) | Roles and Use Case Access | Accepted | 12&#8209;11&#8209;2026 | Administrators manage use cases and reviewers decide human reviews, by groups read the same way in every auth mode; no one decides a review of their own question; every use case names the groups that may ask it in a required `allowedGroups` (`["*"]` for everyone), checked before any work and on every pipeline step, with no bypass for administrators. A revocation list for removing access at once is designed, not built |
 
 ## Adding an ADR
 

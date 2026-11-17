@@ -7,12 +7,7 @@ member in no group. No question is asked, so these use no tokens.
 import pytest
 
 USE_CASE = "system-test"
-NEW_USE_CASE = {"useCaseId": "system-test-not-allowed", "runtime": "simple-rag"}
-
-
-@pytest.fixture(scope="module")
-def member_api(api, member_token):
-    return type(api)(api.url, member_token)
+NEW_USE_CASE = {"useCaseId": "system-test-not-allowed", "runtime": "simple-rag", "allowedGroups": ["*"]}
 
 
 @pytest.mark.parametrize(("method", "path", "body"), [

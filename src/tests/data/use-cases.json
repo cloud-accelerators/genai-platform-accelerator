@@ -3,6 +3,9 @@
     "useCaseId": "system-test",
     "displayName": "System test",
     "runtime": "simple-rag",
+    "allowedGroups": [
+      "*"
+    ],
     "knowledgeIndexName": "system-test",
     "enableSemanticCache": false,
     "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
@@ -11,6 +14,9 @@
     "useCaseId": "system-test-hitl",
     "displayName": "System test (always escalates)",
     "runtime": "simple-rag",
+    "allowedGroups": [
+      "*"
+    ],
     "knowledgeIndexName": "system-test",
     "judgeConfidenceThreshold": 6,
     "enableSemanticCache": false,
@@ -20,6 +26,9 @@
     "useCaseId": "system-test-no-judge",
     "displayName": "System test (judge off)",
     "runtime": "simple-rag",
+    "allowedGroups": [
+      "*"
+    ],
     "knowledgeIndexName": "system-test",
     "enableLlmJudge": false,
     "judgeConfidenceThreshold": 6,
@@ -30,6 +39,9 @@
     "useCaseId": "system-test-agent",
     "displayName": "System test (agent)",
     "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
     "knowledgeIndexName": "system-test",
     "enableSemanticCache": false,
     "systemPrompt": "Search the knowledge base before answering, and answer only from what it returns. If the answer is not there, say so."
@@ -38,6 +50,9 @@
     "useCaseId": "system-test-pipeline",
     "displayName": "System test (pipeline)",
     "runtime": "pipeline",
+    "allowedGroups": [
+      "*"
+    ],
     "enableSemanticCache": false,
     "pipeline": [
       {
@@ -56,6 +71,9 @@
     "useCaseId": "system-test-broken-agent",
     "displayName": "System test (agent Lambda that doesn't exist)",
     "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
     "knowledgeIndexName": "system-test",
     "strandsAgentFunctionName": "system-test-no-such-agent",
     "enableSemanticCache": false
@@ -64,6 +82,9 @@
     "useCaseId": "system-test-gateway",
     "displayName": "System test (Gateway tool)",
     "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
     "enableLlmJudge": false,
     "enableSemanticCache": false,
     "systemPrompt": "For questions about when a help desk is open, call the get_office_hours tool and answer with the hours it returns, exactly as given."
@@ -72,6 +93,9 @@
     "useCaseId": "system-test-budget",
     "displayName": "System test (use case budget)",
     "runtime": "simple-rag",
+    "allowedGroups": [
+      "*"
+    ],
     "dailyTokenBudget": 1,
     "enableLlmJudge": false,
     "enableSemanticCache": false,
@@ -81,6 +105,9 @@
     "useCaseId": "system-test-agent-pipeline",
     "displayName": "System test (pipeline with an agent step)",
     "runtime": "pipeline",
+    "allowedGroups": [
+      "*"
+    ],
     "enableSemanticCache": false,
     "pipeline": [
       {
@@ -92,6 +119,33 @@
         "stepId": "shorten",
         "useCaseId": "system-test",
         "description": "Rewrite the answer in at most two sentences, keeping every figure"
+      }
+    ]
+  },
+  {
+    "useCaseId": "system-test-restricted",
+    "displayName": "System test (reviewers only)",
+    "runtime": "simple-rag",
+    "allowedGroups": [
+      "reviewers"
+    ],
+    "knowledgeIndexName": "system-test",
+    "enableSemanticCache": false,
+    "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
+  },
+  {
+    "useCaseId": "system-test-restricted-pipeline",
+    "displayName": "System test (open pipeline, reviewers-only step)",
+    "runtime": "pipeline",
+    "allowedGroups": [
+      "*"
+    ],
+    "enableSemanticCache": false,
+    "pipeline": [
+      {
+        "stepId": "answer",
+        "useCaseId": "system-test-restricted",
+        "description": "Answer the question from the documents"
       }
     ]
   }

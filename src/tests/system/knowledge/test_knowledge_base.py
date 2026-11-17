@@ -26,7 +26,7 @@ def kb_use_case(request, deployment, api, test_use_cases, test_documents, upload
     """Register system-test-kb on the Knowledge Base, ingest its document, and clean it up afterwards."""
     definition = {
         "useCaseId": KNOWLEDGE_BASE_TEST_USE_CASE, "displayName": "System test (Knowledge Base)",
-        "runtime": "simple-rag", "knowledgeIndexName": KNOWLEDGE_BASE_TEST_USE_CASE,
+        "runtime": "simple-rag", "allowedGroups": ["*"], "knowledgeIndexName": KNOWLEDGE_BASE_TEST_USE_CASE,
         "vectorStoreBackend": "bedrock-kb", "enableSemanticCache": False,
         "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so.",
     }
@@ -52,7 +52,8 @@ def test_registry_refuses_a_backend_the_deployment_doesnt_have(api, deployment, 
     else:
         pytest.skip("this deployment has every backend a use case can choose")
     status, body = api.call("POST", "/registry", {
-        "useCaseId": "system-test-no-such-backend", "runtime": "simple-rag", "vectorStoreBackend": missing})
+        "useCaseId": "system-test-no-such-backend", "runtime": "simple-rag", "allowedGroups": ["*"],
+        "vectorStoreBackend": missing})
     assert status == 400, (status, body)
     assert "vectorStoreBackend must be one of" in json.dumps(body), body
 
