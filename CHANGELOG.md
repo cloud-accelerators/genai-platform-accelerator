@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.6.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.5.0...v0.6.0) (2026-11-17)
+
+
+### Features
+
+* **auth:** administrator and reviewer roles, with an admin console ([#239](https://github.com/porteri101/aws-genai-accelerator/issues/239)) ([7f811e4](https://github.com/porteri101/aws-genai-accelerator/commit/7f811e4112681b937ec9f4f1427cc554e32e5465))
+* **frontend:** admin console use case form with every setting, and the registry and runtime fixes it found ([#244](https://github.com/porteri101/aws-genai-accelerator/issues/244)) ([dc1b4ea](https://github.com/porteri101/aws-genai-accelerator/commit/dc1b4ea67cf76f5e4cd62e61fc41526f3d38bd04))
+* **frontend:** choose guardrails, models, prompts and agent Lambdas by name, and name reviewed answers readably ([#245](https://github.com/porteri101/aws-genai-accelerator/issues/245)) ([48b8f00](https://github.com/porteri101/aws-genai-accelerator/commit/48b8f0087a58fd53d8b98a0465b73fe4ffa9b959))
+* **knowledge:** make the judge check relevance, and rename rag to grounded ([#218](https://github.com/porteri101/aws-genai-accelerator/issues/218)) ([4c6405f](https://github.com/porteri101/aws-genai-accelerator/commit/4c6405fbe941a5a1fedbf0bda6e4411d62a110ff))
+* **orchestration:** make the deployment's judge, review and cache switches master switches ([#221](https://github.com/porteri101/aws-genai-accelerator/issues/221)) ([3d52948](https://github.com/porteri101/aws-genai-accelerator/commit/3d52948b4ac2ca28a7bff69b61d4f8661a1f78a7))
+* **pipeline:** let a CDK pipeline turn its cache off, and document the shared construct props ([#222](https://github.com/porteri101/aws-genai-accelerator/issues/222)) ([8e92af1](https://github.com/porteri101/aws-genai-accelerator/commit/8e92af1da15b0953aacad1c220230ee450abad61))
+* **review:** show reviewers' decisions in the asker's conversation and the chat app ([#247](https://github.com/porteri101/aws-genai-accelerator/issues/247)) ([f983a72](https://github.com/porteri101/aws-genai-accelerator/commit/f983a72f06e71700cba789b3613e76e63f90ee16))
+* **sessions:** a session per conversation, owned by its caller, with list, reopen and delete in the chat app ([#246](https://github.com/porteri101/aws-genai-accelerator/issues/246)) ([0f218d2](https://github.com/porteri101/aws-genai-accelerator/commit/0f218d2f74956f442e42d372a78c6bb296a1bea6))
+* **strands:** add an example AgentCore Gateway that the system tests use ([#231](https://github.com/porteri101/aws-genai-accelerator/issues/231)) ([916d065](https://github.com/porteri101/aws-genai-accelerator/commit/916d06562c66856b230739f1b1c28930f8a1e879))
+* **strands:** give agents the tools of an AgentCore Gateway ([#230](https://github.com/porteri101/aws-genai-accelerator/issues/230)) ([342f5fa](https://github.com/porteri101/aws-genai-accelerator/commit/342f5fa65765f787ae5a7f3486fb8c67bd520d6d))
+
+
+### Bug Fixes
+
+* **cache:** don't cache personalised agent answers, and audit cached answers fully ([#249](https://github.com/porteri101/aws-genai-accelerator/issues/249)) ([1ccccfb](https://github.com/porteri101/aws-genai-accelerator/commit/1ccccfb40063720cda8329110b3e5eba36706017))
+* **frontend:** admin console and chat fixes from trying them on dev ([#243](https://github.com/porteri101/aws-genai-accelerator/issues/243)) ([28fe9e5](https://github.com/porteri101/aws-genai-accelerator/commit/28fe9e562efe7f64cfbfef370c499b42c934a348))
+* **frontend:** show a bin icon to delete a conversation in the chat app ([#251](https://github.com/porteri101/aws-genai-accelerator/issues/251)) ([17553a4](https://github.com/porteri101/aws-genai-accelerator/commit/17553a47327b206e63dc02a034cf91614ddfc84a))
+* **oidc-authorizer:** find signing keys through the issuer's discovery document ([#238](https://github.com/porteri101/aws-genai-accelerator/issues/238)) ([2c4a0b7](https://github.com/porteri101/aws-genai-accelerator/commit/2c4a0b7bf872da86902eea5e55e3c00cb6a6c9b2))
+* **orchestration:** accept only lowercase letters, numbers and hyphens in a use case ID ([#229](https://github.com/porteri101/aws-genai-accelerator/issues/229)) ([c0b1e8b](https://github.com/porteri101/aws-genai-accelerator/commit/c0b1e8ba53be51b2ab8eaa520c325b634c7323b0))
+* **orchestration:** let only the caller who asked poll for an async answer ([#228](https://github.com/porteri101/aws-genai-accelerator/issues/228)) ([281912b](https://github.com/porteri101/aws-genai-accelerator/commit/281912b1086050209d4ed70e68cddbf13d9b4c7a))
+* **orchestration:** store every per-use-case setting the registry is given ([#225](https://github.com/porteri101/aws-genai-accelerator/issues/225)) ([fda9d87](https://github.com/porteri101/aws-genai-accelerator/commit/fda9d877bcb71fd702baa2ce241b68b00ffd168b))
+* **pipeline:** run agent steps in the Strands container, and check steps at registration ([#242](https://github.com/porteri101/aws-genai-accelerator/issues/242)) ([7906fdb](https://github.com/porteri101/aws-genai-accelerator/commit/7906fdbbf24232df6bcd968a160e8c602861d9c4))
+* **strands:** log the Gateway's tool names, and let its test wait for a new tool ([#240](https://github.com/porteri101/aws-genai-accelerator/issues/240)) ([335d62d](https://github.com/porteri101/aws-genai-accelerator/commit/335d62da7c05272ca354d20f5ec1104c608af1f9))
+* **strands:** re-read an AgentCore Gateway's tools while agents run ([#234](https://github.com/porteri101/aws-genai-accelerator/issues/234)) ([58a5938](https://github.com/porteri101/aws-genai-accelerator/commit/58a59387ebd970b56fabfbdfd0274175e22fbf30))
+
 ## [0.5.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.4.0...v0.5.0) (2026-11-11)
 
 
