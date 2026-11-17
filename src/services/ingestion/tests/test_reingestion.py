@@ -24,7 +24,7 @@ def test_s3vectors_deletes_the_previous_versions_chunks(monkeypatch):
     dynamodb = MagicMock()
     dynamodb.Table.return_value = table
     monkeypatch.setattr(handler, "get_dynamodb_resource", lambda: dynamodb)
-    monkeypatch.setattr(handler, "extract_text", lambda key, bucket: "A short new version of the policy.")
+    monkeypatch.setattr(handler, "extract_text", lambda key, bucket, time_left_ms=None: "A short new version of the policy.")
     monkeypatch.setattr(handler, "get_embedding", lambda text: [0.1] * 4)
     store = MagicMock()
     store.delete_by_document.return_value = len(OLD_KEYS)

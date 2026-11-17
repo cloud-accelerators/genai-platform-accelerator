@@ -10,8 +10,12 @@ Supports three chunking strategies per use case:
   hierarchical — parent/child chunks (full section + sub-paragraphs)
 
 Also handles:
-  - PDF extraction via Amazon Textract (scanned) or pypdf2 (digital)
+  - PDF extraction via pypdf (digital) or Amazon Textract's asynchronous text
+    detection (scanned, any number of pages)
   - DOCX extraction via python-docx
+  - HTML (readable text only) and CSV (one line per row, values labelled
+    with their column), with the standard library
+  - Plain text and Markdown
   - Stale chunk invalidation when a document is re-uploaded
   - Deleting a document's chunks when the document is deleted (status DELETED)
   - Ingestion status tracking in DynamoDB
@@ -36,7 +40,9 @@ delete is skipped when the document exists again by the time it's handled
 skipped when the document has been deleted since.
 """
 
+import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -44,6 +50,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from urllib.parse import unquote_plus
 
 sys.path.insert(0, "/opt/python")
@@ -75,6 +82,9 @@ BKB_POLL_SECONDS          = 15
 # Stop waiting for a sync this long before the Lambda times out
 BKB_SAFETY_MS             = 60_000
 BKB_DONE_STATUSES         = ("COMPLETE", "FAILED", "STOPPED")
+TEXTRACT_POLL_SECONDS     = 5
+# Stop waiting for Textract this long before the Lambda times out
+TEXTRACT_SAFETY_MS        = 60_000
 # What S3 returns from HeadObject for a missing object
 S3_MISSING_CODES          = ("404", "NoSuchKey", "NotFound")
 
@@ -89,7 +99,12 @@ def _get_bedrock_agent_client():
 
 
 # ── Text extraction ───────────────────────────────────────────────────────────
-def extract_text(s3_key: str, bucket: str) -> str:
+class TextractStillRunning(Exception):
+    """Textract hadn't finished reading a scanned PDF in time; SQS retries the document."""
+
+
+def extract_text(s3_key: str, bucket: str,
+                 time_left_ms: Callable[[], int] = lambda: 600_000) -> str:
     s3  = get_s3_client()
     obj = s3.get_object(Bucket=bucket, Key=s3_key)
     ext = s3_key.lower().rsplit(".", 1)[-1]
@@ -98,19 +113,25 @@ def extract_text(s3_key: str, bucket: str) -> str:
         return obj["Body"].read().decode("utf-8", errors="ignore")
 
     if ext == "pdf":
-        return _extract_pdf(obj["Body"].read(), s3_key, bucket)
+        return _extract_pdf(obj["Body"].read(), s3_key, bucket, obj.get("ETag", ""), time_left_ms)
 
     if ext in ("docx",):
         return _extract_docx(obj["Body"].read())
 
+    if ext in ("html", "htm"):
+        return extract_html(obj["Body"].read().decode("utf-8", errors="ignore"))
+
+    if ext == "csv":
+        # utf-8-sig drops the byte order mark Excel puts at the start
+        return extract_csv(obj["Body"].read().decode("utf-8-sig", errors="ignore"))
+
     raise ValueError(f"Unsupported file type: .{ext}")
 
 
-def _extract_pdf(pdf_bytes: bytes, s3_key: str, bucket: str) -> str:
+def _extract_pdf(pdf_bytes: bytes, s3_key: str, bucket: str, etag: str,  # noqa: PLR0913
+                 time_left_ms: Callable[[], int]) -> str:
     """Try digital extraction first; fall back to Textract for scanned PDFs."""
     try:
-        import io
-
         import pypdf
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
         text   = "\n\n".join(p.extract_text() or "" for p in reader.pages)
@@ -121,19 +142,134 @@ def _extract_pdf(pdf_bytes: bytes, s3_key: str, bucket: str) -> str:
     except Exception:
         pass
 
-    textract = boto3.client("textract")
-    resp     = textract.detect_document_text(
-        Document={"S3Object": {"Bucket": bucket, "Name": s3_key}}
-    )
-    lines = [b["Text"] for b in resp.get("Blocks", [])
-             if b["BlockType"] == "LINE"]
+    return _ocr_pdf(s3_key, bucket, etag, time_left_ms)
+
+
+_textract = None
+
+
+def _get_textract_client():
+    global _textract
+    if _textract is None:
+        _textract = boto3.client("textract")
+    return _textract
+
+
+@tracer.capture_method
+def _ocr_pdf(s3_key: str, bucket: str, etag: str,
+             time_left_ms: Callable[[], int]) -> str:
+    """Read a scanned PDF of any length with Textract's asynchronous text detection.
+
+    The synchronous API reads one page only. The job's request token comes
+    from the object and its ETag, so when this invocation runs out of time
+    and SQS retries the document, Textract hands back the same job instead
+    of starting another.
+
+    Raises:
+        TextractStillRunning: the job hadn't finished before the Lambda's time ran out.
+        RuntimeError: Textract couldn't read the document.
+    """
+    textract = _get_textract_client()
+    token    = hashlib.sha256(f"{bucket}/{s3_key}/{etag}".encode()).hexdigest()[:64]
+    job_id   = textract.start_document_text_detection(
+        DocumentLocation={"S3Object": {"Bucket": bucket, "Name": s3_key}},
+        ClientRequestToken=token,
+    )["JobId"]
+    logger.info("textract_job_started", extra=dict(job_id=job_id))
+
+    while time_left_ms() > TEXTRACT_SAFETY_MS:
+        resp   = textract.get_document_text_detection(JobId=job_id, MaxResults=1000)
+        status = resp["JobStatus"]
+        if status == "IN_PROGRESS":
+            time.sleep(TEXTRACT_POLL_SECONDS)
+            continue
+        if status == "FAILED":
+            raise RuntimeError(f"Textract couldn't read {s3_key}: {resp.get('StatusMessage', 'no reason given')}")
+        if status == "PARTIAL_SUCCESS":
+            logger.warning("textract_partial_success",
+                           extra=dict(job_id=job_id, warnings=resp.get("Warnings", [])))
+
+        pages: dict[int, list[str]] = {}
+        while True:
+            for block in resp.get("Blocks", []):
+                if block["BlockType"] == "LINE":
+                    pages.setdefault(block.get("Page", 1), []).append(block["Text"])
+            if not resp.get("NextToken"):
+                break
+            resp = textract.get_document_text_detection(
+                JobId=job_id, MaxResults=1000, NextToken=resp["NextToken"])
+        logger.info("textract_job_complete", extra=dict(job_id=job_id, pages=len(pages)))
+        return "\n\n".join("\n".join(pages[p]) for p in sorted(pages))
+
+    raise TextractStillRunning(f"Textract job {job_id} for {s3_key} is still running")
+
+
+# Elements that hold no readable text
+_HTML_SKIPPED = {"script", "style", "noscript", "template", "svg"}
+# Elements that start a new block of text
+_HTML_BLOCKS  = {"p", "div", "section", "article", "header", "footer", "main", "aside", "nav",
+                 "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul", "ol", "table", "tr",
+                 "blockquote", "pre", "dl", "dt", "dd", "figcaption", "title", "br", "hr"}
+
+
+class _HtmlText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skipping = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in _HTML_SKIPPED:
+            self._skipping += 1
+        elif tag in _HTML_BLOCKS:
+            self.parts.append("\n\n")
+        elif tag in ("td", "th"):
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _HTML_SKIPPED:
+            self._skipping = max(0, self._skipping - 1)
+        elif tag in _HTML_BLOCKS:
+            self.parts.append("\n\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skipping:
+            self.parts.append(data)
+
+
+def extract_html(html: str) -> str:
+    """Return a web page's readable text, one block (heading, paragraph, list item) per paragraph."""
+    parser = _HtmlText()
+    parser.feed(html)
+    parser.close()
+    blocks = re.split(r"\n\s*\n", "".join(parser.parts))
+    return "\n\n".join(b for b in (" ".join(block.split()) for block in blocks) if b)
+
+
+def extract_csv(text: str) -> str:
+    """Return a CSV file as one line per row, each value labelled with its column.
+
+    The first row holds the column names. "Region: North; Sales: 120." keeps a
+    row's meaning in any chunk it lands in, and the full stop lets the
+    sentence chunker split between rows.
+    """
+    rows = [r for r in csv.reader(io.StringIO(text)) if any(v.strip() for v in r)]
+    if not rows:
+        return ""
+    headers = [h.strip() for h in rows[0]]
+    lines   = []
+    for row in rows[1:]:
+        values = [
+            f"{headers[i] if i < len(headers) and headers[i] else f'Column {i + 1}'}: {v.strip()}"
+            for i, v in enumerate(row) if v.strip()
+        ]
+        line = "; ".join(values)
+        lines.append(line if line.endswith((".", "!", "?")) else line + ".")
     return "\n".join(lines)
 
 
 def _extract_docx(docx_bytes: bytes) -> str:
     try:
-        import io
-
         import docx
         doc = docx.Document(io.BytesIO(docx_bytes))
         return "\n\n".join(p.text for p in doc.paragraphs if p.text.strip())
@@ -408,7 +544,7 @@ def ingest_document(bucket: str, key: str,
 
         # Extract text
         with tracer.provider.in_subsegment("text-extraction"):
-            text = extract_text(key, bucket)
+            text = extract_text(key, bucket, time_left_ms)
         logger.info("text_extracted", extra=dict(chars=len(text)))
 
         # Delete stale chunks from previous ingestion of same document
@@ -492,6 +628,10 @@ def ingest_document(bucket: str, key: str,
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":waiting": "WAITING_FOR_SYNC"},
         )
+        raise
+    except TextractStillRunning:
+        # Stays PROCESSING; the retry picks up the same Textract job
+        logger.warning("textract_still_running", extra=dict(doc_id=doc_id))
         raise
     except Exception as exc:
         ing_table.update_item(
