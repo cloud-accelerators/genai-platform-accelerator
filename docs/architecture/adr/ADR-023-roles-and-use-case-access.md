@@ -3,7 +3,7 @@
 **Date:** 12-11-2026  
 **Status:** Proposed  
 **Deciders:** Platform Engineering  
-**Requirements:** FR-36, FR-83 and FR-110 in the [requirements](../../requirements.md); sets constraints for FR-48, FR-91, FR-97, FR-100, FR-111 and FR-112
+**Requirements:** FR-36, FR-83 and FR-110 in the [requirements](../../requirements.md); sets constraints for FR-31 (callers behind the internal ALB), FR-48, FR-91, FR-97, FR-111 and FR-112
 
 ---
 
@@ -41,7 +41,7 @@ Groups are plain names. The platform gives two of them a meaning (section 2); ev
 
 **Groups must come from something users can't change themselves.** Cognito groups can only be changed by an administrator. An identity provider that fills the groups claim from a profile field the user can edit, such as a Cognito custom attribute that isn't read-only, would let a user give themselves any group. The configuration guide warns about this.
 
-Group logic stays in this one place, so later work adds sources rather than new rules: FR-91 (several identity providers) adds a groups claim per issuer, FR-100 (callers behind the internal ALB) reads groups from the ALB's signed header, and FR-111 (callers through a trusted backend or channel) reads them from what the backend states.
+Group logic stays in this one place, so later work adds sources rather than new rules: FR-91 (several identity providers) adds a groups claim per issuer, FR-31's internal ALB gap (callers behind the internal ALB) reads groups from the ALB's signed header, and FR-111 (callers through a trusted backend or channel) reads them from what the backend states.
 
 ### 2. Two platform roles: administrator and reviewer
 
@@ -180,7 +180,7 @@ Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCI
 - The two worst gaps close: a user can't approve their own escalated answer into the knowledge base, and only administrators can change a use case.
 - HR, legal and finance use cases can be limited to the people they're for, and neither a cached answer nor a pipeline can carry an answer across that line.
 - Access can be removed at once, not only when a token expires.
-- One way of getting groups in every mode, so FR-48 (each use case's own reviewers), FR-91 (several identity providers), FR-100 (the internal ALB) and FR-111 (backends and channels) build on it instead of each inventing one.
+- One way of getting groups in every mode, so FR-48 (each use case's own reviewers), FR-91 (several identity providers), FR-31's internal ALB gap and FR-111 (backends and channels) build on it instead of each inventing one.
 
 **Negative:**
 
@@ -190,7 +190,7 @@ Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCI
 - `iam` and `api-key` groups live in deployment config, so changing them needs a deploy. With `api-key`, everyone holding the key shares one set of groups.
 - A use case with a single reviewer can't have that reviewer's own escalations decided.
 - One more DynamoDB read on every request, for the revocation list (cached briefly per Lambda).
-- Behind the `private-alb-waf` internal ALB, callers have no groups until FR-100 is built. They can still ask open use cases, but can't administer, review or ask restricted ones. That fails closed, which is the safe direction.
+- Behind the `private-alb-waf` internal ALB, callers have no groups until FR-31's internal ALB gap is fixed. They can still ask open use cases, but can't administer, review or ask restricted ones. That fails closed, which is the safe direction.
 
 **Not decided here:**
 
