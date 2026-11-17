@@ -24,6 +24,8 @@ interface Props {
   onEdit: (useCaseId: string) => void;
   /** Register a new use case starting from this one's settings. */
   onCopy?: (useCaseId: string) => void;
+  /** Manage the use case's documents and reviewed answers. */
+  onDocuments?: (useCaseId: string) => void;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   view?: ListView;
   onViewChange?: (view: ListView) => void;
@@ -73,7 +75,7 @@ function when(iso: string): string {
 
 /** Every registered use case, for administrators to find, register, change, copy or deregister. */
 export default function UseCaseList({
-  onNew, onEdit, onCopy, showToast, view: givenView, onViewChange, highlight = null,
+  onNew, onEdit, onCopy, onDocuments, showToast, view: givenView, onViewChange, highlight = null,
 }: Props) {
   const [useCases, setUseCases] = useState<UseCase[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
@@ -259,6 +261,12 @@ export default function UseCaseList({
                         <button className="btn-review" onClick={() => onEdit(uc.useCaseId)} disabled={busyId !== null}>
                           Edit
                         </button>
+                        {onDocuments && (
+                          <button className="btn-ghost" onClick={() => onDocuments(uc.useCaseId)}
+                            disabled={busyId !== null} aria-label={`Documents of ${uc.useCaseId}`}>
+                            Documents
+                          </button>
+                        )}
                         {onCopy && (
                           <button className="btn-ghost" onClick={() => onCopy(uc.useCaseId)} disabled={busyId !== null}
                             aria-label={`Copy ${uc.useCaseId}`}>

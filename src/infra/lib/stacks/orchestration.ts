@@ -930,6 +930,44 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: [fo.agentcoreMemoryArn],
     }));
 
+    // ── Lambda: Documents ────────────────────────────────────────────────────
+    // Administrators list, upload and delete a use case's documents and delete
+    // its reviewed answers. Uploads go straight to S3 with a presigned PUT signed
+    // by this role; ingestion indexes or removes what changes in the bucket.
+    const documentsFn = new AcceleratorFunction(this, "DocumentsFn", {
+      ...vpcLambdaDefaults,
+      functionName: names.name("documents"),
+      code: serviceCode("../services/documents"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
+      environment: sharedEnv,
+      description: "Lists, uploads and deletes a use case's documents and reviewed answers, for administrators",
+    });
+    fo.knowledgeBucket.grantRead(documentsFn, "documents/*");
+    fo.knowledgeBucket.grantPut(documentsFn, "documents/*");
+    fo.knowledgeBucket.grantDelete(documentsFn, "documents/*");
+    documentsFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "ListDocuments",
+      actions: ["s3:ListBucket"],
+      resources: [fo.knowledgeBucket.bucketArn],
+      conditions: { StringLike: { "s3:prefix": ["documents/*"] } },
+    }));
+    fo.ingestionTable.grantReadData(documentsFn);
+    fo.useCaseRegistryTable.grantReadData(documentsFn);
+    fo.hitlTable.grantReadWriteData(documentsFn);
+    fo.metricsTable.grantReadWriteData(documentsFn);
+    // Deleting a reviewed answer removes it from the use case's vector store
+    if (fo.s3VectorBucketArn) {
+      documentsFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+    }
+    if (fo.openSearchCollectionArn) {
+      documentsFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "OpenSearch",
+        actions: ["aoss:APIAccessAll"],
+        resources: [fo.openSearchCollectionArn],
+      }));
+    }
+
     // ── Lambda: Agent Failure Handler (SFN catch — writes FAILED to asyncResultsTable) ─
     // Invoked by SFN catch blocks in the agent execution workflow. Ensures polling
     // clients receive a FAILED status instead of hanging indefinitely on PENDING.
@@ -1298,6 +1336,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const sessionItemResource = sessionsResource.addResource("{sessionId}");
     sessionItemResource.addMethod("GET", li(sessionsFn), authOpts);
     sessionItemResource.addMethod("DELETE", li(sessionsFn), authOpts);
+
+    // /registry/{useCaseId}/documents and /corrections — administrators manage a use
+    // case's documents and reviewed answers
+    const documentsResource = registryItemResource.addResource("documents");
+    documentsResource.addMethod("GET",    li(documentsFn), authOpts);
+    documentsResource.addMethod("POST",   li(documentsFn), authOpts);
+    documentsResource.addMethod("DELETE", li(documentsFn), authOpts);
+    const correctionsResource = registryItemResource.addResource("corrections");
+    correctionsResource.addMethod("GET", li(documentsFn), authOpts);
+    correctionsResource.addResource("{reviewId}").addMethod("DELETE", li(documentsFn), authOpts);
 
     // ── Internal ALB + WAF (private-alb-waf mode only) ───────────────────────
     // An internal Application Load Balancer sits in front of the private API GW.

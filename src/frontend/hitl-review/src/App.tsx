@@ -4,6 +4,7 @@ import ReviewList from './components/ReviewList';
 import ReviewDetail from './components/ReviewDetail';
 import UseCaseList, { DEFAULT_VIEW, type ListView } from './components/UseCaseList';
 import UseCaseForm from './components/UseCaseForm';
+import UseCaseDocuments from './components/UseCaseDocuments';
 import { getReview } from './api';
 import { currentRoles, type Roles } from './roles';
 import type { Review } from './types';
@@ -27,7 +28,8 @@ function takeDeepLinkReviewId(params: URLSearchParams): string | null {
   }
 }
 
-type Screen = 'loading' | 'login' | 'no-role' | 'list' | 'detail' | 'use-cases' | 'use-case-form';
+type Screen = 'loading' | 'login' | 'no-role' | 'list' | 'detail' | 'use-cases' | 'use-case-form'
+  | 'use-case-documents';
 
 type ToastType = 'success' | 'error' | 'info';
 
@@ -129,7 +131,7 @@ export default function App() {
   if (screen === 'loading') return null;
 
   const reviewsTab = screen === 'list' || screen === 'detail';
-  const useCasesTab = screen === 'use-cases' || screen === 'use-case-form';
+  const useCasesTab = screen === 'use-cases' || screen === 'use-case-form' || screen === 'use-case-documents';
 
   return (
     <>
@@ -193,7 +195,9 @@ export default function App() {
 
       {screen === 'use-cases' && (
         <UseCaseList onNew={() => openUseCaseForm(null)} onEdit={id => openUseCaseForm(id)}
-          onCopy={id => openUseCaseForm(null, id)} showToast={triggerToast}
+          onCopy={id => openUseCaseForm(null, id)}
+          onDocuments={id => { setEditingUseCase(id); setScreen('use-case-documents'); }}
+          showToast={triggerToast}
           view={listView} onViewChange={setListView} highlight={savedUseCase} />
       )}
 
@@ -205,6 +209,10 @@ export default function App() {
           onCancel={() => setScreen('use-cases')}
           showToast={triggerToast}
         />
+      )}
+
+      {screen === 'use-case-documents' && editingUseCase && (
+        <UseCaseDocuments useCaseId={editingUseCase} onBack={() => setScreen('use-cases')} showToast={triggerToast} />
       )}
 
       {screen === 'list' && (

@@ -293,6 +293,13 @@ describe('AcceleratorFoundationStack', () => {
     );
   });
 
+  it('lets browsers upload documents to the knowledge bucket with presigned PUT URLs', () => {
+    template.hasResourceProperties('AWS::S3::Bucket', {
+      BucketName: Match.stringLikeRegexp('knowledge'),
+      CorsConfiguration: { CorsRules: [Match.objectLike({ AllowedMethods: ['PUT'], AllowedOrigins: ['*'] })] },
+    });
+  });
+
   describe('VPC from the config', () => {
     it('adds the S3 and DynamoDB gateway endpoints to the configured route tables', () => {
       const gateways = Object.values(template.findResources('AWS::EC2::VPCEndpoint'))

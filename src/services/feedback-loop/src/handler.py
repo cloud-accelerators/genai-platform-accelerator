@@ -22,6 +22,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    correction_document_id,
+    correction_key,
     correction_source,
     get_dynamodb_resource,
     get_embedding,
@@ -90,11 +92,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
         original_query   = correction.get("originalQuery", "")
         corrected_answer = correction.get("correctedAnswer", "")
         combined_text    = f"Q: {original_query}\nA: {corrected_answer}"
-        doc_id           = f"correction-{review_id}"
+        doc_id           = correction_document_id(review_id)
 
         if backend == "bedrock-kb":
             # Outside a try: an S3 failure fails the message so SQS retries it
-            _save_correction_document(s3, use_case_id, doc_id, combined_text)
+            _save_correction_document(s3, use_case_id, review_id, combined_text)
             metrics.add_metric("CorrectionsIndexed", MetricUnit.Count, 1)
             _mark_resolved(dynamodb, review_id)
             processed += 1
@@ -132,9 +134,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
     return {"processed": processed}
 
 
-def _save_correction_document(s3, use_case_id: str | None, doc_id: str, text: str) -> None:
+def _save_correction_document(s3, use_case_id: str | None, review_id: str, text: str) -> None:
     """Save a correction where ingestion syncs it into the Knowledge Base (bedrock-kb)."""
-    key = f"documents/{use_case_id or 'default'}/corrections/{doc_id}.txt"
+    key = correction_key(use_case_id, review_id)
     s3.put_object(Bucket=os.environ["KNOWLEDGE_BUCKET"], Key=key,
                   Body=text.encode(), ContentType="text/plain")
     logger.info("correction_saved_for_kb_sync", extra={"key": key})

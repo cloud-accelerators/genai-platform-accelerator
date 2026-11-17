@@ -27,6 +27,11 @@ Requests and responses are JSON. To see the API used from a browser, the two [ex
 | `GET` | `/registry/{useCaseId}` | Get a use case's settings | Any caller the use case is open to; administrators for any, with its full settings |
 | `PUT` | `/registry/{useCaseId}` | Change a use case's settings | Administrators |
 | `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) | Administrators |
+| `GET` | `/registry/{useCaseId}/documents` | [List a use case's documents](#documents-and-reviewed-answers), with whether each is indexed | Administrators |
+| `POST` | `/registry/{useCaseId}/documents` | Get a URL to upload a document to | Administrators |
+| `DELETE` | `/registry/{useCaseId}/documents?name={name}` | Delete a document | Administrators |
+| `GET` | `/registry/{useCaseId}/corrections` | List a use case's reviewed answers | Administrators |
+| `DELETE` | `/registry/{useCaseId}/corrections/{reviewId}` | Stop a reviewed answer being used | Administrators |
 | `GET` | `/hitl` | [List the answers waiting for human review](#human-review) | Reviewers and administrators |
 | `GET` | `/hitl/{reviewId}` | Get one review | Reviewers and administrators |
 | `PUT` | `/hitl/{reviewId}` | Approve or reject a review | Reviewers and administrators, except the person who asked |
@@ -42,7 +47,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 |---|---|
 | `400` | The request is missing something, has a value of the wrong kind or out of range, has a field the route doesn't know, or its body isn't a JSON object; the error says which |
 | `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, asking a use case that isn't open to them or a pipeline with a step that isn't, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
-| `404` | The use case, request, review or conversation doesn't exist, the conversation is someone else's, or the registry is asked for a use case that isn't open to the caller |
+| `404` | The use case, request, review, conversation, document or reviewed answer doesn't exist, the conversation is someone else's, or the registry is asked for a use case that isn't open to the caller |
 | `409` | A conflict, such as registering a use case that's already active |
 | `429` | A daily token budget is used up |
 | `503` | The platform's AI is switched off, or, for a few minutes after an upgrade adds it, the conversation list's index is still being built |
@@ -195,6 +200,32 @@ Only administrators may register, change or deregister a use case. Administrator
 | `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | No: each step uses its own |
 | `enableStreaming` | Yes | No: answers arrive whole | No | No |
 | `allowedTools` | No | Yes | No: its tools are in its code | No: each step uses its own |
+
+---
+
+## Documents and reviewed answers
+
+For administrators: the documents a use case answers from, in its folder of the knowledge bucket (`documents/{useCaseId}/`), and the answers reviewers approved for it. These routes work for any registered use case, including a deregistered one, whatever its runtime: `simple-rag` and pipeline steps retrieve from its documents, and agents search them. Copying files to the folder with the AWS CLI, as [Building use cases](guides/building-use-cases.md#building-a-simple-rag-use-case) shows, still works; these routes list, add and delete the same files.
+
+| Request | Body | Returns |
+|---|---|---|
+| `GET /registry/{useCaseId}/documents` | — | `200` with `documents`, up to 100, each with `name` (its file name in the folder), `size` (bytes), `uploadedAt`, `status`, `chunksIndexed` (how many passages were indexed, or `null`), `completedAt` and, when it failed, `errorMessage`. Also `fileTypes`, the extensions an upload can have for the use case's backend, and `maxUploadBytes`. With `nextToken` when there are more: pass it back as `?nextToken=` for the next page |
+| `POST /registry/{useCaseId}/documents` | `fileName`, `size` (bytes) and `contentType` (optional, default `application/octet-stream`) | `201` with `uploadUrl`, `method` (`PUT`), `headers` to send with it, `expiresIn` (seconds, 900) and `replaces`, `true` when a document of that name is already there |
+| `DELETE /registry/{useCaseId}/documents?name={name}` | — | `202` with `name` and `status: "DELETING"`. Ingestion removes it from the index within a minute or two. `404` if there's no such document |
+| `GET /registry/{useCaseId}/corrections` | — | `200` with `corrections`, newest first, up to 100, each with `reviewId`, `question`, `answer` (the approved answer), `reviewedAt` and `reviewedBy` (the reviewer's caller ID). With `nextToken` when there are more |
+| `DELETE /registry/{useCaseId}/corrections/{reviewId}` | — | `200` with `reviewId` and `deleted: true`. `404` if it isn't one of the use case's reviewed answers, or was already removed |
+
+**Statuses.** `QUEUED` (uploaded, and ingestion hasn't started on this version yet), `PROCESSING`, `COMPLETE` and `FAILED`; for a Bedrock Knowledge Base use case also `SYNCING` and `WAITING_FOR_SYNC` (another sync is running). A failed document's `errorMessage` says why; [Document Ingestion Failures](runbooks/document-ingestion-failures.md) explains each. Reviewed answers saved for a Knowledge Base use case (in the folder's `corrections/`) and Bedrock's `.metadata.json` files aren't listed as documents.
+
+**Uploading** takes two steps. `POST` checks the file and returns a URL signed for that file's name, size and type. The client then sends the file straight to S3, so it isn't limited by API Gateway's 10 MB payload limit:
+
+```bash
+curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/pdf" --data-binary @leave-policy.pdf
+```
+
+The `Content-Type` and the file's size must match what was given to `POST`, or S3 refuses the upload with `403`. Ingestion starts a few seconds after it lands; a document of the same name is replaced and indexed again. `POST` refuses with `400` a name with folders, a leading dot or control characters, one ending `.metadata.json`, a type the use case's backend doesn't read, and a file that's empty or bigger than 50 MB. The types are `.pdf`, `.docx`, `.html`, `.htm`, `.csv`, `.txt` and `.md` with OpenSearch Serverless or S3 Vectors ([how each is read](guides/building-use-cases.md#building-a-simple-rag-use-case)), and `.pdf`, `.docx`, `.doc`, `.html`, `.csv`, `.xls`, `.xlsx`, `.txt` and `.md` with a Bedrock Knowledge Base.
+
+**Removing a reviewed answer** takes it out of the use case's vector store, or, for a Knowledge Base use case, deletes its document so the next sync removes it. Questions stop finding it straight away, or after the sync. The review, its decision and the answer the asker was given are kept; the review records who removed it (`correctionDeletedAt`, `correctionDeletedBy`). An answer already cached in the semantic cache can still be served from it until the cache entry expires.
 
 ---
 

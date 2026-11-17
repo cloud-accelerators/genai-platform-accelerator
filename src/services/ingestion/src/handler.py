@@ -61,6 +61,8 @@ from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from botocore.exceptions import ClientError
 from utils import (
+    INGESTED_FILE_TYPES,
+    document_id,
     get_dynamodb_resource,
     get_embedding,
     get_s3_client,
@@ -105,9 +107,10 @@ class TextractStillRunning(Exception):
 
 def extract_text(s3_key: str, bucket: str,
                  time_left_ms: Callable[[], int] = lambda: 600_000) -> str:
-    s3  = get_s3_client()
-    obj = s3.get_object(Bucket=bucket, Key=s3_key)
     ext = s3_key.lower().rsplit(".", 1)[-1]
+    if ext not in INGESTED_FILE_TYPES:
+        raise ValueError(f"Unsupported file type: .{ext}")
+    obj = get_s3_client().get_object(Bucket=bucket, Key=s3_key)
 
     if ext in ("txt", "md"):
         return obj["Body"].read().decode("utf-8", errors="ignore")
@@ -477,7 +480,7 @@ def _parse_key(bucket: str, key: str) -> tuple[str, str, str]:
     """Return the use case ID, file name and document ID for an object key."""
     parts       = key.replace("documents/", "").split("/", 1)
     use_case_id = parts[0] if len(parts) > 1 else "default"
-    doc_id      = hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
+    doc_id      = document_id(bucket, key)
     return use_case_id, parts[-1], doc_id
 
 

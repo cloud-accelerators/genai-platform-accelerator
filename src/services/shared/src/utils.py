@@ -19,6 +19,7 @@ Provides:
   success / error            — API Gateway response helpers
 """
 
+import hashlib
 import json
 import os
 import random
@@ -1411,6 +1412,32 @@ JUDGE_GROUNDING_MODES = (GROUNDED, COHERENCE)
 def judge_grounding_mode(use_case: dict | None = None) -> str:
     """The use case's judgeGroundingMode, or grounded when it has none."""
     return (use_case or {}).get("judgeGroundingMode") or GROUNDED
+
+
+# File types the ingestion Lambda reads, for OpenSearch Serverless and S3 Vectors
+INGESTED_FILE_TYPES = ("pdf", "docx", "html", "htm", "csv", "txt", "md")
+# File types Bedrock Knowledge Bases parse, from Bedrock's documentation
+BEDROCK_KB_FILE_TYPES = ("pdf", "docx", "doc", "html", "csv", "xls", "xlsx", "txt", "md")
+
+
+def readable_file_types(backend: str) -> tuple[str, ...]:
+    """The file extensions a document can have for the backend to index it."""
+    return BEDROCK_KB_FILE_TYPES if backend == "bedrock-kb" else INGESTED_FILE_TYPES
+
+
+def document_id(bucket: str, key: str) -> str:
+    """A document's ID in the ingestion table and the vector store, from its S3 location."""
+    return hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
+
+
+def correction_document_id(review_id: str) -> str:
+    """The vector store document ID of a reviewer's approved answer."""
+    return f"correction-{review_id}"
+
+
+def correction_key(use_case_id: str | None, review_id: str) -> str:
+    """Where an approved answer is saved as a document for a Bedrock Knowledge Base use case."""
+    return f"documents/{use_case_id or 'default'}/corrections/{correction_document_id(review_id)}.txt"
 
 
 def available_vector_store_backends() -> set[str]:
