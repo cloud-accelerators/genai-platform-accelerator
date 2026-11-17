@@ -22,7 +22,7 @@ function build(enableHitlEscalation?: boolean): Template {
   });
   new StrandsUseCase(stack, 'Agent', {
     useCaseId: 'agent-test', displayName: 'Agent', description: 'd', allowedGroups: ['*'],
-    systemPrompt: 'p', registryTable, enableHitlEscalation,
+    systemPrompt: 'p', allowedTools: ['*'], registryTable, enableHitlEscalation,
     sharedEnv: { RESOURCE_PREFIX: 'accelerator', INBOUND_RAG_FN: 'accelerator-inbound-rag' },
   });
   new MultiAgentPipeline(stack, 'Pipeline', {
@@ -158,3 +158,36 @@ describe('use case constructs: how chat UIs list them', () => {
   });
 });
 
+
+describe('StrandsUseCase: tools per use case', () => {
+  const agent = (props: { allowedTools?: string[]; handlerPath?: string }) => {
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, 'TestAgent', { env: TEST_ENV });
+    const registryTable = new dynamodb.Table(stack, 'Registry', {
+      partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+    });
+    new StrandsUseCase(stack, 'Agent', {
+      useCaseId: 'agent-test', displayName: 'Agent', description: 'd', allowedGroups: ['*'],
+      systemPrompt: 'p', registryTable, ...props,
+      sharedEnv: { RESOURCE_PREFIX: 'accelerator', INBOUND_RAG_FN: 'accelerator-inbound-rag' },
+    });
+    return records(Template.fromStack(stack))[0];
+  };
+
+  it('records the tools a container agent may use', () => {
+    expect(agent({ allowedTools: ['gateway:office-hours', 'mcp:jira'] }))
+      .toMatch(/allowedTools\\?":\{\\?"L\\?":\[\{\\?"S\\?":\\?"gateway:office-hours/);
+  });
+
+  it('requires allowedTools for an agent in the shared container', () => {
+    expect(() => agent({})).toThrow(/allowedTools is required/);
+  });
+
+  it.each([
+    [['office-hours'], /must be a list/],
+    [['*', 'mcp:jira'], /can't mix/],
+    [['mcp:jira', 'mcp:jira'], /more than once/],
+  ])('refuses allowedTools %j', (allowedTools, message) => {
+    expect(() => agent({ allowedTools })).toThrow(message);
+  });
+});

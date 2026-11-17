@@ -72,6 +72,30 @@ export function accessAttributes(useCaseId: string, props: UseCaseAccessProps): 
   return { allowedGroups: { L: groups.map((g) => ({ S: g })) } };
 }
 
+/** The `"*"` that gives an agent every tool. */
+const EVERY_TOOL = "*";
+
+/**
+ * The registry attribute for an agent's `allowedTools`, after checking it as the registry API does.
+ * Whether each Gateway target and MCP server exists is checked by the API only: the Gateway's
+ * targets aren't known when the stack is synthesised.
+ */
+export function toolAttributes(useCaseId: string, allowedTools: string[]): Record<string, object> {
+  const wellFormed = (t: string) => t === EVERY_TOOL
+    || ["gateway:", "mcp:"].some((p) => t.startsWith(p) && t.length > p.length && t.length <= 100);
+  if (!Array.isArray(allowedTools) || !allowedTools.every(wellFormed)) {
+    throw new Error(`${useCaseId}: allowedTools must be a list of "gateway:<target name>" and ` +
+      `"mcp:<server name>" entries, ["${EVERY_TOOL}"] for every tool, or [] for none`);
+  }
+  if (allowedTools.includes(EVERY_TOOL) && allowedTools.length > 1) {
+    throw new Error(`${useCaseId}: allowedTools can't mix "${EVERY_TOOL}" with named tools`);
+  }
+  if (new Set(allowedTools).size !== allowedTools.length) {
+    throw new Error(`${useCaseId}: allowedTools names a tool source more than once`);
+  }
+  return { allowedTools: { L: allowedTools.map((t) => ({ S: t })) } };
+}
+
 /**
  * Registers a use case in the Accelerator registry for as long as its stack exists.
  *

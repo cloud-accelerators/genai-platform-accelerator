@@ -945,3 +945,126 @@ def test_other_callers_get_no_choices(monkeypatch, aws_lists):
     result = handler.handler({"httpMethod": "GET", **_caller("reviewers")}, MagicMock())
     assert "choices" not in json.loads(result["body"])
     aws_lists["bedrock"].list_guardrails.assert_not_called()
+
+
+# ── Tools per use case (allowedTools) ─────────────────────────────────────────
+
+AGENT = {"useCaseId": "hr-agent", "runtime": "strands", "allowedGroups": ["*"]}
+
+
+def _post(body: dict) -> dict:
+    import handler
+    result = handler.handler({"httpMethod": "POST", "body": json.dumps(body), **_caller("admins")}, MagicMock())
+    return {"status": result["statusCode"], **json.loads(result["body"])}
+
+
+def _put(body: dict, use_case_id: str = "hr-agent") -> dict:
+    import handler
+    result = handler.handler({"httpMethod": "PUT", "body": json.dumps(body),
+                              "pathParameters": {"useCaseId": use_case_id}, **_caller("admins")}, MagicMock())
+    return {"status": result["statusCode"], **json.loads(result["body"])}
+
+
+def test_a_container_agent_must_say_which_tools_it_may_use(monkeypatch):
+    _registry(monkeypatch)
+    result = _post(AGENT)
+    assert result["status"] == 400
+    assert "allowedTools is required" in result["error"]
+
+
+@pytest.mark.parametrize("allowed", [["*"], [], ["gateway:office-hours", "mcp:jira"]])
+def test_a_container_agent_is_registered_with_its_tools(monkeypatch, allowed):
+    table = _registry(monkeypatch)
+    assert _post({**AGENT, "allowedTools": allowed})["status"] == 201
+    assert table.put_item.call_args.kwargs["Item"]["allowedTools"] == allowed
+
+
+@pytest.mark.parametrize("body", [
+    {"runtime": "simple-rag"},
+    {"runtime": "strands", "strandsAgentFunctionName": "accelerator-research-assistant"},
+])
+def test_other_use_cases_dont_need_allowed_tools(monkeypatch, body):
+    _registry(monkeypatch)
+    assert _post({**AGENT, **body})["status"] == 201
+
+
+@pytest.mark.parametrize(("allowed", "message"), [
+    ("*", "must be a list"),
+    (["office-hours"], "must be a list"),
+    (["gateway:"], "must be a list"),
+    (["*", "mcp:jira"], "can't mix"),
+    (["mcp:jira", "mcp:jira"], "more than once"),
+])
+def test_allowed_tools_of_the_wrong_shape_are_refused(monkeypatch, allowed, message):
+    _registry(monkeypatch)
+    result = _post({**AGENT, "allowedTools": allowed})
+    assert result["status"] == 400
+    assert message in result["error"]
+
+
+def test_a_tool_source_the_deployment_doesnt_have_is_refused(monkeypatch):
+    _registry(monkeypatch)
+    result = _post({**AGENT, "allowedTools": ["gateway:hr-records", "mcp:jira"]})
+    assert result["status"] == 400
+    assert "gateway:hr-records" in result["error"] and "mcp:jira" not in result["error"]
+
+
+def test_a_target_added_since_the_list_was_cached_is_accepted(monkeypatch, aws_lists):
+    _registry(monkeypatch)
+    _admin_list(monkeypatch)   # caches the targets: office-hours only
+    aws_lists["bedrock-agentcore-control"].list_gateway_targets.return_value = {"items": [
+        {"name": "office-hours"}, {"name": "hr-records"}]}
+    assert _post({**AGENT, "allowedTools": ["gateway:hr-records"]})["status"] == 201
+
+
+def test_names_are_accepted_when_the_targets_cant_be_listed(monkeypatch, aws_lists):
+    aws_lists["bedrock-agentcore-control"].list_gateway_targets.side_effect = RuntimeError("AccessDenied")
+    _registry(monkeypatch)
+    assert _post({**AGENT, "allowedTools": ["gateway:hr-records"]})["status"] == 201
+
+
+def test_allowed_tools_cant_be_removed(monkeypatch):
+    _registry(monkeypatch, {**AGENT, "allowedTools": ["*"]})
+    result = _put({"allowedTools": None})
+    assert result["status"] == 400
+    assert "allowedTools can't be removed" in result["error"]
+
+
+def test_allowed_tools_can_be_changed(monkeypatch):
+    table = _registry(monkeypatch, {**AGENT, "allowedTools": ["*"]})
+    assert _put({"allowedTools": ["gateway:office-hours"]})["status"] == 200
+    assert table.update_item.call_args.kwargs["ExpressionAttributeValues"][":allowedTools"] == [
+        "gateway:office-hours"]
+
+
+def test_moving_into_the_container_needs_allowed_tools(monkeypatch):
+    _registry(monkeypatch, {**AGENT, "strandsAgentFunctionName": "accelerator-research-assistant"})
+    result = _put({"strandsAgentFunctionName": None})
+    assert result["status"] == 400
+    assert "allowedTools is required" in result["error"]
+
+
+def test_a_simple_rag_use_case_becoming_a_container_agent_needs_allowed_tools(monkeypatch):
+    _registry(monkeypatch, {**AGENT, "runtime": "simple-rag"})
+    assert _put({"runtime": "strands"})["status"] == 400
+    assert _put({"runtime": "strands", "allowedTools": []})["status"] == 200
+
+
+def test_a_container_agent_registered_before_allowed_tools_can_still_be_changed(monkeypatch):
+    # It keeps every tool until an administrator sets allowedTools
+    _registry(monkeypatch, AGENT)
+    assert _put({"runtime": "strands", "systemPrompt": "Be brief"})["status"] == 200
+
+
+def test_administrators_get_the_tool_sources_by_name(monkeypatch):
+    assert _admin_list(monkeypatch)["choices"]["toolSources"] == [
+        {"id": "gateway:office-hours", "name": "Gateway: office-hours", "description": "Opening hours"},
+        {"id": "mcp:jira", "name": "MCP: jira", "description": ""}]
+
+
+def test_other_callers_dont_see_allowed_tools(monkeypatch):
+    import handler
+    _registry(monkeypatch, {**AGENT, "allowedTools": ["mcp:jira"]})
+    result = handler.handler({"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-agent"},
+                              **_caller("reviewers")}, MagicMock())
+    assert "allowedTools" not in json.loads(result["body"])

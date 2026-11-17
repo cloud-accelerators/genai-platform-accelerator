@@ -8,7 +8,10 @@ export type ChunkStrategy = "fixed" | "semantic" | "hierarchical";
 
 /** An MCP server the Strands AgentCore Runtime connects to at container startup. */
 export interface McpServerConfig {
-  /** Display name used in logs. */
+  /**
+   * The server's name, unique in `mcpServers`: shown in logs, and how a use case's
+   * `allowedTools` gives an agent its tools (`"mcp:<name>"`).
+   */
   name: string;
   /** SSE endpoint URL, e.g. "https://mcp.internal/sse". */
   url: string;
@@ -416,8 +419,8 @@ export interface AcceleratorConfig {
 
   /**
    * MCP servers available to the Strands AgentCore Runtime.
-   * Each entry is connected once at container startup; its tools are injected
-   * into every agent invocation alongside search_knowledge_base.
+   * Each entry is connected once at container startup. An agent gets a server's
+   * tools when its use case's `allowedTools` names it (`"mcp:<name>"`) or is `["*"]`.
    * Omit or set to [] to run with no external MCP servers.
    * Used alongside an AgentCore Gateway when agentcoreGatewayId is set.
    */
@@ -425,8 +428,9 @@ export interface AcceleratorConfig {
 
   /**
    * AgentCore Gateway ID — if set, the shared Strands container connects to the
-   * Gateway's MCP endpoint, signing in with its runtime role, and gives agents its
-   * tools alongside any mcpServers[]. The Gateway must use IAM inbound authorization.
+   * Gateway's MCP endpoint, signing in with its runtime role, and gives an agent the tools
+   * of each target its use case's `allowedTools` names (`"gateway:<target name>"`), alongside
+   * any mcpServers[]. The Gateway must use IAM inbound authorization.
    * The container re-reads the tool list every 5 minutes (every 30 seconds while it
    * has none), so tools added to the Gateway reach agents with no CDK change or
    * restart. Create the Gateway in the console or with the API, then paste its ID here.
@@ -469,12 +473,24 @@ export function loadConfig(env: string): AcceleratorConfig {
   return config as AcceleratorConfig;
 }
 
-/** Throws if the deployment asks for both its own Gateway and the example one. */
+/**
+ * Throws if the deployment asks for both its own Gateway and the example one, or if
+ * two MCP servers share a name, which use cases' `allowedTools` couldn't tell apart.
+ */
 export function checkGatewaySettings(
-  config: Pick<AcceleratorConfig, "agentcoreGatewayId" | "exampleGateway">,
+  config: Pick<AcceleratorConfig, "agentcoreGatewayId" | "exampleGateway" | "mcpServers">,
 ): void {
   if (config.exampleGateway && config.agentcoreGatewayId) {
     throw new Error("Set either agentcoreGatewayId (your own Gateway) or exampleGateway: true, not both");
+  }
+  const names = (config.mcpServers ?? []).map((s) => s.name);
+  const repeated = names.find((name, i) => names.indexOf(name) !== i);
+  if (names.some((name) => !name || !name.trim())) {
+    throw new Error("Every mcpServers entry needs a name: use cases give agents its tools as \"mcp:<name>\"");
+  }
+  if (repeated) {
+    throw new Error(`Two mcpServers entries are named "${repeated}"; use cases name a server in allowedTools ` +
+      "(\"mcp:<name>\"), so each needs its own name");
   }
 }
 

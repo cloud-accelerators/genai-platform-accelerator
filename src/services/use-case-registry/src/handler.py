@@ -24,6 +24,10 @@ Every use case says who may ask it in allowedGroups, ["*"] for every signed-in
 caller. A caller who isn't an administrator sees only the use cases they may
 ask: the others aren't listed, and fetching one is 404, as if it didn't exist.
 
+An agent in the shared Strands container also says which tools it may use in
+allowedTools, in the same way: "gateway:<target>" and "mcp:<server>" entries,
+["*"] for every tool or [] for none. Names must exist when they're saved.
+
 Use-case schema stored in DynamoDB:
   {
     "useCaseId":                "hr-assistant",          # 3-63 lowercase letters, numbers, hyphens; can't change
@@ -33,6 +37,8 @@ Use-case schema stored in DynamoDB:
     "tags":                     ["hr", "policies"],      # optional free-form tags
     "runtime":                  "simple-rag" | "strands" | "pipeline",
     "allowedGroups":            ["hr-staff"],            # required: who may ask it; ["*"] = every signed-in caller
+    "allowedTools":             ["gateway:hr-records"],  # required for an agent in the shared Strands container:
+                                                         # "gateway:<target>", "mcp:<server>"; ["*"] = every tool
     "knowledgeIndexName":       "hr-knowledge",          # optional: defaults to useCaseId
     "vectorStoreBackend":       "bedrock-kb",            # optional: s3vectors | bedrock-kb,
                                                          # if the deployment created it
@@ -173,6 +179,31 @@ def _allowed_groups(value) -> str | None:
     return None
 
 
+# allowedTools entries: every tool, a Gateway target's tools, an MCP server's tools
+EVERY_TOOL     = "*"
+TOOL_PREFIXES  = ("gateway:", "mcp:")
+MAX_TOOL_SOURCE_LENGTH = 100
+
+
+def _allowed_tools(value) -> str | None:
+    if (not isinstance(value, list)
+            or any(not isinstance(t, str) or len(t) > MAX_TOOL_SOURCE_LENGTH
+                   or (t != EVERY_TOOL and not any(t.startswith(p) and len(t) > len(p) for p in TOOL_PREFIXES))
+                   for t in value)):
+        return ('must be a list of "gateway:<target name>" and "mcp:<server name>" entries, '
+                f'["{EVERY_TOOL}"] for every tool, or [] for none')
+    if EVERY_TOOL in value and len(value) > 1:
+        return f'can\'t mix "{EVERY_TOOL}" with named tools: ["{EVERY_TOOL}"] already gives every tool'
+    if len(set(value)) != len(value):
+        return "names a tool source more than once"
+    return None
+
+
+def runs_in_container(use_case: dict) -> bool:
+    """Whether the use case's agent runs in the shared Strands container, where allowedTools applies."""
+    return use_case.get("runtime") == "strands" and not use_case.get("strandsAgentFunctionName")
+
+
 def _chunk_strategy(value) -> str | None:
     return None if value in CHUNK_STRATEGIES else f"must be one of: {', '.join(CHUNK_STRATEGIES)}"
 
@@ -244,6 +275,7 @@ FIELD_CHECKS = {
     "enableHitlEscalation":     _boolean,
     "active":                   _boolean,
     "allowedGroups":            _allowed_groups,
+    "allowedTools":             _allowed_tools,
     **OPTIONAL_SETTINGS,
 }
 _CHECKED_ELSEWHERE = {"useCaseId", "runtime", "pipeline", "knowledgeIndexName",
@@ -466,11 +498,29 @@ def _agent_functions() -> list[dict]:
     return [{"id": n, "name": n} for n in names if n.startswith(prefix)]
 
 
+def _tool_sources() -> list[dict]:
+    """The Gateway targets and MCP servers an agent in the shared container can be given.
+
+    Every source is listed, ready or not, so a target still being created can be chosen.
+    """
+    sources = []
+    gateway_id = os.environ.get("AGENTCORE_GATEWAY_ID", "")
+    if gateway_id:
+        targets = _pages(_client("bedrock-agentcore-control").list_gateway_targets, "items",
+                         gatewayIdentifier=gateway_id)
+        sources += [{"id": f"gateway:{t['name']}", "name": f"Gateway: {t['name']}",
+                     "description": t.get("description", "")} for t in targets]
+    for server in json.loads(os.environ.get("MCP_SERVER_NAMES") or "[]"):
+        sources.append({"id": f"mcp:{server}", "name": f"MCP: {server}", "description": ""})
+    return sorted(sources, key=lambda s: s["name"].lower())
+
+
 _CHOICE_SOURCES = {
     "guardrails": _guardrails,
     "models":     _models,
     "prompts":    _prompts,
     "agentFunctions": _agent_functions,
+    "toolSources": _tool_sources,
 }
 
 
@@ -491,6 +541,37 @@ def _current_choices() -> dict:
             logger.warning("registry_choices_unavailable", extra=dict(choice=name), exc_info=True)
     _choices_cache.update(at=time.monotonic(), value=choices)
     return choices
+
+
+@tracer.capture_method
+def _check_tool_sources(allowed: list[str]) -> str | None:
+    """Reject an allowedTools entry naming a Gateway target or MCP server the deployment doesn't have.
+
+    Read afresh when the cached list doesn't have a name, so a target added a
+    moment ago can be chosen. If the list can't be read, the names are accepted
+    and a warning logged, so administrators aren't blocked by a listing outage.
+    """
+    named = [t for t in allowed if t != EVERY_TOOL]
+    if not named:
+        return None
+    known = {c["id"] for c in _current_choices().get("toolSources", [])}
+    if not set(named) <= known:
+        try:
+            known = {c["id"] for c in _tool_sources()}
+        except Exception:
+            logger.warning("registry_tool_sources_unchecked", extra=dict(allowed=named), exc_info=True)
+            return None
+    unknown = [t for t in named if t not in known]
+    if unknown:
+        return (f"allowedTools names {', '.join(unknown)}, which this deployment doesn't have. "
+                "Use a target of its AgentCore Gateway (gateway:<target name>) or a server in its "
+                "mcpServers config (mcp:<server name>)")
+    return None
+
+
+_TOOLS_REQUIRED = (f'allowedTools is required for an agent in the shared Strands container: the Gateway targets '
+                   f'("gateway:<target name>") and MCP servers ("mcp:<server name>") it may use, '
+                   f'["{EVERY_TOOL}"] for every tool, or [] for none')
 
 
 @tracer.capture_method
@@ -537,6 +618,10 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     if not err and "allowedGroups" not in body:
         err = (f'allowedGroups is required: the groups whose members may ask this use case, '
                f'or ["{EVERY_CALLER}"] for every signed-in caller')
+    if not err and runs_in_container(body) and "allowedTools" not in body:
+        err = _TOOLS_REQUIRED
+    if not err and "allowedTools" in body:
+        err = _check_tool_sources(body["allowedTools"])
     if not err and body["runtime"] == "pipeline":
         err = _check_steps_registered(body["pipeline"])
     if err:
@@ -551,6 +636,7 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
         "tags":                     body.get("tags", []),
         "runtime":                  body["runtime"],
         "allowedGroups":            body["allowedGroups"],
+        "allowedTools":             body.get("allowedTools"),
         "knowledgeIndexName":       knowledge_index(body),
         "vectorStoreBackend":       body.get("vectorStoreBackend"),
         "promptId":                body.get("promptId"),
@@ -593,7 +679,21 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
 
 
 # Settings a change can't remove (send null), because the use case needs them
-_NOT_REMOVABLE = ("runtime", "active", "pipeline", "allowedGroups")
+_NOT_REMOVABLE = ("runtime", "active", "pipeline", "allowedGroups", "allowedTools")
+
+
+def _needs_tools_now(use_case_id: str, body: dict) -> str | None:
+    """Require allowedTools when a change moves a use case into the shared Strands container.
+
+    A use case already there without allowedTools was registered before it
+    existed, and keeps every tool until an administrator sets it.
+    """
+    current = _table().get_item(Key={"useCaseId": use_case_id}).get("Item")
+    if not current or runs_in_container(current) or "allowedTools" in current:
+        return None
+    after = {**current, **body}
+    after = {k: v for k, v in after.items() if v is not None}
+    return _TOOLS_REQUIRED if runs_in_container(after) else None
 
 
 @tracer.capture_method
@@ -616,6 +716,10 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
             err = "pipeline must be a non-empty list of {stepId, useCaseId, description}"
         else:
             err = _validate_step_shape(steps, use_case_id) or _check_steps_registered(steps)
+    if not err and "allowedTools" in given:
+        err = _check_tool_sources(given["allowedTools"])
+    if not err and ("runtime" in body or "strandsAgentFunctionName" in body) and "allowedTools" not in given:
+        err = _needs_tools_now(use_case_id, body)
     if err:
         return error(err, 400)
     now   = datetime.now(UTC).isoformat()
@@ -630,7 +734,7 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
                  "strandsAgentFunctionName", "pipeline", "modelId", "judgeConfidenceThreshold",
                  "judgeGroundingMode",
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation",
-                 "guardrailId", "active", "allowedGroups", *OPTIONAL_SETTINGS]
+                 "guardrailId", "active", "allowedGroups", "allowedTools", *OPTIONAL_SETTINGS]
 
     expr_parts, remove_parts, names, values = [], [], {}, {":now": now}
     for field in updatable:

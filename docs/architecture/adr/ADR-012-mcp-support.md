@@ -26,7 +26,7 @@ Add MCP server support **to the Strands AgentCore Runtime container only** (`age
 
 - MCP servers are configured via a `MCP_SERVERS` environment variable (JSON array) set in CDK config (`mcpServers` field in `AcceleratorConfig`).
 - Servers are connected **once at container startup** via FastAPI lifespan — persistent connections, zero per-request connection overhead.
-- Each server's tools are merged with the built-in `search_knowledge_base` tool and injected into every agent invocation.
+- Each server's tools are merged with the built-in `search_knowledge_base` tool and injected into every agent invocation. **Update (17-11-2026):** each agent now gets only the servers its use case's `allowedTools` names ([ADR-023](ADR-023-roles-and-use-case-access.md), FR-115).
 - If a server fails to connect at startup the container still starts; that server's tools are absent and the failure is logged. This avoids hard dependencies on MCP infrastructure availability.
 - Header values of the form `${ENV_VAR}` are resolved from the container environment so secrets never appear in `env.dev.json`.
 

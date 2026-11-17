@@ -52,7 +52,7 @@ Every use case says who may ask it in `allowedGroups`, and it's required, so a u
 | `["*"]` | Everyone signed in |
 | `["hr-staff", "hr-managers"]` | Members of at least one of the groups |
 
-Anyone else doesn't see the use case listed and is refused if they ask it, before any work is done on the question, so not even a cached answer reaches them. Administrators aren't let in by their role: to try a use case limited to `hr-staff`, add yourself to `hr-staff`. A pipeline also checks every step, so to ask it, a caller needs access to the pipeline and to each use case it runs. The groups are Cognito groups, or your identity provider's groups or app roles with `oidc` ([creating them](../runbooks/managing-users.md#groups-for-use-case-access)). In the admin console, it's the **Who can ask it** choice on the form.
+Anyone else doesn't see the use case listed and is refused if they ask it, before any work is done on the question, so not even a cached answer reaches them. Administrators aren't let in by their role: to try a use case limited to `hr-staff`, add yourself to `hr-staff`. A pipeline also checks every step, so to ask it, a caller needs access to the pipeline and to each use case it runs. The groups are Cognito groups, or your identity provider's groups or app roles with `oidc` ([creating them](../runbooks/managing-users.md#groups-for-use-case-access)). In the admin console, it's the **Who can ask it** choice on the form. An agent in the shared Strands container also says which tools it may use, in `allowedTools` ([MCP tools](#building-a-strands-use-case)); in the console, **Tools it may use**.
 
 ### Knowledge indexes
 
@@ -185,6 +185,8 @@ Two sources of tools, set in `env.<env>.json`:
 - **`mcpServers[]`** — direct MCP connections; a CDK redeploy is needed to add or change tools
 - **AgentCore Gateway** (`agentcoreGatewayId`) — your APIs and MCP servers as tools at one endpoint, signed in with the runtime's role; tools change in the Gateway with no CDK deploy. The two are used together ([using a Gateway](../architecture/agentcore.md#using-a-gateway)).
 
+Each agent gets only the tools its `allowedTools` names, and it's required for an agent in the shared container: `"gateway:<target name>"` for all of a Gateway target's tools, `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]` for none. The knowledge base search is always available. The admin console lists the deployment's targets and servers to choose from ([tools per use case](../security.md#tools-per-use-case)).
+
 **5. Register the use case**
 
 ```bash
@@ -197,6 +199,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "category": "Research",
     "runtime": "strands",
     "allowedGroups": ["*"],
+    "allowedTools": [],
     "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
@@ -392,6 +395,7 @@ new StrandsUseCase(this, "GeneralAssistant", {
   displayName:    "General Assistant",
   description:    "Answers general workplace questions from the model's own knowledge",
   allowedGroups: ["*"],
+  allowedTools:   [],   // no Gateway or MCP tools
   systemPrompt:   "You are a helpful workplace assistant. Answer from your own knowledge. Don't search the knowledge base.",
   enableLlmJudge: false,
   registryTable:  fo.useCaseRegistryTable,
@@ -424,7 +428,7 @@ All three constructs take the same props for the judge, human review and the sem
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case ([configuration](../configuration.md#quality-and-hitl)).
 
-Every construct also requires `allowedGroups` ([who can ask it](#who-can-ask-it)), checked at synth as the registry checks it: `["*"]`, or a list of group names.
+Every construct also requires `allowedGroups` ([who can ask it](#who-can-ask-it)), checked at synth as the registry checks it: `["*"]`, or a list of group names. `StrandsUseCase` without `handlerPath` also requires `allowedTools`; its entries' form is checked at synth, and whether each target or server exists only by the registry API.
 
 A deploy writes the construct's settings to the registry, over any change made to them through the API since.
 

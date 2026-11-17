@@ -188,6 +188,10 @@ describe('AcceleratorUseCasesStack', () => {
       expect(create('GeneralAssistantRegistryEntry')).toContain('systemPrompt');
     });
 
+    it('gives it no Gateway or MCP tools, since it answers from the model\'s own knowledge', () => {
+      expect(create('GeneralAssistantRegistryEntry')).toMatch(/allowedTools\\?":\{\\?"L\\?":\[\]/);
+    });
+
     it('registers the judge off, while the other examples keep it on', () => {
       expect(create('GeneralAssistantRegistryEntry')).toMatch(/enableLlmJudge\\?":\{\\?"BOOL\\?":false/);
       for (const prefix of ['HrAssistantRegistryEntry', 'ResearchAssistantRegistryEntry',

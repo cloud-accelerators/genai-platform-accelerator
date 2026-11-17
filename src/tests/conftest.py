@@ -319,9 +319,15 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
     (registry records, documents, index, audit and ingestion records,
     conversation turns, cached answers, reviews, and the test user's AgentCore
     Memory), unless --keep is passed. The test user is kept.
+
+    Without the example Gateway, the agents' gateway: tools are left out, since
+    the registry refuses a target the deployment doesn't have.
     """
     ids = []
+    has_gateway = bool(deployment.config.get("exampleGateway"))
     for use_case in json.loads((DATA / "use-cases.json").read_text()):
+        if not has_gateway and "allowedTools" in use_case:
+            use_case["allowedTools"] = [t for t in use_case["allowedTools"] if not t.startswith("gateway:")]
         status, body = api.call("POST", "/registry", use_case)
         if status == 409:   # already registered: bring it up to this definition
             fields = {k: v for k, v in use_case.items() if k != "useCaseId"}

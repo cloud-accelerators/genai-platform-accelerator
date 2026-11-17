@@ -99,7 +99,7 @@ class TestConnectMcpServers:
         handler_mod._mcp_tools.clear()
         handler_mod._active_mcp_clients.clear()
         handler_mod._connect_mcp_servers()
-        assert handler_mod._mcp_tools == []
+        assert handler_mod._mcp_tools == {}
         assert handler_mod._active_mcp_clients == []
 
     def test_successful_connection_populates_tools(self, handler_mod, monkeypatch):
@@ -117,7 +117,7 @@ class TestConnectMcpServers:
              patch("src.agentcore_handler.sse_client"):
             handler_mod._connect_mcp_servers()
 
-        assert handler_mod._mcp_tools == [mock_tool]
+        assert handler_mod._mcp_tools == {"test-srv": [mock_tool]}
         assert mock_client.__enter__.called
 
     def test_failed_connection_does_not_abort_startup(self, handler_mod, monkeypatch):
@@ -135,7 +135,7 @@ class TestConnectMcpServers:
             # Should not raise
             handler_mod._connect_mcp_servers()
 
-        assert handler_mod._mcp_tools == []
+        assert handler_mod._mcp_tools == {}
 
 # ── AgentCore Gateway ────────────────────────────────────────────────────────
 
@@ -224,7 +224,7 @@ class TestGatewayTools:
     def test_agent_gets_the_gateway_tools_alongside_the_mcp_servers(self, handler_mod):
         from fastapi.testclient import TestClient
         server_tool, gateway_tool = MagicMock(), MagicMock()
-        handler_mod._mcp_tools[:] = [server_tool]
+        handler_mod._mcp_tools["srv"] = [server_tool]
         result = MagicMock()
         result.__str__ = lambda self: "ok"
         result.metrics.accumulated_usage = {"inputTokens": 1, "outputTokens": 1}
@@ -308,7 +308,7 @@ class TestInvocations:
     def test_mcp_tools_injected_into_agent(self, handler_mod, test_client):
         mock_mcp_tool = MagicMock()
         handler_mod._mcp_tools.clear()
-        handler_mod._mcp_tools.append(mock_mcp_tool)
+        handler_mod._mcp_tools["srv"] = [mock_mcp_tool]
 
         mock_result = self._make_result()
         with patch("src.agentcore_handler.Agent") as MockAgent, \
@@ -482,3 +482,62 @@ class TestUseCaseSettings:
                 raise RuntimeError("event loop failed") from inner
         except RuntimeError as wrapped:
             assert handler_mod._fails_over(wrapped)
+
+
+# ── Tools per use case (allowedTools) ────────────────────────────────────────
+
+def _tool(name: str) -> MagicMock:
+    t = MagicMock()
+    t.tool_name = name
+    return t
+
+
+class TestAllowedTools:
+    JIRA, WIKI = _tool("create_issue"), _tool("search_wiki")
+    HOURS, HR = _tool("office-hours___get_office_hours"), _tool("hr-records___get_employee")
+
+    @pytest.fixture(autouse=True)
+    def _sources(self, handler_mod, monkeypatch):
+        handler_mod._mcp_tools.clear()
+        handler_mod._mcp_tools.update({"jira": [self.JIRA], "wiki": [self.WIKI]})
+        monkeypatch.setattr(handler_mod, "_gateway_tools", lambda: [self.HOURS, self.HR])
+        yield
+        handler_mod._mcp_tools.clear()
+
+    def _names(self, handler_mod, allowed) -> list[str]:
+        cfg = {} if allowed is None else {"allowedTools": allowed}
+        return [t.tool_name for t in handler_mod._allowed_tools(cfg)]
+
+    def test_registered_before_allowed_tools_gets_every_tool(self, handler_mod):
+        assert self._names(handler_mod, None) == [
+            "create_issue", "search_wiki", "office-hours___get_office_hours", "hr-records___get_employee"]
+
+    def test_star_gets_every_tool(self, handler_mod):
+        assert len(self._names(handler_mod, ["*"])) == 4
+
+    def test_empty_list_gets_none(self, handler_mod):
+        assert self._names(handler_mod, []) == []
+
+    def test_only_the_named_server_and_target(self, handler_mod):
+        assert self._names(handler_mod, ["mcp:jira", "gateway:office-hours"]) == [
+            "create_issue", "office-hours___get_office_hours"]
+
+    def test_a_target_name_must_match_whole(self, handler_mod):
+        # "office" is not the office-hours target
+        assert self._names(handler_mod, ["gateway:office"]) == []
+
+    def test_an_unknown_server_gives_nothing(self, handler_mod):
+        assert self._names(handler_mod, ["mcp:gone"]) == []
+
+    def test_agent_is_built_with_only_its_tools(self, handler_mod, test_client):
+        result = MagicMock()
+        result.__str__ = lambda self: "ok"
+        result.metrics.accumulated_usage = {"inputTokens": 1, "outputTokens": 1}
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"):
+            MockAgent.return_value.return_value = result
+            test_client.post("/invocations", json={
+                "query": "test", "useCaseConfig": {"allowedTools": ["gateway:office-hours"]}})
+            tools = MockAgent.call_args.kwargs["tools"]
+        # search_knowledge_base, always given, then only the allowed target's tool
+        assert tools[1:] == [self.HOURS]

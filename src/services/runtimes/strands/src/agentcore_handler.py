@@ -25,9 +25,8 @@ MCP servers:
       "headers": {"Authorization": "${MCP_API_KEY}"}}]
   Header values of the form ${ENV_VAR} are expanded from the container environment
   at startup — use this to keep secrets out of config.
-  All servers are connected once at startup and their tools are made available to
-  every agent invocation.  If a server fails to connect the container still starts;
-  that server's tools are simply absent and the error is logged.
+  All servers are connected once at startup. If a server fails to connect the
+  container still starts; that server's tools are simply absent and the error is logged.
 
 AgentCore Gateway:
   Set AGENTCORE_GATEWAY_ID to connect to that Gateway's MCP endpoint as well, signing
@@ -36,6 +35,13 @@ AgentCore Gateway:
   read at startup and again when an agent runs: every 30 seconds while there are no
   tools (the Gateway or its targets may still be starting), and every 5 minutes after,
   so tools added to the Gateway reach agents without a restart.
+
+Tools per use case:
+  An agent gets search_knowledge_base and only the tools its use case's
+  allowedTools names: "mcp:<server name>" for an MCP server's tools and
+  "gateway:<target name>" for a Gateway target's (Gateway tools are named
+  "<target>___<tool>"). ["*"] gives every tool and [] none. A use case
+  registered before allowedTools existed has no such field and gets every tool.
 """
 import json
 import logging
@@ -79,8 +85,9 @@ _FAILOVER_ERRORS = frozenset({
 _PROMPT_CACHE_SECONDS = 300
 _prompt_cache: dict[str, tuple[str, float]] = {}
 
-# MCP state — populated once at container startup, shared across all requests
-_mcp_tools: list = []
+# MCP state — each server's tools by server name, populated once at container
+# startup and shared across all requests
+_mcp_tools: dict[str, list] = {}
 _active_mcp_clients: list[MCPClient] = []
 
 # Gateway state — the session and its tools, re-read while agents run (_gateway_tools)
@@ -119,7 +126,7 @@ def _connect_mcp_servers() -> None:
             client.__enter__()
             tools = client.list_tools_sync()
             _active_mcp_clients.append(client)
-            _mcp_tools.extend(tools)
+            _mcp_tools[name] = tools
             logger.info("mcp_server_connected server=%s tool_count=%d", name, len(tools))
         except Exception:
             logger.exception("mcp_server_connection_failed server=%s", name)
@@ -204,6 +211,32 @@ def _gateway_tools() -> list:
     if _gateway["listed_at"] is None or time.monotonic() - _gateway["listed_at"] >= wait:
         _refresh_gateway_tools()
     return _gateway["tools"]
+
+
+# allowedTools values: every tool, a Gateway target's tools, an MCP server's tools
+EVERY_TOOL     = "*"
+GATEWAY_PREFIX = "gateway:"
+MCP_PREFIX     = "mcp:"
+# A Gateway names each tool "<target>___<tool>"
+_TARGET_SEPARATOR = "___"
+
+
+def _gateway_target(tool) -> str:
+    return str(getattr(tool, "tool_name", "")).split(_TARGET_SEPARATOR, 1)[0]
+
+
+def _allowed_tools(use_case_cfg: dict) -> list:
+    """The MCP and Gateway tools the use case's allowedTools lets its agent use."""
+    allowed = use_case_cfg.get("allowedTools")
+    if allowed is None or EVERY_TOOL in allowed:
+        # None: registered before allowedTools existed, so it keeps every tool
+        return [t for tools in _mcp_tools.values() for t in tools] + _gateway_tools()
+    servers = [a[len(MCP_PREFIX):] for a in allowed if a.startswith(MCP_PREFIX)]
+    targets = {a[len(GATEWAY_PREFIX):] for a in allowed if a.startswith(GATEWAY_PREFIX)}
+    chosen = [t for server in servers for t in _mcp_tools.get(server, [])]
+    if targets:
+        chosen += [t for t in _gateway_tools() if _gateway_target(t) in targets]
+    return chosen
 
 
 def _close_gateway() -> None:
@@ -358,11 +391,15 @@ async def invocations(request: Request) -> JSONResponse:
 
         retrieved: list[dict] = []
 
+        tools = _allowed_tools(use_case_cfg)
+        logger.info("agent_tools use_case=%s tools=%s", event.get("useCaseId"),
+                    ",".join(sorted(str(getattr(t, "tool_name", "?")) for t in tools)) or "none")
+
         def run(model: str):
             retrieved.clear()
             agent = Agent(
                 model=BedrockModel(model_id=model, **model_kwargs),
-                tools=[_search_tool(use_case_cfg, retrieved, rag_top_k), *_mcp_tools, *_gateway_tools()],
+                tools=[_search_tool(use_case_cfg, retrieved, rag_top_k), *tools],
                 system_prompt=system_prompt,
             )
             return agent(query)

@@ -1018,3 +1018,28 @@ describe('example AgentCore Gateway', () => {
     expect(Object.keys(t.findResources('AWS::BedrockAgentCore::Gateway'))).toHaveLength(0);
   });
 });
+
+describe('AcceleratorOrchestrationStack: tool sources for allowedTools', () => {
+  const registry = (template: Template) => Object.values(template.findResources('AWS::Lambda::Function', {
+    Properties: { FunctionName: 'accelerator-use-case-registry' },
+  }))[0] as any;
+  const statements = (template: Template): any[] => Object.values(template.findResources('AWS::IAM::Policy'))
+    .flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+
+  it('gives the registry the Gateway ID and MCP server names, and lets it list the targets', () => {
+    const template = build({
+      agentcoreGatewayId: 'tools-abc123',
+      mcpServers: [{ name: 'jira', url: 'https://jira.example.com/sse' }],
+    });
+    const env = registry(template).Properties.Environment.Variables;
+    expect(env.AGENTCORE_GATEWAY_ID).toBe('tools-abc123');
+    expect(env.MCP_SERVER_NAMES).toBe('["jira"]');
+    const list = statements(template).find((st) => st.Sid === 'ListGatewayTargets');
+    expect(list.Action).toBe('bedrock-agentcore:ListGatewayTargets');
+    expect(JSON.stringify(list.Resource)).toContain('gateway/tools-abc123');
+  });
+
+  it('grants no Gateway listing without a Gateway', () => {
+    expect(statements(build()).find((st) => st.Sid === 'ListGatewayTargets')).toBeUndefined();
+  });
+});
