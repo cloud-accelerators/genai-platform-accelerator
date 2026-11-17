@@ -711,10 +711,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     if (fo.s3VectorBucketArn) {
       ingestionFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
     }
-    // Scanned PDFs, which have no text layer, are read with Textract OCR
+    // Scanned PDFs, which have no text layer, are read with Textract's asynchronous
+    // text detection, which reads any number of pages (and reads the PDF from S3
+    // with this role's permissions)
     ingestionFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "TextractOcr",
-      actions: ["textract:DetectDocumentText"],
+      actions: ["textract:StartDocumentTextDetection", "textract:GetDocumentTextDetection"],
       resources: ["*"],
     }));
     ingestionFn.addToRolePolicy(new iam.PolicyStatement({

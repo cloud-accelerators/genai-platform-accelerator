@@ -93,7 +93,19 @@ aws s3 cp ./hr-docs/ \
   --recursive
 ```
 
-The ingestion Lambda triggers automatically on upload — it chunks, embeds (Titan Embed Text v2), and indexes into the configured vector store. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
+The ingestion Lambda triggers automatically on upload — it chunks, embeds (Titan Embed Text v2), and indexes into the configured vector store.
+
+With OpenSearch Serverless or S3 Vectors, the ingestion Lambda reads these file types:
+
+| Type | How it's read |
+|---|---|
+| PDF (`.pdf`) | Its text layer. A scanned PDF, with almost no text, is read with Amazon Textract, however many pages it has |
+| Word (`.docx`) | Its paragraphs. The older `.doc` format isn't read; save it as `.docx` |
+| HTML (`.html`, `.htm`) | The page's readable text, without its scripts and styles |
+| CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas |
+| Text and Markdown (`.txt`, `.md`) | As UTF-8 text |
+
+Any other file fails to ingest. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
 
 **2. Write your system prompt**
 

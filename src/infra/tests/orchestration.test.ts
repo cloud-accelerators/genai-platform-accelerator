@@ -216,7 +216,9 @@ describe('AcceleratorOrchestrationStack', () => {
     });
 
     test('ingestion can call Textract for scanned PDFs, and pre-validation, which never does, cannot', () => {
-      expect(actions('accelerator-ingestion')).toContain('textract:DetectDocumentText');
+      expect(actions('accelerator-ingestion')).toEqual(expect.arrayContaining(
+        ['textract:StartDocumentTextDetection', 'textract:GetDocumentTextDetection']));
+      expect(actions('accelerator-ingestion')).not.toContain('textract:DetectDocumentText');
       expect(actions('accelerator-pre-validation').filter(a => a.startsWith('textract:'))).toEqual([]);
     });
 
