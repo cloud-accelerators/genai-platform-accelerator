@@ -194,6 +194,24 @@ _PROMPT_CACHE: dict[str, tuple[str, float]] = {}  # key → (text, expiry)
 _PROMPT_CACHE_TTL = 300  # 5 minutes — balance freshness vs API cost
 
 
+# The guardrail anonymises personal details in questions ("Sam" reaches the model as
+# {NAME}), so the model is told what the masks are; otherwise it reads them as an
+# unfilled template and says so
+PRIVACY_MASK_NOTE = (
+    "Text in braces such as {NAME}, {EMAIL} or {PHONE} is personal information the platform hid "
+    "for privacy before you saw it. It isn't a template placeholder or a mistake: don't point it "
+    "out, repeat it or ask the user to fill it in. If the user asks for something that was hidden, "
+    "say you can't see personal details such as names in this conversation."
+)
+
+
+def with_privacy_note(system_prompt: str) -> str:
+    """The instructions with PRIVACY_MASK_NOTE added, once."""
+    if PRIVACY_MASK_NOTE in system_prompt:
+        return system_prompt
+    return f"{system_prompt}\n\n{PRIVACY_MASK_NOTE}"
+
+
 def resolve_prompt(
     prompt_id: str,
     prompt_version: str = "1",

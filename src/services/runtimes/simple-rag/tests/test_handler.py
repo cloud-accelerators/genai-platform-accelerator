@@ -201,3 +201,13 @@ def test_handler_uses_sync_path_when_streaming_disabled(monkeypatch):
         handler.handler(_event(streaming=False), _ctx())
     mock_sync.assert_called_once()
     mock_stream.assert_not_called()
+
+
+def test_instructions_explain_the_guardrail_s_privacy_masks(monkeypatch):
+    # Without it the model reads {NAME} as an unfilled template and tells the user so
+    import handler
+    from utils import PRIVACY_MASK_NOTE
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)
+    with patch("handler.invoke_model", return_value=MODEL_RESPONSE) as invoke:
+        handler.handler(_event(), _ctx())
+    assert invoke.call_args.kwargs["system_prompt"].endswith(PRIVACY_MASK_NOTE)

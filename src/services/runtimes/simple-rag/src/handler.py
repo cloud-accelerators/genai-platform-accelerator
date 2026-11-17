@@ -28,6 +28,7 @@ from utils import (
     metrics,
     resolve_prompt,
     tracer,
+    with_privacy_note,
 )
 
 _lambda_client = get_lambda_client()
@@ -106,6 +107,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         ) or use_case_cfg.get("systemPrompt") or DEFAULT_SYSTEM_PROMPT
     else:
         system_prompt = use_case_cfg.get("systemPrompt") or DEFAULT_SYSTEM_PROMPT
+    system_prompt = with_privacy_note(system_prompt)
 
     logger.append_keys(request_id=request_id, runtime="simple-rag",
                        index=index_name, history_turns=len(history)//2)

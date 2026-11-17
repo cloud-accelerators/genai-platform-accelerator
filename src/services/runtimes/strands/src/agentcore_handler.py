@@ -333,6 +333,17 @@ def _managed_prompt(prompt_id: str, version: str, variables: dict) -> str | None
     return template
 
 
+# The guardrail anonymises personal details in questions ("Sam" reaches the model as
+# {NAME}), so the agent is told what the masks are; the same as PRIVACY_MASK_NOTE in
+# the shared utils, which this container doesn't have
+PRIVACY_MASK_NOTE = (
+    "Text in braces such as {NAME}, {EMAIL} or {PHONE} is personal information the platform hid "
+    "for privacy before you saw it. It isn't a template placeholder or a mistake: don't point it "
+    "out, repeat it or ask the user to fill it in. If the user asks for something that was hidden, "
+    "say you can't see personal details such as names in this conversation."
+)
+
+
 def _system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dict | None = None) -> str:
     """The agent's instructions: the use case's managed prompt, else its systemPrompt, else a default."""
     event = event or {}
@@ -346,6 +357,7 @@ def _system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dic
         "Always cite your sources. "
         "If the answer is not in the knowledge base, say so clearly."
     )
+    base = f"{base}\n\n{PRIVACY_MASK_NOTE}"
     if long_term_memories:
         memory_block = "\n".join(f"- {m}" for m in long_term_memories)
         return (f"{base}\n\nWhat earlier conversations show about this user and how they like answers. "
