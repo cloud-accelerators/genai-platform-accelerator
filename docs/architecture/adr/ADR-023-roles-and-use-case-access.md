@@ -181,6 +181,24 @@ Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCI
 - **The CDK use case constructs require `allowedGroups` too**, and the example use cases set `["*"]`.
 - **Tools aren't limited per use case yet (FR-115).** Until they are, a tool in the shared Strands container is open to the users of every use case that runs there.
 
+**Update (17-11-2026): tools per use case (FR-115).** Use case access would leak through tools: an HR-records tool in the shared Strands container could be used by anyone who can ask any agent there. So each agent in the shared container now names its tools in `allowedTools`, designed to work exactly like `allowedGroups`, so administrators learn one rule:
+
+| Question | `allowedGroups` | `allowedTools` |
+|---|---|---|
+| How many fields | One list | One list |
+| Required on new registrations | Yes | Yes, for an agent in the shared container, including when a change moves one there |
+| Everything, on purpose | `["*"]` | `["*"]`: every tool, including tools added later |
+| Nothing | Not allowed | `[]`: only the knowledge base search |
+| Use cases registered before it | Open | Every tool, until an administrator sets it |
+| Removable with `null` | No | No |
+| Pipelines | Checked on every step | Each step uses its own |
+
+- **Entries name a source, not a tool:** `"gateway:<target name>"` for every tool of a target of the deployment's AgentCore Gateway, `"mcp:<server name>"` for a server in `mcpServers`. That matches how tools are added, and a tool added to an allowed target is included with no registry change. Naming single tools was rejected: it breaks silently when a target renames a tool, and grows with every tool.
+- **One field with prefixes**, not separate `gatewayTargets` and `mcpServers` fields. With two, a use case setting only one would leave the other's meaning unclear (every tool, as for an old record, or none), and `["*"]` would need setting twice. The prefixes are the only prefixed values in the registry; they keep a Gateway target and an MCP server of the same name apart.
+- **The registry refuses a name the deployment doesn't have**, read from the Gateway's targets and the `mcpServers` names, so a typo can't silently give an agent nothing. The admin console offers the same list. If the targets can't be listed, names are accepted and a warning logged, so an outage doesn't block administrators. `mcpServers` names must now be unique.
+- **The container applies it**, when it builds each agent: a Gateway names each tool `<target>___<tool>`, so it keeps a tool when its target is named. The knowledge base search is the use case's own, so it's always given.
+- **Agents in their own Lambda aren't covered**: their tools are in their code. Other runtimes don't use tools, so the field is required only where it applies.
+
 ## Consequences
 
 **Positive:**

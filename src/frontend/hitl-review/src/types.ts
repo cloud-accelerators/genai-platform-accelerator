@@ -44,6 +44,8 @@ export interface Choices {
   models?: Choice[];
   prompts?: Choice[];
   agentFunctions?: Choice[];
+  /** allowedTools entries: the Gateway's targets (gateway:<name>) and MCP servers (mcp:<name>) */
+  toolSources?: Choice[];
 }
 
 /** The runtimes a use case can run on. */
@@ -75,6 +77,12 @@ export interface UseCase {
    * signed-in user. Left out only by use cases registered before it existed, which are open.
    */
   allowedGroups?: string[];
+  /**
+   * Administrators only, for an agent in the shared Strands container: the tools it may use,
+   * as gateway:<target> and mcp:<server> entries, ["*"] for every tool or [] for none. Left out
+   * only by agents registered before it existed, which have every tool.
+   */
+  allowedTools?: string[];
   active?: boolean;
   createdAt?: string;
   createdBy?: string;

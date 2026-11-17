@@ -200,6 +200,8 @@ Stacks with nothing to change are skipped quickly. To deploy only the stacks the
 
 **Updating a deployment from before use case access:** use cases already registered have no `allowedGroups`, so they stay open to everyone signed in, as before. After deploying Orchestration, decide who should ask each one and set its `allowedGroups`, in the admin console's **Who can ask it** choice or with `PUT /registry/{useCaseId}`; creating the groups first ([Groups for use case access](../runbooks/managing-users.md#groups-for-use-case-access)). Every new registration must now include `allowedGroups`, so add it to scripts and applications that call `POST /registry`, and to your CDK use case constructs, which won't synth without it. Administrators no longer reach a restricted use case by their role: add them to one of its groups if they need to ask it.
 
+**Updating a deployment from before tools per use case:** agents in the shared Strands container already registered have no `allowedTools`, so they keep every tool from the AgentCore Gateway and `mcpServers`, as before. After deploying Orchestration, set each one's tools, in the admin console's **Tools it may use** choice or with `PUT /registry/{useCaseId}`: `[]` for an agent that only searches its documents, or the targets and servers it needs ([tools per use case](../security.md#tools-per-use-case)). Every new agent in the shared container must now include `allowedTools`, so add it to scripts that call `POST /registry`, and to `StrandsUseCase` constructs without `handlerPath`, which won't synth without it. Give each server in `mcpServers` its own `name`: the synth refuses two with the same name.
+
 Re-run the system tests after any update.
 
 ---

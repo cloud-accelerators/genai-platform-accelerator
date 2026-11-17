@@ -34,6 +34,13 @@ def _isolate_handler():
 
 
 @pytest.fixture(autouse=True)
+def tool_sources(monkeypatch):
+    """The deployment's Gateway and MCP servers, set per test so they don't reach other Lambdas' tests."""
+    monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "gw-1")
+    monkeypatch.setenv("MCP_SERVER_NAMES", '["jira"]')
+
+
+@pytest.fixture(autouse=True)
 def circuit_breaker(monkeypatch):
     """The circuit breaker's AppConfig flags, as the registry reads them for its defaults."""
     flags = {"activeModel": "eu.anthropic.claude-sonnet-4-6", "enableLlmJudge": True}
@@ -73,7 +80,11 @@ def _aws_clients() -> dict:
     tagging.get_resources.return_value = {"ResourceTagMappingList": [
         {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:accelerator-research-assistant"},
         {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:other-app-agent"}]}
-    return {"bedrock": bedrock, "bedrock-agent": prompts, "resourcegroupstaggingapi": tagging}
+    gateway = MagicMock()
+    gateway.list_gateway_targets.return_value = {"items": [
+        {"targetId": "T1", "name": "office-hours", "description": "Opening hours", "status": "READY"}]}
+    return {"bedrock": bedrock, "bedrock-agent": prompts, "resourcegroupstaggingapi": tagging,
+            "bedrock-agentcore-control": gateway}
 
 
 @pytest.fixture(autouse=True)

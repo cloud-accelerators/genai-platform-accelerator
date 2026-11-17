@@ -534,8 +534,8 @@ Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers to connect at container startup. Used alongside a Gateway when `agentcoreGatewayId` is set |
-| `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | An [AgentCore Gateway](architecture/agentcore.md#agentcore-gateway)'s ID. The container connects to it, signing in with its runtime role, and gives agents its tools alongside `mcpServers`, re-reading them every 5 minutes. The Gateway must use IAM inbound authorization |
+| `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers to connect at container startup. Used alongside a Gateway when `agentcoreGatewayId` is set. An agent gets a server's tools when its use case's `allowedTools` names it (`mcp:<name>`) or is `["*"]` |
+| `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | An [AgentCore Gateway](architecture/agentcore.md#agentcore-gateway)'s ID. The container connects to it, signing in with its runtime role, and gives each agent the tools of the targets its use case's `allowedTools` names (`gateway:<target name>`), alongside `mcpServers`, re-reading them every 5 minutes. The Gateway must use IAM inbound authorization |
 | `exampleGateway` | boolean | `false` | Global (Strands AgentCore Runtime) | Create an example Gateway with IAM inbound authorization and one Lambda tool, `get_office_hours`, and give it to the container. For dev and test deployments: it shows an agent using a Gateway tool, and the system tests use it. Can't be combined with `agentcoreGatewayId` |
 | `agentcoreTracingEnabled` | boolean | `false` | Global (Strands AgentCore Runtime) | Send the Runtime's traces to X-Ray, viewable in CloudWatch. Needs CloudWatch Transaction Search enabled once per account and Region first (see below); without it the Orchestration deploy fails with "X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination". The Lambdas' own X-Ray tracing doesn't depend on this. |
 
@@ -543,7 +543,7 @@ Each `McpServerConfig` entry:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | Yes | Display name used in logs and metrics |
+| `name` | string | Yes | The server's name, unique among `mcpServers`: shown in logs, and how a use case's `allowedTools` names it (`mcp:<name>`). Renaming a server takes it away from the use cases that name it until they're changed |
 | `url` | string | Yes | SSE endpoint URL. It must be reachable from where the AgentCore Runtime runs: through the VPC's egress, such as a NAT, with `agentcoreInVpc: true`, or over the internet with `false` |
 | `headers` | object | No | HTTP headers sent on every request. Values of the form `${ENV_VAR}` are expanded from the container environment at startup — use this to keep secrets out of config files |
 

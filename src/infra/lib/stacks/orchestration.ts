@@ -538,6 +538,19 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }
     const gatewayId = config.agentcoreGatewayId ?? exampleGateway?.gatewayId ?? "";
 
+    // The registry offers the Gateway's targets and the MCP servers as allowedTools
+    // choices, and refuses names that aren't among them
+    useCaseRegistryFn.addEnvironment("AGENTCORE_GATEWAY_ID", gatewayId);
+    useCaseRegistryFn.addEnvironment("MCP_SERVER_NAMES",
+      JSON.stringify((config.mcpServers ?? []).map((s) => s.name)));
+    if (gatewayId) {
+      useCaseRegistryFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "ListGatewayTargets",
+        actions: ["bedrock-agentcore:ListGatewayTargets"],
+        resources: [`arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${gatewayId}`],
+      }));
+    }
+
     // ── AgentCore Runtime: Strands agent (preferred path) ────────────────────
     // Strands use cases without their own agent Lambda (strandsAgentFunctionName)
     // run here. cdk deploy builds the container from src/services/runtimes/strands

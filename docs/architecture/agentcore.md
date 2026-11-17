@@ -117,7 +117,7 @@ The model decides which tools to call, and may call several, or the same one mor
 
 ### Which agents get the tools
 
-The Gateway's tools, and those of any `mcpServers`, go to every `strands` use case that runs in the **shared container**, alongside its knowledge base search. An agent that runs in **its own Lambda** (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`, gets only the tools in its code. To give it a Gateway's tools, connect to the Gateway from that code.
+An agent in the **shared container** gets the tools its use case's `allowedTools` names, alongside its knowledge base search: `"gateway:<target name>"` for all the tools of a Gateway target, `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]` for none ([tools per use case](../security.md#tools-per-use-case)). The Gateway names each tool `<target name>___<tool name>`, which is how the container tells which target a tool belongs to. An agent that runs in **its own Lambda** (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`, gets only the tools in its code. To give it a Gateway's tools, connect to the Gateway from that code.
 
 With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
 
@@ -132,6 +132,7 @@ curl -sS -X POST "${API}/registry" \
     "useCaseId": "help-desk-hours",
     "runtime": "strands",
     "allowedGroups": ["*"],
+    "allowedTools": ["gateway:office-hours"],
     "enableLlmJudge": false,
     "enableSemanticCache": false,
     "systemPrompt": "For questions about when a help desk is open, call the office hours tool and answer with the hours it returns."

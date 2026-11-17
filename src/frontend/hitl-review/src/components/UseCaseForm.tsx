@@ -37,10 +37,18 @@ interface FormState {
   groups: string;
   /** Whether the record has allowedGroups; a use case registered before it existed hasn't, and is open. */
   accessSaved: boolean;
+  /** An agent in the shared container: every tool, or only those in `toolText`. */
+  tools: 'every' | 'chosen';
+  /** The allowedTools entries chosen, such as gateway:office-hours, separated by commas. */
+  toolText: string;
+  /** Whether the record has allowedTools; an agent registered before it existed hasn't, and has every tool. */
+  toolsSaved: boolean;
 }
 
 /** The allowedGroups value that opens a use case to every signed-in user. */
 const EVERY_CALLER = '*';
+/** The allowedTools value that gives an agent every tool. */
+const EVERY_TOOL = '*';
 
 function fromUseCase(uc: Partial<UseCase>): FormState {
   return {
@@ -63,7 +71,17 @@ function fromUseCase(uc: Partial<UseCase>): FormState {
       : (uc.useCaseId ? 'everyone' : 'groups'),
     groups: (uc.allowedGroups ?? []).filter(g => g !== EVERY_CALLER).join(', '),
     accessSaved: Boolean(uc.allowedGroups),
+    // A new agent starts with no tools, so it gets one only when someone chooses it
+    tools: uc.allowedTools ? (uc.allowedTools.includes(EVERY_TOOL) ? 'every' : 'chosen')
+      : (uc.useCaseId ? 'every' : 'chosen'),
+    toolText: (uc.allowedTools ?? []).filter(t => t !== EVERY_TOOL).join(', '),
+    toolsSaved: Boolean(uc.allowedTools),
   };
+}
+
+/** Whether the form's use case is an agent in the shared Strands container, where allowedTools applies. */
+function inContainer(form: FormState): boolean {
+  return form.basics.runtime === 'strands' && form.agentPlace === 'container';
 }
 
 const EMPTY = fromUseCase({});
@@ -82,6 +100,7 @@ function structured(form: FormState): Record<string, unknown> {
     }),
     ...(form.basics.runtime === 'pipeline' && { pipeline: form.steps }),
     allowedGroups: form.access === 'everyone' ? [EVERY_CALLER] : tagList(form.groups),
+    ...(inContainer(form) && { allowedTools: form.tools === 'every' ? [EVERY_TOOL] : tagList(form.toolText) }),
   };
 }
 
@@ -105,6 +124,12 @@ function problem(form: FormState): string | null {
   if (form.access === 'groups' && tagList(form.groups).includes(EVERY_CALLER)) {
     return `"${EVERY_CALLER}" isn't a group name: choose everyone signed in instead.`;
   }
+  if (inContainer(form) && form.tools === 'chosen') {
+    const entries = tagList(form.toolText);
+    if (entries.includes(EVERY_TOOL)) return `"${EVERY_TOOL}" isn't a tool source: choose every tool instead.`;
+    const odd = entries.find(t => !/^(gateway|mcp):.+/.test(t));
+    if (odd) return `"${odd}" isn't a tool source: use gateway:<target name> or mcp:<server name>.`;
+  }
   return null;
 }
 
@@ -124,6 +149,7 @@ function createBody(form: FormState): UseCase {
   if (chosen.strandsAgentFunctionName) body.strandsAgentFunctionName = chosen.strandsAgentFunctionName;
   if (chosen.pipeline) body.pipeline = chosen.pipeline;
   body.allowedGroups = chosen.allowedGroups;
+  if (chosen.allowedTools) body.allowedTools = chosen.allowedTools;
   return body as UseCase;
 }
 
@@ -151,6 +177,8 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
   }
   // Saving one registered before allowedGroups existed records who can ask it
   if (!loaded.accessSaved) body.allowedGroups = now.allowedGroups;
+  // And for an agent registered before allowedTools existed, which tools it may use
+  if (!loaded.toolsSaved && now.allowedTools) body.allowedTools = now.allowedTools;
   return body;
 }
 
@@ -277,6 +305,22 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
     setForm(f => ({ ...f, steps: f.steps.map((s, i) => (i === index ? { ...s, ...change } : s)) }));
   }
 
+  const chosenTools = tagList(form.toolText);
+  // The deployment's tool sources, and any saved one it no longer has, so it can be unticked
+  const toolOptions: Choice[] = [
+    ...(choices.toolSources ?? []),
+    ...chosenTools.filter(t => !(choices.toolSources ?? []).some(c => c.id === t))
+      .map(t => ({ id: t, name: `${t} (not found in this deployment)` })),
+  ];
+
+  function toggleTool(id: string) {
+    setForm(f => {
+      const now = tagList(f.toolText);
+      const next = now.includes(id) ? now.filter(t => t !== id) : [...now, id];
+      return { ...f, toolText: next.join(', ') };
+    });
+  }
+
   function addStep() {
     setForm(f => ({ ...f, steps: [...f.steps, { stepId: `step-${f.steps.length + 1}`, useCaseId: '', description: '' }] }));
   }
@@ -383,7 +427,7 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
               <label className="choice">
                 <input type="radio" name="agent-place" checked={form.agentPlace === 'container'} disabled={saving}
                   onChange={() => setForm(f => ({ ...f, agentPlace: 'container' }))} />
-                The shared Strands container, with the deployment's tools
+                The shared Strands container
               </label>
               <label className="choice">
                 <input type="radio" name="agent-place" checked={form.agentPlace === 'lambda'} disabled={saving}
@@ -399,6 +443,50 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
                   placeholder="genai-accelerator-research-assistant"
                   onChange={e => setForm(f => ({ ...f, agentFunctionName: e.target.value }))} />
               ))}
+            </fieldset>
+          )}
+
+          {inContainer(form) && (
+            <fieldset className="form-group" aria-label="Tools it may use">
+              <legend>Tools it may use</legend>
+              {!isNew && !form.toolsSaved && (
+                <p className="section-note">
+                  Registered before agents said which tools they use, so it has every tool. Saving records your
+                  choice.
+                </p>
+              )}
+              <label className="choice">
+                <input type="radio" name="tools" checked={form.tools === 'every'} disabled={saving}
+                  onChange={() => setForm(f => ({ ...f, tools: 'every' }))} />
+                Every tool the deployment has, including ones added later
+              </label>
+              <label className="choice">
+                <input type="radio" name="tools" checked={form.tools === 'chosen'} disabled={saving}
+                  onChange={() => setForm(f => ({ ...f, tools: 'chosen' }))} />
+                Only these
+              </label>
+              {form.tools === 'chosen' && (choices.toolSources ? (
+                <>
+                  {toolOptions.map(option => (
+                    <label className="choice" key={option.id}>
+                      <input type="checkbox" checked={chosenTools.includes(option.id)} disabled={saving}
+                        onChange={() => toggleTool(option.id)} />
+                      {option.name}{option.description ? ` — ${option.description}` : ''}
+                    </label>
+                  ))}
+                  {toolOptions.length === 0 && (
+                    <p className="section-note">The deployment has no Gateway targets or MCP servers.</p>
+                  )}
+                </>
+              ) : (
+                <input aria-label="Tools it may use" value={form.toolText} disabled={saving}
+                  placeholder="gateway:office-hours, mcp:jira"
+                  onChange={e => setForm(f => ({ ...f, toolText: e.target.value }))} />
+              ))}
+              <p className="section-note">
+                The knowledge base search is always available. Choose none for an agent that only answers from its
+                documents or the model's own knowledge.
+              </p>
             </fieldset>
           )}
 

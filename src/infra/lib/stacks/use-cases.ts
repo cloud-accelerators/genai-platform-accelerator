@@ -248,6 +248,8 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         "from your own knowledge, clearly and briefly. Don't search the knowledge base.",
         "For questions about this organisation's own policies, say to ask the HR Assistant instead.",
       ].join(" "),
+      // It answers from the model's own knowledge, so it needs no Gateway or MCP tools
+      allowedTools: [],
       enableLlmJudge:      false,
       enableSemanticCache: false,
 

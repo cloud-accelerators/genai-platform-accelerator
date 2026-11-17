@@ -157,6 +157,14 @@ describe('checkGatewaySettings', () => {
     expect(() => checkGatewaySettings({ exampleGateway: true, agentcoreGatewayId: 'tools-abc123' }))
       .toThrow(/not both/);
   });
+
+  // Use cases name MCP servers in allowedTools ("mcp:<name>"), so names must tell them apart
+  it('refuses two MCP servers with the same name, or one without a name', () => {
+    const server = (name: string) => ({ name, url: `https://${name || 'x'}.example.com/sse` });
+    expect(() => checkGatewaySettings({ mcpServers: [server('jira'), server('wiki')] })).not.toThrow();
+    expect(() => checkGatewaySettings({ mcpServers: [server('jira'), server('jira')] })).toThrow(/named "jira"/);
+    expect(() => checkGatewaySettings({ mcpServers: [server('')] })).toThrow(/needs a name/);
+  });
 });
 
 describe('accessSettings', () => {

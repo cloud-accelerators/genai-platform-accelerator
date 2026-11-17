@@ -43,6 +43,7 @@ const PIPELINE: UseCase = {
 };
 const AGENT: UseCase = {
   useCaseId: 'general-assistant', displayName: 'General Assistant', runtime: 'strands', allowedGroups: ['hr-staff'],
+  allowedTools: [],
 };
 
 describe('UseCaseList', () => {
@@ -205,7 +206,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
     fireEvent.click(await screen.findByLabelText(/shared strands container/i));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith(
-      'general-assistant', { strandsAgentFunctionName: '' }));
+      'general-assistant', { strandsAgentFunctionName: '', allowedTools: [] }));
   });
 
   it('builds a pipeline from registered use cases, leaving pipelines out of the choices', async () => {
@@ -565,5 +566,110 @@ describe('Who can ask a use case', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant',
       { displayName: 'HR', allowedGroups: ['*'] }));
+  });
+});
+
+describe('Tools an agent may use', () => {
+  const showToast = vi.fn();
+  const onDone = vi.fn();
+  const CHOICES = {
+    toolSources: [
+      { id: 'gateway:office-hours', name: 'Gateway: office-hours', description: 'Opening hours' },
+      { id: 'mcp:jira', name: 'MCP: jira', description: '' },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue(
+      { useCases: [HR, PIPELINE, AGENT], defaults: DEFAULTS, choices: CHOICES });
+    vi.mocked(createUseCase).mockResolvedValue(HR);
+    vi.mocked(updateUseCase).mockResolvedValue({});
+  });
+
+  async function newAgent() {
+    render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'new-agent' } });
+    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'strands' } });
+    await screen.findByLabelText(/Gateway: office-hours/);
+  }
+
+  async function edit(useCase: UseCase) {
+    vi.mocked(getUseCase).mockResolvedValue(useCase);
+    render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
+    await screen.findByLabelText(/display name/i);
+  }
+
+  it('gives a new agent no tools until some are chosen', async () => {
+    await newAgent();
+    expect(screen.getByLabelText(/^only these$/i)).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
+      { useCaseId: 'new-agent', allowedGroups: ['*'], runtime: 'strands', allowedTools: [] }));
+  });
+
+  it('registers an agent with the tools ticked', async () => {
+    await newAgent();
+    fireEvent.click(screen.getByLabelText(/Gateway: office-hours/));
+    fireEvent.click(screen.getByLabelText(/MCP: jira/));
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(expect.objectContaining(
+      { allowedTools: ['gateway:office-hours', 'mcp:jira'] })));
+  });
+
+  it('registers an agent with every tool', async () => {
+    await newAgent();
+    fireEvent.click(screen.getByLabelText(/every tool the deployment has/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(expect.objectContaining({ allowedTools: ['*'] })));
+  });
+
+  it('asks nothing about tools for an agent in its own Lambda or another runtime', async () => {
+    await newAgent();
+    fireEvent.click(screen.getByLabelText(/its own agent lambda/i));
+    expect(screen.queryByLabelText(/Gateway: office-hours/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'simple-rag' } });
+    expect(screen.queryByRole('group', { name: 'Tools it may use' })).not.toBeInTheDocument();
+  });
+
+  it('changes an agent\'s tools', async () => {
+    await edit({ ...AGENT, allowedTools: ['mcp:jira'] });
+    expect(screen.getByLabelText(/MCP: jira/)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/MCP: jira/));
+    fireEvent.click(screen.getByLabelText(/Gateway: office-hours/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith(
+      'general-assistant', { allowedTools: ['gateway:office-hours'] }));
+  });
+
+  it('shows a saved tool source the deployment no longer has, so it can be unticked', async () => {
+    await edit({ ...AGENT, allowedTools: ['gateway:retired'] });
+    expect(screen.getByLabelText(/gateway:retired \(not found in this deployment\)/)).toBeChecked();
+  });
+
+  it('records every tool when an agent registered before allowedTools is saved', async () => {
+    const { allowedTools: _, ...registeredBefore } = AGENT;
+    await edit(registeredBefore);
+    expect(screen.getByText(/registered before agents said which tools they use/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/every tool the deployment has/i)).toBeChecked();
+    fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'General' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('general-assistant',
+      { displayName: 'General', allowedTools: ['*'] }));
+  });
+
+  it('takes tool sources as text when the registry couldn\'t list them', async () => {
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS, choices: {} });
+    await edit(AGENT);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tools it may use' }), { target: { value: 'office-hours' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(showToast).toHaveBeenCalledWith(
+      '"office-hours" isn\'t a tool source: use gateway:<target name> or mcp:<server name>.', 'error');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tools it may use' }),
+      { target: { value: 'gateway:office-hours' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith(
+      'general-assistant', { allowedTools: ['gateway:office-hours'] }));
   });
 });

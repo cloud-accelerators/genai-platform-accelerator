@@ -35,7 +35,13 @@ Every request is checked in two places, and neither is the client app:
 
 **`["*"]` means everyone who can sign in**, so limit that too: with `cognito`, only users an administrator creates can sign in; with `oidc`, set your identity provider to let only assigned users sign in to the app (in Entra ID, "Assignment required"); with `iam`, any principal allowed `execute-api:Invoke` on the API is signed in, so set `userGroups` and list the allowed roles in `principalGroups`. `userGroups` limits the whole platform to its groups in any mode.
 
-**An agent's tools aren't limited per use case yet.** Every use case in the shared Strands container gets every tool from `mcpServers` and the AgentCore Gateway. Until tools can be limited per use case, don't give the shared container a tool that reaches data some users mustn't see: run that agent in its own Lambda, and restrict that use case.
+### Tools per use case
+
+**An agent gets only the tools its use case names.** Every agent in the shared Strands container says which tools it may use in `allowedTools`, the same way `allowedGroups` says who may ask it: `"gateway:<target name>"` for a target of the deployment's AgentCore Gateway, `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]` for none. The container builds each agent with only those tools, plus its knowledge base search. Without it, a tool added for one use case, such as one that reads HR records, could be used by anyone who can ask any other agent, and the limit `allowedGroups` puts on the HR use case could be bypassed.
+
+The field is required for an agent in the shared container, and the registry refuses a name the deployment doesn't have, so a typo can't silently give an agent no tools or the wrong ones. Give a tool that reaches restricted data its own Gateway target, name that target only on use cases limited to the users who may see the data, and keep `["*"]` for agents whose users may use every tool. `["*"]` includes targets added to the Gateway later.
+
+Agents registered before `allowedTools` existed keep every tool until an administrator sets it ([upgrading](guides/deployment.md)). An agent in its own Lambda gets only the tools in its code. Pipeline steps use their own `allowedTools`, so a pipeline can't give a step tools the step doesn't have.
 
 ### Who counts as one caller
 

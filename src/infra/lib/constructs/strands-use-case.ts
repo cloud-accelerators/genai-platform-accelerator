@@ -6,7 +6,8 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import {
-  accessAttributes, JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseAccessProps, UseCaseListingProps,
+  accessAttributes, JudgeGroundingMode, listingAttributes, registerUseCase, toolAttributes, UseCaseAccessProps,
+  UseCaseListingProps,
 } from "./use-case-registry-entry";
 import { bedrockModelResources } from "../bedrock-iam";
 import { partitionOf } from "../partition";
@@ -50,6 +51,15 @@ export interface StrandsUseCaseProps extends UseCaseListingProps, UseCaseAccessP
    * `handlerPath`). An agent with its own Lambda sets its instructions in its code.
    */
   systemPrompt?: string;
+
+  /**
+   * The tools the agent may use when it runs in the shared AgentCore Runtime container:
+   * `"gateway:<target name>"` for an AgentCore Gateway target's tools and
+   * `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]`
+   * for none. Required without `handlerPath`; an agent with its own Lambda has the tools
+   * in its code. `search_knowledge_base` is always given.
+   */
+  allowedTools?: string[];
 
   /**
    * Lambda handler entrypoint. Defaults to "src/handler.handler".
@@ -185,6 +195,10 @@ export class StrandsUseCase extends Construct {
     if (props.handlerPath && !(props.powertoolsLayer && props.sharedUtilsLayer)) {
       throw new Error("StrandsUseCase with handlerPath needs powertoolsLayer and sharedUtilsLayer");
     }
+    if (!props.handlerPath && props.allowedTools === undefined) {
+      throw new Error(`${props.useCaseId}: allowedTools is required for an agent in the shared AgentCore ` +
+        `Runtime container (no handlerPath): the tools it may use, ["*"] for every tool, or [] for none`);
+    }
     if (props.handlerPath) {
       this.lambdaFunction = this.createAgentFunction(props, fnName!);
     }
@@ -217,6 +231,7 @@ export class StrandsUseCase extends Construct {
 
     Object.assign(item, listingAttributes(props.useCaseId, props));
     Object.assign(item, accessAttributes(props.useCaseId, props));
+    if (props.allowedTools !== undefined) Object.assign(item, toolAttributes(props.useCaseId, props.allowedTools));
     registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 

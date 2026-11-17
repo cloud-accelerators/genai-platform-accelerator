@@ -42,6 +42,7 @@
     "allowedGroups": [
       "*"
     ],
+    "allowedTools": [],
     "knowledgeIndexName": "system-test",
     "enableSemanticCache": false,
     "systemPrompt": "Search the knowledge base before answering, and answer only from what it returns. If the answer is not there, say so."
@@ -85,9 +86,24 @@
     "allowedGroups": [
       "*"
     ],
+    "allowedTools": [
+      "gateway:office-hours"
+    ],
     "enableLlmJudge": false,
     "enableSemanticCache": false,
     "systemPrompt": "For questions about when a help desk is open, call the get_office_hours tool and answer with the hours it returns, exactly as given."
+  },
+  {
+    "useCaseId": "system-test-no-tools",
+    "displayName": "System test (agent without the Gateway tool)",
+    "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
+    "allowedTools": [],
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about when a help desk is open, call the get_office_hours tool and answer with the hours it returns, exactly as given. If you have no such tool, say you can't look the hours up."
   },
   {
     "useCaseId": "system-test-budget",
