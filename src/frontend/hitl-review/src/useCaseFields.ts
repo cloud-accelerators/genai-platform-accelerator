@@ -37,6 +37,14 @@ export interface FieldSpec {
   runtimes?: Runtime[];
   /** A setting that names an AWS resource: chosen by name from this list when the registry sends it. */
   choices?: keyof Choices;
+  /**
+   * Shown only when this says so, given the form's other values and the deployment's
+   * defaults: such as the cache match only while the cache is on. A hidden setting keeps
+   * its value; it's hidden because it has no effect.
+   */
+  shownWhen?: (values: Record<string, FieldValue>, defaults: Defaults | undefined) => boolean;
+  /** For a number: what 0 means, shown after it, such as "no cap". */
+  zeroMeans?: string;
 }
 
 /** The form's sections, in order. */
@@ -51,7 +59,20 @@ export const SECTIONS = [
 export type Section = (typeof SECTIONS)[number];
 
 const ANSWERING: Runtime[] = ['simple-rag', 'strands'];
-const DEFAULT = 'Deployment default';
+
+/** Whether a checkbox is ticked. */
+const ticked = (key: string) => (values: Record<string, FieldValue>) => values[key] === true;
+
+/** Whether a deployment-default-or-on-or-off setting comes out on. */
+function effectivelyOn(key: string, values: Record<string, FieldValue>, defaults: Defaults | undefined): boolean {
+  const value = values[key];
+  if (value === 'on') return true;
+  if (value === 'off') return false;
+  return defaults?.[key] !== false;
+}
+
+/** Whether a text setting is filled in. */
+const filled = (key: string) => (values: Record<string, FieldValue>) => String(values[key] ?? '').trim() !== '';
 
 /**
  * Every registry setting with its own input, apart from the ID, name,
@@ -60,36 +81,37 @@ const DEFAULT = 'Deployment default';
  */
 export const FIELDS: FieldSpec[] = [
   // Instructions
-  { key: 'systemPrompt', label: 'System prompt', kind: 'textarea', section: 'Instructions', runtimes: ANSWERING,
-    hint: 'The instructions the model follows. Not used when a Prompt Management prompt is set.',
-    placeholder: 'You are…' },
+  // The prompt comes first: choosing one hides the system prompt, which it replaces
   { key: 'promptId', label: 'Prompt Management prompt', kind: 'text', section: 'Instructions', runtimes: ANSWERING,
     choices: 'prompts',
-    hint: 'Instructions from Bedrock Prompt Management instead of the system prompt' },
+    hint: 'Instructions from Bedrock Prompt Management. Leave empty to write the instructions below.' },
   { key: 'promptVersion', label: 'Prompt version', kind: 'text', section: 'Instructions', runtimes: ANSWERING,
-    placeholder: '1' },
+    hint: 'Defaults to 1', shownWhen: filled('promptId') },
+  { key: 'systemPrompt', label: 'System prompt', kind: 'textarea', section: 'Instructions', runtimes: ANSWERING,
+    hint: 'The instructions the model follows', shownWhen: values => !filled('promptId')(values) },
 
   // Model
   { key: 'modelId', label: 'Model', kind: 'text', section: 'How it answers', runtimes: ANSWERING, choices: 'models',
-    hint: 'A Bedrock model or inference profile ID', placeholder: DEFAULT },
+    hint: 'A Bedrock model or inference profile ID' },
   { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
     choices: 'models',
-    hint: 'Tried when the model fails', placeholder: DEFAULT },
+    hint: 'Tried when the model fails' },
   { key: 'maxTokens', label: 'Longest answer (tokens)', kind: 'number', section: 'How it answers', runtimes: ANSWERING,
-    min: 1, step: 1, placeholder: DEFAULT },
+    min: 1, step: 1 },
 
   // Knowledge
   { key: 'knowledgeIndexName', label: 'Knowledge index', kind: 'text', section: 'Knowledge', runtimes: ANSWERING,
-    hint: 'Where its documents are kept and searched. Use cases that share documents can share an index.',
-    placeholder: 'The use case ID' },
+    hint: "Where its documents are kept and searched. Defaults to the use case's ID; use cases that share "
+      + 'documents can share an index.' },
   { key: 'vectorStoreBackend', label: 'Vector store', kind: 'select', section: 'Knowledge', runtimes: ANSWERING,
     hint: "A different backend from the deployment's; it must be one the deployment created",
-    options: [['', DEFAULT], ['s3vectors', 'S3 Vectors'], ['bedrock-kb', 'Bedrock Knowledge Base']] },
+    options: [['s3vectors', 'S3 Vectors'], ['bedrock-kb', 'Bedrock Knowledge Base']] },
+  // A Knowledge Base splits documents its own way
   { key: 'chunkStrategy', label: 'How documents are split', kind: 'select', section: 'Knowledge', runtimes: ANSWERING,
-    options: [['', DEFAULT], ['semantic', 'By sentence (semantic)'], ['fixed', 'Fixed size'],
-      ['hierarchical', 'Hierarchical']] },
+    options: [['semantic', 'By sentence (semantic)'], ['fixed', 'Fixed size'], ['hierarchical', 'Hierarchical']],
+    shownWhen: (values, defaults) => (values.vectorStoreBackend || defaults?.vectorStoreBackend) !== 'bedrock-kb' },
   { key: 'ragTopK', label: 'Passages retrieved', kind: 'number', section: 'How it answers', runtimes: ANSWERING,
-    hint: 'How many passages each search of the documents returns', min: 1, step: 1, placeholder: DEFAULT },
+    hint: 'How many passages each search of the documents returns', min: 1, step: 1 },
 
   // Answer quality
   { key: 'enableLlmJudge', label: 'Judge each answer', kind: 'checkbox', section: 'Answer quality', defaultOn: true,
@@ -97,38 +119,55 @@ export const FIELDS: FieldSpec[] = [
   { key: 'judgeGroundingMode', label: 'What the judge checks', kind: 'select', section: 'Answer quality',
     hint: 'Grounded suits use cases that answer from documents; with no documents, every answer scores 1. '
       + "Coherence suits use cases that answer from the model's own knowledge: it checks relevance and sense, not facts.",
-    options: [['', DEFAULT], ['grounded', 'Grounded: claims must be in the documents'],
-      ['coherence', 'Coherence: relevant and sensible, not fact-checked']] },
-  { key: 'judgeConfidenceThreshold', label: 'Lowest score delivered without review', kind: 'number',
-    section: 'Answer quality', min: 1, max: 6, step: 1, placeholder: DEFAULT,
-    hint: 'Answers scoring below this go to human review. Higher is stricter; 6 sends every answer.' },
+    options: [['grounded', 'Grounded: claims must be in the documents'],
+      ['coherence', 'Coherence: relevant and sensible, not fact-checked']],
+    shownWhen: ticked('enableLlmJudge') },
   { key: 'enableHitlEscalation', label: 'Send low-scoring answers to human review', kind: 'checkbox',
-    section: 'Answer quality', defaultOn: true },
+    section: 'Answer quality', defaultOn: true, shownWhen: ticked('enableLlmJudge') },
+  { key: 'judgeConfidenceThreshold', label: 'Lowest score delivered without review', kind: 'number',
+    section: 'Answer quality', min: 1, max: 6, step: 1,
+    hint: 'Answers scoring below this go to human review. Higher is stricter; 6 sends every answer.',
+    shownWhen: values => values.enableLlmJudge === true && values.enableHitlEscalation === true },
   { key: 'judgePromptId', label: 'Custom judge prompt', kind: 'text', section: 'Answer quality', choices: 'prompts',
-    hint: 'A Bedrock Prompt Management prompt for the judge' },
+    hint: 'A Bedrock Prompt Management prompt for the judge. Leave empty for the built-in one.',
+    shownWhen: ticked('enableLlmJudge') },
   { key: 'judgePromptVersion', label: 'Judge prompt version', kind: 'text', section: 'Answer quality',
-    placeholder: '1' },
+    hint: 'Defaults to 1', shownWhen: values => values.enableLlmJudge === true && filled('judgePromptId')(values) },
   { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
     choices: 'guardrails',
-    hint: "A different Bedrock guardrail from the deployment's", placeholder: DEFAULT },
+    hint: "A different Bedrock guardrail from the deployment's" },
 
   // Cache and conversation
   { key: 'enableSemanticCache', label: 'Answer repeat questions from the cache', kind: 'checkbox',
     section: 'Cache and conversation', defaultOn: true },
   { key: 'similarityThreshold', label: 'How alike a question must be to use a cached answer', kind: 'number',
-    section: 'Cache and conversation', min: 0, max: 1, step: 0.01, placeholder: DEFAULT,
-    hint: 'From 0 to 1; higher needs a closer match' },
+    section: 'Cache and conversation', min: 0, max: 1, step: 0.01,
+    hint: 'From 0 to 1; higher needs a closer match', shownWhen: ticked('enableSemanticCache') },
   { key: 'enableConversationMemory', label: 'Remember the conversation', kind: 'tristate',
     section: 'Cache and conversation', hint: 'So follow-up questions make sense' },
   { key: 'maxConversationTurns', label: 'Turns remembered', kind: 'number', section: 'Cache and conversation',
-    min: 1, step: 1, placeholder: DEFAULT },
+    min: 1, step: 1,
+    shownWhen: (values, defaults) => effectivelyOn('enableConversationMemory', values, defaults) },
   { key: 'enableStreaming', label: 'Stream answers as they are written', kind: 'tristate',
     section: 'Cache and conversation', runtimes: ['simple-rag'], hint: 'Over the WebSocket API' },
 
   // Cost
   { key: 'dailyTokenBudget', label: 'Daily token budget', kind: 'number', section: 'Cost', min: 0, step: 1,
-    hint: "Tokens a day across all the use case's users; 0 means no cap", placeholder: '0' },
+    hint: "Tokens a day across all the use case's users; 0 means no cap", zeroMeans: 'no cap' },
 ];
+
+/** Whether a setting is shown, for the use case's runtime and the form's other values. */
+export function isShown(spec: FieldSpec, runtime: Runtime, values: Record<string, FieldValue>,
+                        defaults: Defaults | undefined): boolean {
+  if (spec.runtimes && !spec.runtimes.includes(runtime)) return false;
+  return spec.shownWhen ? spec.shownWhen(values, defaults) : true;
+}
+
+/** Whether the use case sets this itself, rather than taking the deployment's or registry's value. */
+export function isSetHere(spec: FieldSpec, value: FieldValue): boolean {
+  if (spec.kind === 'checkbox') return value !== (spec.defaultOn ?? false);
+  return value !== '' && value !== undefined;
+}
 
 /** The setting as the form holds it: text for inputs, true or false for checkboxes. */
 export type FieldValue = string | boolean;
@@ -166,7 +205,14 @@ export function defaultText(spec: FieldSpec, defaults: Defaults | undefined, cho
     const label = spec.options.find(([v]) => v === value)?.[1];
     if (label) return label;
   }
+  if (value === 0 && spec.zeroMeans) return `0 (${spec.zeroMeans})`;
   return value === null ? '' : String(value);
+}
+
+/** What an empty input shows: the deployment's value, labelled as such, or that it uses the deployment's. */
+export function inheritedText(deployment: string | null): string {
+  if (deployment === null) return 'Deployment default';
+  return deployment === '' ? 'Deployment: none' : `Deployment: ${deployment}`;
 }
 
 /** The registry value for a form value; undefined when it's left to the default. */

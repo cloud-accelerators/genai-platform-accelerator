@@ -446,7 +446,8 @@ textarea:focus { border-color: var(--blue); }
 
 .col-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
-.form-panel { max-width: 720px; margin-top: 16px; }
+/* The form is longer than the screen, so it scrolls with the page rather than sticking */
+.form-panel { max-width: 720px; margin-top: 4px; position: static; }
 
 .form-group input,
 .form-group select {
@@ -476,7 +477,69 @@ fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6
 .step-actions { display: flex; gap: 2px; }
 @media (max-width: 640px) { .step-row { grid-template-columns: 1fr; } }
 
-.form-section { font-size: 15px; margin: 24px 0 12px; padding-top: 16px; border-top: 1px solid var(--border); }
-.form-section:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+.form-section { font-size: 15px; margin: 0 0 12px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.form-fold + .form-fold { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
 .label-hint.warning { color: var(--red); }
 .section-note { color: var(--text-secondary); font-size: 13px; margin: -4px 0 12px; }
+
+/* ── Use case list: search, filters, sorting ──────────────────────────────── */
+.list-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.list-filters input,
+.list-filters select {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+.list-filters input[type="search"] { flex: 1 1 280px; min-width: 0; }
+.list-count { margin-left: auto; color: var(--text-secondary); font-size: 13px; }
+.sort-btn {
+  background: none; border: none; padding: 0; cursor: pointer;
+  font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit;
+  display: inline-flex; gap: 4px; align-items: center;
+}
+.sort-btn:hover { color: var(--text-primary); }
+.sort-arrow { font-size: 10px; opacity: .7; }
+.row-link { cursor: pointer; }
+.data-table tbody tr.row-highlight td { background: #eff6ff; }
+.col-sub { display: block; font-size: 12px; color: var(--text-muted); }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ── Use case form: jump links, folding sections, save bar ────────────────── */
+.link-btn {
+  background: none; border: none; padding: 0; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--blue);
+}
+.link-btn:hover { text-decoration: underline; }
+.link-btn:disabled { color: var(--text-muted); cursor: default; text-decoration: none; }
+.form-group .link-btn { display: inline-block; margin-top: 4px; }
+.form-jump {
+  position: sticky; top: 52px; z-index: 3;
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+  max-width: 720px; margin-top: 12px; padding: 10px 0;
+  background: var(--bg);
+}
+.form-jump-all { margin-left: auto; display: flex; gap: 12px; }
+.fold-btn {
+  background: none; border: none; padding: 0; cursor: pointer;
+  font: inherit; font-weight: 600; color: var(--text-primary);
+  display: inline-flex; gap: 6px; align-items: center;
+}
+.fold-arrow { width: 12px; color: var(--text-secondary); }
+.fold-summary { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.field-error { display: block; margin-top: 4px; font-size: 12px; color: var(--red); }
+.form-actions {
+  position: sticky; bottom: 0; z-index: 2;
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  margin: 20px -24px -24px; padding: 12px 24px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -2px 8px rgba(0,0,0,.04);
+}
+.form-actions-note  { color: var(--text-secondary); font-size: 13px; }
+.form-actions-issue { color: var(--red); font-size: 13px; }

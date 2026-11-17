@@ -1,16 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults } from '../api';
 import { RUNTIMES, type Choice, type Choices, type PipelineStep, type UseCase } from '../types';
 import Lookup from './Lookup';
 import {
-  FIELDS, SECTIONS, apiValue, defaultText, fieldValue, numberProblem, sectionNote,
+  FIELDS, SECTIONS, apiValue, defaultText, fieldValue, inheritedText, isSetHere, isShown, numberProblem, sectionNote,
   type Defaults, type FieldSpec, type FieldValue,
 } from '../useCaseFields';
 
 interface Props {
   /** The use case to change, or null to register a new one. */
   useCaseId: string | null;
-  onDone: () => void;
+  /** For a new use case: the registered one to start from, whose settings are copied. */
+  copyFrom?: string | null;
+  /** Called after a save, with the use case's ID. */
+  onDone: (useCaseId: string) => void;
   onCancel: () => void;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -104,33 +107,65 @@ function structured(form: FormState): Record<string, unknown> {
   };
 }
 
+/** A problem to fix before saving, and the ID of the input it's about, if there is one. */
+interface Issue {
+  message: string;
+  target?: string;
+}
+
 /** A problem with the form to fix before saving, or null. */
-function problem(form: FormState): string | null {
+function problem(form: FormState): Issue | null {
+  if (!form.basics.useCaseId.trim()) return { message: 'Enter a use case ID.', target: 'uc-id' };
   for (const spec of FIELDS) {
     const issue = numberProblem(spec, form.values[spec.key]);
-    if (issue) return issue;
+    if (issue) return { message: issue, target: `uc-${spec.key}` };
   }
   if (form.basics.runtime === 'strands' && form.agentPlace === 'lambda' && !form.agentFunctionName.trim()) {
-    return "Enter the agent Lambda's function name, or choose the shared container.";
+    return { message: "Choose the agent's Lambda, or the shared container.", target: 'uc-agent-function' };
   }
   if (form.basics.runtime === 'pipeline') {
-    if (form.steps.length === 0) return 'A pipeline needs at least one step.';
-    if (form.steps.some(s => !s.stepId.trim() || !s.useCaseId)) return 'Every step needs a step ID and a use case.';
+    if (form.steps.length === 0) return { message: 'A pipeline needs at least one step.', target: 'uc-add-step' };
+    if (form.steps.some(s => !s.stepId.trim() || !s.useCaseId)) {
+      return { message: 'Every step needs a step ID and a use case.', target: 'uc-add-step' };
+    }
   }
-  if (form.questions.split('\n').filter(q => q.trim()).length > 4) return 'Give at most 4 suggested questions.';
+  if (form.questions.split('\n').filter(q => q.trim()).length > 4) {
+    return { message: 'Give at most 4 suggested questions.', target: 'uc-questions' };
+  }
   if (form.access === 'groups' && tagList(form.groups).length === 0) {
-    return 'Name at least one group who can ask it, or choose everyone signed in.';
+    return { message: 'Name at least one group who can ask it, or choose everyone signed in.', target: 'uc-groups' };
   }
   if (form.access === 'groups' && tagList(form.groups).includes(EVERY_CALLER)) {
-    return `"${EVERY_CALLER}" isn't a group name: choose everyone signed in instead.`;
+    return { message: `"${EVERY_CALLER}" isn't a group name: choose everyone signed in instead.`, target: 'uc-groups' };
   }
   if (inContainer(form) && form.tools === 'chosen') {
     const entries = tagList(form.toolText);
-    if (entries.includes(EVERY_TOOL)) return `"${EVERY_TOOL}" isn't a tool source: choose every tool instead.`;
+    if (entries.includes(EVERY_TOOL)) {
+      return { message: `"${EVERY_TOOL}" isn't a tool source: choose every tool instead.`, target: 'uc-tools' };
+    }
     const odd = entries.find(t => !/^(gateway|mcp):.+/.test(t));
-    if (odd) return `"${odd}" isn't a tool source: use gateway:<target name> or mcp:<server name>.`;
+    if (odd) {
+      return { message: `"${odd}" isn't a tool source: use gateway:<target name> or mcp:<server name>.`,
+        target: 'uc-tools' };
+    }
   }
   return null;
+}
+
+/** The input a registry refusal is about, when it starts with a setting's name. */
+function refusalTarget(message: string): string | undefined {
+  const key = message.match(/^(\w+)/)?.[1];
+  if (key && FIELDS.some(f => f.key === key)) return `uc-${key}`;
+  const own: Record<string, string> = {
+    useCaseId: 'uc-id', allowedGroups: 'uc-groups', allowedTools: 'uc-tools', pipeline: 'uc-add-step',
+    suggestedQuestions: 'uc-questions', strandsAgentFunctionName: 'uc-agent-function',
+  };
+  return key ? own[key] : undefined;
+}
+
+/** A problem shown under the input it's about. */
+function FieldError({ issue, id }: { issue: Issue | null; id: string }) {
+  return issue?.target === id ? <span className="field-error" role="alert">{issue.message}</span> : null;
 }
 
 /** The body to register a new use case: only what's set, so the registry's defaults apply to the rest. */
@@ -183,26 +218,36 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
 }
 
 /**
- * One setting's input, by its kind. `deployment` is the deployment's default in
- * words, shown where the input is left empty, or null when it isn't known;
- * `deploymentValue` is the same default as the registry stores it.
+ * One setting's input, by its kind. `deployment` is the deployment's value in
+ * words, shown when the use case doesn't set it, or null when it isn't known;
+ * `deploymentValue` is the same value as the registry stores it.
  */
-function Field({ spec, value, deployment, deploymentValue, resources, disabled, onChange }: {
+function Field({ spec, value, deployment, deploymentValue, resources, disabled, error, onChange }: {
   spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown;
   /** For a setting that names an AWS resource, the resources to choose from by name. */
   resources?: Choice[];
   disabled: boolean;
+  error: Issue | null;
   onChange: (value: FieldValue) => void;
 }) {
   const id = `uc-${spec.key}`;
   const hint = spec.hint && <span className="label-hint">{spec.hint}</span>;
+  // A setting the deployment has a value for can go back to it; others are just emptied
+  const inherits = deployment !== null && spec.kind !== 'checkbox';
+  const reset = inherits && isSetHere(spec, value) && (
+    <button type="button" className="link-btn" disabled={disabled} onClick={() => onChange('')}>
+      Use the deployment's value ({deployment || 'none'})
+    </button>
+  );
   if (resources) {
     return (
       <div className="form-group">
         <label htmlFor={id}>{spec.label}{hint}</label>
         <Lookup id={id} label={spec.label} value={String(value)} choices={resources} disabled={disabled}
-          emptyLabel={deployment || (deploymentValue === '' ? 'None' : 'Deployment default')}
+          emptyLabel={spec.choices === 'prompts' ? 'None' : inheritedText(deployment)}
           emptyId={deploymentValue === '' ? undefined : deploymentValue} onChange={onChange} />
+        {reset}
+        <FieldError issue={error} id={id} />
       </div>
     );
   }
@@ -224,18 +269,20 @@ function Field({ spec, value, deployment, deploymentValue, resources, disabled, 
       </div>
     );
   }
-  // A drop-down's empty choice is the default: it shows the default itself, and the
+  // A drop-down's empty choice is the deployment's value: it's labelled as such, and the
   // choice that equals it isn't listed again, so each value appears once
   const choices = spec.kind === 'tristate'
     ? [['on', 'On'], ['off', 'Off']]
-    : (spec.options ?? []).filter(([v]) => v !== '');
+    : (spec.options ?? []);
   const defaultChoice = deployment === null ? null
     : spec.kind === 'tristate' ? (deploymentValue ? 'on' : 'off') : String(deploymentValue);
   const options = spec.kind === 'tristate' || spec.options
-    ? [['', deployment ?? 'Deployment default'], ...choices.filter(([v]) => v !== defaultChoice)]
+    ? [['', inheritedText(deployment)], ...choices.filter(([v]) => v !== defaultChoice)]
     : undefined;
   const shown = options && value === defaultChoice ? '' : String(value);
-  const placeholder = deployment ?? spec.placeholder;
+  // Only a setting the deployment has a value for shows it; the others' hints say what applies
+  const placeholder = spec.kind === 'number' || (spec.choices && spec.choices !== 'prompts')
+    ? inheritedText(deployment) : undefined;
   return (
     <div className="form-group">
       <label htmlFor={id}>{spec.label}{hint}</label>
@@ -244,31 +291,60 @@ function Field({ spec, value, deployment, deploymentValue, resources, disabled, 
           {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
         </select>
       ) : spec.kind === 'textarea' ? (
-        <textarea id={id} rows={6} value={String(value)} disabled={disabled} placeholder={placeholder}
+        <textarea id={id} rows={6} value={String(value)} disabled={disabled}
           onChange={e => onChange(e.target.value)} />
       ) : (
         <input id={id} type={spec.kind === 'number' ? 'number' : 'text'} value={String(value)} disabled={disabled}
           placeholder={placeholder} min={spec.min} max={spec.max} step={spec.step}
           onChange={e => onChange(e.target.value)} />
       )}
+      {reset}
+      <FieldError issue={error} id={id} />
     </div>
   );
 }
 
+/** A part of the form that folds away, with what it sets in its heading. */
+function FormSection({ id, title, summary, open, onToggle, children }: {
+  id: string; title: string; summary?: string; open: boolean; onToggle: () => void; children: ReactNode;
+}) {
+  return (
+    <section id={id} className="form-fold">
+      <h2 className="form-section">
+        <button type="button" className="fold-btn" aria-expanded={open} aria-controls={`${id}-body`}
+          onClick={onToggle}>
+          <span className="fold-arrow" aria-hidden="true">{open ? '▾' : '▸'}</span>
+          {title}
+        </button>
+        {summary && <span className="fold-summary">{summary}</span>}
+      </h2>
+      <div id={`${id}-body`} hidden={!open}>{children}</div>
+    </section>
+  );
+}
+
+/** The ID of a form section's element, from its title. */
+const sectionId = (title: string) => `sec-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+
 /**
  * Register a use case, or change one. Every registry setting has its own input,
- * grouped by what it controls; one left empty uses the deployment's default.
+ * grouped into sections that fold away; one left empty uses the deployment's
+ * value, and a setting that has no effect, such as the cache match with the
+ * cache off, is hidden.
  */
-export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: Props) {
+export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCancel, showToast }: Props) {
   const isNew = useCaseId === null;
   const [form, setForm] = useState<FormState>(EMPTY);
-  // The values as loaded, so an edit sends only what changed
+  // The values as loaded, so an edit sends only what changed and leaving can warn of unsaved changes
   const [loaded, setLoaded] = useState<FormState>(EMPTY);
   const [stepChoices, setStepChoices] = useState<UseCase[]>([]);
   const [defaults, setDefaults] = useState<Defaults | undefined>();
   const [choices, setChoices] = useState<Choices>({});
-  const [loading, setLoading] = useState(!isNew);
+  const [loading, setLoading] = useState(!isNew || copyFrom !== null);
   const [saving, setSaving] = useState(false);
+  const [issue, setIssue] = useState<Issue | null>(null);
+  // Sections folded away by the user, or opened; unset ones follow initiallyOpen
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     // Any registered use case but a pipeline can be a step; the defaults come with the list
@@ -279,19 +355,40 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
         setChoices(resources ?? {});
       })
       .catch(() => setStepChoices([]));
-    if (isNew) return;
-    getUseCase(useCaseId)
+    const source = useCaseId ?? copyFrom;
+    if (source === null) return;
+    getUseCase(source)
       .then(uc => {
         const values = fromUseCase(uc);
-        setForm(values);
-        setLoaded(values);
+        if (isNew) {
+          // A copy: a new ID to fill in, and what it can ask and use recorded as copied
+          setForm({ ...values, basics: { ...values.basics, useCaseId: '', displayName: '' } });
+        } else {
+          setForm(values);
+          setLoaded(values);
+        }
       })
       .catch(err => {
-        showToast(`Failed to load ${useCaseId}: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        showToast(`Failed to load ${source}: ${err instanceof Error ? err.message : String(err)}`, 'error');
         onCancel();
       })
       .finally(() => setLoading(false));
-  }, [useCaseId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [useCaseId, copyFrom]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dirty = JSON.stringify(form) !== JSON.stringify(loaded);
+
+  // Closing or reloading the tab with unsaved changes asks first
+  useEffect(() => {
+    if (!dirty || saving) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, saving]);
+
+  function leave() {
+    if (dirty && !window.confirm('Leave without saving? Your changes will be lost.')) return;
+    onCancel();
+  }
 
   function setBasic(name: keyof Basics, value: string) {
     setForm(f => ({ ...f, basics: { ...f.basics, [name]: value } }));
@@ -337,25 +434,78 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
     });
   }
 
+  const runtime = form.basics.runtime as UseCase['runtime'];
+
+  // The settings sections, each with only the settings that apply now
+  const settingSections = SECTIONS.map(section => {
+    const fields = FIELDS.filter(f => f.section === section && isShown(f, runtime, form.values, defaults));
+    const setHere = fields.filter(f => isSetHere(f, form.values[f.key])).length;
+    return { section, fields, setHere };
+  }).filter(s => s.fields.length > 0);
+
+  // Every section in order, for the jump links, and whether it starts open
+  const sections: { title: string; initiallyOpen: boolean }[] = [
+    { title: 'Basics', initiallyOpen: true },
+    { title: 'Who can ask it', initiallyOpen: true },
+    ...(runtime === 'strands' ? [{ title: 'Agent', initiallyOpen: true }] : []),
+    ...(runtime === 'pipeline' ? [{ title: 'Steps', initiallyOpen: true }] : []),
+    ...settingSections.map(({ section, setHere }) => ({
+      title: section as string,
+      // Open where the use case sets something, and the instructions for a new one
+      initiallyOpen: setHere > 0 || (isNew && section === 'Instructions'),
+    })),
+    { title: 'Chat apps', initiallyOpen: form.questions.trim() !== '' || !form.userFacing },
+  ];
+  const isOpen = (title: string) => folds[title] ?? sections.find(x => x.title === title)?.initiallyOpen ?? true;
+  const toggle = (title: string) => setFolds(f => ({ ...f, [title]: !isOpen(title) }));
+
+  function jumpTo(title: string) {
+    setFolds(f => ({ ...f, [title]: true }));
+    setTimeout(() => document.getElementById(sectionId(title))?.scrollIntoView?.({ behavior: 'smooth' }));
+  }
+
+  function setAll(open: boolean) {
+    setFolds(Object.fromEntries(sections.map(x => [x.title, open])));
+  }
+
+  /** Show a problem: under its input, in the save bar, with its section open and the input in view. */
+  function showIssue(found: Issue) {
+    setIssue(found);
+    if (!found.target) return;
+    const target = found.target;
+    const owner = sections.find(x => document.getElementById(sectionId(x.title))?.querySelector(`#${target}`));
+    if (owner) setFolds(f => ({ ...f, [owner.title]: true }));
+    setTimeout(() => {
+      const el = document.getElementById(target);
+      el?.scrollIntoView?.({ block: 'center' });
+      el?.focus();
+    });
+  }
+
   async function handleSave() {
-    const issue = problem(form);
-    if (issue) {
-      showToast(issue, 'error');
+    const found = problem(form);
+    if (found) {
+      showIssue(found);
       return;
     }
+    setIssue(null);
     setSaving(true);
     try {
       if (isNew) {
         const body = createBody(form);
         await createUseCase(body);
         showToast(`${body.useCaseId} registered.`, 'success');
+        setLoaded(form);
+        onDone(body.useCaseId);
       } else {
         await updateUseCase(useCaseId, changeBody(useCaseId, form, loaded));
         showToast(`${useCaseId} saved.`, 'success');
+        setLoaded(form);
+        onDone(useCaseId);
       }
-      onDone();
     } catch (err) {
-      showToast(`Failed to save: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      const message = err instanceof Error ? err.message : String(err);
+      showIssue({ message: `Not saved: ${message}`, target: refusalTarget(message) });
     } finally {
       setSaving(false);
     }
@@ -364,248 +514,289 @@ export default function UseCaseForm({ useCaseId, onDone, onCancel, showToast }: 
   if (loading) return <div className="loading-state">Loading use case…</div>;
 
   const { basics } = form;
-  const runtime = basics.runtime as UseCase['runtime'];
+  const fold = (title: string, summary?: string) => ({
+    id: sectionId(title), title, summary, open: isOpen(title), onToggle: () => toggle(title),
+  });
 
   return (
     <div className="screen" id="screen-use-case-form">
       <div className="page-container">
-        <button className="btn-ghost back-btn" onClick={onCancel}>
+        <button className="btn-ghost back-btn" onClick={leave}>
           ← Back to use cases
         </button>
-        <h1 className="page-title">{isNew ? 'Register a use case' : `Edit ${useCaseId}`}</h1>
+        <h1 className="page-title">
+          {!isNew ? `Edit ${useCaseId}` : copyFrom ? `Register a copy of ${copyFrom}` : 'Register a use case'}
+        </h1>
+
+        <nav className="form-jump" aria-label="Sections">
+          {sections.map(x => (
+            <button key={x.title} type="button" className="link-btn" onClick={() => jumpTo(x.title)}>{x.title}</button>
+          ))}
+          <span className="form-jump-all">
+            <button type="button" className="link-btn" onClick={() => setAll(true)}>Expand all</button>
+            <button type="button" className="link-btn" onClick={() => setAll(false)}>Collapse all</button>
+          </span>
+        </nav>
 
         <div className="review-panel form-panel">
-          <h2 className="form-section">Basics</h2>
-          <div className="form-group">
-            <label htmlFor="uc-id">
-              Use case ID
-              <span className="label-hint">3–63 lowercase letters, numbers or hyphens. Can't be changed later.</span>
-            </label>
-            <input id="uc-id" value={basics.useCaseId} disabled={!isNew || saving}
-              onChange={e => setBasic('useCaseId', e.target.value)} placeholder="hr-assistant" />
-          </div>
-          <div className="form-group">
-            <label htmlFor="uc-name">Display name</label>
-            <input id="uc-name" value={basics.displayName} disabled={saving}
-              onChange={e => setBasic('displayName', e.target.value)} placeholder="The use case ID" />
-          </div>
-          <div className="form-group">
-            <label htmlFor="uc-description">
-              Description
-              <span className="label-hint">Chat apps show it when a conversation starts</span>
-            </label>
-            <input id="uc-description" value={basics.description} disabled={saving}
-              onChange={e => setBasic('description', e.target.value)} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="uc-category">Category</label>
-            <input id="uc-category" value={basics.category} disabled={saving}
-              onChange={e => setBasic('category', e.target.value)} placeholder="HR" />
-          </div>
-          <div className="form-group">
-            <label htmlFor="uc-tags">Tags<span className="label-hint">Separated by commas</span></label>
-            <input id="uc-tags" value={basics.tags} disabled={saving}
-              onChange={e => setBasic('tags', e.target.value)} placeholder="hr, policies" />
-          </div>
-          <div className="form-group">
-            <label htmlFor="uc-runtime">
-              Runtime
-              <span className="label-hint">
-                simple-rag answers from documents; strands is an agent that can use tools; pipeline runs other use
-                cases in order
-              </span>
-            </label>
-            <select id="uc-runtime" value={basics.runtime} disabled={saving}
-              onChange={e => setBasic('runtime', e.target.value)}>
-              {RUNTIMES.map(r => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </div>
-
-          {runtime === 'strands' && (
-            <fieldset className="form-group">
-              <legend>Where the agent runs</legend>
-              <label className="choice">
-                <input type="radio" name="agent-place" checked={form.agentPlace === 'container'} disabled={saving}
-                  onChange={() => setForm(f => ({ ...f, agentPlace: 'container' }))} />
-                The shared Strands container
+          <FormSection {...fold('Basics')}>
+            <div className="form-group">
+              <label htmlFor="uc-id">
+                Use case ID
+                <span className="label-hint">
+                  3–63 lowercase letters, numbers or hyphens, such as hr-assistant. Can't be changed later.
+                </span>
               </label>
-              <label className="choice">
-                <input type="radio" name="agent-place" checked={form.agentPlace === 'lambda'} disabled={saving}
-                  onChange={() => setForm(f => ({ ...f, agentPlace: 'lambda' }))} />
-                Its own agent Lambda
+              <input id="uc-id" value={basics.useCaseId} disabled={!isNew || saving}
+                onChange={e => setBasic('useCaseId', e.target.value)} />
+              <FieldError issue={issue} id="uc-id" />
+            </div>
+            <div className="form-group">
+              <label htmlFor="uc-name">
+                Display name<span className="label-hint">Shown in apps. Defaults to the ID.</span>
               </label>
-              {form.agentPlace === 'lambda' && (choices.agentFunctions ? (
-                <Lookup id="uc-agent-function" label="Agent Lambda" value={form.agentFunctionName}
-                  choices={choices.agentFunctions} emptyLabel="Choose an agent Lambda…" disabled={saving}
-                  onChange={name => setForm(f => ({ ...f, agentFunctionName: name }))} />
-              ) : (
-                <input aria-label="Agent Lambda function name" value={form.agentFunctionName} disabled={saving}
-                  placeholder="genai-accelerator-research-assistant"
-                  onChange={e => setForm(f => ({ ...f, agentFunctionName: e.target.value }))} />
-              ))}
-            </fieldset>
-          )}
+              <input id="uc-name" value={basics.displayName} disabled={saving}
+                onChange={e => setBasic('displayName', e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="uc-description">
+                Description
+                <span className="label-hint">Chat apps show it when a conversation starts</span>
+              </label>
+              <input id="uc-description" value={basics.description} disabled={saving}
+                onChange={e => setBasic('description', e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="uc-category">Category<span className="label-hint">For grouping, such as HR</span></label>
+              <input id="uc-category" value={basics.category} disabled={saving}
+                onChange={e => setBasic('category', e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="uc-tags">Tags<span className="label-hint">Separated by commas</span></label>
+              <input id="uc-tags" value={basics.tags} disabled={saving}
+                onChange={e => setBasic('tags', e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="uc-runtime">
+                Runtime
+                <span className="label-hint">
+                  simple-rag answers from documents; strands is an agent that can use tools; pipeline runs other use
+                  cases in order
+                </span>
+              </label>
+              <select id="uc-runtime" value={basics.runtime} disabled={saving}
+                onChange={e => setBasic('runtime', e.target.value)}>
+                {RUNTIMES.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+          </FormSection>
 
-          {inContainer(form) && (
-            <fieldset className="form-group" aria-label="Tools it may use">
-              <legend>Tools it may use</legend>
-              {!isNew && !form.toolsSaved && (
+          <FormSection {...fold('Who can ask it', form.access === 'everyone' ? 'Everyone signed in'
+            : tagList(form.groups).join(', ') || 'No groups yet')}>
+            <fieldset className="form-group" aria-label="Who can ask it">
+              {!isNew && !form.accessSaved && (
                 <p className="section-note">
-                  Registered before agents said which tools they use, so it has every tool. Saving records your
-                  choice.
+                  Registered before use cases said who can ask them, so it's open to everyone signed in. Saving
+                  records your choice.
                 </p>
               )}
               <label className="choice">
-                <input type="radio" name="tools" checked={form.tools === 'every'} disabled={saving}
-                  onChange={() => setForm(f => ({ ...f, tools: 'every' }))} />
-                Every tool the deployment has, including ones added later
+                <input type="radio" name="access" checked={form.access === 'everyone'} disabled={saving}
+                  onChange={() => setForm(f => ({ ...f, access: 'everyone' }))} />
+                Everyone signed in
               </label>
               <label className="choice">
-                <input type="radio" name="tools" checked={form.tools === 'chosen'} disabled={saving}
-                  onChange={() => setForm(f => ({ ...f, tools: 'chosen' }))} />
-                Only these
+                <input type="radio" name="access" checked={form.access === 'groups'} disabled={saving}
+                  onChange={() => setForm(f => ({ ...f, access: 'groups' }))} />
+                Only members of these groups
               </label>
-              {form.tools === 'chosen' && (choices.toolSources ? (
+              {form.access === 'groups' && (
                 <>
-                  {toolOptions.map(option => (
-                    <label className="choice" key={option.id}>
-                      <input type="checkbox" checked={chosenTools.includes(option.id)} disabled={saving}
-                        onChange={() => toggleTool(option.id)} />
-                      {option.name}{option.description ? ` — ${option.description}` : ''}
-                    </label>
-                  ))}
-                  {toolOptions.length === 0 && (
-                    <p className="section-note">The deployment has no Gateway targets or MCP servers.</p>
-                  )}
+                  <input id="uc-groups" aria-label="Groups who can ask it" value={form.groups} disabled={saving}
+                    onChange={e => setForm(f => ({ ...f, groups: e.target.value }))} />
+                  <FieldError issue={issue} id="uc-groups" />
+                  <p className="section-note">
+                    Group names separated by commas, such as hr-staff, hr-managers. Administrators aren't let in by
+                    their role: add yourself to one of these groups to ask it.
+                    {runtime === 'pipeline' ? ' Callers also need access to every step.' : ''}
+                  </p>
                 </>
-              ) : (
-                <input aria-label="Tools it may use" value={form.toolText} disabled={saving}
-                  placeholder="gateway:office-hours, mcp:jira"
-                  onChange={e => setForm(f => ({ ...f, toolText: e.target.value }))} />
-              ))}
-              <p className="section-note">
-                The knowledge base search is always available. Choose none for an agent that only answers from its
-                documents or the model's own knowledge.
-              </p>
+              )}
             </fieldset>
+          </FormSection>
+
+          {runtime === 'strands' && (
+            <FormSection {...fold('Agent', form.agentPlace === 'lambda' ? 'Its own Lambda'
+              : form.tools === 'every' ? 'Shared container, every tool'
+                : `Shared container, ${chosenTools.length || 'no'} tool source${chosenTools.length === 1 ? '' : 's'}`)}>
+              <fieldset className="form-group">
+                <legend>Where the agent runs</legend>
+                <label className="choice">
+                  <input type="radio" name="agent-place" checked={form.agentPlace === 'container'} disabled={saving}
+                    onChange={() => setForm(f => ({ ...f, agentPlace: 'container' }))} />
+                  The shared Strands container
+                </label>
+                <label className="choice">
+                  <input type="radio" name="agent-place" checked={form.agentPlace === 'lambda'} disabled={saving}
+                    onChange={() => setForm(f => ({ ...f, agentPlace: 'lambda' }))} />
+                  Its own agent Lambda
+                </label>
+                {form.agentPlace === 'lambda' && (choices.agentFunctions ? (
+                  <Lookup id="uc-agent-function" label="Agent Lambda" value={form.agentFunctionName}
+                    choices={choices.agentFunctions} emptyLabel="Choose an agent Lambda…" disabled={saving}
+                    onChange={name => setForm(f => ({ ...f, agentFunctionName: name }))} />
+                ) : (
+                  <input id="uc-agent-function" aria-label="Agent Lambda function name" value={form.agentFunctionName}
+                    disabled={saving} onChange={e => setForm(f => ({ ...f, agentFunctionName: e.target.value }))} />
+                ))}
+                <FieldError issue={issue} id="uc-agent-function" />
+              </fieldset>
+
+              {inContainer(form) && (
+                <fieldset className="form-group" aria-label="Tools it may use">
+                  <legend>Tools it may use</legend>
+                  {!isNew && !form.toolsSaved && (
+                    <p className="section-note">
+                      Registered before agents said which tools they use, so it has every tool. Saving records your
+                      choice.
+                    </p>
+                  )}
+                  <label className="choice">
+                    <input type="radio" name="tools" checked={form.tools === 'every'} disabled={saving}
+                      onChange={() => setForm(f => ({ ...f, tools: 'every' }))} />
+                    Every tool the deployment has, including ones added later
+                  </label>
+                  <label className="choice">
+                    <input type="radio" name="tools" checked={form.tools === 'chosen'} disabled={saving}
+                      onChange={() => setForm(f => ({ ...f, tools: 'chosen' }))} />
+                    Only these
+                  </label>
+                  {form.tools === 'chosen' && (choices.toolSources ? (
+                    <>
+                      {toolOptions.map(option => (
+                        <label className="choice" key={option.id}>
+                          <input type="checkbox" checked={chosenTools.includes(option.id)} disabled={saving}
+                            onChange={() => toggleTool(option.id)} />
+                          {option.name}{option.description ? ` — ${option.description}` : ''}
+                        </label>
+                      ))}
+                      {toolOptions.length === 0 && (
+                        <p className="section-note">The deployment has no Gateway targets or MCP servers.</p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <input id="uc-tools" aria-label="Tools it may use" value={form.toolText} disabled={saving}
+                        onChange={e => setForm(f => ({ ...f, toolText: e.target.value }))} />
+                      <p className="section-note">
+                        Separated by commas, such as gateway:office-hours, mcp:jira
+                      </p>
+                    </>
+                  ))}
+                  <FieldError issue={issue} id="uc-tools" />
+                  <p className="section-note">
+                    The knowledge base search is always available. Choose none for an agent that only answers from
+                    its documents or the model's own knowledge.
+                  </p>
+                </fieldset>
+              )}
+            </FormSection>
           )}
 
           {runtime === 'pipeline' && (
-            <fieldset className="form-group">
-              <legend>Steps, in order</legend>
-              <p className="section-note">
-                Each step runs with its own model, instructions, documents, guardrail and limits, as when it's asked
-                directly. The judge, review, cache and budget settings below apply to the pipeline's final answer.
-              </p>
-              {form.steps.map((step, i) => (
-                <div className="step-row" key={i}>
-                  <input aria-label={`Step ${i + 1} ID`} value={step.stepId} disabled={saving}
-                    onChange={e => setStep(i, { stepId: e.target.value })} />
-                  <select aria-label={`Step ${i + 1} use case`} value={step.useCaseId} disabled={saving}
-                    onChange={e => setStep(i, { useCaseId: e.target.value })}>
-                    <option value="">Choose a use case…</option>
-                    {/* Keep a step's current use case even if it's no longer offered */}
-                    {step.useCaseId && !stepChoices.some(uc => uc.useCaseId === step.useCaseId) && (
-                      <option value={step.useCaseId}>{step.useCaseId}</option>
-                    )}
-                    {stepChoices.map(uc => (
-                      <option key={uc.useCaseId} value={uc.useCaseId}>{uc.displayName ?? uc.useCaseId}</option>
-                    ))}
-                  </select>
-                  <input aria-label={`Step ${i + 1} task`} value={step.description} disabled={saving}
-                    placeholder="What this step does" onChange={e => setStep(i, { description: e.target.value })} />
-                  <div className="step-actions">
-                    <button className="btn-ghost" aria-label={`Move step ${i + 1} up`} disabled={saving || i === 0}
-                      onClick={() => moveStep(i, -1)}>↑</button>
-                    <button className="btn-ghost" aria-label={`Move step ${i + 1} down`}
-                      disabled={saving || i === form.steps.length - 1} onClick={() => moveStep(i, 1)}>↓</button>
-                    <button className="btn-ghost" aria-label={`Remove step ${i + 1}`} disabled={saving}
-                      onClick={() => removeStep(i)}>×</button>
+            <FormSection {...fold('Steps', `${form.steps.length} step${form.steps.length === 1 ? '' : 's'}`)}>
+              <fieldset className="form-group">
+                <legend>Steps, in order</legend>
+                <p className="section-note">
+                  Each step runs with its own model, instructions, documents, guardrail and limits, as when it's asked
+                  directly. The judge, review, cache and budget settings below apply to the pipeline's final answer.
+                </p>
+                {form.steps.map((step, i) => (
+                  <div className="step-row" key={i}>
+                    <input aria-label={`Step ${i + 1} ID`} value={step.stepId} disabled={saving}
+                      onChange={e => setStep(i, { stepId: e.target.value })} />
+                    <select aria-label={`Step ${i + 1} use case`} value={step.useCaseId} disabled={saving}
+                      onChange={e => setStep(i, { useCaseId: e.target.value })}>
+                      <option value="">Choose a use case…</option>
+                      {/* Keep a step's current use case even if it's no longer offered */}
+                      {step.useCaseId && !stepChoices.some(uc => uc.useCaseId === step.useCaseId) && (
+                        <option value={step.useCaseId}>{step.useCaseId}</option>
+                      )}
+                      {stepChoices.map(uc => (
+                        <option key={uc.useCaseId} value={uc.useCaseId}>{uc.displayName ?? uc.useCaseId}</option>
+                      ))}
+                    </select>
+                    <input aria-label={`Step ${i + 1} task`} value={step.description} disabled={saving}
+                      placeholder="What this step does" onChange={e => setStep(i, { description: e.target.value })} />
+                    <div className="step-actions">
+                      <button className="btn-ghost" aria-label={`Move step ${i + 1} up`} disabled={saving || i === 0}
+                        onClick={() => moveStep(i, -1)}>↑</button>
+                      <button className="btn-ghost" aria-label={`Move step ${i + 1} down`}
+                        disabled={saving || i === form.steps.length - 1} onClick={() => moveStep(i, 1)}>↓</button>
+                      <button className="btn-ghost" aria-label={`Remove step ${i + 1}`} disabled={saving}
+                        onClick={() => removeStep(i)}>×</button>
+                    </div>
                   </div>
-                </div>
-              ))}
-              <button className="btn-secondary" onClick={addStep} disabled={saving}>Add a step</button>
-            </fieldset>
+                ))}
+                <button id="uc-add-step" className="btn-secondary" onClick={addStep} disabled={saving}>
+                  Add a step
+                </button>
+                <FieldError issue={issue} id="uc-add-step" />
+              </fieldset>
+            </FormSection>
           )}
 
-          <h2 className="form-section">Who can ask it</h2>
-          <fieldset className="form-group" aria-label="Who can ask it">
-            {!isNew && !form.accessSaved && (
-              <p className="section-note">
-                Registered before use cases said who can ask them, so it's open to everyone signed in. Saving
-                records your choice.
-              </p>
-            )}
-            <label className="choice">
-              <input type="radio" name="access" checked={form.access === 'everyone'} disabled={saving}
-                onChange={() => setForm(f => ({ ...f, access: 'everyone' }))} />
-              Everyone signed in
-            </label>
-            <label className="choice">
-              <input type="radio" name="access" checked={form.access === 'groups'} disabled={saving}
-                onChange={() => setForm(f => ({ ...f, access: 'groups' }))} />
-              Only members of these groups
-            </label>
-            {form.access === 'groups' && (
-              <>
-                <input aria-label="Groups who can ask it" value={form.groups} disabled={saving}
-                  placeholder="hr-staff, hr-managers"
-                  onChange={e => setForm(f => ({ ...f, groups: e.target.value }))} />
-                <p className="section-note">
-                  Separated by commas. Administrators aren't let in by their role: add yourself to one of these
-                  groups to ask it.{runtime === 'pipeline' ? " Callers also need access to every step." : ''}
-                </p>
-              </>
-            )}
-          </fieldset>
-
-          {SECTIONS.map(section => {
-            const fields = FIELDS.filter(f => f.section === section && (!f.runtimes || f.runtimes.includes(runtime)));
-            if (fields.length === 0) return null;
+          {settingSections.map(({ section, fields, setHere }) => {
             const note = sectionNote(section, runtime, form.agentPlace === 'lambda');
             return (
-              <section key={section}>
-                <h2 className="form-section">{section}</h2>
+              <FormSection key={section} {...fold(section,
+                setHere ? `${setHere} set here` : 'All from the deployment')}>
                 {note && <p className="section-note">{note}</p>}
                 {fields.map(spec => (
-                  <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving}
+                  <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving} error={issue}
                     deployment={defaultText(spec, defaults, choices)} deploymentValue={defaults?.[spec.key]}
                     resources={spec.choices && choices[spec.choices]}
                     onChange={value => setValue(spec.key, value)} />
                 ))}
-              </section>
+              </FormSection>
             );
           })}
 
-          <h2 className="form-section">Chat apps</h2>
-          <div className="form-group">
-            <label htmlFor="uc-questions">
-              Suggested questions
-              <span className="label-hint">Up to 4, one per line. Chat apps offer them when a conversation starts.</span>
-            </label>
-            <textarea id="uc-questions" rows={4} value={form.questions} disabled={saving}
-              onChange={e => setForm(f => ({ ...f, questions: e.target.value }))}
-              placeholder="How many days of annual leave do I get?" />
-          </div>
-          <div className="form-group">
-            <label className="choice">
-              <input type="checkbox" checked={form.userFacing} disabled={saving}
-                onChange={e => setForm(f => ({ ...f, userFacing: e.target.checked }))} />
-              People ask this directly
-            </label>
-            <span className="label-hint">
-              Clear this for a use case that only makes sense as a pipeline step or when another system calls it.
-              Apps that let people choose an assistant leave it out; it can still be called by its ID.
-            </span>
-          </div>
+          <FormSection {...fold('Chat apps')}>
+            <div className="form-group">
+              <label htmlFor="uc-questions">
+                Suggested questions
+                <span className="label-hint">Up to 4, one per line. Chat apps offer them when a conversation starts.</span>
+              </label>
+              <textarea id="uc-questions" rows={4} value={form.questions} disabled={saving}
+                onChange={e => setForm(f => ({ ...f, questions: e.target.value }))} />
+              <FieldError issue={issue} id="uc-questions" />
+            </div>
+            <div className="form-group">
+              <label className="choice">
+                <input type="checkbox" checked={form.userFacing} disabled={saving}
+                  onChange={e => setForm(f => ({ ...f, userFacing: e.target.checked }))} />
+                People ask this directly
+              </label>
+              <span className="label-hint">
+                Clear this for a use case that only makes sense as a pipeline step or when another system calls it.
+                Apps that let people choose an assistant leave it out; it can still be called by its ID.
+              </span>
+            </div>
+          </FormSection>
 
-          <div className="review-actions">
-            <button className="btn-primary" onClick={handleSave} disabled={saving || !basics.useCaseId}>
+          <div className="form-actions">
+            <button className="btn-primary" onClick={handleSave} disabled={saving}>
               {saving ? 'Saving…' : isNew ? 'Register' : 'Save'}
             </button>
-            <button className="btn-secondary" onClick={onCancel} disabled={saving}>
+            <button className="btn-secondary" onClick={leave} disabled={saving}>
               Cancel
             </button>
+            {issue ? (
+              <span className="form-actions-issue" role="status">{issue.message}</span>
+            ) : dirty && (
+              <span className="form-actions-note">Unsaved changes</span>
+            )}
           </div>
         </div>
       </div>

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import * as Auth from './auth';
 import ReviewList from './components/ReviewList';
 import ReviewDetail from './components/ReviewDetail';
-import UseCaseList from './components/UseCaseList';
+import UseCaseList, { DEFAULT_VIEW, type ListView } from './components/UseCaseList';
 import UseCaseForm from './components/UseCaseForm';
 import { getReview } from './api';
 import { currentRoles, type Roles } from './roles';
@@ -47,6 +47,11 @@ export default function App() {
   const [roles, setRoles] = useState<Roles>({ admin: false, reviewer: false });
   const [selectedReview, setSelectedReview] = useState<Review | null>(null);
   const [editingUseCase, setEditingUseCase] = useState<string | null>(null);
+  // A new use case's form, started from this registered one
+  const [copyingUseCase, setCopyingUseCase] = useState<string | null>(null);
+  // Kept while the form is open, so the list comes back searched and sorted as it was
+  const [listView, setListView] = useState<ListView>(DEFAULT_VIEW);
+  const [savedUseCase, setSavedUseCase] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -114,8 +119,10 @@ export default function App() {
     setScreen('list');
   }
 
-  function openUseCaseForm(useCaseId: string | null) {
+  function openUseCaseForm(useCaseId: string | null, copyFrom: string | null = null) {
     setEditingUseCase(useCaseId);
+    setCopyingUseCase(copyFrom);
+    setSavedUseCase(null);
     setScreen('use-case-form');
   }
 
@@ -185,13 +192,16 @@ export default function App() {
       )}
 
       {screen === 'use-cases' && (
-        <UseCaseList onNew={() => openUseCaseForm(null)} onEdit={openUseCaseForm} showToast={triggerToast} />
+        <UseCaseList onNew={() => openUseCaseForm(null)} onEdit={id => openUseCaseForm(id)}
+          onCopy={id => openUseCaseForm(null, id)} showToast={triggerToast}
+          view={listView} onViewChange={setListView} highlight={savedUseCase} />
       )}
 
       {screen === 'use-case-form' && (
         <UseCaseForm
           useCaseId={editingUseCase}
-          onDone={() => setScreen('use-cases')}
+          copyFrom={copyingUseCase}
+          onDone={id => { setSavedUseCase(id); setScreen('use-cases'); }}
           onCancel={() => setScreen('use-cases')}
           showToast={triggerToast}
         />
