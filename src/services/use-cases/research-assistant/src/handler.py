@@ -3,6 +3,7 @@ Research Assistant — Strands agent example.
 
 Demonstrates the pattern for a Strands use case that:
   - Uses Accelerator's inbound-rag Lambda as a retrieval tool
+  - Continues the conversation from conversationHistory
   - Returns the standard RuntimeResult shape including chunks
   - Passes chunks back so LLM-as-Judge can verify grounding
 
@@ -24,7 +25,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from strands import Agent, tool
 from strands.models import BedrockModel
-from utils import get_lambda_client, knowledge_index, logger, metrics, tracer
+from utils import get_lambda_client, history_messages, knowledge_index, logger, metrics, tracer
 
 INBOUND_RAG_FN  = os.environ["INBOUND_RAG_FN"]
 BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
@@ -117,6 +118,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             model=model,
             system_prompt=SYSTEM_PROMPT,
             tools=[search_knowledge_base],
+            # The conversation so far, so a follow-up question keeps its context
+            messages=history_messages(event.get("conversationHistory")),
         )
 
         response = agent(query)

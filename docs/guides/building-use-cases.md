@@ -150,7 +150,7 @@ Each `strands` use case runs in one of two places, chosen by its registry record
 | Mode | How to choose it | When to use |
 |---|---|---|
 | **Its own agent Lambda** | Set `strandsAgentFunctionName` to the Lambda (the `StrandsUseCase` construct does this) | Agents with their own tools and prompt in code, short-running (<15 min) |
-| **Shared AgentCore Runtime container** | Leave `strandsAgentFunctionName` out (`StrandsUseCase` without `handlerPath`) | Long-running agents, AgentCore Memory, MCP and AgentCore Gateway tools |
+| **Shared AgentCore Runtime container** (the [standard agent](../architecture/agentcore.md#the-standard-agent)) | Leave `strandsAgentFunctionName` out (`StrandsUseCase` without `handlerPath`) | Long-running agents, AgentCore Memory, MCP and AgentCore Gateway tools, no code |
 
 To change the shared container's code, edit `src/services/runtimes/strands` and deploy the Orchestration stack: `cdk deploy` builds the new image and updates the Runtime to it. [AgentCore Container Deployment](../runbooks/agentcore-container-deployment.md) covers testing the image locally and rolling back.
 
@@ -158,7 +158,7 @@ To change the shared container's code, edit `src/services/runtimes/strands` and 
 
 Start from the example agent, [src/services/use-cases/research-assistant/src/handler.py](../../src/services/use-cases/research-assistant/src/handler.py): it searches its use case's index through `inbound-rag`, applies the guardrail and reports token usage. Copy it to `src/services/use-cases/<your-use-case>/` and change its instructions and tools. Deploy it with the [`StrandsUseCase`](#strandsusecase) construct, which creates the Lambda and registers the use case.
 
-**Handler contract:** the Lambda receives the query, `userId`, `useCaseId`, `useCaseConfig` (the registry record, including `knowledgeIndexName`), `activeModel`, `resolvedSystemPrompt` and `context.guardrailId`, and must return:
+**Handler contract:** the Lambda receives the query, `userId`, `useCaseId`, `useCaseConfig` (the registry record, including `knowledgeIndexName`), `activeModel`, `resolvedSystemPrompt`, `conversationHistory` (the session's earlier turns; pass `history_messages(event["conversationHistory"])` from the shared utils as the agent's `messages` so follow-up questions keep their context) and `context.guardrailId`, and must return:
 ```python
 {
   "answer":              str,
