@@ -61,7 +61,11 @@ A use case's documents are kept in a knowledge index, named by its `knowledgeInd
 The same index is used throughout:
 
 - **Ingestion.** A document uploaded to `documents/<useCaseId>/` goes into that use case's index. If the use case isn't registered yet, it goes into an index named after the folder, which is the one the use case gets when it's registered without a `knowledgeIndexName`.
-- **Retrieval.** `simple-rag` searches it, and so does the `strands` agent's search tool.
+- **Retrieval.** How a use case uses its documents depends on its runtime:
+  - `simple-rag` searches the index for every question and answers from what it finds.
+  - A `strands` agent in the shared container has a `search_knowledge_base` tool that searches it. The agent decides when to call it, so it may answer without searching ([the standard agent](../architecture/agentcore.md#the-standard-agent)).
+  - A `strands` agent in its own Lambda searches it only if its code does; the platform passes it the index name and backend.
+  - A `pipeline` has no documents of its own. Each step is a registered use case and searches its own index as its runtime does, so give each step the documents it needs.
 - **Judge grounding.** With `judgeGroundingSource: "bedrock-kb"`, the judge searches only this index ([how the judge chooses its grounding](../configuration.md#judge-grounding-source)).
 - **Corrections.** Answers corrected in human review are written back to it.
 
