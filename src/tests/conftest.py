@@ -302,6 +302,12 @@ def reviewer_api(deployment: Deployment, reviewer_token: str) -> Api:
     return Api(deployment.outputs["ApiEndpoint"], reviewer_token)
 
 
+@pytest.fixture(scope="session")
+def member_api(deployment: Deployment, member_token: str) -> Api:
+    """The API, signed in as the test member, who is in no group."""
+    return Api(deployment.outputs["ApiEndpoint"], member_token)
+
+
 # ── Test use cases and documents ──────────────────────────────────────────────
 
 @pytest.fixture(scope="session")

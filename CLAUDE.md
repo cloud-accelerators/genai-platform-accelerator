@@ -261,6 +261,7 @@ curl -X POST https://{api}/registry \
   -d '{
     "useCaseId": "my-use-case",
     "runtime": "simple-rag",
+    "allowedGroups": ["*"],
     "knowledgeIndexName": "my-index",
     "systemPrompt": "You are...",
     "chunkStrategy": "semantic"

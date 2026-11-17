@@ -70,6 +70,11 @@ export interface UseCase {
   suggestedQuestions?: string[];
   /** false: people don't ask it directly, such as a pipeline-only step */
   userFacing?: boolean;
+  /**
+   * Administrators only: the groups whose members may ask it, or ["*"] for every
+   * signed-in user. Left out only by use cases registered before it existed, which are open.
+   */
+  allowedGroups?: string[];
   active?: boolean;
   createdAt?: string;
   createdBy?: string;

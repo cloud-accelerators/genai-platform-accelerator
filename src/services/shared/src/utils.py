@@ -1703,6 +1703,24 @@ def require_platform_user(event: dict) -> dict | None:
     return error("Forbidden", 403)
 
 
+# allowedGroups value that opens a use case to every signed-in caller
+EVERY_CALLER = "*"
+
+
+def may_ask(use_case: dict, groups: frozenset[str]) -> bool:
+    """Whether a caller with these groups may ask the use case (`allowedGroups`, ADR-023).
+
+    `["*"]` opens it to every signed-in caller, and so does no `allowedGroups`
+    at all, which only use cases registered before the field existed have.
+    Otherwise the caller must be in one of its groups; administrators aren't
+    let in by their role.
+    """
+    allowed = use_case.get("allowedGroups")
+    if not allowed or EVERY_CALLER in allowed:
+        return True
+    return bool(groups & frozenset(allowed))
+
+
 # ── API Gateway response helpers ──────────────────────────────────────────────
 def _json_default(value: Any) -> Any:
     """JSON for values json.dumps can't handle: DynamoDB numbers as numbers, the rest as text."""

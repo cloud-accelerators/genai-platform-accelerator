@@ -3,7 +3,7 @@ Runtime Router Lambda — entry point for every POST /query request.
 
 Runs the shared request pipeline, then dispatches to the use case's runtime:
   - Guards: idempotency, circuit breaker, cost and per-use-case token budgets,
-    pre-validation
+    use case access (allowedGroups, and every step of a pipeline), pre-validation
   - Context: use-case registry lookup, the caller's own session (a new one per
     conversation), conversation memory (ConversationStore),
     semantic cache lookup
@@ -37,6 +37,7 @@ from utils import (
     AgentCoreMemoryStore,
     ConversationStore,
     CostEnforcer,
+    caller_groups,
     caller_id,
     deployment_defaults,
     error,
@@ -51,6 +52,7 @@ from utils import (
     judge_grounding_mode,
     knowledge_index,
     logger,
+    may_ask,
     metrics,
     require_platform_user,
     save_turn,
@@ -211,6 +213,35 @@ def _resolve_use_case(use_case_id: str) -> dict:
     return from_dynamodb(item)
 
 
+@tracer.capture_method
+def _access_problem(use_case: dict, groups: frozenset[str], user_id: str) -> dict | None:
+    """A 403 unless the caller may ask the use case and, for a pipeline, every one of its steps.
+
+    A pipeline's steps are other use cases, so an open pipeline would otherwise
+    reach a restricted step's documents. Checked on every question, so a step
+    restricted after the pipeline was registered is covered too. A step that's
+    no longer registered is left for the pipeline to report when it runs.
+    """
+    refused_id = None
+    if not may_ask(use_case, groups):
+        refused_id = use_case["useCaseId"]
+    else:
+        for step in use_case.get("pipeline") or []:
+            try:
+                step_use_case = _resolve_use_case(step.get("useCaseId", ""))
+            except ValueError:
+                continue
+            if not may_ask(step_use_case, groups):
+                refused_id = step_use_case["useCaseId"]
+                break
+    if refused_id is None:
+        return None
+    logger.warning("caller_refused", extra=dict(caller=user_id, needs="allowedGroups",
+                                                use_case_id=use_case["useCaseId"],
+                                                refused_by=refused_id))
+    return error("You don't have access to this use case", 403)
+
+
 def _on_for_both(name: str, use_case: dict, global_flags: dict) -> bool:
     """On only when it's on for the deployment and for the use case.
 
@@ -333,7 +364,18 @@ def handler(event: dict, context: LambdaContext) -> dict:
             metrics.add_metric("BudgetBlocked", MetricUnit.Count, 1)
             return error(reason, 429)
 
-        # ── 3. Pre-Validation ────────────────────────────────────────────────
+        # ── 3. Resolve use case and check access ─────────────────────────────
+        # Before pre-validation, the cache or any model call, so a caller who
+        # may not ask the use case gets nothing from it, not even a cached answer
+        try:
+            use_case = _resolve_use_case(use_case_id)
+        except ValueError as exc:
+            return error(str(exc), 404)
+        refused = _access_problem(use_case, caller_groups(event), user_id)
+        if refused:
+            return refused
+
+        # ── 3.5. Pre-Validation ──────────────────────────────────────────────
         # Checked against circuit-breaker flags first (runtime toggle), then
         # the deploy-time env var. False = skip Rekognition + Comprehend gates.
         pre_validation_enabled = global_flags.get(
@@ -349,12 +391,6 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 return error(validation.get("message", "Request rejected."), 400)
         else:
             metrics.add_metric("PreValidationSkipped", MetricUnit.Count, 1)
-
-        # ── 4. Resolve use case ──────────────────────────────────────────────
-        try:
-            use_case = _resolve_use_case(use_case_id)
-        except ValueError as exc:
-            return error(str(exc), 404)
 
         runtime = use_case.get("runtime", "simple-rag")
         flags   = _effective_flags(use_case, global_flags)

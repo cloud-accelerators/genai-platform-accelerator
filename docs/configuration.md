@@ -234,13 +234,19 @@ Which caller each mode identifies, and the details that matter, such as session 
 
 ### Roles and access
 
-Who may change use cases and decide reviews, and optionally who may use the platform at all ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)). The checks are always on; there's no setting to turn them off.
+Who may change use cases and decide reviews, who may ask each use case, and optionally who may use the platform at all ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)). The checks are always on; there's no setting to turn them off.
 
-| Role | Allowed to |
-|---|---|
-| Administrator | Register, change and deregister use cases, and see their full settings. Everything a reviewer can do |
-| Reviewer | List, read and decide human reviews, but never a review of their own question; administrators can't either |
-| Any signed-in caller | Ask use cases, list them (without their prompts, models or index names), fetch their own async answers, and list, reopen and erase their own conversations |
+Access works at two levels. The platform has three roles, given by the groups below:
+
+| Role | Who | Allowed to |
+|---|---|---|
+| Administrator | Members of `adminGroups` | Register, change and deregister use cases, and see every use case with its full settings. Everything a reviewer can do |
+| Reviewer | Members of `reviewerGroups` | List, read and decide human reviews, but never a review of their own question; administrators can't either |
+| User | Any caller, person, service or backend, that asks use cases: every signed-in caller, or only members of `userGroups` when it's set | Ask the use cases open to them, list those use cases (without their prompts, models or index names), fetch their own async answers, and list, reopen and erase their own conversations |
+
+Each use case then says who may ask it, in its `allowedGroups`: `["*"]` for every user, or the groups whose members may ask it, such as `["hr-staff"]`. It's set when the use case is registered, and required, so a use case is open only when an administrator says so ([use case fields](api-reference.md#use-case-registry)). A user outside those groups doesn't see the use case listed, gets `404` fetching it and `403` asking it, before any work is done on the question, so not even a cached answer reaches them. A pipeline also needs the caller to be allowed on every step. Use cases registered before `allowedGroups` existed have none and stay open to every user until an administrator sets it.
+
+Roles don't stack, except that an administrator can do everything a reviewer can. In particular, **an administrator isn't let into every use case**: to ask one limited to `hr-staff`, they add themselves to `hr-staff`, which leaves a record, or change its `allowedGroups`. Groups for use cases are made like the role groups: in Cognito by hand ([managing users](runbooks/managing-users.md#groups-for-use-case-access)), or in your identity provider.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
@@ -254,7 +260,7 @@ No group name may be `*`, which is kept for use cases open to every signed-in ca
 
 **Groups must come from something users can't change.** Cognito groups can only be changed by an administrator. With `oidc`, check that your identity provider fills the groups claim from groups or app roles that administrators assign, not from a profile field users can edit.
 
-**With `oidc`, limit who can sign in to the app in your identity provider**, for example Entra ID's "Assignment required" setting. Every signed-in caller can ask the use cases, so anyone your identity provider lets in can use the platform; if you can't change that setting, set `userGroups`.
+**With `oidc`, limit who can sign in to the app in your identity provider**, for example Entra ID's "Assignment required" setting. Every signed-in caller is a user and can ask every use case open to `["*"]`, so anyone your identity provider lets in can use them; if you can't change that setting, set `userGroups`.
 
 **Group changes take effect on the user's next token**, within an hour with Cognito: sign out and in again to pick one up at once. `principalGroups` changes take effect when the Orchestration stack is deployed.
 

@@ -20,6 +20,10 @@ and only they see a use case's full settings; everyone else gets PUBLIC_FIELDS,
 what a client needs to offer the use case (ADR-023). Every write records the
 caller in createdBy or updatedBy.
 
+Every use case says who may ask it in allowedGroups, ["*"] for every signed-in
+caller. A caller who isn't an administrator sees only the use cases they may
+ask: the others aren't listed, and fetching one is 404, as if it didn't exist.
+
 Use-case schema stored in DynamoDB:
   {
     "useCaseId":                "hr-assistant",          # 3-63 lowercase letters, numbers, hyphens; can't change
@@ -28,6 +32,7 @@ Use-case schema stored in DynamoDB:
     "category":                 "HR",                    # grouping tag e.g. HR/Finance/Legal
     "tags":                     ["hr", "policies"],      # optional free-form tags
     "runtime":                  "simple-rag" | "strands" | "pipeline",
+    "allowedGroups":            ["hr-staff"],            # required: who may ask it; ["*"] = every signed-in caller
     "knowledgeIndexName":       "hr-knowledge",          # optional: defaults to useCaseId
     "vectorStoreBackend":       "bedrock-kb",            # optional: s3vectors | bedrock-kb,
                                                          # if the deployment created it
@@ -84,9 +89,11 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     ADMIN,
+    EVERY_CALLER,
     GROUNDED,
     JUDGE_GROUNDING_MODES,
     available_vector_store_backends,
+    caller_groups,
     caller_id,
     caller_name,
     caller_roles,
@@ -97,6 +104,7 @@ from utils import (
     json_body,
     knowledge_index,
     logger,
+    may_ask,
     metrics,
     require_platform_user,
     require_role,
@@ -149,6 +157,19 @@ def _suggested_questions(value) -> str | None:
             or any(not isinstance(q, str) or not q.strip() or len(q) > MAX_QUESTION_LENGTH for q in value)):
         return (f"must be a list of up to {MAX_SUGGESTED_QUESTIONS} questions, "
                 f"each 1-{MAX_QUESTION_LENGTH} characters")
+    return None
+
+
+MAX_GROUP_NAME_LENGTH = 256
+
+
+def _allowed_groups(value) -> str | None:
+    if (not isinstance(value, list) or not value
+            or any(not isinstance(g, str) or not g.strip() or len(g) > MAX_GROUP_NAME_LENGTH for g in value)):
+        return (f'must be a non-empty list of group names, each 1-{MAX_GROUP_NAME_LENGTH} characters, '
+                f'or ["{EVERY_CALLER}"] for every signed-in caller')
+    if EVERY_CALLER in value and len(value) > 1:
+        return f'can\'t mix "{EVERY_CALLER}" with groups: ["{EVERY_CALLER}"] already lets every signed-in caller in'
     return None
 
 
@@ -222,6 +243,7 @@ FIELD_CHECKS = {
     "enableLlmJudge":           _boolean,
     "enableHitlEscalation":     _boolean,
     "active":                   _boolean,
+    "allowedGroups":            _allowed_groups,
     **OPTIONAL_SETTINGS,
 }
 _CHECKED_ELSEWHERE = {"useCaseId", "runtime", "pipeline", "knowledgeIndexName",
@@ -472,8 +494,10 @@ def _current_choices() -> dict:
 
 
 @tracer.capture_method
-def list_use_cases(full: bool) -> dict:
-    """Return every active use case, sorted by display name.
+def list_use_cases(full: bool, groups: frozenset[str] = frozenset()) -> dict:
+    """Return the active use cases, sorted by display name.
+
+    Administrators (full) get every one; anyone else only those they may ask.
 
     A scan returns at most 1 MB per call, so it follows LastEvaluatedKey until
     the table is read; otherwise use cases past the first page would be missing.
@@ -491,15 +515,18 @@ def list_use_cases(full: bool) -> dict:
     items.sort(key=lambda x: (str(x.get("displayName") or x.get("useCaseId", "")).lower(),
                               x.get("useCaseId", "")))
     if not full:
-        return success({"useCases": [_public(item) for item in items], "count": len(items)})
+        mine = [_public(item) for item in items if may_ask(item, groups)]
+        return success({"useCases": mine, "count": len(mine)})
     return success({"useCases": items, "count": len(items), "defaults": _current_defaults(),
                     "choices": _current_choices()})
 
 
 @tracer.capture_method
-def get_use_case(use_case_id: str, full: bool) -> dict:
+def get_use_case(use_case_id: str, full: bool, groups: frozenset[str] = frozenset()) -> dict:
+    """One use case: all of it for an administrator; otherwise its public fields, if the caller may ask it."""
     item = _table().get_item(Key={"useCaseId": use_case_id}).get("Item")
-    if not item:
+    # Not found, rather than forbidden, so an ID says nothing about a use case the caller can't ask
+    if not item or (not full and not may_ask(item, groups)):
         return error("Use case not found", 404)
     return success(item if full else _public(item))
 
@@ -507,6 +534,9 @@ def get_use_case(use_case_id: str, full: bool) -> dict:
 @tracer.capture_method
 def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     err = _validate(body)
+    if not err and "allowedGroups" not in body:
+        err = (f'allowedGroups is required: the groups whose members may ask this use case, '
+               f'or ["{EVERY_CALLER}"] for every signed-in caller')
     if not err and body["runtime"] == "pipeline":
         err = _check_steps_registered(body["pipeline"])
     if err:
@@ -520,6 +550,7 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
         "category":                 body.get("category", ""),
         "tags":                     body.get("tags", []),
         "runtime":                  body["runtime"],
+        "allowedGroups":            body["allowedGroups"],
         "knowledgeIndexName":       knowledge_index(body),
         "vectorStoreBackend":       body.get("vectorStoreBackend"),
         "promptId":                body.get("promptId"),
@@ -562,7 +593,7 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
 
 
 # Settings a change can't remove (send null), because the use case needs them
-_NOT_REMOVABLE = ("runtime", "active", "pipeline")
+_NOT_REMOVABLE = ("runtime", "active", "pipeline", "allowedGroups")
 
 
 @tracer.capture_method
@@ -599,7 +630,7 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
                  "strandsAgentFunctionName", "pipeline", "modelId", "judgeConfidenceThreshold",
                  "judgeGroundingMode",
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation",
-                 "guardrailId", "active", *OPTIONAL_SETTINGS]
+                 "guardrailId", "active", "allowedGroups", *OPTIONAL_SETTINGS]
 
     expr_parts, remove_parts, names, values = [], [], {}, {":now": now}
     for field in updatable:
@@ -667,8 +698,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             refused = require_platform_user(event)
             if refused:
                 return refused
-            full = ADMIN in caller_roles(event)
-            return get_use_case(use_case_id, full) if use_case_id else list_use_cases(full)
+            full   = ADMIN in caller_roles(event)
+            groups = caller_groups(event)
+            return get_use_case(use_case_id, full, groups) if use_case_id else list_use_cases(full, groups)
 
         refused = require_role(event, ADMIN)
         if refused:

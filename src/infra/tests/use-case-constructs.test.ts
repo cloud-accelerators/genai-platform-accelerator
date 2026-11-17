@@ -3,7 +3,7 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Template } from 'aws-cdk-lib/assertions';
 import { MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
-import { listingAttributes } from '../lib/constructs/use-case-registry-entry';
+import { accessAttributes, listingAttributes } from '../lib/constructs/use-case-registry-entry';
 import { TEST_ENV } from './fixtures/stack-builder';
 
 // Each use case construct writes its human review setting to the registry,
@@ -17,16 +17,16 @@ function build(enableHitlEscalation?: boolean): Template {
   const knowledgeBucket = new s3.Bucket(stack, 'Knowledge');
 
   new SimpleRagUseCase(stack, 'Rag', {
-    useCaseId: 'rag-test', displayName: 'Rag', description: 'd',
+    useCaseId: 'rag-test', displayName: 'Rag', description: 'd', allowedGroups: ['*'],
     registryTable, knowledgeBucket, enableHitlEscalation,
   });
   new StrandsUseCase(stack, 'Agent', {
-    useCaseId: 'agent-test', displayName: 'Agent', description: 'd',
+    useCaseId: 'agent-test', displayName: 'Agent', description: 'd', allowedGroups: ['*'],
     systemPrompt: 'p', registryTable, enableHitlEscalation,
     sharedEnv: { RESOURCE_PREFIX: 'accelerator', INBOUND_RAG_FN: 'accelerator-inbound-rag' },
   });
   new MultiAgentPipeline(stack, 'Pipeline', {
-    useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd',
+    useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd', allowedGroups: ['*'],
     pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
     registryTable, enableHitlEscalation,
   });
@@ -61,7 +61,7 @@ describe('MultiAgentPipeline: semantic cache', () => {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
     });
     new MultiAgentPipeline(stack, 'Pipeline', {
-      useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd',
+      useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd', allowedGroups: ['*'],
       pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
       registryTable, enableSemanticCache,
     });
@@ -85,7 +85,7 @@ describe('use case constructs: use case ID', () => {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
     });
     new MultiAgentPipeline(stack, 'Pipeline', {
-      useCaseId, displayName: 'P', description: 'd',
+      useCaseId, displayName: 'P', description: 'd', allowedGroups: ['*'],
       pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
       registryTable,
     });
@@ -97,6 +97,28 @@ describe('use case constructs: use case ID', () => {
 
   it.each(['HR_Assistant', 'hr assistant', 'hr', '-hr-assistant'])('rejects %s at synth', (useCaseId) => {
     expect(() => register(useCaseId)).toThrow(/must be 3-63 lowercase letters/);
+  });
+});
+
+describe('use case constructs: who may ask them', () => {
+  it('write allowedGroups into the registry record', () => {
+    expect(accessAttributes('hr', { allowedGroups: ['hr-staff', 'hr-managers'] })).toEqual({
+      allowedGroups: { L: [{ S: 'hr-staff' }, { S: 'hr-managers' }] },
+    });
+    expect(accessAttributes('faq', { allowedGroups: ['*'] })).toEqual({ allowedGroups: { L: [{ S: '*' }] } });
+  });
+
+  it('refuse allowedGroups the registry API would refuse', () => {
+    expect(() => accessAttributes('hr', { allowedGroups: [] })).toThrow(/hr: allowedGroups must be a non-empty list/);
+    expect(() => accessAttributes('hr', { allowedGroups: [' '] })).toThrow(/allowedGroups/);
+    expect(() => accessAttributes('hr', { allowedGroups: ['x'.repeat(257)] })).toThrow(/allowedGroups/);
+    expect(() => accessAttributes('hr', { allowedGroups: ['*', 'hr-staff'] })).toThrow(/can't mix "\*" with groups/);
+  });
+
+  it('pass them through every construct into the registry record', () => {
+    const written = records(build(true));
+    expect(written).toHaveLength(3);
+    for (const record of written) expect(record).toMatch(/allowedGroups/);
   });
 });
 
@@ -122,11 +144,11 @@ describe('use case constructs: how chat UIs list them', () => {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
     });
     new SimpleRagUseCase(stack, 'Rag', {
-      useCaseId: 'rag-test', displayName: 'Rag', description: 'd', registryTable,
+      useCaseId: 'rag-test', displayName: 'Rag', description: 'd', allowedGroups: ['*'], registryTable,
       knowledgeBucket: new s3.Bucket(stack, 'Knowledge'), userFacing: false,
     });
     new MultiAgentPipeline(stack, 'Pipeline', {
-      useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd', registryTable,
+      useCaseId: 'pipeline-test', displayName: 'Pipeline', description: 'd', allowedGroups: ['*'], registryTable,
       pipeline: [{ stepId: 's', useCaseId: 'rag-test', description: 'd' }],
       suggestedQuestions: ['How much leave?'],
     });

@@ -10,6 +10,13 @@ interface Props {
 
 type LoadState = 'loading' | 'empty' | 'loaded';
 
+/** Who can ask a use case, in words: everyone signed in, or its groups. */
+function whoCanAsk(allowedGroups?: string[]): string {
+  // No allowedGroups: registered before use cases said who can ask them, so open
+  if (!allowedGroups || allowedGroups.includes('*')) return 'Everyone signed in';
+  return allowedGroups.join(', ');
+}
+
 /** Every registered use case, for administrators to register, change or deregister. */
 export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
   const [useCases, setUseCases] = useState<UseCase[]>([]);
@@ -82,6 +89,7 @@ export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
               <tr>
                 <th>Use Case</th>
                 <th>Runtime</th>
+                <th>Who Can Ask It</th>
                 <th>Last Changed By</th>
                 <th></th>
               </tr>
@@ -94,6 +102,7 @@ export default function UseCaseList({ onNew, onEdit, showToast }: Props) {
                     <span className="use-case-chip">{uc.useCaseId}</span>
                   </td>
                   <td>{uc.runtime}</td>
+                  <td>{whoCanAsk(uc.allowedGroups)}</td>
                   <td className="col-date">
                     {uc.updatedByName ?? uc.updatedBy ?? uc.createdByName ?? uc.createdBy ?? '—'}
                   </td>

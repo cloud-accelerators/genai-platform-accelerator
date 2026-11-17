@@ -19,7 +19,7 @@ def test_pipeline_step_runs_in_the_strands_container(api, test_use_cases, test_d
 
 def test_pipeline_with_an_unregistered_step_is_refused(api):
     status, body = api.call("POST", "/registry", {
-        "useCaseId": "system-test-bad-pipeline", "runtime": "pipeline",
+        "useCaseId": "system-test-bad-pipeline", "runtime": "pipeline", "allowedGroups": ["*"],
         "pipeline": [{"stepId": "missing", "useCaseId": "system-test-no-such-use-case", "description": "x"}]})
     assert status == 400, body
     assert "isn't registered" in body.get("error", ""), body

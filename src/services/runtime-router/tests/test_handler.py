@@ -585,6 +585,86 @@ def test_caller_outside_user_groups_is_refused_before_any_work(monkeypatch):
     ddb.assert_not_called()
 
 
+# ── Use case access: allowedGroups (ADR-023) ─────────────────────────────────
+
+def _event_in(groups: str | None, use_case_id: str) -> dict:
+    event = _api_event("What is the leave policy?", use_case_id)
+    if groups:
+        event["requestContext"]["authorizer"]["claims"]["cognito:groups"] = groups
+    return event
+
+
+def test_a_caller_outside_allowed_groups_is_refused_before_any_work_on_the_question(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), allowedGroups=["hr-staff"])
+    result = handler.handler(_event_in(None, "hr-assistant"), _ctx())
+    assert result["statusCode"] == 403
+    # Nothing past the circuit breaker: no pre-validation, cache, model or judge
+    assert [fn for fn, _ in calls["invoked"]] == [os.environ["CIRCUIT_BREAKER_FN"]]
+    assert calls["audit"] == []
+
+
+def test_a_caller_in_allowed_groups_gets_an_answer(monkeypatch):
+    import handler
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), allowedGroups=["hr-staff"])
+    assert handler.handler(_event_in("hr-staff", "hr-assistant"), _ctx())["statusCode"] == 200
+
+
+@pytest.mark.parametrize("groups", ["admins", "reviewers"])
+def test_platform_roles_dont_open_a_use_case(monkeypatch, groups):
+    import handler
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), allowedGroups=["hr-staff"])
+    assert handler.handler(_event_in(groups, "hr-assistant"), _ctx())["statusCode"] == 403
+
+
+@pytest.mark.parametrize("allowed", [["*"], None])
+def test_an_open_use_case_answers_any_signed_in_caller(monkeypatch, allowed):
+    # ["*"], or no allowedGroups at all: registered before the field existed
+    import handler
+    overrides = {"allowedGroups": allowed} if allowed else {}
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), **overrides)
+    assert handler.handler(_event_in(None, "faq"), _ctx())["statusCode"] == 200
+
+
+_PIPELINE_USE_CASES = {
+    "hr-report":    {"useCaseId": "hr-report", "runtime": "pipeline", "active": True, "allowedGroups": ["*"],
+                     "enableConversationMemory": False, "enableSemanticCache": False,
+                     "pipeline": [{"stepId": "find", "useCaseId": "hr-assistant"},
+                                  {"stepId": "format", "useCaseId": "formatter"},
+                                  {"stepId": "gone", "useCaseId": "deregistered"}]},
+    "hr-assistant": {"useCaseId": "hr-assistant", "runtime": "simple-rag", "allowedGroups": ["hr-staff"]},
+    "formatter":    {"useCaseId": "formatter", "runtime": "simple-rag", "allowedGroups": ["*"]},
+}
+
+
+def _setup_pipeline(monkeypatch) -> dict:
+    calls = _setup_dispatch(monkeypatch, "pipeline")
+
+    def resolve(use_case_id):
+        if use_case_id not in _PIPELINE_USE_CASES:
+            raise ValueError(f"Use case '{use_case_id}' not found or inactive")
+        return _PIPELINE_USE_CASES[use_case_id]
+    monkeypatch.setattr("handler._resolve_use_case", resolve)
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    return calls
+
+
+def test_an_open_pipeline_is_refused_when_a_step_is_closed_to_the_caller(monkeypatch):
+    import handler
+    calls = _setup_pipeline(monkeypatch)
+    result = handler.handler(_event_in(None, "hr-report"), _ctx())
+    assert result["statusCode"] == 403
+    assert calls["start_sfn"] == [] and calls["write_pending"] == []
+
+
+def test_a_pipeline_runs_for_a_caller_allowed_on_every_step(monkeypatch):
+    # The deregistered step is left for the pipeline to report when it runs
+    import handler
+    calls = _setup_pipeline(monkeypatch)
+    assert handler.handler(_event_in("hr-staff", "hr-report"), _ctx())["statusCode"] == 202
+    assert len(calls["start_sfn"]) == 1
+
+
 # ── Sessions ──────────────────────────────────────────────────────────────────
 
 SESSION_ID_RULE = ("sessionId must be 1 to 64 letters, digits, hyphens and underscores, "

@@ -131,6 +131,7 @@ curl -sS -X POST "${API}/registry" \
   -d '{
     "useCaseId": "help-desk-hours",
     "runtime": "strands",
+    "allowedGroups": ["*"],
     "enableLlmJudge": false,
     "enableSemanticCache": false,
     "systemPrompt": "For questions about when a help desk is open, call the office hours tool and answer with the hours it returns."

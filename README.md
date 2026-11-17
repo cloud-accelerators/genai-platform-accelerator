@@ -217,6 +217,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "useCaseId": "hr-assistant",
     "displayName": "HR Assistant",
     "runtime": "simple-rag",
+    "allowedGroups": ["*"],
     "knowledgeIndexName": "hr-knowledge",
     "systemPrompt": "You are a helpful HR assistant. Answer only from the provided HR policy documents.",
     "judgeConfidenceThreshold": 4

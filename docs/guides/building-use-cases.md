@@ -43,6 +43,17 @@ Every use case has a `useCaseId`: a short ID such as `hr-assistant`, made of 3�
 - `category` — a grouping label you choose, such as HR or Finance; stored and returned by the registry, but nothing in the platform uses it yet
 - `tags` — free-form; used for filtering in the registry list endpoint
 
+### Who can ask it
+
+Every use case says who may ask it in `allowedGroups`, and it's required, so a use case is open only when you say so:
+
+| `allowedGroups` | Who may ask it |
+|---|---|
+| `["*"]` | Everyone signed in |
+| `["hr-staff", "hr-managers"]` | Members of at least one of the groups |
+
+Anyone else doesn't see the use case listed and is refused if they ask it, before any work is done on the question, so not even a cached answer reaches them. Administrators aren't let in by their role: to try a use case limited to `hr-staff`, add yourself to `hr-staff`. A pipeline also checks every step, so to ask it, a caller needs access to the pipeline and to each use case it runs. The groups are Cognito groups, or your identity provider's groups or app roles with `oidc` ([creating them](../runbooks/managing-users.md#groups-for-use-case-access)). In the admin console, it's the **Who can ask it** choice on the form.
+
 ### Knowledge indexes
 
 A use case's documents are kept in a knowledge index, named by its `knowledgeIndexName`. If you don't set one, the index is named after the `useCaseId`, whether you register through `POST /registry` or a CDK construct. Each use case therefore has its own index and never sees another use case's documents.
@@ -115,6 +126,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "description": "Answers questions about HR policies and annual leave",
     "category": "HR",
     "runtime": "simple-rag",
+    "allowedGroups": ["hr-staff"],
     "knowledgeIndexName": "hr-assistant",
     "promptId": "ABCD1234EFGH",
     "promptVersion": "1",
@@ -184,6 +196,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "displayName": "Research Assistant",
     "category": "Research",
     "runtime": "strands",
+    "allowedGroups": ["*"],
     "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
@@ -246,6 +259,7 @@ new MultiAgentPipeline(this, "ResearchPipeline", {
   useCaseId:   "research-pipeline",
   displayName: "Research Pipeline",
   description: "Researches, analyses, and summarises complex topics across three agents",
+  allowedGroups: ["*"],
   category:    "Research",
 
   pipeline: [
@@ -280,6 +294,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "useCaseId": "research-pipeline",
     "displayName": "Research Pipeline",
     "runtime": "pipeline",
+    "allowedGroups": ["*"],
     "pipeline": [
       { "stepId": "research",     "useCaseId": "research-assistant", "description": "Find relevant background information" },
       { "stepId": "policy-check", "useCaseId": "policy-checker",     "description": "Identify policy constraints" },
@@ -312,6 +327,7 @@ new SimpleRagUseCase(this, "HrAssistant", {
   useCaseId:   "hr-assistant",
   displayName: "HR Policy Assistant",
   description: "Answers questions about HR policies and benefits",
+  allowedGroups: ["hr-staff"],
   category:    "HR",
 
   systemPrompt: `You are an HR assistant. Answer ONLY from the provided documents.
@@ -352,6 +368,7 @@ new StrandsUseCase(this, "ResearchAssistant", {
   useCaseId:   "research-assistant",
   displayName: "Research Assistant",
   description: "Synthesises answers from multiple knowledge base sources",
+  allowedGroups: ["*"],
   category:    "Research",
 
   handlerPath:        "../services/use-cases/research-assistant",
@@ -374,6 +391,7 @@ new StrandsUseCase(this, "GeneralAssistant", {
   useCaseId:      "general-assistant",
   displayName:    "General Assistant",
   description:    "Answers general workplace questions from the model's own knowledge",
+  allowedGroups: ["*"],
   systemPrompt:   "You are a helpful workplace assistant. Answer from your own knowledge. Don't search the knowledge base.",
   enableLlmJudge: false,
   registryTable:  fo.useCaseRegistryTable,
@@ -405,6 +423,8 @@ All three constructs take the same props for the judge, human review and the sem
 | `enableSemanticCache` | boolean | `true`; `false` on `StrandsUseCase` | Answer repeat questions from the [semantic cache](../configuration.md#semantic-cache). Turn it off when answers depend on tool calls or live data. An agent's answer shaped by the user's long-term memories is never cached |
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case ([configuration](../configuration.md#quality-and-hitl)).
+
+Every construct also requires `allowedGroups` ([who can ask it](#who-can-ask-it)), checked at synth as the registry checks it: `["*"]`, or a list of group names.
 
 A deploy writes the construct's settings to the registry, over any change made to them through the API since.
 
@@ -502,7 +522,7 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
 **Per-use-case** — set `enableStreaming: true` in the registry record so all requests to that use case stream by default when a `connectionId` is provided:
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
-  -d '{ "useCaseId": "hr-assistant", "runtime": "simple-rag", "enableStreaming": true, ... }'
+  -d '{ "useCaseId": "hr-assistant", "runtime": "simple-rag", "allowedGroups": ["*"], "enableStreaming": true, ... }'
 ```
 
 Token chunks arrive on the WebSocket connection as the model generates them, followed by the final result:
@@ -661,6 +681,7 @@ To publish version 2:
 const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
   promptArn:   hrPrompt.promptArn,
   description: "v2 — added language instruction",
+  allowedGroups: ["hr-staff"],
 });
 // Then update the live registry (no infrastructure redeploy needed):
 // PUT /registry/hr-assistant  { "promptVersion": v2.promptVersion }

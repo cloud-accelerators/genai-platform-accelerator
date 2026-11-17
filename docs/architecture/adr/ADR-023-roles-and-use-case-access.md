@@ -1,7 +1,7 @@
 # ADR-023: Roles and Use Case Access
 
 **Date:** 12-11-2026  
-**Status:** Proposed  
+**Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-36, FR-83 and FR-110 in the [requirements](../../requirements.md); sets constraints for FR-31 (callers behind the internal ALB), FR-48, FR-91, FR-97, FR-111 and FR-112
 
@@ -49,7 +49,7 @@ Group logic stays in this one place, so later work adds sources rather than new 
 |---|---|---|
 | Administrator | `adminGroups` (`["admins"]`) | Register, change and deregister use cases; see every use case's full settings; manage revocations (section 4); everything a reviewer can do |
 | Reviewer | `reviewerGroups` (`["reviewers"]`) | List, read and decide human reviews |
-| Any signed-in caller | — | Ask the use cases they're allowed to (section 3); list those use cases; fetch their own async answers; erase their own sessions |
+| User: any caller, person, service or backend, that asks use cases | — (every signed-in caller; `userGroups` when set, section 4) | Ask the use cases they're allowed to (section 4); list those use cases; fetch their own async answers; erase their own sessions |
 
 Each handler checks the role itself with a shared helper (`require_role(event, "admin")`, returning `error("Forbidden", 403)`):
 
@@ -172,6 +172,14 @@ Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCI
 - **Lambda error responses now carry the CORS header**, as successful ones did, so a browser app can read a `403` and say why.
 - **The example reviewer UI became an admin console**: a Reviews tab for reviewers and a Use cases tab for administrators, shown by the user's groups, with the API still deciding.
 - **Later routes (16-11-2026):** `GET /sessions` and `GET /sessions/{sessionId}`, a caller's own conversations, are behind `userGroups` like asking a question; erasing one still isn't. Each session is owned by the caller who started it, and someone else's is `404` on every route (FR-117).
+
+**Update (17-11-2026): use case access (section 4) is built (FR-83).** Every section is now built except the revocation list in section 5 (FR-110). Where the build differs from the text above:
+
+- **The router checks access before pre-validation**, not only before the cache, so a refused question doesn't cost a Comprehend call either. It looks the use case up earlier to do so.
+- **A pipeline step that's no longer registered isn't refused by the access check.** It's left to fail when the pipeline runs, as before, so the error names the missing step.
+- **Administrators list every use case**, including those they may not ask, with its `allowedGroups`, so they can manage it; asking still needs one of its groups. Callers who aren't administrators never see a use case's `allowedGroups`.
+- **The CDK use case constructs require `allowedGroups` too**, and the example use cases set `["*"]`.
+- **Tools aren't limited per use case yet (FR-115).** Until they are, a tool in the shared Strands container is open to the users of every use case that runs there.
 
 ## Consequences
 

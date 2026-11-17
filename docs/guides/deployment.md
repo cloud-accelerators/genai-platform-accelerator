@@ -198,6 +198,8 @@ Stacks with nothing to change are skipped quickly. To deploy only the stacks the
 
 **Updating a deployment from before review decisions in conversations:** reviews opened before the update don't record their conversation, so deciding one doesn't change what the asker sees in the chat; they still get the email if they're subscribed. Answers escalated after the update show their decisions.
 
+**Updating a deployment from before use case access:** use cases already registered have no `allowedGroups`, so they stay open to everyone signed in, as before. After deploying Orchestration, decide who should ask each one and set its `allowedGroups`, in the admin console's **Who can ask it** choice or with `PUT /registry/{useCaseId}`; creating the groups first ([Groups for use case access](../runbooks/managing-users.md#groups-for-use-case-access)). Every new registration must now include `allowedGroups`, so add it to scripts and applications that call `POST /registry`, and to your CDK use case constructs, which won't synth without it. Administrators no longer reach a restricted use case by their role: add them to one of its groups if they need to ask it.
+
 Re-run the system tests after any update.
 
 ---

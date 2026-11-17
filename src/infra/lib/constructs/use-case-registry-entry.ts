@@ -45,6 +45,33 @@ export function listingAttributes(useCaseId: string, props: UseCaseListingProps)
   return attributes;
 }
 
+/** Who may ask a use case (ADR-023). */
+export interface UseCaseAccessProps {
+  /**
+   * The groups whose members may ask this use case, or `["*"]` for every
+   * signed-in caller. Required, so a use case is open only when you say so.
+   * Administrators aren't let in by their role: they need one of these groups
+   * too. For a pipeline, callers must also be allowed on every step.
+   */
+  allowedGroups: string[];
+}
+
+/** The `"*"` that opens a use case to every signed-in caller. */
+const EVERY_CALLER = "*";
+
+/** The registry attribute for a use case's access props, after checking them as the registry API does. */
+export function accessAttributes(useCaseId: string, props: UseCaseAccessProps): Record<string, object> {
+  const groups = props.allowedGroups;
+  if (!Array.isArray(groups) || groups.length === 0 || groups.some((g) => g.trim() === "" || g.length > 256)) {
+    throw new Error(`${useCaseId}: allowedGroups must be a non-empty list of group names, each 1-256 characters, ` +
+      `or ["${EVERY_CALLER}"] for every signed-in caller`);
+  }
+  if (groups.includes(EVERY_CALLER) && groups.length > 1) {
+    throw new Error(`${useCaseId}: allowedGroups can't mix "${EVERY_CALLER}" with groups`);
+  }
+  return { allowedGroups: { L: groups.map((g) => ({ S: g })) } };
+}
+
 /**
  * Registers a use case in the Accelerator registry for as long as its stack exists.
  *

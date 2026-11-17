@@ -87,6 +87,9 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "hr-assistant",
       displayName: "HR Policy Assistant",
       description: "Answers questions about HR policies, annual leave, and employee benefits",
+      // Who may ask it: ["*"] is every signed-in user. Name groups instead, such as
+      // ["hr-staff"], to limit it; administrators need one of them too.
+      allowedGroups: ["*"],
       suggestedQuestions: [
         "How many days of annual leave do I get?",
         "Can I carry unused leave into next year?",
@@ -125,6 +128,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "research-assistant",
       displayName: "Research Assistant",
       description: "Synthesises answers from multiple knowledge base sources",
+      allowedGroups: ["*"],
       suggestedQuestions: [
         "Compare the leave a primary carer and a secondary carer get.",
         "What do I need to do before taking parental leave?",
@@ -158,6 +162,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "hr-summarizer",
       displayName: "HR Summary Formatter",
       description: "Reformats a draft HR answer as a concise, professional employee response",
+      allowedGroups: ["*"],
       // A step of hr-policy-with-summary: it needs a draft answer to reformat, so
       // people don't ask it directly; apps leave it out of their lists
       userFacing: false,
@@ -191,6 +196,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "hr-policy-with-summary",
       displayName: "HR Policy Q&A with Summary",
       description: "Retrieves the HR policy answer then reformats it as a polished employee response",
+      allowedGroups: ["*"],
       suggestedQuestions: [
         "How much parental leave does a primary carer get?",
         "What happens if I submit an expense claim late?",
@@ -228,6 +234,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       useCaseId:   "general-assistant",
       displayName: "General Assistant",
       description: "Answers general workplace questions from the model's own knowledge",
+      allowedGroups: ["*"],
       suggestedQuestions: [
         "How do I give constructive feedback to a colleague?",
         "What makes a good one-to-one meeting with my manager?",

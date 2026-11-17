@@ -144,6 +144,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
   -d '{
     "useCaseId": "research-assistant",
     "runtime": "strands",
+    "allowedGroups": ["*"],
     "systemPrompt": "You are a research assistant..."
   }'
 ```

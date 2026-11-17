@@ -12,7 +12,7 @@ The AWS GenAI Accelerator is a REST API: applications ask use cases questions, a
 | `iam` | A SigV4 signature from the caller's IAM role |
 | `api-key` | An API key in `x-api-key` |
 
-**Roles.** Some routes are for administrators or reviewers only, set by the caller's groups ([Roles and access](configuration.md#roles-and-access)); the Endpoints table says which. Anyone else gets `403`.
+**Roles.** Some routes are for administrators or reviewers only, set by the caller's groups ([Roles and access](configuration.md#roles-and-access)); the Endpoints table says which. Anyone else gets `403`. Every use case also says who may ask it, in its `allowedGroups`: a caller sees and asks only the use cases open to them, and administrators aren't let into the others by their role.
 
 Requests and responses are JSON. To see the API used from a browser, the two [example frontends](guides/example-frontends.md) call it: `use-case-chat` asks questions, and `hitl-review`, the admin console, decides reviews and manages use cases.
 
@@ -20,11 +20,11 @@ Requests and responses are JSON. To see the API used from a browser, the two [ex
 
 | Method | Path | What it does | Who |
 |---|---|---|---|
-| `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) | Any caller |
+| `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) | Any caller the use case is open to; for a pipeline, open to on every step too |
 | `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `pipeline`) | The caller who asked |
-| `GET` | `/registry` | [List the active use cases](#use-case-registry) | Any caller; full settings for administrators |
+| `GET` | `/registry` | [List the active use cases](#use-case-registry) | Any caller, for the use cases open to them; administrators get every one, with its full settings |
 | `POST` | `/registry` | Register a use case, or re-register a deregistered one | Administrators |
-| `GET` | `/registry/{useCaseId}` | Get a use case's settings | Any caller; full settings for administrators |
+| `GET` | `/registry/{useCaseId}` | Get a use case's settings | Any caller the use case is open to; administrators for any, with its full settings |
 | `PUT` | `/registry/{useCaseId}` | Change a use case's settings | Administrators |
 | `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) | Administrators |
 | `GET` | `/hitl` | [List the answers waiting for human review](#human-review) | Reviewers and administrators |
@@ -41,8 +41,8 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 | Status | Means |
 |---|---|
 | `400` | The request is missing something, has a value of the wrong kind or out of range, has a field the route doesn't know, or its body isn't a JSON object; the error says which |
-| `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
-| `404` | The use case, request, review or conversation doesn't exist, or the conversation is someone else's |
+| `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, asking a use case that isn't open to them or a pipeline with a step that isn't, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
+| `404` | The use case, request, review or conversation doesn't exist, the conversation is someone else's, or the registry is asked for a use case that isn't open to the caller |
 | `409` | A conflict, such as registering a use case that's already active |
 | `429` | A daily token budget is used up |
 | `503` | The platform's AI is switched off, or, for a few minutes after an upgrade adds it, the conversation list's index is still being built |
@@ -138,22 +138,23 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 
 | Request | Body | Returns |
 |---|---|---|
-| `GET /registry` | — | `200` with `useCases` (every active use case, sorted by display name) and `count`. Administrators also get `defaults`: the value each setting has when a use case leaves it out, from the deployment's configuration and the current AppConfig flags, such as `{"modelId": "eu.anthropic.claude-sonnet-4-6", "maxTokens": 2048, "judgeConfidenceThreshold": 3, …}`. `enableLlmJudge`, `enableSemanticCache` and `enableHitlEscalation` there are the deployment's switches: when one is `false`, it's off for every use case. They also get `choices`, the AWS resources the settings that name one can be set to, each as `{"id", "name"}`: `guardrails`, `models` (inference profiles and on-demand foundation models that produce text, with `kind`), `prompts` (Prompt Management) and `agentFunctions` (the deployment's Lambdas tagged `AcceleratorRole: agent`). A list the registry can't read is left out; they're read at most every 5 minutes |
+| `GET /registry` | — | `200` with `useCases` (the active use cases open to the caller, or every one for an administrator, sorted by display name) and `count`. Administrators also get `defaults`: the value each setting has when a use case leaves it out, from the deployment's configuration and the current AppConfig flags, such as `{"modelId": "eu.anthropic.claude-sonnet-4-6", "maxTokens": 2048, "judgeConfidenceThreshold": 3, …}`. `enableLlmJudge`, `enableSemanticCache` and `enableHitlEscalation` there are the deployment's switches: when one is `false`, it's off for every use case. They also get `choices`, the AWS resources the settings that name one can be set to, each as `{"id", "name"}`: `guardrails`, `models` (inference profiles and on-demand foundation models that produce text, with `kind`), `prompts` (Prompt Management) and `agentFunctions` (the deployment's Lambdas tagged `AcceleratorRole: agent`). A list the registry can't read is left out; they're read at most every 5 minutes |
 | `POST /registry` | The use case's fields (below) | `201` with the stored use case. `409` if an active use case has the same ID; a deregistered one is replaced |
-| `GET /registry/{useCaseId}` | — | `200` with the use case, or `404` |
-| `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active` or `pipeline`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
+| `GET /registry/{useCaseId}` | — | `200` with the use case, or `404`, also when it isn't open to the caller, so its existence isn't confirmed |
+| `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active`, `pipeline` or `allowedGroups`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
 | `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. The record stays, so `POST` can register it again |
 
 Every field is checked: one with the wrong type, a value out of range or an unknown value is refused with `400`, naming the field, and so is a field the registry doesn't know, such as a misspelt name, rather than being ignored. `createdAt`, `createdBy`, `createdByName`, `updatedAt`, `updatedBy` and `updatedByName` are accepted, so a client can send back what it read, but never stored. The registry doesn't check that a model, guardrail, prompt or agent Lambda it's given exists; a wrong one fails when the use case is asked.
 
-Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime`, `active`, `suggestedQuestions` and `userFacing`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
+Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else, for a use case open to them, gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime`, `active`, `suggestedQuestions` and `userFacing`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
 
-**Fields.** Only `useCaseId` and `runtime` are required, and `pipeline` for a pipeline. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one.
+**Fields.** Only `useCaseId`, `runtime` and `allowedGroups` are required, and `pipeline` for a pipeline. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `useCaseId` | string | — | The use case's ID, such as `hr-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
 | `runtime` | `simple-rag` \| `strands` \| `pipeline` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)) |
+| `allowedGroups` | list of group names, or `["*"]` | — | Who may ask it: members of at least one of these groups, or every signed-in caller with `["*"]`, which can't be mixed with groups. Required, so a use case is open only on purpose, and can't be removed. Administrators need one of the groups too. A caller outside them doesn't see it listed, gets `404` fetching it and `403` asking it, and for a pipeline must be allowed on every step as well. Shown only to administrators. Use cases registered before it existed have none and are open to every caller ([roles and access](configuration.md#roles-and-access)) |
 | `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
 | `suggestedQuestions` | list of up to 4 strings, each 1–200 characters | none | Example questions a chat UI offers when a conversation starts |
 | `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
@@ -184,7 +185,7 @@ Only administrators may register, change or deregister a use case. Administrator
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case.
 
-**Which runtimes use each setting.** The judge, human review, cache, conversation and budget settings, `suggestedQuestions` and `userFacing` work the same for every runtime. The rest depend on the runtime:
+**Which runtimes use each setting.** `allowedGroups`, the judge, human review, cache, conversation and budget settings, `suggestedQuestions` and `userFacing` work the same for every runtime. The rest depend on the runtime:
 
 | Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `pipeline` |
 |---|---|---|---|---|

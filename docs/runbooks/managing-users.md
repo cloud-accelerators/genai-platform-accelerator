@@ -84,6 +84,19 @@ Review requests go to the expert topic, which `hitlNotificationEmail` is subscri
 aws sns subscribe --region ${REGION} --topic-arn ${EXPERT_TOPIC} --protocol email --notification-endpoint ${USER_EMAIL}
 ```
 
+## Groups for use case access
+
+Each use case says who may ask it in its `allowedGroups`: `["*"]` for everyone signed in, or groups such as `["hr-staff"]` ([Roles and access](../configuration.md#roles-and-access)). Use cases are registered at runtime, so their groups aren't created by a deploy: create each one once, then add its members.
+
+```bash
+aws cognito-idp create-group --region ${REGION} --user-pool-id ${POOL} --group-name hr-staff --description "May ask the HR use cases"
+aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL} --username ${USER_EMAIL} --group-name hr-staff
+```
+
+Administrators aren't let into a use case by their role: an administrator who needs to ask one limited to `hr-staff` adds themselves to `hr-staff`. As with roles, the user signs out and in again to pick up a new group, and a removed one lasts until their token expires, within an hour.
+
+With `oidc`, the groups come from your identity provider's groups or app roles instead (`oidcGroupsClaim`); with `iam` or `api-key`, from `principalGroups`.
+
 ## A test user for scripts
 
 To call the API from the command line, for example to try the examples in the README or [getting started](../examples/README.md), use a test user with no inbox: `system-test@example.com`, the user the [system tests](../guides/testing.md#system-tests) sign in as. A system test run creates it in the first administrator group, so it can register use cases, with its password and MFA secret in `~/.accelerator`; if you've run them, skip to getting a token.

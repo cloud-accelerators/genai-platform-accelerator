@@ -76,6 +76,7 @@ curl -sS -X POST "${API}/registry" \
     "useCaseId": "hr-assistant",
     "displayName": "HR Policy Assistant",
     "runtime": "simple-rag",
+    "allowedGroups": ["*"],
     "systemPrompt": "You are an HR assistant. Answer questions about company policies accurately and concisely. Only use information from the provided documents.",
     "judgeConfidenceThreshold": 4,
     "enableSemanticCache": true
@@ -152,6 +153,7 @@ curl -sS -X POST "${API}/registry" \
     "useCaseId": "research-assistant",
     "displayName": "Research Assistant",
     "runtime": "strands",
+    "allowedGroups": ["*"],
     "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
@@ -185,6 +187,7 @@ curl -sS -X POST "${API}/registry" \
     "useCaseId": "hr-summarizer",
     "displayName": "HR Summary Formatter",
     "runtime": "simple-rag",
+    "allowedGroups": ["*"],
     "systemPrompt": "You are a professional HR communications specialist. Take the draft answer provided in the context and rewrite it as a clear, concise response suitable for an employee. Be direct and avoid jargon.",
     "judgeGroundingMode": "coherence",
     "enableSemanticCache": false,
@@ -203,6 +206,7 @@ curl -sS -X POST "${API}/registry" \
     "useCaseId": "hr-policy-with-summary",
     "displayName": "HR Policy Q&A with Summary",
     "runtime": "pipeline",
+    "allowedGroups": ["*"],
     "pipeline": [
       {"stepId": "retrieve", "useCaseId": "hr-assistant",  "description": "Retrieve the relevant HR policy and generate a draft answer"},
       {"stepId": "format",   "useCaseId": "hr-summarizer", "description": "Reformat the draft answer as a professional employee communication"}
