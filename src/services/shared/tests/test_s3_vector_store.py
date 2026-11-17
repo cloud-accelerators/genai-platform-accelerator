@@ -40,6 +40,24 @@ def test_other_get_index_errors_are_raised():
     client.create_index.assert_not_called()
 
 
+def test_an_index_another_lambda_just_created_is_used():
+    # Documents uploaded together into a new index are ingested at once
+    store, client = _store(index_exists=False)
+    client.create_index.side_effect = ClientError({"Error": {"Code": "ConflictException"}}, "CreateIndex")
+    store.index_chunk("hr-policies", "chunk-1", {"embedding": [0.1] * 1024, "text": "x"})
+
+    client.put_vectors.assert_called_once()
+
+
+def test_other_create_index_errors_are_raised():
+    import pytest
+    store, client = _store(index_exists=False)
+    client.create_index.side_effect = ClientError({"Error": {"Code": "ValidationException"}}, "CreateIndex")
+    with pytest.raises(ClientError):
+        store.index_chunk("hr-policies", "chunk-1", {"embedding": [0.1] * 1024})
+    client.put_vectors.assert_not_called()
+
+
 def test_existing_index_is_not_recreated():
     store, client = _store(index_exists=True)
     store.index_chunk("hr-policies", "chunk-1", {"embedding": [0.1] * 1024})

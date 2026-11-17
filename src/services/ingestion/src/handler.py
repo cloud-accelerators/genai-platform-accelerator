@@ -639,9 +639,10 @@ def ingest_document(bucket: str, key: str,
     except Exception as exc:
         ing_table.update_item(
             Key={"documentId": doc_id},
-            UpdateExpression="SET #s = :err, errorMessage = :msg",
+            UpdateExpression="SET #s = :err, errorMessage = :msg, failedAt = :at",
             ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues={":err": "FAILED", ":msg": str(exc)},
+            ExpressionAttributeValues={":err": "FAILED", ":msg": str(exc),
+                                       ":at": datetime.now(UTC).isoformat()},
         )
         metrics.add_metric("IngestionErrors", MetricUnit.Count, 1)
         raise

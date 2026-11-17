@@ -1247,7 +1247,9 @@ class S3VectorStore(VectorStore):
                 indexName=index_name,
             )
         except ClientError as exc:
-            if exc.response["Error"]["Code"] in self._INDEX_NOT_FOUND_CODES:
+            if exc.response["Error"]["Code"] not in self._INDEX_NOT_FOUND_CODES:
+                raise
+            try:
                 self._client.create_index(
                     vectorBucketName=self._bucket,
                     indexName=index_name,
@@ -1260,8 +1262,12 @@ class S3VectorStore(VectorStore):
                 )
                 logger.info("s3vectors_index_created",
                             extra=dict(bucket=self._bucket, index=index_name))
-            else:
-                raise
+            except ClientError as create_exc:
+                # Several documents uploaded together into a new index are ingested at
+                # once, and all but one find another Lambda created it first
+                if create_exc.response["Error"]["Code"] != "ConflictException":
+                    raise
+                logger.info("s3vectors_index_created_elsewhere", extra=dict(index=index_name))
 
     def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
         embedding = doc.get("embedding", [])
