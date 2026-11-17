@@ -40,7 +40,12 @@ describe('stackTags', () => {
 });
 
 describe('serviceNetwork', () => {
-  const base = { vpcId: 'vpc-1', networkMode: 'regional-waf', vectorStoreBackend: 's3vectors' } as const;
+  const base: Parameters<typeof serviceNetwork>[0] & { availabilityZones: string[]; privateSubnetRouteTableIds: string[] } = {
+    vpcId: 'vpc-1', vpcCidrBlock: '10.0.0.0/16',
+    privateSubnetIds: ['subnet-a', 'subnet-b'], availabilityZones: ['eu-west-1a', 'eu-west-1b'],
+    privateSubnetRouteTableIds: ['rtb-a', 'rtb-b'],
+    networkMode: 'regional-waf', vectorStoreBackend: 's3vectors',
+  };
 
   it('defaults to vpc', () => {
     expect(serviceNetwork(base)).toBe('vpc');
@@ -50,8 +55,33 @@ describe('serviceNetwork', () => {
     expect(() => serviceNetwork({ ...base, vpcId: undefined })).toThrow(/vpcId is required/);
   });
 
-  it('allows public with regional-waf and no vpcId', () => {
-    expect(serviceNetwork({ ...base, serviceNetwork: 'public', vpcId: undefined })).toBe('public');
+  it.each([undefined, '10.0.0.0', 'ten'])('needs a CIDR block with vpc (%s)', (vpcCidrBlock) => {
+    expect(() => serviceNetwork({ ...base, vpcCidrBlock })).toThrow(/vpcCidrBlock is required/);
+  });
+
+  it('needs at least two subnets with vpc', () => {
+    expect(() => serviceNetwork({
+      ...base, privateSubnetIds: ['subnet-a'], availabilityZones: ['eu-west-1a'],
+      privateSubnetRouteTableIds: ['rtb-a'],
+    })).toThrow(/at least two privateSubnetIds/);
+  });
+
+  it.each(['availabilityZones', 'privateSubnetRouteTableIds'] as const)(
+    'needs one %s entry for each subnet', (field) => {
+      expect(() => serviceNetwork({ ...base, [field]: [base[field][0]] }))
+        .toThrow(new RegExp(`${field} needs one entry for each of the 2 privateSubnetIds`));
+      expect(() => serviceNetwork({ ...base, [field]: undefined })).toThrow(new RegExp(field));
+    });
+
+  it('needs the subnets in two Availability Zones', () => {
+    expect(() => serviceNetwork({ ...base, availabilityZones: ['eu-west-1a', 'eu-west-1a'] }))
+      .toThrow(/at least two different Availability Zones/);
+  });
+
+  it('allows public with regional-waf and no VPC settings', () => {
+    expect(serviceNetwork({
+      serviceNetwork: 'public', networkMode: 'regional-waf', vectorStoreBackend: 's3vectors',
+    })).toBe('public');
   });
 
   it.each(['private', 'private-alb-waf'] as const)('refuses public with networkMode %s', (networkMode) => {
