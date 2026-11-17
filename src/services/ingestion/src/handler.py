@@ -1,7 +1,8 @@
 """
-Document Ingestion Lambda — chunks, embeds and indexes documents uploaded to S3.
+Document Ingestion Lambda — chunks, embeds and indexes documents uploaded to S3, and removes deleted ones.
 
-Triggered by S3 PutObject on the knowledge bucket under prefix: documents/
+Triggered through SQS by S3 object-created and object-removed events on the
+knowledge bucket under prefix: documents/
 
 Supports three chunking strategies per use case:
   fixed        — word-count windows (simple, fast)
@@ -12,6 +13,7 @@ Also handles:
   - PDF extraction via Amazon Textract (scanned) or pypdf2 (digital)
   - DOCX extraction via python-docx
   - Stale chunk invalidation when a document is re-uploaded
+  - Deleting a document's chunks when the document is deleted (status DELETED)
   - Ingestion status tracking in DynamoDB
   - Pluggable vector store: opensearch | s3vectors | bedrock-kb, chosen by the
     use case's vectorStoreBackend or else the deployment's
@@ -24,7 +26,14 @@ records the result. Bedrock runs one sync per data source at a time, so a
 sync already running is waited for; if it doesn't finish in time the message
 is retried through SQS. The trade-off is that custom chunk strategies
 (fixed/semantic/hierarchical) are unavailable — BKB uses its own managed
-chunking configuration.
+chunking configuration. When a document is deleted, the Lambda deletes its
+metadata file and syncs again, which removes the document from the Knowledge
+Base (status DELETING, then DELETED).
+
+S3 events arrive through a standard queue, so they can arrive out of order. A
+delete is skipped when the document exists again by the time it's handled
+(uploaded again since, or only an old version was deleted), and an upload is
+skipped when the document has been deleted since.
 """
 
 import hashlib
@@ -66,6 +75,8 @@ BKB_POLL_SECONDS          = 15
 # Stop waiting for a sync this long before the Lambda times out
 BKB_SAFETY_MS             = 60_000
 BKB_DONE_STATUSES         = ("COMPLETE", "FAILED", "STOPPED")
+# What S3 returns from HeadObject for a missing object
+S3_MISSING_CODES          = ("404", "NoSuchKey", "NotFound")
 
 _bedrock_agent = None
 
@@ -325,25 +336,46 @@ def _trigger_bkb_ingestion(doc_id: str, key: str, bucket: str,   # noqa: PLR0913
             "strategy": "bedrock-kb"}
 
 
+# ── Shared helpers ────────────────────────────────────────────────────────────
+def _parse_key(bucket: str, key: str) -> tuple[str, str, str]:
+    """Return the use case ID, file name and document ID for an object key."""
+    parts       = key.replace("documents/", "").split("/", 1)
+    use_case_id = parts[0] if len(parts) > 1 else "default"
+    doc_id      = hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
+    return use_case_id, parts[-1], doc_id
+
+
+def _use_case_settings(use_case_id: str) -> tuple[dict, str, str]:
+    """Return the use case's registry record, knowledge index and chunk strategy."""
+    try:
+        reg_table  = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+        uc_item    = reg_table.get_item(Key={"useCaseId": use_case_id}).get("Item", {})
+        index_name = knowledge_index(uc_item, use_case_id)
+        strategy   = uc_item.get("chunkStrategy", os.environ.get("DEFAULT_CHUNK_STRATEGY", "semantic"))
+    except Exception:
+        uc_item    = {}
+        index_name = knowledge_index(None, use_case_id)
+        strategy   = "semantic"
+    return uc_item, index_name, strategy
+
+
+def object_exists(bucket: str, key: str) -> bool:
+    """Whether the object exists now (its current version, in a versioned bucket)."""
+    try:
+        get_s3_client().head_object(Bucket=bucket, Key=key)
+        return True
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in S3_MISSING_CODES:
+            return False
+        raise
+
+
 # ── Main ingestion flow ───────────────────────────────────────────────────────
 @tracer.capture_method
 def ingest_document(bucket: str, key: str,
                     time_left_ms: Callable[[], int] = lambda: 600_000) -> dict:
-    parts         = key.replace("documents/", "").split("/", 1)
-    use_case_id   = parts[0] if len(parts) > 1 else "default"
-    filename      = parts[-1]
-    doc_id        = hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
-
-    try:
-        reg_table   = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
-        uc_item     = reg_table.get_item(Key={"useCaseId": use_case_id}).get("Item", {})
-        index_name  = knowledge_index(uc_item, use_case_id)
-        strategy    = uc_item.get("chunkStrategy", os.environ.get("DEFAULT_CHUNK_STRATEGY", "semantic"))
-    except Exception:
-        uc_item     = {}
-        index_name  = knowledge_index(None, use_case_id)
-        strategy    = "semantic"
-
+    use_case_id, filename, doc_id = _parse_key(bucket, key)
+    uc_item, index_name, strategy = _use_case_settings(use_case_id)
     backend = vector_store_backend(uc_item)
     logger.info("ingestion_start", extra=dict(
         doc_id=doc_id, key=key, index=index_name,
@@ -472,6 +504,95 @@ def ingest_document(bucket: str, key: str,
         raise
 
 
+# ── Removal flow ──────────────────────────────────────────────────────────────
+def _set_status(ing_table, doc_id: str, status: str, **fields) -> None:
+    """Set the record's status, without creating a record that's already been deleted."""
+    names  = {"#s": "status"}
+    values = {":s": status, **{f":{k}": v for k, v in fields.items()}}
+    sets   = ["#s = :s", *(f"{k} = :{k}" for k in fields)]
+    try:
+        ing_table.update_item(
+            Key={"documentId": doc_id},
+            UpdateExpression="SET " + ", ".join(sets),
+            ConditionExpression="attribute_exists(documentId)",
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+
+
+@tracer.capture_method
+def _remove_bkb_document(doc_id: str, key: str, bucket: str, ing_table,
+                         time_left_ms: Callable[[], int]) -> str:
+    """Delete the document's metadata file and sync, so it leaves the Knowledge Base.
+
+    Returns DELETED, or DELETING if the sync outlasts this invocation.
+    """
+    if not BEDROCK_KB_ID or not BEDROCK_KB_DATA_SOURCE_ID:
+        raise ValueError("BEDROCK_KB_ID and BEDROCK_KB_DATA_SOURCE_ID are required "
+                         "to remove a document from the Knowledge Base")
+    get_s3_client().delete_object(Bucket=bucket, Key=key + BKB_METADATA_SUFFIX)
+
+    client = _get_bedrock_agent_client()
+    job_id = _start_bkb_job(client, BEDROCK_KB_ID, BEDROCK_KB_DATA_SOURCE_ID, time_left_ms)
+    _set_status(ing_table, doc_id, "DELETING", bkbJobId=job_id,
+                updatedAt=datetime.now(UTC).isoformat())
+    job = _wait_for_bkb_job(client, BEDROCK_KB_ID, BEDROCK_KB_DATA_SOURCE_ID, job_id, time_left_ms)
+    if job is None:
+        logger.warning("bkb_removal_still_running", extra=dict(job_id=job_id))
+        return "DELETING"
+    if job["status"] != "COMPLETE":
+        reasons = "; ".join(job.get("failureReasons", [])) or job["status"]
+        raise RuntimeError(f"Knowledge Base sync {job_id} {job['status']}: {reasons}")
+    return "DELETED"
+
+
+@tracer.capture_method
+def remove_document(bucket: str, key: str,
+                    time_left_ms: Callable[[], int] = lambda: 600_000) -> dict:
+    """Remove a deleted document's chunks from the vector store it was indexed in.
+
+    The index and backend come from the document's ingestion record, where its
+    chunks actually are, or from its use case if there's no record. Errors
+    raise, so SQS retries the event and a document is never left searchable
+    without a trace in the dead-letter queue.
+    """
+    use_case_id, _, doc_id = _parse_key(bucket, key)
+    if object_exists(bucket, key):
+        # Uploaded again since, or only an old version was deleted: keep its chunks
+        logger.info("removal_skipped_document_exists", extra=dict(doc_id=doc_id, key=key))
+        return {"documentId": doc_id, "status": "SKIPPED"}
+
+    ing_table = get_dynamodb_resource().Table(os.environ["INGESTION_TABLE"])
+    record = ing_table.get_item(Key={"documentId": doc_id}).get("Item") or {}
+    if record.get("indexName") and record.get("vectorBackend"):
+        index_name, backend = record["indexName"], record["vectorBackend"]
+    else:
+        uc_item, index_name, _ = _use_case_settings(use_case_id)
+        backend = vector_store_backend(uc_item)
+    logger.info("removal_start", extra=dict(doc_id=doc_id, key=key, index=index_name,
+                                            backend=backend, recorded=bool(record)))
+
+    deleted = 0
+    if backend == "bedrock-kb":
+        status = _remove_bkb_document(doc_id, key, bucket, ing_table, time_left_ms)
+    else:
+        deleted = get_vector_store(backend).delete_by_document(
+            index_name, doc_id, chunk_keys=record.get("chunkKeys") or None)
+        status = "DELETED"
+
+    if status == "DELETED":
+        _set_status(ing_table, doc_id, "DELETED", deletedAt=datetime.now(UTC).isoformat(),
+                    chunksDeleted=deleted)
+        with single_metric("DocumentsDeleted", MetricUnit.Count, 1,
+                           namespace="GenAIAccelerator") as m:
+            m.add_dimension("UseCaseId", use_case_id)
+    logger.info("removal_complete", extra=dict(doc_id=doc_id, status=status, chunks=deleted))
+    return {"documentId": doc_id, "status": status, "chunksDeleted": deleted}
+
+
 @tracer.capture_lambda_handler
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
@@ -496,7 +617,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
             # Re-raise on failure — SQS will retry up to maxReceiveCount times,
             # then route to the DLQ. The FAILED status is written to DynamoDB
             # inside ingest_document before the exception is re-raised.
-            result = ingest_document(bucket, key, context.get_remaining_time_in_millis)
+            if s3_record.get("eventName", "").startswith("ObjectRemoved"):
+                result = remove_document(bucket, key, context.get_remaining_time_in_millis)
+            elif not object_exists(bucket, key):
+                # Deleted again before this upload was handled; its removal event cleans up
+                logger.info("ingestion_skipped_document_deleted", extra=dict(key=key))
+                continue
+            else:
+                result = ingest_document(bucket, key, context.get_remaining_time_in_millis)
             results.append(result)
 
     return {"processed": len(results), "results": results}

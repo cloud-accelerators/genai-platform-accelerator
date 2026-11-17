@@ -146,6 +146,7 @@ def test_handler_skips_metadata_files_and_decodes_keys(monkeypatch):
     ingested = []
     monkeypatch.setattr(handler, "ingest_document",
                         lambda bucket, key, time_left_ms: ingested.append(key) or {})
+    monkeypatch.setattr(handler, "object_exists", lambda bucket, key: True)
     event = {"Records": [
         {"s3": {"bucket": {"name": BUCKET}, "object": {"key": "documents/hr/leave+policy.pdf"}}},
         {"s3": {"bucket": {"name": BUCKET},

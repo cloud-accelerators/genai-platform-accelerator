@@ -851,6 +851,17 @@ describe('AcceleratorOrchestrationStack with Bedrock Knowledge Bases', () => {
     ]));
   });
 
+  it('lets ingestion delete only metadata files, when a document is deleted', () => {
+    const statements = ingestionStatements(build({
+      vectorStoreBackend: 'bedrock-kb',
+      bedrockKnowledgeBaseId: 'KB123',
+      bedrockKnowledgeBaseDataSourceId: 'DS123',
+    }));
+    const deletes = statements.filter(st => [].concat(st.Action).some((a: string) => a.startsWith('s3:DeleteObject')));
+    expect(deletes).toHaveLength(1);
+    expect(JSON.stringify(deletes[0].Resource)).toContain('/documents/*.metadata.json');
+  });
+
   it('gives ingestion no Knowledge Base sync access without a Knowledge Base', () => {
     expect(ingestionStatements(build())).toEqual([]);
   });

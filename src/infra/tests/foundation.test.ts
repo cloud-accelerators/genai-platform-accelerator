@@ -198,13 +198,14 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
-    it('sends documents/ object-created events from the knowledge bucket to the queue', () => {
+    it('sends documents/ object-created and object-removed events from the knowledge bucket to the queue', () => {
+      const documents = { Key: { FilterRules: [{ Name: 'prefix', Value: 'documents/' }] } };
       template.hasResourceProperties('Custom::S3BucketNotifications', {
         NotificationConfiguration: {
-          QueueConfigurations: [Match.objectLike({
-            Events: ['s3:ObjectCreated:*'],
-            Filter: { Key: { FilterRules: [{ Name: 'prefix', Value: 'documents/' }] } },
-          })],
+          QueueConfigurations: [
+            Match.objectLike({ Events: ['s3:ObjectCreated:*'], Filter: documents }),
+            Match.objectLike({ Events: ['s3:ObjectRemoved:*'], Filter: documents }),
+          ],
         },
       });
     });

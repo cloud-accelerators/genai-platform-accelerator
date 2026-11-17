@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.51 — 17-11-2026
+**Version:** 1.52 — 17-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -61,6 +61,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.49 | 16&#8209;11&#8209;2026 | Section 5.3: a `strands` answer given the user's long-term memories isn't cached, after one user's personalised answer was served from the shared cache to another; FR-92's Why notes it. No requirement added, removed or reprioritised |
 | 1.50 | 16&#8209;11&#8209;2026 | Added FR-119 (cache hits for follow-up questions, Low) |
 | 1.51 | 17&#8209;11&#8209;2026 | Fixes to existing requirements are gaps in them, not requirements of their own: FR-82 merged into FR-9, FR-56 into FR-15, FR-109 into FR-17, FR-100 into FR-31, FR-50 into NFR-8 and FR-55 into NFR-9, each gap keeping its priority; FR-9, FR-15 and FR-17 become Partial. FR-59 narrowed to what FR-118 left, and Partial |
+| 1.52 | 17&#8209;11&#8209;2026 | FR-10 widened: deleting a document deletes its chunks |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -218,7 +219,7 @@ Each description says what the platform **must** do and **why**. A requirement t
 | FR-7 | Async failure handling | **Must:** record a failed agent execution as `FAILED` and tell the caller. **Why:** otherwise a polling client waits until the result expires, with no answer and no error. | High | Done |
 | FR-8 | WebSocket push | **Must:** push async results and streamed tokens to the signed-in caller's own WebSocket connection, and tell a client its `connectionId`. **Why:** polling adds delay and load, and push gives a chat UI live answers; delivering only to the caller's own connection stops results reaching other users (ADR-014). | Medium | Done |
 | FR-9 | Document ingestion | **Must:** index any PDF, DOCX or text document uploaded to a use case's folder, chunked at sentence boundaries by default or by the use case's strategy, with no other step. **Why:** knowledge goes stale unless updating it is as easy as copying a file; sentence-boundary chunks keep meaning together, which improves retrieval (ADR-003). **Gap (Medium):** a scanned PDF of more than one page can't be ingested: for a PDF with no text layer, ingestion calls Textract's synchronous `DetectDocumentText`, which reads single-page documents only, so the document fails, retries three times and ends in the dead-letter queue. Use the asynchronous API (`StartDocumentTextDetection`, then collect the result when the job completes, by polling or an SNS notification), within the ingestion Lambda's timeout or as a separate step for long documents. Image files (`.png`, `.jpg`), which ingestion rejects today, could use the same path. Doesn't apply to Knowledge Base use cases, where Bedrock parses documents. | Critical | Partial |
-| FR-10 | Stale chunk clean-up | **Must:** replace a document's earlier chunks when it's uploaded again. **Why:** old chunks would be retrieved alongside the new version and give contradictory answers. | High | Done |
+| FR-10 | Stale chunk clean-up | **Must:** replace a document's earlier chunks when it's uploaded again, and delete them when it's deleted. **Why:** old chunks would be retrieved alongside the new version and give contradictory answers, and a deleted document would still be quoted. | High | Done |
 | FR-11 | Pluggable vector stores | **Must:** store and search vectors in S3 Vectors (default), OpenSearch Serverless or an Amazon Bedrock Knowledge Base, chosen by configuration. **Why:** needs differ: S3 Vectors is pay-per-use for small deployments, OpenSearch Serverless suits large indexes, and a Knowledge Base gives AWS-managed parsing and sync (ADR-007, ADR-019). | Critical | Done |
 | FR-12 | Per-use-case backend | **Must:** let each use case use any backend the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)). **Why:** one deployment can serve a use case that needs a Knowledge Base alongside others on the cheaper default. OpenSearch Serverless stays deployment-wide because its collection has a fixed cost. | Medium | Done |
 | FR-13 | Semantic cache | **Must:** answer a question from a stored answer when it's close enough to one already asked of the same use case (see [5.3 Cache and sessions](#53-cache-and-sessions-phase-a)). **Why:** repeat questions are common, and a cached answer costs no tokens and returns in milliseconds; scoping the cache to the use case stops one domain's answers reaching another (ADR-002). | High | Done |

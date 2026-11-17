@@ -17,6 +17,7 @@ empty, and keep them. See docs/guides/testing.md.
 """
 
 import base64
+import hashlib
 import json
 import secrets
 import sys
@@ -373,6 +374,26 @@ def _upload_and_ingest(deployment: Deployment, files: dict[str, tuple[Path, str]
             if name and item.get("status") in ("COMPLETE", "FAILED") and finished >= uploaded_at:
                 records[name] = item
     return records
+
+
+def wait_for_status(deployment: Deployment, key: str, statuses: tuple[str, ...], timeout: int = 300) -> dict:
+    """Wait for the document's ingestion record to reach one of the statuses; return the record."""
+    bucket = deployment.outputs["KnowledgeBucketName"]
+    doc_id = hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
+    table = deployment.session.resource("dynamodb").Table(deployment.names.table("ingestion"))
+    deadline = time.monotonic() + timeout
+    record: dict = {}
+    while time.monotonic() < deadline:
+        record = table.get_item(Key={"documentId": doc_id}).get("Item") or {}
+        if record.get("status") in statuses:
+            return record
+        time.sleep(5)
+    return record
+
+
+def delete_document(deployment: Deployment, key: str) -> None:
+    """Delete a document from the knowledge bucket; ingestion then removes its chunks."""
+    deployment.session.client("s3").delete_object(Bucket=deployment.outputs["KnowledgeBucketName"], Key=key)
 
 
 # The example use cases' document folders, and the sample document the example use cases guide (docs/examples/README.md) uploads to each

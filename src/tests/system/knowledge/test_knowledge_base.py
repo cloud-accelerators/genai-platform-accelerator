@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from clean_up_system_test import KNOWLEDGE_BASE_TEST_USE_CASE, SystemTestCleanUp
-from conftest import has_knowledge_base
+from conftest import delete_document, has_knowledge_base, wait_for_status
 
 POLICY = Path(__file__).resolve().parents[2] / "data" / "documents" / "remote-working-policy.txt"
 
@@ -86,3 +86,19 @@ def test_other_use_cases_dont_see_its_documents(api, kb_use_case):
     result = api.ask("system-test", QUESTION)
     assert result["httpStatus"] == 200, result
     assert not any(KNOWLEDGE_BASE_TEST_USE_CASE in s for s in result.get("sources", [])), result.get("sources")
+
+
+@pytest.mark.knowledge_base
+def test_deleted_document_leaves_the_knowledge_base(deployment, kb_use_case, upload_and_ingest, tmp_path):
+    key = f"documents/{KNOWLEDGE_BASE_TEST_USE_CASE}/short-lived note.txt"
+    path = tmp_path / "note.txt"
+    path.write_text("A short-lived test note that is deleted straight after it's synced.\n")
+    ingested = upload_and_ingest({"note": (path, key)}).get("note")
+    assert ingested and ingested["status"] == "COMPLETE", ingested
+
+    delete_document(deployment, key)
+    record = wait_for_status(deployment, key, ("DELETED", "FAILED"))
+    assert record.get("status") == "DELETED", f"not marked DELETED within 5 minutes: {record}"
+    s3 = deployment.session.client("s3")
+    listed = s3.list_objects_v2(Bucket=deployment.outputs["KnowledgeBucketName"], Prefix=key)
+    assert not listed.get("KeyCount"), "the metadata file was left behind"

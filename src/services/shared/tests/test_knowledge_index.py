@@ -92,3 +92,30 @@ def test_other_create_errors_propagate(store):
 
     with pytest.raises(HTTPError):
         s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
+
+
+# ── OpenSearchVectorStore deletes ─────────────────────────────────────────────
+
+def test_delete_by_document_returns_the_count_deleted(store):
+    s, request = store
+    request.return_value = {"deleted": 4}
+
+    assert s.delete_by_document("hr-assistant", "doc") == 4
+    assert request.call_args.args == ("POST", "/hr-assistant/_delete_by_query",
+                                       {"query": {"term": {"documentId": "doc"}}})
+
+
+def test_delete_from_a_missing_index_returns_zero(store):
+    s, request = store
+    request.side_effect = _http_error(404, b'{"error":{"type":"index_not_found_exception"}}')
+
+    assert s.delete_by_document("hr-assistant", "doc") == 0
+
+
+def test_other_delete_errors_propagate(store):
+    # A delete that silently did nothing would leave a removed document searchable
+    s, request = store
+    request.side_effect = _http_error(403, b'{"message":"denied"}')
+
+    with pytest.raises(HTTPError):
+        s.delete_by_document("hr-assistant", "doc")
