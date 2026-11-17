@@ -857,8 +857,17 @@ def save_turn(conv_store: "ConversationStore | None", memory_store: "AgentCoreMe
     (ESCALATED_ANSWER), marked as waiting, until the reviewer's decision
     replaces it. It isn't given to AgentCore Memory, so nothing is learned from
     a draft nobody has checked.
+
+    Nothing is saved once the session record is gone: the caller deleted the
+    conversation while the answer was on its way (an agent's answer can arrive
+    minutes later), and saving it would bring back turns and memories they
+    asked to erase.
     """
     if not conv_store:
+        return
+    if not conv_store.record():
+        logger.info("conversation_deleted_turn_not_saved",
+                    extra=dict(session_id=session_id, request_id=request_id))
         return
     with tracer.provider.in_subsegment("save-conversation"):
         conv_store.append("user", query)

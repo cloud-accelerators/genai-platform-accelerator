@@ -1,6 +1,9 @@
 """Conversations: each is its own session, which only its owner can list, read, continue or erase."""
 
+import time
 import uuid
+
+from boto3.dynamodb.conditions import Key
 
 QUESTION = "How much is the home office allowance?"
 
@@ -67,3 +70,29 @@ def test_a_bad_session_id_is_refused(api):
     status, body = _ask(api, "not a session id")
     assert status == 400, body
     assert "sessionId" in body["error"]
+
+
+def test_an_agent_answer_after_its_conversation_was_deleted_doesnt_bring_it_back(api, deployment, test_use_cases,
+                                                                                 test_documents):
+    session_id = uuid.uuid4().hex
+    status, body = api.call("POST", "/query?useCaseId=system-test-agent",
+                            {"query": QUESTION, "sessionId": session_id})
+    assert status == 202, body
+
+    # Delete the conversation while the agent is still answering
+    status, deleted = api.call("DELETE", f"/sessions/{session_id}")
+    assert status == 200, deleted
+
+    deadline = time.monotonic() + 240
+    result: dict = {}
+    while time.monotonic() < deadline:
+        time.sleep(5)
+        poll_status, result = api.call("GET", f"/query/{body['requestId']}")
+        if poll_status < 500 and result.get("status") not in ("RUNNING", "PENDING"):
+            break
+    assert result.get("status") == "COMPLETED", result
+
+    # The answer reached the caller, but the deleted conversation stays deleted
+    assert api.call("GET", f"/sessions/{session_id}")[0] == 404
+    table = deployment.session.resource("dynamodb").Table(deployment.names.table("conversations"))
+    assert table.query(KeyConditionExpression=Key("sessionId").eq(session_id)).get("Items", []) == []
