@@ -313,7 +313,7 @@ aws-genai-accelerator/
     ├── eval/golden-dataset.jsonl    ← Sample golden dataset for the nightly RAGAS evaluation
     │
     ├── frontend/
-    │   ├── hitl-review/             ← Example React admin console: reviews and use cases (not production — shows how to call /hitl and /registry)
+    │   ├── hitl-review/             ← Example React admin console, the HITL and Admin Portal: reviews, use cases and their documents (not production — shows how to call /hitl and /registry)
     │   ├── shared/                  ← Sign-in and config code both example UIs use
     │   └── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers, and /sessions for past conversations)
     │

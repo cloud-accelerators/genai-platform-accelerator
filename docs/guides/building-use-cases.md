@@ -4,13 +4,13 @@ This guide covers everything from choosing the right runtime to deploying produc
 
 ---
 
-## Two ways to register a use case
+## Three ways to register a use case
 
 | Approach | When to use |
 |---|---|
 | **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases |
 | **REST API** (`POST /registry`) | Quick iteration, runtime updates, registering agents built outside CDK |
-| **Admin console** (the example `hitl-review` app, Use cases tab) | Trying settings by hand: a form with every setting, the deployment's defaults shown, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
+| **Admin console** (the HITL and Admin Portal, the example app in `src/frontend/hitl-review`: Use cases tab) | Trying settings by hand: a form with every setting, the deployment's defaults shown, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
 
 All three write to the same DynamoDB registry table and are interchangeable. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist. Every field a use case can have is listed in the [API reference](../api-reference.md#use-case-registry).
 
