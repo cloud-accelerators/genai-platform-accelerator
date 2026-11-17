@@ -65,6 +65,7 @@ describe('App deep link (?reviewId=)', () => {
     visit('?reviewId=rev-042');
     const { unmount } = render(<App />);
     await waitFor(() => expect(screen.getByText('Sign in with SSO')).toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'HITL and Admin Portal' })).toBeInTheDocument();
     expect(getReview).not.toHaveBeenCalled();
     unmount();
 

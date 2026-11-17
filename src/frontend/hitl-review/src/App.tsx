@@ -168,9 +168,9 @@ export default function App() {
         <div id="screen-login" className="screen">
           <div className="login-card">
             <div className="login-logo">⚡</div>
-            <h1>Human Review Portal</h1>
+            <h1>HITL and Admin Portal</h1>
             <p className="login-subtitle">
-              Review AI-generated responses that require human validation before delivery.
+              Review AI answers that need a human check, and manage use cases and their documents.
             </p>
             <button className="btn-primary" onClick={() => Auth.startLogin()}>
               Sign in with SSO
