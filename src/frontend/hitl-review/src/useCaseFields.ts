@@ -49,12 +49,12 @@ export interface FieldSpec {
 
 /** The form's sections, in order. */
 export const SECTIONS = [
-  'Instructions',
-  'How it answers',
-  'Knowledge',
-  'Answer quality',
-  'Cache and conversation',
-  'Cost',
+  'Prompt',
+  'Model',
+  'Knowledge Base',
+  'Safety and review',
+  'Cache and memory',
+  'Budget',
 ] as const;
 export type Section = (typeof SECTIONS)[number];
 
@@ -80,80 +80,81 @@ const filled = (key: string) => (values: Record<string, FieldValue>) => String(v
  * and the chat app settings, which the form lays out itself.
  */
 export const FIELDS: FieldSpec[] = [
-  // Instructions
+  // Prompt
   // The prompt comes first: choosing one hides the system prompt, which it replaces
-  { key: 'promptId', label: 'Prompt Management prompt', kind: 'text', section: 'Instructions', runtimes: ANSWERING,
+  { key: 'promptId', label: 'Managed prompt', kind: 'text', section: 'Prompt', runtimes: ANSWERING,
     choices: 'prompts',
-    hint: 'Instructions from Bedrock Prompt Management. Leave empty to write the instructions below.' },
-  { key: 'promptVersion', label: 'Prompt version', kind: 'text', section: 'Instructions', runtimes: ANSWERING,
-    hint: 'Defaults to 1', shownWhen: filled('promptId') },
-  { key: 'systemPrompt', label: 'System prompt', kind: 'textarea', section: 'Instructions', runtimes: ANSWERING,
+    hint: 'A prompt from Bedrock Prompt Management. Leave empty to write the system prompt here.' },
+  { key: 'promptVersion', label: 'Prompt version', kind: 'text', section: 'Prompt', runtimes: ANSWERING,
+    hint: 'Version 1 if left empty', shownWhen: filled('promptId') },
+  { key: 'systemPrompt', label: 'System prompt', kind: 'textarea', section: 'Prompt', runtimes: ANSWERING,
     hint: 'The instructions the model follows', shownWhen: values => !filled('promptId')(values) },
 
   // Model
-  { key: 'modelId', label: 'Model', kind: 'text', section: 'How it answers', runtimes: ANSWERING, choices: 'models',
+  { key: 'modelId', label: 'Model', kind: 'text', section: 'Model', runtimes: ANSWERING, choices: 'models',
     hint: 'A Bedrock model or inference profile ID' },
-  { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
+  { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'Model', runtimes: ANSWERING,
     choices: 'models',
     hint: 'Tried when the model fails' },
-  { key: 'maxTokens', label: 'Longest answer (tokens)', kind: 'number', section: 'How it answers', runtimes: ANSWERING,
+  { key: 'maxTokens', label: 'Max answer length (tokens)', kind: 'number', section: 'Model', runtimes: ANSWERING,
     min: 1, step: 1 },
 
   // Knowledge
-  { key: 'knowledgeIndexName', label: 'Knowledge index', kind: 'text', section: 'Knowledge', runtimes: ANSWERING,
-    hint: "Where its documents are kept and searched. Defaults to the use case's ID; use cases that share "
-      + 'documents can share an index.' },
-  { key: 'vectorStoreBackend', label: 'Vector store', kind: 'select', section: 'Knowledge', runtimes: ANSWERING,
-    hint: "A different backend from the deployment's; it must be one the deployment created",
+  { key: 'knowledgeIndexName', label: 'Index name', kind: 'text', section: 'Knowledge Base', runtimes: ANSWERING,
+    hint: 'Where documents are kept and searched. The use case ID if left empty; use cases that share documents '
+      + 'can share an index.' },
+  { key: 'vectorStoreBackend', label: 'Vector store', kind: 'select', section: 'Knowledge Base', runtimes: ANSWERING,
+    hint: 'One of the backends this deployment created',
     options: [['s3vectors', 'S3 Vectors'], ['bedrock-kb', 'Bedrock Knowledge Base']] },
   // A Knowledge Base splits documents its own way
-  { key: 'chunkStrategy', label: 'How documents are split', kind: 'select', section: 'Knowledge', runtimes: ANSWERING,
+  { key: 'chunkStrategy', label: 'Chunking strategy', kind: 'select', section: 'Knowledge Base', runtimes: ANSWERING,
     options: [['semantic', 'By sentence (semantic)'], ['fixed', 'Fixed size'], ['hierarchical', 'Hierarchical']],
     shownWhen: (values, defaults) => (values.vectorStoreBackend || defaults?.vectorStoreBackend) !== 'bedrock-kb' },
-  { key: 'ragTopK', label: 'Passages retrieved', kind: 'number', section: 'How it answers', runtimes: ANSWERING,
+  { key: 'ragTopK', label: 'Passages per search', kind: 'number', section: 'Knowledge Base', runtimes: ANSWERING,
     hint: 'How many passages each search of the documents returns', min: 1, step: 1 },
 
   // Answer quality
-  { key: 'enableLlmJudge', label: 'Judge each answer', kind: 'checkbox', section: 'Answer quality', defaultOn: true,
+  { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'Safety and review', runtimes: ANSWERING,
+    choices: 'guardrails',
+    hint: 'The Bedrock guardrail that screens questions and answers' },
+  { key: 'enableLlmJudge', label: 'LLM judge', kind: 'checkbox', section: 'Safety and review', defaultOn: true,
     hint: 'A second model scores every answer from 1 to 5' },
-  { key: 'judgeGroundingMode', label: 'What the judge checks', kind: 'select', section: 'Answer quality',
+  { key: 'judgeGroundingMode', label: 'Judge mode', kind: 'select', section: 'Safety and review',
     hint: 'Grounded suits use cases that answer from documents; with no documents, every answer scores 1. '
-      + "Coherence suits use cases that answer from the model's own knowledge: it checks relevance and sense, not facts.",
+      + "Coherence suits use cases that answer from the model's own knowledge: relevance and sense, not facts.",
     options: [['grounded', 'Grounded: claims must be in the documents'],
       ['coherence', 'Coherence: relevant and sensible, not fact-checked']],
     shownWhen: ticked('enableLlmJudge') },
-  { key: 'enableHitlEscalation', label: 'Send low-scoring answers to human review', kind: 'checkbox',
-    section: 'Answer quality', defaultOn: true, shownWhen: ticked('enableLlmJudge') },
-  { key: 'judgeConfidenceThreshold', label: 'Lowest score delivered without review', kind: 'number',
-    section: 'Answer quality', min: 1, max: 6, step: 1,
+  { key: 'enableHitlEscalation', label: 'Human review', kind: 'checkbox',
+    section: 'Safety and review', defaultOn: true, shownWhen: ticked('enableLlmJudge'),
+    hint: 'Answers scoring below the review threshold go to a reviewer' },
+  { key: 'judgeConfidenceThreshold', label: 'Review threshold (1–6)', kind: 'number',
+    section: 'Safety and review', min: 1, max: 6, step: 1,
     hint: 'Answers scoring below this go to human review. Higher is stricter; 6 sends every answer.',
     shownWhen: values => values.enableLlmJudge === true && values.enableHitlEscalation === true },
-  { key: 'judgePromptId', label: 'Custom judge prompt', kind: 'text', section: 'Answer quality', choices: 'prompts',
-    hint: 'A Bedrock Prompt Management prompt for the judge. Leave empty for the built-in one.',
+  { key: 'judgePromptId', label: 'Judge prompt', kind: 'text', section: 'Safety and review', choices: 'prompts',
+    hint: 'A Bedrock Prompt Management prompt for the judge. Leave empty for the built-in prompt.',
     shownWhen: ticked('enableLlmJudge') },
-  { key: 'judgePromptVersion', label: 'Judge prompt version', kind: 'text', section: 'Answer quality',
-    hint: 'Defaults to 1', shownWhen: values => values.enableLlmJudge === true && filled('judgePromptId')(values) },
-  { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'How it answers', runtimes: ANSWERING,
-    choices: 'guardrails',
-    hint: "A different Bedrock guardrail from the deployment's" },
+  { key: 'judgePromptVersion', label: 'Judge prompt version', kind: 'text', section: 'Safety and review',
+    hint: 'Version 1 if left empty', shownWhen: values => values.enableLlmJudge === true && filled('judgePromptId')(values) },
 
   // Cache and conversation
-  { key: 'enableSemanticCache', label: 'Answer repeat questions from the cache', kind: 'checkbox',
-    section: 'Cache and conversation', defaultOn: true },
-  { key: 'similarityThreshold', label: 'How alike a question must be to use a cached answer', kind: 'number',
-    section: 'Cache and conversation', min: 0, max: 1, step: 0.01,
-    hint: 'From 0 to 1; higher needs a closer match', shownWhen: ticked('enableSemanticCache') },
-  { key: 'enableConversationMemory', label: 'Remember the conversation', kind: 'tristate',
-    section: 'Cache and conversation', hint: 'So follow-up questions make sense' },
-  { key: 'maxConversationTurns', label: 'Turns remembered', kind: 'number', section: 'Cache and conversation',
+  { key: 'enableSemanticCache', label: 'Semantic cache', kind: 'checkbox',
+    section: 'Cache and memory', defaultOn: true },
+  { key: 'similarityThreshold', label: 'Cache match threshold (0–1)', kind: 'number',
+    section: 'Cache and memory', min: 0, max: 1, step: 0.01,
+    hint: 'How alike a question must be to a cached one; higher needs a closer match', shownWhen: ticked('enableSemanticCache') },
+  { key: 'enableConversationMemory', label: 'Conversation memory', kind: 'tristate',
+    section: 'Cache and memory', hint: 'So follow-up questions make sense' },
+  { key: 'maxConversationTurns', label: 'Turns kept', kind: 'number', section: 'Cache and memory',
     min: 1, step: 1,
     shownWhen: (values, defaults) => effectivelyOn('enableConversationMemory', values, defaults) },
-  { key: 'enableStreaming', label: 'Stream answers as they are written', kind: 'tristate',
-    section: 'Cache and conversation', runtimes: ['simple-rag'], hint: 'Over the WebSocket API' },
+  { key: 'enableStreaming', label: 'Streaming', kind: 'tristate',
+    section: 'Cache and memory', runtimes: ['simple-rag'], hint: 'Answers sent as they are written, over the WebSocket API' },
 
   // Cost
-  { key: 'dailyTokenBudget', label: 'Daily token budget', kind: 'number', section: 'Cost', min: 0, step: 1,
-    hint: "Tokens a day across all the use case's users; 0 means no cap", zeroMeans: 'no cap' },
+  { key: 'dailyTokenBudget', label: 'Daily token budget', kind: 'number', section: 'Budget', min: 0, step: 1,
+    hint: 'Tokens a day across all users; 0 means no cap', zeroMeans: 'no cap' },
 ];
 
 /** Whether a setting is shown, for the use case's runtime and the form's other values. */
@@ -209,10 +210,10 @@ export function defaultText(spec: FieldSpec, defaults: Defaults | undefined, cho
   return value === null ? '' : String(value);
 }
 
-/** What an empty input shows: the deployment's value, labelled as such, or that it uses the deployment's. */
+/** What an empty input shows: the value it takes from the deployment, as it is. */
 export function inheritedText(deployment: string | null): string {
-  if (deployment === null) return 'Deployment default';
-  return deployment === '' ? 'Deployment: none' : `Deployment: ${deployment}`;
+  if (deployment === null) return 'Not set';
+  return deployment === '' ? 'None' : deployment;
 }
 
 /** The registry value for a form value; undefined when it's left to the default. */
@@ -251,8 +252,8 @@ export function numberProblem(spec: FieldSpec, value: FieldValue): string | null
  */
 export function sectionNote(section: Section, runtime: Runtime, ownLambda: boolean): string | null {
   if (runtime === 'strands' && ownLambda
-      && (section === 'Instructions' || section === 'How it answers' || section === 'Knowledge')) {
-    return "This agent runs in its own Lambda: these settings are passed to it, but take effect only if its code uses them.";
+      && (section === 'Prompt' || section === 'Model' || section === 'Knowledge Base')) {
+    return "Dedicated agent Lambda: these settings are passed to the agent's code, and take effect only if that code uses them.";
   }
   return null;
 }

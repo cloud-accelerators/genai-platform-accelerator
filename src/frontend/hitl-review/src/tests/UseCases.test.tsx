@@ -97,10 +97,10 @@ describe('UseCaseForm', () => {
   it('registers a use case with what was filled in', async () => {
     vi.mocked(createUseCase).mockResolvedValue(HR);
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'legal' } });
     fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'Legal' } });
-    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
-    fireEvent.click(screen.getByLabelText(/judge each answer/i));
+    fireEvent.click(screen.getByLabelText(/all signed-in users/i));
+    fireEvent.click(screen.getByLabelText(/^llm judge/i));
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
       useCaseId: 'legal', allowedGroups: ['*'], displayName: 'Legal', runtime: 'simple-rag', enableLlmJudge: false,
@@ -118,8 +118,8 @@ describe('UseCaseForm', () => {
     vi.mocked(updateUseCase).mockResolvedValue({});
     render(<UseCaseForm useCaseId="hr-assistant" onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     const name = await screen.findByLabelText(/display name/i);
-    expect(screen.getByLabelText(/use case id/i)).toBeDisabled();
-    expect(screen.getByLabelText(/judge each answer/i)).toBeChecked();
+    expect(screen.getByLabelText(/^use case id/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^llm judge/i)).toBeChecked();
     fireEvent.change(name, { target: { value: 'HR Assistant' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     // Only what changed
@@ -185,15 +185,15 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
 
   function newForm() {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'new-one' } });
-    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'new-one' } });
+    fireEvent.click(screen.getByLabelText(/all signed-in users/i));
   }
 
   it('registers a strands agent in its own Lambda, or in the shared container by default', async () => {
     newForm();
     fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'strands' } });
     expect(screen.getByLabelText(/shared strands container/i)).toBeChecked();
-    fireEvent.click(screen.getByLabelText(/its own agent lambda/i));
+    fireEvent.click(screen.getByLabelText(/dedicated agent lambda/i));
     fireEvent.change(screen.getByLabelText(/agent lambda function name/i), { target: { value: 'my-agent' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
@@ -246,7 +246,7 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
     newForm();
     fireEvent.change(screen.getByLabelText(/suggested questions/i),
       { target: { value: 'How much leave?\n\n  Can I carry it over?  ' } });
-    fireEvent.click(screen.getByLabelText(/people ask this directly/i));
+    fireEvent.click(screen.getByLabelText(/show in chat apps/i));
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
       useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'simple-rag',
@@ -286,9 +286,9 @@ describe('UseCaseForm: every setting as an input', () => {
 
   it('shows a stored grounding mode equal to the default as the default, and switches to coherence', async () => {
     await edit({ ...HR, judgeGroundingMode: 'grounded' });
-    const mode = screen.getByLabelText(/what the judge checks/i) as HTMLSelectElement;
+    const mode = screen.getByLabelText(/judge mode/i) as HTMLSelectElement;
     await waitFor(() => expect(mode.value).toBe(''));
-    expect(mode.selectedOptions[0].textContent).toBe('Deployment: Grounded: claims must be in the documents');
+    expect(mode.selectedOptions[0].textContent).toBe('Grounded: claims must be in the documents');
     fireEvent.change(mode, { target: { value: 'coherence' } });
     save();
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { judgeGroundingMode: 'coherence' }));
@@ -296,9 +296,9 @@ describe('UseCaseForm: every setting as an input', () => {
 
   it('removes a setting put back to the deployment default', async () => {
     await edit({ ...HR, judgeGroundingMode: 'coherence', judgeConfidenceThreshold: 4, enableStreaming: true });
-    fireEvent.change(screen.getByLabelText(/what the judge checks/i), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText(/lowest score delivered/i), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText(/stream answers/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/judge mode/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/review threshold/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/^streaming/i), { target: { value: '' } });
     save();
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
       judgeGroundingMode: null, judgeConfidenceThreshold: null, enableStreaming: null,
@@ -307,12 +307,12 @@ describe('UseCaseForm: every setting as an input', () => {
 
   it('sends numbers as numbers and refuses ones out of range', async () => {
     await edit(HR);
-    fireEvent.change(screen.getByLabelText(/lowest score delivered/i), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText(/review threshold/i), { target: { value: '7' } });
     save();
-    expect(screen.getAllByText('Lowest score delivered without review must be from 1 to 6.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Review threshold (1–6) must be from 1 to 6.').length).toBeGreaterThan(0);
     expect(updateUseCase).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(/lowest score delivered/i), { target: { value: '3' } });
-    fireEvent.change(screen.getByLabelText(/how alike a question/i), { target: { value: '0.95' } });
+    fireEvent.change(screen.getByLabelText(/review threshold/i), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(/cache match threshold/i), { target: { value: '0.95' } });
     save();
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
       judgeConfidenceThreshold: 3, similarityThreshold: 0.95,
@@ -321,11 +321,11 @@ describe('UseCaseForm: every setting as an input', () => {
 
   it('registers only the switches turned away from their defaults', async () => {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'quiet-one' } });
-    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
-    expect(screen.getByLabelText(/judge each answer/i)).toBeChecked();
-    fireEvent.click(screen.getByLabelText(/answer repeat questions from the cache/i));
-    fireEvent.change(screen.getByLabelText(/remember the conversation/i), { target: { value: 'off' } });
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'quiet-one' } });
+    fireEvent.click(screen.getByLabelText(/all signed-in users/i));
+    expect(screen.getByLabelText(/^llm judge/i)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/^semantic cache/i));
+    fireEvent.change(screen.getByLabelText(/conversation memory/i), { target: { value: 'off' } });
     fireEvent.change(screen.getByLabelText(/^tags/i), { target: { value: 'hr, demo' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith({
@@ -336,9 +336,9 @@ describe('UseCaseForm: every setting as an input', () => {
 
   it('shows only the settings that apply to the runtime', async () => {
     await edit({ ...HR, runtime: 'pipeline', pipeline: [{ stepId: 's', useCaseId: 'hr-assistant', description: '' }] });
-    expect(screen.queryByLabelText(/knowledge index/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/index name/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^system prompt/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/what the judge checks/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/judge mode/i)).toBeInTheDocument();
   });
 
   it("never sends back a field it doesn't know, which the registry would refuse", async () => {
@@ -364,19 +364,19 @@ describe("UseCaseForm: the deployment's defaults", () => {
   it('shows the actual default in empty inputs and default options', async () => {
     await open(DEFAULTS);
     await waitFor(() => expect(screen.getByLabelText(/^model/i)).toHaveAttribute(
-      'placeholder', 'Deployment: eu.anthropic.claude-sonnet-4-6'));
-    expect(screen.getByLabelText(/longest answer/i)).toHaveAttribute('placeholder', 'Deployment: 2048');
-    expect(screen.getByLabelText(/lowest score delivered/i)).toHaveAttribute('placeholder', 'Deployment: 3');
-    expect(screen.getByLabelText(/^guardrail/i)).toHaveAttribute('placeholder', 'Deployment: gr-123');
-    expect(screen.getByLabelText(/daily token budget/i)).toHaveAttribute('placeholder', 'Deployment: 0 (no cap)');
+      'placeholder', 'eu.anthropic.claude-sonnet-4-6'));
+    expect(screen.getByLabelText(/max answer length/i)).toHaveAttribute('placeholder', '2048');
+    expect(screen.getByLabelText(/review threshold/i)).toHaveAttribute('placeholder', '3');
+    expect(screen.getByLabelText(/^guardrail/i)).toHaveAttribute('placeholder', 'gr-123');
+    expect(screen.getByLabelText(/daily token budget/i)).toHaveAttribute('placeholder', '0 (no cap)');
     // A drop-down left at the default says it's the deployment's, and lists each value once
     const optionTexts = (label: RegExp) =>
       Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map(o => o.textContent);
-    expect(optionTexts(/what the judge checks/i)).toEqual([
-      'Deployment: Grounded: claims must be in the documents', 'Coherence: relevant and sensible, not fact-checked']);
-    expect(optionTexts(/vector store/i)).toEqual(['Deployment: S3 Vectors', 'Bedrock Knowledge Base']);
-    expect(optionTexts(/stream answers/i)).toEqual(['Deployment: Off', 'On']);
-    expect(optionTexts(/remember the conversation/i)).toEqual(['Deployment: On', 'Off']);
+    expect(optionTexts(/judge mode/i)).toEqual([
+      'Grounded: claims must be in the documents', 'Coherence: relevant and sensible, not fact-checked']);
+    expect(optionTexts(/vector store/i)).toEqual(['S3 Vectors', 'Bedrock Knowledge Base']);
+    expect(optionTexts(/^streaming/i)).toEqual(['Off', 'On']);
+    expect(optionTexts(/conversation memory/i)).toEqual(['On', 'Off']);
   });
 
   it('warns when a switch is off for the whole deployment', async () => {
@@ -386,11 +386,11 @@ describe("UseCaseForm: the deployment's defaults", () => {
     expect(screen.getAllByText(/off for the whole deployment/i)).toHaveLength(1);
   });
 
-  it('falls back to "Deployment default" when the registry sends no defaults', async () => {
+  it('says "Not set" when the registry sends no deployment values', async () => {
     await open(undefined);
-    expect(screen.getByLabelText(/^model/i)).toHaveAttribute('placeholder', 'Deployment default');
+    expect(screen.getByLabelText(/^model/i)).toHaveAttribute('placeholder', 'Not set');
     // Sections with nothing set start folded, so their options are hidden
-    expect(screen.getAllByRole('option', { name: 'Deployment default', hidden: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('option', { name: 'Not set', hidden: true }).length).toBeGreaterThan(0);
   });
 });
 
@@ -411,18 +411,18 @@ describe('UseCaseForm: notes for how settings apply by runtime', () => {
     await edit({ ...HR, runtime: 'pipeline', pipeline: [{ stepId: 's', useCaseId: 'hr-assistant', description: '' }] });
     expect(screen.queryByLabelText(/^model/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^guardrail/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/each step runs with its own model/i)).toBeInTheDocument();
+    expect(screen.getByText(/each step uses its own model/i)).toBeInTheDocument();
   });
 
   it('says an agent in its own Lambda uses these settings only if its code does', async () => {
     await edit({ ...HR, runtime: 'strands', strandsAgentFunctionName: 'my-agent' });
     // Instructions, How it answers and Knowledge
-    expect(screen.getAllByText(/take effect only if its code uses them/i)).toHaveLength(3);
+    expect(screen.getAllByText(/take effect only if that code uses them/i)).toHaveLength(3);
   });
 
   it('has no such note for an agent in the shared container', async () => {
     await edit({ ...HR, runtime: 'strands' });
-    expect(screen.queryByText(/take effect only if its code uses them/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/take effect only if that code uses them/i)).not.toBeInTheDocument();
   });
 });
 
@@ -455,7 +455,7 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it('offers guardrails by name, with the default first and not listed twice', async () => {
     await edit(HR);
-    expect(optionTexts(/^guardrail/i)).toEqual(['Deployment: accelerator-guardrail', 'hr-strict', 'Other…']);
+    expect(optionTexts(/^guardrail/i)).toEqual(['accelerator-guardrail', 'hr-strict', 'Other…']);
     fireEvent.change(screen.getByLabelText(/^guardrail/i), { target: { value: 'gr-hr' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { guardrailId: 'gr-hr' }));
@@ -467,7 +467,7 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
     const groups = Array.from(select.querySelectorAll('optgroup')).map(g => g.label);
     expect(groups).toEqual(['Inference profiles', 'Foundation models']);
     // The default is the first choice, by name
-    expect(select.options[0].textContent).toBe('Deployment: EU Claude Sonnet 4.6');
+    expect(select.options[0].textContent).toBe('EU Claude Sonnet 4.6');
   });
 
   it("keeps a stored ID that's no longer found, and doesn't change it on save", async () => {
@@ -488,7 +488,7 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it("falls back to a text input for a list the registry couldn't read", async () => {
     await edit(HR);   // CHOICES has no prompts
-    expect(screen.getByLabelText(/^prompt management prompt/i).tagName).toBe('INPUT');
+    expect(screen.getByLabelText(/^managed prompt/i).tagName).toBe('INPUT');
   });
 
   it("offers the deployment's agent Lambdas for an agent in its own Lambda", async () => {
@@ -523,19 +523,19 @@ describe('Who can ask a use case', () => {
     vi.mocked(listUseCases).mockResolvedValue([HR, AGENT, registeredBefore]);
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
     await screen.findByText('HR Policy Assistant');
-    expect(screen.getAllByRole('cell', { name: 'Everyone signed in' })).toHaveLength(2);
+    expect(screen.getAllByRole('cell', { name: 'All signed-in users' })).toHaveLength(2);
     expect(screen.getByText('hr-staff')).toBeInTheDocument();
   });
 
   it('makes a new use case name its groups unless everyone signed in is chosen', async () => {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
-    expect(screen.getByLabelText(/only members of these groups/i)).toBeChecked();
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'legal' } });
+    expect(screen.getByLabelText(/specific groups/i)).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
-    expect(screen.getAllByText('Name at least one group who can ask it, or choose everyone signed in.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Name at least one allowed group, or choose All signed-in users.').length).toBeGreaterThan(0);
     expect(createUseCase).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText(/groups who can ask it/i), { target: { value: 'legal-team, partners' } });
+    fireEvent.change(screen.getByLabelText(/allowed groups/i), { target: { value: 'legal-team, partners' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
       { useCaseId: 'legal', allowedGroups: ['legal-team', 'partners'], runtime: 'simple-rag' }));
@@ -543,16 +543,16 @@ describe('Who can ask a use case', () => {
 
   it('refuses * as a group name', () => {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'legal' } });
-    fireEvent.change(screen.getByLabelText(/groups who can ask it/i), { target: { value: '*' } });
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'legal' } });
+    fireEvent.change(screen.getByLabelText(/allowed groups/i), { target: { value: '*' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
-    expect(screen.getAllByText('"*" isn\'t a group name: choose everyone signed in instead.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('"*" isn\'t a group name: choose All signed-in users instead.').length).toBeGreaterThan(0);
   });
 
   it('opens a restricted use case to everyone signed in', async () => {
     await edit(AGENT);
-    expect(screen.getByLabelText(/groups who can ask it/i)).toHaveValue('hr-staff');
-    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
+    expect(screen.getByLabelText(/allowed groups/i)).toHaveValue('hr-staff');
+    fireEvent.click(screen.getByLabelText(/all signed-in users/i));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('general-assistant', { allowedGroups: ['*'] }));
   });
@@ -560,8 +560,8 @@ describe('Who can ask a use case', () => {
   it('records the choice when a use case registered before it is saved', async () => {
     const { allowedGroups: _, ...registeredBefore } = HR;
     await edit(registeredBefore);
-    expect(screen.getByText(/registered before use cases said who can ask them/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/everyone signed in/i)).toBeChecked();
+    expect(screen.getByText(/registered before access was recorded/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/all signed-in users/i)).toBeChecked();
     fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'HR' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant',
@@ -589,8 +589,8 @@ describe('Tools an agent may use', () => {
 
   async function newAgent() {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'new-agent' } });
-    fireEvent.click(screen.getByLabelText(/everyone signed in/i));
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'new-agent' } });
+    fireEvent.click(screen.getByLabelText(/all signed-in users/i));
     fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'strands' } });
     await screen.findByLabelText(/Gateway: office-hours/);
   }
@@ -603,7 +603,7 @@ describe('Tools an agent may use', () => {
 
   it('gives a new agent no tools until some are chosen', async () => {
     await newAgent();
-    expect(screen.getByLabelText(/^only these$/i)).toBeChecked();
+    expect(screen.getByLabelText(/^selected tools$/i)).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
       { useCaseId: 'new-agent', allowedGroups: ['*'], runtime: 'strands', allowedTools: [] }));
@@ -620,17 +620,17 @@ describe('Tools an agent may use', () => {
 
   it('registers an agent with every tool', async () => {
     await newAgent();
-    fireEvent.click(screen.getByLabelText(/every tool the deployment has/i));
+    fireEvent.click(screen.getByLabelText(/all tools \(including/i));
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(expect.objectContaining({ allowedTools: ['*'] })));
   });
 
   it('asks nothing about tools for an agent in its own Lambda or another runtime', async () => {
     await newAgent();
-    fireEvent.click(screen.getByLabelText(/its own agent lambda/i));
+    fireEvent.click(screen.getByLabelText(/dedicated agent lambda/i));
     expect(screen.queryByLabelText(/Gateway: office-hours/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'simple-rag' } });
-    expect(screen.queryByRole('group', { name: 'Tools it may use' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Tools' })).not.toBeInTheDocument();
   });
 
   it('changes an agent\'s tools', async () => {
@@ -651,8 +651,8 @@ describe('Tools an agent may use', () => {
   it('records every tool when an agent registered before allowedTools is saved', async () => {
     const { allowedTools: _, ...registeredBefore } = AGENT;
     await edit(registeredBefore);
-    expect(screen.getByText(/registered before agents said which tools they use/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/every tool the deployment has/i)).toBeChecked();
+    expect(screen.getByText(/registered before tools were recorded/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/all tools \(including/i)).toBeChecked();
     fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'General' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('general-assistant',
@@ -662,10 +662,10 @@ describe('Tools an agent may use', () => {
   it('takes tool sources as text when the registry couldn\'t list them', async () => {
     vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS, choices: {} });
     await edit(AGENT);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Tools it may use' }), { target: { value: 'office-hours' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tools' }), { target: { value: 'office-hours' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getAllByText('"office-hours" isn\'t a tool source: use gateway:<target name> or mcp:<server name>.').length).toBeGreaterThan(0);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Tools it may use' }),
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tools' }),
       { target: { value: 'gateway:office-hours' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith(
@@ -719,7 +719,7 @@ describe('Finding use cases in the list', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Runtime' }), { target: { value: 'strands' } });
     expect(names()).toEqual(['general-assistant']);
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Who can ask it' }), { target: { value: 'groups' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Access' }), { target: { value: 'groups' } });
     expect(names()).toEqual(['legal-review', 'general-assistant']);
     fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'Legal' } });
     expect(names()).toEqual(['legal-review']);
@@ -777,27 +777,27 @@ describe('UseCaseForm: only what applies, and finding your way', () => {
 
   it('hides the judge settings while the judge is off', async () => {
     await edit(HR);
-    expect(screen.getByLabelText(/what the judge checks/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/judge each answer/i));
-    expect(screen.queryByLabelText(/what the judge checks/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/lowest score delivered/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/send low-scoring answers/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/custom judge prompt/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/judge mode/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/^llm judge/i));
+    expect(screen.queryByLabelText(/judge mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/review threshold/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^human review/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^judge prompt$/i)).not.toBeInTheDocument();
   });
 
   it('hides the score threshold while review is off, and the cache match while the cache is off', async () => {
     await edit(HR);
-    fireEvent.click(screen.getByLabelText(/send low-scoring answers/i));
-    expect(screen.queryByLabelText(/lowest score delivered/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/answer repeat questions from the cache/i));
-    expect(screen.queryByLabelText(/how alike a question/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/^human review/i));
+    expect(screen.queryByLabelText(/review threshold/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/^semantic cache/i));
+    expect(screen.queryByLabelText(/cache match threshold/i)).not.toBeInTheDocument();
   });
 
   it('hides turns remembered when the conversation isn\'t remembered', async () => {
     await edit(HR);
-    expect(screen.getByLabelText(/turns remembered/i)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/remember the conversation/i), { target: { value: 'off' } });
-    expect(screen.queryByLabelText(/turns remembered/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/turns kept/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/conversation memory/i), { target: { value: 'off' } });
+    expect(screen.queryByLabelText(/turns kept/i)).not.toBeInTheDocument();
   });
 
   it('shows the system prompt or the Prompt Management prompt\'s version, not both', async () => {
@@ -811,44 +811,44 @@ describe('UseCaseForm: only what applies, and finding your way', () => {
   it('hides how documents are split for a Knowledge Base, which splits them itself', async () => {
     await edit(HR);
     fireEvent.change(screen.getByLabelText(/vector store/i), { target: { value: 'bedrock-kb' } });
-    expect(screen.queryByLabelText(/how documents are split/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/chunking strategy/i)).not.toBeInTheDocument();
   });
 
   it('puts a setting back to the deployment\'s value', async () => {
     await edit({ ...HR, maxTokens: 500 });
-    fireEvent.click(screen.getByRole('button', { name: "Use the deployment's value (2048)" }));
-    expect(screen.getByLabelText(/longest answer/i)).toHaveValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to 2048' }));
+    expect(screen.getByLabelText(/max answer length/i)).toHaveValue(null);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { maxTokens: null }));
   });
 
   it('folds sections with nothing set, says what each sets, and opens one from its link', async () => {
     await edit({ ...HR, maxTokens: 500 });
-    expect(fold(/^how it answers/i)).toHaveAttribute('aria-expanded', 'true');
-    expect(within(fold(/^how it answers/i).closest('h2')!).getByText('1 set here')).toBeInTheDocument();
-    expect(within(fold(/^cost/i).closest('h2')!).getByText('All from the deployment')).toBeInTheDocument();
-    const cost = fold(/^cost/i);
+    expect(fold(/^model$/i)).toHaveAttribute('aria-expanded', 'true');
+    expect(within(fold(/^model$/i).closest('h2')!).getByText('1 customised')).toBeInTheDocument();
+    expect(within(fold(/^budget/i).closest('h2')!).getByText('None customised')).toBeInTheDocument();
+    const cost = fold(/^budget/i);
     expect(cost).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('button', { name: 'Cost' }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('button', { name: 'Budget' }));
     expect(cost).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
-    expect(fold(/^basics/i)).toHaveAttribute('aria-expanded', 'false');
+    expect(fold(/^general/i)).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('shows a problem under its input, opening its section', async () => {
     await edit(HR);
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
-    fireEvent.change(screen.getByLabelText(/lowest score delivered/i), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText(/review threshold/i), { target: { value: '9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Lowest score delivered without review must be from 1 to 6.');
-    expect(fold(/^answer quality/i)).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Review threshold (1–6) must be from 1 to 6.');
+    expect(fold(/^safety and review/i)).toHaveAttribute('aria-expanded', 'true');
     expect(updateUseCase).not.toHaveBeenCalled();
   });
 
   it('shows a refusal from the registry on the form, under the setting it names', async () => {
     vi.mocked(updateUseCase).mockRejectedValue(new Error('maxTokens must be a whole number, 1 or more'));
     await edit(HR);
-    fireEvent.change(screen.getByLabelText(/longest answer/i), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText(/max answer length/i), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: maxTokens must be a whole number');
   });
@@ -873,10 +873,10 @@ describe('UseCaseForm: only what applies, and finding your way', () => {
     render(<UseCaseForm useCaseId={null} copyFrom="hr-assistant" onDone={onDone} onCancel={vi.fn()}
       showToast={showToast} />);
     expect(await screen.findByText('Register a copy of hr-assistant')).toBeInTheDocument();
-    expect(screen.getByLabelText(/use case id/i)).toHaveValue('');
+    expect(screen.getByLabelText(/^use case id/i)).toHaveValue('');
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a use case ID.');
-    fireEvent.change(screen.getByLabelText(/use case id/i), { target: { value: 'hr-copy' } });
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'hr-copy' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(expect.objectContaining({
       useCaseId: 'hr-copy', allowedGroups: ['hr-staff'], maxTokens: 500, systemPrompt: 'You are an HR assistant.',

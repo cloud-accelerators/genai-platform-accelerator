@@ -40,7 +40,7 @@ function isOpen(uc: UseCase): boolean {
 
 /** Who can ask a use case, in words: everyone signed in, or its groups. */
 function whoCanAsk(uc: UseCase): string {
-  return isOpen(uc) ? 'Everyone signed in' : (uc.allowedGroups ?? []).join(', ');
+  return isOpen(uc) ? 'All signed-in users' : (uc.allowedGroups ?? []).join(', ');
 }
 
 const nameOf = (uc: UseCase) => uc.displayName ?? uc.useCaseId;
@@ -111,7 +111,7 @@ export default function UseCaseList({
 
   async function handleDeregister(useCase: UseCase) {
     const name = nameOf(useCase);
-    if (!window.confirm(`Deregister ${name}? Users can no longer ask it. Registering ${useCase.useCaseId} again restores it.`)) {
+    if (!window.confirm(`Deregister ${name}? Users lose access straight away. Registering ${useCase.useCaseId} again restores it.`)) {
       return;
     }
     setBusyId(useCase.useCaseId);
@@ -162,7 +162,7 @@ export default function UseCaseList({
         <div className="page-header">
           <div>
             <h1 className="page-title">Use Cases</h1>
-            <p className="page-subtitle">Registered use cases and who last changed them</p>
+            <p className="page-subtitle">Registered use cases and their latest changes</p>
           </div>
           <div className="page-actions">
             <button className="btn-secondary" onClick={load} disabled={loadState === 'loading'}>
@@ -187,18 +187,18 @@ export default function UseCaseList({
           <>
             <div className="list-filters">
               <input type="search" aria-label="Search use cases" value={view.search}
-                placeholder="Search by name, ID, description, category, tag or group"
+                placeholder="Search name, ID, description, category, tag or group"
                 onChange={e => setView({ search: e.target.value })} />
               <select aria-label="Runtime" value={view.runtime}
                 onChange={e => setView({ runtime: e.target.value as ListView['runtime'] })}>
                 <option value="">Any runtime</option>
                 {RUNTIMES.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
-              <select aria-label="Who can ask it" value={view.access}
+              <select aria-label="Access" value={view.access}
                 onChange={e => setView({ access: e.target.value as ListView['access'] })}>
-                <option value="">Anyone or groups</option>
-                <option value="everyone">Everyone signed in</option>
-                <option value="groups">Only named groups</option>
+                <option value="">Any access</option>
+                <option value="everyone">All signed-in users</option>
+                <option value="groups">Specific groups</option>
               </select>
               {categories.length > 0 && (
                 <select aria-label="Category" value={view.category}
@@ -228,10 +228,10 @@ export default function UseCaseList({
               <table className="data-table">
                 <thead>
                   <tr>
-                    {header('Use Case', 'name')}
+                    {header('Name', 'name')}
                     {header('Runtime', 'runtime')}
                     {header('Category', 'category')}
-                    {header('Who Can Ask It', 'access')}
+                    {header('Access', 'access')}
                     {header('Last Changed', 'changed')}
                     <th><span className="visually-hidden">Actions</span></th>
                   </tr>
