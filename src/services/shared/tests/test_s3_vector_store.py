@@ -76,20 +76,39 @@ def test_fallback_delete_with_no_index_yet_returns_zero_without_an_error():
     logger.exception.assert_not_called()
 
 
-def test_fallback_delete_logs_other_get_index_errors():
+def test_fallback_delete_raises_other_get_index_errors():
+    # A delete that silently did nothing would leave a removed document searchable
+    import pytest
     store, client = _store(index_exists=False, error_code="AccessDeniedException")
-    with patch("utils.logger") as logger:
-        assert store.delete_by_document("hr-policies", "doc-1") == 0
-    logger.exception.assert_called_once()
+    with pytest.raises(ClientError):
+        store.delete_by_document("hr-policies", "doc-1")
 
 
-def test_fallback_delete_failure_returns_zero():
+def test_fallback_delete_failure_raises():
+    import pytest
     store, client = _store(index_exists=True)
     client.query_vectors.side_effect = ClientError(
         {"Error": {"Code": "ValidationException"}}, "QueryVectors")
 
-    assert store.delete_by_document("hr-policies", "doc-1") == 0
+    with pytest.raises(ClientError):
+        store.delete_by_document("hr-policies", "doc-1")
     client.delete_vectors.assert_not_called()
+
+
+def test_delete_by_keys_in_batches_of_500():
+    store, client = _store(index_exists=True)
+    keys = [f"doc-1-{i}" for i in range(501)]
+
+    assert store.delete_by_document("hr-policies", "doc-1", chunk_keys=keys) == 501
+    assert [len(c.kwargs["keys"]) for c in client.delete_vectors.call_args_list] == [500, 1]
+
+
+def test_delete_by_keys_from_an_index_that_is_gone_returns_zero():
+    store, client = _store(index_exists=True)
+    client.delete_vectors.side_effect = ClientError(
+        {"Error": {"Code": "NotFoundException"}}, "DeleteVectors")
+
+    assert store.delete_by_document("hr-policies", "doc-1", chunk_keys=["doc-1-0"]) == 0
 
 
 def test_query_with_no_index_yet_returns_nothing_without_an_error():

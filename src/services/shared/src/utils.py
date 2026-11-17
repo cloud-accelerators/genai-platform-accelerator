@@ -1033,7 +1033,9 @@ class VectorStore:
 
     Implementations must provide:
       index_chunk(index_name, chunk_id, doc)         → None
-      delete_by_document(index_name, doc_id, keys?)  → int (count deleted)
+      delete_by_document(index_name, doc_id, keys?)  → int (count deleted; 0 when
+                                                       the index doesn't exist,
+                                                       other errors raise)
       query(index_name, query_vector, top_k)         → (chunks, sources)
 
     Select backend with get_vector_store(vector_store_backend(use_case)):
@@ -1118,14 +1120,16 @@ class OpenSearchVectorStore(VectorStore):
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:
+        """Delete the document's chunks; 0 if the index doesn't exist yet. Other errors raise."""
         try:
             resp = self._request("POST", f"/{index_name}/_delete_by_query", {
                 "query": {"term": {"documentId": doc_id}}
             })
-            return resp.get("deleted", 0)
-        except Exception as exc:
-            logger.warning("opensearch_delete_error", extra=dict(error=str(exc)))
-            return 0
+        except HTTPError as exc:
+            if exc.code == 404:
+                return 0
+            raise
+        return resp.get("deleted", 0)
 
     def query(self, index_name: str, query_vector: list[float],
               top_k: int) -> tuple[list[dict], list[str]]:
@@ -1237,60 +1241,56 @@ class S3VectorStore(VectorStore):
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:
-        if chunk_keys:
-            # Direct delete by tracked keys (preferred path)
-            deleted = 0
-            for i in range(0, len(chunk_keys), 500):  # API max: 500/call
-                self._client.delete_vectors(
-                    vectorBucketName=self._bucket,
-                    indexName=index_name,
-                    keys=chunk_keys[i:i + 500],
-                )
-                deleted += len(chunk_keys[i:i + 500])
-            return deleted
-
-        # Fallback: find the document's chunks with a documentId-filtered query and
-        # delete them, 100 (the topK limit) at a time until none are left. The query
-        # vector only has to be valid: a cosine index rejects an all-zero vector.
+        """Delete the document's chunks; 0 if the index doesn't exist. Other errors raise."""
         try:
-            try:
-                index = self._client.get_index(vectorBucketName=self._bucket, indexName=index_name)
-            except ClientError as exc:
-                # The index is created with its first document, so it doesn't exist
-                # yet when that document's old chunks are cleared: nothing to delete
-                if exc.response["Error"]["Code"] in self._INDEX_NOT_FOUND_CODES:
-                    logger.info("s3vectors_delete_no_index",
-                                extra=dict(doc_id=doc_id, index=index_name))
-                    return 0
-                raise
-            dimension   = index["index"]["dimension"]
-            unit_vector = [1.0] + [0.0] * (dimension - 1)
-            deleted = 0
-            for _ in range(self._FALLBACK_MAX_ROUNDS):
-                response = self._client.query_vectors(
-                    vectorBucketName=self._bucket,
-                    indexName=index_name,
-                    queryVector={"float32": unit_vector},
-                    topK=100,
-                    filter={"documentId": {"$eq": doc_id}},
-                )
-                keys = [v["key"] for v in response.get("vectors", [])]
-                if not keys:
-                    break
-                self._client.delete_vectors(
-                    vectorBucketName=self._bucket,
-                    indexName=index_name,
-                    keys=keys,
-                )
-                deleted += len(keys)
-            if deleted:
-                logger.warning("s3vectors_delete_fallback",
-                               extra=dict(doc_id=doc_id, deleted=deleted,
-                                          note="no chunkKeys recorded, so chunks were found by query"))
-            return deleted
-        except Exception:
-            logger.exception("s3vectors_delete_error", extra=dict(doc_id=doc_id, index=index_name))
-            return 0
+            if chunk_keys:
+                return self._delete_keys(index_name, chunk_keys)
+            return self._delete_by_query(index_name, doc_id)
+        except ClientError as exc:
+            # The index is created with its first document, so it doesn't exist
+            # yet when that document's old chunks are cleared, and it's gone once
+            # its use case is cleaned up: nothing to delete either way
+            if exc.response["Error"]["Code"] in self._INDEX_NOT_FOUND_CODES:
+                logger.info("s3vectors_delete_no_index", extra=dict(doc_id=doc_id, index=index_name))
+                return 0
+            raise
+
+    def _delete_keys(self, index_name: str, keys: list[str]) -> int:
+        """Delete chunks by the keys recorded at ingestion (the preferred path)."""
+        for i in range(0, len(keys), 500):  # API max: 500/call
+            self._client.delete_vectors(
+                vectorBucketName=self._bucket, indexName=index_name, keys=keys[i:i + 500],
+            )
+        return len(keys)
+
+    def _delete_by_query(self, index_name: str, doc_id: str) -> int:
+        """Find the document's chunks with a documentId-filtered query and delete them.
+
+        Deletes 100 (the topK limit) at a time until none are left. The query
+        vector only has to be valid: a cosine index rejects an all-zero vector.
+        """
+        index       = self._client.get_index(vectorBucketName=self._bucket, indexName=index_name)
+        dimension   = index["index"]["dimension"]
+        unit_vector = [1.0] + [0.0] * (dimension - 1)
+        deleted = 0
+        for _ in range(self._FALLBACK_MAX_ROUNDS):
+            response = self._client.query_vectors(
+                vectorBucketName=self._bucket,
+                indexName=index_name,
+                queryVector={"float32": unit_vector},
+                topK=100,
+                filter={"documentId": {"$eq": doc_id}},
+            )
+            keys = [v["key"] for v in response.get("vectors", [])]
+            if not keys:
+                break
+            self._client.delete_vectors(vectorBucketName=self._bucket, indexName=index_name, keys=keys)
+            deleted += len(keys)
+        if deleted:
+            logger.warning("s3vectors_delete_fallback",
+                           extra=dict(doc_id=doc_id, deleted=deleted,
+                                      note="no chunkKeys recorded, so chunks were found by query"))
+        return deleted
 
     def query(self, index_name: str, query_vector: list[float],
               top_k: int) -> tuple[list[dict], list[str]]:

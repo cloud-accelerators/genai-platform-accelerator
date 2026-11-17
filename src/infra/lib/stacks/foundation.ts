@@ -297,11 +297,16 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       deadLetterQueue: { queue: ingestionDlq, maxReceiveCount: 3 },
       encryption: sqs.QueueEncryption.SQS_MANAGED,
     });
-    knowledgeBucket.addEventNotification(
-      s3.EventType.OBJECT_CREATED,
-      new s3n.SqsDestination(ingestionQueue),
-      { prefix: "documents/" }
-    );
+    // Created: chunk and index the document. Removed (a delete, or a delete
+    // marker in this versioned bucket): delete its chunks, so a deleted
+    // document stops being retrieved.
+    for (const event of [s3.EventType.OBJECT_CREATED, s3.EventType.OBJECT_REMOVED]) {
+      knowledgeBucket.addEventNotification(
+        event,
+        new s3n.SqsDestination(ingestionQueue),
+        { prefix: "documents/" }
+      );
+    }
     new cdk.CfnOutput(this, "IngestionDlqUrl", {
       value: ingestionDlq.queueUrl,
       exportName: names.name("ingestion-dlq-url"),

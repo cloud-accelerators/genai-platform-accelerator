@@ -689,7 +689,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "S3-triggered document ingestion - chunking, embedding, OpenSearch indexing",
+      description: "S3-triggered document ingestion - chunking, embedding, indexing, and removing deleted documents",
     });
     fo.knowledgeBucket.grantRead(ingestionFn);
     fo.ingestionTable.grantReadWriteData(ingestionFn);
@@ -1136,8 +1136,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
           `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${fo.bedrockKnowledgeBaseId}`,
         ],
       }));
-      // Writes <key>.metadata.json beside each document for per-use-case filtering
+      // Writes <key>.metadata.json beside each document for per-use-case filtering,
+      // and deletes it when the document is deleted
       fo.knowledgeBucket.grantPut(ingestionFn);
+      fo.knowledgeBucket.grantDelete(ingestionFn, "documents/*.metadata.json");
     }
 
     // ── IAM: Comprehend PII detection (conditional on enablePiiScrubbing) ─────

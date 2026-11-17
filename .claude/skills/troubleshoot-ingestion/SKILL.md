@@ -103,7 +103,7 @@ curl -X GET "https://{OPENSEARCH_ENDPOINT}/{INDEX_NAME}/_count" \
   -d '{"query":{"term":{"documentId":"{DOC_ID}"}}}'
 ```
 
-**Bedrock Knowledge Base** (`bedrock-kb`): the ingestion record's `status` is `SYNCING`, `COMPLETE`, `FAILED` or `WAITING_FOR_SYNC` (another sync was running; SQS retries), and `bkbJobId` names the sync job — check it in the Bedrock console. Also check `<key>.metadata.json` exists beside the document: without it, retrieval's `indexName` filter never returns the document.
+**Bedrock Knowledge Base** (`bedrock-kb`): the ingestion record's `status` is `SYNCING`, `COMPLETE`, `FAILED` or `WAITING_FOR_SYNC` (another sync was running; SQS retries), or `DELETING` then `DELETED` after the document is deleted, and `bkbJobId` names the sync job — check it in the Bedrock console. Also check `<key>.metadata.json` exists beside the document: without it, retrieval's `indexName` filter never returns the document.
 
 To re-index a test document directly into OpenSearch, use the seed script:
 ```bash

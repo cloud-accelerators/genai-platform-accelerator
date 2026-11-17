@@ -7,6 +7,8 @@ Document ingestion is triggered automatically when a file is uploaded to `s3://g
 - **S3 Vectors or OpenSearch Serverless:** the Lambda chunks the document, generates embeddings via Titan, and indexes the chunks into the use case's index.
 - **Bedrock Knowledge Base:** the Lambda writes a `.metadata.json` file beside the document, starts a sync of the Knowledge Base's data source and waits for it; Bedrock chunks and embeds. See [Bedrock Knowledge Base use cases](#bedrock-knowledge-base-use-cases).
 
+Deleting a file from `documents/{useCaseId}/` removes it too: the Lambda deletes the document's chunks from the index they were written to, or for the Knowledge Base deletes the metadata file and syncs again, and marks the record `DELETED`. See [Deleted document still returned](#deleted-document-still-returned).
+
 Status is recorded in the `genai-accelerator-ingestion` DynamoDB table. Failures are silent from the user's perspective — documents simply don't appear in search results.
 
 The commands below are for zsh or bash on macOS, with `export AWS_PAGER=""` set and the Region in `AWS_REGION` or your profile.
@@ -17,6 +19,7 @@ The commands below are for zsh or bash on macOS, with `export AWS_PAGER=""` set 
 
 - Users report that recently uploaded documents aren't being found
 - RAG responses reference outdated information despite new documents being uploaded
+- Answers still quote a document that was deleted from the bucket
 
 ---
 
@@ -162,9 +165,33 @@ Every upload syncs the whole `documents/` prefix, so one job's statistics count 
 
 ---
 
+## Deleted document still returned
+
+S3 sends a removal event for every delete under `documents/`, including the delete marker this versioned bucket adds. The ingestion record then goes to `DELETED` (with `deletedAt` and `chunksDeleted`), or for a Knowledge Base use case `DELETING` (with `bkbJobId`) and then `DELETED`. Find the record by the document's key:
+
+```bash
+aws dynamodb scan \
+  --table-name genai-accelerator-ingestion \
+  --filter-expression "s3Key = :key" \
+  --expression-attribute-values '{":key": {"S": "documents/hr-assistant/my-document.pdf"}}' \
+  --projection-expression "documentId, #s, vectorBackend, indexName, chunksDeleted, deletedAt, bkbJobId" \
+  --expression-attribute-names '{"#s": "status"}'
+```
+
+| Record shows | Cause | Fix |
+|---|---|---|
+| Still `COMPLETE` | The removal event failed and is being retried, or it ended in the dead-letter queue (`IngestionDlqUrl`) | Check the Lambda logs for `removal_start` and the error after it (step 2). Once the cause is fixed, upload the file again and delete it again |
+| `DELETED` with `chunksDeleted` 0 | The chunks weren't in the index the record names, for example the index was deleted, or the document was indexed before ingestion recorded `indexName` | Find the chunks by `documentId` (step 4) and delete them, or upload and delete the file again |
+| Stays `DELETING` | The Knowledge Base sync outlasted the Lambda | Check the job (above). When it completes, the document is gone even though the record still says `DELETING` |
+| No change, and the log shows `removal_skipped_document_exists` | The file exists again: it was uploaded again after the delete, or only an old version was deleted | Nothing; delete the current version to remove the document |
+
+Removal events and uploads go through the same queue and can be handled out of order. A delete whose file has been uploaded again is skipped, and an upload whose file has been deleted since is skipped, so the bucket decides.
+
+---
+
 ## Embedding model changed
 
-If `embeddingModelId` was changed in config since documents were last ingested, existing vectors are incompatible with new query embeddings — search quality will be zero even though the documents appear indexed. This requires full re-ingestion: copy the documents out, delete them, and upload them again.
+If `embeddingModelId` was changed in config since documents were last ingested, existing vectors are incompatible with new query embeddings — search quality will be zero even though the documents appear indexed. This requires full re-ingestion: copy the documents out, delete them (which deletes their old chunks), and upload them again.
 
 ```bash
 aws s3 sync \

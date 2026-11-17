@@ -767,7 +767,7 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 |---|---|---|
 | System prompt text | Bump `promptVersion` in Bedrock Prompt Management, update registry via `PUT` | No |
 | Judge prompt | Bump version in Bedrock Prompt Management, update `judgePromptVersion` in registry | No |
-| Knowledge base documents | Upload new docs to S3 — ingestion is automatic | No |
+| Knowledge base documents | Upload new or changed docs to S3, or delete old ones — ingestion is automatic | No |
 | Confidence threshold | `PUT /registry/{useCaseId}` with new `judgeConfidenceThreshold` | No |
 | Any setting | The admin console's Use cases tab, or `PUT /registry/{useCaseId}` with only the fields to change; a field set to `null` goes back to the deployment's value | No |
 | New Lambda runtime code (Strands) | Deploy new Lambda version, update alias, update `strandsAgentFunctionName` in registry | Lambda only (not CDK stacks) |

@@ -27,7 +27,7 @@ An alarm only sees a datapoint whose namespace, metric name and dimensions match
 
 **The platform-wide series** of a `GenAIAccelerator` metric is the one with `service` alone, and that's the series the alarms watch. A metric an alarm counts across the platform has one publisher there, so nothing is counted twice: `HitlEscalationCount` comes from `quality-exception`, `JudgeFailCount` from `llm-judge`, `CacheHitCount` from `semantic-cache`, and `ModelsRetiring` from `model-lifecycle`. Other copies, such as the runtime router's, carry `UseCaseId`.
 
-**Per-use-case series** carry `UseCaseId` as well as `service`. The runtime router adds it once it knows the use case, the async post-processor for every result, and the judge and ingestion for `JudgeScore`, `JudgeNoChunks`, `DocumentsIngested` and `ChunksIndexed`. The dashboard graphs them with `SEARCH`, which matches only when its schema lists every dimension: `{GenAIAccelerator,UseCaseId,service}`.
+**Per-use-case series** carry `UseCaseId` as well as `service`. The runtime router adds it once it knows the use case, the async post-processor for every result, and the judge and ingestion for `JudgeScore`, `JudgeNoChunks`, `DocumentsIngested`, `DocumentsDeleted` and `ChunksIndexed`. The dashboard graphs them with `SEARCH`, which matches only when its schema lists every dimension: `{GenAIAccelerator,UseCaseId,service}`.
 
 To see which series exist in a deployment:
 

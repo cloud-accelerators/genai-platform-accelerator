@@ -283,7 +283,7 @@ No group name may be `*`, which is kept for use cases open to every signed-in ca
 - Custom chunk strategies (`fixed`, `semantic`, `hierarchical`) are not available
 - No local embedding call at query time — BKB's own kNN search is used
 - **When to use:** zero infrastructure to manage, need BKB native integrations (Confluence, SharePoint, web crawl)
-- **When to stick with s3vectors/opensearch:** custom chunking, per-use-case embedding model control, custom document-level invalidation on re-upload
+- **When to stick with s3vectors/opensearch:** custom chunking, per-use-case embedding model control, custom document-level invalidation on re-upload or delete
 
 **Turning it on** takes one field. The Foundation stack then creates the Knowledge Base:
 
@@ -306,7 +306,7 @@ No group name may be `*`, which is kept for use cases open to every signed-in ca
 
 **How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
 
-**Ingestion status** in `genai-accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console.
+**Ingestion status** in `genai-accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console. Deleting a document deletes its metadata file and syncs again, which removes it from the Knowledge Base: `DELETING`, then `DELETED`.
 
 **Human corrections.** The feedback loop saves an approved correction as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
 
