@@ -163,8 +163,8 @@ body {
   background: none;
   border: none;
   color: var(--sidebar-muted);
-  font-size: 16px;
-  line-height: 1;
+  display: flex;
+  align-items: center;
   padding: 4px 8px;
   cursor: pointer;
   opacity: 0;
