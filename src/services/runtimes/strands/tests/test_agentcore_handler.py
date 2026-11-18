@@ -38,7 +38,11 @@ def _fresh_module(extra_env: dict | None = None):
         return importlib.import_module("src.agentcore_handler")
 
 @pytest.fixture()
-def handler_mod():
+def handler_mod(monkeypatch):
+    # The container reads it when a request names no model, so set it for the whole
+    # test, not only while importing; otherwise a test passes only when an earlier
+    # test file happened to leave it set
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "test-model")
     return _fresh_module()
 
 @pytest.fixture()
