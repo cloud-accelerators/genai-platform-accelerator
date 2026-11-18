@@ -496,6 +496,17 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
     expect(updateUseCase).not.toHaveBeenCalled();
   });
 
+  it('offers no Other… for models when the list is every allowed model', async () => {
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], choices: { ...CHOICES, closed: ['models'] },
+      defaults: { ...DEFAULTS, fallbackModelId: 'eu.anthropic.claude-haiku-4-5' } });
+    await edit({ ...HR, modelId: 'us.meta.llama4-v1' });
+    expect(optionTexts(/^model/i)).not.toContain('Other…');
+    // A stored model that's since been taken off the list says so
+    expect(optionTexts(/^model/i)).toContain('us.meta.llama4-v1 (not allowed)');
+    // Other lists still offer it
+    expect(optionTexts(/^guardrail/i)).toContain('Other…');
+  });
+
   it('never sends the box itself', async () => {
     await edit(HR);
     fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'HR' } });

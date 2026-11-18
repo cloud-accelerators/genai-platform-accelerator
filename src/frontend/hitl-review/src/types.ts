@@ -46,6 +46,11 @@ export interface Choices {
   agentFunctions?: Choice[];
   /** allowedTools entries: the Gateway's targets (gateway:<name>) and MCP servers (mcp:<name>) */
   toolSources?: Choice[];
+  /**
+   * The lists that hold every value the registry accepts, such as models when the
+   * deployment sets allowedModelIds: no other ID can be typed for them.
+   */
+  closed?: string[];
 }
 
 /** The runtimes a use case can run on. */

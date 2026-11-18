@@ -1140,3 +1140,11 @@ def test_the_model_choices_are_only_the_allowed_ones(monkeypatch, allowed):
         "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     ]
     assert choices[1]["name"] == "EU Claude Sonnet 4.6"
+
+
+def test_the_model_list_is_closed_only_with_an_allowed_list(monkeypatch, circuit_breaker):
+    assert "closed" not in _admin_list(monkeypatch)["choices"]
+    circuit_breaker.update(allowedModelIds=ALLOWED)
+    import handler
+    handler._choices_cache.update(at=0.0, value=None)
+    assert _admin_list(monkeypatch)["choices"]["closed"] == ["models"]

@@ -623,9 +623,13 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset()) -> dict:
         return success({"useCases": mine, "count": len(mine)})
     flags = _current_flags()
     choices = dict(_current_choices())
-    models = _allowed_model_choices(choices.get("models"), allowed_model_ids(flags))
+    allowed = allowed_model_ids(flags)
+    models = _allowed_model_choices(choices.get("models"), allowed)
     if models is not None:
         choices["models"] = models
+    if allowed is not None:
+        # Every model that can be saved is listed, so the console offers no others
+        choices["closed"] = ["models"]
     return success({"useCases": items, "count": len(items), "defaults": deployment_defaults(flags),
                     "choices": choices})
 

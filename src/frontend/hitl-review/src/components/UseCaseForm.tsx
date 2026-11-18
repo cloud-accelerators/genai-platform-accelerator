@@ -240,12 +240,14 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
  * words, shown when the use case doesn't set it, or null when it isn't known;
  * `deploymentValue` is the same value as the registry stores it.
  */
-function Field({ spec, value, deployment, deploymentValue, resources, disabled, error, note, onChange }: {
+function Field({ spec, value, deployment, deploymentValue, resources, closed, disabled, error, note, onChange }: {
   spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown;
   /** Shown under a checkbox, such as the models it stands for. */
   note?: string | null;
   /** For a setting that names an AWS resource, the resources to choose from by name. */
   resources?: Choice[];
+  /** The resources are every value the registry accepts, so no other ID can be typed. */
+  closed?: boolean;
   disabled: boolean;
   error: Issue | null;
   onChange: (value: FieldValue) => void;
@@ -265,7 +267,7 @@ function Field({ spec, value, deployment, deploymentValue, resources, disabled, 
         <label htmlFor={id}>{spec.label}{hint}</label>
         <Lookup id={id} label={spec.label} value={String(value)} choices={resources} disabled={disabled}
           emptyLabel={spec.choices === 'prompts' ? 'None' : inheritedText(deployment)}
-          emptyId={deploymentValue === '' ? undefined : deploymentValue} onChange={onChange} />
+          emptyId={deploymentValue === '' ? undefined : deploymentValue} closed={closed} onChange={onChange} />
         {reset}
         <FieldError issue={error} id={id} />
       </div>
@@ -784,6 +786,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                     deployment={defaultText(spec, defaults, choices)} deploymentValue={defaults?.[spec.key]}
                     note={spec.key === STANDARD_MODELS ? standardModels : null}
                     resources={spec.choices && choices[spec.choices]}
+                    closed={Boolean(spec.choices && choices.closed?.includes(spec.choices))}
                     onChange={value => setValue(spec.key, value)} />
                 ))}
               </FormSection>
