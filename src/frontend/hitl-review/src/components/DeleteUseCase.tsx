@@ -7,6 +7,7 @@ const STEP_LABELS: Record<string, string> = {
   index:           'Index',
   documents:       'Documents',
   correctionFiles: 'Reviewed answers',
+  evaluation:      'Golden dataset and evaluation files',
   cache:           'Cached answers',
   conversations:   'Conversations and their memory',
   ingestion:       'Ingestion records',
@@ -84,11 +85,13 @@ export default function DeleteUseCase({ useCase, resume = false, onClose }: Prop
             <ul className="modal-list">
               <li>its documents and its index, or its own chunks if another use case shares the index</li>
               <li>its reviewed answers, and their files</li>
+              <li>its golden dataset and evaluation files</li>
               <li>its cached answers and ingestion records</li>
               <li>its users' conversations with it, and the AgentCore Memory taken from them</li>
             </ul>
             <p>
-              Its reviews and their decisions are kept, and its audit records until they expire. A record of
+              Its reviews and their decisions are kept, its audit records until they expire, and its evaluation
+              scores in CloudWatch for 15 months. A record of
               this deletion is kept too. The ID can then be registered again, starting empty.
             </p>
             <label htmlFor="delete-confirm">Type <strong>{id}</strong> to confirm</label>

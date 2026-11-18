@@ -22,14 +22,19 @@ where it stopped when it's invoked again. It deletes:
      ingestion Lambda removes each one's chunks, or syncs the Knowledge Base,
      as it does for any deleted document
   3. its reviewed answers' correction files in the feedback bucket
-  4. its cached answers
-  5. its conversations (session records and turns) and the AgentCore Memory
+  4. its golden dataset (eval/<useCaseId>/) and any Bedrock Model Evaluation
+     inputs and results (bedrock-eval-input/<useCaseId>/,
+     bedrock-eval-results/<useCaseId>/) in the knowledge bucket, so a use case
+     registered later with the same ID isn't scored against its questions
+  5. its cached answers
+  6. its conversations (session records and turns) and the AgentCore Memory
      events and extracted memories of those sessions
-  6. once ingestion has removed every document, their ingestion records
-  7. its registry record, so its ID can be registered again, starting empty
+  7. once ingestion has removed every document, their ingestion records
+  8. its registry record, so its ID can be registered again, starting empty
 
 It keeps the use case's reviews and their decisions, and its audit records until
-they expire. Each deletion has its own record in the registry table, under the
+they expire. Its evaluation scores stay in CloudWatch, which can't delete them,
+until they expire after 15 months. Each deletion has its own record in the registry table, under the
 key deletion#<useCaseId>#<startedAt>, kept indefinitely: who deleted the use
 case and when, its settings at the time and how much of each kind of data went.
 Re-registering the ID doesn't touch it.
@@ -75,7 +80,9 @@ from utils import (
 DELETION_PREFIX = "deletion#"
 RUNNING, COMPLETE, FAILED = "RUNNING", "COMPLETE", "FAILED"
 # The steps, in order; each is recorded on the deletion record once done
-STEPS = ["index", "documents", "correctionFiles", "cache", "conversations", "ingestion", "registry"]
+STEPS = ["index", "documents", "correctionFiles", "evaluation", "cache", "conversations", "ingestion", "registry"]
+# Where the evaluation keeps each use case's files in the knowledge bucket
+EVALUATION_PREFIXES = ("eval", "bedrock-eval-input", "bedrock-eval-results")
 # Ingestion statuses that mean a document's chunks are gone
 REMOVED = ("DELETED",)
 # Stop waiting for ingestion with this much of the invocation left, then carry on in a new one
@@ -248,17 +255,28 @@ def delete_index(use_case_id: str, index: str, backend: str) -> tuple[int, bool]
     return removed, True
 
 
-@tracer.capture_method
-def delete_documents(use_case_id: str) -> int:
-    """Delete everything under documents/<useCaseId>/; ingestion removes each one's chunks."""
+def _delete_prefix(prefix: str) -> int:
+    """Delete every object under the prefix in the knowledge bucket; returns how many."""
     s3, bucket = get_s3_client(), os.environ["KNOWLEDGE_BUCKET"]
     deleted = 0
-    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"documents/{use_case_id}/"):
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
         keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
         if keys:
             s3.delete_objects(Bucket=bucket, Delete={"Objects": keys, "Quiet": True})
             deleted += len(keys)
     return deleted
+
+
+@tracer.capture_method
+def delete_documents(use_case_id: str) -> int:
+    """Delete everything under documents/<useCaseId>/; ingestion removes each one's chunks."""
+    return _delete_prefix(f"documents/{use_case_id}/")
+
+
+@tracer.capture_method
+def delete_evaluation_files(use_case_id: str) -> int:
+    """Delete the use case's golden dataset and Bedrock Model Evaluation files."""
+    return sum(_delete_prefix(f"{prefix}/{use_case_id}/") for prefix in EVALUATION_PREFIXES)
 
 
 @tracer.capture_method
@@ -354,6 +372,8 @@ def run(deletion_id: str, time_left_ms) -> dict:
             _record_step(deletion_id, "documents", delete_documents(use_case_id))
         if "correctionFiles" not in done:
             _record_step(deletion_id, "correctionFiles", delete_correction_files(use_case_id))
+        if "evaluation" not in done:
+            _record_step(deletion_id, "evaluation", delete_evaluation_files(use_case_id))
         if "cache" not in done:
             _record_step(deletion_id, "cache", delete_cache(use_case_id))
         if "conversations" not in done:

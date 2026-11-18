@@ -1006,12 +1006,14 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.cacheTable.grantReadWriteData(useCaseDeletionFn);
     fo.conversationTable.grantReadWriteData(useCaseDeletionFn);
     fo.metricsTable.grantReadData(useCaseDeletionFn);
-    fo.knowledgeBucket.grantDelete(useCaseDeletionFn, "documents/*");
+    // Its documents, and its golden dataset and Bedrock Model Evaluation files
+    const useCaseFolders = ["documents/*", "eval/*", "bedrock-eval-input/*", "bedrock-eval-results/*"];
+    useCaseFolders.forEach(folder => fo.knowledgeBucket.grantDelete(useCaseDeletionFn, folder));
     useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "ListDocuments",
       actions: ["s3:ListBucket"],
       resources: [fo.knowledgeBucket.bucketArn],
-      conditions: { StringLike: { "s3:prefix": ["documents/*"] } },
+      conditions: { StringLike: { "s3:prefix": useCaseFolders } },
     }));
     fo.feedbackBucket.grantRead(useCaseDeletionFn, "corrections/*");
     fo.feedbackBucket.grantDelete(useCaseDeletionFn, "corrections/*");

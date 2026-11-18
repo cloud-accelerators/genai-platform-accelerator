@@ -1005,6 +1005,18 @@ describe('UseCaseList: deleting a use case for good', () => {
     expect(screen.getByText(/✓ Index/)).toBeInTheDocument();
   });
 
+  it('says the golden dataset goes and the evaluation scores stay, and shows that step', async () => {
+    vi.mocked(startDeletion).mockResolvedValue({ ...RUNNING, done: ['index', 'documents', 'correctionFiles', 'evaluation'],
+      counts: { evaluation: 2 } });
+    await list('deregistered');
+    fireEvent.click(screen.getByLabelText('Delete old-assistant permanently'));
+    expect(screen.getByText('its golden dataset and evaluation files')).toBeInTheDocument();
+    expect(screen.getByText(/evaluation\s+scores in CloudWatch for 15 months/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'old-assistant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    expect(await screen.findByText(/✓ Golden dataset and evaluation files \(2\)/)).toBeInTheDocument();
+  });
+
   it('carries on showing the progress until the deletion finishes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
