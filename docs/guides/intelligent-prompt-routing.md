@@ -89,7 +89,7 @@ BEDROCK_MODEL_ID: promptRouter.attrPromptRouterArn,
 
 ## Step 2 — Set the fallback model
 
-`fallbackModelId` must be a **model or inference profile ID**, not another router ARN. If the routing service itself becomes unavailable, the circuit breaker promotes `fallbackModelId` to bypass routing entirely — a router ARN would fail in exactly the same way.
+`fallbackModelId` must be a **model or inference profile ID**, not another router ARN. If the routing service itself becomes unavailable, requests are switched to `fallbackModelId` to bypass routing entirely — a router ARN would fail in exactly the same way.
 
 The fallback doesn't have to be from the router's model family. The default Claude Haiku 4.5 profile works:
 
@@ -150,16 +150,22 @@ The `genai-accelerator-metrics` DynamoDB table records `modelId` per request. Wh
 
 ## Circuit breaker behaviour
 
-The circuit breaker tracks failures against the router ARN, not the resolved model. If the routing service fails `modelFailoverThreshold` times in a day, the circuit breaker promotes `fallbackModelId` for all subsequent requests — skipping the router entirely and calling the fallback model directly.
+Failures are counted against the router ARN, not the resolved model. If the routing service fails `modelFailoverThreshold` times in 15 minutes, requests call `fallbackModelId` first, skipping the router, until the failures stop.
 
-Failure counters reset at UTC midnight. To check the current failure count:
+Failures are counted in 5-minute slots. To see the router's failures in the last 15 minutes:
 
 ```bash
 ROUTER_ARN="arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example"
-aws dynamodb get-item \
-  --table-name genai-accelerator-cost-budgets \
-  --key '{"budgetKey": {"S": "model-failure:'"${ROUTER_ARN}"':'"$(date -u +%Y-%m-%d)"'"}}'
+SLOT=$(( $(date +%s) / 300 ))
+for s in $SLOT $((SLOT - 1)) $((SLOT - 2)); do
+  aws dynamodb get-item \
+    --table-name genai-accelerator-cost-budgets \
+    --key "{\"budgetKey\": {\"S\": \"model-failure:${ROUTER_ARN}:$s\"}}" \
+    --query "Item.failureCount.N" --output text
+done
 ```
+
+See [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md).
 
 ---
 

@@ -39,7 +39,7 @@ The evaluation doesn't send the questions to your use cases. For each question i
 | `ContextPrecision` | Whether the dataset's passages are relevant to the question | The judge model or the dataset only |
 | `ContextRecall` | Whether the dataset's passages contain what the correct answer needs | The judge model or the dataset only |
 
-**It detects** a change in how well the model answers from given passages: after changing `bedrockModelId`, when the circuit breaker promotes `fallbackModelId`, or when Bedrock changes a model.
+**It detects** a change in how well the model answers from given passages: after changing `bedrockModelId`, when its calls fail over to `fallbackModelId`, or when Bedrock changes a model.
 
 **It doesn't detect** problems in a use case's retrieval, documents, system prompt or runtime: a failed ingestion, a broken or wrong index, a changed embedding model for stored documents, a prompt edit or a pipeline fault leave every score unchanged. For those, watch the live judge scores and human review rate on the dashboard, and the ingestion runbooks.
 
@@ -92,7 +92,7 @@ aws s3 cp s3://genai-accelerator-knowledge-{account}-{region}/eval/golden-datase
 
 ### Then: did a model change?
 
-Check for changes to `bedrockModelId`, `judgeModelId` or `embeddingModelId` on that date, a circuit breaker promotion of `fallbackModelId` (the circuit breaker's metrics and logs), or a Bedrock model lifecycle change ([Bedrock model access](bedrock-model-access.md)).
+Check for changes to `bedrockModelId`, `judgeModelId` or `embeddingModelId` on that date, calls failing over to `fallbackModelId` (the `ModelFailover` metric, and `model_circuit_open` in the logs; see [Circuit Breaker and Failover](circuit-breaker-failover.md)), or a Bedrock model lifecycle change ([Bedrock model access](bedrock-model-access.md)).
 
 | Score that dropped | Most likely cause | What to do |
 |---|---|---|

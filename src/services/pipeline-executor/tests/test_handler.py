@@ -442,3 +442,15 @@ def test_without_defaults_from_the_router_the_deploy_time_values_apply(monkeypat
     payloads = _payloads_for(uc_items, deploymentDefaults=None)
     assert payloads[0]["activeModel"] == "eu.env-model"
     assert payloads[0]["guardrailId"] == "gr-env"
+
+
+def test_a_steps_model_that_keeps_failing_is_switched_to_its_fallback(monkeypatch):
+    uc_items = {
+        "hr-assistant": _uc_item("hr-assistant", modelId="eu.strong", fallbackModelId="eu.strong-backup"),
+        "it-helpdesk": _uc_item("it-helpdesk", modelId="eu.cheap"),
+    }
+    # Only the first step's model has failed over the threshold
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 99 if model == "eu.strong" else 0)
+    first, second = _payloads_for(uc_items)
+    assert (first["activeModel"], first["fallbackModel"]) == ("eu.strong-backup", "eu.strong")
+    assert (second["activeModel"], second["fallbackModel"]) == ("eu.cheap", "eu.default-fallback")

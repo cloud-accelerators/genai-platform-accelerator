@@ -422,18 +422,27 @@ describe('AcceleratorOrchestrationStack', () => {
     });
 
     // The cost-budgets table holds the daily token counters and the model-failure
-    // counters the circuit breaker reads to promote the fallback model
+    // counters: the router and each pipeline step read a model's to check its
+    // circuit, and the Strands container counts its own model's failures
+    const costBudgetActions = (role: string): string => JSON.stringify(
+      Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes(role))
+        .flatMap(p => p.Properties.PolicyDocument.Statement)
+        .filter(s => JSON.stringify(s.Resource).includes('accelerator-cost-budgets'))
+        .map(s => s.Action));
+
     it.each([
-      ['CircuitBreakerFn',      'dynamodb:GetItem'],
-      ['AsyncPostprocessorFn',  'dynamodb:UpdateItem'],
-    ])('%s can use the cost-budgets table (%s)', (fn, action) => {
-      const policies = Object.values(template.findResources('AWS::IAM::Policy'))
-        .filter(p => JSON.stringify(p.Properties.Roles).includes(fn));
-      const statements = policies.flatMap(p => p.Properties.PolicyDocument.Statement);
-      expect(statements.some(s =>
-        JSON.stringify(s.Action).includes(action)
-        && JSON.stringify(s.Resource).includes('accelerator-cost-budgets'),
-      )).toBe(true);
+      ['RuntimeRouterFn',         'dynamodb:BatchGetItem'],
+      ['PipelineExecutorFn',      'dynamodb:BatchGetItem'],
+      ['AsyncPostprocessorFn',    'dynamodb:UpdateItem'],
+      ['AgentCoreExecutionRole',  'dynamodb:UpdateItem'],
+    ])('%s can use the cost-budgets table (%s)', (role, action) => {
+      expect(costBudgetActions(role)).toContain(action);
+    });
+
+    // It only reads AppConfig; the circuit is checked where models are chosen
+    it('the circuit breaker Lambda has no access to the failure counters', () => {
+      expect(costBudgetActions('CircuitBreakerFn')).toBe('[]');
     });
 
     // The handlers read these names with no fallback, so a missing one fails at startup
@@ -457,8 +466,8 @@ describe('AcceleratorOrchestrationStack', () => {
     it('the Strands AgentCore Runtime gets only the variables its container reads', () => {
       const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
       expect(Object.keys(runtime.Properties.EnvironmentVariables).sort()).toEqual([
-        'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'DEFAULT_INDEX', 'INBOUND_RAG_FN', 'LOG_LEVEL', 'MCP_SERVERS',
-        'POWERTOOLS_SERVICE_NAME',
+        'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'COST_BUDGET_TABLE', 'DEFAULT_INDEX', 'INBOUND_RAG_FN',
+        'LOG_LEVEL', 'MCP_SERVERS', 'POWERTOOLS_SERVICE_NAME',
       ]);
     });
 
@@ -620,6 +629,22 @@ describe('AcceleratorOrchestrationStack', () => {
       build({ appName: undefined }).hasResourceProperties('AWS::AppConfig::Application', {
         Name: 'genai-accelerator',
       });
+    });
+
+    it('puts the standard models and the judge models in the circuit-breaker flags', () => {
+      const [version] = Object.values(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
+      const flags = JSON.parse((version as any).Properties.Content);
+      expect(flags.activeModel).toBe(mockConfig.bedrockModelId);
+      expect(flags.fallbackModel).toBe(mockConfig.fallbackModelId ?? mockConfig.judgeModelId);
+      expect(flags.judgeModel).toBe(mockConfig.judgeModelId);
+      // Without judgeFallbackModelId the judge falls back to the main model
+      expect(flags.judgeFallbackModel).toBe(mockConfig.bedrockModelId);
+    });
+
+    it('puts judgeFallbackModelId in the flags when it is set', () => {
+      const [version] = Object.values(build({ judgeFallbackModelId: 'eu.judge-backup' })
+        .findResources('AWS::AppConfig::HostedConfigurationVersion'));
+      expect(JSON.parse((version as any).Properties.Content).judgeFallbackModel).toBe('eu.judge-backup');
     });
 
     it('puts the daily token budgets in the circuit-breaker flags', () => {

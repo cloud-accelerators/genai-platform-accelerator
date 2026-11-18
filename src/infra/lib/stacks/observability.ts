@@ -10,7 +10,7 @@ import * as logs from "aws-cdk-lib/aws-logs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, evaluationThresholds } from "../config";
+import { AcceleratorConfig, evaluationThresholds, fallbackModelId, judgeFallbackModelId } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -314,7 +314,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       environment: {
         BEDROCK_MODEL_ID:        config.bedrockModelId,
         JUDGE_MODEL_ID:          config.judgeModelId,
-        FALLBACK_MODEL_ID:       config.fallbackModelId ?? config.judgeModelId,
+        FALLBACK_MODEL_ID:       fallbackModelId(config),
+        JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
         EMBEDDING_MODEL_ID:      config.embeddingModelId,
         USE_CASE_REGISTRY_TABLE: fo.useCaseRegistryTable.tableName,
         ALERT_TOPIC_ARN:         alertTopic.topicArn,

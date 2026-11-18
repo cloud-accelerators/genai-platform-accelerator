@@ -14,7 +14,8 @@ A failed model call surfaces as a 500 error to the user with no helpful explanat
 |---|---|---|
 | `bedrockModelId` | `eu.anthropic.claude-sonnet-4-6` | Primary inference |
 | `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | LLM-as-Judge |
-| `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Promoted by the circuit breaker when the primary fails |
+| `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Answers when `bedrockModelId` is throttled or keeps failing |
+| `judgeFallbackModelId` | `bedrockModelId` | Judges when `judgeModelId` is throttled or keeps failing |
 | `embeddingModelId` | `amazon.titan-embed-text-v2:0` | Embeddings (cache + ingestion) |
 
 The defaults are set in `src/infra/config/env.example.json`. Your deployed values are in `src/infra/config/env.<env>.json`.
@@ -78,12 +79,12 @@ Every Bedrock model moves through three states:
 The legacy period is usually at least 6 months, so there is time to act, and the platform emails you when it starts ([Retirement alerts](#retirement-alerts)). When a default model is retired:
 
 - the judge fails, so answers can't be scored and HITL escalation can't be triggered;
-- the circuit breaker doesn't help if `fallbackModelId` has also been retired;
+- failover doesn't help if the fallback (`fallbackModelId` or `judgeFallbackModelId`) has also been retired;
 - the defaults in `env.example.json` will break new deployments.
 
 ### Retirement alerts
 
-The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment calls: `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `embeddingModelId`, and any `modelId` or `fallbackModelId` a use case sets in the registry. It follows each inference profile or prompt router to the models behind it and checks each one in every Region it runs in.
+The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment calls: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId` and `embeddingModelId`, and any `modelId` or `fallbackModelId` a use case sets in the registry. It follows each inference profile or prompt router to the models behind it and checks each one in every Region it runs in.
 
 A model counts as a problem when Bedrock has marked it Legacy or given it an end-of-life date, or when Bedrock can't find its ID. Custom, imported and provisioned models are skipped: Bedrock doesn't retire them on a schedule. Problems reach the alert topic, so the `alarmEmailAddress` subscription:
 
@@ -129,7 +130,7 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 ### When a model is retiring
 
 1. Pick a replacement from [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html). Check it has a profile for your geography (`eu.` for EU data residency) and supports the Converse API and Guardrails.
-2. Update `bedrockModelId`, `judgeModelId` and `fallbackModelId` in each `env.<env>.json`, and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
+2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
 3. Update per-use-case overrides: any `modelId` or `fallbackModelId` set in the use-case registry.
 4. Update the hard-coded fallbacks, used only when an environment variable is missing: `llm-judge` and `evaluation` handlers, the research-assistant use case, and the `AcceleratorPrompt` construct default. `grep -rn "anthropic\." src` finds them.
 5. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.
@@ -198,7 +199,7 @@ Status `InService` is required for successful inference. If a PTU is `Failed` or
 
 ## Model failover
 
-The circuit breaker can promote a fallback model when the primary fails. Failover only helps if the fallback is healthy, so check both the primary (`bedrockModelId`) and fallback (`fallbackModelId`) profiles:
+Each model has a fallback, which is called first while the model keeps failing ([Circuit Breaker and Failover](circuit-breaker-failover.md)). Failover only helps if the fallback is healthy, so check both the primary (`bedrockModelId`) and fallback (`fallbackModelId`) profiles, and the judge's (`judgeModelId`, `judgeFallbackModelId`):
 
 ```bash
 for profile in eu.anthropic.claude-sonnet-4-6 eu.anthropic.claude-haiku-4-5-20251001-v1:0; do

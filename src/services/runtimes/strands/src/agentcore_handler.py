@@ -407,6 +407,34 @@ def _fails_over(exc: BaseException) -> bool:
     return False
 
 
+# Model failures are counted in the cost-budgets table with the shared utils' keys
+# and slots, which this container doesn't have, so the router's circuit check sees
+# an agent's failures as it sees simple-rag's
+_MODEL_FAILURE_SLOT_SECS = 300
+_MODEL_FAILURE_TTL_SECS = 3600
+_dynamodb = None
+
+
+def _record_model_failure(model_id: str) -> None:
+    """Count one failed call of a model in the current 5-minute slot; never raises."""
+    table_name = os.environ.get("COST_BUDGET_TABLE", "")
+    if not table_name:
+        return
+    global _dynamodb
+    now = int(time.time())
+    try:
+        if _dynamodb is None:
+            _dynamodb = boto3.resource("dynamodb")
+        _dynamodb.Table(table_name).update_item(
+            Key={"budgetKey": f"model-failure:{model_id}:{now // _MODEL_FAILURE_SLOT_SECS}"},
+            UpdateExpression="ADD failureCount :one SET #ttl = :ttl",
+            ExpressionAttributeNames={"#ttl": "ttl"},
+            ExpressionAttributeValues={":one": 1, ":ttl": now + _MODEL_FAILURE_TTL_SECS},
+        )
+    except Exception:
+        logger.exception("model_failure_record_error model=%s", model_id)
+
+
 app = FastAPI(lifespan=lifespan)
 
 
@@ -455,10 +483,18 @@ async def invocations(request: Request) -> JSONResponse:
             result = run(model_id)
         except Exception as exc:
             # Overloaded or unavailable: try the fallback model once, as simple-rag does
-            if not fallback_model or fallback_model == model_id or not _fails_over(exc):
+            if not _fails_over(exc):
+                raise
+            _record_model_failure(model_id)
+            if not fallback_model or fallback_model == model_id:
                 raise
             logger.warning("strands_model_failover from=%s to=%s error=%s", model_id, fallback_model, exc)
-            result = run(fallback_model)
+            try:
+                result = run(fallback_model)
+            except Exception as fallback_exc:
+                if _fails_over(fallback_exc):
+                    _record_model_failure(fallback_model)
+                raise
 
         sources = list(dict.fromkeys(c["source"] for c in retrieved if c.get("source")))
         usage = getattr(result.metrics, "accumulated_usage", None) or {}

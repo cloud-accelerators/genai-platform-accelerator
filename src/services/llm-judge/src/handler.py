@@ -35,6 +35,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     COHERENCE,
     GROUNDED,
+    choose_models,
     invoke_model,
     logger,
     metrics,
@@ -45,6 +46,8 @@ from utils import (
 )
 
 JUDGE_MODEL_ID        = os.environ.get("JUDGE_MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+# Used when a request doesn't name the judge's fallback (the router sends AppConfig's)
+JUDGE_FALLBACK_MODEL_ID = os.environ.get("JUDGE_FALLBACK_MODEL_ID", "")
 CONFIDENCE_THRESHOLD  = int(os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3"))
 JUDGE_GROUNDING_SOURCE = os.environ.get("JUDGE_GROUNDING_SOURCE", "retrieved-chunks")
 JUDGE_KB_ID           = os.environ.get("JUDGE_KB_ID", "")
@@ -222,7 +225,9 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
                    judge_prompt_id: str | None = None,
                    judge_prompt_version: str = "1",
                    use_case_id: str = "",
-                   grounding_mode: str = GROUNDED) -> dict:
+                   grounding_mode: str = GROUNDED,
+                   model_id: str = "",
+                   fallback_model_id: str = "") -> dict:
     has_chunks = bool(context_chunks)
 
     # Anything but coherence is judged as grounded, the stricter mode, so a
@@ -260,7 +265,8 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
         system_prompt = default_prompt
 
     result = invoke_model(
-        model_id=JUDGE_MODEL_ID,
+        model_id=model_id or JUDGE_MODEL_ID,
+        fallback_model_id=fallback_model_id or JUDGE_FALLBACK_MODEL_ID,
         messages=[{"role": "user", "content":
             f"SOURCE DOCUMENTS:\n{context_text}\n\n"
             f"QUESTION ASKED:\n{query}\n\n"
@@ -324,6 +330,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # BKB grounding: independently retrieve authoritative context so the judge
         # doesn't verify the answer against the exact chunks that produced it.
         context_chunks, from_kb = grounding_chunks(event)
+
+        # The judge's models from AppConfig (sent by the router), switched round
+        # while the model's circuit is open
+        model_id, fallback_model_id = choose_models(
+            event.get("judgeModel") or JUDGE_MODEL_ID,
+            event.get("judgeFallbackModel") or JUDGE_FALLBACK_MODEL_ID)
         if from_kb:
             grounding_mode = GROUNDED
             logger.info("judge_using_bkb_grounding", extra=dict(chunks=len(context_chunks)))
@@ -337,6 +349,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             judge_prompt_version = event.get("judgePromptVersion", "1"),
             use_case_id          = event.get("useCaseId", ""),
             grounding_mode       = grounding_mode,
+            model_id             = model_id,
+            fallback_model_id    = fallback_model_id,
         )
     except Exception:
         logger.exception("judge_unhandled_error")

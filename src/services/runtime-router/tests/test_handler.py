@@ -772,8 +772,96 @@ def test_a_pipeline_request_carries_the_deployment_defaults_for_its_steps(monkey
     _, sfn_input = calls["start_sfn"][0]
     assert ("deploymentDefaults" in sfn_input) is carries
     if carries:
-        # The circuit breaker's current model, so a step without its own follows a failover
+        # The deployment's standard models; each step checks its own circuit
         assert sfn_input["deploymentDefaults"]["modelId"] == _circuit_ok()["activeModel"]
+
+
+# ── The circuit: a model that keeps failing is switched to its fallback ──────
+
+def _failures(monkeypatch, failing: str) -> None:
+    """The failure count each model has: well over the threshold for one, none for the rest."""
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 99 if model == failing else 0)
+
+
+def _runtime_payload(calls: dict) -> dict:
+    return next(p for fn, p in calls["invoked"] if fn == os.environ["RUNTIME_SIMPLE_RAG_FN"])
+
+
+def test_a_use_cases_own_model_that_keeps_failing_is_switched_to_its_fallback(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False),
+                        modelId="uc-model", fallbackModelId="uc-fallback")
+    _failures(monkeypatch, "uc-model")
+    handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    payload = _runtime_payload(calls)
+    # The fallback is called first, and the failing model is still the retry
+    assert (payload["activeModel"], payload["fallbackModel"]) == ("uc-fallback", "uc-model")
+
+
+def test_a_use_cases_own_model_is_kept_while_it_works(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False),
+                        modelId="uc-model", fallbackModelId="uc-fallback")
+    _failures(monkeypatch, "some-other-model")
+    handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    payload = _runtime_payload(calls)
+    assert (payload["activeModel"], payload["fallbackModel"]) == ("uc-model", "uc-fallback")
+
+
+def test_the_standard_model_that_keeps_failing_is_switched_too(monkeypatch):
+    import handler
+    monkeypatch.setenv("FALLBACK_MODEL_ID", "standard-fallback")
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    _failures(monkeypatch, os.environ["BEDROCK_MODEL_ID"])
+    handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    payload = _runtime_payload(calls)
+    assert payload["activeModel"] == "standard-fallback"
+
+
+def test_an_agent_request_carries_its_switched_models_and_the_judges(monkeypatch):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    monkeypatch.setenv("FALLBACK_MODEL_ID", "standard-fallback")
+    calls = _setup_dispatch(monkeypatch, "strands")
+    _failures(monkeypatch, os.environ["BEDROCK_MODEL_ID"])
+    handler.handler(_api_event("q", "strands-case"), _ctx())
+    _, sfn_input = calls["start_sfn"][0]
+    assert sfn_input["activeModel"] == "standard-fallback"
+    # The post-processor passes these on to the judge
+    assert sfn_input["judgeModel"] == os.environ["JUDGE_MODEL_ID"]
+    assert sfn_input["judgeFallbackModel"] == os.environ["BEDROCK_MODEL_ID"]
+
+
+def test_a_pipeline_request_isnt_switched_since_each_step_chooses_its_own(monkeypatch):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    _setup_dispatch(monkeypatch, "pipeline")
+    monkeypatch.setattr("handler.choose_models", MagicMock(side_effect=AssertionError("not for a pipeline")))
+    assert handler.handler(_api_event("q", "pipeline-case"), _ctx())["statusCode"] == 202
+
+
+@pytest.mark.parametrize(("flags", "expected"), [
+    ({}, ("env-judge", "env-main")),
+    ({"judgeModel": "judge-from-appconfig", "judgeFallbackModel": "judge-fallback-from-appconfig"},
+     ("judge-from-appconfig", "judge-fallback-from-appconfig")),
+])
+def test_the_judges_models_come_from_appconfig_else_the_deployment(monkeypatch, flags, expected):
+    import handler
+    monkeypatch.setenv("JUDGE_MODEL_ID", "env-judge")
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "env-main")
+    monkeypatch.delenv("JUDGE_FALLBACK_MODEL_ID", raising=False)
+    used = handler._effective_flags({"modelId": "uc-model"}, flags)
+    # A use case's own model never changes the judge's
+    assert (used["judgeModel"], used["judgeFallbackModel"]) == expected
+
+
+def test_the_judge_is_sent_its_models(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    judge_payload = next(p for fn, p in calls["invoked"] if fn == os.environ["LLM_JUDGE_FN"])
+    assert judge_payload["judgeModel"] == os.environ["JUDGE_MODEL_ID"]
+    assert judge_payload["judgeFallbackModel"] == os.environ["BEDROCK_MODEL_ID"]
 
 
 def test_an_answer_that_isnt_escalated_is_kept_with_its_request_id(monkeypatch):

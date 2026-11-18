@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -18,6 +18,20 @@ describe('appName', () => {
     'refuses "%s"', (name) => {
       expect(() => appName({ appName: name })).toThrow(/appName must be 2–20 characters/);
     });
+});
+
+describe('fallback models', () => {
+  const models = { bedrockModelId: 'main', judgeModelId: 'judge' };
+
+  it('falls back to the judge model for answers, and to the main model for the judge', () => {
+    expect(fallbackModelId(models)).toBe('judge');
+    expect(judgeFallbackModelId(models)).toBe('main');
+  });
+
+  it('uses the configured fallbacks when set', () => {
+    expect(fallbackModelId({ ...models, fallbackModelId: 'answer-backup' })).toBe('answer-backup');
+    expect(judgeFallbackModelId({ ...models, judgeFallbackModelId: 'judge-backup' })).toBe('judge-backup');
+  });
 });
 
 describe('stackTags', () => {

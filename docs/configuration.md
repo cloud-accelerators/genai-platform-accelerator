@@ -22,6 +22,8 @@ A few settings are also copied into AWS AppConfig, in the `circuit-breakers` con
 | `globalDailyTokenBudget`, `perUserDailyTokenBudget` | The same |
 | `bedrockModelId` | `activeModel` |
 | `fallbackModelId` | `fallbackModel` |
+| `judgeModelId` | `judgeModel` |
+| `judgeFallbackModelId` | `judgeFallbackModel` |
 
 **A deploy can put AppConfig back to `env.<env>.json`.** When a deploy changes any of these settings in `env.<env>.json`, it writes all of them to AppConfig, so every change made in AppConfig since is lost. Turning human review back on, or a raised budget dropping to its old value, can then come from a deploy that changed something else. A deploy that changes none of them leaves AppConfig as it is. So:
 
@@ -94,17 +96,18 @@ AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (re
 
 ## Models
 
-Which Bedrock models the platform uses for inference, judgment, embedding, and failover, plus the circuit-breaker threshold controlling automatic model switching.
+Which Bedrock models the platform uses for inference, judgment, embedding, and failover, plus the threshold at which a failing model is switched to its fallback. The answer and judge models are also in AppConfig, where they can be changed without a deploy ([Changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)).
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `bedrockModelId` | string | `eu.anthropic.claude-sonnet-4-6` | Global → per-use-case (`modelId`) | Primary LLM for inference. May be a model ID, a cross-Region inference profile ID (current Claude models require one — `eu.*` keeps inference in EU Regions, `global.*` can route worldwide), or a Bedrock Intelligent Prompt Routing profile ARN — when a routing profile is used, Bedrock selects the most appropriate model per prompt and the resolved model is recorded in `modelUsed`. Applies to `simple-rag` and `pipeline` runtimes only; `strands` manages its own model selection. See [guides/intelligent-prompt-routing.md](guides/intelligent-prompt-routing.md) and [ADR-016](architecture/adr/ADR-016-intelligent-prompt-routing.md). |
+| `bedrockModelId` | string | `eu.anthropic.claude-sonnet-4-6` | Global → per-use-case (`modelId`) | Primary LLM for inference. May be a model ID, a cross-Region inference profile ID (current Claude models require one — `eu.*` keeps inference in EU Regions, `global.*` can route worldwide), or a Bedrock Intelligent Prompt Routing profile ARN — when a routing profile is used, Bedrock selects the most appropriate model per prompt and the resolved model is recorded in `modelUsed`. Used by every runtime, except agents in their own Lambda (`strandsAgentFunctionName`), which choose their own model. See [guides/intelligent-prompt-routing.md](guides/intelligent-prompt-routing.md) and [ADR-016](architecture/adr/ADR-016-intelligent-prompt-routing.md). |
 | `judgeModelId` | string | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Global | Model used by LLM-as-Judge |
+| `judgeFallbackModelId` | string | `bedrockModelId` | Global | Model the judge retries on when `judgeModelId` is throttled or unavailable, and calls first while `judgeModelId` keeps failing. A model or inference profile ID |
 | `embeddingModelId` | string | `amazon.titan-embed-text-v2:0` | Global only | Must be the same across all indexes; changing it invalidates the vector store |
 | `fallbackModelId` | string | `judgeModelId` | Global → per-use-case | Model retried automatically when the primary is throttled or unavailable. Must be a model or inference profile ID — not a routing profile ARN — so that if the routing service itself fails, the fallback bypasses routing entirely. |
-| `modelFailoverThreshold` | number | `5` | Global | Same-day failure count before the circuit breaker promotes `fallbackModelId` for all requests. Resets at UTC midnight. |
+| `modelFailoverThreshold` | number | `5` | Global | Failed calls of a model in the last 15 minutes before its fallback is called first, for every request that would use it: a use case's own model, the deployment's or the judge's. It switches back by itself once the failures stop ([runbook](runbooks/circuit-breaker-failover.md)). |
 
-> **Model lifecycle:** these defaults were current on 30-09-2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId` and `fallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
+> **Model lifecycle:** these defaults were current on 30-09-2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
 
 ---
 

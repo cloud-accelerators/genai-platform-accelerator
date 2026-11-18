@@ -3,10 +3,11 @@ Shared utilities — Accelerator Lambda functions.
 
 Provides:
   logger / tracer / metrics  — Powertools singletons
-  invoke_model               — Bedrock Converse API (sync); auto-fails over to FALLBACK_MODEL_ID
+  invoke_model               — Bedrock Converse API (sync); retries once on the fallback model
   invoke_model_stream        — Bedrock streaming (yields chunks); same failover behaviour
   get_embedding              — Titan embedding
-  get_model_failure_count    — read today's failure counter (used by circuit breaker)
+  choose_models              — the model pair to call, after checking each model's failures (the circuit)
+  get_model_failure_count    — a model's failures in the last 15 minutes
   invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error, a throttle is retried
   invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
   write_audit_record         — per-request audit record (90-day expiry)
@@ -318,43 +319,81 @@ def _is_model_failover_error(exc: ClientError) -> bool:
     return exc.response["Error"]["Code"] in _RETRYABLE_BEDROCK_ERRORS
 
 
-def _record_model_failure(model_id: str) -> None:
-    """Increment today's invocation-failure counter for a model.
+# Failures are counted per model in 5-minute slots, and the circuit looks at the
+# last 3, so it opens within minutes of a burst and closes ~15 minutes after the
+# failures stop. The Strands container counts its failures with the same keys.
+MODEL_FAILURE_SLOT_SECS = 300
+MODEL_FAILURE_WINDOW_SLOTS = 3
+# A slot's counter is kept a little longer than the window it's read in
+_MODEL_FAILURE_TTL_SECS = 3600
 
-    Stored in COST_BUDGET_TABLE with key model-failure:{modelId}:{date}.
-    The circuit breaker reads these counters to decide when to promote the fallback.
+
+def model_failure_key(model_id: str, slot: int) -> str:
+    """The cost-budgets table key of a model's failure counter for one time slot."""
+    return f"model-failure:{model_id}:{slot}"
+
+
+def _current_failure_slot() -> int:
+    return int(_time.time()) // MODEL_FAILURE_SLOT_SECS
+
+
+def _record_model_failure(model_id: str) -> None:
+    """Count one failed call of a model in the current 5-minute slot.
+
+    The circuit check (choose_models) reads these counters to decide when to
+    switch a model to its fallback.
     """
     try:
-        import time
-        table = get_dynamodb_resource().Table(
-            os.environ["COST_BUDGET_TABLE"]
-        )
-        key = f"model-failure:{model_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
+        table = get_dynamodb_resource().Table(os.environ["COST_BUDGET_TABLE"])
         table.update_item(
-            Key={"budgetKey": key},
+            Key={"budgetKey": model_failure_key(model_id, _current_failure_slot())},
             UpdateExpression="ADD failureCount :one SET #ttl = :ttl",
             ExpressionAttributeNames={"#ttl": "ttl"},
-            ExpressionAttributeValues={":one": 1, ":ttl": int(time.time()) + 172800},
+            ExpressionAttributeValues={":one": 1, ":ttl": int(_time.time()) + _MODEL_FAILURE_TTL_SECS},
         )
     except Exception:
         logger.exception("model_failure_record_error")
 
 
 def get_model_failure_count(model_id: str) -> int:
-    """Return today's invocation-failure count for a model.
+    """A model's failed calls in the last 15 minutes (the current slot and the 2 before it).
 
-    Called by the circuit breaker Lambda to decide whether to promote the fallback model.
+    0 when the counters can't be read, so a DynamoDB problem never switches a model.
     """
     try:
-        table = get_dynamodb_resource().Table(
-            os.environ["COST_BUDGET_TABLE"]
-        )
-        key = f"model-failure:{model_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
-        resp = table.get_item(Key={"budgetKey": key})
-        return int(resp.get("Item", {}).get("failureCount", 0))
+        table_name = os.environ["COST_BUDGET_TABLE"]
+        now = _current_failure_slot()
+        keys = [{"budgetKey": model_failure_key(model_id, now - i)}
+                for i in range(MODEL_FAILURE_WINDOW_SLOTS)]
+        resp = get_dynamodb_resource().batch_get_item(RequestItems={table_name: {"Keys": keys}})
+        return sum(int(item.get("failureCount", 0))
+                   for item in resp.get("Responses", {}).get(table_name, []))
     except Exception:
         logger.exception("model_failure_read_error")
         return 0
+
+
+@tracer.capture_method
+def choose_models(model_id: str, fallback_model_id: str) -> tuple[str, str]:
+    """The model to call first and the one to retry on, after checking the circuit.
+
+    When the model has failed MODEL_FAILOVER_THRESHOLD times or more in the last
+    15 minutes, its fallback is called first and the model itself becomes the
+    retry, so a request still has two chances. Otherwise the pair is unchanged.
+    Call this wherever a model pair is chosen for a request: the router, each
+    pipeline step and the judge.
+    """
+    if not model_id or not fallback_model_id or model_id == fallback_model_id:
+        return model_id, fallback_model_id
+    threshold = int(os.environ.get("MODEL_FAILOVER_THRESHOLD", "5"))
+    failures = get_model_failure_count(model_id)
+    if failures < threshold:
+        return model_id, fallback_model_id
+    logger.warning("model_circuit_open", extra=dict(
+        model=model_id, fallback=fallback_model_id, failures=failures, threshold=threshold,
+    ))
+    metrics.add_metric("ModelCircuitBreakerActivated", MetricUnit.Count, 1)
+    return fallback_model_id, model_id
 
 
 def from_dynamodb(value: Any) -> Any:
@@ -424,6 +463,16 @@ def parse_model_json(text: str) -> Any:
     raise json.JSONDecodeError("no JSON found in model reply", text, 0)
 
 
+def _call_fallback(call: Any, kwargs: dict, fallback: str) -> Any:
+    """Call the fallback model, counting its failure too, so its own circuit can open."""
+    try:
+        return call(**kwargs)
+    except ClientError as exc:
+        if _is_model_failover_error(exc):
+            _record_model_failure(fallback)
+        raise
+
+
 # ── Bedrock: synchronous invoke ───────────────────────────────────────────────
 @tracer.capture_method
 def invoke_model(
@@ -476,7 +525,7 @@ def invoke_model(
             _time.sleep(random.uniform(0, _FAILOVER_JITTER_SECS))
             effective_model = fallback
             kwargs["modelId"] = fallback
-            response = client.converse(**kwargs)
+            response = _call_fallback(client.converse, kwargs, fallback)
         else:
             raise
 
@@ -563,7 +612,7 @@ def invoke_model_stream(
             _time.sleep(random.uniform(0, _FAILOVER_JITTER_SECS))
             effective_model = fallback
             kwargs["modelId"] = fallback
-            response = client.converse_stream(**kwargs)
+            response = _call_fallback(client.converse_stream, kwargs, fallback)
         else:
             raise
 

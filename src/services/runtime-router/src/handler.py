@@ -39,6 +39,7 @@ from utils import (
     CostEnforcer,
     caller_groups,
     caller_id,
+    choose_models,
     deployment_defaults,
     error,
     from_dynamodb,
@@ -270,6 +271,13 @@ def _effective_flags(use_case: dict, global_flags: dict) -> dict:
         "fallbackModel":            (use_case.get("fallbackModelId") or
                                     global_flags.get("fallbackModel",
                                     os.environ.get("FALLBACK_MODEL_ID", ""))),
+        # The judge's models are the deployment's, from AppConfig so they can be
+        # changed without a deploy; the judge checks their circuit when it runs
+        "judgeModel":               (global_flags.get("judgeModel") or
+                                    os.environ.get("JUDGE_MODEL_ID", "")),
+        "judgeFallbackModel":       (global_flags.get("judgeFallbackModel") or
+                                    os.environ.get("JUDGE_FALLBACK_MODEL_ID") or
+                                    os.environ["BEDROCK_MODEL_ID"]),
         "judgeConfidenceThreshold": int(use_case.get("judgeConfidenceThreshold") or
                                     os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3")),
         "guardrailId":              (use_case.get("guardrailId") or
@@ -501,6 +509,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
             metrics.add_metric("CacheSkippedPersonalised", MetricUnit.Count, 1)
             logger.info("cache_store_skipped_personalised", extra=dict(memories=len(long_term_memories)))
 
+        # The model to call first and its fallback: the use case's own, or the
+        # deployment's, switched round while the model's circuit is open. A
+        # pipeline's steps each choose their own in the pipeline executor.
+        if runtime != "pipeline":
+            flags["activeModel"], flags["fallbackModel"] = choose_models(
+                flags["activeModel"], flags["fallbackModel"])
+
         runtime_request = {
             "requestId":              request_id,
             "query":                  query,
@@ -520,6 +535,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "connectionId":           connection_id,
             # Post-processing controls (used by async-postprocessor)
             "judgeConfidenceThreshold": flags["judgeConfidenceThreshold"],
+            "judgeModel":             flags["judgeModel"],
+            "judgeFallbackModel":     flags["judgeFallbackModel"],
             "enableLlmJudge":         flags["enableLlmJudge"],
             "enableHitlEscalation":   flags["enableHitlEscalation"],
             "enableSemanticCache":    flags["enableSemanticCache"],
@@ -533,8 +550,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "startedAt":              started_at,
         }
         if runtime == "pipeline":
-            # Each step runs with its own settings, and these where it has none,
-            # including the model the circuit breaker currently has active
+            # Each step runs with its own settings, and these where it has none:
+            # the deployment's standard models, as configured in AppConfig
             runtime_request["deploymentDefaults"] = deployment_defaults(global_flags)
 
         # ── 7a. Async path — agent runtimes ──────────────────────────────────
@@ -632,6 +649,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
                     "judgePromptId":      use_case.get("judgePromptId"),
                     "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
                     "judgeGroundingMode": judge_grounding_mode(use_case),
+                    "judgeModel":         flags["judgeModel"],
+                    "judgeFallbackModel": flags["judgeFallbackModel"],
                     # Scope Knowledge Base grounding to the use case's documents
                     "knowledgeIndexName": knowledge_index(use_case, use_case_id),
                     "vectorStoreBackend": use_case.get("vectorStoreBackend"),

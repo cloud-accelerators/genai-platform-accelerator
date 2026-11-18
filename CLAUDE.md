@@ -99,7 +99,7 @@ docs/architecture/                 Architecture overview, request and data flows
 ```
 POST /query?useCaseId=hr-assistant
   → runtime-router
-      → circuit-breaker (AppConfig flags — promotes fallback model if failure count exceeded)
+      → circuit-breaker (AppConfig flags — standard + judge models, switches, budgets; never switches models itself)
       → cost-enforcer (DynamoDB per-use-case daily token budgets)
       → pre-validation (Rekognition + Comprehend)
       → use-case registry lookup (DynamoDB)
@@ -132,7 +132,7 @@ genai-accelerator-hitl-workflow SFN:
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
 - **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
 - **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count
-- **Automatic model failover (ADR-010)** — `invoke_model` / `invoke_model_stream` accept `fallback_model_id`; circuit-breaker promotes fallback when DDB failure counter exceeds `modelFailoverThreshold`; per-use-case daily token budgets enforced via `CostEnforcer.check_use_case_budget()`
+- **Automatic model failover (ADR-010)** — `invoke_model` / `invoke_model_stream` accept `fallback_model_id`; `choose_models()` in utils (router, each pipeline step, judge) calls a model's fallback first once its failures in the last 15 minutes reach `modelFailoverThreshold`, for every model (a use case's own, the deployment's, the judge's); per-use-case daily token budgets enforced via `CostEnforcer.check_use_case_budget()`
 - **Step Functions for async + HITL (ADR-011)** — agent runtimes return 202 async to bypass 29s API GW timeout; HITL uses WAIT_FOR_TASK_TOKEN pattern so reviewers have 24h without holding a Lambda
 
 ## Conventions to follow when editing
@@ -208,11 +208,11 @@ Key values:
 | Key | What it controls |
 |---|---|
 | `bedrockModelId` | Primary LLM for inference |
-| `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku) |
+| `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku); fallback `judgeFallbackModelId` (default: `bedrockModelId`) |
 | `similarityThreshold` | Cache hit threshold 0–1 (default: 0.92) |
 | `judgeConfidenceThreshold` | Min score 1–6 before HITL (default: 3; 6 sends every answer to review) |
-| `fallbackModelId` | Secondary model promoted by circuit-breaker on failures |
-| `modelFailoverThreshold` | Failure count before circuit-breaker promotes fallback model |
+| `fallbackModelId` | Retried on a failed call; called first while `bedrockModelId` keeps failing |
+| `modelFailoverThreshold` | Failures of a model in 15 minutes before its fallback is called first |
 | `guardrail` | Topic deny, PII handling, competitor blocking |
 
 ## DynamoDB tables

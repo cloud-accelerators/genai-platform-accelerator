@@ -50,6 +50,7 @@ SETTINGS = {
     "bedrockModelId":   "BEDROCK_MODEL_ID",
     "judgeModelId":     "JUDGE_MODEL_ID",
     "fallbackModelId":  "FALLBACK_MODEL_ID",
+    "judgeFallbackModelId": "JUDGE_FALLBACK_MODEL_ID",
     "embeddingModelId": "EMBEDDING_MODEL_ID",
 }
 
