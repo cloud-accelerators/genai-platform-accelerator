@@ -107,6 +107,22 @@ def test_judge_gets_the_use_case_index_and_backend(monkeypatch):
     assert judge_payload["vectorStoreBackend"] == "bedrock-kb"
 
 
+def test_judge_gets_the_judge_models_the_router_sent(monkeypatch):
+    import handler
+    payloads = []
+    monkeypatch.setattr("handler._invoke", lambda fn, p: payloads.append(p) or _judge_pass())
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(_base_event(judgeModel="judge-a", judgeFallbackModel="judge-b"), _ctx())
+
+    judge_payload = next(p for p in payloads if "contextChunks" in p)
+    assert (judge_payload["judgeModel"], judge_payload["judgeFallbackModel"]) == ("judge-a", "judge-b")
+
+
 def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
     import handler
     monkeypatch.setattr("handler._cost_enforcer", MagicMock())

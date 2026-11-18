@@ -180,6 +180,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "judgePromptId":      use_case.get("judgePromptId"),
                 "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
                 "judgeGroundingMode": judge_grounding_mode(use_case),
+                # The deployment's judge models, from AppConfig via the router
+                "judgeModel":         event.get("judgeModel"),
+                "judgeFallbackModel": event.get("judgeFallbackModel"),
                 # Scope Knowledge Base grounding to the use case's documents
                 "knowledgeIndexName": knowledge_index(use_case, use_case_id),
                 "vectorStoreBackend": use_case.get("vectorStoreBackend"),

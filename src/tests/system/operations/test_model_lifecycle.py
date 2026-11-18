@@ -27,7 +27,8 @@ def report(deployment) -> dict:
 
 def test_checks_every_model_setting(deployment, report):
     settings = {s for entry in report["checked"] for s in entry["usedBy"]}
-    assert {"bedrockModelId", "judgeModelId", "fallbackModelId", "embeddingModelId"} <= settings, settings
+    assert {"bedrockModelId", "judgeModelId", "fallbackModelId", "judgeFallbackModelId",
+            "embeddingModelId"} <= settings, settings
 
 
 def test_every_model_in_use_can_be_found(report):

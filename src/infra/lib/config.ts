@@ -181,8 +181,13 @@ export interface AcceleratorConfig {
    */
   fallbackModelId?: string;
   /**
-   * Number of same-day invocation failures before the circuit breaker promotes fallbackModelId
-   * to activeModel for all subsequent requests that day.  Default: 5.
+   * Model the judge falls back to when judgeModelId is throttled or unavailable.
+   * Defaults to bedrockModelId.
+   */
+  judgeFallbackModelId?: string;
+  /**
+   * Failed calls of a model in the last 15 minutes before its fallback is called
+   * first instead. Default: 5.
    */
   modelFailoverThreshold?: number;
 
@@ -634,6 +639,18 @@ export function evaluationThresholds(config: Pick<AcceleratorConfig, "evaluation
     }
   }
   return { ...DEFAULT_EVALUATION_THRESHOLDS, ...given };
+}
+
+/** The model each answer falls back to: `fallbackModelId`, or `judgeModelId` when it isn't set. */
+export function fallbackModelId(config: Pick<AcceleratorConfig, "fallbackModelId" | "judgeModelId">): string {
+  return config.fallbackModelId ?? config.judgeModelId;
+}
+
+/** The model the judge falls back to: `judgeFallbackModelId`, or `bedrockModelId` when it isn't set. */
+export function judgeFallbackModelId(
+  config: Pick<AcceleratorConfig, "judgeFallbackModelId" | "bedrockModelId">,
+): string {
+  return config.judgeFallbackModelId ?? config.bedrockModelId;
 }
 
 /** `appName` when it isn't set. */

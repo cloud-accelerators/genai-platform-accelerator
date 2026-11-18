@@ -33,7 +33,7 @@ The standard agent is the platform's no-code agent: registering a `strands` use 
 
 **How each answer is made.** For every question, the container builds a fresh Strands agent from the use case's registry record and the request the router sends:
 
-- **Model:** the use case's `modelId`, or the deployment's model, or the fallback the circuit breaker has switched to, at most `maxTokens` per answer. If Bedrock is throttled or unavailable, it tries the fallback model once, as `simple-rag` does.
+- **Model:** the use case's `modelId`, or the deployment's model, or its fallback first while that model keeps failing (the router checks before dispatching), at most `maxTokens` per answer. If Bedrock is throttled or unavailable, it tries the fallback model once, as `simple-rag` does, and counts the failure in the cost-budgets table, so repeated failures switch the model for later requests.
 - **Guardrail:** the use case's or the deployment's, applied to every model call.
 - **Instructions:** the use case's Prompt Management prompt (`promptId`, with `{{date}}`, `{{useCaseId}}` and `{{userName}}` filled in), or else its `systemPrompt`, or else built-in instructions: *"You are a trusted enterprise AI assistant. Use the search_knowledge_base tool to find relevant information. Always cite your sources. If the answer is not in the knowledge base, say so clearly."*
 - **Conversation:** the session's earlier turns, which the router loads from DynamoDB, become the agent's starting messages, so a follow-up question keeps its context. Turns are tidied into the alternating shape Bedrock needs: a question whose answer failed is left out.

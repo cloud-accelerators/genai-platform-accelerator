@@ -458,6 +458,50 @@ class TestUseCaseSettings:
         assert calls == ["primary", "backup"]
         assert resp.json()["answer"] == "from fallback"
 
+    def _throttled_on(self, handler_mod, test_client, failing: set[str], env: dict | None = None):
+        """Run a question with the given models throttled; returns the failures recorded and the response."""
+        from strands.types.exceptions import ModelThrottledException
+
+        def agent(model_id):
+            if model_id in failing:
+                raise ModelThrottledException("throttled")
+            return self._result("answered")
+
+        table = MagicMock()
+        handler_mod._dynamodb = MagicMock(Table=MagicMock(return_value=table))
+        with patch.dict(os.environ, {"COST_BUDGET_TABLE": "cost-budgets", **(env or {})}), \
+             patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel", side_effect=lambda model_id, **_: model_id):
+            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q: agent(model))
+            resp = test_client.post("/invocations", json={
+                "query": "q", "activeModel": "primary", "fallbackModel": "backup"})
+        recorded = [c.kwargs["Key"]["budgetKey"].split(":")[1] for c in table.update_item.call_args_list]
+        return recorded, resp
+
+    def test_a_throttled_model_is_counted_for_the_circuit(self, handler_mod, test_client):
+        recorded, resp = self._throttled_on(handler_mod, test_client, {"primary"})
+        assert resp.json()["answer"] == "answered"
+        assert recorded == ["primary"]
+
+    def test_a_fallback_that_fails_too_is_counted_as_well(self, handler_mod, test_client):
+        recorded, resp = self._throttled_on(handler_mod, test_client, {"primary", "backup"})
+        assert resp.status_code == 500
+        assert recorded == ["primary", "backup"]
+
+    def test_failures_use_the_shared_utils_keys(self, handler_mod, test_client):
+        from strands.types.exceptions import ModelThrottledException
+
+        table = MagicMock()
+        handler_mod._dynamodb = MagicMock(Table=MagicMock(return_value=table))
+        with patch.dict(os.environ, {"COST_BUDGET_TABLE": "cost-budgets"}), \
+             patch("src.agentcore_handler.time.time", return_value=1_000_000):
+            handler_mod._record_model_failure("primary")
+        kwargs = table.update_item.call_args.kwargs
+        # The same key and expiry as model_failure_key() and _record_model_failure() in the shared utils
+        assert kwargs["Key"] == {"budgetKey": f"model-failure:primary:{1_000_000 // 300}"}
+        assert kwargs["ExpressionAttributeValues"][":ttl"] == 1_000_000 + 3600
+        assert ModelThrottledException  # imported only to match the module's own failover errors
+
     def test_other_errors_dont_fail_over(self, handler_mod, test_client):
         calls = []
 

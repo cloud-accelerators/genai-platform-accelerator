@@ -34,8 +34,8 @@ sequenceDiagram
 
     C->>GW: POST /query {query, useCaseId, sessionId?}
     GW->>RR: invoke
-    RR->>CB: get active model config
-    CB-->>RR: modelId (primary, or fallbackModelId if failure count exceeded)
+    RR->>CB: get the AppConfig flags
+    CB-->>RR: standard and judge models, feature switches, budgets
     RR->>CE: check_use_case_budget(useCaseId, date)
     CE-->>RR: OK — or 429 if daily budget exhausted
     RR->>PV: validate(query, imageUrl?)
@@ -46,7 +46,9 @@ sequenceDiagram
     DDB-->>RR: earlier turns (none in a new conversation)
     RR->>SC: lookup(useCaseId:hash(query))
     SC-->>RR: cache miss
-    RR->>SR: invoke(query, modelId, systemPrompt, sessionId?)
+    RR->>DDB: the model's failures in the last 15 minutes (cost-budgets)
+    DDB-->>RR: over the threshold: call the fallback first
+    RR->>SR: invoke(query, modelId, fallbackModelId, systemPrompt, sessionId?)
     SR->>IR: search(query_embedding, knowledgeIndexName)
     IR->>VS: kNN query (top-k chunks)
     VS-->>IR: chunks + source metadata
@@ -54,7 +56,7 @@ sequenceDiagram
     SR->>BR: invoke_model(messages, system_prompt, fallback_model_id?)
     BR-->>SR: answer (streaming or sync)
     SR-->>RR: {answer, sources, inputTokens, outputTokens}
-    RR->>LJ: validate(query, answer, sources)
+    RR->>LJ: validate(query, answer, sources, judge models)
     LJ-->>RR: {score: 4, passed: true}
     RR->>SC: store(useCaseId:hash(query), answer)
     RR->>DDB: save the question and answer to the conversation

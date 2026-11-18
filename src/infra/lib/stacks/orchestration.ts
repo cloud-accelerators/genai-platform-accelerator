@@ -25,7 +25,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, accessSettings, appName } from "../config";
+import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -168,8 +168,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       INBOUND_RAG_FN:                     names.name("inbound-rag"),
 
       BEDROCK_MODEL_ID:           config.bedrockModelId,
-      FALLBACK_MODEL_ID:          config.fallbackModelId ?? config.judgeModelId,
+      FALLBACK_MODEL_ID:          fallbackModelId(config),
       JUDGE_MODEL_ID:             config.judgeModelId,
+      JUDGE_FALLBACK_MODEL_ID:    judgeFallbackModelId(config),
       EMBEDDING_MODEL_ID:         config.embeddingModelId,
       MODEL_FAILOVER_THRESHOLD:   String(config.modelFailoverThreshold ?? 5),
       KNOWLEDGE_BUCKET:           fo.knowledgeBucket.bucketName,
@@ -250,8 +251,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         enableLlmJudge:       config.enableLlmJudge,
         enableHitlEscalation: config.enableHitlEscalation,
         enablePreValidation:  config.enablePreValidation ?? true,
+        // The deployment's standard models; a use case with its own uses those
         activeModel:          config.bedrockModelId,
-        fallbackModel:        config.fallbackModelId ?? config.judgeModelId,
+        fallbackModel:        fallbackModelId(config),
+        judgeModel:           config.judgeModelId,
+        judgeFallbackModel:   judgeFallbackModelId(config),
         maintenanceMode:      false,
         // The router checks these, so they can be raised here without a deploy
         globalDailyTokenBudget:  config.globalDailyTokenBudget,
@@ -294,11 +298,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         APPCONFIG_ENV_ID:     appConfigEnv.ref,
         APPCONFIG_PROFILE_ID: circuitBreakerProfile.ref,
       },
-      description: "Reads AppConfig flags - active model, feature toggles, kill switch",
+      description: "Reads AppConfig flags - standard models, feature toggles, kill switch",
     });
     fo.metricsTable.grantReadWriteData(circuitBreakerFn);
-    // Reads today's model-failure counter to decide when to promote the fallback model
-    fo.costBudgetTable.grantReadData(circuitBreakerFn);
     circuitBreakerFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AppConfigAccess",
       actions: [
@@ -484,6 +486,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ],
       resources: [fo.agentcoreMemoryArn],
     }));
+    // The agent counts its model's failures there, for the circuit check
+    fo.costBudgetTable.grantWriteData(agentcoreExecutionRole);
     if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
       agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
         sid: "OpenSearch",
@@ -567,6 +571,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // fewer than sharedEnv will hold as it grows
       environmentVariables: {
         BEDROCK_MODEL_ID: sharedEnv.BEDROCK_MODEL_ID,
+        // Model failures are counted here, so the circuit can switch an agent's model
+        COST_BUDGET_TABLE: sharedEnv.COST_BUDGET_TABLE,
         DEFAULT_INDEX:    sharedEnv.DEFAULT_INDEX,
         INBOUND_RAG_FN:   sharedEnv.INBOUND_RAG_FN,
         LOG_LEVEL:        sharedEnv.LOG_LEVEL,
@@ -871,6 +877,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "Executes multi-agent pipelines - sequential use case chaining",
     });
     fo.metricsTable.grantReadWriteData(pipelineExecutorFn);
+    // Each step's model failures are read to check its circuit
+    fo.costBudgetTable.grantReadData(pipelineExecutorFn);
     // Each step's use case is read from the registry
     fo.useCaseRegistryTable.grantReadData(pipelineExecutorFn);
     fo.conversationTable.grantReadWriteData(pipelineExecutorFn);

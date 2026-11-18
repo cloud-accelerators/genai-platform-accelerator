@@ -241,12 +241,18 @@ describe('AcceleratorKnowledgeStack', () => {
       });
     });
 
-    // invoke_model counts Bedrock failures there, which the circuit breaker reads
-    it('llm-judge can record model failures in the cost-budgets table', () => {
+    // invoke_model counts Bedrock failures there, and the judge reads its model's
+    // count to check the circuit
+    it('llm-judge can record and read model failures in the cost-budgets table', () => {
       knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-llm-judge',
         Environment: {
-          Variables: Match.objectLike({ COST_BUDGET_TABLE: 'accelerator-cost-budgets' }),
+          Variables: Match.objectLike({
+            COST_BUDGET_TABLE: 'accelerator-cost-budgets',
+            MODEL_FAILOVER_THRESHOLD: '5',
+            // Without judgeFallbackModelId the judge falls back to the main model
+            JUDGE_FALLBACK_MODEL_ID: mockConfig.bedrockModelId,
+          }),
         },
       });
       const policies = Object.values(knowledgeTemplate.findResources('AWS::IAM::Policy'))
@@ -254,6 +260,7 @@ describe('AcceleratorKnowledgeStack', () => {
       const statements = policies.flatMap(p => p.Properties.PolicyDocument.Statement);
       expect(statements.some(s =>
         JSON.stringify(s.Action).includes('dynamodb:UpdateItem')
+        && JSON.stringify(s.Action).includes('dynamodb:BatchGetItem')
         && JSON.stringify(s.Resource).includes('accelerator-cost-budgets'),
       )).toBe(true);
     });

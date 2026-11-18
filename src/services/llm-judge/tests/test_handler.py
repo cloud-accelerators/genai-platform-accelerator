@@ -13,6 +13,37 @@ os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE","GenAIAccelerator")
 def _ctx():
     return MagicMock()
 
+
+def test_judge_uses_the_models_it_is_sent(monkeypatch):
+    import handler
+    calls = []
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: calls.append(kw) or _mock_invoke_model(4))
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
+    handler.handler({"query": "q", "answer": "a", "contextChunks": _CHUNKS,
+                     "judgeModel": "judge-a", "judgeFallbackModel": "judge-b"}, _ctx())
+    assert (calls[0]["model_id"], calls[0]["fallback_model_id"]) == ("judge-a", "judge-b")
+
+
+def test_judge_model_that_keeps_failing_is_switched_to_its_fallback(monkeypatch):
+    import handler
+    calls = []
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: calls.append(kw) or _mock_invoke_model(4))
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 99 if model == "judge-a" else 0)
+    handler.handler({"query": "q", "answer": "a", "contextChunks": _CHUNKS,
+                     "judgeModel": "judge-a", "judgeFallbackModel": "judge-b"}, _ctx())
+    assert (calls[0]["model_id"], calls[0]["fallback_model_id"]) == ("judge-b", "judge-a")
+
+
+def test_judge_without_models_in_the_request_uses_the_deployments(monkeypatch):
+    import handler
+    calls = []
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: calls.append(kw) or _mock_invoke_model(4))
+    monkeypatch.setattr("handler.JUDGE_FALLBACK_MODEL_ID", "env-judge-fallback")
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
+    handler.handler({"query": "q", "answer": "a", "contextChunks": _CHUNKS}, _ctx())
+    assert calls[0]["model_id"] == os.environ["JUDGE_MODEL_ID"]
+    assert calls[0]["fallback_model_id"] == "env-judge-fallback"
+
 def _mock_invoke_model(score: int, unsupported: list = None):
     return {
         "content": json.dumps({

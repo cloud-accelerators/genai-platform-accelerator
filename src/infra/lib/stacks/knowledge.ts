@@ -6,7 +6,7 @@ import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig } from "../config";
+import { AcceleratorConfig, judgeFallbackModelId } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -48,6 +48,10 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
   return {
     BEDROCK_MODEL_ID: config.bedrockModelId,
     JUDGE_MODEL_ID: config.judgeModelId,
+    // The judge's models come from AppConfig through the router; these are used
+    // when a request doesn't carry them
+    JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
+    MODEL_FAILOVER_THRESHOLD: String(config.modelFailoverThreshold ?? 5),
     EMBEDDING_MODEL_ID: config.embeddingModelId,
     KNOWLEDGE_BUCKET: outputs.knowledgeBucket.bucketName,
     FEEDBACK_BUCKET: outputs.feedbackBucket.bucketName,
@@ -158,8 +162,9 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       description: "Validates AI response against source documents using a second model",
     });
     fo.metricsTable.grantReadWriteData(llmJudgeFn);
-    // invoke_model counts Bedrock failures in the cost-budgets table for failover
-    fo.costBudgetTable.grantWriteData(llmJudgeFn);
+    // invoke_model counts Bedrock failures in the cost-budgets table, and the
+    // judge reads its model's count to check the circuit
+    fo.costBudgetTable.grantReadWriteData(llmJudgeFn);
     hitlQueue.grantSendMessages(llmJudgeFn);
     llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",

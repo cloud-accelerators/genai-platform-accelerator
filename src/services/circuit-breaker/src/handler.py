@@ -5,9 +5,11 @@ The AppConfig session token and the flags are kept across warm invocations. AppC
 rejects a poll made before the interval it returned has passed, so calls in between
 reuse the cached flags.
 
-Model failover: after loading flags, the failure counter for activeModel is checked
-against MODEL_FAILOVER_THRESHOLD.  When the threshold is exceeded the returned flags
-contain fallbackModel as the activeModel so the router automatically uses it.
+The flags are returned as configured: the models in them are the deployment's
+standard models, never switched here. Whether a model has failed too often is
+checked where each request's models are chosen (choose_models in the shared utils),
+so it works for a use case's own models and the judge's too. A key missing from
+AppConfig, such as one added since the flags were last deployed, gets its default.
 """
 
 import json
@@ -19,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 import boto3
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import get_model_failure_count, logger, metrics, tracer
+from utils import logger, metrics, tracer
 
 _appconfig  = boto3.client("appconfigdata")
 _session_token: str | None  = None
@@ -39,6 +41,9 @@ def _default_flags() -> dict:
         "activeModel":          os.environ.get("BEDROCK_MODEL_ID", ""),
         "fallbackModel":        os.environ.get("FALLBACK_MODEL_ID",
                                     os.environ.get("JUDGE_MODEL_ID", "")),
+        "judgeModel":           os.environ.get("JUDGE_MODEL_ID", ""),
+        "judgeFallbackModel":   os.environ.get("JUDGE_FALLBACK_MODEL_ID",
+                                    os.environ.get("BEDROCK_MODEL_ID", "")),
         "maintenanceMode":      False,
     }
 
@@ -85,41 +90,11 @@ def _get_flags() -> dict:
     return _cached_config or _default_flags()
 
 
-@tracer.capture_method
-def _apply_model_failover(flags: dict) -> dict:
-    """Promote fallbackModel → activeModel when the failure counter exceeds the threshold.
-
-    This handles the cross-invocation case: invoke_model increments a DynamoDB counter
-    each time it has to fall back.  Here we read that counter and, if it has crossed
-    MODEL_FAILOVER_THRESHOLD, return the fallback as the activeModel so the router
-    routes the NEXT request directly to the healthy model without needing an in-flight
-    retry.
-    """
-    active   = flags.get("activeModel", "")
-    fallback = flags.get("fallbackModel", "")
-    threshold = int(os.environ.get("MODEL_FAILOVER_THRESHOLD", "5"))
-
-    if not active or not fallback or active == fallback:
-        return flags
-
-    failure_count = get_model_failure_count(active)
-    if failure_count >= threshold:
-        logger.warning("model_circuit_breaker_activated", extra=dict(
-            active_model=active, fallback_model=fallback,
-            failure_count=failure_count, threshold=threshold,
-        ))
-        metrics.add_metric("ModelCircuitBreakerActivated", MetricUnit.Count, 1)
-        return {**flags, "activeModel": fallback}
-
-    return flags
-
-
 @tracer.capture_lambda_handler
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
-    flags = _get_flags()
-    flags = _apply_model_failover(flags)
+    flags = {**_default_flags(), **_get_flags()}
 
     if not flags.get("enableAI", True):
         metrics.add_metric("CircuitBreakerOpen", MetricUnit.Count, 1)

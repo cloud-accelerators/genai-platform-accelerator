@@ -77,7 +77,7 @@ flowchart TB
     LJ -->|"score < threshold"| HITL
 ```
 
-**Model failover:** `invoke_model` and `invoke_model_stream` both accept a `fallback_model_id`. On a retryable error (throttling, service unavailable) the call is retried with the fallback. The `circuit-breaker` Lambda tracks per-model failure counts in DynamoDB and promotes the fallback model globally once `modelFailoverThreshold` is exceeded — without requiring a redeploy.
+**Model failover:** `invoke_model` and `invoke_model_stream` both accept a `fallback_model_id`. On a retryable error (throttling, service unavailable) the call is retried with the fallback, and the failure is counted per model in DynamoDB. Wherever a request's models are chosen (the router, each pipeline step and the judge), `choose_models` reads the model's failures in the last 15 minutes; once they reach `modelFailoverThreshold`, the fallback is called first, until the failures stop ([ADR-010](adr/ADR-010-model-failover.md)).
 
 **Multi-turn sessions:** each conversation is its own session, started by a question without a `sessionId` and owned by the caller who started it; its history is retrieved from `genai-accelerator-conversations` (keyed by `sessionId`) and injected into the prompt. Sessions skip the semantic cache to avoid returning stale answers mid-conversation.
 
@@ -89,7 +89,7 @@ Retries the platform controls back off exponentially with random jitter, so call
 
 | Where | Retried | Back-off | Not retried, and why |
 |---|---|---|---|
-| Model calls (Bedrock) | Throttling and service errors | 3 attempts with full jitter (boto3 standard mode), then up to 1 s of jitter and the fallback model; the circuit breaker promotes the fallback for everyone after repeated failures | — |
+| Model calls (Bedrock) | Throttling and service errors | 3 attempts with full jitter (boto3 standard mode), then up to 1 s of jitter and the fallback model; after repeated failures in 15 minutes, every request calls that model's fallback first | — |
 | Calls to a runtime: the router, agent dispatcher and pipeline executor calling a runtime Lambda or the AgentCore Runtime | Throttling only (`TooManyRequestsException`, `ThrottlingException`), counted by the `RuntimeInvokeThrottled` metric | 5 attempts, waiting 0.5, 1, 2 and 4 s, each plus a random extra of up to half again: 7.5 to 11 s in all | Timeouts and other errors: the run may already have started, and an agent run must never start twice |
 | Step Functions Lambda tasks (agent execution and human review) | Throttling (`Lambda.TooManyRequestsException`) and Lambda's service errors | Full jitter: a random wait of up to 1, 2, 4, 8 and 16 s for throttles (at most about 30 s), and up to 2, 4, 8, 16, 32 and 64 s for service errors | Errors from the task's own code go to the failure step, which records the request as `FAILED`. The agent dispatch, post-processing and review-record tasks don't retry client timeouts or SDK errors, which can follow a started run: repeating them could run the agent twice or open a second review |
 | Other AWS calls from the Lambdas (DynamoDB, S3, retrieval and the judge) | Throttling and transient errors | boto3's default retries, with jitter | — |

@@ -1,9 +1,32 @@
 # ADR-010: Automatic Model Failover
 
 **Date:** 15-09-2026  
-**Status:** Accepted  
+**Status:** Accepted, amended 18-11-2026 (every model, rolling window)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-22 in the [requirements](../../requirements.md)
+
+---
+
+## Amendment (18-11-2026)
+
+As first built, the cross-invocation switch below protected only the deployment's own model, and only for a day at a time. Three things were wrong with it:
+
+- **Use cases with their own model weren't covered.** The circuit breaker Lambda read the failure count of AppConfig's `activeModel` alone. A use case with its own `modelId` called that model first on every request, however often it failed, and reached its fallback only through the per-call retry. When the deployment's model was switched, a use case naming the same model kept calling it.
+- **The judge had no failover and no runtime control.** `judgeModelId` was only an environment variable on the judge Lambda, which called it with no fallback.
+- **A switch lasted until midnight UTC.** Failures were counted per model per day, so a ten-minute spike at 09:00 kept every request on the fallback all day, and the primary was never tried again.
+
+**What changed:**
+
+- **The circuit is checked where each request's models are chosen, for whichever model that is.** `choose_models(model, fallback)` in `utils.py` reads the model's failures and, at or over `modelFailoverThreshold`, returns the pair switched round: the fallback is called first and the failing model becomes the retry, so a request still has two chances. The router calls it for the use case's own models or the deployment's, the pipeline executor for each step, and the judge for its own models. Failures are counted per model ID, so a model failing for one use case is switched for every use case that uses it.
+- **The circuit breaker Lambda only reads AppConfig.** It returns the flags as configured and no longer switches anything, so the admin console shows the real standard models.
+- **Failures are counted in 5-minute slots, and the check reads the last three.** The key is `model-failure:{modelId}:{slot}`, where the slot is the Unix time divided by 300, with a 1-hour TTL. A switch starts within minutes of a burst and ends by itself about 15 minutes after the failures stop.
+- **A fallback that fails too is counted**, so its own circuit can open.
+- **The judge's models are in AppConfig:** `judgeModel` and `judgeFallbackModel`, seeded from `judgeModelId` and a new optional `judgeFallbackModelId` (default `bedrockModelId`). The router sends them to the judge, which checks their circuit and calls its model with the fallback.
+- **The Strands container counts its own model failures** with the same keys, since it calls Bedrock through Strands and not through `invoke_model`. The router chooses its models before the request is dispatched.
+
+**Not done:** sending a small share of requests to a switched model to notice that it has recovered sooner. The 15-minute window makes it unnecessary for now. Agent Lambdas that a team writes themselves (`strandsAgentFunctionName`) choose and call their own models, and are outside the circuit.
+
+The sections below describe the decision as first made. Where they mention the date-scoped counter, the circuit breaker reading `activeModel`, or a reset at midnight, read the amendment instead.
 
 ---
 
@@ -156,3 +179,7 @@ within the very next request.
   reset the counter by deleting the DynamoDB item.
 - **`ModelFailover` and `ModelCircuitBreakerActivated` metrics** should be added to the
   observability dashboard (ADR-005) and alerted on.
+- **Amendment (18-11-2026):** the circuit check adds one DynamoDB read per model choice
+  (a batch of three keys), on the router, each pipeline step and the judge, in place of
+  the circuit breaker Lambda's one read per request. Reads are on-demand and cost
+  fractions of a cent per thousand requests.

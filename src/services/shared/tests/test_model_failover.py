@@ -145,44 +145,131 @@ class TestInvokeModelFailover:
 
         mock_sleep.assert_not_called()
 
-# ── get_model_failure_count / _record_model_failure ──────────────────────────
+# ── Failure counters (5-minute slots, last 15 minutes) ────────────────────────
 
 class TestModelFailureCounter:
-    def test_get_failure_count_returns_zero_when_absent(self):
+    TABLE = "accelerator-cost-budgets"
+
+    def _count(self, items=None, side_effect=None, now=1_000_000):
         from utils import get_model_failure_count
 
-        mock_table = MagicMock()
-        mock_table.get_item.return_value = {}
+        with patch("utils.get_dynamodb_resource") as mock_db, \
+             patch("utils._time.time", return_value=now):
+            batch = mock_db.return_value.batch_get_item
+            if side_effect:
+                batch.side_effect = side_effect
+            else:
+                batch.return_value = {"Responses": {self.TABLE: items or []}}
+            return get_model_failure_count("some-model"), batch
 
-        with patch("utils.get_dynamodb_resource") as mock_db:
-            mock_db.return_value.Table.return_value = mock_table
-            count = get_model_failure_count("some-model")
-
+    def test_zero_when_no_counters(self):
+        count, _ = self._count([])
         assert count == 0
 
-    def test_get_failure_count_reads_counter(self):
-        from utils import get_model_failure_count
+    def test_sums_the_last_three_slots(self):
+        count, batch = self._count([{"failureCount": 2}, {"failureCount": 3}])
+        assert count == 5
+        keys = batch.call_args.kwargs["RequestItems"][self.TABLE]["Keys"]
+        slot = 1_000_000 // 300
+        assert [k["budgetKey"] for k in keys] == [
+            f"model-failure:some-model:{slot}",
+            f"model-failure:some-model:{slot - 1}",
+            f"model-failure:some-model:{slot - 2}",
+        ]
 
-        mock_table = MagicMock()
-        mock_table.get_item.return_value = {"Item": {"failureCount": 3}}
-
-        with patch("utils.get_dynamodb_resource") as mock_db:
-            mock_db.return_value.Table.return_value = mock_table
-            count = get_model_failure_count("some-model")
-
-        assert count == 3
-
-    def test_get_failure_count_tolerates_ddb_error(self):
-        from utils import get_model_failure_count
-
-        mock_table = MagicMock()
-        mock_table.get_item.side_effect = Exception("DDB down")
-
-        with patch("utils.get_dynamodb_resource") as mock_db:
-            mock_db.return_value.Table.return_value = mock_table
-            count = get_model_failure_count("some-model")
-
+    def test_tolerates_ddb_error(self):
+        count, _ = self._count(side_effect=Exception("DDB down"))
         assert count == 0
+
+    def test_failure_recorded_in_current_slot_with_short_expiry(self):
+        from utils import _record_model_failure
+
+        table = MagicMock()
+        with patch("utils.get_dynamodb_resource") as mock_db, \
+             patch("utils._time.time", return_value=1_000_000):
+            mock_db.return_value.Table.return_value = table
+            _record_model_failure("some-model")
+        kwargs = table.update_item.call_args.kwargs
+        assert kwargs["Key"] == {"budgetKey": f"model-failure:some-model:{1_000_000 // 300}"}
+        assert kwargs["ExpressionAttributeValues"][":ttl"] == 1_000_000 + 3600
+
+
+class TestChooseModels:
+    def _choose(self, model, fallback, failures, threshold="5"):
+        from utils import choose_models
+
+        with patch.dict(os.environ, {"MODEL_FAILOVER_THRESHOLD": threshold}), \
+             patch("utils.get_model_failure_count", return_value=failures) as count:
+            return choose_models(model, fallback), count
+
+    def test_below_threshold_keeps_the_pair(self):
+        pair, _ = self._choose("primary", "fallback", failures=4)
+        assert pair == ("primary", "fallback")
+
+    def test_at_threshold_calls_the_fallback_first_and_retries_the_model(self):
+        pair, count = self._choose("primary", "fallback", failures=5)
+        assert pair == ("fallback", "primary")
+        count.assert_called_once_with("primary")
+
+    def test_threshold_from_environment(self):
+        pair, _ = self._choose("primary", "fallback", failures=2, threshold="2")
+        assert pair == ("fallback", "primary")
+
+    def test_no_fallback_never_switches_or_reads(self):
+        pair, count = self._choose("primary", "", failures=99)
+        assert pair == ("primary", "")
+        count.assert_not_called()
+
+    def test_same_model_never_switches(self):
+        pair, count = self._choose("same", "same", failures=99)
+        assert pair == ("same", "same")
+        count.assert_not_called()
+
+
+class TestFallbackFailureCounted:
+    """A fallback that fails too is counted, so its own circuit can open."""
+
+    def test_invoke_model_counts_both_models(self):
+        from utils import invoke_model
+
+        client = MagicMock()
+        client.converse.side_effect = [_client_error("ThrottlingException"),
+                                       _client_error("ThrottlingException")]
+        with patch("utils.get_bedrock_client", return_value=client), \
+             patch("utils._record_model_failure") as record, \
+             patch("utils._time.sleep"):
+            with pytest.raises(ClientError):
+                invoke_model(model_id="primary", fallback_model_id="fallback",
+                             messages=[{"role": "user", "content": [{"text": "hi"}]}])
+        assert [c.args[0] for c in record.call_args_list] == ["primary", "fallback"]
+
+    def test_fallback_validation_error_not_counted(self):
+        from utils import invoke_model
+
+        client = MagicMock()
+        client.converse.side_effect = [_client_error("ThrottlingException"),
+                                       _client_error("ValidationException")]
+        with patch("utils.get_bedrock_client", return_value=client), \
+             patch("utils._record_model_failure") as record, \
+             patch("utils._time.sleep"):
+            with pytest.raises(ClientError):
+                invoke_model(model_id="primary", fallback_model_id="fallback",
+                             messages=[{"role": "user", "content": [{"text": "hi"}]}])
+        assert [c.args[0] for c in record.call_args_list] == ["primary"]
+
+    def test_stream_counts_both_models(self):
+        from utils import invoke_model_stream
+
+        client = MagicMock()
+        client.converse_stream.side_effect = [_client_error("ThrottlingException"),
+                                              _client_error("ServiceUnavailableException")]
+        with patch("utils.get_bedrock_client", return_value=client), \
+             patch("utils._record_model_failure") as record, \
+             patch("utils._time.sleep"):
+            with pytest.raises(ClientError):
+                list(invoke_model_stream(model_id="primary", fallback_model_id="fallback",
+                                         messages=[{"role": "user", "content": [{"text": "hi"}]}]))
+        assert [c.args[0] for c in record.call_args_list] == ["primary", "fallback"]
 
 # ── Intelligent Prompt Routing ────────────────────────────────────────────────
 

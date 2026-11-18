@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    choose_models,
     deployment_defaults,
     from_dynamodb,
     get_dynamodb_resource,
@@ -93,11 +94,14 @@ def _step_settings(step_use_case: dict, defaults: dict) -> dict:
     """A step's model, fallback, answer length, guardrail and passages: its own, else the deployment's.
 
     So a step behaves the same in a pipeline as when it's asked directly, and its
-    guardrail always applies.
+    guardrail always applies. Its models are switched round while the model's
+    circuit is open, as the router does for a use case asked directly.
     """
+    model, fallback = choose_models(step_use_case.get("modelId") or defaults["modelId"],
+                                    step_use_case.get("fallbackModelId") or defaults["fallbackModelId"])
     return {
-        "activeModel":   step_use_case.get("modelId") or defaults["modelId"],
-        "fallbackModel": step_use_case.get("fallbackModelId") or defaults["fallbackModelId"],
+        "activeModel":   model,
+        "fallbackModel": fallback,
         "maxTokens":     int(step_use_case.get("maxTokens") or defaults["maxTokens"]),
         "guardrailId":   step_use_case.get("guardrailId") or defaults["guardrailId"],
         "ragTopK":       int(step_use_case.get("ragTopK") or defaults["ragTopK"]),

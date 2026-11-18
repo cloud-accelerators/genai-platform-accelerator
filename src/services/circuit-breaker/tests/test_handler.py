@@ -1,7 +1,6 @@
-"""Unit tests for circuit breaker model failover logic."""
+"""Unit tests for the circuit breaker Lambda, which reads the AppConfig flags."""
 
 import os
-from unittest.mock import patch
 
 # Minimal env so utils and handler can be imported without real AWS
 os.environ.setdefault("BEDROCK_MODEL_ID",             "anthropic.claude-3-5-sonnet-20241022-v2:0")
@@ -13,44 +12,48 @@ os.environ.setdefault("POWERTOOLS_SERVICE_NAME",      "accelerator-test")
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")
 os.environ.setdefault("EMBEDDING_MODEL_ID",           "amazon.titan-embed-text-v2:0")
 
-class TestApplyModelFailover:
-    def _apply(self, flags: dict, failure_count: int = 0, threshold: int = 5):
-        from handler import _apply_model_failover
+class TestHandler:
+    """The flags are returned as configured; the circuit is checked per request, not here."""
 
-        with patch("handler.get_model_failure_count", return_value=failure_count):
-            return _apply_model_failover(flags)
+    def _run(self, monkeypatch, appconfig_flags: dict) -> dict:
+        from unittest.mock import MagicMock
 
-    def test_below_threshold_keeps_active_model(self):
-        flags = {"activeModel": "primary", "fallbackModel": "fallback"}
-        result = self._apply(flags, failure_count=4, threshold=5)
-        assert result["activeModel"] == "primary"
+        import handler
+        monkeypatch.setattr(handler, "_get_flags", lambda: appconfig_flags)
+        context = MagicMock(function_name="circuit-breaker", memory_limit_in_mb=128,
+                            invoked_function_arn="arn:aws:lambda:eu-west-2:1:function:cb",
+                            aws_request_id="r1")
+        return handler.handler({}, context)
 
-    def test_at_threshold_promotes_fallback(self):
-        flags = {"activeModel": "primary", "fallbackModel": "fallback"}
-        result = self._apply(flags, failure_count=5, threshold=5)
-        assert result["activeModel"] == "fallback"
+    def test_models_are_returned_unswitched(self, monkeypatch):
+        flags = self._run(monkeypatch, {"activeModel": "primary", "fallbackModel": "fallback"})
+        assert flags["activeModel"] == "primary"
+        assert flags["fallbackModel"] == "fallback"
 
-    def test_no_fallback_configured_leaves_flags_unchanged(self):
-        flags = {"activeModel": "primary", "fallbackModel": ""}
-        result = self._apply(flags, failure_count=99)
-        assert result["activeModel"] == "primary"
+    def test_never_reads_the_failure_counters(self, monkeypatch):
+        import handler
+        assert not hasattr(handler, "get_model_failure_count")
+        assert not hasattr(handler, "_apply_model_failover")
 
-    def test_same_model_skips_check(self):
-        flags = {"activeModel": "same-model", "fallbackModel": "same-model"}
-        result = self._apply(flags, failure_count=99)
-        assert result["activeModel"] == "same-model"
+    def test_keys_missing_from_appconfig_get_their_defaults(self, monkeypatch):
+        monkeypatch.setenv("JUDGE_MODEL_ID", "judge")
+        monkeypatch.setenv("JUDGE_FALLBACK_MODEL_ID", "judge-fallback")
+        flags = self._run(monkeypatch, {"activeModel": "primary"})
+        assert flags["activeModel"] == "primary"
+        assert flags["judgeModel"] == "judge"
+        assert flags["judgeFallbackModel"] == "judge-fallback"
 
-    def test_other_flags_preserved_after_promotion(self):
-        flags = {
-            "activeModel": "primary",
-            "fallbackModel": "fallback",
-            "enableAI": True,
-            "maintenanceMode": False,
-        }
-        result = self._apply(flags, failure_count=10)
-        assert result["activeModel"] == "fallback"
-        assert result["enableAI"] is True
-        assert result["maintenanceMode"] is False
+    def test_judge_fallback_defaults_to_the_deployment_model(self, monkeypatch):
+        monkeypatch.delenv("JUDGE_FALLBACK_MODEL_ID", raising=False)
+        monkeypatch.setenv("BEDROCK_MODEL_ID", "main-model")
+        flags = self._run(monkeypatch, {})
+        assert flags["judgeFallbackModel"] == "main-model"
+
+    def test_appconfig_values_win_over_defaults(self, monkeypatch):
+        monkeypatch.setenv("JUDGE_MODEL_ID", "judge")
+        flags = self._run(monkeypatch, {"judgeModel": "judge-from-appconfig", "enableAI": False})
+        assert flags["judgeModel"] == "judge-from-appconfig"
+        assert flags["enableAI"] is False
 
 
 class TestGetFlags:

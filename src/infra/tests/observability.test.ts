@@ -194,6 +194,8 @@ describe('AcceleratorObservabilityStack', () => {
       expect(env.BEDROCK_MODEL_ID).toBe(mockConfig.bedrockModelId);
       expect(env.JUDGE_MODEL_ID).toBe(mockConfig.judgeModelId);
       expect(env.FALLBACK_MODEL_ID).toBe(mockConfig.judgeModelId);
+      // The judge's fallback defaults to the main model
+      expect(env.JUDGE_FALLBACK_MODEL_ID).toBe(mockConfig.bedrockModelId);
       expect(env.EMBEDDING_MODEL_ID).toBe(mockConfig.embeddingModelId);
       expect(env.USE_CASE_REGISTRY_TABLE).toBeDefined();
       expect(env.ALERT_TOPIC_ARN).toBeDefined();

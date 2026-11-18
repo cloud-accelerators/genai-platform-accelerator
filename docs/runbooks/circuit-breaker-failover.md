@@ -2,38 +2,52 @@
 
 ## What this is
 
-The circuit breaker silently promotes the fallback model when the primary Bedrock model fails repeatedly. It operates across invocations via a DynamoDB counter (`genai-accelerator-cost-budgets` table, key pattern `model-failure:{modelId}:{date}`). Once the failure count exceeds `modelFailoverThreshold` (default: 5), every subsequent request that day uses `fallbackModelId` instead of `bedrockModelId` — with no error returned to users and no visible signal unless you know where to look.
+Every model the platform calls has a fallback: an answer's model falls back to the use case's `fallbackModelId` or the deployment's `fallbackModelId`, and the judge's model to `judgeFallbackModelId`. Failover works at two levels ([ADR-010](../architecture/adr/ADR-010-model-failover.md)):
 
-The counter resets at UTC midnight (TTL 48h on the counter item).
+- **Per call.** When Bedrock throttles a model or it's unavailable, the call is retried once on its fallback, and the failure is counted.
+- **Across requests (the circuit).** When a model has failed `modelFailoverThreshold` times (default 5) in the last 15 minutes, its circuit is open: requests call its fallback first, and the failing model becomes the retry. This happens wherever a request's models are chosen: the router for a use case's own model or the deployment's, each pipeline step for its own, and the judge for its own. A model failing for one use case is switched for every use case that uses it.
+
+Failures are counted per model ID in the cost-budgets table (`genai-accelerator-cost-budgets`), in 5-minute slots, with the key `model-failure:{modelId}:{slot}`. The slot is the Unix time divided by 300. The circuit reads the current slot and the two before it, so it closes by itself about 15 minutes after the failures stop. Each counter expires after an hour.
+
+The circuit breaker Lambda (`genai-accelerator-circuit-breaker`) only reads the AppConfig flags; it doesn't switch models. Users get no error when a model is switched, and nothing tells them.
 
 ---
 
-## How to tell if the circuit breaker has fired
+## How to tell if a model's circuit is open
 
-There is no dashboard alert for failover activation. Check CloudWatch Logs for the signal:
+The `ModelCircuitBreakerActivated` metric counts requests that called a fallback first, and each one logs `model_circuit_open`, naming the model, its fallback and its failure count. Check the logs of the three places that choose models (use your `appName` if it isn't the default):
 
 ```bash
-aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-circuit-breaker \
-  --filter-pattern "model_circuit_breaker_activated" \
-  --start-time $(( ($(date +%s) - 86400) * 1000 ))
+for fn in runtime-router pipeline-executor llm-judge; do
+  aws logs filter-log-events \
+    --log-group-name /aws/lambda/genai-accelerator-$fn \
+    --filter-pattern model_circuit_open \
+    --start-time $(( ($(date +%s) - 3600) * 1000 )) \
+    --query "events[].message" --output text
+done
 ```
 
-Or query the failure counter directly:
+Or list the failure counters directly:
 
 ```bash
-aws dynamodb get-item \
+aws dynamodb scan \
   --table-name genai-accelerator-cost-budgets \
-  --key "{\"budgetKey\":{\"S\":\"model-failure:eu.anthropic.claude-sonnet-4-6:$(date -u +%Y-%m-%d)\"}}"
+  --filter-expression "begins_with(budgetKey, :p)" \
+  --expression-attribute-values '{":p":{"S":"model-failure:"}}' \
+  --query "Items[].[budgetKey.S, failureCount.N]" --output table
 ```
 
-A `failureCount` at or above your `modelFailoverThreshold` confirms the circuit breaker is active.
+The current slot is `$(( $(date +%s) / 300 ))`. A model whose counts in that slot and the two before add up to `modelFailoverThreshold` or more has its circuit open.
+
+Each request's audit record names the model that answered: `modelId` in `genai-accelerator-metrics` (`pk = REQUEST#<requestId>`).
 
 ---
 
 ## What users experience
 
-Requests continue to succeed — the fallback model responds instead of the primary. Response quality may be different. If `fallbackModelId` is a smaller/cheaper model (e.g. Haiku instead of Sonnet), answers may be shorter or less nuanced. Users see no error message.
+Requests carry on: the fallback answers instead. The answers may be different. If the fallback is a smaller, cheaper model (for example Haiku in place of Sonnet), they may be shorter or less nuanced.
+
+If the fallback fails as well, the request fails. A fallback's failures are counted too, so its own circuit can open.
 
 ---
 
@@ -41,16 +55,20 @@ Requests continue to succeed — the fallback model responds instead of the prim
 
 | Cause | Signal |
 |---|---|
-| Primary model throttled by AWS | `ThrottlingException` in Lambda logs |
-| Model in maintenance window | `ModelNotReadyException` in Lambda logs |
-| Model ID misconfigured | `ModelNotFound` or `ValidationException` |
-| Region outage | Multiple services failing simultaneously |
+| Model throttled by AWS (account quota or capacity) | `ThrottlingException` in the Lambda or container logs |
+| Model in a maintenance window | `ModelNotReadyException` |
+| Bedrock or Regional outage | `ServiceUnavailableException`, other services failing too |
+| Model ID wrong or retired | `ValidationException` or `ResourceNotFoundException`. These aren't counted and don't fail over: fix the setting ([Bedrock model access](bedrock-model-access.md)) |
 
 ---
 
 ## How to reset
 
-**Step 1 — confirm the primary model is healthy:**
+Usually there's nothing to do: once the model recovers and stops failing, its circuit closes within about 15 minutes.
+
+To close it sooner, once the model works again:
+
+**Step 1 — check the model is healthy:**
 
 ```bash
 aws bedrock-runtime converse \
@@ -58,45 +76,46 @@ aws bedrock-runtime converse \
   --messages '[{"role":"user","content":[{"text":"ping"}]}]'
 ```
 
-If this succeeds, the model is available.
-
-**Step 2 — delete the failure counter:**
+**Step 2 — delete its counters for the last 15 minutes.** Set `MODEL` to the model ID from the log or the scan above:
 
 ```bash
-aws dynamodb delete-item \
-  --table-name genai-accelerator-cost-budgets \
-  --key "{\"budgetKey\":{\"S\":\"model-failure:eu.anthropic.claude-sonnet-4-6:$(date -u +%Y-%m-%d)\"}}"
+MODEL=eu.anthropic.claude-sonnet-4-6
+SLOT=$(( $(date +%s) / 300 ))
+for s in $SLOT $((SLOT - 1)) $((SLOT - 2)); do
+  aws dynamodb delete-item \
+    --table-name genai-accelerator-cost-budgets \
+    --key "{\"budgetKey\":{\"S\":\"model-failure:$MODEL:$s\"}}"
+done
 ```
 
-The circuit breaker reads the counter on every request. Deleting the item resets it to zero immediately — no Lambda restart needed.
+The circuit is checked on every request, so the next request calls the model first again.
 
-**Step 3 — verify:**
+**Step 3 — verify:** the logs above show no new `model_circuit_open` for that model, and new audit records name it in `modelId`.
 
-Ask the circuit breaker which model it now returns. `activeModel` should be your `bedrockModelId` again:
+---
 
-```bash
-aws lambda invoke --function-name genai-accelerator-circuit-breaker \
-  --cli-binary-format raw-in-base64-out --payload '{}' /tmp/flags.json && cat /tmp/flags.json
-```
+## Moving traffic off a model by hand
 
-The query response doesn't say which model answered. Each request's audit record does: `modelId` in `genai-accelerator-metrics` (`pk = REQUEST#<requestId>`) is the model that served it. The `genai-accelerator-circuit-breaker` log should show no `model_circuit_breaker_activated` from now on. It only logs `appconfig_refreshed` when a Lambda instance starts or the flags change, so don't wait for that.
+The circuit only switches a model after it fails. To move requests off a model before that (a model behaving badly, or a planned change), change the models in AppConfig. No deploy is needed. The `circuit-breakers` profile holds the standard models: `activeModel` and `fallbackModel` for answers, `judgeModel` and `judgeFallbackModel` for the judge. Use cases without their own model follow them within about 15 seconds; a use case with its own `modelId` keeps it.
+
+Follow the steps in [emergency budget increase](cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase), editing the model flags instead of the budgets. A deploy that changes any of the AppConfig settings in `env.<env>.json` writes them all back ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)), so make a lasting change in `env.<env>.json` too.
 
 ---
 
 ## Adjusting the threshold
 
-If the circuit breaker is firing too aggressively (primary model has transient spikes), raise `modelFailoverThreshold` in `env.dev.json` and redeploy:
+If circuits open on short spikes that the per-call retry would have absorbed, raise `modelFailoverThreshold` in `env.<env>.json` and redeploy the Orchestration and Knowledge stacks (the router and pipeline executor are in Orchestration, the judge in Knowledge):
 
 ```bash
-cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev --context env=dev
 ```
 
-If it is not firing when it should (users experiencing errors before failover kicks in), lower the threshold. Default is 5; 2–3 is appropriate for high-availability use cases.
+If users see errors before a circuit opens, lower it. The default is 5; 2–3 suits use cases that must stay available.
 
 ---
 
 ## Prevention
 
-- Set `fallbackModelId` to a model in a different model family if possible — throttling events often affect an entire family simultaneously
-- Subscribe the `alarmEmailAddress` to `genai-accelerator-runtime-router-errors` CloudWatch alarm — repeated errors before the circuit breaks will surface there
-- Review the failure counter daily during high-traffic periods: `genai-accelerator-cost-budgets` table, filter by `model-failure:` key prefix
+- Give each model a fallback in a different model family where you can: throttling often hits a whole family at once.
+- Keep the fallbacks on the [model lifecycle](bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) check's list: a retired fallback doesn't help. The daily check covers `judgeFallbackModelId` too.
+- Subscribe to the alert topic, so the runtime router error alarm reaches you when requests fail before a circuit opens.
