@@ -13,7 +13,8 @@ Routes:
   GET  /registry/{useCaseId}      — get one use case
   POST /registry                  — register a use case (409 if one with that ID is active)
   PUT  /registry/{useCaseId}      — update a use case
-  DELETE /registry/{useCaseId}    — deregister (soft delete: active=false; POST can re-register it)
+  DELETE /registry/{useCaseId}    — deregister (soft delete: active=false; PUT active=true restores it,
+                                    POST with the same ID replaces its settings)
 
 Only administrators (adminGroups) may register, change or deregister a use case,
 and only they see a use case's full settings; everyone else gets PUBLIC_FIELDS,

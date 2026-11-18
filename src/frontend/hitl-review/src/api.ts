@@ -124,7 +124,15 @@ export async function listDeletions(useCaseId: string): Promise<Deletion[]> {
   return (await request<{ deletions: Deletion[] }>(deletionPath(useCaseId))).deletions;
 }
 
-/** Deregister a use case (administrators); registering the same ID again restores it. */
+/**
+ * Switch a deregistered use case back on, with the settings, documents and
+ * conversations it had (administrators).
+ */
+export function reregisterUseCase(useCaseId: string): Promise<unknown> {
+  return updateUseCase(useCaseId, { active: true });
+}
+
+/** Deregister a use case (administrators); reregisterUseCase restores it. */
 export function deregisterUseCase(useCaseId: string): Promise<unknown> {
   return request(`/registry/${encodeURIComponent(useCaseId)}`, { method: 'DELETE' });
 }

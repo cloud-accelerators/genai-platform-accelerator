@@ -7,6 +7,7 @@ import { DELETION_STEPS, type UseCase } from '../types';
 vi.mock('../api', () => ({
   listUseCases: vi.fn(),
   listAllUseCases: vi.fn(),
+  reregisterUseCase: vi.fn(),
   startDeletion: vi.fn(),
   listDeletions: vi.fn(),
   listUseCasesAndDefaults: vi.fn(),
@@ -17,7 +18,7 @@ vi.mock('../api', () => ({
 }));
 
 import {
-  listUseCases, listAllUseCases, listUseCasesAndDefaults, getUseCase, startDeletion, listDeletions, createUseCase, updateUseCase, deregisterUseCase,
+  listUseCases, listAllUseCases, reregisterUseCase, listUseCasesAndDefaults, getUseCase, startDeletion, listDeletions, createUseCase, updateUseCase, deregisterUseCase,
 } from '../api';
 
 // The deployment's defaults, as the registry sends them to administrators
@@ -1027,5 +1028,42 @@ describe('UseCaseList: deleting a use case for good', () => {
     fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'old-assistant' } });
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
     expect(await screen.findByText(/still waiting for a reviewer/)).toBeInTheDocument();
+  });
+});
+
+describe('UseCaseList: re-registering a deregistered use case', () => {
+  const showToast = vi.fn();
+  const GONE: UseCase = { ...HR, useCaseId: 'old-assistant', displayName: 'Old assistant', active: false };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(reregisterUseCase).mockResolvedValue({});
+  });
+
+  async function deregistered(useCases: UseCase[]) {
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases });
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
+    await screen.findByLabelText('Status');
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'deregistered' } });
+  }
+
+  it('switches it back on with its settings', async () => {
+    await deregistered([HR, GONE]);
+    fireEvent.click(screen.getByLabelText('Re-register old-assistant'));
+    await waitFor(() => expect(reregisterUseCase).toHaveBeenCalledWith('old-assistant'));
+    expect(showToast).toHaveBeenCalledWith('Old assistant re-registered.', 'success');
+  });
+
+  it("isn't offered while the use case is being deleted", async () => {
+    await deregistered([{ ...GONE, deletionId: 'deletion#old-assistant#t' }]);
+    expect(screen.queryByLabelText('Re-register old-assistant')).not.toBeInTheDocument();
+  });
+
+  it('is only offered on deregistered use cases', async () => {
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [HR] });
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
+    await screen.findByText('HR Policy Assistant');
+    expect(screen.queryByLabelText('Re-register hr-assistant')).not.toBeInTheDocument();
   });
 });

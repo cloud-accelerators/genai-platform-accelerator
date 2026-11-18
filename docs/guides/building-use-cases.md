@@ -797,7 +797,7 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 
 ## Removing a use case
 
-**Deregistering** (`DELETE /registry/{useCaseId}`, or **Deregister** in the admin console) switches a use case off: users can't ask it, and registering the same ID again brings it back with everything it had. Nothing is deleted.
+**Deregistering** (`DELETE /registry/{useCaseId}`, or **Deregister** in the admin console) switches a use case off: users can't ask it, but nothing is deleted. **Re-register** it from the Deregistered list in the admin console (or `PUT /registry/{useCaseId}` with `{"active": true}`) to bring it back with its settings, documents, reviewed answers and conversations. Registering the same ID with `POST /registry` also brings back its data, which is kept under its ID and index, but replaces its settings with the ones sent.
 
 **Deleting it for good** removes what it kept, once it's deregistered: in the admin console, choose **Deregistered** in the Status filter and **Delete permanently**, then type its ID to confirm (or `POST /registry/{useCaseId}/deletion`). It goes:
 

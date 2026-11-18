@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { listAllUseCases, deregisterUseCase } from '../api';
+import { listAllUseCases, deregisterUseCase, reregisterUseCase } from '../api';
 import { RUNTIMES, type Deletion, type UseCase } from '../types';
 import DeleteUseCase from './DeleteUseCase';
 
@@ -120,7 +120,7 @@ export default function UseCaseList({
 
   async function handleDeregister(useCase: UseCase) {
     const name = nameOf(useCase);
-    if (!window.confirm(`Deregister ${name}? Users lose access straight away. Registering ${useCase.useCaseId} again restores it.`)) {
+    if (!window.confirm(`Deregister ${name}? Users lose access straight away. Nothing is deleted: re-register it from the Deregistered list to restore it.`)) {
       return;
     }
     setBusyId(useCase.useCaseId);
@@ -138,6 +138,23 @@ export default function UseCaseList({
   // A view kept from before the status filter existed shows registered use cases
   const status = view.status ?? 'active';
   const useCases = allUseCases.filter(uc => (status === 'deregistered') === (uc.active === false));
+  async function handleReregister(useCase: UseCase) {
+    const name = nameOf(useCase);
+    if (!window.confirm(`Re-register ${name}? The users it's open to can ask it again, with its settings, documents and conversations.`)) {
+      return;
+    }
+    setBusyId(useCase.useCaseId);
+    try {
+      await reregisterUseCase(useCase.useCaseId);
+      showToast(`${name} re-registered.`, 'success');
+      await load();
+    } catch (err) {
+      showToast(`Failed to re-register: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const categories = [...new Set(useCases.map(uc => uc.category).filter((c): c is string => Boolean(c)))].sort();
   const filtered = useCases.filter(uc =>
     matches(uc, view.search)
@@ -313,6 +330,12 @@ export default function UseCaseList({
                           <button className="btn-ghost" onClick={() => onCopy(uc.useCaseId)} disabled={busyId !== null}
                             aria-label={`Copy ${uc.useCaseId}`}>
                             Copy
+                          </button>
+                        )}
+                        {uc.active === false && !uc.deletionId && (
+                          <button className="btn-ghost" disabled={busyId !== null}
+                            aria-label={`Re-register ${uc.useCaseId}`} onClick={() => handleReregister(uc)}>
+                            {busyId === uc.useCaseId ? 'Re-registering…' : 'Re-register'}
                           </button>
                         )}
                         {uc.active === false ? (
