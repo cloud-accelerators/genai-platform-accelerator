@@ -355,7 +355,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     semanticCacheFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockEmbed",
       actions: ["bedrock:InvokeModel"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
 
     // ── Lambda: Use-Case Registry ────────────────────────────────────────────
@@ -410,7 +410,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:GetPrompt"],
       resources: [
-        ...bedrockModelResources(this),
+        ...bedrockModelResources(this, config),
         `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:prompt/*`,
       ],
     }));
@@ -445,7 +445,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
     runtimeStrandsFn.addToRolePolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
     runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
@@ -473,7 +473,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
     agentcoreExecutionRole.addToPolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
     // A use case's instructions can come from Bedrock Prompt Management (promptId)
@@ -734,7 +734,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     ingestionFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockEmbed",
       actions: ["bedrock:InvokeModel"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
     if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
       ingestionFn.addToRolePolicy(new iam.PolicyStatement({

@@ -3,6 +3,21 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import { partitionOf } from "./partition";
 
 /**
+ * The models a role may call: `allowedModelIds` when the deployment sets it, and
+ * the embedding model, which is always needed. Both are config fields, so
+ * `AcceleratorConfig` can be passed as it is.
+ */
+export interface ModelAccess {
+  /** The deployment's allowed models; unset or empty allows any model. */
+  allowedModelIds?: string[];
+  /** The embedding model, granted whatever the list says. */
+  embeddingModelId: string;
+}
+
+// Prefixes of system-defined cross-Region inference profile IDs, such as eu.anthropic.claude-…
+const PROFILE_PREFIX = /^(us|us-gov|eu|apac|jp|au|ca|global)\./;
+
+/**
  * IAM resources for bedrock:InvokeModel* on foundation models, whether invoked
  * directly by model ID, through a cross-Region inference profile, or through an
  * Intelligent Prompt Routing router.
@@ -10,21 +25,49 @@ import { partitionOf } from "./partition";
  * Current Anthropic models on Bedrock must be called through an inference
  * profile (e.g. eu.anthropic.claude-sonnet-4-6). A profile call is authorised
  * against the profile ARN in this Region *and* the foundation model in whichever
- * destination Region serves it, so the model ARN cannot be scoped to one Region:
+ * destination Region serves it, so the model ARN cannot be scoped to one Region.
+ *
+ * Without an allowed list, any model:
  *   - arn:aws:bedrock:*::foundation-model/*   direct calls + geo (eu./us.) profiles
  *   - arn:aws:bedrock:::foundation-model/*    global. profiles (Region-less ARN)
  *   - inference-profile/* in this account     the profile itself
  *   - prompt-router/*, default-prompt-router/* when bedrockModelId is a router ARN
  *     (see docs/guides/intelligent-prompt-routing.md)
+ *
+ * With `allowedModelIds` set, only those models and the embedding model, so IAM
+ * enforces the list as well as the registry and router, including for agent
+ * Lambdas whose own code picks the model. A profile ID is the model ID with a
+ * geography prefix, so `eu.anthropic.claude-sonnet-4-6` grants that profile and
+ * `anthropic.claude-sonnet-4-6` in any Region. An ARN in the list (a prompt
+ * router, an application inference profile, a custom model) is granted as it is;
+ * the models behind a router or application profile must be listed too.
  */
-export function bedrockModelResources(stack: cdk.Stack): string[] {
-  return [
-    `arn:${partitionOf(stack)}:bedrock:*::foundation-model/*`,
-    `arn:${partitionOf(stack)}:bedrock:::foundation-model/*`,
-    `arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:inference-profile/*`,
-    `arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:prompt-router/*`,
-    `arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:default-prompt-router/*`,
-  ];
+export function bedrockModelResources(stack: cdk.Stack, models?: ModelAccess): string[] {
+  const partition = partitionOf(stack);
+  const allowed = models?.allowedModelIds;
+  if (!allowed || allowed.length === 0) {
+    return [
+      `arn:${partition}:bedrock:*::foundation-model/*`,
+      `arn:${partition}:bedrock:::foundation-model/*`,
+      `arn:${partition}:bedrock:${stack.region}:${stack.account}:inference-profile/*`,
+      `arn:${partition}:bedrock:${stack.region}:${stack.account}:prompt-router/*`,
+      `arn:${partition}:bedrock:${stack.region}:${stack.account}:default-prompt-router/*`,
+    ];
+  }
+  const resources = new Set<string>();
+  for (const id of [...allowed, models.embeddingModelId].filter(Boolean)) {
+    if (id.startsWith("arn:")) {
+      resources.add(id);
+    } else if (PROFILE_PREFIX.test(id)) {
+      const model = id.replace(PROFILE_PREFIX, "");
+      resources.add(`arn:${partition}:bedrock:${stack.region}:${stack.account}:inference-profile/${id}`);
+      resources.add(`arn:${partition}:bedrock:*::foundation-model/${model}`);
+      resources.add(`arn:${partition}:bedrock:::foundation-model/${model}`);
+    } else {
+      resources.add(`arn:${partition}:bedrock:${stack.region}::foundation-model/${id}`);
+    }
+  }
+  return [...resources];
 }
 
 /**

@@ -547,6 +547,15 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    it('with allowedModelIds, every Bedrock permission names only the allowed models', () => {
+      const allowed = [mockConfig.bedrockModelId, mockConfig.judgeModelId];
+      const json = JSON.stringify(build({ allowedModelIds: allowed }).toJSON());
+      expect(json).not.toContain('foundation-model/*');
+      expect(json).not.toContain('inference-profile/*');
+      expect(json).toContain(`foundation-model/${mockConfig.bedrockModelId}`);
+      expect(json).toContain(`foundation-model/${mockConfig.embeddingModelId}`);
+    });
+
     it('no Bedrock permission is limited to in-Region foundation models', () => {
       expect(JSON.stringify(template.toJSON()))
         .not.toContain(`arn:aws:bedrock:${REGION}::foundation-model/*`);

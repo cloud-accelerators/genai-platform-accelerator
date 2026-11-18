@@ -210,7 +210,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
           BedrockInvoke: new iam.PolicyDocument({
             statements: [new iam.PolicyStatement({
               actions: ["bedrock:InvokeModel"],
-              resources: bedrockModelResources(this),
+              resources: bedrockModelResources(this, config),
             })],
           }),
         },
@@ -271,7 +271,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
 
     // Bedrock Model Evaluation permissions — only needed for bedrock/both modes

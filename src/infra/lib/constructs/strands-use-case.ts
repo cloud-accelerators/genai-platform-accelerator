@@ -270,7 +270,11 @@ export class StrandsUseCase extends Construct {
     const stack = cdk.Stack.of(this);
     agentFn.addToRolePolicy(new iam.PolicyStatement({
       actions:   ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-      resources: bedrockModelResources(stack),
+      // The deployment's allowed models, from sharedEnv, so the agent's own code can't call others
+      resources: bedrockModelResources(stack, {
+        allowedModelIds: JSON.parse(props.sharedEnv.ALLOWED_MODEL_IDS ?? "[]"),
+        embeddingModelId: props.sharedEnv.EMBEDDING_MODEL_ID ?? "",
+      }),
     }));
     // The adapter passes the platform guardrail for the agent to apply
     agentFn.addToRolePolicy(new iam.PolicyStatement({
