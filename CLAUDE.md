@@ -225,9 +225,9 @@ Key values:
 | `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
 | `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
 | `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
-| `genai-accelerator-use-case-registry` | Registered use cases + runtime config | `useCaseId` |
+| `genai-accelerator-use-case-registry` | Registered use cases + runtime config; also a deletion record per use case deleted for good (`deletion#{useCaseId}#{startedAt}`) | `useCaseId` |
 | `genai-accelerator-conversations` | Conversations: one session each, its owner's record at `turnIndex` -1, then its turns; `byUser` index lists a caller's | `sessionId` + `turnIndex` |
-| `genai-accelerator-cost-budgets` | Daily token usage counters | `budgetKey` (date-scoped) |
+| `genai-accelerator-cost-budgets` | Daily token usage counters; also model failure counters in 5-minute slots (`model-failure:{modelId}:{slot}`) for the circuit | `budgetKey` (date- or slot-scoped) |
 | `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
 | `genai-accelerator-async-results` | Async agent execution results (TTL 24h) | `requestId` |
 | `genai-accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |

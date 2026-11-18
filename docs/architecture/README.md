@@ -125,9 +125,9 @@ Deploy order: `Foundation → Security → Knowledge → Orchestration → Obser
 | `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` |
 | `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}` · `sk=timestamp` |
 | `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
-| `genai-accelerator-use-case-registry` | Use case configuration + runtime routing | `useCaseId` |
+| `genai-accelerator-use-case-registry` | Use case configuration + runtime routing; also a record of each use case deleted for good, under `deletion#{useCaseId}#{startedAt}` | `useCaseId` |
 | `genai-accelerator-conversations` | Conversations: each session's owner record and turns; index `byUser` lists a caller's | `sessionId` · `turnIndex` |
-| `genai-accelerator-cost-budgets` | Daily token counters: overall, per user and per use case | `budgetKey` (date-scoped) |
+| `genai-accelerator-cost-budgets` | Daily token counters: overall, per user and per use case; also each model's failures in 5-minute slots, for the circuit | `budgetKey` (date- or slot-scoped) |
 | `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
 | `genai-accelerator-async-results` | Async agent execution results (TTL 24 h) | `requestId` |
 | `genai-accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24 h) | `connectionId` |

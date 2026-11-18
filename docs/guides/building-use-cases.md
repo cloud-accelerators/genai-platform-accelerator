@@ -799,6 +799,13 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 
 **Deregistering** (`DELETE /registry/{useCaseId}`, or **Deregister** in the admin console) switches a use case off: users can't ask it, but nothing is deleted. **Re-register** it from the Deregistered list in the admin console (or `PUT /registry/{useCaseId}` with `{"active": true}`) to bring it back with its settings, documents, reviewed answers and conversations. Registering the same ID with `POST /registry` (or the console's Register form, which warns when the ID is a deregistered use case's) also brings back its data, which is kept under its ID and index, but replaces its settings with the ones sent. Its cached answers can then be served for up to the cache lifetime, though they came from the old settings; and if the new settings name a different `knowledgeIndexName` or `vectorStoreBackend`, its documents and reviewed answers aren't found until they're ingested again ([changing the embedding model](../runbooks/bedrock-model-access.md#changing-the-embedding-model) shows the copy-onto-itself command). To start a new use case on that ID with nothing from the old one, delete the old one permanently first.
 
+**Reusing a use case ID.** The registry accepts a deregistered use case's ID for a new one, and the admin console warns when it's typed. That's the right thing when you're restarting the same use case with better settings: its documents and reviewed answers carry on. For a different use case, it carries two risks:
+
+- **Its documents can reach people they weren't meant for.** If the new settings open the use case to more groups (`allowedGroups`) than the old one, people who could never ask the old use case get answers drawn from its documents.
+- **Its answers can be confidently wrong.** The old documents are searched with the new use case's questions and mixed into its answers. The judge checks an answer against the passages found, not whether they belong to this use case, so those answers score well and aren't sent for review.
+
+So for a genuinely new use case, choose a new ID, or delete the old use case permanently first.
+
 **Deleting it for good** removes what it kept, once it's deregistered: in the admin console, choose **Deregistered** in the Status filter and **Delete permanently**, then type its ID to confirm (or `POST /registry/{useCaseId}/deletion`). It goes:
 
 - its index, or, when another use case uses the same index, only its own documents' chunks and reviewed answers in it

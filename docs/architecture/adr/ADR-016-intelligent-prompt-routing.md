@@ -29,6 +29,8 @@ The question was whether to support routing profiles as a valid `bedrockModelId`
 
 ADR-010 defines a circuit breaker: when a model's same-day failure count exceeds `modelFailoverThreshold`, all requests are redirected to `fallbackModelId`. This counter is keyed on the model ID that failed.
 
+**Update (18-11-2026):** ADR-010's amendment counts failures over the last 15 minutes instead of the day, for every model a request uses. Failures are still keyed on the router ARN, so what follows still holds.
+
 When `bedrockModelId` is a routing profile ARN:
 
 - **The failure counter keys on the routing profile ARN**, not the resolved foundation model. If the Bedrock routing service is unavailable, the ARN is what the call was made against, and that is the correct failure point to track.
