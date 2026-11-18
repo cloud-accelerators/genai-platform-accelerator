@@ -83,10 +83,10 @@ export async function listUseCases(): Promise<UseCase[]> {
  * for a setting it leaves out) and the choices for settings that name an AWS
  * resource. Only administrators get the defaults and choices.
  */
-export function listUseCasesAndDefaults(): Promise<{
+export function listUseCasesAndDefaults(includeDeregistered = false): Promise<{
   useCases: UseCase[]; defaults?: Record<string, unknown>; choices?: Choices;
 }> {
-  return request('/registry');
+  return request(includeDeregistered ? '/registry?includeDeregistered=true' : '/registry');
 }
 
 /** Fetch one use case with every setting (administrators). */
