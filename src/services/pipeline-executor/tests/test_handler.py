@@ -454,3 +454,22 @@ def test_a_steps_model_that_keeps_failing_is_switched_to_its_fallback(monkeypatc
     first, second = _payloads_for(uc_items)
     assert (first["activeModel"], first["fallbackModel"]) == ("eu.strong-backup", "eu.strong")
     assert (second["activeModel"], second["fallbackModel"]) == ("eu.cheap", "eu.default-fallback")
+
+
+def test_a_steps_model_that_isnt_allowed_gets_the_deployments(monkeypatch):
+    uc_items = {
+        "hr-assistant": _uc_item("hr-assistant", modelId="eu.not-allowed"),
+        "it-helpdesk": _uc_item("it-helpdesk", modelId="eu.allowed"),
+    }
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
+    first, second = _payloads_for(uc_items, modelFlags={"allowedModelIds": ["eu.allowed"]})
+    assert first["activeModel"] == "eu.default-model"
+    assert second["activeModel"] == "eu.allowed"
+
+
+def test_an_operator_override_applies_to_each_step(monkeypatch):
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk", modelId="eu.cheap")}
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
+    first, second = _payloads_for(uc_items, modelFlags={"modelOverrides": {"eu.default-model": "eu.replacement"}})
+    assert first["activeModel"] == "eu.replacement"
+    assert second["activeModel"] == "eu.cheap"

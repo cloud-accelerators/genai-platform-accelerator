@@ -33,13 +33,13 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     ESCALATED_ANSWER,
+    MODEL_FLAGS,
     SESSION_ID_PATTERN,
     AgentCoreMemoryStore,
     ConversationStore,
     CostEnforcer,
     caller_groups,
     caller_id,
-    choose_models,
     deployment_defaults,
     error,
     from_dynamodb,
@@ -55,7 +55,9 @@ from utils import (
     logger,
     may_ask,
     metrics,
+    override_model,
     require_platform_user,
+    resolve_models,
     save_turn,
     success,
     tracer,
@@ -273,11 +275,11 @@ def _effective_flags(use_case: dict, global_flags: dict) -> dict:
                                     os.environ.get("FALLBACK_MODEL_ID", ""))),
         # The judge's models are the deployment's, from AppConfig so they can be
         # changed without a deploy; the judge checks their circuit when it runs
-        "judgeModel":               (global_flags.get("judgeModel") or
-                                    os.environ.get("JUDGE_MODEL_ID", "")),
-        "judgeFallbackModel":       (global_flags.get("judgeFallbackModel") or
+        "judgeModel":               override_model(global_flags.get("judgeModel") or
+                                    os.environ.get("JUDGE_MODEL_ID", ""), global_flags),
+        "judgeFallbackModel":       override_model(global_flags.get("judgeFallbackModel") or
                                     os.environ.get("JUDGE_FALLBACK_MODEL_ID") or
-                                    os.environ["BEDROCK_MODEL_ID"]),
+                                    os.environ["BEDROCK_MODEL_ID"], global_flags),
         "judgeConfidenceThreshold": int(use_case.get("judgeConfidenceThreshold") or
                                     os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3")),
         "guardrailId":              (use_case.get("guardrailId") or
@@ -509,12 +511,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
             metrics.add_metric("CacheSkippedPersonalised", MetricUnit.Count, 1)
             logger.info("cache_store_skipped_personalised", extra=dict(memories=len(long_term_memories)))
 
-        # The model to call first and its fallback: the use case's own, or the
-        # deployment's, switched round while the model's circuit is open. A
-        # pipeline's steps each choose their own in the pipeline executor.
+        # The model to call first and its fallback: the use case's own if
+        # allowed, else the deployment's; then any operator override, switched
+        # round while the model's circuit is open. A pipeline's steps each
+        # choose their own in the pipeline executor, with the same flags.
         if runtime != "pipeline":
-            flags["activeModel"], flags["fallbackModel"] = choose_models(
-                flags["activeModel"], flags["fallbackModel"])
+            flags["activeModel"], flags["fallbackModel"] = resolve_models(use_case, global_flags)
 
         runtime_request = {
             "requestId":              request_id,
@@ -553,6 +555,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             # Each step runs with its own settings, and these where it has none:
             # the deployment's standard models, as configured in AppConfig
             runtime_request["deploymentDefaults"] = deployment_defaults(global_flags)
+            runtime_request["modelFlags"] = {name: global_flags[name] for name in MODEL_FLAGS
+                                             if name in global_flags}
 
         # ── 7a. Async path — agent runtimes ──────────────────────────────────
         # strands and pipeline can take longer than the 29-second

@@ -71,7 +71,7 @@ class FakeBedrock:
 @pytest.fixture
 def run():
     """Run the handler against fake Bedrock, registry and SNS; returns (result, sns mock)."""
-    def _run(lifecycles=None, missing=(), use_cases=(), event=None):
+    def _run(lifecycles=None, missing=(), use_cases=(), event=None, flags=None):
         import handler
         handler._bedrock_clients.clear()
         table = MagicMock()
@@ -82,7 +82,8 @@ def run():
         with patch("handler.boto3.client",
                    side_effect=lambda svc, region_name: FakeBedrock(region_name, lifecycles or {}, set(missing))), \
              patch("handler.get_dynamodb_resource", return_value=dynamodb), \
-             patch("handler.get_sns_client", return_value=sns):
+             patch("handler.get_sns_client", return_value=sns), \
+             patch("handler.read_flags", return_value=flags or {}):
             result = handler.handler(event or {}, _ctx())
         return result, sns
     return _run
@@ -107,6 +108,60 @@ def test_includes_models_use_cases_override_with(run):
     result, _ = run(use_cases=[{"useCaseId": "legal", "modelId": "anthropic.claude-3-sonnet-20240229-v1:0"}])
     used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
     assert used["anthropic.claude-3-sonnet-20240229-v1:0"] == ["use case legal (modelId)"]
+
+
+def test_includes_models_changed_in_appconfig_its_allowed_list_and_overrides(run):
+    result, _ = run(flags={
+        "activeModel": "eu.anthropic.claude-sonnet-4-6",          # as deployed: not repeated
+        "judgeModel": "eu.amazon.nova-lite-v1:0",                  # changed in AppConfig
+        "allowedModelIds": ["eu.anthropic.claude-sonnet-4-6", "eu.meta.llama3-2-3b-instruct-v1:0"],
+        "modelOverrides": {"eu.anthropic.claude-sonnet-4-6": "eu.amazon.nova-pro-v1:0"},
+    })
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used["eu.anthropic.claude-sonnet-4-6"] == ["bedrockModelId", "allowedModelIds"]
+    assert used["eu.amazon.nova-lite-v1:0"] == ["AppConfig judgeModel"]
+    assert used["eu.meta.llama3-2-3b-instruct-v1:0"] == ["allowedModelIds"]
+    assert used["eu.amazon.nova-pro-v1:0"] == ["AppConfig modelOverrides (in place of eu.anthropic.claude-sonnet-4-6)"]
+
+
+ALLOWED = {"allowedModelIds": ["eu.anthropic.claude-sonnet-4-6"]}
+
+
+def test_emails_the_use_cases_whose_model_isnt_allowed(run):
+    result, sns = run(flags=ALLOWED, use_cases=[
+        {"useCaseId": "legal", "modelId": "eu.meta.llama3-2-3b-instruct-v1:0", "active": True},
+        {"useCaseId": "hr", "modelId": "eu.anthropic.claude-sonnet-4-6"},
+        {"useCaseId": "old", "fallbackModelId": "eu.meta.llama3-2-3b-instruct-v1:0", "active": False},
+    ])
+    assert result["notAllowed"] == [{"useCaseId": "legal", "setting": "modelId",
+                                     "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"}]
+    assert "doesn't allow" in sns.publish.call_args.kwargs["Subject"]
+    assert "legal: modelId eu.meta.llama3-2-3b-instruct-v1:0" in sns.publish.call_args.kwargs["Message"]
+    assert len(sns.publish.call_args.kwargs["Subject"]) <= 100
+
+
+def test_the_deployments_own_models_are_always_allowed(run):
+    # The judge model isn't listed, but a use case may still fall back to it
+    result, sns = run(flags={**ALLOWED, "judgeModel": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"},
+                      use_cases=[{"useCaseId": "hr", "fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"}])
+    assert result["notAllowed"] == [] and not sns.publish.called
+
+
+def test_without_an_allowed_list_no_use_case_is_reported(run):
+    result, sns = run(use_cases=[{"useCaseId": "legal", "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"}])
+    assert result["notAllowed"] == [] and not sns.publish.called
+
+
+def test_the_deploy_time_list_applies_when_the_flags_cant_be_read(run, monkeypatch):
+    monkeypatch.setenv("ALLOWED_MODEL_IDS", '["eu.anthropic.claude-sonnet-4-6"]')
+    result, _ = run(use_cases=[{"useCaseId": "legal", "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"}])
+    assert [f["useCaseId"] for f in result["notAllowed"]] == ["legal"]
+
+
+def test_not_allowed_isnt_emailed_with_notify_false(run):
+    result, sns = run(flags=ALLOWED, event={"notify": False},
+                      use_cases=[{"useCaseId": "legal", "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"}])
+    assert result["notAllowed"] and not sns.publish.called
 
 
 def test_reads_every_page_of_the_registry():

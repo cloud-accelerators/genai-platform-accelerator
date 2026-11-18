@@ -65,6 +65,7 @@ Each alarm goes into `ALARM` when the statistic over one period crosses the thre
 |---|---|---|
 | Evaluation scores below threshold, with the scores | The nightly evaluation Lambda (`<appName>-model-eval`) | After a nightly run in which a score is below its `evaluationThresholds` value, as well as the alarms above |
 | A Bedrock model in use is retiring or can't be found, naming the model, its dates and the settings that use it | The daily model lifecycle Lambda (`<appName>-model-lifecycle`) | The day a model turns Legacy, on set days before its end of life, every day of the last week, and every day a model can't be found ([Retirement alerts](../runbooks/bedrock-model-access.md#retirement-alerts)) |
+| Use cases that name a model `allowedModelIds` doesn't allow, with the setting and model | The daily model lifecycle Lambda (`<appName>-model-lifecycle`) | Every day while there are any; their questions are answered with the deployment's models meanwhile |
 | AWS Health events about Amazon Bedrock | EventBridge rule `<appName>-bedrock-health` | Whenever AWS Health publishes one for the account |
 
 Review requests and outcomes aren't operator alerts: they go to `hitlNotificationEmail` on a separate topic.

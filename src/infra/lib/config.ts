@@ -190,6 +190,12 @@ export interface AcceleratorConfig {
    * first instead. Default: 5.
    */
   modelFailoverThreshold?: number;
+  /**
+   * The models a use case may name as its `modelId` or `fallbackModelId`: model IDs,
+   * inference profile IDs, prompt router ARNs or custom model ARNs. Must include the
+   * deployment's own models. Unset: any model.
+   */
+  allowedModelIds?: string[];
 
   // Cognito
   /** Import an existing Cognito user pool instead of creating one. */
@@ -489,6 +495,7 @@ export function loadConfig(env: string): AcceleratorConfig {
   checkNoQuotedBooleans(config);
   checkGatewaySettings(config);
   checkAccessSettings(config);
+  checkAllowedModels(config);
   return config as AcceleratorConfig;
 }
 
@@ -639,6 +646,37 @@ export function evaluationThresholds(config: Pick<AcceleratorConfig, "evaluation
     }
   }
   return { ...DEFAULT_EVALUATION_THRESHOLDS, ...given };
+}
+
+/**
+ * Throws if `allowedModelIds` is set but isn't a non-empty list of model IDs, or
+ * leaves out one of the deployment's own models, which every use case without
+ * its own falls back to.
+ */
+export function checkAllowedModels(
+  config: Pick<AcceleratorConfig, "allowedModelIds" | "bedrockModelId" | "fallbackModelId" | "judgeModelId"
+    | "judgeFallbackModelId">,
+): void {
+  const allowed = config.allowedModelIds;
+  if (allowed === undefined) {
+    return;
+  }
+  if (!Array.isArray(allowed) || allowed.length === 0
+      || allowed.some((m) => typeof m !== "string" || m.trim() === "")) {
+    throw new Error("allowedModelIds must be a non-empty list of model IDs, or left out to allow any model");
+  }
+  const own: [string, string][] = [
+    ["bedrockModelId", config.bedrockModelId],
+    ["fallbackModelId", fallbackModelId(config)],
+    ["judgeModelId", config.judgeModelId],
+    ["judgeFallbackModelId", judgeFallbackModelId(config)],
+  ];
+  const missing = own.filter(([, id]) => !allowed.includes(id));
+  if (missing.length) {
+    throw new Error(
+      `allowedModelIds must include the deployment's own models; missing ` +
+      missing.map(([name, id]) => `${id} (${name})`).join(", "));
+  }
 }
 
 /** The model each answer falls back to: `fallbackModelId`, or `judgeModelId` when it isn't set. */

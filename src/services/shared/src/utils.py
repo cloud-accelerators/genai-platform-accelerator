@@ -8,6 +8,8 @@ Provides:
   get_embedding              — Titan embedding
   choose_models              — the model pair to call, after checking each model's failures (the circuit)
   get_model_failure_count    — a model's failures in the last 15 minutes
+  resolve_models             — a use case's model pair: its own if allowed, any override, then the circuit
+  allowed_model_ids          — the models use cases may name (allowedModelIds), or None for any
   invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error, a throttle is retried
   invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
   write_audit_record         — per-request audit record (90-day expiry)
@@ -394,6 +396,68 @@ def choose_models(model_id: str, fallback_model_id: str) -> tuple[str, str]:
     ))
     metrics.add_metric("ModelCircuitBreakerActivated", MetricUnit.Count, 1)
     return fallback_model_id, model_id
+
+
+# The AppConfig flags that name the deployment's own models, which are always allowed
+_DEPLOYMENT_MODEL_FLAGS = ("activeModel", "fallbackModel", "judgeModel", "judgeFallbackModel")
+# The AppConfig flags resolve_models reads, which the router passes on to a pipeline's steps
+MODEL_FLAGS = ("activeModel", "fallbackModel", "allowedModelIds", "modelOverrides")
+
+
+def allowed_model_ids(flags: dict) -> frozenset[str] | None:
+    """The models a use case may name, or None when any model is allowed.
+
+    From allowedModelIds in the AppConfig flags, else the ALLOWED_MODEL_IDS
+    environment variable (the deploy-time list, for when the flags can't be read).
+    An empty or missing list allows any model. The deployment's own models in the
+    flags are always allowed, so a list edited by hand can't shut every use case
+    out of them.
+    """
+    listed = flags.get("allowedModelIds")
+    if listed is None:
+        try:
+            listed = json.loads(os.environ.get("ALLOWED_MODEL_IDS") or "[]")
+        except json.JSONDecodeError:
+            logger.warning("allowed_model_ids_unreadable")
+            listed = []
+    if not isinstance(listed, list) or not listed:
+        return None
+    own = [flags[name] for name in _DEPLOYMENT_MODEL_FLAGS if flags.get(name)]
+    return frozenset([*(m for m in listed if isinstance(m, str)), *own])
+
+
+def override_model(model_id: str, flags: dict) -> str:
+    """The model to call for model_id: its replacement in AppConfig's modelOverrides, if it has one."""
+    overrides = flags.get("modelOverrides")
+    if model_id and isinstance(overrides, dict) and isinstance(overrides.get(model_id), str) and overrides[model_id]:
+        return overrides[model_id]
+    return model_id
+
+
+@tracer.capture_method
+def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
+    """A use case's model and fallback for one request, from its settings and the AppConfig flags.
+
+    1. The use case's own modelId and fallbackModelId, each only if allowed
+       (allowed_model_ids); otherwise the deployment's standard models,
+       activeModel and fallbackModel, with a warning and the
+       UseCaseModelNotAllowed metric, so the use case keeps answering.
+    2. Any operator override (modelOverrides) of either.
+    3. The circuit (choose_models): the fallback first while the model keeps failing.
+    """
+    standard = {"modelId": flags.get("activeModel") or os.environ["BEDROCK_MODEL_ID"],
+                "fallbackModelId": flags.get("fallbackModel") or os.environ.get("FALLBACK_MODEL_ID", "")}
+    allowed = allowed_model_ids(flags)
+    chosen = {}
+    for setting, default in standard.items():
+        own = use_case.get(setting)
+        if own and allowed is not None and own not in allowed:
+            logger.warning("use_case_model_not_allowed", extra=dict(
+                use_case_id=use_case.get("useCaseId"), setting=setting, model=own, used=default))
+            metrics.add_metric("UseCaseModelNotAllowed", MetricUnit.Count, 1)
+            own = None
+        chosen[setting] = override_model(own or default, flags)
+    return choose_models(chosen["modelId"], chosen["fallbackModelId"])
 
 
 def from_dynamodb(value: Any) -> Any:

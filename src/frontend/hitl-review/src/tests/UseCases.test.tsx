@@ -373,6 +373,7 @@ describe("UseCaseForm: the deployment's defaults", () => {
 
   it('shows the actual default in empty inputs and default options', async () => {
     await open(DEFAULTS);
+    fireEvent.click(screen.getByLabelText('Use the standard models'));
     await waitFor(() => expect(screen.getByLabelText(/^model/i)).toHaveAttribute(
       'placeholder', 'eu.anthropic.claude-sonnet-4-6'));
     expect(screen.getByLabelText(/max answer length/i)).toHaveAttribute('placeholder', '2048');
@@ -398,6 +399,7 @@ describe("UseCaseForm: the deployment's defaults", () => {
 
   it('says "Not set" when the registry sends no deployment values', async () => {
     await open(undefined);
+    fireEvent.click(screen.getByLabelText('Use the standard models'));
     expect(screen.getByLabelText(/^model/i)).toHaveAttribute('placeholder', 'Not set');
     // Sections with nothing set start folded, so their options are hidden
     expect(screen.getAllByRole('option', { name: 'Not set', hidden: true }).length).toBeGreaterThan(0);
@@ -450,7 +452,8 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(updateUseCase).mockResolvedValue({});
-    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS, choices: CHOICES });
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], choices: CHOICES,
+      defaults: { ...DEFAULTS, fallbackModelId: 'eu.anthropic.claude-haiku-4-5' } });
   });
 
   async function edit(useCase: UseCase) {
@@ -463,6 +466,43 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
   const optionTexts = (label: RegExp) =>
     Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map(o => o.textContent);
 
+  it('uses the standard models for a use case without its own, naming them', async () => {
+    await edit(HR);
+    expect(screen.getByLabelText('Use the standard models')).toBeChecked();
+    expect(screen.queryByLabelText(/^model/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^fallback model/i)).not.toBeInTheDocument();
+    expect(screen.getByText('EU Claude Sonnet 4.6, falling back to EU Claude Haiku 4.5')).toBeInTheDocument();
+  });
+
+  it("shows a use case's own models with the box unticked", async () => {
+    await edit({ ...HR, modelId: 'amazon.nova-pro-v1:0' });
+    expect(screen.getByLabelText('Use the standard models')).not.toBeChecked();
+    expect((screen.getByLabelText(/^model/i) as HTMLSelectElement).value).toBe('amazon.nova-pro-v1:0');
+  });
+
+  it('ticking the box removes the use case\'s own models', async () => {
+    await edit({ ...HR, modelId: 'amazon.nova-pro-v1:0', fallbackModelId: 'eu.anthropic.claude-haiku-4-5' });
+    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant',
+      { modelId: null, fallbackModelId: null }));
+  });
+
+  it('needs a model chosen when the box is unticked', async () => {
+    await edit(HR);
+    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findAllByText('Choose a model, or tick Use the standard models.')).not.toHaveLength(0);
+    expect(updateUseCase).not.toHaveBeenCalled();
+  });
+
+  it('never sends the box itself', async () => {
+    await edit(HR);
+    fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'HR' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { displayName: 'HR' }));
+  });
+
   it('offers guardrails by name, with the default first and not listed twice', async () => {
     await edit(HR);
     expect(optionTexts(/^guardrail/i)).toEqual(['accelerator-guardrail', 'hr-strict', 'Other…']);
@@ -473,6 +513,7 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it('groups models into inference profiles and foundation models', async () => {
     await edit(HR);
+    fireEvent.click(screen.getByLabelText('Use the standard models'));
     const select = screen.getByLabelText(/^model/i) as HTMLSelectElement;
     const groups = Array.from(select.querySelectorAll('optgroup')).map(g => g.label);
     expect(groups).toEqual(['Inference profiles', 'Foundation models']);
@@ -490,6 +531,7 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it('lets an administrator type an ID the list does not have', async () => {
     await edit(HR);
+    fireEvent.click(screen.getByLabelText('Use the standard models'));
     fireEvent.change(screen.getByLabelText(/^model/i), { target: { value: '__other__' } });
     fireEvent.change(screen.getByLabelText('Model ID'), { target: { value: 'us.meta.llama4-v1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

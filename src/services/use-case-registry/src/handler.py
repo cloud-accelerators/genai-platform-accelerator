@@ -98,6 +98,7 @@ from utils import (
     EVERY_CALLER,
     GROUNDED,
     JUDGE_GROUNDING_MODES,
+    allowed_model_ids,
     available_vector_store_backends,
     caller_groups,
     caller_id,
@@ -405,21 +406,43 @@ def _check_steps_registered(steps: list) -> str | None:
 
 
 @tracer.capture_method
-def _current_defaults() -> dict:
-    """The deployment's defaults, with the circuit breaker's current AppConfig flags.
+def _current_flags() -> dict:
+    """The current AppConfig flags, through the circuit breaker.
 
-    If the circuit breaker can't be read, the deploy-time values are used, so the
-    list still loads; the model shown is then the configured one, not a fallback
-    the circuit breaker may have switched to.
+    {} if they can't be read, so the deploy-time values apply (deployment_defaults,
+    allowed_model_ids) and the registry still works.
     """
-    flags: dict = {}
     try:
         response = get_lambda_client().invoke(FunctionName=os.environ["CIRCUIT_BREAKER_FN"],
                                               InvocationType="RequestResponse", Payload=b"{}")
-        flags = json.loads(response["Payload"].read()) or {}
+        return json.loads(response["Payload"].read()) or {}
     except Exception:
-        logger.warning("registry_defaults_without_flags", exc_info=True)
-    return deployment_defaults(flags)
+        logger.warning("registry_without_flags", exc_info=True)
+        return {}
+
+
+def _check_models(body: dict) -> str | None:
+    """Refuse a modelId or fallbackModelId that isn't in the deployment's allowedModelIds."""
+    named = {field: body[field] for field in ("modelId", "fallbackModelId") if body.get(field)}
+    if not named:
+        return None
+    allowed = allowed_model_ids(_current_flags())
+    if allowed is None:
+        return None
+    for field, model in named.items():
+        if model not in allowed:
+            return (f"{field} {model} isn't one of the models this deployment allows: "
+                    f"{', '.join(sorted(allowed))}. Leave it out to use the deployment's model")
+    return None
+
+
+def _allowed_model_choices(models: list[dict] | None, allowed: frozenset[str] | None) -> list[dict] | None:
+    """The models to offer: only the allowed ones, including any Bedrock doesn't list, such as a prompt router."""
+    if allowed is None:
+        return models
+    listed = {m["id"]: m for m in models or []}
+    return sorted((listed.get(m) or {"id": m, "name": m, "kind": "listed"} for m in allowed),
+                  key=lambda m: m["name"].lower())
 
 
 # An agent Lambda is offered as a choice when it has this tag; StrandsUseCase sets it
@@ -598,8 +621,13 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset()) -> dict:
     if not full:
         mine = [_public(item) for item in items if may_ask(item, groups)]
         return success({"useCases": mine, "count": len(mine)})
-    return success({"useCases": items, "count": len(items), "defaults": _current_defaults(),
-                    "choices": _current_choices()})
+    flags = _current_flags()
+    choices = dict(_current_choices())
+    models = _allowed_model_choices(choices.get("models"), allowed_model_ids(flags))
+    if models is not None:
+        choices["models"] = models
+    return success({"useCases": items, "count": len(items), "defaults": deployment_defaults(flags),
+                    "choices": choices})
 
 
 @tracer.capture_method
@@ -622,6 +650,8 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
         err = _TOOLS_REQUIRED
     if not err and "allowedTools" in body:
         err = _check_tool_sources(body["allowedTools"])
+    if not err:
+        err = _check_models(body)
     if not err and body["runtime"] == "pipeline":
         err = _check_steps_registered(body["pipeline"])
     if err:
@@ -718,6 +748,8 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
             err = _validate_step_shape(steps, use_case_id) or _check_steps_registered(steps)
     if not err and "allowedTools" in given:
         err = _check_tool_sources(given["allowedTools"])
+    if not err:
+        err = _check_models(given)
     if not err and ("runtime" in body or "strandsAgentFunctionName" in body) and "allowedTools" not in given:
         err = _needs_tools_now(use_case_id, body)
     if err:

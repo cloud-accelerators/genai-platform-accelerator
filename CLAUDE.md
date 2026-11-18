@@ -213,6 +213,7 @@ Key values:
 | `judgeConfidenceThreshold` | Min score 1–6 before HITL (default: 3; 6 sends every answer to review) |
 | `fallbackModelId` | Retried on a failed call; called first while `bedrockModelId` keeps failing |
 | `modelFailoverThreshold` | Failures of a model in 15 minutes before its fallback is called first |
+| `allowedModelIds` | Models use cases may choose (registry refuses others; unset = any); `resolve_models()` in utils falls back to the standard models for one no longer allowed |
 | `guardrail` | Topic deny, PII handling, competitor blocking |
 
 ## DynamoDB tables

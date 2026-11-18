@@ -1,9 +1,11 @@
 """
 Model Lifecycle Lambda — warns operators before a Bedrock model the platform uses is retired.
 
-Runs daily. It collects every model the deployment calls: the answer, judge,
-fallback and embedding models from its settings, and any model or fallback
-model a use case in the registry overrides them with. Cross-Region inference
+Runs daily. It collects every model the deployment may call: the answer, judge,
+fallback and embedding models from its settings, any model an operator has
+put in the AppConfig flags (the standard models, allowedModelIds and
+modelOverrides), and any model or fallback model a use case in the registry
+overrides them with. Cross-Region inference
 profiles and prompt routers are followed to the models behind them, and each
 model is checked in every Region it runs in, because Bedrock retires models
 Region by Region.
@@ -21,9 +23,14 @@ settings that use it, on the day a model turns Legacy, when the days left reach
 one of REMINDER_DAYS, every day in the last week, and every day a model can't be
 found.
 
+It also emails, every day while there are any, the active use cases whose own
+model isn't in allowedModelIds: the router answers them with the deployment's
+models instead.
+
 Invoke it with {"notify": false} to get the report without emailing.
 """
 
+import json
 import os
 import re
 import sys
@@ -37,7 +44,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import get_dynamodb_resource, get_sns_client, logger, metrics, tracer
+from utils import (
+    allowed_model_ids,
+    get_dynamodb_resource,
+    get_lambda_client,
+    get_sns_client,
+    logger,
+    metrics,
+    tracer,
+)
 
 REGION = os.environ.get("AWS_REGION", "eu-west-1")
 
@@ -52,6 +67,14 @@ SETTINGS = {
     "fallbackModelId":  "FALLBACK_MODEL_ID",
     "judgeFallbackModelId": "JUDGE_FALLBACK_MODEL_ID",
     "embeddingModelId": "EMBEDDING_MODEL_ID",
+}
+
+# The AppConfig flags that name a model, and the deploy-time setting each starts from
+APPCONFIG_MODEL_FLAGS = {
+    "activeModel":        "BEDROCK_MODEL_ID",
+    "fallbackModel":      "FALLBACK_MODEL_ID",
+    "judgeModel":         "JUDGE_MODEL_ID",
+    "judgeFallbackModel": "JUDGE_FALLBACK_MODEL_ID",
 }
 
 # Prefixes of cross-Region inference profile IDs, such as eu.anthropic.claude-…
@@ -72,25 +95,80 @@ def _bedrock(region: str):
 # ── Collect the models in use ────────────────────────────────────────────────
 
 @tracer.capture_method
-def models_in_use() -> dict[str, list[str]]:
-    """Map each model ID the deployment calls to the settings that name it."""
-    used: dict[str, list[str]] = {}
-    for setting, env_var in SETTINGS.items():
-        model_id = os.environ.get(env_var, "")
-        if model_id:
-            used.setdefault(model_id, []).append(setting)
+def read_flags() -> dict:
+    """The current AppConfig flags, through the circuit breaker; {} if they can't be read."""
+    try:
+        response = get_lambda_client().invoke(FunctionName=os.environ["CIRCUIT_BREAKER_FN"],
+                                              InvocationType="RequestResponse", Payload=b"{}")
+        return json.loads(response["Payload"].read()) or {}
+    except Exception:
+        logger.warning("model_lifecycle_without_flags", exc_info=True)
+        return {}
 
+
+def _use_cases() -> list[dict]:
+    """Every use case's ID, models and whether it's active, reading every page of the registry."""
     table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
-    scan = {"ProjectionExpression": "useCaseId, modelId, fallbackModelId"}
+    scan = {"ProjectionExpression": "useCaseId, modelId, fallbackModelId, #active",
+            "ExpressionAttributeNames": {"#active": "active"}}
+    items: list[dict] = []
     while True:
         page = table.scan(**scan)
-        for item in page.get("Items", []):
-            for field in ("modelId", "fallbackModelId"):
-                if item.get(field):
-                    used.setdefault(item[field], []).append(f"use case {item['useCaseId']} ({field})")
+        items.extend(page.get("Items", []))
         if "LastEvaluatedKey" not in page:
-            return used
+            return items
         scan["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+@tracer.capture_method
+def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None) -> dict[str, list[str]]:
+    """Map each model ID the deployment may call to the settings that name it.
+
+    The deploy-time settings; the AppConfig flags where an operator has changed
+    a model there, and the models in its allowed list and overrides, since a use
+    case or a request can be switched to any of them without a deploy; and every
+    use case's own models.
+    """
+    flags = flags or {}
+    used: dict[str, list[str]] = {}
+
+    def add(model_id: str, setting: str) -> None:
+        if isinstance(model_id, str) and model_id and setting not in used.get(model_id, []):
+            used.setdefault(model_id, []).append(setting)
+
+    for setting, env_var in SETTINGS.items():
+        add(os.environ.get(env_var, ""), setting)
+    for flag, env_var in APPCONFIG_MODEL_FLAGS.items():
+        if flags.get(flag) and flags[flag] != os.environ.get(env_var, ""):
+            add(flags[flag], f"AppConfig {flag}")
+    listed = flags.get("allowedModelIds")
+    if listed is None:
+        listed = json.loads(os.environ.get("ALLOWED_MODEL_IDS") or "[]")
+    for model_id in listed if isinstance(listed, list) else []:
+        add(model_id, "allowedModelIds")
+    overrides = flags.get("modelOverrides")
+    for original, replacement in (overrides.items() if isinstance(overrides, dict) else []):
+        add(replacement, f"AppConfig modelOverrides (in place of {original})")
+
+    for item in _use_cases() if use_cases is None else use_cases:
+        for field in ("modelId", "fallbackModelId"):
+            add(item.get(field), f"use case {item['useCaseId']} ({field})")
+    return used
+
+
+def use_cases_not_allowed(flags: dict, use_cases: list[dict]) -> list[dict]:
+    """Active use cases whose own model or fallback isn't in the allowed list.
+
+    The router answers their questions with the deployment's models instead,
+    so they keep working, but not as their administrators set them up.
+    """
+    allowed = allowed_model_ids(flags)
+    if allowed is None:
+        return []
+    return [{"useCaseId": item["useCaseId"], "setting": field, "modelId": item[field]}
+            for item in use_cases if item.get("active", True) is not False
+            for field in ("modelId", "fallbackModelId")
+            if item.get(field) and item[field] not in allowed]
 
 
 # ── Resolve each ID to foundation models and Regions ─────────────────────────
@@ -214,6 +292,21 @@ def email(problems: list[dict]) -> tuple[str, str]:
     return subject[:100], body
 
 
+def not_allowed_email(found: list[dict]) -> tuple[str, str]:
+    """Subject and body of the email naming use cases on models the deployment doesn't allow."""
+    prefix = os.environ["RESOURCE_PREFIX"]
+    lines = "\n".join(f"- {f['useCaseId']}: {f['setting']} {f['modelId']}" for f in found)
+    body = "\n\n".join([
+        "These use cases name a model that isn't in the deployment's allowedModelIds. Their questions "
+        "are answered with the deployment's models instead, so they keep working, but not with the "
+        "model they were set up with.",
+        lines,
+        "What to do: choose an allowed model for each in the admin console (or tick Use the standard "
+        "models), or add the model to allowedModelIds if it should be allowed.",
+    ])
+    return f"[{prefix}] Use cases name a model this deployment doesn't allow"[:100], body
+
+
 # ── Handler ──────────────────────────────────────────────────────────────────
 
 @tracer.capture_lambda_handler
@@ -223,9 +316,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
     notify = (event or {}).get("notify", True) is not False
     now = datetime.now(UTC)
 
+    flags = read_flags()
+    use_cases = _use_cases()
     problems: list[dict] = []
     checked: list[dict] = []
-    for configured_id, used_by in models_in_use().items():
+    for configured_id, used_by in models_in_use(flags, use_cases).items():
         targets = resolve(configured_id)
         if targets is None:
             checks = [{"modelId": configured_id, "region": REGION, "status": "NOT_FOUND"}]
@@ -257,6 +352,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
         get_sns_client().publish(TopicArn=os.environ["ALERT_TOPIC_ARN"], Subject=subject, Message=body)
         emailed = True
 
+    # Emailed every day while any is left, like a model that can't be found
+    not_allowed = use_cases_not_allowed(flags, use_cases)
+    if not_allowed and notify:
+        subject, body = not_allowed_email(not_allowed)
+        get_sns_client().publish(TopicArn=os.environ["ALERT_TOPIC_ARN"], Subject=subject, Message=body)
+        emailed = True
+
     logger.info("model_lifecycle_checked", extra=dict(
-        models=len(checked), problems=len(problems), emailed=emailed))
-    return {"checked": checked, "problems": problems, "emailed": emailed}
+        models=len(checked), problems=len(problems), not_allowed=len(not_allowed), emailed=emailed))
+    return {"checked": checked, "problems": problems, "notAllowed": not_allowed, "emailed": emailed}

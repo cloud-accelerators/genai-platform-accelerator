@@ -19,6 +19,7 @@ What the AWS GenAI Accelerator secures itself, how it authenticates and authoris
 | Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
+| Model choice | With `allowedModelIds`, use cases can only use the models the deployment allows, such as the ones approved for its data; the registry refuses others, and one taken off the list later is answered with the deployment's models. `modelOverrides` in AppConfig stops a model being called at once, everywhere ([configuration](configuration.md#models)) |
 
 ## How a request is authenticated and authorised
 
