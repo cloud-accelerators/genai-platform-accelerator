@@ -114,6 +114,7 @@ Tests that ask questions register their own use cases, `system-test`, `system-te
 | Left by a run | After the run |
 |---|---|
 | The test use cases' registry records | Deleted |
+| Records of their deletions, which `system-test-delete` leaves on every run | Deleted, so they don't pile up. A real use case's deletion records are kept for good |
 | Their documents in `documents/system-test/` and `documents/system-test-kb/`, with any Knowledge Base metadata files, and the `system-test` S3 Vectors index | Deleted |
 | Their chunks in a Bedrock Knowledge Base | Removed at the sync the clean-up starts |
 | Ingestion status records for those documents | Deleted |
