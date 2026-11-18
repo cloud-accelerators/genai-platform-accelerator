@@ -543,3 +543,46 @@ fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6
 }
 .form-actions-note  { color: var(--text-secondary); font-size: 13px; }
 .form-actions-issue { color: var(--red); font-size: 13px; }
+
+/* ── Dialog: deleting a use case for good ─────────────────────────────────── */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 100;
+}
+.modal {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  max-width: 560px;
+  width: 100%;
+  padding: 24px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.modal h2 { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+.modal p { margin-bottom: 12px; }
+.modal label { display: block; margin: 8px 0 6px; font-size: 13px; }
+.modal input { width: 100%; }
+.modal-list, .modal-steps { margin: 0 0 12px 20px; }
+.modal-list li, .modal-steps li { margin-bottom: 4px; }
+.modal-steps li { color: var(--text-secondary); }
+.modal-steps li.step-done { color: var(--text-primary); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn-danger {
+  background: var(--red);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn-danger:disabled { opacity: .5; cursor: not-allowed; }
+.btn-ghost.danger { color: var(--red); }

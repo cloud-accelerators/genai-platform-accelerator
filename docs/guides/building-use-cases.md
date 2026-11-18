@@ -794,3 +794,20 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 | New runtime type | Requires CDK changes | Yes |
 | Add / remove a pipeline step | `PUT /registry/{useCaseId}` with updated `pipeline` array | No |
 | Switch to Intelligent Prompt Routing | Update `bedrockModelId` to a routing profile ARN in `env.dev.json`, redeploy orchestration stack — see [guides/intelligent-prompt-routing.md](intelligent-prompt-routing.md) | Yes (env var change) |
+
+## Removing a use case
+
+**Deregistering** (`DELETE /registry/{useCaseId}`, or **Deregister** in the admin console) switches a use case off: users can't ask it, and registering the same ID again brings it back with everything it had. Nothing is deleted.
+
+**Deleting it for good** removes what it kept, once it's deregistered: in the admin console, choose **Deregistered** in the Status filter and **Delete permanently**, then type its ID to confirm (or `POST /registry/{useCaseId}/deletion`). It goes:
+
+- its index, or, when another use case uses the same index, only its own documents' chunks and reviewed answers in it
+- its documents, and the reviewed answers saved for it
+- its cached answers and ingestion records
+- its users' conversations with it, and the AgentCore Memory taken from them
+- its registry record, so its ID can be registered again, starting empty
+
+Its reviews and their decisions are kept, and its audit records until they expire. It's refused while one of its reviews is waiting for a reviewer: decide it first, or let it time out. The deletion runs in the background, usually within a few minutes, while ingestion removes each document; the console shows each step, and can be closed meanwhile. A record of the deletion is kept for good, listed under **Deleted** in the Status filter (or `GET /registry?includeDeregistered=true`): who started it, when, the use case's settings at the time, and how much went.
+
+**If a deletion fails,** the use case stays deregistered and can't be changed or registered again; its **Deletion progress** button shows why. Fix the cause (often a permission, or a vector store that's unavailable) and choose **Delete permanently** again: it carries on where it stopped.
+

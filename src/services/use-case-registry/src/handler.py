@@ -598,10 +598,12 @@ _TOOLS_REQUIRED = (f'allowedTools is required for an agent in the shared Strands
 
 
 @tracer.capture_method
-def list_use_cases(full: bool, groups: frozenset[str] = frozenset()) -> dict:
+def list_use_cases(full: bool, groups: frozenset[str] = frozenset(), deregistered: bool = False) -> dict:
     """Return the active use cases, sorted by display name.
 
     Administrators (full) get every one; anyone else only those they may ask.
+    With deregistered, administrators get the deregistered ones too, and the
+    record of every use case deleted for good (deletions).
 
     A scan returns at most 1 MB per call, so it follows LastEvaluatedKey until
     the table is read; otherwise use cases past the first page would be missing.
@@ -609,6 +611,9 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset()) -> dict:
     table = _table()
     kwargs: dict = {"FilterExpression": "active = :t",
                     "ExpressionAttributeValues": {":t": True}}
+    if full and deregistered:
+        # Every use case, but not the records of deletions, which share the table
+        kwargs = {"FilterExpression": "attribute_exists(active)"}
     items: list = []
     while True:
         resp = table.scan(**kwargs)
@@ -630,8 +635,36 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset()) -> dict:
     if allowed is not None:
         # Every model that can be saved is listed, so the console offers no others
         choices["closed"] = ["models"]
-    return success({"useCases": items, "count": len(items), "defaults": deployment_defaults(flags),
-                    "choices": choices})
+    listing = {"useCases": items, "count": len(items), "defaults": deployment_defaults(flags), "choices": choices}
+    if deregistered:
+        listing["deletions"] = _deletions()
+    return success(listing)
+
+
+def _deletions() -> list[dict]:
+    """Every use case deleted for good: who deleted it, when, and how it went, newest first."""
+    table = _table()
+    kwargs: dict = {"FilterExpression": "kind = :k", "ExpressionAttributeValues": {":k": "deletion"},
+                    "ProjectionExpression": ("useCaseId, deletedUseCaseId, startedAt, completedAt, requestedBy, "
+                                             "requestedByName, #s, counts"),
+                    "ExpressionAttributeNames": {"#s": "status"}}
+    found: list = []
+    while True:
+        resp = table.scan(**kwargs)
+        found.extend(resp.get("Items", []))
+        if "LastEvaluatedKey" not in resp:
+            break
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    listed = [{**{k: v for k, v in d.items() if k != "useCaseId"}, "deletionId": d["useCaseId"]} for d in found]
+    return sorted(listed, key=lambda d: d["startedAt"], reverse=True)
+
+
+def _being_deleted(use_case_id: str) -> bool:
+    item = _table().get_item(Key={"useCaseId": use_case_id}).get("Item") or {}
+    return isinstance(item.get("deletionId"), str)
+
+
+_BEING_DELETED = "The use case is being deleted; wait for the deletion to finish, or start it again if it failed"
 
 
 @tracer.capture_method
@@ -660,6 +693,8 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
         err = _check_steps_registered(body["pipeline"])
     if err:
         return error(err, 400)
+    if _being_deleted(body["useCaseId"]):
+        return error(_BEING_DELETED, 409)
 
     now  = datetime.now(UTC).isoformat()
     item = {
@@ -703,7 +738,8 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     # DELETE is a soft delete (active=false), so registering the same ID again
     # replaces a deregistered entry; only an active one is a conflict
     _table().put_item(Item=item,
-                      ConditionExpression="attribute_not_exists(useCaseId) OR active = :inactive",
+                      ConditionExpression=("attribute_not_exists(useCaseId) OR "
+                                           "(active = :inactive AND attribute_not_exists(deletionId))"),
                       ExpressionAttributeValues={":inactive": False})
 
     logger.info("use_case_created", extra=dict(use_case_id=body["useCaseId"],
@@ -758,6 +794,8 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
         err = _needs_tools_now(use_case_id, body)
     if err:
         return error(err, 400)
+    if _being_deleted(use_case_id):
+        return error(_BEING_DELETED, 409)
     now   = datetime.now(UTC).isoformat()
     table = _table()
 
@@ -840,7 +878,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 return refused
             full   = ADMIN in caller_roles(event)
             groups = caller_groups(event)
-            return get_use_case(use_case_id, full, groups) if use_case_id else list_use_cases(full, groups)
+            if use_case_id:
+                return get_use_case(use_case_id, full, groups)
+            query = event.get("queryStringParameters") or {}
+            return list_use_cases(full, groups, deregistered=query.get("includeDeregistered") == "true")
 
         refused = require_role(event, ADMIN)
         if refused:

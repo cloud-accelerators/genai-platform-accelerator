@@ -176,5 +176,15 @@
         "description": "Answer the question from the documents"
       }
     ]
+  },
+  {
+    "useCaseId": "system-test-delete",
+    "displayName": "System test (deleted for good)",
+    "runtime": "simple-rag",
+    "allowedGroups": [
+      "*"
+    ],
+    "enableLlmJudge": false,
+    "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
   }
 ]
