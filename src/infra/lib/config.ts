@@ -301,8 +301,6 @@ export interface AcceleratorConfig {
   // Evaluation
   /** Schedule expression for the nightly evaluation, e.g. "cron(0 2 * * ? *)". */
   evaluationSchedule: string;
-  /** S3 key of the golden dataset (JSONL with question, ground_truth, contexts). */
-  goldenDatasetS3Key: string;
   /**
    * Which evaluation strategy to run nightly:
    *   ragas    — custom RAGAS-style metrics inline (faithfulness, relevancy, precision, recall)
@@ -497,7 +495,23 @@ export function loadConfig(env: string): AcceleratorConfig {
   checkAccessSettings(config);
   checkAllowedModels(config);
   checkEmbeddingModel(config);
+  checkRemovedSettings(config);
   return config as AcceleratorConfig;
+}
+
+/** Settings that were removed, and what replaced each. */
+const REMOVED_SETTINGS: Record<string, string> = {
+  goldenDatasetS3Key: "each use case now has its own golden dataset at eval/<useCaseId>/golden-dataset.jsonl " +
+    "in the knowledge bucket. Move your dataset there (see docs/runbooks/ragas-evaluation.md) and delete the setting",
+};
+
+/** Throws if the config still has a removed setting, which would otherwise be silently ignored. */
+export function checkRemovedSettings(config: object): void {
+  for (const [name, replacement] of Object.entries(REMOVED_SETTINGS)) {
+    if (name in config) {
+      throw new Error(`${name} was removed from env.<env>.json: ${replacement}`);
+    }
+  }
 }
 
 /**

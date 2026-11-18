@@ -38,6 +38,7 @@ from utils import (
     AgentCoreMemoryStore,
     ConversationStore,
     CostEnforcer,
+    answer_settings,
     caller_groups,
     caller_id,
     deployment_defaults,
@@ -51,11 +52,11 @@ from utils import (
     invoke_runtime_lambda,
     json_body,
     judge_grounding_mode,
+    judge_models,
     knowledge_index,
     logger,
     may_ask,
     metrics,
-    override_model,
     require_platform_user,
     resolve_models,
     save_turn,
@@ -257,6 +258,8 @@ def _on_for_both(name: str, use_case: dict, global_flags: dict) -> bool:
 
 
 def _effective_flags(use_case: dict, global_flags: dict) -> dict:
+    judge = dict(zip(("judgeModel", "judgeFallbackModel"), judge_models(global_flags), strict=True))
+    answer = answer_settings(use_case)
     return {
         "enableSemanticCache":      _on_for_both("enableSemanticCache", use_case, global_flags),
         "enableLlmJudge":           _on_for_both("enableLlmJudge", use_case, global_flags),
@@ -273,20 +276,15 @@ def _effective_flags(use_case: dict, global_flags: dict) -> dict:
         "fallbackModel":            (use_case.get("fallbackModelId") or
                                     global_flags.get("fallbackModel",
                                     os.environ.get("FALLBACK_MODEL_ID", ""))),
-        # The judge's models are the deployment's, from AppConfig so they can be
-        # changed without a deploy; the judge checks their circuit when it runs
-        "judgeModel":               override_model(global_flags.get("judgeModel") or
-                                    os.environ.get("JUDGE_MODEL_ID", ""), global_flags),
-        "judgeFallbackModel":       override_model(global_flags.get("judgeFallbackModel") or
-                                    os.environ.get("JUDGE_FALLBACK_MODEL_ID") or
-                                    os.environ["BEDROCK_MODEL_ID"], global_flags),
+        # The judge checks their circuit when it runs
+        "judgeModel":               judge["judgeModel"],
+        "judgeFallbackModel":       judge["judgeFallbackModel"],
         "judgeConfidenceThreshold": int(use_case.get("judgeConfidenceThreshold") or
                                     os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3")),
-        "guardrailId":              (use_case.get("guardrailId") or
-                                    os.environ.get("GUARDRAIL_ID", "")),
-        # Per-use-case output length — higher for summarisation, lower for Q&A
-        "maxTokens":                int(use_case.get("maxTokens") or
-                                    os.environ.get("MAX_TOKENS", "2048")),
+        # Per-use-case guardrail and output length (higher for summarisation, lower for Q&A)
+        "guardrailId":              answer["guardrailId"],
+        "maxTokens":                answer["maxTokens"],
+        "ragTopK":                  answer["ragTopK"],
         # Per-use-case cache strictness — legal/contract should be ≥0.97
         "similarityThreshold":      float(use_case.get("similarityThreshold") or
                                     os.environ.get("SIMILARITY_THRESHOLD", "0.92")),
@@ -528,7 +526,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "activeModel":            flags["activeModel"],
             "fallbackModel":          flags["fallbackModel"],
             "guardrailId":            flags["guardrailId"],
-            "ragTopK":                use_case.get("ragTopK") or int(os.environ.get("RAG_TOP_K","5")),
+            "ragTopK":                flags["ragTopK"],
             "maxTokens":              flags["maxTokens"],
             "conversationHistory":    conversation_history,
             "longTermMemories":       long_term_memories,

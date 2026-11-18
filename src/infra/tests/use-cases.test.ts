@@ -52,7 +52,6 @@ function build(config: typeof mockConfig = mockConfig): Template {
       CHUNK_SIZE:                  '512',
       CHUNK_OVERLAP:               '50',
       DEFAULT_CHUNK_STRATEGY:      'semantic',
-      EVAL_DATASET_S3_KEY:         'eval/golden-dataset.jsonl',
       ENVIRONMENT:                 'test',
       VECTOR_STORE_BACKEND:        's3vectors',
       ENABLE_PRE_VALIDATION:       'true',

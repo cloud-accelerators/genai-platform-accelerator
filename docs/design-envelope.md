@@ -21,7 +21,7 @@ One deployment can serve the organisation's own staff and its customers side by 
 - Pre-validation (image moderation via Rekognition, PII and language detection via Comprehend)
 - Bedrock Guardrails enforcing topic denials, PII handling, and competitor blocking
 - Per-use-case daily token budgets, automatic model failover, and circuit-breaking
-- Nightly RAGAS-style evaluation against a golden dataset
+- Nightly RAGAS-style evaluation of each use case against its own golden dataset
 - Per-request audit log (DynamoDB) + structured observability (CloudWatch EMF + X-Ray)
 
 ---
@@ -199,7 +199,7 @@ Optional pre-requisites (features degrade gracefully without them):
 
 | Optional | Feature affected |
 |---|---|
-| Golden dataset in S3 | Nightly RAGAS evaluation. Without it, each run skips and the evaluation alarms show OK, so quality is unmonitored without any sign of it |
+| A golden dataset per use case in S3 | Nightly RAGAS evaluation. A use case without one isn't evaluated, and the evaluation alarms show OK, so its quality is unmonitored without any sign of it |
 | A Strands agent Lambda of your own | A `strands` use case runs in the shared AgentCore container unless it names its own agent Lambda (`strandsAgentFunctionName`), which must exist first |
 
 ---

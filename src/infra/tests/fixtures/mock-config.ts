@@ -58,7 +58,6 @@ export const mockConfig: AcceleratorConfig = {
   authMode: 'cognito',
 
   evaluationSchedule: 'cron(0 2 * * ? *)',
-  goldenDatasetS3Key: 'eval/golden-dataset.jsonl',
   alarmEmailAddress: 'platform@example.com',
   hitlNotificationEmail: 'hitl@example.com',
 };

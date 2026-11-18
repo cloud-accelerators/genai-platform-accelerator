@@ -199,7 +199,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       CHUNK_SIZE:                 String(config.chunkSize),
       CHUNK_OVERLAP:              String(config.chunkOverlap),
       DEFAULT_CHUNK_STRATEGY:     config.defaultChunkStrategy,
-      EVAL_DATASET_S3_KEY:        config.goldenDatasetS3Key,
       ENVIRONMENT:                props.tags.Environment ?? "dev",
       VECTOR_STORE_BACKEND:       config.vectorStoreBackend ?? "s3vectors",
       // Roles and the platform gate (ADR-023): every API handler checks them

@@ -1,151 +1,405 @@
-"""Unit tests for RAGAS-style Evaluation Lambda."""
+"""Unit tests for the evaluation Lambda."""
 
 import json
-import os
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
+import pytest
 from botocore.exceptions import ClientError
 
-
-def _ctx():
-    return MagicMock()
-
-os.environ.update({
+ENV = {
     "KNOWLEDGE_BUCKET":            "accelerator-knowledge-test",
-    "EVAL_DATASET_S3_KEY":         "eval/golden-dataset.jsonl",
-    "BEDROCK_MODEL_ID":            "anthropic.claude-3-haiku-20240307-v1:0",
-    "JUDGE_MODEL_ID":              "anthropic.claude-3-haiku-20240307-v1:0",
+    "USE_CASE_REGISTRY_TABLE":     "accelerator-use-case-registry",
+    "CIRCUIT_BREAKER_FN":          "accelerator-circuit-breaker",
+    "RUNTIME_SIMPLE_RAG_FN":       "accelerator-runtime-simple-rag",
+    "BEDROCK_MODEL_ID":            "eu.anthropic.claude-sonnet-4-6",
+    "FALLBACK_MODEL_ID":           "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "JUDGE_MODEL_ID":              "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "JUDGE_FALLBACK_MODEL_ID":     "eu.anthropic.claude-sonnet-4-6",
+    "USE_CASE_GUARDRAIL_ID":       "gr-deployment",
+    "RAG_TOP_K":                   "5",
+    "MAX_TOKENS":                  "2048",
     "ALERT_TOPIC_ARN":             "arn:aws:sns:eu-west-1:123456789012:accelerator-alerts",
-    "METRICS_TABLE":               "accelerator-metrics",
     "POWERTOOLS_SERVICE_NAME":     "accelerator-test",
     "POWERTOOLS_METRICS_NAMESPACE":"GenAIAccelerator",
     "ENVIRONMENT":                 "test",
     "EVAL_THRESHOLDS":             json.dumps({"faithfulness": 0.75, "answer_relevancy": 0.45,
                                                "context_precision": 0.65, "context_recall": 0.65}),
-})
-
-GOLDEN_ITEM = {
-    "question":    "What is the annual leave entitlement?",
-    "ground_truth":"Employees receive 25 days of annual leave per year.",
-    "contexts":    ["Annual leave policy: employees are entitled to 25 days per year."],
-    "answer":      "Employees receive 25 days annual leave.",
 }
 
-GOLDEN_JSONL = (json.dumps(GOLDEN_ITEM) + "\n").encode()
 
-def test_returns_skipped_when_dataset_not_found():
-    import handler
-    s3 = MagicMock()
-    s3.get_object.side_effect = ClientError(
-        {"Error": {"Code": "NoSuchKey", "Message": "Not found"}}, "GetObject"
-    )
-    with patch("handler.get_s3_client", return_value=s3):
-        result = handler.handler({"useCaseId": "hr-assistant"}, _ctx())
-    assert result["status"] == "skipped"
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    """The Lambda's settings, for these tests only: other services' tests share the process."""
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
 
-def test_score_faithfulness_returns_float():
-    import handler
-    with patch("handler.invoke_model") as mock_model:
-        mock_model.return_value = {
-            "content": json.dumps({"total_claims": 2, "supported_claims": 2, "unsupported": []})
-        }
-        score = handler.score_faithfulness("q", "a", ["context"])
-    assert score == 1.0
+HR_USE_CASE = {"useCaseId": "hr-assistant", "runtime": "simple-rag", "active": True,
+               "knowledgeIndexName": "hr-assistant", "ragTopK": 3}
+ROW = {"question": "How many days of annual leave do I get?",
+       "ground_truth": "Employees receive 25 days of annual leave per year."}
 
-def test_score_faithfulness_returns_zero_on_exception():
-    import handler
-    with patch("handler.invoke_model", side_effect=Exception("Bedrock error")):
-        score = handler.score_faithfulness("q", "a", ["ctx"])
-    assert score == 0.0
 
-def test_score_context_precision_empty_contexts():
-    import handler
-    assert handler.score_context_precision("q", "a", [], "gt") == 0.0
+def _ctx():
+    ctx = MagicMock()
+    ctx.invoked_function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:accelerator-model-eval"
+    return ctx
 
-def test_score_context_precision_all_relevant():
-    import handler
-    with patch("handler.invoke_model") as mock_model:
-        mock_model.return_value = {"content": "yes"}
-        score = handler.score_context_precision("q", "a", ["ctx1", "ctx2"], "gt")
-    assert score == 1.0
 
-def test_score_context_recall_calculates_fraction():
-    import handler
-    with patch("handler.invoke_model") as mock_model:
-        mock_model.return_value = {
-            "content": json.dumps({"total_claims": 4, "claims_in_context": 3})
-        }
-        score = handler.score_context_recall("q", "gt", ["ctx"])
-    assert score == 0.75
+def _judge(*replies):
+    """A judge that gives these replies in turn."""
+    answers = iter(replies)
+    return lambda prompt, max_tokens: next(answers)
 
-def test_run_evaluation_aggregates_scores():
-    import handler
-    with patch("handler.score_faithfulness", return_value=0.9), \
-         patch("handler.score_answer_relevancy", return_value=0.85), \
-         patch("handler.score_context_precision", return_value=0.8), \
-         patch("handler.score_context_recall", return_value=0.75):
-        scores = handler.run_evaluation([GOLDEN_ITEM], "hr-assistant")
-    assert scores["faithfulness"] == 0.9
-    assert scores["answer_relevancy"] == 0.85
 
-def test_handler_sends_alert_when_metric_below_threshold():
+def _failing_judge(prompt, max_tokens):
+    raise RuntimeError("Bedrock error")
+
+
+def _jsonl(*rows) -> bytes:
+    return "\n".join(json.dumps(r) for r in rows).encode()
+
+
+# ── Metrics ──────────────────────────────────────────────────────────────────
+
+def test_faithfulness_checks_each_statement_against_the_passages():
     import handler
-    s3 = MagicMock()
-    s3.get_object.return_value = {"Body": BytesIO(GOLDEN_JSONL)}
-    sns = MagicMock()
-    with patch("handler.get_s3_client", return_value=s3), \
-         patch("handler.score_faithfulness", return_value=0.4), \
-         patch("handler.score_answer_relevancy", return_value=0.4), \
-         patch("handler.score_context_precision", return_value=0.4), \
-         patch("handler.score_context_recall", return_value=0.4), \
+    judge = _judge(json.dumps(["You get 25 days.", "Leave carries over."]), "[1, 0]")
+    assert handler.score_faithfulness(judge, "q", "answer", ["passage"]) == 0.5
+
+
+def test_the_judge_sees_a_whole_default_sized_chunk():
+    """A chunk of the default 512 words is about 3,500 characters; the judge must see all of it."""
+    import handler
+    chunk = "x" * 3500 + " EXPENSES: claims within 60 days."
+    assert "EXPENSES: claims within 60 days." in handler._passages([chunk])
+
+
+def test_faithfulness_of_an_answer_with_no_claims_is_unscored():
+    import handler
+    assert handler.score_faithfulness(_judge("[]"), "q", "I can't find that.", ["passage"]) is None
+
+
+def test_faithfulness_with_nothing_retrieved_is_zero():
+    import handler
+    assert handler.score_faithfulness(_judge('["A claim."]'), "q", "answer", []) == 0.0
+
+
+def test_faithfulness_judge_failure_is_unscored_not_zero():
+    import handler
+    assert handler.score_faithfulness(_failing_judge, "q", "answer", ["p"]) is None
+
+
+def test_faithfulness_verdicts_that_dont_match_the_statements_are_unscored():
+    import handler
+    judge = _judge('["One.", "Two."]', "[1]")
+    assert handler.score_faithfulness(judge, "q", "answer", ["p"]) is None
+
+
+def test_answer_relevancy_is_the_mean_similarity_of_generated_questions():
+    import handler
+    judge = _judge(json.dumps({"questions": ["a", "b", "c"], "noncommittal": False}))
+    with patch("handler.get_embedding", return_value=[1.0, 0.0]):
+        assert handler.score_answer_relevancy(judge, "q", "answer") == 1.0
+
+
+def test_a_noncommittal_answer_has_zero_relevancy():
+    import handler
+    judge = _judge(json.dumps({"questions": ["a"], "noncommittal": True}))
+    assert handler.score_answer_relevancy(judge, "q", "I don't know.") == 0.0
+
+
+def test_answer_relevancy_judge_failure_is_unscored():
+    import handler
+    assert handler.score_answer_relevancy(_failing_judge, "q", "answer") is None
+
+
+@pytest.mark.parametrize(("verdicts", "expected"), [
+    ("[1, 1, 1]", 1.0),
+    ("[1, 0, 1]", 0.833),   # (1/1 + 2/3) / 2
+    ("[0, 1, 0]", 0.5),     # the one useful passage ranked second
+    ("[0, 0, 1]", 0.333),
+    ("[0, 0, 0]", 0.0),
+])
+def test_context_precision_weights_useful_passages_by_rank(verdicts, expected):
+    import handler
+    assert handler.score_context_precision(_judge(verdicts), "q", ["a", "b", "c"], "gt") == expected
+
+
+def test_context_precision_with_nothing_retrieved_is_zero():
+    import handler
+    assert handler.score_context_precision(_failing_judge, "q", [], "gt") == 0.0
+
+
+def test_context_precision_judge_failure_is_unscored():
+    import handler
+    assert handler.score_context_precision(_failing_judge, "q", ["a"], "gt") is None
+
+
+def test_context_recall_is_the_fraction_of_supported_statements():
+    import handler
+    reply = json.dumps([{"statement": s, "supported": v} for s, v in
+                        [("a", 1), ("b", 1), ("c", 1), ("d", 0)]])
+    assert handler.score_context_recall(_judge(reply), "gt", ["ctx"]) == 0.75
+
+
+def test_context_recall_needs_a_ground_truth():
+    import handler
+    assert handler.score_context_recall(_failing_judge, "", ["ctx"]) is None
+
+
+def test_context_recall_with_nothing_retrieved_is_zero():
+    import handler
+    assert handler.score_context_recall(_failing_judge, "gt", []) == 0.0
+
+
+# ── Asking the use case ──────────────────────────────────────────────────────
+
+def test_the_use_case_is_asked_with_the_settings_the_router_would_give_it():
+    import handler
+    with patch("handler.invoke_runtime_lambda", return_value={"answer": "25 days"}) as invoke:
+        handler.ask_use_case({**HR_USE_CASE, "guardrailId": "gr-own"}, "q", ("model-a", "model-b"))
+    function, payload = invoke.call_args.args[1:]
+    assert function == "accelerator-runtime-simple-rag"
+    assert payload["useCaseConfig"]["useCaseId"] == "hr-assistant"
+    assert (payload["activeModel"], payload["fallbackModel"]) == ("model-a", "model-b")
+    assert (payload["guardrailId"], payload["ragTopK"], payload["maxTokens"]) == ("gr-own", 3, 2048)
+    assert payload["conversationHistory"] == [] and payload["enableStreaming"] is False
+
+
+def test_a_use_case_without_its_own_guardrail_gets_the_deployments():
+    import handler
+    with patch("handler.invoke_runtime_lambda", return_value={"answer": "25 days"}) as invoke:
+        handler.ask_use_case(HR_USE_CASE, "q", ("model-a", "model-b"))
+    assert invoke.call_args.args[2]["guardrailId"] == "gr-deployment"
+
+
+def test_the_judge_gets_no_guardrail(monkeypatch):
+    """GUARDRAIL_ID would make invoke_model apply the guardrail to the judge's calls, which IAM refuses."""
+    import handler
+    monkeypatch.delenv("GUARDRAIL_ID", raising=False)   # as deployed: the Lambda doesn't have it
+    with patch("handler.invoke_model", return_value={"content": "[]"}) as invoke:
+        judge, _ = handler.make_judge({})
+        judge("prompt", 10)
+    assert not invoke.call_args.kwargs.get("guardrail_id")
+
+
+def test_retrieved_chunks_are_what_gets_scored():
+    import handler
+    answer = {"answer": "25 days", "chunks": [{"text": "first", "source": "a"}, {"text": "second"}]}
+    with patch("handler.ask_use_case", return_value=answer), \
+         patch("handler.score_faithfulness", return_value=1.0) as faithfulness, \
+         patch("handler.score_answer_relevancy", return_value=1.0), \
+         patch("handler.score_context_precision", return_value=1.0) as precision, \
+         patch("handler.score_context_recall", return_value=1.0) as recall:
+        outcome = handler.evaluate_question(HR_USE_CASE, ROW, ("m", "f"), _failing_judge)
+    assert outcome["failed"] is False
+    assert faithfulness.call_args.args[3] == ["first", "second"]
+    assert precision.call_args.args[2:] == (["first", "second"], ROW["ground_truth"])
+    assert recall.call_args.args[1:] == (ROW["ground_truth"], ["first", "second"])
+
+
+def test_a_runtime_error_fails_the_question():
+    import handler
+    with patch("handler.ask_use_case", return_value={"error": "Simple RAG runtime failed", "answer": ""}):
+        assert handler.evaluate_question(HR_USE_CASE, ROW, ("m", "f"), _failing_judge) == {"failed": True}
+
+
+def test_run_averages_each_metric_over_the_questions_it_could_score():
+    import handler
+    outcomes = iter([
+        {"failed": False, "guardrailIntervened": False, "scores": {
+            "faithfulness": 1.0, "answer_relevancy": 0.8, "context_precision": 1.0, "context_recall": None}},
+        {"failed": False, "guardrailIntervened": True, "scores": {
+            "faithfulness": 0.5, "answer_relevancy": 0.6, "context_precision": 0.0, "context_recall": None}},
+        {"failed": True},
+    ])
+    with patch("handler.evaluate_question", side_effect=lambda *a: next(outcomes)), \
+         patch("handler.PARALLEL_QUESTIONS", 1):
+        run = handler.run_evaluation(HR_USE_CASE, [ROW, ROW, ROW], ("m", "f"), _failing_judge)
+    assert run["scores"] == {"faithfulness": 0.75, "answer_relevancy": 0.7, "context_precision": 0.5}
+    assert run["scored"]["context_recall"] == 0
+    assert (run["questions"], run["answered"], run["failed"], run["guardrailIntervened"]) == (3, 2, 1, 1)
+
+
+# ── One use case ─────────────────────────────────────────────────────────────
+
+def _run_one(use_case=HR_USE_CASE, dataset=_jsonl(ROW), flags=None, scores=None, run=None):
+    """Run the handler for hr-assistant with AWS mocked; returns (result, mocks)."""
+    import handler
+    s3, sns, cw = MagicMock(), MagicMock(), MagicMock()
+    if dataset is None:
+        s3.get_object.side_effect = ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+    else:
+        s3.get_object.return_value = {"Body": BytesIO(dataset)}
+    run = run or {"scores": scores or {"faithfulness": 0.9, "answer_relevancy": 0.9,
+                                       "context_precision": 0.9, "context_recall": 0.9},
+                  "scored": {}, "questions": 1, "answered": 1, "failed": 0, "guardrailIntervened": 0}
+    with patch("handler._get_use_case", return_value=use_case), \
+         patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.read_flags", return_value=flags or {}), \
+         patch("handler.choose_models", side_effect=lambda m, f: (m, f)), \
+         patch("handler.run_evaluation", return_value=run) as run_evaluation, \
          patch("handler.get_sns_client", return_value=sns), \
-         patch("boto3.client", return_value=MagicMock()):
-        result = handler.handler({"useCaseId": "hr-assistant"}, _ctx())
-    assert len(result["ragasAlerts"]) > 0
-    sns.publish.assert_called_once()
-
-def test_handler_does_not_alert_when_all_metrics_pass():
-    import handler
-    s3 = MagicMock()
-    s3.get_object.return_value = {"Body": BytesIO(GOLDEN_JSONL)}
-    sns = MagicMock()
-    with patch("handler.get_s3_client", return_value=s3), \
-         patch("handler.score_faithfulness", return_value=0.9), \
-         patch("handler.score_answer_relevancy", return_value=0.9), \
-         patch("handler.score_context_precision", return_value=0.9), \
-         patch("handler.score_context_recall", return_value=0.9), \
-         patch("handler.get_sns_client", return_value=sns), \
-         patch("boto3.client", return_value=MagicMock()):
-        result = handler.handler({"useCaseId": "hr-assistant"}, _ctx())
-    assert result["ragasAlerts"] == []
-    sns.publish.assert_not_called()
-
-
-def test_handler_publishes_scores_per_use_case_and_per_environment():
-    import handler
-    s3 = MagicMock()
-    s3.get_object.return_value = {"Body": BytesIO(GOLDEN_JSONL)}
-    cw = MagicMock()
-    with patch("handler.get_s3_client", return_value=s3), \
-         patch("handler.score_faithfulness", return_value=0.8), \
-         patch("handler.score_answer_relevancy", return_value=0.8), \
-         patch("handler.score_context_precision", return_value=0.8), \
-         patch("handler.score_context_recall", return_value=0.8), \
-         patch("handler.get_sns_client", return_value=MagicMock()), \
          patch("boto3.client", return_value=cw):
-        handler.handler({"useCaseId": "hr-assistant"}, _ctx())
+        result = handler.handler({"useCaseId": "hr-assistant"}, _ctx())
+    return result, {"s3": s3, "sns": sns, "cw": cw, "run_evaluation": run_evaluation}
 
-    data = [d for call in cw.put_metric_data.call_args_list
+
+def test_reads_the_use_cases_own_dataset():
+    _, mocks = _run_one()
+    assert mocks["s3"].get_object.call_args.kwargs["Key"] == "eval/hr-assistant/golden-dataset.jsonl"
+
+
+@pytest.mark.parametrize(("use_case", "dataset", "reason"), [
+    (None, _jsonl(ROW), "not registered"),
+    ({**HR_USE_CASE, "active": False}, _jsonl(ROW), "deregistered"),
+    ({**HR_USE_CASE, "runtime": "strands"}, _jsonl(ROW), "strands use cases aren't evaluated yet"),
+    (HR_USE_CASE, None, "no golden dataset at eval/hr-assistant/golden-dataset.jsonl"),
+    (HR_USE_CASE, b'{"ground_truth": "no question"}\n', "no questions"),
+])
+def test_skips_a_use_case_it_cant_evaluate(use_case, dataset, reason):
+    result, mocks = _run_one(use_case=use_case, dataset=dataset)
+    assert result["status"] == "skipped" and reason in result["reason"]
+    mocks["run_evaluation"].assert_not_called()
+
+
+def test_skips_while_ai_is_switched_off():
+    result, mocks = _run_one(flags={"enableAI": False})
+    assert result["status"] == "skipped"
+    mocks["run_evaluation"].assert_not_called()
+
+
+def test_uses_the_models_requests_would_use():
+    flags = {"activeModel": "model-appconfig", "fallbackModel": "fallback-appconfig",
+             "judgeModel": "judge-appconfig", "judgeFallbackModel": "judge-fallback-appconfig"}
+    result, mocks = _run_one(flags=flags)
+    assert mocks["run_evaluation"].call_args.args[2] == ("model-appconfig", "fallback-appconfig")
+    assert result["model"] == "model-appconfig"
+    assert result["judgeModel"] == "judge-appconfig"
+
+
+def test_alerts_when_a_metric_is_below_threshold():
+    result, mocks = _run_one(scores={"faithfulness": 0.4, "answer_relevancy": 0.9,
+                                     "context_precision": 0.9, "context_recall": 0.9})
+    assert result["ragasAlerts"] == ["faithfulness"]
+    mocks["sns"].publish.assert_called_once()
+    assert "hr-assistant" in mocks["sns"].publish.call_args.kwargs["Subject"]
+
+
+def test_does_not_alert_when_every_metric_passes():
+    result, mocks = _run_one()
+    assert result["ragasAlerts"] == []
+    mocks["sns"].publish.assert_not_called()
+
+
+def test_alerts_when_questions_failed():
+    run = {"scores": {"faithfulness": 0.9, "answer_relevancy": 0.9, "context_precision": 0.9,
+                      "context_recall": 0.9}, "scored": {}, "questions": 3, "answered": 2,
+           "failed": 1, "guardrailIntervened": 0}
+    result, mocks = _run_one(run=run)
+    assert result["questionsFailed"] == 1
+    mocks["sns"].publish.assert_called_once()
+
+
+def test_an_unscored_metric_is_reported_emailed_and_not_published():
+    result, mocks = _run_one(scores={"faithfulness": 0.9, "answer_relevancy": 0.9, "context_precision": 0.9})
+    assert result["unscored"] == ["context_recall"]
+    mocks["sns"].publish.assert_called_once()
+    published = {d["MetricName"] for call in mocks["cw"].put_metric_data.call_args_list
+                 for d in call.kwargs["MetricData"]}
+    assert published == {"Faithfulness", "AnswerRelevancy", "ContextPrecision"}
+
+
+def test_fails_when_no_metric_could_be_scored():
+    run = {"scores": {}, "scored": {}, "questions": 2, "answered": 2, "failed": 0, "guardrailIntervened": 0}
+    with pytest.raises(RuntimeError, match="no metric could be scored"):
+        _run_one(run=run)
+
+
+def test_fails_when_the_use_case_answered_nothing():
+    run = {"scores": {}, "scored": {}, "questions": 2, "answered": 0, "failed": 2, "guardrailIntervened": 0}
+    with pytest.raises(RuntimeError, match="answered none"):
+        _run_one(run=run)
+
+
+def test_publishes_scores_per_use_case_and_per_environment():
+    _, mocks = _run_one(scores={"faithfulness": 0.8, "answer_relevancy": 0.8,
+                                "context_precision": 0.8, "context_recall": 0.8})
+    data = [d for call in mocks["cw"].put_metric_data.call_args_list
             for d in call.kwargs["MetricData"] if d["MetricName"] == "Faithfulness"]
     # 0–1, like the alarm thresholds
     assert {d["Value"] for d in data} == {0.8}
-    assert sorted(len(d["Dimensions"]) for d in data) == [1, 2]
-    assert [d["Dimensions"] for d in data if len(d["Dimensions"]) == 1] == [
-        [{"Name": "Environment", "Value": "test"}]]
+    assert sorted((d["Dimensions"] for d in data), key=len) == sorted([
+        [{"Name": "Environment", "Value": "test"}],
+        [{"Name": "UseCaseId", "Value": "hr-assistant"}, {"Name": "Environment", "Value": "test"}]],
+        key=len)
 
 
-# ── Bedrock evaluation job names ─────────────────────────────────────────────
+def test_dataset_is_capped(monkeypatch):
+    import handler
+    monkeypatch.setattr(handler, "MAX_QUESTIONS", 2)
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(_jsonl(ROW, ROW, ROW))}
+    with patch("handler.get_s3_client", return_value=s3):
+        assert len(handler.load_dataset("bucket", "hr-assistant")) == 2
+
+
+# ── Nightly run ──────────────────────────────────────────────────────────────
+
+def test_nightly_run_starts_one_run_per_use_case_it_can_evaluate():
+    import handler
+    s3 = MagicMock()
+    s3.get_paginator.return_value.paginate.return_value = [{"Contents": [
+        {"Key": "eval/hr-assistant/golden-dataset.jsonl"},
+        {"Key": "eval/research-assistant/golden-dataset.jsonl"},
+        {"Key": "eval/old-use-case/golden-dataset.jsonl"},
+        {"Key": "eval/inactive/golden-dataset.jsonl"},
+        {"Key": "eval/golden-dataset.jsonl"},
+        {"Key": "eval/hr-assistant/notes.txt"},
+    ]}]
+    registry = [
+        {"useCaseId": "hr-assistant", "runtime": "simple-rag", "active": True},
+        {"useCaseId": "research-assistant", "runtime": "strands", "active": True},
+        {"useCaseId": "inactive", "runtime": "simple-rag", "active": False},
+        {"useCaseId": "no-dataset", "runtime": "simple-rag", "active": True},
+    ]
+    lam = MagicMock()
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.registered_use_cases", return_value=registry), \
+         patch("handler._lambda_client", lam):
+        result = handler.handler({"version": "0", "source": "aws.events"}, _ctx())
+    assert result == {"status": "started", "useCases": ["hr-assistant"],
+                      "notEvaluated": ["research-assistant"], "datasetsWithoutUseCase": ["old-use-case"]}
+    lam.invoke.assert_called_once()
+    call = lam.invoke.call_args.kwargs
+    assert call["InvocationType"] == "Event"
+    assert call["FunctionName"] == _ctx().invoked_function_arn
+    assert json.loads(call["Payload"]) == {"useCaseId": "hr-assistant"}
+
+
+def test_disabled_mode_does_nothing(monkeypatch):
+    import handler
+    monkeypatch.setattr(handler, "EVALUATION_MODE", "disabled")
+    with patch("handler.start_nightly_run") as nightly:
+        assert handler.handler({}, _ctx())["status"] == "skipped"
+    nightly.assert_not_called()
+
+
+# ── Bedrock evaluation jobs ──────────────────────────────────────────────────
+
+def test_bedrock_job_evaluates_the_use_cases_model(monkeypatch):
+    import handler
+    monkeypatch.setenv("EVALUATION_ROLE_ARN", "arn:aws:iam::123456789012:role/eval")
+    monkeypatch.setenv("RESOURCE_PREFIX", "genai-accelerator")
+    bedrock = MagicMock()
+    bedrock.create_evaluation_job.return_value = {"jobArn": "arn:job"}
+    with patch("handler.get_s3_client", return_value=MagicMock()), \
+         patch("boto3.client", return_value=bedrock):
+        assert handler.submit_bedrock_evaluation([ROW], "hr-assistant", "bucket", "model-own") == "arn:job"
+    model = bedrock.create_evaluation_job.call_args.kwargs["inferenceConfig"]["models"][0]
+    assert model["bedrockModel"]["modelIdentifier"] == "model-own"
+
 
 def test_eval_names_start_with_the_resource_prefix(monkeypatch):
     from handler import _bedrock_eval_names

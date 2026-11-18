@@ -84,6 +84,7 @@ export function addAcceleratorStacks(
     config,
     tags,
     foundationOutputs: foundation.outputs,
+    securityOutputs: security.outputs,
     orchestrationOutputs: orchestration.outputs,
   });
   observability.addStackDependency(orchestration);

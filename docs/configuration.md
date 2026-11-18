@@ -509,14 +509,13 @@ Topic restrictions, competitor blocking, and PII handling applied to every Bedro
 
 ## Evaluation
 
-Nightly quality evaluation schedule, golden dataset location, and which strategy to run — custom RAGAS metrics, Bedrock Model Evaluation, both, or disabled.
+Nightly quality evaluation schedule, which strategy to run — custom RAGAS metrics, Bedrock Model Evaluation, both, or disabled — and the scores that alarm. Each use case's golden dataset goes at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket; there's no setting for it ([maintaining the golden dataset](runbooks/ragas-evaluation.md#maintaining-the-golden-dataset)). `goldenDatasetS3Key`, which named one dataset for the whole deployment, was removed, and synth stops with an error while it's still set.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for nightly evaluation |
-| `goldenDatasetS3Key` | string | `eval/golden-dataset.jsonl` | Global | S3 key of the golden dataset (JSONL: `question`, `ground_truth`, `contexts`). One dataset for the whole deployment; per-use-case datasets aren't supported yet |
+| `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for the nightly evaluation, which then evaluates every active simple-rag use case with a golden dataset |
 | `evaluationMode` | `"ragas"` \| `"bedrock"` \| `"both"` \| `"disabled"` | `"ragas"` | Global | Which evaluation strategy to run nightly |
-| `evaluationThresholds` | object | `faithfulness` 0.75, `answerRelevancy` 0.45, `contextPrecision` 0.65, `contextRecall` 0.65 | Global | Scores (0–1) below which the RAGAS evaluation alarms and emails. Set only the metrics you want to change; the others keep their defaults. Answer relevancy's default is low because Titan Text Embeddings v2 scores questions that mean the same thing around 0.5–0.7. Synth refuses an unknown metric or a value outside 0–1. See [RAGAS Evaluation Alerts](runbooks/ragas-evaluation.md#alert-thresholds) |
+| `evaluationThresholds` | object | `faithfulness` 0.75, `answerRelevancy` 0.45, `contextPrecision` 0.65, `contextRecall` 0.65 | Global | Scores (0–1) below which the RAGAS evaluation alarms and emails, the same for every use case. Set only the metrics you want to change; the others keep their defaults. Answer relevancy's default is low because Titan Text Embeddings v2 scores questions that mean the same thing around 0.5–0.7. Synth refuses an unknown metric or a value outside 0–1. See [RAGAS Evaluation Alerts](runbooks/ragas-evaluation.md#alert-thresholds) |
 | `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
 | `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Adds ~100–300 ms per audit write. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas, and creates the Comprehend VPC endpoint (~$15/month) if pre-validation hasn't. |
 
@@ -524,14 +523,14 @@ Nightly quality evaluation schedule, golden dataset location, and which strategy
 
 | | Custom RAGAS (`"ragas"`) | Bedrock Model Evaluation (`"bedrock"`) |
 |---|---|---|
-| **Runs** | Synchronously inside Lambda, nightly | Asynchronously — job submits and Bedrock completes it in minutes; Lambda does not wait |
+| **Runs** | Nightly, one Lambda run per use case | Asynchronously — one job per use case; Bedrock completes it in minutes and the Lambda does not wait |
 | **Metrics** | faithfulness, answer relevancy, context precision, context recall | `Builtin.Correctness`, `Builtin.Completeness`, `Builtin.Helpfulness`, `Builtin.NotHarmful`, `Builtin.NotRefused` |
-| **Best for** | Trending how well the model answers from the dataset's passages, with alarms and custom thresholds. It doesn't query your use cases, so it doesn't measure their retrieval ([what the scores measure](runbooks/ragas-evaluation.md#what-the-scores-measure)) | Model comparisons, compliance sign-off, lower operational overhead |
+| **Best for** | Trending each use case's answer quality, with alarms: it asks the use case its golden questions and scores what it retrieves and answers ([what the scores measure](runbooks/ragas-evaluation.md#what-the-scores-measure)) | Model comparisons, compliance sign-off, lower operational overhead. It calls the use case's model directly, without its documents or prompt |
 | **Requires** | Nothing extra — uses existing Judge model | `EVALUATION_ROLE_ARN` (IAM role Bedrock assumes for S3 access, provisioned by CDK) |
-| **Input dataset** | Golden dataset read from `eval/golden-dataset.jsonl` at job time | Transformed from the same golden dataset; uploaded to `s3://{bucket}/bedrock-eval-input/{useCaseId}/{timestamp}/dataset.jsonl` each run |
+| **Input dataset** | Each use case's golden dataset, read from `eval/{useCaseId}/golden-dataset.jsonl` | Transformed from the same golden dataset; uploaded to `s3://{bucket}/bedrock-eval-input/{useCaseId}/{timestamp}/dataset.jsonl` each run |
 | **Results location** | CloudWatch namespace `GenAIAccelerator/Evaluation` + SNS alert on threshold breach | `s3://{bucket}/bedrock-eval-results/{useCaseId}/{timestamp}/` |
 | **Job name** | N/A | `genai-accelerator-eval-{useCaseId}-{timestamp}` (timestamp format: `YYYYMMDDHHmm`) |
-| **CloudWatch metrics** | Four score metrics, labelled with the run's `useCaseId` and for the whole environment, + alarms | `BedrockEvalJobsSubmitted` (count only) — Bedrock writes scores to S3, not CloudWatch; no alarms fire on Bedrock eval results |
+| **CloudWatch metrics** | Four score metrics, per use case and for the whole environment, + alarms | `BedrockEvalJobsSubmitted` (count only) — Bedrock writes scores to S3, not CloudWatch; no alarms fire on Bedrock eval results |
 
 Use `"ragas"` when you want answer quality scores and alarms in CloudWatch. Use `"bedrock"` when you need managed evaluation for compliance or model comparison. Use `"both"` to get both.
 

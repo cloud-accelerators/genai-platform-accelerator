@@ -141,7 +141,7 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 1. Pick a replacement from [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html). Check it has a profile for your geography (`eu.` for EU data residency) and supports the Converse API and Guardrails.
 2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and replace the model in `allowedModelIds` (synth fails if a model setting isn't on it), and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
 3. Update per-use-case overrides: any `modelId` or `fallbackModelId` set in the use-case registry.
-4. Update the hard-coded fallbacks, used only when an environment variable is missing: `llm-judge` and `evaluation` handlers, the research-assistant use case, and the `AcceleratorPrompt` construct default. `grep -rn "anthropic\." src` finds them.
+4. Update the hard-coded fallbacks, used only when an environment variable is missing: the `llm-judge` handler, the research-assistant use case, and the `AcceleratorPrompt` construct default. `grep -rn "anthropic\." src` finds them.
 5. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.
 
 Changing `embeddingModelId` is different: it invalidates every stored vector. See [Embedding model](#embedding-model).

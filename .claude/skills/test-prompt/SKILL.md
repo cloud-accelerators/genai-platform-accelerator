@@ -61,7 +61,16 @@ curl -X DELETE https://{API_ENDPOINT}/registry/hr-assistant-staging \
 ```
 
 **Option C — Golden dataset scoring of the new version:**
-The evaluation Lambda can't switch prompt versions, and if a dataset row has no `answer` it generates one without the use case's prompt. So run the golden questions against `hr-assistant-staging` (Option B), put each response in the row's `answer` field, upload the file to the `goldenDatasetS3Key` location and invoke `genai-accelerator-evaluation` — see the `golden-dataset` skill. Restore the original dataset afterwards so the nightly run isn't scoring staging answers.
+The evaluation asks a use case its golden questions with that use case's own prompt, so score the staging use case from Option B against the live one's dataset and compare:
+```bash
+aws s3 cp s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/eval/hr-assistant/golden-dataset.jsonl \
+  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/eval/hr-assistant-staging/golden-dataset.jsonl
+aws lambda invoke --cli-read-timeout 900 --function-name genai-accelerator-model-eval \
+  --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "hr-assistant-staging"}' staging.json
+aws lambda invoke --cli-read-timeout 900 --function-name genai-accelerator-model-eval \
+  --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "hr-assistant"}' live.json
+```
+Compare `ragasScores` in the two files (see the `golden-dataset` skill). Delete `eval/hr-assistant-staging/` with the staging entry, or the nightly run keeps evaluating it.
 
 ## Interpreting results
 
