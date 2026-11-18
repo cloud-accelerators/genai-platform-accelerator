@@ -23,7 +23,7 @@ Requests and responses are JSON. To see the API used from a browser, the two [ex
 | `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) | Any caller the use case is open to; for a pipeline, open to on every step too |
 | `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `pipeline`) | The caller who asked |
 | `GET` | `/registry` | [List the active use cases](#use-case-registry) | Any caller, for the use cases open to them; administrators get every one, with its full settings |
-| `POST` | `/registry` | Register a use case, or re-register a deregistered one | Administrators |
+| `POST` | `/registry` | Register a use case, or replace a deregistered one's settings | Administrators |
 | `GET` | `/registry/{useCaseId}` | Get a use case's settings | Any caller the use case is open to; administrators for any, with its full settings |
 | `PUT` | `/registry/{useCaseId}` | Change a use case's settings | Administrators |
 | `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) | Administrators |
@@ -149,7 +149,7 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 | `POST /registry` | The use case's fields (below) | `201` with the stored use case. `409` if an active use case has the same ID; a deregistered one is replaced |
 | `GET /registry/{useCaseId}` | — | `200` with the use case, or `404`, also when it isn't open to the caller, so its existence isn't confirmed |
 | `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active`, `pipeline`, `allowedGroups` or `allowedTools`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`. `409` if the use case doesn't exist. `useCaseId` can't be changed |
-| `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. The record stays, so `POST` can register it again |
+| `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. Nothing is deleted. `PUT /registry/{useCaseId}` with `{"active": true}` re-registers it with its settings; `POST` with the same ID registers it again with new settings, keeping its documents and conversations |
 | `POST /registry/{useCaseId}/deletion` | — | Deletes a deregistered use case and its data for good, in the background: `202` with the deletion's record (below). `404` if there's no such use case. `409` if it's still registered, if one of its reviews is still waiting for a reviewer (decide it, or let it time out, first), or if it's already being deleted. While it runs, and after it fails, the use case can't be changed or registered again (`409`); starting it again after a failure carries on where it stopped |
 | `GET /registry/{useCaseId}/deletion` | — | `200` with `deletions`, the use case's deletions, newest first, each with `deletionId`, `deletedUseCaseId`, `startedAt`, `requestedBy` and `requestedByName`, `status` (`RUNNING`, `COMPLETE` or `FAILED`, with `error`), `steps` (every step in order), `done` (those finished), `counts` (how much each removed), `index`, `backend` and `indexShared`. Kept after the ID is registered again |
 

@@ -136,7 +136,7 @@ The platform is a REST API. New use cases are data, registered at runtime; runti
 
 The flows are drawn as sequence diagrams in [Request flows](architecture/request-flows.md) (sync query, async query, human review) and [Data flows](architecture/data-flows.md) (ingestion, retrieval, nightly evaluation). In outline:
 
-**FR-Flow1 — Register a use case.** An administrator registers a use case through `POST /registry`; it's usable at once, with no deploy. Deregistering keeps the record, inactive, and it can be registered again.
+**FR-Flow1 — Register a use case.** An administrator registers a use case through `POST /registry`; it's usable at once, with no deploy. Deregistering keeps the record, inactive; re-registering it (`PUT` with `active: true`) restores it as it was.
 
 **FR-Flow2 — Add knowledge.** Documents uploaded to `documents/{useCaseId}/` in the knowledge bucket are chunked, embedded and indexed into the use case's backend, or synced into the Knowledge Base, with no other step.
 
