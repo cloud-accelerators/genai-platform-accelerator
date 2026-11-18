@@ -161,6 +161,8 @@ aws s3 cp ./golden-dataset.jsonl \
 
 The next nightly run uses it; run the evaluation by hand to see its scores at once.
 
+Deleting a use case for good deletes its dataset and any Bedrock Model Evaluation files with it, so a use case registered later with the same ID starts without one. Its scores stay in CloudWatch until they expire after 15 months ([removing a use case](../guides/building-use-cases.md#removing-a-use-case)).
+
 ### Moving from one dataset for the whole deployment
 
 Before per-use-case datasets, one file (`goldenDatasetS3Key`, default `eval/golden-dataset.jsonl`) was scored for the whole deployment, and that setting now stops `cdk synth` with an error. Delete it from `env.<env>.json`, and split the old file by use case into `eval/{useCaseId}/golden-dataset.jsonl`. Its rows' `useCaseId` field says which use case each belongs to. The old file is then unused; delete it when you're done.

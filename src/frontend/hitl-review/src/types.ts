@@ -153,8 +153,8 @@ export interface ReviewedAnswerPage {
 }
 
 /** The steps of deleting a use case for good, in order. */
-export const DELETION_STEPS = ['index', 'documents', 'correctionFiles', 'cache', 'conversations', 'ingestion',
-  'registry'] as const;
+export const DELETION_STEPS = ['index', 'documents', 'correctionFiles', 'evaluation', 'cache', 'conversations',
+  'ingestion', 'registry'] as const;
 
 /** A use case deleted for good, or being deleted: who did it, when, and how far it's got. */
 export interface Deletion {

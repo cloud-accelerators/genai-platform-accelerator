@@ -106,6 +106,11 @@ def _seed(deps, use_case: dict | None = None, review_status: str = "RESOLVED"):
     s3.put_object(Bucket="accelerator-knowledge-test", Key="documents/hr/a.txt", Body=b"x")
     s3.put_object(Bucket="accelerator-knowledge-test", Key="documents/legal/b.txt", Body=b"x")
     s3.put_object(Bucket="accelerator-feedback-test", Key="corrections/r1.json", Body=b"{}")
+    # Its evaluation files, and others' (one whose ID starts with this one's)
+    for key in ("eval/hr/golden-dataset.jsonl", "bedrock-eval-input/hr/202611181200/dataset.jsonl",
+                "bedrock-eval-results/hr/202611181200/output.jsonl",
+                "eval/hr-assistant/golden-dataset.jsonl", "eval/legal/golden-dataset.jsonl"):
+        s3.put_object(Bucket="accelerator-knowledge-test", Key=key, Body=b"{}")
 
 
 def _start(deps) -> dict:
@@ -173,7 +178,7 @@ def test_everything_the_use_case_kept_is_deleted_and_the_rest_is_left(deps):
     t, s3 = deps["tables"], deps["s3"]
     deps["store"].delete_index.assert_called_once_with("hr-index")
     assert [o["Key"] for o in s3.list_objects_v2(Bucket="accelerator-knowledge-test").get("Contents", [])] \
-        == ["documents/legal/b.txt"]
+        == ["documents/legal/b.txt", "eval/hr-assistant/golden-dataset.jsonl", "eval/legal/golden-dataset.jsonl"]
     assert "Contents" not in s3.list_objects_v2(Bucket="accelerator-feedback-test")
     assert [i["cacheKey"] for i in t["accelerator-semantic-cache"].scan()["Items"]] == ["c2"]
     assert {i["sessionId"] for i in t["accelerator-conversations"].scan()["Items"]} == {"s2"}
@@ -185,8 +190,8 @@ def test_everything_the_use_case_kept_is_deleted_and_the_rest_is_left(deps):
     assert t["accelerator-metrics"].scan()["Count"] == 1
     record = _registry(deps).get_item(Key={"useCaseId": deletion_id})["Item"]
     assert record["status"] == "COMPLETE" and record["done"] == [
-        "index", "documents", "correctionFiles", "cache", "conversations", "ingestion", "registry"]
-    assert record["counts"] == {"index": 1, "documents": 1, "correctionFiles": 1, "cache": 1,
+        "index", "documents", "correctionFiles", "evaluation", "cache", "conversations", "ingestion", "registry"]
+    assert record["counts"] == {"index": 1, "documents": 1, "correctionFiles": 1, "evaluation": 3, "cache": 1,
                                 "conversations": 1, "ingestion": 1}
     # The settings it had, for the record
     assert record["useCase"]["knowledgeIndexName"] == "hr-index"

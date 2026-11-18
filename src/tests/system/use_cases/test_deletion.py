@@ -1,8 +1,9 @@
-"""A deregistered use case is deleted for good: its documents, index and conversations go, and its ID can be reused.
+"""A deregistered use case is deleted for good: its documents, index, golden dataset and conversations go, and its ID can be reused.
 
-Uses system-test-delete, which the tests register every run: it gets a document
-and a conversation, is refused deletion while registered, is deregistered and
-deleted, and then must have nothing left but the record of its deletion. The
+Uses system-test-delete, which the tests register every run: it gets a document,
+a golden dataset and a conversation, is refused deletion while registered, is
+deregistered and deleted, and then must have nothing left but the record of its
+deletion. The
 next run registers it again, which checks the ID can be reused.
 """
 
@@ -12,16 +13,20 @@ import pytest
 
 USE_CASE = "system-test-delete"
 KEY = f"documents/{USE_CASE}/canteen-hours.txt"
+DATASET_KEY = f"eval/{USE_CASE}/golden-dataset.jsonl"
 FACT = "The Harbourline Logistics staff canteen opens at 07:15 and closes at 15:45."
 
 
 @pytest.fixture(scope="module")
 def used(deployment, api, test_use_cases, upload_and_ingest, tmp_path_factory) -> str:
-    """The use case with a document indexed and one conversation; returns the session ID."""
+    """The use case with a document indexed, a golden dataset and one conversation; returns the session ID."""
     path = tmp_path_factory.mktemp("delete") / "canteen-hours.txt"
     path.write_text(FACT + "\n")
     ingested = upload_and_ingest({"doc": (path, KEY)}).get("doc")
     assert ingested and ingested["status"] == "COMPLETE", ingested
+    deployment.session.client("s3").put_object(
+        Bucket=deployment.outputs["KnowledgeBucketName"], Key=DATASET_KEY,
+        Body=b'{"question": "When does the canteen open?", "ground_truth": "At 07:15."}\n')
     status, body = api.call("POST", f"/query?useCaseId={USE_CASE}", {"query": "When does the canteen open?"})
     assert status == 200, body
     return body["sessionId"]
@@ -51,11 +56,13 @@ def test_a_deregistered_use_case_is_deleted_with_its_data(deployment, api, used)
     assert deletion.get("status") == "COMPLETE", deletion
     assert deletion["counts"]["documents"] >= 1 and deletion["counts"]["conversations"] >= 1, deletion
 
-    # Gone: the use case, its documents, its index and its conversation
+    # Gone: the use case, its documents, its golden dataset, its index and its conversation
     assert api.call("GET", f"/registry/{USE_CASE}")[0] == 404
-    listed = deployment.session.client("s3").list_objects_v2(
-        Bucket=deployment.outputs["KnowledgeBucketName"], Prefix=f"documents/{USE_CASE}/")
-    assert listed.get("KeyCount", 0) == 0, listed.get("Contents")
+    s3, bucket = deployment.session.client("s3"), deployment.outputs["KnowledgeBucketName"]
+    for prefix in (f"documents/{USE_CASE}/", f"eval/{USE_CASE}/"):
+        listed = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
+        assert listed.get("KeyCount", 0) == 0, listed.get("Contents")
+    assert deletion["counts"]["evaluation"] >= 1, deletion
     if deployment.config.get("vectorStoreBackend", "s3vectors") == "s3vectors":
         indexes = deployment.session.client("s3vectors").list_indexes(
             vectorBucketName=deployment.names.vector_bucket)["indexes"]

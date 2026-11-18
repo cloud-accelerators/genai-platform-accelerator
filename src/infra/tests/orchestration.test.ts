@@ -255,6 +255,17 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    test('the use case deletion Lambda can list and delete its golden dataset and evaluation files', () => {
+      const statements = statementsFor('accelerator-use-case-deletion');
+      const deletes = JSON.stringify(statements.filter(s => JSON.stringify(s.Action).includes('s3:DeleteObject')));
+      for (const folder of ['/documents/*', '/eval/*', '/bedrock-eval-input/*', '/bedrock-eval-results/*']) {
+        expect(deletes).toContain(folder);
+      }
+      const listing = statements.find(s => ([] as string[]).concat(s.Action).includes('s3:ListBucket')) as any;
+      expect(listing.Condition).toEqual({ StringLike: { 's3:prefix': [
+        'documents/*', 'eval/*', 'bedrock-eval-input/*', 'bedrock-eval-results/*'] } });
+    });
+
     test('only the use case deletion Lambda can delete a whole index', () => {
       const withDeleteIndex = Object.values(template.findResources('AWS::IAM::Policy'))
         .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('s3vectors:DeleteIndex'))
