@@ -129,8 +129,17 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 
 ### When a model is retiring
 
+**Keep a tested spare on the list.** With `allowedModelIds` set, AppConfig can only switch to models that were deployed on the list, because IAM grants nothing else. Keep at least one tested replacement for the answer model and one for the judge in `allowedModelIds`, so that in an emergency you can switch to it in AppConfig within about 15 seconds instead of waiting for a deploy. Widening the list takes a config change and a deploy of the Knowledge, Orchestration, Observability and UseCases stacks, roughly 15–25 minutes with an IAM approval prompt. That's fine for a planned retirement, but too slow in an emergency. If your Landing Zone's SCPs only allow approved models, get the replacement approved before you need it.
+
+**If a model has already retired:**
+
+- **A use case that names it as its own `modelId` or `fallbackModelId`** fails every request: a retired model's errors (`ValidationException`, `ResourceNotFoundException`) aren't retried on the fallback, because they also mean a wrong setting. As the first step, remove the model from `allowedModelIds` in AppConfig. That takes effect within about 15 seconds, and the router then answers those use cases with the standard models. Then fix the use cases in the admin console, and the list in `env.<env>.json`.
+- **A standard model** (`activeModel`, `fallbackModel`, `judgeModel` or `judgeFallbackModel`): switch it in AppConfig to a spare on the deployed list ([moving traffic off a model](circuit-breaker-failover.md#moving-traffic-off-a-model-by-hand)), then make the change in `env.<env>.json` and deploy.
+
+**Planned replacement:**
+
 1. Pick a replacement from [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html). Check it has a profile for your geography (`eu.` for EU data residency) and supports the Converse API and Guardrails.
-2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and replace the model in `allowedModelIds`, and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
+2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and replace the model in `allowedModelIds` (synth fails if a model setting isn't on it), and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
 3. Update per-use-case overrides: any `modelId` or `fallbackModelId` set in the use-case registry.
 4. Update the hard-coded fallbacks, used only when an environment variable is missing: `llm-judge` and `evaluation` handlers, the research-assistant use case, and the `AcceleratorPrompt` construct default. `grep -rn "anthropic\." src` finds them.
 5. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.

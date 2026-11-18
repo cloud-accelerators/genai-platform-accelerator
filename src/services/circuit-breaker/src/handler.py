@@ -10,6 +10,9 @@ standard models, never switched here. Whether a model has failed too often is
 checked where each request's models are chosen (choose_models in the shared utils),
 so it works for a use case's own models and the judge's too. A key missing from
 AppConfig, such as one added since the flags were last deployed, gets its default.
+With allowedModelIds deployed, a model flag or override naming a model outside it
+gets its deploy-time value instead (within_deployed_models), since IAM would
+refuse every call to it.
 """
 
 import json
@@ -21,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 import boto3
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import logger, metrics, tracer
+from utils import logger, metrics, tracer, within_deployed_models
 
 _appconfig  = boto3.client("appconfigdata")
 _session_token: str | None  = None
@@ -94,7 +97,8 @@ def _get_flags() -> dict:
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
-    flags = {**_default_flags(), **_get_flags()}
+    # A model the deployment didn't allow (IAM wouldn't let it be called) is never handed on
+    flags = within_deployed_models({**_default_flags(), **_get_flags()})
 
     if not flags.get("enableAI", True):
         metrics.add_metric("CircuitBreakerOpen", MetricUnit.Count, 1)

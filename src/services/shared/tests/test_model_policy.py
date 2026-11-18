@@ -111,3 +111,39 @@ class TestResolveModels:
 def test_override_model_leaves_a_model_without_a_replacement(overrides):
     from utils import override_model
     assert override_model("standard", {"modelOverrides": overrides}) == "standard"
+
+
+class TestWithinDeployedModels:
+    DEPLOYED = '["main", "main-fallback", "judge", "spare"]'
+
+    @pytest.fixture(autouse=True)
+    def _deployed(self, monkeypatch):
+        monkeypatch.setenv("ALLOWED_MODEL_IDS", self.DEPLOYED)
+        monkeypatch.setenv("BEDROCK_MODEL_ID", "main")
+        monkeypatch.setenv("FALLBACK_MODEL_ID", "main-fallback")
+        monkeypatch.setenv("JUDGE_MODEL_ID", "judge")
+        monkeypatch.delenv("JUDGE_FALLBACK_MODEL_ID", raising=False)
+
+    def test_a_switch_to_a_deployed_model_is_kept(self):
+        from utils import within_deployed_models
+        assert within_deployed_models({"activeModel": "spare"})["activeModel"] == "spare"
+
+    def test_a_model_that_wasnt_deployed_gets_the_deploy_time_value(self):
+        from utils import within_deployed_models
+        with patch("utils.logger.warning") as warning:
+            flags = within_deployed_models({"activeModel": "typo", "judgeModel": "unapproved",
+                                            "judgeFallbackModel": "unapproved", "enableAI": True})
+        assert (flags["activeModel"], flags["judgeModel"], flags["judgeFallbackModel"]) == ("main", "judge", "main")
+        assert flags["enableAI"] is True
+        assert warning.call_args.args[0] == "model_flag_not_deployed"
+
+    def test_an_override_to_a_model_that_wasnt_deployed_is_dropped(self):
+        from utils import within_deployed_models
+        flags = within_deployed_models({"modelOverrides": {"main": "spare", "judge": "unapproved"}})
+        assert flags["modelOverrides"] == {"main": "spare"}
+
+    def test_without_a_deployed_list_the_flags_are_unchanged(self, monkeypatch):
+        from utils import within_deployed_models
+        monkeypatch.delenv("ALLOWED_MODEL_IDS")
+        flags = {"activeModel": "anything", "modelOverrides": {"a": "b"}}
+        assert within_deployed_models(flags) == flags

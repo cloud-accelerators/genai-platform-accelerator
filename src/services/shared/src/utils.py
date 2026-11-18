@@ -10,6 +10,7 @@ Provides:
   get_model_failure_count    — a model's failures in the last 15 minutes
   resolve_models             — a use case's model pair: its own if allowed, any override, then the circuit
   allowed_model_ids          — the models use cases may name (allowedModelIds), or None for any
+  within_deployed_models     — AppConfig model flags limited to the deployed allowed list (IAM's)
   invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error, a throttle is retried
   invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
   write_audit_record         — per-request audit record (90-day expiry)
@@ -412,6 +413,47 @@ def _deployed_allowed_model_ids() -> list[str]:
         logger.warning("allowed_model_ids_unreadable")
         return []
     return [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else []
+
+
+# Each AppConfig model flag, and the deploy-time setting it falls back to
+_MODEL_FLAG_SETTINGS = {
+    "activeModel":        "BEDROCK_MODEL_ID",
+    "fallbackModel":      "FALLBACK_MODEL_ID",
+    "judgeModel":         "JUDGE_MODEL_ID",
+    "judgeFallbackModel": "JUDGE_FALLBACK_MODEL_ID",
+}
+
+
+def within_deployed_models(flags: dict) -> dict:
+    """The AppConfig flags with every model they name limited to the deployed allowed list.
+
+    With ALLOWED_MODEL_IDS deployed, IAM grants only those models, so a model
+    flag (activeModel, fallbackModel, judgeModel, judgeFallbackModel) naming
+    another would make every call using it fail. Such a flag gets its
+    deploy-time value instead, and a modelOverrides entry whose replacement
+    wasn't deployed is dropped, each with a warning. AppConfig can then switch
+    between deployed models at once, but a typo or an unapproved model can't
+    take the platform down. Without a deployed list, the flags are unchanged.
+    """
+    deployed = set(_deployed_allowed_model_ids())
+    if not deployed:
+        return flags
+    checked = dict(flags)
+    for flag, setting in _MODEL_FLAG_SETTINGS.items():
+        model = checked.get(flag)
+        if model and model not in deployed:
+            replacement = os.environ.get(setting) or (
+                os.environ.get("BEDROCK_MODEL_ID", "") if flag == "judgeFallbackModel" else "")
+            logger.warning("model_flag_not_deployed", extra=dict(flag=flag, model=model, used=replacement))
+            checked[flag] = replacement
+    overrides = checked.get("modelOverrides")
+    if isinstance(overrides, dict):
+        kept = {k: v for k, v in overrides.items() if v in deployed}
+        if len(kept) != len(overrides):
+            logger.warning("model_overrides_not_deployed", extra=dict(
+                dropped={k: v for k, v in overrides.items() if k not in kept}))
+        checked["modelOverrides"] = kept
+    return checked
 
 
 def allowed_model_ids(flags: dict) -> frozenset[str] | None:
