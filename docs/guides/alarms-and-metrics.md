@@ -75,4 +75,4 @@ Review requests and outcomes aren't operator alerts: they go to `hitlNotificatio
 
 ## CloudWatch dashboard
 
-The Observability stack also creates a CloudWatch dashboard, `<appName>-platform-health`: graphs of the platform's health, such as cache hits, human review escalations, judge failures, latency, token use and errors, with the judge score and chunks indexed per use case. Open it from **Dashboards** in the CloudWatch console, or from the Observability stack's `DashboardUrl` output. The alarms above don't depend on it.
+The Observability stack also creates a CloudWatch dashboard, `<appName>-platform-health`: graphs of the platform's health, such as cache hits, human review escalations, judge failures, latency, token use and errors, with the judge score and chunks indexed per use case, and the nightly evaluation: how many use cases it evaluated and how many simple-rag use cases have no golden dataset (`EvaluationRunsStarted` and `UseCasesWithoutGoldenDataset`), and faithfulness per use case. Open it from **Dashboards** in the CloudWatch console, or from the Observability stack's `DashboardUrl` output. The alarms above don't depend on it.

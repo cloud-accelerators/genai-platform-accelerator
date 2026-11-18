@@ -385,5 +385,13 @@ describe('AcceleratorObservabilityStack', () => {
       expect(body).toContain('{GenAIAccelerator,UseCaseId,service}');
       expect(body).not.toContain('{GenAIAccelerator,UseCaseId}');
     });
+
+    it('shows how many use cases have no golden dataset, and evaluation scores per use case', () => {
+      const [dashboard] = Object.values(template.findResources('AWS::CloudWatch::Dashboard'));
+      const body = JSON.stringify(dashboard.Properties.DashboardBody);
+      expect(body).toContain('UseCasesWithoutGoldenDataset');
+      expect(body).toContain('EvaluationRunsStarted');
+      expect(body).toContain('{GenAIAccelerator/Evaluation,Environment,UseCaseId}');
+    });
   });
 });

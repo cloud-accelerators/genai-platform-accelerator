@@ -369,13 +369,34 @@ def test_nightly_run_starts_one_run_per_use_case_it_can_evaluate():
          patch("handler.registered_use_cases", return_value=registry), \
          patch("handler._lambda_client", lam):
         result = handler.handler({"version": "0", "source": "aws.events"}, _ctx())
-    assert result == {"status": "started", "useCases": ["hr-assistant"],
-                      "notEvaluated": ["research-assistant"], "datasetsWithoutUseCase": ["old-use-case"]}
+    assert result == {"status": "started", "useCases": ["hr-assistant"], "notEvaluated": ["research-assistant"],
+                      "withoutDataset": ["no-dataset"], "datasetsWithoutUseCase": ["old-use-case"]}
     lam.invoke.assert_called_once()
     call = lam.invoke.call_args.kwargs
     assert call["InvocationType"] == "Event"
     assert call["FunctionName"] == _ctx().invoked_function_arn
     assert json.loads(call["Payload"]) == {"useCaseId": "hr-assistant"}
+
+
+def test_nightly_run_counts_use_cases_left_unmonitored_for_want_of_a_dataset():
+    import handler
+    s3 = MagicMock()
+    s3.get_paginator.return_value.paginate.return_value = [{"Contents": []}]
+    registry = [
+        {"useCaseId": "hr-assistant", "runtime": "simple-rag", "active": True},
+        {"useCaseId": "legal-review", "active": True},                       # simple-rag by default
+        {"useCaseId": "research-assistant", "runtime": "strands", "active": True},
+        {"useCaseId": "retired", "runtime": "simple-rag", "active": False},
+    ]
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.registered_use_cases", return_value=registry), \
+         patch("handler._lambda_client", MagicMock()), \
+         patch.object(handler.metrics, "add_metric") as add_metric:
+        result = handler.start_nightly_run("arn:fn")
+    # Agents can't be evaluated yet, so they aren't counted as missing a dataset
+    assert result["withoutDataset"] == ["hr-assistant", "legal-review"]
+    add_metric.assert_any_call("UseCasesWithoutGoldenDataset", handler.MetricUnit.Count, 2)
+    add_metric.assert_any_call("EvaluationRunsStarted", handler.MetricUnit.Count, 0)
 
 
 def test_disabled_mode_does_nothing(monkeypatch):

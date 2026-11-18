@@ -154,7 +154,7 @@ Until someone is in an administrator group, no one can register or change use ca
 
 ### The golden dataset
 
-The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. A use case without one isn't evaluated, and with none at all the evaluation alarms show OK, so upload one for each use case that matters. To try it, the sample has questions for the example `hr-assistant` use case:
+The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for you, and a teardown deletes them with the knowledge bucket. To try it, the sample has questions for the example `hr-assistant` use case:
 
 ```bash
 aws s3 cp src/eval/hr-assistant/golden-dataset.jsonl s3://YOUR_KNOWLEDGE_BUCKET/eval/hr-assistant/golden-dataset.jsonl --region YOUR_REGION
