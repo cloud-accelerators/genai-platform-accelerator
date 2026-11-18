@@ -117,11 +117,21 @@ Each vector is stored with filterable and non-filterable metadata:
 
 | Category | Keys |
 |---|---|
-| Filterable (≤2 KB/vector) | `documentId`, `useCaseId`, `source` |
+| Filterable (≤2 KB/vector) | `documentId`, `useCaseId`, `source`, `embeddingModel` |
 | Non-filterable (10 keys/index) | `text`, `title`, `chunkType`, `parentId`, `sectionIdx`, `childIdx`, `chunkIndex`, `ingestedAt` |
 
 Filterable fields enable the stale-chunk fallback filter. Non-filterable fields
 hold large text content that would otherwise consume the 2 KB filterable budget.
+
+**Update (18-11-2026):** each vector also records `embeddingModel`, the model that
+made it, in S3 Vectors and OpenSearch Serverless alike, and every search filters
+to the current model's vectors, or untagged ones stored before the tag existed.
+Two models' vectors are then never compared, even at the same vector size
+(Titan Text v2 and Cohere v3 are both 1,024), which would give meaningless
+matches without an error. A per-vector tag was chosen over a record per index
+because it needs no extra table, stays with the data and goes when the index is
+deleted. Changing the model means deleting the indexes and re-ingesting (model
+access runbook, Changing the embedding model).
 
 ---
 

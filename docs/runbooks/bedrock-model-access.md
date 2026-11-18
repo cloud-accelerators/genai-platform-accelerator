@@ -183,9 +183,34 @@ If you receive `ValidationException` ("on-demand throughput isn't supported") or
 
 ## Embedding model
 
-The Accelerator uses `amazon.titan-embed-text-v2:0` for semantic cache and ingestion embeddings. Amazon models are enabled by default and need no Marketplace subscription or use-case form.
+The Accelerator uses `amazon.titan-embed-text-v2:0` for semantic cache and ingestion embeddings. Amazon models are enabled by default and need no Marketplace subscription or use-case form. `embeddingModelId` can also be Titan Text Embeddings v1, or Cohere Embed English or Multilingual v3; synth fails on any other, because the platform has to speak each model's request format. A Cohere model needs enabling once, like any third-party model ([First-time model access](#first-time-model-access)).
 
-If the embedding model ID in config changes (e.g. because the model is being retired), **all existing cache entries and vector store embeddings become incompatible**. Clear the semantic cache and re-ingest all knowledge base documents before using the new model.
+**Vectors from two models are never compared.** Every vector in S3 Vectors or OpenSearch Serverless, reviewed answers included, and every cached answer, records the model that made it, and searches only compare with the current model's. Vectors and cached answers stored before this was recorded (before 18-11-2026) count as the current model's. So a model change can't give meaningless matches, but a document isn't found again until it's been re-ingested with the new model. A Bedrock Knowledge Base embeds documents itself, with the model it was created with.
+
+### Changing the embedding model
+
+Plan a window: from the deploy until each document is re-ingested, retrieval doesn't find it.
+
+1. Change `embeddingModelId` in `env.<env>.json` (it's granted in IAM whatever `allowedModelIds` says, so it needn't be listed there) and deploy the Knowledge, Orchestration and Observability stacks, and Foundation too if the stack created your Knowledge Base.
+2. **Delete each vector index**, so it's created again at the new model's vector size with its first document. An index's vector size is fixed, so this is needed when the size changes, and it also removes vectors stored before they were tagged, which would otherwise count as the new model's. For S3 Vectors (use your `appName` if it isn't the default; leave out `genai-accelerator-bedrock-kb`, the Knowledge Base's index):
+
+   ```bash
+   B=$(aws s3vectors list-vector-buckets --query "vectorBuckets[?starts_with(vectorBucketName,'genai-accelerator-vectors')].vectorBucketName | [0]" --output text)
+   aws s3vectors list-indexes --vector-bucket-name $B --query "indexes[].indexName" --output text
+   aws s3vectors delete-index --vector-bucket-name $B --index-name hr-assistant
+   ```
+
+   Run the last command for each index listed. For OpenSearch Serverless, delete each index from the collection's dashboard or with `DELETE /<index>`.
+3. **Re-ingest the documents** by copying them onto themselves, which starts ingestion for each:
+
+   ```bash
+   aws s3 cp s3://genai-accelerator-knowledge-{account}-{region}/documents/ s3://genai-accelerator-knowledge-{account}-{region}/documents/ --recursive --metadata-directive REPLACE
+   ```
+
+4. **Re-index the reviewed answers** the same way ([feedback loop](feedback-loop-failures.md#verifying-a-correction-was-indexed)).
+5. **Cached answers** need nothing: those stored with the old model never match, and they expire within `semanticCacheTtlSeconds`.
+
+For the Knowledge Base the stack creates, a model with a different vector size also needs a new index: add the model to `EMBEDDING_DIMENSIONS` in `src/infra/lib/config.ts` if it isn't there, and redeploy Foundation.
 
 ---
 

@@ -63,6 +63,7 @@ from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from botocore.exceptions import ClientError
 from utils import (
+    DOCUMENT,
     INGESTED_FILE_TYPES,
     document_id,
     get_dynamodb_resource,
@@ -607,7 +608,7 @@ def ingest_document(bucket: str, key: str,
             if not chunk_text:
                 continue
 
-            embedding = get_embedding(chunk_text)
+            embedding = get_embedding(chunk_text, DOCUMENT)
             chunk_id  = f"{doc_id}-{i}"
             doc       = {
                 "text":         chunk_text,

@@ -193,22 +193,7 @@ Removal events and uploads go through the same queue and can be handled out of o
 
 ## Embedding model changed
 
-If `embeddingModelId` was changed in config since documents were last ingested, existing vectors are incompatible with new query embeddings — search quality will be zero even though the documents appear indexed. This requires full re-ingestion: copy the documents out, delete them (which deletes their old chunks), and upload them again.
-
-```bash
-aws s3 sync \
-  s3://genai-accelerator-knowledge-{account}-{region}/documents/ \
-  /tmp/knowledge-backup/
-
-aws s3 rm \
-  s3://genai-accelerator-knowledge-{account}-{region}/documents/ --recursive
-
-aws s3 sync \
-  /tmp/knowledge-backup/ \
-  s3://genai-accelerator-knowledge-{account}-{region}/documents/
-```
-
-For the Knowledge Base the stack creates, a model with a different vector size also needs a new index, which means redeploying Foundation after updating `EMBEDDING_DIMENSIONS` in `foundation.ts`.
+If `embeddingModelId` was changed in config since documents were last ingested, searches don't find them: each vector records the model that made it, and searches only compare with the current model's, so a document's old chunks are skipped until it's re-ingested. Writes to an index can also fail with a dimension error when the new model's vectors are a different size. Follow [Changing the embedding model](bedrock-model-access.md#changing-the-embedding-model): delete the indexes, then re-ingest the documents and the reviewed answers.
 
 > **Warning:** do not change `embeddingModelId` in production without planning a full re-ingestion window. All retrieval will be degraded until it completes.
 

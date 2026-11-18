@@ -79,11 +79,14 @@ def test_index_is_checked_once_per_container(store):
 
 def test_existing_index_is_fine(store):
     s, request = store
-    request.side_effect = [_http_error(400, b'{"error":{"type":"resource_already_exists_exception"}}'), {}]
+    request.side_effect = [_http_error(400, b'{"error":{"type":"resource_already_exists_exception"}}'), {}, {}]
 
     s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
 
-    assert request.call_args_list[1].args[1] == "/hr-assistant/_doc/doc-0"
+    # An index created before chunks were tagged gets the tag's keyword mapping
+    assert request.call_args_list[1].args[1:] == (
+        "/hr-assistant/_mapping", {"properties": {"embeddingModel": {"type": "keyword"}}})
+    assert request.call_args_list[2].args[1] == "/hr-assistant/_doc/doc-0"
 
 
 def test_other_create_errors_propagate(store):
@@ -119,3 +122,24 @@ def test_other_delete_errors_propagate(store):
 
     with pytest.raises(HTTPError):
         s.delete_by_document("hr-assistant", "doc")
+
+
+# ── Tagging chunks with their embedding model ────────────────────────────────
+
+def test_each_chunk_is_tagged_with_its_embedding_model(store, monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
+    s, request = store
+    s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4, "text": "x"})
+    assert request.call_args.args[2]["embeddingModel"] == "amazon.titan-embed-text-v2:0"
+
+
+def test_a_search_compares_only_with_the_same_models_chunks_or_untagged_ones(store, monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
+    s, request = store
+    request.return_value = {"hits": {"hits": []}}
+    s.query("hr-assistant", [0.1] * 4, 5)
+    knn = request.call_args.args[2]["query"]["knn"]["embedding"]
+    assert knn["filter"] == {"bool": {"should": [
+        {"term": {"embeddingModel": "amazon.titan-embed-text-v2:0"}},
+        {"bool": {"must_not": {"exists": {"field": "embeddingModel"}}}},
+    ]}}

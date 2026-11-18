@@ -5,7 +5,7 @@ Provides:
   logger / tracer / metrics  — Powertools singletons
   invoke_model               — Bedrock Converse API (sync); retries once on the fallback model
   invoke_model_stream        — Bedrock streaming (yields chunks); same failover behaviour
-  get_embedding              — Titan embedding
+  get_embedding              — an embedding, in the Titan or Cohere v3 format; DOCUMENT or QUERY
   choose_models              — the model pair to call, after checking each model's failures (the circuit)
   get_model_failure_count    — a model's failures in the last 15 minutes
   resolve_models             — a use case's model pair: its own if allowed, any override, then the circuit
@@ -774,19 +774,53 @@ def invoke_model_stream(
 
 
 # ── Embeddings ────────────────────────────────────────────────────────────────
+# What a text is embedded as: a document (a chunk, a reviewed answer) or a query
+# (a question, or one compared with cached questions). Cohere embeds the two
+# differently so that queries find documents; Titan embeds both the same way.
+DOCUMENT = "document"
+QUERY = "query"
+
+
+def embedding_model_id() -> str:
+    """The deployment's embedding model. Every stored vector is tagged with it (embeddingModel)."""
+    return os.environ["EMBEDDING_MODEL_ID"]
+
+
+def _embedding_family(model_id: str) -> str:
+    """Titan or Cohere, from the model ID, with any inference profile prefix removed."""
+    base = re.sub(r"^(us|us-gov|eu|apac|jp|au|ca|global)\.", "", model_id)
+    if base.startswith("amazon.titan-embed-text"):
+        return "titan"
+    if base.startswith("cohere.embed-") and base.endswith("-v3"):
+        return "cohere"
+    raise ValueError(f"Embedding model {model_id} isn't supported: use a Titan Text Embeddings "
+                     "or Cohere Embed v3 model (see docs/configuration.md, Models)")
+
+
 @tracer.capture_method
-def get_embedding(text: str) -> list[float]:
-    client   = get_bedrock_client()
-    model_id = os.environ["EMBEDDING_MODEL_ID"]
-    response = client.invoke_model(
-        modelId=model_id,
-        # Titan Embed Text v2 limit is 8192 tokens; 8000 chars is a conservative
-        # proxy (tokens can't be counted cheaply without the tokeniser).
-        body=json.dumps({"inputText": text[:8000]}),
-        contentType="application/json",
-        accept="application/json",
+def get_embedding(text: str, purpose: str = QUERY) -> list[float]:
+    """The embedding of a text, in the request and response format of EMBEDDING_MODEL_ID.
+
+    Pass purpose=DOCUMENT for text that's stored and searched (chunks, reviewed
+    answers), and leave the default QUERY for text compared with them (questions,
+    and the questions in the semantic cache, which are compared with each other).
+    """
+    model_id = embedding_model_id()
+    if _embedding_family(model_id) == "cohere":
+        # Cohere v3 takes at most 2,048 characters per text, and cuts it to its
+        # token limit from the end
+        body = {"texts": [text[:2048]], "truncate": "END",
+                "input_type": "search_document" if purpose == DOCUMENT else "search_query"}
+    else:
+        # Titan Text Embeddings v2 takes 8,192 tokens; 8,000 characters is a
+        # conservative proxy (tokens can't be counted cheaply without the tokeniser)
+        body = {"inputText": text[:8000]}
+    response = get_bedrock_client().invoke_model(
+        modelId=model_id, body=json.dumps(body),
+        contentType="application/json", accept="application/json",
     )
-    return json.loads(response["body"].read())["embedding"]
+    result = json.loads(response["body"].read())
+    return result["embeddings"][0] if "embeddings" in result else result["embedding"]
 
 
 # ── Conversation Store ────────────────────────────────────────────────────────
@@ -1288,6 +1322,7 @@ def opensearch_index_body(dimension: int) -> dict:
             "page":        {"type": "integer"},
             "ingestedAt":  {"type": "date"},
             "isCorrected": {"type": "boolean"},
+            "embeddingModel": {"type": "keyword"},
         }},
     }
 
@@ -1330,11 +1365,18 @@ class OpenSearchVectorStore(VectorStore):
             # 400 resource_already_exists_exception: created earlier or by another writer
             if exc.code != 400 or b"resource_already_exists" not in exc.read():
                 raise
+            # An index created before chunks were tagged with their embedding model
+            # needs the tag as a keyword, or dynamic mapping would make it text
+            try:
+                self._request("PUT", f"/{index_name}/_mapping",
+                              {"properties": {"embeddingModel": {"type": "keyword"}}})
+            except HTTPError:
+                logger.warning("opensearch_embedding_model_mapping_failed", extra=dict(index=index_name))
         self._ready_indexes.add(index_name)
 
     def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
         self._ensure_index(index_name, len(doc["embedding"]))
-        self._request("PUT", f"/{index_name}/_doc/{chunk_id}", doc)
+        self._request("PUT", f"/{index_name}/_doc/{chunk_id}", {**doc, "embeddingModel": embedding_model_id()})
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:
@@ -1353,7 +1395,15 @@ class OpenSearchVectorStore(VectorStore):
               top_k: int) -> tuple[list[dict], list[str]]:
         response = self._request("POST", f"/{index_name}/_search", {
             "size": top_k,
-            "query": {"knn": {"embedding": {"vector": query_vector, "k": top_k}}},
+            "query": {"knn": {"embedding": {
+                "vector": query_vector, "k": top_k,
+                # Never compare with another embedding model's vectors; chunks
+                # indexed before they were tagged count as the current model's
+                "filter": {"bool": {"should": [
+                    {"term": {"embeddingModel": embedding_model_id()}},
+                    {"bool": {"must_not": {"exists": {"field": "embeddingModel"}}}},
+                ]}},
+            }}},
             "_source": ["text", "source", "title", "page"],
         })
         chunks, sources = [], []
@@ -1380,7 +1430,7 @@ class S3VectorStore(VectorStore):
     to a named S3 Vectors index inside that bucket, created lazily on first write.
 
     Metadata layout:
-      Filterable (≤2 KB/vector):  documentId, useCaseId, source
+      Filterable (≤2 KB/vector):  documentId, useCaseId, source, embeddingModel
       Non-filterable (10 keys):   text, title, chunkType, parentId, sectionIdx,
                                   childIdx, chunkIndex, ingestedAt
 
@@ -1448,6 +1498,8 @@ class S3VectorStore(VectorStore):
             "documentId": doc.get("documentId", ""),
             "useCaseId":  doc.get("useCaseId", ""),
             "source":     str(doc.get("source", ""))[:200],
+            # Searches only compare with vectors from the same embedding model
+            "embeddingModel": embedding_model_id(),
         }
         non_filterable = {
             k: doc[k] for k in self._NON_FILTERABLE_KEYS if k in doc
@@ -1526,6 +1578,10 @@ class S3VectorStore(VectorStore):
                 topK=min(top_k, 100),  # S3 Vectors hard limit
                 returnMetadata=True,
                 returnDistance=True,
+                # Never compare with another embedding model's vectors; chunks
+                # indexed before they were tagged count as the current model's
+                filter={"$or": [{"embeddingModel": {"$eq": embedding_model_id()}},
+                                {"embeddingModel": {"$exists": False}}]},
             )
         except Exception as exc:
             # The index is created with its first document, so a use case with no

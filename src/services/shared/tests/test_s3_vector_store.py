@@ -146,3 +146,24 @@ def test_query_logs_other_errors_with_the_index():
     with patch("utils.logger") as logger:
         assert store.query("hr-assistant", [0.1] * 1024, 5) == ([], [])
     logger.exception.assert_called_once_with("s3vectors_query_error", extra={"index": "hr-assistant"})
+
+
+# ── Tagging vectors with their embedding model ───────────────────────────────
+
+def test_each_vector_is_tagged_with_its_embedding_model(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
+    store, client = _store(index_exists=True)
+    store.index_chunk("hr-policies", "chunk-1", {"embedding": [0.1] * 1024, "text": "x"})
+    metadata = client.put_vectors.call_args.kwargs["vectors"][0]["metadata"]
+    assert metadata["embeddingModel"] == "amazon.titan-embed-text-v2:0"
+
+
+def test_a_search_compares_only_with_the_same_models_vectors_or_untagged_ones(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
+    store, client = _store(index_exists=True)
+    client.query_vectors.return_value = {"vectors": []}
+    store.query("hr-policies", [0.1] * 1024, 5)
+    assert client.query_vectors.call_args.kwargs["filter"] == {"$or": [
+        {"embeddingModel": {"$eq": "amazon.titan-embed-text-v2:0"}},
+        {"embeddingModel": {"$exists": False}},
+    ]}
