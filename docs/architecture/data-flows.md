@@ -179,4 +179,4 @@ flowchart LR
     CW -->|alarm| SNS
 ```
 
-The sample golden dataset in `src/eval/golden-dataset.jsonl` has 6 questions for hr-assistant, each answered by the sample HR policy; deployments upload one per use case to `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket.
+The sample golden dataset in `src/eval/hr-assistant/golden-dataset.jsonl` has 6 questions for hr-assistant, each answered by the sample HR policy; deployments upload one per use case to `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket.
