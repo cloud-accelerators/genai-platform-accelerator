@@ -193,6 +193,15 @@ describe('AcceleratorObservabilityStack', () => {
       }
     });
 
+    it('can save each run\'s result beside the dataset, and nothing else', () => {
+      const puts = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter((p: any) => JSON.stringify(p.Properties.Roles).includes('ModelEvalFn'))
+        .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+        .filter((s: any) => JSON.stringify(s.Action).includes('s3:PutObject'));
+      expect(puts).toHaveLength(1);
+      expect(JSON.stringify(puts[0].Resource)).toContain('/eval/*/last-result.json');
+    });
+
     it("doesn't repeat a failed run, and alarms on it instead", () => {
       template.hasResourceProperties('AWS::Lambda::EventInvokeConfig', { MaximumRetryAttempts: 0 });
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {

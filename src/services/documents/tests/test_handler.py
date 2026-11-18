@@ -352,3 +352,132 @@ def test_a_record_without_an_etag_is_current_within_two_seconds_of_the_upload(aw
         "ingestedAt": (modified - timedelta(seconds=1)).isoformat(), "chunksIndexed": 3})
     _, body = _call(_event())
     assert body["documents"][0]["status"] == "COMPLETE"
+
+
+# ── Golden dataset ───────────────────────────────────────────────────────────
+DATASET = "/registry/{useCaseId}/golden-dataset"
+GOOD = (b'{"question": "How many days of leave?", "ground_truth": "25 days."}\n'
+        b'{"question": "When is the canteen open?", "ground_truth": "07:15 to 15:45.", "contexts": ["It opens at 07:15."]}\n')
+
+
+def _upload(s3, body: bytes, use_case: str = "hr"):
+    s3.put_object(Bucket=BUCKET, Key=f"eval/{use_case}/upload.jsonl", Body=body)
+
+
+def test_a_use_case_without_a_dataset_shows_none(aws):
+    status, body = _call(_event(resource=DATASET))
+    assert status == 200
+    assert body["dataset"] is None and body["lastEvaluation"] is None
+    assert body["evaluable"] is True and body["maxQuestions"] == 50
+
+
+def test_upload_url_is_signed_for_the_staging_file(aws):
+    status, body = _call(_event("POST", resource=DATASET, body={"size": len(GOOD)}))
+    assert status == 201
+    parsed = urlparse(body["uploadUrl"])
+    assert parsed.path.endswith("/eval/hr/upload.jsonl")
+    assert body["headers"] == {"Content-Type": "application/jsonl"}
+
+
+@pytest.mark.parametrize("size", [0, 2 * 1024 * 1024, "10", True])
+def test_upload_url_refuses_a_wrong_size(aws, size):
+    assert _call(_event("POST", resource=DATASET, body={"size": size}))[0] == 400
+
+
+def test_a_good_upload_becomes_the_dataset_with_who_uploaded_it(aws):
+    s3, _ = aws
+    _upload(s3, GOOD)
+    status, body = _call(_event("PUT", resource=DATASET))
+    assert status == 200 and body["count"] == 2 and body["warnings"] == []
+    keys = {o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET, Prefix="eval/hr/")["Contents"]}
+    assert keys == {"eval/hr/golden-dataset.jsonl"}, "the staging file is removed"
+    status, shown = _call(_event(resource=DATASET))
+    assert shown["dataset"]["count"] == 2
+    assert shown["dataset"]["questions"][1]["contexts"] == ["It opens at 07:15."]
+    assert shown["dataset"]["uploadedBy"] == "admin@example.com"
+
+
+def test_a_bad_upload_is_refused_line_by_line_and_the_dataset_kept(aws):
+    s3, _ = aws
+    s3.put_object(Bucket=BUCKET, Key="eval/hr/golden-dataset.jsonl", Body=GOOD)
+    _upload(s3, b'{"question": "ok", "ground_truth": "fine"}\nnot json\n'
+                b'{"question": "", "groundTruth": "typo"}\n["a list"]\n')
+    status, body = _call(_event("PUT", resource=DATASET))
+    assert status == 400
+    problems = body["details"]["problems"]
+    assert any(p.startswith("line 2: isn't valid JSON") for p in problems)
+    assert any("line 3: unknown field groundTruth" in p for p in problems)
+    assert any(p.startswith("line 3: question is required") for p in problems)
+    assert any(p.startswith("line 4: must be a JSON object") for p in problems)
+    kept = s3.get_object(Bucket=BUCKET, Key="eval/hr/golden-dataset.jsonl")["Body"].read()
+    assert kept == GOOD
+
+
+def test_questions_without_a_correct_answer_are_saved_with_a_warning(aws):
+    s3, _ = aws
+    _upload(s3, b'{"question": "a"}\n{"question": "b", "ground_truth": "c"}\n')
+    status, body = _call(_event("PUT", resource=DATASET))
+    assert status == 200
+    assert "1 question(s) have no ground_truth (line 1)" in body["warnings"][0]
+
+
+def test_more_questions_than_the_evaluation_asks_are_refused(aws):
+    s3, _ = aws
+    _upload(s3, b"".join(b'{"question": "q%d", "ground_truth": "a"}\n' % i for i in range(51)))
+    status, body = _call(_event("PUT", resource=DATASET))
+    assert status == 400
+    assert "51 questions" in body["details"]["problems"][0]
+
+
+def test_put_without_an_upload_says_what_to_do(aws):
+    status, body = _call(_event("PUT", resource=DATASET))
+    assert status == 409 and "POST /registry/hr/golden-dataset" in body["error"]
+
+
+def test_an_agent_use_case_takes_no_dataset(aws):
+    _, ddb = aws
+    ddb.Table("accelerator-use-case-registry").put_item(
+        Item={"useCaseId": "agent", "runtime": "strands", "active": True})
+    status, body = _call(_event(resource=DATASET, use_case="agent"))
+    assert status == 200 and body["evaluable"] is False
+    assert "strands use cases aren't evaluated yet" in body["notEvaluableReason"]
+    assert _call(_event("POST", resource=DATASET, use_case="agent", body={"size": 10}))[0] == 400
+
+
+def test_the_last_evaluation_is_shown(aws):
+    s3, _ = aws
+    s3.put_object(Bucket=BUCKET, Key="eval/hr/last-result.json",
+                  Body=json.dumps({"status": "completed", "ragasScores": {"faithfulness": 0.9}}).encode())
+    status, body = _call(_event(resource=DATASET))
+    assert body["lastEvaluation"]["ragasScores"] == {"faithfulness": 0.9}
+
+
+def test_delete_removes_the_dataset(aws):
+    s3, _ = aws
+    s3.put_object(Bucket=BUCKET, Key="eval/hr/golden-dataset.jsonl", Body=GOOD)
+    assert _call(_event("DELETE", resource=DATASET))[0] == 200
+    assert s3.list_objects_v2(Bucket=BUCKET, Prefix="eval/hr/").get("KeyCount") == 0
+    assert _call(_event("DELETE", resource=DATASET))[0] == 404
+
+
+def test_run_starts_the_evaluation_in_the_background(aws, monkeypatch):
+    s3, _ = aws
+    s3.put_object(Bucket=BUCKET, Key="eval/hr/golden-dataset.jsonl", Body=GOOD)
+    monkeypatch.setenv("EVALUATION_FN", "accelerator-model-eval")
+    import handler
+    lam = MagicMock()
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: lam)
+    status, body = _call(_event("POST", resource=DATASET + "/run"))
+    assert status == 202 and body["status"] == "started"
+    call = lam.invoke.call_args.kwargs
+    assert call["FunctionName"] == "accelerator-model-eval" and call["InvocationType"] == "Event"
+    assert json.loads(call["Payload"]) == {"useCaseId": "hr"}
+
+
+def test_run_needs_a_dataset_and_a_registered_use_case(aws, monkeypatch):
+    _, ddb = aws
+    monkeypatch.setenv("EVALUATION_FN", "accelerator-model-eval")
+    assert _call(_event("POST", resource=DATASET + "/run"))[0] == 409
+    ddb.Table("accelerator-use-case-registry").put_item(
+        Item={"useCaseId": "old", "runtime": "simple-rag", "active": False})
+    assert _call(_event("POST", resource=DATASET + "/run", use_case="old"))[0] == 409

@@ -227,10 +227,18 @@ describe('AcceleratorOrchestrationStack', () => {
         expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));
     });
 
-    test('the documents Lambda reaches only the documents folder, and can remove reviewed answers', () => {
+    test('the documents Lambda reaches only the documents and evaluation folders, and can remove reviewed answers', () => {
       const statements = statementsFor('accelerator-documents');
       const s3Resources = JSON.stringify(statements.filter(s => JSON.stringify(s.Action).includes('s3:')));
       expect(s3Resources).toContain('/documents/*');
+      expect(s3Resources).toContain('/eval/*');
+      // It starts an evaluation by name, only that Lambda
+      const invoke = statements.find(s => (s as any).Sid === 'StartEvaluation') as any;
+      expect(JSON.stringify(invoke.Resource)).toContain('function:accelerator-model-eval');
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-documents',
+        Environment: { Variables: Match.objectLike({ EVALUATION_FN: 'accelerator-model-eval' }) },
+      });
       expect(actions('accelerator-documents')).toEqual(expect.arrayContaining([
         's3:ListBucket', 's3:DeleteObject*', 's3:PutObject', 'dynamodb:BatchGetItem', 'dynamodb:UpdateItem',
         's3vectors:DeleteVectors',
@@ -318,8 +326,8 @@ describe('AcceleratorOrchestrationStack', () => {
       template.hasResourceProperties('AWS::ApiGateway::Authorizer', { Type: 'COGNITO_USER_POOLS' });
     });
 
-    it('registers all 20 routes', () => {
-      expect(routes()).toHaveLength(20);
+    it('registers all 25 routes', () => {
+      expect(routes()).toHaveLength(25);
     });
 
     it('manages documents and reviewed answers through the documents Lambda, under a use case', () => {
@@ -330,7 +338,8 @@ describe('AcceleratorOrchestrationStack', () => {
         .map(m => `${m.Properties.HttpMethod} ${paths[m.Properties.ResourceId.Ref]}`)
         .sort();
       expect(documentMethods).toEqual([
-        'DELETE documents', 'DELETE {reviewId}', 'GET corrections', 'GET documents', 'POST documents',
+        'DELETE documents', 'DELETE golden-dataset', 'DELETE {reviewId}', 'GET corrections', 'GET documents',
+        'GET golden-dataset', 'POST documents', 'POST golden-dataset', 'POST run', 'PUT golden-dataset',
       ]);
     });
 

@@ -77,7 +77,7 @@ src/
   services/query-status/           GET /query/{requestId} — polls genai-accelerator-async-results for async responses
   services/agent-failure-handler/  SFN catch state — writes FAILED to genai-accelerator-async-results, pushes to WebSocket
   services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in genai-accelerator-ws-connections
-  services/documents/              GET, POST and DELETE /registry/{useCaseId}/documents and /corrections — administrators manage a use case's documents and reviewed answers
+  services/documents/              /registry/{useCaseId}/documents, /corrections and /golden-dataset — administrators manage a use case's documents, reviewed answers and golden dataset, and start its evaluation
   services/use-case-deletion/      POST and GET /registry/{useCaseId}/deletion — deletes a deregistered use case and its data for good, in the background; keeps a deletion record per deletion in the registry table
   services/sessions/               GET /sessions, GET and DELETE /sessions/{sessionId} — the caller's own conversations; DELETE is GDPR erasure of turns and AgentCore Memory
   services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc

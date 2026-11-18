@@ -6,6 +6,11 @@ POST   /registry/{useCaseId}/documents                  an upload URL for a new 
 DELETE /registry/{useCaseId}/documents?name=<name>      delete a document, which removes it from the index
 GET    /registry/{useCaseId}/corrections                its reviewed answers, approved in human review
 DELETE /registry/{useCaseId}/corrections/{reviewId}     stop a reviewed answer being retrieved
+GET    /registry/{useCaseId}/golden-dataset             its golden dataset and its last evaluation
+POST   /registry/{useCaseId}/golden-dataset             an upload URL for a new golden dataset
+PUT    /registry/{useCaseId}/golden-dataset             check the uploaded dataset and put it in place
+DELETE /registry/{useCaseId}/golden-dataset             delete it, so the use case isn't evaluated
+POST   /registry/{useCaseId}/golden-dataset/run         evaluate the use case now, in the background
 
 Only administrators (adminGroups) may use these routes (ADR-023), for any use
 case in the registry, including a deregistered one.
@@ -17,6 +22,13 @@ delete objects. An upload goes straight from the browser to S3 with a
 presigned PUT, which avoids API Gateway's 10 MB payload limit; the URL is
 signed for the file's size and type, and only the file types the use case's
 vector store reads are offered.
+
+A golden dataset is uploaded in two steps: the browser sends the file straight
+to S3 with a presigned PUT, to eval/<useCaseId>/upload.jsonl, and the PUT route
+then checks it and moves it to eval/<useCaseId>/golden-dataset.jsonl, where the
+nightly evaluation reads it. Sending it through the API instead would be
+refused by the WAF's managed rules, which block request bodies over 8 KB.
+Only use cases the evaluation can score (simple-rag) take one.
 
 Reviewed answers are the answers reviewers approved, which the feedback loop
 adds to the use case's index so later questions find them. Deleting one
@@ -32,6 +44,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote, unquote
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
@@ -44,15 +57,20 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from utils import (
     ADMIN,
+    EVALUATED_RUNTIMES,
+    GOLDEN_DATASET_MAX_QUESTIONS,
     caller_id,
     caller_name,
     correction_document_id,
     correction_key,
     document_id,
     error,
+    evaluation_result_key,
     get_dynamodb_resource,
+    get_lambda_client,
     get_s3_client,
     get_vector_store,
+    golden_dataset_key,
     json_body,
     knowledge_index,
     logger,
@@ -260,6 +278,213 @@ def delete_document(use_case_id: str, name: str | None) -> dict:
     return success({"name": name, "status": "DELETING"}, status_code=202)
 
 
+# ── Golden dataset ───────────────────────────────────────────────────────────
+# A dataset of 50 questions with full answers is tens of KB; this leaves room
+# for long passages in contexts without letting a wrong file through
+MAX_DATASET_BYTES = 1024 * 1024
+MAX_QUESTION_CHARS = 2000
+MAX_ANSWER_CHARS = 5000
+MAX_CONTEXTS = 20
+MAX_CONTEXT_CHARS = 10000
+DATASET_FIELDS = ("question", "ground_truth", "contexts")
+# How many problems a refused upload lists
+MAX_PROBLEMS = 20
+# Saved with the dataset, so the console can say who uploaded it
+UPLOADED_BY_META = "uploaded-by"
+
+
+def _upload_key(use_case_id: str) -> str:
+    return f"eval/{use_case_id}/upload.jsonl"
+
+
+def _evaluable_problem(use_case: dict) -> str | None:
+    runtime = use_case.get("runtime", "simple-rag")
+    if runtime in EVALUATED_RUNTIMES:
+        return None
+    return (f"{runtime} use cases aren't evaluated yet, so a golden dataset would never be used; "
+            f"only {', '.join(EVALUATED_RUNTIMES)} use cases are")
+
+
+def check_dataset(text: str) -> tuple[list[dict], list[str], list[str]]:
+    """The dataset's rows, the problems that stop it being saved, and warnings.
+
+    Each line is a JSON object with a question, and a ground_truth for context
+    recall. Unknown fields are refused, so a misspelt ground_truth isn't
+    silently ignored.
+    """
+    rows: list[dict] = []
+    problems: list[str] = []
+    no_answer: list[int] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            problems.append(f"line {number}: isn't valid JSON")
+            continue
+        if not isinstance(row, dict):
+            problems.append(f"line {number}: must be a JSON object, such as "
+                            '{"question": "...", "ground_truth": "..."}')
+            continue
+        unknown = sorted(set(row) - set(DATASET_FIELDS))
+        if unknown:
+            problems.append(f"line {number}: unknown field {', '.join(unknown)}; the fields are "
+                            f"{', '.join(DATASET_FIELDS)}")
+        question = row.get("question")
+        if not isinstance(question, str) or not question.strip():
+            problems.append(f"line {number}: question is required, as text")
+        elif len(question) > MAX_QUESTION_CHARS:
+            problems.append(f"line {number}: question can be at most {MAX_QUESTION_CHARS} characters")
+        answer = row.get("ground_truth")
+        if answer is None or (isinstance(answer, str) and not answer.strip()):
+            no_answer.append(number)
+        elif not isinstance(answer, str):
+            problems.append(f"line {number}: ground_truth must be text")
+        elif len(answer) > MAX_ANSWER_CHARS:
+            problems.append(f"line {number}: ground_truth can be at most {MAX_ANSWER_CHARS} characters")
+        contexts = row.get("contexts")
+        if contexts is not None and (
+                not isinstance(contexts, list) or len(contexts) > MAX_CONTEXTS
+                or not all(isinstance(c, str) and len(c) <= MAX_CONTEXT_CHARS for c in contexts)):
+            problems.append(f"line {number}: contexts must be a list of at most {MAX_CONTEXTS} passages, "
+                            f"each text of at most {MAX_CONTEXT_CHARS} characters")
+        rows.append(row)
+    if not rows and not problems:
+        problems.append("the file has no questions: one JSON object per line, each with a question")
+    if len(rows) > GOLDEN_DATASET_MAX_QUESTIONS:
+        problems.append(f"the file has {len(rows)} questions; the evaluation asks at most "
+                        f"{GOLDEN_DATASET_MAX_QUESTIONS}, so keep the ones that matter most")
+    warnings = []
+    if no_answer:
+        lines = ", ".join(str(n) for n in no_answer[:10]) + ("…" if len(no_answer) > 10 else "")
+        warnings.append(f"{len(no_answer)} question(s) have no ground_truth (line {lines}), so context recall "
+                        "can't be scored on them")
+    return rows, problems, warnings
+
+
+def _read_json(key: str) -> tuple[str | None, dict]:
+    """An object's text and its head fields, or (None, {}) if it doesn't exist."""
+    try:
+        obj = get_s3_client().get_object(Bucket=_bucket(), Key=key)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in S3_MISSING_CODES:
+            return None, {}
+        raise
+    return obj["Body"].read().decode("utf-8", errors="replace"), obj
+
+
+@tracer.capture_method
+def get_dataset(use_case_id: str, use_case: dict) -> dict:
+    text, obj = _read_json(golden_dataset_key(use_case_id))
+    dataset = None
+    if text is not None:
+        questions = []
+        for line in text.splitlines():
+            try:
+                row = json.loads(line) if line.strip() else None
+            except json.JSONDecodeError:
+                row = None
+            if isinstance(row, dict):
+                questions.append({k: row[k] for k in DATASET_FIELDS if k in row})
+        uploaded_by = (obj.get("Metadata") or {}).get(UPLOADED_BY_META)
+        dataset = {"questions": questions, "count": len(questions),
+                   "uploadedAt": obj["LastModified"].isoformat(),
+                   "uploadedBy": unquote(uploaded_by) if uploaded_by else None}
+    result_text, _ = _read_json(evaluation_result_key(use_case_id))
+    try:
+        last = json.loads(result_text) if result_text else None
+    except json.JSONDecodeError:
+        last = None
+    problem = _evaluable_problem(use_case)
+    return {"useCaseId": use_case_id, "evaluable": problem is None, "notEvaluableReason": problem,
+            "dataset": dataset, "lastEvaluation": last,
+            "maxQuestions": GOLDEN_DATASET_MAX_QUESTIONS, "maxUploadBytes": MAX_DATASET_BYTES}
+
+
+@tracer.capture_method
+def dataset_upload_url(use_case_id: str, use_case: dict, body: dict) -> dict:
+    problem = _evaluable_problem(use_case)
+    if problem:
+        return error(problem, 400)
+    size = body.get("size")
+    if isinstance(size, bool) or not isinstance(size, int) or not 0 < size <= MAX_DATASET_BYTES:
+        return error(f"size must be the file's size in bytes, from 1 to {MAX_DATASET_BYTES} (1 MB)", 400)
+    content_type = "application/jsonl"
+    url = _presigner.generate_presigned_url(
+        "put_object",
+        Params={"Bucket": _bucket(), "Key": _upload_key(use_case_id), "ContentType": content_type,
+                "ContentLength": size},
+        ExpiresIn=UPLOAD_URL_SECONDS,
+    )
+    return success({"uploadUrl": url, "method": "PUT", "headers": {"Content-Type": content_type},
+                    "expiresIn": UPLOAD_URL_SECONDS,
+                    "next": f"PUT /registry/{use_case_id}/golden-dataset to check it and put it in place"},
+                   status_code=201)
+
+
+@tracer.capture_method
+def put_dataset(use_case_id: str, use_case: dict, event: dict) -> dict:
+    """Check the uploaded file and, if it's right, make it the use case's golden dataset."""
+    problem = _evaluable_problem(use_case)
+    if problem:
+        return error(problem, 400)
+    s3, upload = get_s3_client(), _upload_key(use_case_id)
+    text, obj = _read_json(upload)
+    if text is None:
+        return error(f"Nothing uploaded: get an upload URL with POST /registry/{use_case_id}/golden-dataset, "
+                     "upload the file to it, then send this again", 409)
+    if obj.get("ContentLength", 0) > MAX_DATASET_BYTES:
+        s3.delete_object(Bucket=_bucket(), Key=upload)
+        return error("The file is over 1 MB", 400)
+    rows, problems, warnings = check_dataset(text)
+    if problems:
+        s3.delete_object(Bucket=_bucket(), Key=upload)
+        shown = problems[:MAX_PROBLEMS]
+        more = len(problems) - len(shown)
+        return error(f"The golden dataset wasn't saved: {len(problems)} problem(s)", 400,
+                     details={"problems": shown + ([f"…and {more} more"] if more else [])})
+    body = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+    s3.put_object(Bucket=_bucket(), Key=golden_dataset_key(use_case_id), Body=body.encode("utf-8"),
+                  ContentType="application/jsonl",
+                  # S3 metadata is ASCII only, so the name is percent-encoded
+                  Metadata={UPLOADED_BY_META: quote(caller_name(event) or caller_id(event), safe="@. ")})
+    s3.delete_object(Bucket=_bucket(), Key=upload)
+    logger.info("golden_dataset_saved", extra=dict(questions=len(rows), warnings=len(warnings)))
+    metrics.add_metric("GoldenDatasetsSaved", MetricUnit.Count, 1)
+    return success({"useCaseId": use_case_id, "count": len(rows), "warnings": warnings})
+
+
+@tracer.capture_method
+def delete_dataset(use_case_id: str) -> dict:
+    key = golden_dataset_key(use_case_id)
+    if not _exists(key):
+        return error("This use case has no golden dataset", 404)
+    get_s3_client().delete_object(Bucket=_bucket(), Key=key)
+    logger.info("golden_dataset_deleted")
+    metrics.add_metric("GoldenDatasetsDeleted", MetricUnit.Count, 1)
+    return success({"useCaseId": use_case_id, "deleted": True})
+
+
+@tracer.capture_method
+def run_evaluation(use_case_id: str, use_case: dict) -> dict:
+    """Start the evaluation of this one use case, as the nightly run does, without waiting for it."""
+    problem = _evaluable_problem(use_case)
+    if problem:
+        return error(problem, 400)
+    if not use_case.get("active", False):
+        return error("The use case is deregistered, so it isn't evaluated", 409)
+    if not _exists(golden_dataset_key(use_case_id)):
+        return error("Upload a golden dataset first", 409)
+    get_lambda_client().invoke(FunctionName=os.environ["EVALUATION_FN"], InvocationType="Event",
+                               Payload=json.dumps({"useCaseId": use_case_id}).encode())
+    logger.info("evaluation_started_by_admin")
+    metrics.add_metric("EvaluationRunsRequested", MetricUnit.Count, 1)
+    return success({"useCaseId": use_case_id, "status": "started",
+                    "message": "The evaluation runs in the background, usually within a few minutes; "
+                               "its result then shows as the last evaluation"}, status_code=202)
+
+
 # ── Reviewed answers ─────────────────────────────────────────────────────────
 def _hitl_table():
     return get_dynamodb_resource().Table(os.environ["HITL_TABLE"])
@@ -336,6 +561,22 @@ def _route(event: dict, use_case_id: str, use_case: dict) -> dict:
     method = event.get("httpMethod", "GET")
     path   = event.get("resource") or event.get("path", "")
     review_id = (event.get("pathParameters") or {}).get("reviewId")
+
+    if "/golden-dataset" in path:
+        if path.endswith("/run"):
+            return run_evaluation(use_case_id, use_case) if method == "POST" else error("Not found", 404)
+        if method == "GET":
+            return success(get_dataset(use_case_id, use_case))
+        if method == "POST":
+            body, refused = json_body(event)
+            if refused:
+                return refused
+            return dataset_upload_url(use_case_id, use_case, body)
+        if method == "PUT":
+            return put_dataset(use_case_id, use_case, event)
+        if method == "DELETE":
+            return delete_dataset(use_case_id)
+        return error("Not found", 404)
 
     if "/corrections" in path:
         if method == "GET" and not review_id:

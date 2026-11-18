@@ -277,6 +277,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       description: `Nightly evaluation of each use case (mode: ${evalMode}) - RAGAS metrics and/or Bedrock Model Evaluation`,
     });
     fo.knowledgeBucket.grantRead(modelEvalFn);
+    // Each run's result, beside the dataset, for the documents API to show
+    fo.knowledgeBucket.grantPut(modelEvalFn, "eval/*/last-result.json");
     fo.metricsTable.grantReadWriteData(modelEvalFn);
     fo.costBudgetTable.grantReadWriteData(modelEvalFn);
     fo.useCaseRegistryTable.grantReadData(modelEvalFn);

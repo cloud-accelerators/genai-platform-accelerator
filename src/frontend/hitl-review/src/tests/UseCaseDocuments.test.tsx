@@ -9,6 +9,15 @@ vi.mock('../api', () => ({
   deleteDocument: vi.fn(),
   listReviewedAnswers: vi.fn(),
   deleteReviewedAnswer: vi.fn(),
+  // The golden dataset section has its own tests (GoldenDataset.test.tsx)
+  getGoldenDataset: vi.fn().mockResolvedValue({
+    useCaseId: 'hr-assistant', evaluable: true, notEvaluableReason: null, dataset: null, lastEvaluation: null,
+    maxQuestions: 50, maxUploadBytes: 1048576,
+  }),
+  uploadGoldenDataset: vi.fn(),
+  deleteGoldenDataset: vi.fn(),
+  runEvaluation: vi.fn(),
+  ApiError: class ApiError extends Error {},
 }));
 
 import { listDocuments, uploadDocument, deleteDocument, listReviewedAnswers, deleteReviewedAnswer } from '../api';

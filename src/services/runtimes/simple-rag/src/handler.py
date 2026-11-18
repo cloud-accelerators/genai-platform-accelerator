@@ -21,6 +21,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     get_lambda_client,
+    invoke_lambda,
     invoke_model,
     invoke_model_stream,
     knowledge_index,
@@ -42,12 +43,9 @@ DEFAULT_SYSTEM_PROMPT = (
 
 
 def _invoke(fn_name: str, payload: dict) -> dict:
-    resp = _lambda_client.invoke(
-        FunctionName=fn_name,
-        InvocationType="RequestResponse",
-        Payload=json.dumps(payload).encode(),
-    )
-    return json.loads(resp["Payload"].read())
+    # A throttled call is retried: under load (or the nightly evaluation) the
+    # account's concurrency limit can briefly refuse it
+    return invoke_lambda(_lambda_client, fn_name, payload)
 
 
 def _build_messages(query: str, context_text: str,

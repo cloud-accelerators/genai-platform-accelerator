@@ -214,12 +214,24 @@ def test_run_averages_each_metric_over_the_questions_it_could_score():
             "faithfulness": 0.5, "answer_relevancy": 0.6, "context_precision": 0.0, "context_recall": None}},
         {"failed": True},
     ])
-    with patch("handler.evaluate_question", side_effect=lambda *a: next(outcomes)), \
+    with patch("handler.evaluate_question", side_effect=lambda *a: next(outcomes, {"failed": True})), \
          patch("handler.PARALLEL_QUESTIONS", 1):
         run = handler.run_evaluation(HR_USE_CASE, [ROW, ROW, ROW], ("m", "f"), _failing_judge)
     assert run["scores"] == {"faithfulness": 0.75, "answer_relevancy": 0.7, "context_precision": 0.5}
     assert run["scored"]["context_recall"] == 0
     assert (run["questions"], run["answered"], run["failed"], run["guardrailIntervened"]) == (3, 2, 1, 1)
+
+
+def test_a_failed_question_gets_one_more_try():
+    import handler
+    ok = {"failed": False, "guardrailIntervened": False, "scores": {
+        "faithfulness": 1.0, "answer_relevancy": 1.0, "context_precision": 1.0, "context_recall": 1.0}}
+    outcomes = iter([ok, {"failed": True}, ok])   # the second question fails, then answers on its retry
+    with patch("handler.evaluate_question", side_effect=lambda *a: next(outcomes)) as asked, \
+         patch("handler.PARALLEL_QUESTIONS", 1):
+        run = handler.run_evaluation(HR_USE_CASE, [ROW, ROW], ("m", "f"), _failing_judge)
+    assert asked.call_count == 3
+    assert (run["answered"], run["failed"]) == (2, 0)
 
 
 # ── One use case ─────────────────────────────────────────────────────────────
@@ -249,6 +261,32 @@ def _run_one(use_case=HR_USE_CASE, dataset=_jsonl(ROW), flags=None, scores=None,
 def test_reads_the_use_cases_own_dataset():
     _, mocks = _run_one()
     assert mocks["s3"].get_object.call_args.kwargs["Key"] == "eval/hr-assistant/golden-dataset.jsonl"
+
+
+def test_saves_the_result_beside_the_dataset():
+    result, mocks = _run_one()
+    saved = mocks["s3"].put_object.call_args.kwargs
+    assert saved["Key"] == "eval/hr-assistant/last-result.json"
+    body = json.loads(saved["Body"])
+    assert body["status"] == "completed" and body["ragasScores"] == result["ragasScores"]
+    assert body["thresholds"]["faithfulness"] == 0.75 and body["evaluatedAt"]
+
+
+def test_saves_a_failed_run_too():
+    run = {"scores": {}, "scored": {}, "questions": 2, "answered": 0, "failed": 2, "guardrailIntervened": 0}
+    import handler
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(_jsonl(ROW))}
+    with patch("handler._get_use_case", return_value=HR_USE_CASE), \
+         patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.read_flags", return_value={}), \
+         patch("handler.choose_models", side_effect=lambda m, f: (m, f)), \
+         patch("handler.run_evaluation", return_value=run), \
+         patch("boto3.client", return_value=MagicMock()), \
+         pytest.raises(RuntimeError):
+        handler.handler({"useCaseId": "hr-assistant"}, _ctx())
+    body = json.loads(s3.put_object.call_args.kwargs["Body"])
+    assert body["status"] == "failed" and "answered none" in body["error"]
 
 
 @pytest.mark.parametrize(("use_case", "dataset", "reason"), [

@@ -947,18 +947,30 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // Administrators list, upload and delete a use case's documents and delete
     // its reviewed answers. Uploads go straight to S3 with a presigned PUT signed
     // by this role; ingestion indexes or removes what changes in the bucket.
+    // They also manage its golden dataset, under eval/, and start its evaluation.
     const documentsFn = new AcceleratorFunction(this, "DocumentsFn", {
       ...vpcLambdaDefaults,
       functionName: names.name("documents"),
       code: serviceCode("../services/documents"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: sharedEnv,
-      description: "Lists, uploads and deletes a use case's documents and reviewed answers, for administrators",
+      environment: {
+        ...sharedEnv,
+        // Started by name for "run now", so Orchestration doesn't depend on Observability
+        EVALUATION_FN: names.name("model-eval"),
+      },
+      description: "Manages a use case's documents, reviewed answers and golden dataset, for administrators",
     });
-    fo.knowledgeBucket.grantRead(documentsFn, "documents/*");
-    fo.knowledgeBucket.grantPut(documentsFn, "documents/*");
-    fo.knowledgeBucket.grantDelete(documentsFn, "documents/*");
+    for (const folder of ["documents/*", "eval/*"]) {
+      fo.knowledgeBucket.grantRead(documentsFn, folder);
+      fo.knowledgeBucket.grantPut(documentsFn, folder);
+      fo.knowledgeBucket.grantDelete(documentsFn, folder);
+    }
+    documentsFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "StartEvaluation",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.name("model-eval")}`],
+    }));
     documentsFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "ListDocuments",
       actions: ["s3:ListBucket"],
@@ -1429,6 +1441,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const correctionsResource = registryItemResource.addResource("corrections");
     correctionsResource.addMethod("GET", li(documentsFn), authOpts);
     correctionsResource.addResource("{reviewId}").addMethod("DELETE", li(documentsFn), authOpts);
+    // /registry/{useCaseId}/golden-dataset — administrators manage its golden dataset and evaluation
+    const goldenDatasetResource = registryItemResource.addResource("golden-dataset");
+    for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+      goldenDatasetResource.addMethod(method, li(documentsFn), authOpts);
+    }
+    goldenDatasetResource.addResource("run").addMethod("POST", li(documentsFn), authOpts);
 
     // /registry/{useCaseId}/deletion — administrators delete a deregistered use case for good
     const deletionResource = registryItemResource.addResource("deletion");

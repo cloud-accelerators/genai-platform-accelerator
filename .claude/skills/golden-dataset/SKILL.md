@@ -30,7 +30,7 @@ Fields:
 - `ground_truth` — the correct, complete answer (needed for context_recall; context_precision uses it as the reference)
 - `contexts` — OPTIONAL: the passages you expect the answer to come from. Not scored (the evaluation scores what the use case retrieves); a note for whoever checks a drop
 
-Any other field is ignored, including `useCaseId` (the file's location decides) and `answer` (the use case is always asked). A run uses the first 50 questions.
+The evaluation ignores any other field, such as `useCaseId` (the file's location decides) or `answer` (the use case is always asked), but an upload through the console or API refuses them, so leave them out. At most 50 questions.
 
 ## How to generate a good dataset
 
@@ -80,7 +80,14 @@ for c in data.get('chunks',[]):
 "
 ```
 
-### Step 4 — Upload to S3
+### Step 4 — Upload it
+
+Easiest: the admin console, the use case's **Documents** screen, **Golden dataset**, **Upload dataset**.
+It checks the file first and lists problems by line. Or through the API (administrators):
+`POST /registry/{USE_CASE_ID}/golden-dataset` with `{"size": <bytes>}` for an upload URL, PUT the file
+to it with `Content-Type: application/jsonl`, then `PUT /registry/{USE_CASE_ID}/golden-dataset` to check
+it and put it in place (see "Golden dataset and evaluation" in `docs/api-reference.md`). Or copy it
+straight to S3, without the checks:
 
 ```bash
 aws s3 cp golden-dataset.jsonl \

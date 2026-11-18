@@ -1,8 +1,19 @@
 import config from './config';
 import { getToken } from './auth';
 import type {
-  Choices, Deletion, DocumentPage, Review, ReviewedAnswerPage, SubmitReviewResult, UploadTicket, UseCase,
+  Choices, Deletion, DocumentPage, GoldenDatasetView, Review, ReviewedAnswerPage, SubmitReviewResult, UploadTicket,
+  UseCase,
 } from './types';
+
+/** An API error, with any details the API gave, such as a refused file's problems. */
+export class ApiError extends Error {
+  details?: { problems?: string[] };
+
+  constructor(message: string, details?: { problems?: string[] }) {
+    super(message);
+    this.details = details;
+  }
+}
 
 interface FetchOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -28,8 +39,11 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   if (!resp.ok) {
     const text = await resp.text().catch(() => resp.statusText);
     let message = text;
+    let details: ApiError['details'];
     try {
-      message = (JSON.parse(text) as { error?: string }).error ?? text;
+      const parsed = JSON.parse(text) as { error?: string; details?: ApiError['details'] };
+      message = parsed.error ?? text;
+      details = parsed.details;
     } catch {
       // not JSON — use the text as it is
     }
@@ -40,7 +54,7 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
       );
     }
     // Other 403s explain themselves, such as a review of the user's own question
-    throw new Error(resp.status === 403 ? message : `${resp.status}: ${message}`);
+    throw new ApiError(resp.status === 403 ? message : `${resp.status}: ${message}`, details);
   }
   return resp.json() as Promise<T>;
 }
@@ -171,4 +185,36 @@ export function listReviewedAnswers(useCaseId: string, nextToken?: string | null
 /** Stop a reviewed answer being retrieved for a use case's questions (administrators). */
 export function deleteReviewedAnswer(useCaseId: string, reviewId: string): Promise<unknown> {
   return request(`${correctionsPath(useCaseId)}/${encodeURIComponent(reviewId)}`, { method: 'DELETE' });
+}
+
+const goldenPath = (useCaseId: string) => `/registry/${encodeURIComponent(useCaseId)}/golden-dataset`;
+
+/** A use case's golden dataset and its last evaluation (administrators). */
+export function getGoldenDataset(useCaseId: string): Promise<GoldenDatasetView> {
+  return request<GoldenDatasetView>(goldenPath(useCaseId));
+}
+
+/**
+ * Replace a use case's golden dataset: upload the file straight to S3 with a
+ * signed URL, then ask the API to check it and put it in place. A file with
+ * problems is refused with an ApiError listing them by line, and the old
+ * dataset stays.
+ */
+export async function uploadGoldenDataset(useCaseId: string, file: File): Promise<{ count: number; warnings: string[] }> {
+  const ticket = await request<Omit<UploadTicket, 'name' | 'replaces'>>(goldenPath(useCaseId), {
+    method: 'POST', body: { size: file.size },
+  });
+  const resp = await fetch(ticket.uploadUrl, { method: ticket.method, headers: ticket.headers, body: file });
+  if (!resp.ok) throw new Error(`The upload of ${file.name} failed (${resp.status}). Try again.`);
+  return request<{ count: number; warnings: string[] }>(goldenPath(useCaseId), { method: 'PUT' });
+}
+
+/** Delete a use case's golden dataset, so it isn't evaluated (administrators). */
+export function deleteGoldenDataset(useCaseId: string): Promise<unknown> {
+  return request(goldenPath(useCaseId), { method: 'DELETE' });
+}
+
+/** Evaluate a use case now, in the background (administrators). */
+export function runEvaluation(useCaseId: string): Promise<unknown> {
+  return request(`${goldenPath(useCaseId)}/run`, { method: 'POST' });
 }
