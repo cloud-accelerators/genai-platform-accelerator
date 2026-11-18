@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -18,6 +18,18 @@ describe('appName', () => {
     'refuses "%s"', (name) => {
       expect(() => appName({ appName: name })).toThrow(/appName must be 2–20 characters/);
     });
+});
+
+describe('checkEmbeddingModel', () => {
+  it.each(['amazon.titan-embed-text-v2:0', 'amazon.titan-embed-text-v1', 'cohere.embed-english-v3',
+    'cohere.embed-multilingual-v3'])('accepts %s', (model) => {
+    expect(() => checkEmbeddingModel({ embeddingModelId: model })).not.toThrow();
+  });
+
+  it('refuses a model the platform cannot call, listing the ones it can', () => {
+    expect(() => checkEmbeddingModel({ embeddingModelId: 'cohere.embed-v4:0' }))
+      .toThrow(/cohere\.embed-v4:0 isn't supported; use one of amazon\.titan-embed-text-v2:0/);
+  });
 });
 
 describe('checkAllowedModels', () => {

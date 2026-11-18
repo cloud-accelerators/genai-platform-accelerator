@@ -105,6 +105,28 @@ def test_store_records_the_namespace(cache_table):
     assert table.get_item(Key={"cacheKey": key})["Item"]["namespace"] == "hr-assistant"
 
 
+def test_store_records_the_embedding_model(cache_table, monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
+    handler, table = cache_table
+    key = handler.store("q", "a", [], 5, "hr-assistant")["cacheKey"]
+    assert table.get_item(Key={"cacheKey": key})["Item"]["embeddingModel"] == "amazon.titan-embed-text-v2:0"
+
+
+def test_an_answer_cached_with_another_embedding_model_never_matches(cache_table, monkeypatch):
+    # Its vector means nothing next to this model's, even at the same size
+    handler, table = cache_table
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "cohere.embed-english-v3")
+    handler.store("q", "cached with Cohere", [], 5, "hr-assistant")
+    monkeypatch.setenv("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
+    assert handler.lookup("q", "hr-assistant")["hit"] is False
+
+
+def test_an_answer_cached_before_tagging_counts_as_the_current_models(cache_table):
+    handler, table = cache_table
+    _put(handler, table, "untagged", "old answer", ttl=int(handler.time.time()) + 3600)
+    assert handler.lookup("q", "hr-assistant")["answer"] == "old answer"
+
+
 # ── Expiry (moto: the real FilterExpression runs) ─────────────────────────────
 
 def _put(handler, table, key: str, answer: str, ttl: int | None) -> None:

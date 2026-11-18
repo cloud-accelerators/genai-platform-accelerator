@@ -148,6 +148,7 @@ genai-accelerator-hitl-workflow SFN:
 - Return `success(body)` or `error(message, status_code)` from API handlers — never raw dicts
 - All boto3 clients initialised at module level (reused across warm invocations)
 - Never hardcode model IDs — always read from `os.environ["BEDROCK_MODEL_ID"]`
+- Embed text that's stored and searched (chunks, reviewed answers) with `get_embedding(text, DOCUMENT)`; questions use the default `QUERY`. Vector stores tag each vector with `embeddingModel` and filter searches on it — keep that in any new backend
 
 ### CDK TypeScript
 - All stacks receive typed `Props` and expose typed `outputs` — never pass raw strings between stacks

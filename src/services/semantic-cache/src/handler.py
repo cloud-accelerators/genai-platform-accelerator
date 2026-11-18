@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from boto3.dynamodb.conditions import Attr
-from utils import get_dynamodb_resource, get_embedding, logger, metrics, tracer
+from utils import embedding_model_id, get_dynamodb_resource, get_embedding, logger, metrics, tracer
 
 SIMILARITY_THRESHOLD = float(os.environ.get("SIMILARITY_THRESHOLD", "0.92"))
 CACHE_TTL_SECONDS    = int(os.environ.get("CACHE_TTL_SECONDS", "86400"))
@@ -49,8 +49,12 @@ def lookup(query: str, namespace: str = "default",
 
     best_score, best_item = 0.0, None
     kwargs: dict = {
+        # Only questions embedded by the same model can be compared; entries stored
+        # before they were tagged count as the current model's
         "FilterExpression": (Attr("namespace").eq(namespace) & Attr("embedding").exists()
-                             & Attr("ttl").gt(int(time.time()))),
+                             & Attr("ttl").gt(int(time.time()))
+                             & (Attr("embeddingModel").eq(embedding_model_id())
+                                | Attr("embeddingModel").not_exists())),
         "ProjectionExpression": "cacheKey, embedding, answer, sources, judgeScore",
     }
     scanned = 0
@@ -96,6 +100,7 @@ def store(query: str, answer: str, sources: list, judge_score: int | None, names
         "sources":    sources,
         "judgeScore": judge_score,
         "embedding":  [Decimal(str(round(v, 6))) for v in embedding],
+        "embeddingModel": embedding_model_id(),
         "ttl":        ttl,
     })
     logger.info("cache_stored", extra=dict(cache_key=key, namespace=namespace))

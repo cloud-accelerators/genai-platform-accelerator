@@ -248,7 +248,7 @@ def test_a_document_too_short_to_split_is_kept_whole(monkeypatch, strategy):
     monkeypatch.setattr(handler, "get_dynamodb_resource", lambda: dynamodb)
     monkeypatch.setattr(handler, "extract_text",
                         lambda key, bucket, time_left_ms=None: "  Up to 10 flexi days a year.\n")
-    monkeypatch.setattr(handler, "get_embedding", lambda text: [0.1] * 4)
+    monkeypatch.setattr(handler, "get_embedding", lambda text, purpose="query": [0.1] * 4)
     store = MagicMock()
     store.delete_by_document.return_value = 0
     monkeypatch.setattr(handler, "get_vector_store", lambda backend=None: store)

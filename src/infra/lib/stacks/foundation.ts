@@ -10,7 +10,7 @@ import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as bedrock from "aws-cdk-lib/aws-bedrock";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
-import { AcceleratorConfig, serviceNetwork } from "../config";
+import { AcceleratorConfig, EMBEDDING_DIMENSIONS, serviceNetwork } from "../config";
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
 import { memoryNamespace, PREFERENCES } from "../agentcore-memory";
@@ -56,13 +56,6 @@ export interface FoundationOutputs {
   bedrockKnowledgeBaseDataSourceId?: string;
 }
 
-// Vector size of each supported embedding model; the KB's index must match it
-const EMBEDDING_DIMENSIONS: Record<string, number> = {
-  "amazon.titan-embed-text-v2:0": 1024,
-  "amazon.titan-embed-text-v1":   1536,
-  "cohere.embed-english-v3":      1024,
-  "cohere.embed-multilingual-v3": 1024,
-};
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -446,7 +439,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     const dimension = EMBEDDING_DIMENSIONS[embeddingModelId];
     if (!dimension) {
       throw new Error(`No vector size known for embeddingModelId "${embeddingModelId}". ` +
-        `Add it to EMBEDDING_DIMENSIONS in foundation.ts, or set bedrockKnowledgeBaseId to an existing KB.`);
+        `Add it to EMBEDDING_DIMENSIONS in config.ts, or set bedrockKnowledgeBaseId to an existing KB.`);
     }
     const embeddingModelArn = `arn:${partitionOf(this)}:bedrock:${this.region}::foundation-model/${embeddingModelId}`;
 

@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    DOCUMENT,
     correction_document_id,
     correction_key,
     correction_source,
@@ -103,7 +104,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             continue
 
         # Outside the try: a Bedrock failure fails the message so SQS retries it
-        embedding = get_embedding(combined_text)
+        embedding = get_embedding(combined_text, DOCUMENT)
 
         try:
             get_vector_store(backend).index_chunk(index_name, doc_id, {

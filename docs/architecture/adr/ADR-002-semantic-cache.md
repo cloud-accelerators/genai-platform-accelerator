@@ -67,6 +67,11 @@ flowchart TB
     Hit -->|"no"| Continue --> Store
 ```
 
+**Update (18-11-2026):** each cached answer also records `embeddingModel`, and a
+lookup only compares with entries from the current embedding model, or untagged
+ones stored before the tag existed, so a changed `embeddingModelId` never matches
+a question against another model's vector.
+
 **Amended 04-11-2026.** Testing in dev found that the lookup never applied the
 namespace filter shown above: entries didn't record their use case, so a
 question could be answered from another use case's cached answer and documents.

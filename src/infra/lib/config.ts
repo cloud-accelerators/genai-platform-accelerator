@@ -496,6 +496,7 @@ export function loadConfig(env: string): AcceleratorConfig {
   checkGatewaySettings(config);
   checkAccessSettings(config);
   checkAllowedModels(config);
+  checkEmbeddingModel(config);
   return config as AcceleratorConfig;
 }
 
@@ -646,6 +647,27 @@ export function evaluationThresholds(config: Pick<AcceleratorConfig, "evaluation
     }
   }
   return { ...DEFAULT_EVALUATION_THRESHOLDS, ...given };
+}
+
+/**
+ * The embedding models the platform can call, with the size of their vectors.
+ * `get_embedding()` in the shared utils speaks each one's request format, and a
+ * Knowledge Base the stacks create sizes its index from this.
+ */
+export const EMBEDDING_DIMENSIONS: Record<string, number> = {
+  "amazon.titan-embed-text-v2:0": 1024,
+  "amazon.titan-embed-text-v1":   1536,
+  "cohere.embed-english-v3":      1024,
+  "cohere.embed-multilingual-v3": 1024,
+};
+
+/** Throws if `embeddingModelId` isn't one the platform can call (EMBEDDING_DIMENSIONS). */
+export function checkEmbeddingModel(config: Pick<AcceleratorConfig, "embeddingModelId">): void {
+  if (!(config.embeddingModelId in EMBEDDING_DIMENSIONS)) {
+    throw new Error(
+      `embeddingModelId ${config.embeddingModelId} isn't supported; use one of ` +
+      Object.keys(EMBEDDING_DIMENSIONS).join(", "));
+  }
 }
 
 /**
