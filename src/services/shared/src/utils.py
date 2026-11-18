@@ -162,6 +162,20 @@ def invoke_runtime_lambda(client, fn_name: str, payload: dict) -> dict:
     return result
 
 
+def invoke_lambda(client, fn_name: str, payload: dict) -> dict:
+    """Invoke a Lambda and return its result, retrying a throttle with back-off.
+
+    For a quick synchronous call between the platform's own Lambdas, such as a
+    runtime asking inbound-rag for passages: a throttled call never started, so
+    trying again is safe. Any other error, or a throttle on the last attempt,
+    is raised.
+    """
+    resp = _retry_throttled(lambda: client.invoke(
+        FunctionName=fn_name, InvocationType="RequestResponse", Payload=json.dumps(payload).encode(),
+    ), fn_name)
+    return json.loads(resp["Payload"].read())
+
+
 def agentcore_session_id(session_id: str) -> str:
     """AgentCore needs a runtimeSessionId of at least 33 characters; ours are 32."""
     return f"accelerator-{session_id}".ljust(33, "0")
@@ -1717,6 +1731,26 @@ def readable_file_types(backend: str) -> tuple[str, ...]:
 def document_id(bucket: str, key: str) -> str:
     """A document's ID in the ingestion table and the vector store, from its S3 location."""
     return hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
+
+
+# ── Nightly evaluation ────────────────────────────────────────────────────────
+# Shared by the evaluation Lambda, which reads the datasets and writes results,
+# and the documents Lambda, which lets administrators manage them
+
+# Only these runtimes return the passages they used, which the metrics need
+EVALUATED_RUNTIMES = ("simple-rag",)
+# A run asks at most this many questions, to fit the Lambda's 15 minutes
+GOLDEN_DATASET_MAX_QUESTIONS = 50
+
+
+def golden_dataset_key(use_case_id: str) -> str:
+    """Where a use case's golden dataset is kept in the knowledge bucket."""
+    return f"eval/{use_case_id}/golden-dataset.jsonl"
+
+
+def evaluation_result_key(use_case_id: str) -> str:
+    """Where the result of a use case's last evaluation run is kept in the knowledge bucket."""
+    return f"eval/{use_case_id}/last-result.json"
 
 
 def correction_document_id(review_id: str) -> str:

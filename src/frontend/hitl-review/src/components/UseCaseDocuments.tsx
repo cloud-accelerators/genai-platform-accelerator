@@ -3,6 +3,7 @@ import {
   listDocuments, uploadDocument, deleteDocument, listReviewedAnswers, deleteReviewedAnswer,
 } from '../api';
 import type { DocumentStatus, ReviewedAnswer, UseCaseDocument } from '../types';
+import GoldenDataset from './GoldenDataset';
 
 interface Props {
   useCaseId: string;
@@ -43,8 +44,9 @@ function when(iso?: string | null): string {
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
- * A use case's documents and reviewed answers: upload and delete documents, see
- * whether each is indexed, and stop a reviewed answer being used.
+ * A use case's documents, reviewed answers and golden dataset: upload and delete
+ * documents, see whether each is indexed, stop a reviewed answer being used, and
+ * manage the questions the nightly evaluation asks.
  */
 export default function UseCaseDocuments({ useCaseId, onBack, showToast }: Props) {
   const [documents, setDocuments] = useState<UseCaseDocument[] | null>(null);
@@ -289,6 +291,8 @@ export default function UseCaseDocuments({ useCaseId, onBack, showToast }: Props
           </table>
         )}
         {answersToken && <button className="link-btn" onClick={moreAnswers}>Show more reviewed answers</button>}
+
+        <GoldenDataset useCaseId={useCaseId} showToast={showToast} />
       </div>
     </div>
   );

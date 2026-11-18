@@ -126,6 +126,41 @@ export interface DocumentPage {
   maxUploadBytes: number;
 }
 
+/** One question of a golden dataset, with the correct answer. */
+export interface GoldenQuestion {
+  question: string;
+  ground_truth?: string;
+  contexts?: string[];
+}
+
+/** A use case's last nightly evaluation, or a run started by hand. */
+export interface Evaluation {
+  status: 'completed' | 'failed';
+  evaluatedAt?: string;
+  error?: string;
+  datasetSize?: number;
+  model?: string;
+  judgeModel?: string;
+  /** Each metric's score, 0–1; a metric no question could be scored on is missing */
+  ragasScores?: Record<string, number>;
+  /** The thresholds below which a score alarms, when it was scored */
+  thresholds?: Record<string, number>;
+  questionsFailed?: number;
+  unscored?: string[];
+}
+
+/** A use case's golden dataset and its last evaluation (administrators). */
+export interface GoldenDatasetView {
+  useCaseId: string;
+  /** Whether the evaluation can score this use case's runtime */
+  evaluable: boolean;
+  notEvaluableReason: string | null;
+  dataset: { questions: GoldenQuestion[]; count: number; uploadedAt: string; uploadedBy: string | null } | null;
+  lastEvaluation: Evaluation | null;
+  maxQuestions: number;
+  maxUploadBytes: number;
+}
+
 /** Where and how to upload one file, from the documents API. */
 export interface UploadTicket {
   name: string;

@@ -350,7 +350,7 @@ aws-genai-accelerator/
         ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
         ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch
-        ├── documents/               ← A use case's documents (list, upload URL, delete) and reviewed answers, for administrators
+        ├── documents/               ← A use case's documents (list, upload URL, delete), reviewed answers and golden dataset, for administrators
         ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
         ├── example-gateway-tool/    ← get_office_hours tool behind the example AgentCore Gateway (exampleGateway: true)
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)

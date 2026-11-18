@@ -34,6 +34,11 @@ Requests and responses are JSON. To see the API used from a browser, the two [ex
 | `DELETE` | `/registry/{useCaseId}/documents?name={name}` | Delete a document | Administrators |
 | `GET` | `/registry/{useCaseId}/corrections` | List a use case's reviewed answers | Administrators |
 | `DELETE` | `/registry/{useCaseId}/corrections/{reviewId}` | Stop a reviewed answer being used | Administrators |
+| `GET` | `/registry/{useCaseId}/golden-dataset` | [A use case's golden dataset](#golden-dataset-and-evaluation) and its last evaluation | Administrators |
+| `POST` | `/registry/{useCaseId}/golden-dataset` | Get a URL to upload a new golden dataset to | Administrators |
+| `PUT` | `/registry/{useCaseId}/golden-dataset` | Check the uploaded dataset and put it in place | Administrators |
+| `DELETE` | `/registry/{useCaseId}/golden-dataset` | Delete the golden dataset, so the use case isn't evaluated | Administrators |
+| `POST` | `/registry/{useCaseId}/golden-dataset/run` | Evaluate the use case now, in the background | Administrators |
 | `GET` | `/hitl` | [List the answers waiting for human review](#human-review) | Reviewers and administrators |
 | `GET` | `/hitl/{reviewId}` | Get one review | Reviewers and administrators |
 | `PUT` | `/hitl/{reviewId}` | Approve or reject a review | Reviewers and administrators, except the person who asked |
@@ -233,6 +238,30 @@ The `Content-Type` and the file's size must match what was given to `POST`, or S
 
 **Removing a reviewed answer** takes it out of the use case's vector store, or, for a Knowledge Base use case, deletes its document so the next sync removes it. Questions stop finding it straight away, or after the sync. The review, its decision and the answer the asker was given are kept; the review records who removed it (`correctionDeletedAt`, `correctionDeletedBy`). An answer already cached in the semantic cache can still be served from it until the cache entry expires.
 
+
+---
+
+## Golden dataset and evaluation
+
+For administrators: the golden dataset the nightly evaluation asks a use case each night, kept at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and the result of its last evaluation ([RAGAS Evaluation Alerts](runbooks/ragas-evaluation.md)). Only use cases the evaluation can score take one: `simple-rag` for now. For another runtime, `GET` says why (`evaluable: false`) and the other routes refuse with `400`.
+
+| Request | Body | Returns |
+|---|---|---|
+| `GET /registry/{useCaseId}/golden-dataset` | — | `200` with `evaluable` (and `notEvaluableReason` when it isn't), `dataset` (`null` when there's none, otherwise `questions`, each with `question` and any `ground_truth` and `contexts`, `count`, `uploadedAt` and `uploadedBy`, the name of whoever uploaded it through the API, or `null`), `lastEvaluation` (`null` until the use case has been evaluated; otherwise the run's result: `status` `completed` or `failed` with `error`, `evaluatedAt`, `model`, `judgeModel`, `ragasScores` by metric, `thresholds`, `questionsFailed` and `unscored`), `maxQuestions` (50) and `maxUploadBytes` (1 MB) |
+| `POST /registry/{useCaseId}/golden-dataset` | `size` (bytes, up to 1 MB) | `201` with `uploadUrl`, `method` (`PUT`), `headers` to send with it, `expiresIn` (seconds, 900) and `next`, what to do once it's uploaded |
+| `PUT /registry/{useCaseId}/golden-dataset` | — | Checks the uploaded file and makes it the golden dataset: `200` with `count` and `warnings`, such as questions with no `ground_truth`, which context recall can't be scored on. `400` with `details.problems`, each starting with its line number, when the file can't be used; the uploaded file is discarded and the dataset stays as it was. `409` if nothing was uploaded |
+| `DELETE /registry/{useCaseId}/golden-dataset` | — | `200` with `deleted: true`. The use case isn't evaluated again until it has a dataset. `404` if it has none |
+| `POST /registry/{useCaseId}/golden-dataset/run` | — | `202` with `status: "started"`: the evaluation of this use case runs in the background, as each night, usually within a few minutes, and its result then shows as `lastEvaluation`. `409` if the use case has no dataset or is deregistered |
+
+**The file** is JSONL: one JSON object per line, with `question` (required, up to 2,000 characters), `ground_truth` (the correct answer, up to 5,000 characters) and, optionally, `contexts` (up to 20 passages you expect it to come from, a note for whoever checks a drop). Any other field is refused, so a misspelt `ground_truth` isn't silently ignored. At most 50 questions, the most a run asks.
+
+**Uploading** takes three steps, as the admin console does: `POST` for a signed URL, the file sent straight to S3, then `PUT` to check it and put it in place. Sending the file in a request body would be refused by the API's WAF, which blocks bodies over 8 KB:
+
+```bash
+curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/jsonl" --data-binary @golden-dataset.jsonl
+```
+
+Copying the file to `eval/{useCaseId}/golden-dataset.jsonl` with the AWS CLI also works, without the checks.
 ---
 
 ## Human review

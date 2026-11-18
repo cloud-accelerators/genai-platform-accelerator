@@ -52,8 +52,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    EVALUATED_RUNTIMES,
+    GOLDEN_DATASET_MAX_QUESTIONS,
     answer_settings,
     choose_models,
+    evaluation_result_key,
     from_dynamodb,
     get_dynamodb_resource,
     get_embedding,
@@ -61,6 +64,7 @@ from utils import (
     get_runtime_lambda_client,
     get_s3_client,
     get_sns_client,
+    golden_dataset_key,
     invoke_model,
     invoke_runtime_lambda,
     judge_models,
@@ -81,17 +85,13 @@ METRICS_NAMESPACE = "GenAIAccelerator/Evaluation"
 
 # Where each use case's golden dataset lives in the knowledge bucket
 DATASET_PREFIX = "eval/"
-DATASET_NAME = "golden-dataset.jsonl"
-_DATASET_KEY = re.compile(rf"^{re.escape(DATASET_PREFIX)}([^/]+)/{re.escape(DATASET_NAME)}$")
+_DATASET_KEY = re.compile(r"^eval/([^/]+)/golden-dataset\.jsonl$")
 
-# Only these runtimes return the passages they used, which the metrics need
-EVALUATED_RUNTIMES = ("simple-rag",)
-
-# A run asks this many questions at once, and at most this many in all, so a
-# use case's run fits in the Lambda's 15 minutes (each question takes about
-# 20-30 s: the answer, then five or six judge calls)
+# A run asks this many questions at once, and at most GOLDEN_DATASET_MAX_QUESTIONS
+# in all, so a use case's run fits in the Lambda's 15 minutes (each question
+# takes about 20-30 s: the answer, then five or six judge calls)
 PARALLEL_QUESTIONS = 4
-MAX_QUESTIONS = 50
+MAX_QUESTIONS = GOLDEN_DATASET_MAX_QUESTIONS
 
 # The longest passage the judge sees, in characters (about 2,000 tokens), so an
 # unusually large chunk can't crowd out the rest of the prompt. Well above a
@@ -117,7 +117,7 @@ Judge = Callable[[str, int], str]
 
 def dataset_key(use_case_id: str) -> str:
     """The S3 key of a use case's golden dataset."""
-    return f"{DATASET_PREFIX}{use_case_id}/{DATASET_NAME}"
+    return golden_dataset_key(use_case_id)
 
 
 def _passages(contexts: list[str]) -> str:
@@ -378,6 +378,14 @@ def run_evaluation(use_case: dict, dataset: list[dict], models: tuple[str, str],
     """Ask every question, a few at a time, and average each metric over the questions it could score."""
     with ThreadPoolExecutor(max_workers=PARALLEL_QUESTIONS) as pool:
         outcomes = list(pool.map(lambda row: evaluate_question(use_case, row, models, judge), dataset))
+    # A question can fail when the account's Lambda concurrency is briefly used
+    # up, such as when several use cases are evaluated at once: each gets one
+    # more try, one at a time, so a passing throttle isn't counted as a failure
+    retry = [i for i, outcome in enumerate(outcomes) if outcome["failed"]]
+    if retry:
+        logger.info("evaluation_questions_retried", extra=dict(questions=len(retry)))
+        for i in retry:
+            outcomes[i] = evaluate_question(use_case, dataset[i], models, judge)
     answered = [o for o in outcomes if not o["failed"]]
     scores, scored = {}, {}
     for metric in THRESHOLDS:
@@ -459,13 +467,17 @@ def evaluate_use_case(use_case_id: str) -> dict:
         run = run_evaluation(use_case, dataset, models, judge)
         now = datetime.now(UTC).isoformat()
         logger.info("ragas_evaluation_complete", extra=dict(run=run, judge=judge_pair[0]))
+        problem = None
         if not run["answered"]:
+            problem = f"{use_case_id} answered none of its {run['questions']} golden questions"
+        elif not run["scores"]:
+            problem = f"no metric could be scored for {use_case_id}: every judge call failed"
+        if problem:
             # Nothing to score: an error, so the evaluation errors alarm fires
-            raise RuntimeError(f"{use_case_id} answered none of its {run['questions']} golden questions")
+            save_result(use_case_id, {**result, "status": "failed", "error": problem, "evaluatedAt": now,
+                                      "questionsFailed": run["failed"]})
+            raise RuntimeError(problem)
         unscored = [m for m in THRESHOLDS if m not in run["scores"]]
-        if not run["scores"]:
-            # The judge failed on everything: an error, so the evaluation errors alarm fires
-            raise RuntimeError(f"no metric could be scored for {use_case_id}: every judge call failed")
         if unscored:
             logger.error("evaluation_metrics_unscored", extra=dict(metrics=unscored))
         publish_scores(use_case_id, run["scores"], now)
@@ -510,7 +522,21 @@ def evaluate_use_case(use_case_id: str) -> dict:
             logger.exception("bedrock_eval_submission_failed")
             result["bedrockEvalJobArn"] = None
 
+    save_result(use_case_id, {**result, "evaluatedAt": result.get("ragasEvaluatedAt") or datetime.now(UTC).isoformat(),
+                              "thresholds": THRESHOLDS})
     return result
+
+
+def save_result(use_case_id: str, result: dict) -> None:
+    """Keep the run's result beside the dataset, where the documents API shows administrators it.
+
+    A failure to save it is logged, not raised: the scores are already in CloudWatch.
+    """
+    try:
+        get_s3_client().put_object(Bucket=os.environ["KNOWLEDGE_BUCKET"], Key=evaluation_result_key(use_case_id),
+                                   Body=json.dumps(result, default=str).encode(), ContentType="application/json")
+    except Exception:
+        logger.warning("evaluation_result_not_saved", exc_info=True)
 
 
 # ── Nightly run ───────────────────────────────────────────────────────────────

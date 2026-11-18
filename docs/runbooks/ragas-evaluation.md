@@ -66,7 +66,9 @@ When a threshold is breached you will receive two emails: one from the Lambda di
 
 ## Running it by hand
 
-For one use case, waiting for its scores:
+For one use case, the admin console's **Run evaluation now** (on the use case's Documents screen, under Golden dataset), or `POST /registry/{useCaseId}/golden-dataset/run`, starts a run in the background; its scores show there as the last evaluation a few minutes later. Each run's result is kept at `eval/{useCaseId}/last-result.json` in the knowledge bucket.
+
+To wait for its scores instead:
 
 ```bash
 aws lambda invoke --region eu-west-2 --cli-read-timeout 900 \
@@ -97,6 +99,8 @@ The `<appName>-eval-errors` alarm means a use case's run failed, so it has no sc
 - `Task timed out after 900` seconds: the dataset is too big or answers are slow. A run uses the first 50 questions; trim the dataset, or check for Bedrock throttling.
 
 Some questions failing (`questionsFailed` in the email) has the same causes, on a smaller scale.
+
+**Lambda concurrency.** The nightly run starts every use case's evaluation at once, and each asks 4 questions at a time, each using the simple-rag runtime and `inbound-rag`: up to 9 Lambdas running per use case. In an account with a low Lambda concurrency limit (new accounts can have 10), or alongside busy live traffic, calls are throttled (`TooManyRequestsException` in the runtime's log). A throttled call is retried with back-off, and a question that still fails gets one more try after the others, but with many use cases the account needs room for them; see the [scale envelope](../design-envelope.md#scale-envelope), and ask for a higher limit in Service Quotas if needed. The evaluation's questions count against the same limit as users' questions while they run.
 
 ### Then: a metric left unscored
 
@@ -150,9 +154,11 @@ Each line is a JSON object:
 | `ground_truth` | Yes, for context recall | The correct answer a human expert would give. Without it, context recall isn't scored for that question and context precision is judged against the use case's own answer |
 | `contexts` | No | The passages you expect the answer to come from. Not scored (the evaluation scores what the use case retrieves); useful as a note when you check a drop |
 
-A run uses the first 50 questions. Other fields are ignored, including a `useCaseId` (the file's location decides the use case) and an `answer` (the use case is always asked).
+A run uses the first 50 questions. The evaluation ignores other fields, such as a `useCaseId` (the file's location decides the use case) or an `answer` (the use case is always asked); an upload through the admin console or API refuses them, so a misspelt `ground_truth` is caught, and refuses more than 50 questions.
 
 ### Updating a dataset
+
+The easiest way is the admin console: open the use case's **Documents**, then **Golden dataset**, and choose **Upload dataset**. The file is checked before it replaces the old one, and any problems are listed by line. The same is available through the API for administrators ([golden dataset and evaluation](../api-reference.md#golden-dataset-and-evaluation)). Copying the file to S3 directly also works, without the checks:
 
 ```bash
 aws s3 cp ./golden-dataset.jsonl \

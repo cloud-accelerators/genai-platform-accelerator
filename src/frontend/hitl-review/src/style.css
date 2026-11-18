@@ -478,6 +478,7 @@ fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6
 @media (max-width: 640px) { .step-row { grid-template-columns: 1fr; } }
 
 .form-section { font-size: 15px; margin: 0 0 12px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.form-subsection { font-size: 13px; margin: 16px 0 8px; }
 .form-fold + .form-fold { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
 .label-hint.warning { color: var(--red); }
 .section-note { color: var(--text-secondary); font-size: 13px; margin: -4px 0 12px; }

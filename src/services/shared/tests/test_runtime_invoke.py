@@ -138,3 +138,14 @@ def test_agentcore_throttle_is_retried(monkeypatch):
     client.invoke_agent_runtime.side_effect = [_throttle("ThrottlingException"), ok]
     assert invoke_agentcore_runtime(client, RUNTIME_ARN, {}, "s" * 32) == {"answer": "ok"}
     assert client.invoke_agent_runtime.call_count == 2
+
+
+def test_a_quick_lambda_call_retries_a_throttle(monkeypatch):
+    """invoke_lambda, used between the platform's own Lambdas, such as simple-rag asking inbound-rag."""
+    from utils import invoke_lambda
+    _no_sleep(monkeypatch)
+    ok = _lambda_client({"chunks": []}).invoke.return_value
+    client = MagicMock()
+    client.invoke.side_effect = [_throttle(), ok]
+    assert invoke_lambda(client, "inbound-rag", {"query": "q"}) == {"chunks": []}
+    assert client.invoke.call_count == 2
