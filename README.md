@@ -54,7 +54,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 ### Models
 
-At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge, each with a fallback that's called first while it keeps failing: point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy, or change them in AppConfig without one — no code changes needed.
+At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge, each with a fallback that's called first while it keeps failing: point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy, or change them in AppConfig without one — no code changes needed. A use case can choose its own model, from the models the deployment allows (`allowedModelIds`).
 
 Bedrock retires models over time, and a retired model makes every call fail, so the platform checks every model it uses each day and emails the alert address when one is scheduled for retirement — see [Retirement alerts](docs/runbooks/bedrock-model-access.md#retirement-alerts). Check a model is Active before you switch to it ([Model lifecycle](docs/runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time)).
 

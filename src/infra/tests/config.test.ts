@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -18,6 +18,28 @@ describe('appName', () => {
     'refuses "%s"', (name) => {
       expect(() => appName({ appName: name })).toThrow(/appName must be 2–20 characters/);
     });
+});
+
+describe('checkAllowedModels', () => {
+  const models = { bedrockModelId: 'main', judgeModelId: 'judge' };
+
+  it('allows any model when unset', () => {
+    expect(() => checkAllowedModels(models)).not.toThrow();
+  });
+
+  it("accepts a list with the deployment's own models", () => {
+    expect(() => checkAllowedModels({ ...models, allowedModelIds: ['main', 'judge', 'other'] })).not.toThrow();
+  });
+
+  it("refuses a list that leaves out one of the deployment's own models, naming it", () => {
+    expect(() => checkAllowedModels({ ...models, judgeFallbackModelId: 'judge-backup', allowedModelIds: ['main', 'judge'] }))
+      .toThrow(/missing judge-backup \(judgeFallbackModelId\)/);
+  });
+
+  it.each([[[]], [['main', '']], ['main']])('refuses %p', (allowed) => {
+    expect(() => checkAllowedModels({ ...models, allowedModelIds: allowed as unknown as string[] }))
+      .toThrow(/non-empty list/);
+  });
 });
 
 describe('fallback models', () => {

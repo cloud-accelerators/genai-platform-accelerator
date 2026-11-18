@@ -18,6 +18,7 @@ import { bedrockModelResources } from "../bedrock-iam";
 import { FoundationOutputs } from "./foundation";
 import { OrchestrationOutputs } from "./orchestration";
 import { resourceNames } from "../names";
+import { partitionOf } from "../partition";
 import { lambdaNetwork } from "../lambda-network";
 import { EVAL_METRICS_NAMESPACE, METRICS_NAMESPACE, METRICS_SERVICE, platformDimensions } from "../metrics";
 
@@ -298,8 +299,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
 
     // ── Model lifecycle alerts ───────────────────────────────────────────────
-    // A daily check of every model the platform calls, from the settings and
-    // the use cases' overrides, against Bedrock's lifecycle. It emails the
+    // A daily check of every model the platform calls, from the settings, the
+    // AppConfig flags and the use cases' overrides, against Bedrock's lifecycle.
+    // It also names use cases whose own model isn't in allowedModelIds. It emails the
     // details itself on set days; the alarm below emails the first day a model
     // has a problem, including right after a deploy.
     const modelLifecycleFn = new AcceleratorFunction(this, "ModelLifecycleFn", {
@@ -317,6 +319,10 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         FALLBACK_MODEL_ID:       fallbackModelId(config),
         JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
         EMBEDDING_MODEL_ID:      config.embeddingModelId,
+        // Used when the AppConfig flags can't be read; [] allows any model
+        ALLOWED_MODEL_IDS:       JSON.stringify(config.allowedModelIds ?? []),
+        // Reads the AppConfig flags through it, as the router does
+        CIRCUIT_BREAKER_FN:      names.name("circuit-breaker"),
         USE_CASE_REGISTRY_TABLE: fo.useCaseRegistryTable.tableName,
         ALERT_TOPIC_ARN:         alertTopic.topicArn,
         RESOURCE_PREFIX:         names.prefix,
@@ -329,6 +335,12 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
     fo.useCaseRegistryTable.grantReadData(modelLifecycleFn);
     alertTopic.grantPublish(modelLifecycleFn);
+    // By name, not a reference, so Observability doesn't lock an export of Orchestration's
+    modelLifecycleFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "ReadAppConfigFlags",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.name("circuit-breaker")}`],
+    }));
     // Read-only lifecycle lookups, in every Region an inference profile uses
     modelLifecycleFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockModelLifecycle",

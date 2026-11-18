@@ -24,6 +24,9 @@ A few settings are also copied into AWS AppConfig, in the `circuit-breakers` con
 | `fallbackModelId` | `fallbackModel` |
 | `judgeModelId` | `judgeModel` |
 | `judgeFallbackModelId` | `judgeFallbackModel` |
+| `allowedModelIds` | The same; left out when it isn't set |
+
+AppConfig also has `modelOverrides`, which has no setting in `env.<env>.json`: a map from a model ID to the one to call in its place, for every request, whichever use case or setting names it, such as `{"eu.anthropic.claude-sonnet-4-6": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"}`. It's for an incident, when a model must stop being called at once. Deployed empty, and a deploy that changes the flags empties it again ([Circuit Breaker and Failover](runbooks/circuit-breaker-failover.md#moving-traffic-off-a-model-by-hand)).
 
 **A deploy can put AppConfig back to `env.<env>.json`.** When a deploy changes any of these settings in `env.<env>.json`, it writes all of them to AppConfig, so every change made in AppConfig since is lost. Turning human review back on, or a raised budget dropping to its old value, can then come from a deploy that changed something else. A deploy that changes none of them leaves AppConfig as it is. So:
 
@@ -105,6 +108,7 @@ Which Bedrock models the platform uses for inference, judgment, embedding, and f
 | `judgeFallbackModelId` | string | `bedrockModelId` | Global | Model the judge retries on when `judgeModelId` is throttled or unavailable, and calls first while `judgeModelId` keeps failing. A model or inference profile ID |
 | `embeddingModelId` | string | `amazon.titan-embed-text-v2:0` | Global only | Must be the same across all indexes; changing it invalidates the vector store |
 | `fallbackModelId` | string | `judgeModelId` | Global → per-use-case | Model retried automatically when the primary is throttled or unavailable. Must be a model or inference profile ID — not a routing profile ARN — so that if the routing service itself fails, the fallback bypasses routing entirely. |
+| `allowedModelIds` | string[] | none: any model | Global | The models a use case may choose as its `modelId` or `fallbackModelId`: model IDs, inference profile IDs, prompt router ARNs or custom model ARNs. Must include `bedrockModelId`, `fallbackModelId`, `judgeModelId` and `judgeFallbackModelId`, or synth fails. The registry refuses any other model, and the admin console offers only these. A use case whose model is later taken off the list answers with the deployment's models instead, with a warning in the logs, and the daily model check emails its name. Also in AppConfig, so it can be tightened without a deploy |
 | `modelFailoverThreshold` | number | `5` | Global | Failed calls of a model in the last 15 minutes before its fallback is called first, for every request that would use it: a use case's own model, the deployment's or the judge's. It switches back by itself once the failures stop ([runbook](runbooks/circuit-breaker-failover.md)). |
 
 > **Model lifecycle:** these defaults were current on 30-09-2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.

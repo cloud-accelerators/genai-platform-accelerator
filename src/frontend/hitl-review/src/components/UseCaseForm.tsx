@@ -3,7 +3,7 @@ import { getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults } fro
 import { RUNTIMES, type Choice, type Choices, type PipelineStep, type UseCase } from '../types';
 import Lookup from './Lookup';
 import {
-  FIELDS, SECTIONS, apiValue, defaultText, fieldValue, inheritedText, isSetHere, isShown, numberProblem, sectionNote,
+  FIELDS, SECTIONS, STANDARD_MODELS, apiValue, defaultText, fieldValue, inheritedText, isSetHere, isShown, numberProblem, sectionNote,
   type Defaults, type FieldSpec, type FieldValue,
 } from '../useCaseFields';
 
@@ -120,6 +120,11 @@ function problem(form: FormState): Issue | null {
     const issue = numberProblem(spec, form.values[spec.key]);
     if (issue) return { message: issue, target: `uc-${spec.key}` };
   }
+  const modelSpec = FIELDS.find(f => f.key === 'modelId');
+  if (modelSpec && isShown(modelSpec, form.basics.runtime as UseCase['runtime'], form.values, undefined)
+      && !String(form.values.modelId ?? '').trim()) {
+    return { message: 'Choose a model, or tick Use the standard models.', target: 'uc-modelId' };
+  }
   if (form.basics.runtime === 'strands' && form.agentPlace === 'lambda' && !form.agentFunctionName.trim()) {
     return { message: "Choose the agent's Lambda, or the shared container.", target: 'uc-agent-function' };
   }
@@ -168,14 +173,24 @@ function FieldError({ issue, id }: { issue: Issue | null; id: string }) {
   return issue?.target === id ? <span className="field-error" role="alert">{issue.message}</span> : null;
 }
 
+/**
+ * The settings as they're saved: with Use the standard models ticked, the use
+ * case sets no model of its own, whatever the hidden model inputs hold.
+ */
+function savedValues(form: FormState): Record<string, FieldValue> {
+  return form.values[STANDARD_MODELS] === true ? { ...form.values, modelId: '', fallbackModelId: '' } : form.values;
+}
+
 /** The body to register a new use case: only what's set, so the registry's defaults apply to the rest. */
 function createBody(form: FormState): UseCase {
   const body: Record<string, unknown> = {};
   const { tags, ...text } = form.basics;
   for (const [key, value] of Object.entries(text)) if (value.trim() !== '') body[key] = value;
   if (tagList(tags).length) body.tags = tagList(tags);
+  const values = savedValues(form);
   for (const spec of FIELDS) {
-    const value = apiValue(spec, form.values[spec.key]);
+    if (spec.formOnly) continue;
+    const value = apiValue(spec, values[spec.key]);
     if (value !== undefined && !(spec.kind === 'checkbox' && value === spec.defaultOn)) body[spec.key] = value;
   }
   const chosen = structured(form);
@@ -200,9 +215,12 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
     }
   }
   if (form.basics.tags !== loaded.basics.tags) body.tags = tagList(form.basics.tags);
+  const values = savedValues(form);
+  const loadedValues = savedValues(loaded);
   for (const spec of FIELDS) {
-    const now = apiValue(spec, form.values[spec.key]);
-    const before = apiValue(spec, loaded.values[spec.key]);
+    if (spec.formOnly) continue;
+    const now = apiValue(spec, values[spec.key]);
+    const before = apiValue(spec, loadedValues[spec.key]);
     if (JSON.stringify(now) !== JSON.stringify(before)) body[spec.key] = now === undefined ? null : now;
   }
   const now = structured(form);
@@ -222,8 +240,10 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
  * words, shown when the use case doesn't set it, or null when it isn't known;
  * `deploymentValue` is the same value as the registry stores it.
  */
-function Field({ spec, value, deployment, deploymentValue, resources, disabled, error, onChange }: {
+function Field({ spec, value, deployment, deploymentValue, resources, disabled, error, note, onChange }: {
   spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown;
+  /** Shown under a checkbox, such as the models it stands for. */
+  note?: string | null;
   /** For a setting that names an AWS resource, the resources to choose from by name. */
   resources?: Choice[];
   disabled: boolean;
@@ -260,6 +280,7 @@ function Field({ spec, value, deployment, deploymentValue, resources, disabled, 
           {spec.label}
         </label>
         {hint}
+        {note && <span className="label-hint">{note}</span>}
         {/* A deployment master switch that's off overrides the use case */}
         {deployment === 'Off' && (
           <span className="label-hint warning">
@@ -435,6 +456,13 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   }
 
   const runtime = form.basics.runtime as UseCase['runtime'];
+  // The deployment's models, by name, as Use the standard models stands for them
+  const modelText = (key: string) => {
+    const spec = FIELDS.find(f => f.key === key);
+    return spec ? defaultText(spec, defaults, choices) : null;
+  };
+  const standardModels = modelText('modelId')
+    && [modelText('modelId'), modelText('fallbackModelId')].filter(Boolean).join(', falling back to ');
 
   // The settings sections, each with only the settings that apply now
   const settingSections = SECTIONS.map(section => {
@@ -754,6 +782,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                 {fields.map(spec => (
                   <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving} error={issue}
                     deployment={defaultText(spec, defaults, choices)} deploymentValue={defaults?.[spec.key]}
+                    note={spec.key === STANDARD_MODELS ? standardModels : null}
                     resources={spec.choices && choices[spec.choices]}
                     onChange={value => setValue(spec.key, value)} />
                 ))}

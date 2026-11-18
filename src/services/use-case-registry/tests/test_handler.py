@@ -854,7 +854,7 @@ def test_administrators_get_the_deployment_defaults_with_the_list(monkeypatch, c
     circuit_breaker.update(activeModel="eu.fallback-model", enableLlmJudge=False)
     result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
     defaults = json.loads(result["body"])["defaults"]
-    # The circuit breaker's current model, which may be the fallback, and its master switches
+    # The standard model in AppConfig, and its master switches
     assert defaults["modelId"] == "eu.fallback-model"
     assert defaults["enableLlmJudge"] is False
     assert defaults["maxTokens"] == 2048
@@ -1068,3 +1068,75 @@ def test_other_callers_dont_see_allowed_tools(monkeypatch):
     result = handler.handler({"httpMethod": "GET", "pathParameters": {"useCaseId": "hr-agent"},
                               **_caller("reviewers")}, MagicMock())
     assert "allowedTools" not in json.loads(result["body"])
+
+
+# ── Allowed models (allowedModelIds) ──────────────────────────────────────────
+
+RAG = {"useCaseId": "legal", "runtime": "simple-rag", "allowedGroups": ["*"]}
+ALLOWED = ["eu.anthropic.claude-sonnet-4-6", "arn:aws:bedrock:eu-west-2:123456789012:prompt-router/r1"]
+
+
+@pytest.fixture
+def allowed(circuit_breaker):
+    circuit_breaker.update(allowedModelIds=ALLOWED, fallbackModel="eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+    return circuit_breaker
+
+
+@pytest.mark.parametrize("field", ["modelId", "fallbackModelId"])
+def test_a_model_that_isnt_allowed_is_refused_on_register(monkeypatch, allowed, field):
+    table = _registry(monkeypatch)
+    result = _post({**RAG, field: "eu.meta.llama3-2-3b-instruct-v1:0"})
+    assert result["status"] == 400
+    assert f"{field} eu.meta.llama3-2-3b-instruct-v1:0 isn't one of the models" in result["error"]
+    # Naming the allowed ones, the deployment's own included
+    assert "eu.anthropic.claude-haiku-4-5-20251001-v1:0" in result["error"]
+    table.put_item.assert_not_called()
+
+
+def test_a_model_that_isnt_allowed_is_refused_on_change(monkeypatch, allowed):
+    table = _registry(monkeypatch, RAG)
+    result = _put({"modelId": "eu.meta.llama3-2-3b-instruct-v1:0"}, "legal")
+    assert result["status"] == 400
+    table.update_item.assert_not_called()
+
+
+@pytest.mark.parametrize("body", [
+    {"modelId": "arn:aws:bedrock:eu-west-2:123456789012:prompt-router/r1"},
+    # The deployment's own fallback is allowed without being listed
+    {"fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"},
+])
+def test_an_allowed_model_is_accepted(monkeypatch, allowed, body):
+    _registry(monkeypatch)
+    assert _post({**RAG, **body})["status"] == 201
+
+
+def test_removing_a_model_is_always_accepted(monkeypatch, allowed):
+    table = _registry(monkeypatch, {**RAG, "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"})
+    assert _put({"modelId": None, "fallbackModelId": None}, "legal")["status"] == 200
+    table.update_item.assert_called_once()
+
+
+def test_any_model_is_accepted_without_an_allowed_list(monkeypatch):
+    _registry(monkeypatch)
+    assert _post({**RAG, "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"})["status"] == 201
+
+
+def test_the_deploy_time_list_applies_when_the_flags_cant_be_read(monkeypatch):
+    import handler
+    broken = MagicMock()
+    broken.invoke.side_effect = RuntimeError("throttled")
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: broken)
+    monkeypatch.setenv("ALLOWED_MODEL_IDS", json.dumps(ALLOWED))
+    _registry(monkeypatch)
+    assert _post({**RAG, "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"})["status"] == 400
+
+
+def test_the_model_choices_are_only_the_allowed_ones(monkeypatch, allowed):
+    choices = _admin_list(monkeypatch)["choices"]["models"]
+    assert [m["id"] for m in choices] == [
+        # A model Bedrock doesn't list, such as a prompt router, is offered by its ID
+        "arn:aws:bedrock:eu-west-2:123456789012:prompt-router/r1",
+        "eu.anthropic.claude-sonnet-4-6",
+        "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    ]
+    assert choices[1]["name"] == "EU Claude Sonnet 4.6"

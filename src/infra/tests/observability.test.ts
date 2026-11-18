@@ -196,6 +196,9 @@ describe('AcceleratorObservabilityStack', () => {
       expect(env.FALLBACK_MODEL_ID).toBe(mockConfig.judgeModelId);
       // The judge's fallback defaults to the main model
       expect(env.JUDGE_FALLBACK_MODEL_ID).toBe(mockConfig.bedrockModelId);
+      // It reads the AppConfig flags, where models can change without a deploy
+      expect(env.CIRCUIT_BREAKER_FN).toBe('accelerator-circuit-breaker');
+      expect(env.ALLOWED_MODEL_IDS).toBe('[]');
       expect(env.EMBEDDING_MODEL_ID).toBe(mockConfig.embeddingModelId);
       expect(env.USE_CASE_REGISTRY_TABLE).toBeDefined();
       expect(env.ALERT_TOPIC_ARN).toBeDefined();

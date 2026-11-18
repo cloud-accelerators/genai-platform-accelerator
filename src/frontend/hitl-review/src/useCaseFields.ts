@@ -29,6 +29,11 @@ export interface FieldSpec {
   options?: [string, string][];
   /** For a checkbox: its value when the use case doesn't set it. */
   defaultOn?: boolean;
+  /**
+   * A choice the form offers that the registry doesn't store, such as using the
+   * standard models: worked out from the use case, and never sent.
+   */
+  formOnly?: (useCase: Partial<UseCase>) => FieldValue;
   /** For a number: the allowed range. */
   min?: number;
   max?: number;
@@ -59,6 +64,9 @@ export const SECTIONS = [
 export type Section = (typeof SECTIONS)[number];
 
 const ANSWERING: Runtime[] = ['simple-rag', 'strands'];
+
+/** The form's choice to use the deployment's models rather than the use case's own. */
+export const STANDARD_MODELS = 'useStandardModels';
 
 /** Whether a checkbox is ticked. */
 const ticked = (key: string) => (values: Record<string, FieldValue>) => values[key] === true;
@@ -91,11 +99,15 @@ export const FIELDS: FieldSpec[] = [
     hint: 'The instructions the model follows', shownWhen: values => !filled('promptId')(values) },
 
   // Model
+  // Ticked, the use case sets no model of its own and follows the deployment's,
+  // including changes made to them in AppConfig
+  { key: STANDARD_MODELS, label: 'Use the standard models', kind: 'checkbox', section: 'Model',
+    runtimes: ANSWERING, defaultOn: true, formOnly: useCase => !useCase.modelId && !useCase.fallbackModelId },
   { key: 'modelId', label: 'Model', kind: 'text', section: 'Model', runtimes: ANSWERING, choices: 'models',
-    hint: 'A Bedrock model or inference profile ID' },
+    hint: 'A Bedrock model or inference profile ID', shownWhen: values => values[STANDARD_MODELS] !== true },
   { key: 'fallbackModelId', label: 'Fallback model', kind: 'text', section: 'Model', runtimes: ANSWERING,
-    choices: 'models',
-    hint: 'Tried when the model fails' },
+    choices: 'models', hint: 'Tried when the model fails, and used first while it keeps failing',
+    shownWhen: values => values[STANDARD_MODELS] !== true },
   { key: 'maxTokens', label: 'Max answer length (tokens)', kind: 'number', section: 'Model', runtimes: ANSWERING,
     min: 1, step: 1 },
 
@@ -175,6 +187,7 @@ export type FieldValue = string | boolean;
 
 /** The form value for a setting from a use case. */
 export function fieldValue(spec: FieldSpec, useCase: Partial<UseCase>): FieldValue {
+  if (spec.formOnly) return spec.formOnly(useCase);
   const value = useCase[spec.key];
   switch (spec.kind) {
     case 'checkbox':

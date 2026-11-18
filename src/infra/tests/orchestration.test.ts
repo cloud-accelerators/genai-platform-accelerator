@@ -641,6 +641,24 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(flags.judgeFallbackModel).toBe(mockConfig.bedrockModelId);
     });
 
+    it('leaves allowedModelIds out of the flags when any model is allowed, and seeds empty overrides', () => {
+      const [version] = Object.values(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
+      const flags = JSON.parse((version as any).Properties.Content);
+      expect('allowedModelIds' in flags).toBe(false);
+      expect(flags.modelOverrides).toEqual({});
+    });
+
+    it('puts allowedModelIds in the flags and the Lambdas when it is set', () => {
+      const allowed = [mockConfig.bedrockModelId, mockConfig.judgeModelId, 'eu.amazon.nova-pro-v1:0'];
+      const built = build({ allowedModelIds: allowed });
+      const [version] = Object.values(built.findResources('AWS::AppConfig::HostedConfigurationVersion'));
+      expect(JSON.parse((version as any).Properties.Content).allowedModelIds).toEqual(allowed);
+      built.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-use-case-registry',
+        Environment: { Variables: Match.objectLike({ ALLOWED_MODEL_IDS: JSON.stringify(allowed) }) },
+      });
+    });
+
     it('puts judgeFallbackModelId in the flags when it is set', () => {
       const [version] = Object.values(build({ judgeFallbackModelId: 'eu.judge-backup' })
         .findResources('AWS::AppConfig::HostedConfigurationVersion'));

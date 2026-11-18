@@ -173,6 +173,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       JUDGE_FALLBACK_MODEL_ID:    judgeFallbackModelId(config),
       EMBEDDING_MODEL_ID:         config.embeddingModelId,
       MODEL_FAILOVER_THRESHOLD:   String(config.modelFailoverThreshold ?? 5),
+      // Used when the AppConfig flags can't be read; [] allows any model
+      ALLOWED_MODEL_IDS:          JSON.stringify(config.allowedModelIds ?? []),
       KNOWLEDGE_BUCKET:           fo.knowledgeBucket.bucketName,
       FEEDBACK_BUCKET:            fo.feedbackBucket.bucketName,
       AUDIT_BUCKET:               fo.auditBucket.bucketName,
@@ -256,6 +258,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         fallbackModel:        fallbackModelId(config),
         judgeModel:           config.judgeModelId,
         judgeFallbackModel:   judgeFallbackModelId(config),
+        // The models use cases may choose; left out when any model is allowed
+        allowedModelIds:      config.allowedModelIds,
+        // For an incident: a model to call in place of another, for every request
+        modelOverrides:       {},
         maintenanceMode:      false,
         // The router checks these, so they can be raised here without a deploy
         globalDailyTokenBudget:  config.globalDailyTokenBudget,

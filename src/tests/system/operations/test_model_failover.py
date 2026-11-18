@@ -24,6 +24,8 @@ SLOT_SECONDS = 300
 @pytest.fixture
 def use_case_with_unavailable_model(api, deployment, test_use_cases, test_documents):
     """The use case on a model Bedrock can't find, with a working fallback; returns the fallback."""
+    if deployment.config.get("allowedModelIds"):
+        pytest.skip("allowedModelIds is set, so the registry refuses the unavailable model this test needs")
     fallback = deployment.config["judgeModelId"]
     status, body = api.call("PUT", f"/registry/{USE_CASE}",
                             {"modelId": UNAVAILABLE_MODEL, "fallbackModelId": fallback})

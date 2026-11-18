@@ -36,7 +36,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
-    choose_models,
     deployment_defaults,
     from_dynamodb,
     get_dynamodb_resource,
@@ -46,6 +45,7 @@ from utils import (
     invoke_runtime_lambda,
     logger,
     metrics,
+    resolve_models,
     tracer,
 )
 
@@ -90,15 +90,16 @@ def _invoke_step_container(payload: dict, session_id: str) -> dict:
     )
 
 
-def _step_settings(step_use_case: dict, defaults: dict) -> dict:
+def _step_settings(step_use_case: dict, defaults: dict, model_flags: dict) -> dict:
     """A step's model, fallback, answer length, guardrail and passages: its own, else the deployment's.
 
     So a step behaves the same in a pipeline as when it's asked directly, and its
-    guardrail always applies. Its models are switched round while the model's
-    circuit is open, as the router does for a use case asked directly.
+    guardrail always applies. Its models are worked out as the router does for a
+    use case asked directly (resolve_models): its own only if allowed, then any
+    operator override, then the circuit.
     """
-    model, fallback = choose_models(step_use_case.get("modelId") or defaults["modelId"],
-                                    step_use_case.get("fallbackModelId") or defaults["fallbackModelId"])
+    model, fallback = resolve_models(step_use_case, {
+        "activeModel": defaults["modelId"], "fallbackModel": defaults["fallbackModelId"], **model_flags})
     return {
         "activeModel":   model,
         "fallbackModel": fallback,
@@ -145,6 +146,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     # The router sends the deployment's current defaults; without them (a request
     # started before it did), the deploy-time values
     defaults = event.get("deploymentDefaults") or deployment_defaults({})
+    # The AppConfig flags the router read: allowed models and overrides
+    model_flags = event.get("modelFlags") or {}
     if not pipeline_steps:
         return {
             "error": "pipeline-executor: no pipeline steps defined in useCaseConfig",
@@ -217,7 +220,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         step_payload = {
             **event,
-            **_step_settings(step_use_case, defaults),
+            **_step_settings(step_use_case, defaults, model_flags),
             "query":         step_query,
             "stepContext":   step_ctx,
             "useCaseId":     step_uc_id,

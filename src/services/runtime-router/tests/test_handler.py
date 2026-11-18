@@ -835,9 +835,12 @@ def test_an_agent_request_carries_its_switched_models_and_the_judges(monkeypatch
 def test_a_pipeline_request_isnt_switched_since_each_step_chooses_its_own(monkeypatch):
     import handler
     monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
-    _setup_dispatch(monkeypatch, "pipeline")
-    monkeypatch.setattr("handler.choose_models", MagicMock(side_effect=AssertionError("not for a pipeline")))
+    calls = _setup_dispatch(monkeypatch, "pipeline")
+    monkeypatch.setattr("handler.resolve_models", MagicMock(side_effect=AssertionError("not for a pipeline")))
     assert handler.handler(_api_event("q", "pipeline-case"), _ctx())["statusCode"] == 202
+    # The steps work out their models from the same flags
+    _, sfn_input = calls["start_sfn"][0]
+    assert sfn_input["modelFlags"]["activeModel"] == _circuit_ok()["activeModel"]
 
 
 @pytest.mark.parametrize(("flags", "expected"), [
@@ -915,3 +918,57 @@ def test_an_agent_answer_without_memories_is_still_cached(monkeypatch):
 
 def test_a_pipeline_answer_is_still_cached_since_its_steps_dont_use_memories(monkeypatch):
     assert _dispatch_with_memories(monkeypatch, "pipeline", ["Is thinking about getting a puppy"])["useCache"] is True
+
+
+# ── Allowed models and operator overrides ────────────────────────────────────
+
+def _setup_sync_with_flags(monkeypatch, flags: dict, **use_case) -> dict:
+    """A simple-rag request with these AppConfig flags added to the circuit breaker's."""
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), **use_case)
+    import handler
+    original = handler._invoke
+
+    def invoke(fn, payload):
+        if fn == os.environ["CIRCUIT_BREAKER_FN"]:
+            return {**_circuit_ok(), **flags}
+        return original(fn, payload)
+    monkeypatch.setattr("handler._invoke", invoke)
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
+    return calls
+
+
+def test_a_use_case_whose_model_isnt_allowed_gets_the_standard_models(monkeypatch):
+    import handler
+    calls = _setup_sync_with_flags(monkeypatch, {"allowedModelIds": ["eu.allowed"], "fallbackModel": "eu.std-fb"},
+                                   modelId="eu.not-allowed", fallbackModelId="eu.allowed")
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    # It still answers, with the standard model in place of the one it isn't allowed
+    assert result["statusCode"] == 200
+    payload = _runtime_payload(calls)
+    assert (payload["activeModel"], payload["fallbackModel"]) == (_circuit_ok()["activeModel"], "eu.allowed")
+
+
+def test_an_operator_override_replaces_a_model_for_the_request_and_the_judge(monkeypatch):
+    import handler
+    judge = os.environ["JUDGE_MODEL_ID"]
+    calls = _setup_sync_with_flags(monkeypatch, {"modelOverrides": {"uc-model": "eu.replacement",
+                                                                    judge: "eu.judge-replacement"}},
+                                   modelId="uc-model")
+    handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    assert _runtime_payload(calls)["activeModel"] == "eu.replacement"
+    judge_payload = next(p for fn, p in calls["invoked"] if fn == os.environ["LLM_JUDGE_FN"])
+    assert judge_payload["judgeModel"] == "eu.judge-replacement"
+
+
+def test_a_pipeline_request_carries_the_model_flags_for_its_steps(monkeypatch):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, "pipeline")
+    original = handler._invoke
+    flags = {"allowedModelIds": ["eu.allowed"], "modelOverrides": {"a": "b"}, "enableLlmJudge": True}
+    monkeypatch.setattr("handler._invoke", lambda fn, p: ({**_circuit_ok(), **flags}
+                                                         if fn == os.environ["CIRCUIT_BREAKER_FN"] else original(fn, p)))
+    handler.handler(_api_event("q", "pipeline-case"), _ctx())
+    _, sfn_input = calls["start_sfn"][0]
+    assert sfn_input["modelFlags"] == {"activeModel": _circuit_ok()["activeModel"],
+                                       "allowedModelIds": ["eu.allowed"], "modelOverrides": {"a": "b"}}
