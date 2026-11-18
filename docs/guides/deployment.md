@@ -157,7 +157,7 @@ Until someone is in an administrator group, no one can register or change use ca
 The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. A use case without one isn't evaluated, and with none at all the evaluation alarms show OK, so upload one for each use case that matters. To try it, the sample has questions for the example `hr-assistant` use case:
 
 ```bash
-aws s3 cp src/eval/golden-dataset.jsonl s3://YOUR_KNOWLEDGE_BUCKET/eval/hr-assistant/golden-dataset.jsonl --region YOUR_REGION
+aws s3 cp src/eval/hr-assistant/golden-dataset.jsonl s3://YOUR_KNOWLEDGE_BUCKET/eval/hr-assistant/golden-dataset.jsonl --region YOUR_REGION
 ```
 
 The sample's questions are about the example HR policy. For your own use cases, write questions about their documents; the `/golden-dataset` skill in Claude Code walks through writing one. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds.

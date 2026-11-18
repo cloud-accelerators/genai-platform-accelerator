@@ -3,7 +3,7 @@
 Runs the evaluation Lambda for hr-assistant, as each night's run for a use case
 does, and once as the schedule does, which starts a run per use case with a
 dataset. If hr-assistant has no golden dataset yet, the test uploads the
-repository's sample (src/eval/golden-dataset.jsonl) to
+repository's sample (src/eval/hr-assistant/golden-dataset.jsonl) to
 eval/hr-assistant/golden-dataset.jsonl and keeps it, as
 docs/runbooks/ragas-evaluation.md describes; a dataset that's already there is
 left alone. A run of the sample makes about 40 model and embedding calls, a few cents, outside
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.example_use_cases
 
 NAMESPACE = "GenAIAccelerator/Evaluation"
 METRICS = ["Faithfulness", "AnswerRelevancy", "ContextPrecision", "ContextRecall"]
-SAMPLE_DATASET = Path(__file__).resolve().parents[3] / "eval" / "golden-dataset.jsonl"
+SAMPLE_DATASET = Path(__file__).resolve().parents[3] / "eval" / "hr-assistant" / "golden-dataset.jsonl"
 DATASET_KEY = "eval/hr-assistant/golden-dataset.jsonl"
 
 
