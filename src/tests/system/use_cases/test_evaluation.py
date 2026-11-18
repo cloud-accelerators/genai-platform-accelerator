@@ -82,6 +82,9 @@ def test_the_nightly_run_starts_a_run_for_the_use_case(evaluator):
     result = _invoke(evaluator["lambda"], evaluator["function"], {})
     assert result.get("status") == "started", result
     assert "hr-assistant" in result["useCases"], result
+    # Use cases it could evaluate but that have no dataset are reported, not silently left out
+    assert isinstance(result.get("withoutDataset"), list), result
+    assert "hr-assistant" not in result["withoutDataset"], result
 
 
 def test_scores_reach_the_metrics_the_alarms_watch(deployment, evaluation):

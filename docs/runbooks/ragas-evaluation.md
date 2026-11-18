@@ -78,7 +78,7 @@ aws lambda invoke --region eu-west-2 --cli-read-timeout 900 \
 
 It takes about a minute for the sample dataset, and up to about 10 minutes for 50 questions. The result lists the four scores (`ragasScores`), how many questions each was scored on (`scoredQuestions`), and any `questionsFailed` or `unscored` metrics. A `skipped` status gives the reason: the use case isn't registered or is deregistered, isn't a simple-rag use case, or has no dataset. A `FunctionError` means the run failed (the reason is in `eval-result.json`). The `use_cases/` system tests run it the same way ([testing guide](../guides/testing.md)).
 
-For every use case, as the nightly schedule does, send an empty payload (`'{}'`). That returns at once with the use cases it started (`useCases`), those with a dataset whose runtime isn't evaluated yet (`notEvaluated`), and datasets whose use case isn't registered (`datasetsWithoutUseCase`); each use case's scores follow in its own run's log.
+For every use case, as the nightly schedule does, send an empty payload (`'{}'`). That returns at once with the use cases it started (`useCases`), those with a dataset whose runtime isn't evaluated yet (`notEvaluated`), active simple-rag use cases with no dataset (`withoutDataset`), and datasets whose use case isn't registered (`datasetsWithoutUseCase`); each use case's scores follow in its own run's log.
 
 ---
 
@@ -130,7 +130,7 @@ Re-run the evaluation by hand after any fix, and watch the next nightly run.
 
 ## Maintaining the golden dataset
 
-Each use case has its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket. A use case without one isn't evaluated. The datasets don't update themselves. Review and update one when:
+Each use case has its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket. A use case without one isn't evaluated, and its scores are simply missing, which the score alarms treat as OK. So the nightly run counts the active simple-rag use cases without one: the dashboard's **Use cases evaluated vs without a golden dataset** graph (`UseCasesWithoutGoldenDataset`), and an `evaluation_use_cases_without_dataset` warning in the Lambda's log naming them. Nothing uploads a dataset for you, not even after a teardown and redeploy (the `use_cases/` system tests put back the sample for `hr-assistant` only). A use case that only reformats earlier pipeline steps' output, such as the example `hr-summarizer`, has no documents to evaluate: leave it without a dataset, and expect it in the count. The datasets don't update themselves. Review and update one when:
 
 - The use case's documents are updated or replaced (policy changes, product updates, etc.), so the correct answers stay true
 - A score drop turns out to come from stale questions rather than a real problem

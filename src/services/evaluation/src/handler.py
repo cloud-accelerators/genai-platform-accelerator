@@ -542,16 +542,26 @@ def registered_use_cases() -> list[dict]:
 
 
 def start_nightly_run(function_arn: str) -> dict:
-    """Start one asynchronous run of this function per use case that can be evaluated."""
+    """Start one asynchronous run of this function per use case that can be evaluated.
+
+    Also reports the active use cases it could evaluate but that have no golden
+    dataset: without one a use case is silently unmonitored, and its scores are
+    simply missing, which the score alarms treat as OK.
+    """
     datasets = datasets_in_bucket(os.environ["KNOWLEDGE_BUCKET"])
-    started, not_evaluated = [], []
+    started, not_evaluated, without_dataset = [], [], []
     registered = set()
     for use_case in registered_use_cases():
         use_case_id = use_case["useCaseId"]
         registered.add(use_case_id)
-        if not use_case.get("active", False) or use_case_id not in datasets:
+        if not use_case.get("active", False):
             continue
-        if use_case.get("runtime", "simple-rag") not in EVALUATED_RUNTIMES:
+        evaluable = use_case.get("runtime", "simple-rag") in EVALUATED_RUNTIMES
+        if use_case_id not in datasets:
+            if evaluable:
+                without_dataset.append(use_case_id)
+            continue
+        if not evaluable:
             not_evaluated.append(use_case_id)
             continue
         _lambda_client.invoke(FunctionName=function_arn, InvocationType="Event",
@@ -560,9 +570,14 @@ def start_nightly_run(function_arn: str) -> dict:
     orphaned = sorted(datasets - registered)
     logger.info("evaluation_nightly_started", extra=dict(
         started=started, runtime_not_evaluated=not_evaluated, datasets_without_use_case=orphaned))
+    if without_dataset:
+        logger.warning("evaluation_use_cases_without_dataset", extra=dict(
+            use_cases=sorted(without_dataset), expected_key=dataset_key("<useCaseId>")))
+    # Both every night, 0 included, so the dashboard shows coverage over time
     metrics.add_metric("EvaluationRunsStarted", MetricUnit.Count, len(started))
-    return {"status": "started", "useCases": started,
-            "notEvaluated": not_evaluated, "datasetsWithoutUseCase": orphaned}
+    metrics.add_metric("UseCasesWithoutGoldenDataset", MetricUnit.Count, len(without_dataset))
+    return {"status": "started", "useCases": started, "notEvaluated": not_evaluated,
+            "withoutDataset": sorted(without_dataset), "datasetsWithoutUseCase": orphaned}
 
 
 # ── Bedrock Model Evaluation (managed async) ──────────────────────────────────

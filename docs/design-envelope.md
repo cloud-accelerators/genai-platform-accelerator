@@ -199,7 +199,7 @@ Optional pre-requisites (features degrade gracefully without them):
 
 | Optional | Feature affected |
 |---|---|
-| A golden dataset per use case in S3 | Nightly RAGAS evaluation. A use case without one isn't evaluated, and the evaluation alarms show OK, so its quality is unmonitored without any sign of it |
+| A golden dataset per use case in S3 | Nightly RAGAS evaluation. A use case without one isn't evaluated, and the evaluation alarms show OK; only the dashboard's count of use cases without a dataset shows the gap |
 | A Strands agent Lambda of your own | A `strands` use case runs in the shared AgentCore container unless it names its own agent Lambda (`strandsAgentFunctionName`), which must exist first |
 
 ---

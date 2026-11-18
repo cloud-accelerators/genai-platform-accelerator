@@ -587,6 +587,40 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       }),
     );
 
+    // ── Dashboard row 5: nightly evaluation ──────────────────────────────────
+    // Coverage first: a use case without a golden dataset isn't evaluated, and
+    // its missing scores look the same as good ones to the score alarms
+    dashboard.addWidgets(
+      new cloudwatch.TextWidget({
+        markdown: "## Nightly Evaluation (RAGAS-style, 0-1 - higher is better)",
+        width: 24, height: 1,
+      }),
+    );
+    dashboard.addWidgets(
+      new cloudwatch.GraphWidget({
+        title: "Use cases evaluated vs without a golden dataset (nightly)",
+        left: [
+          platformMetric("EvaluationRunsStarted", cdk.Duration.days(1)).with({ label: "Evaluated" }),
+          platformMetric("UseCasesWithoutGoldenDataset", cdk.Duration.days(1)).with({ label: "No golden dataset" }),
+        ],
+        leftYAxis: { min: 0 },
+        width: 12, height: 6,
+      }),
+      new cloudwatch.GraphWidget({
+        title: "Faithfulness by Use Case (nightly)",
+        left: [
+          new cloudwatch.MathExpression({
+            expression: `SEARCH('{${EVAL_METRICS_NAMESPACE},Environment,UseCaseId} MetricName="Faithfulness"', 'Minimum', 86400)`,
+            label: "Faithfulness",
+            period: cdk.Duration.days(1),
+          }),
+        ],
+        leftYAxis: { min: 0, max: 1 },
+        leftAnnotations: [{ value: thresholds.faithfulness, label: "Alarm threshold", color: "#ff0000" }],
+        width: 12, height: 6,
+      }),
+    );
+
     new cdk.CfnOutput(this, "DashboardUrl", {
       value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home#dashboards:name=${names.name("platform-health")}`,
       exportName: names.name("platform-health-dashboard-url"),
