@@ -154,17 +154,16 @@ See [ADR-007](adr/ADR-007-s3-vectors-pluggable-store.md) for the stale-chunk del
 
 ## Evaluation Pipeline
 
-Runs nightly via an EventBridge schedule, in the Observability stack's `model-eval` Lambda. For each question in the golden dataset, it has the model (`bedrockModelId`) answer from the passages written in the dataset, then has the judge model (`judgeModelId`) score four RAGAS-style metrics: faithfulness, answer relevancy, context precision and context recall. It publishes the scores to CloudWatch, where alarms fire when one drops below its `evaluationThresholds` value, and emails the scores below threshold.
-
-It doesn't query the use cases, so it tracks how well the model answers from given passages, not a use case's retrieval, documents or prompt ([what the scores measure](../runbooks/ragas-evaluation.md#what-the-scores-measure)).
+Runs nightly via an EventBridge schedule, in the Observability stack's `model-eval` Lambda. The nightly run finds every active simple-rag use case with a golden dataset at `eval/{useCaseId}/golden-dataset.jsonl` and starts one run of the Lambda for each. A run asks the use case each question through the simple-rag runtime, invoked directly with the settings the router would give it, so it spends no token budget, uses no cache and opens no reviews. The judge model then scores four RAGAS-style metrics on the passages retrieved and the answer: faithfulness, answer relevancy, context precision and context recall. It publishes the scores to CloudWatch, per use case and for the whole environment, where alarms fire when one drops below its `evaluationThresholds` value, and emails that use case's scores ([what the scores measure](../runbooks/ragas-evaluation.md#what-the-scores-measure)).
 
 ```mermaid
 flowchart LR
     EB(["EventBridge\nnightly schedule"])
-    GD(["eval/golden-dataset.jsonl\n(questions, correct answers, passages)"])
+    REG[("Use case registry")]
+    GD(["eval/{useCaseId}/golden-dataset.jsonl\n(questions, correct answers)"])
 
-    subgraph evaluation ["model-eval Lambda"]
-        Run["Answer each question\nfrom its passages (Bedrock)"]
+    subgraph evaluation ["model-eval Lambda, one run per use case"]
+        Ask["Ask each question\n(simple-rag runtime:\nretrieval + prompt + model)"]
         Score["Score with the judge model\n(faithfulness · relevancy\nprecision · recall)"]
         Emit["Publish scores\n(PutMetricData)"]
     end
@@ -173,10 +172,11 @@ flowchart LR
     SNS(["Alerts topic\n(email)"])
 
     EB --> evaluation
+    REG --> evaluation
     GD --> evaluation
-    Run --> Score --> Emit --> CW
+    Ask --> Score --> Emit --> CW
     Score -->|below threshold| SNS
     CW -->|alarm| SNS
 ```
 
-The sample golden dataset in `src/eval/golden-dataset.jsonl` has 4 questions for hr-assistant; deployments upload their own to `eval/golden-dataset.jsonl` in the knowledge bucket.
+The sample golden dataset in `src/eval/golden-dataset.jsonl` has 6 questions for hr-assistant, each answered by the sample HR policy; deployments upload one per use case to `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket.

@@ -1,41 +1,49 @@
 """
-Evaluation Lambda — scores answer quality against a golden dataset.
+Evaluation Lambda — scores each use case's answers against its own golden dataset, nightly.
 
-Runs nightly against a golden dataset. Supports two strategies, selected by
-the EVALUATION_MODE environment variable:
+Two kinds of run, chosen by the event:
 
-  ragas    — custom RAGAS-style metrics inline (faithfulness, answer relevancy,
-             context precision, context recall). Runs synchronously inside Lambda.
-             Best for: per-use-case RAG quality trending, custom thresholds, no
-             additional AWS service setup.
+  nightly  — no useCaseId (the schedule). Finds every active simple-rag use case
+             with a dataset at eval/{useCaseId}/golden-dataset.jsonl in the
+             knowledge bucket and starts one run of this function for each,
+             asynchronously, so each use case has the full 15 minutes and Lambda
+             queues the runs when concurrency is short.
 
-  bedrock  — submits an async Amazon Bedrock Model Evaluation job (Builtin metrics:
-             Correctness, Completeness, Helpfulness, NotHarmful, NotRefused).
-             Runs asynchronously — the job completes in minutes and writes results
-             to S3. Best for: managed evaluation, model comparisons, compliance.
+  one use case — {"useCaseId": "..."}. Asks the use case each dataset question
+             through the simple-rag runtime, invoked directly with the same
+             settings the router would give it (its retrieval, prompt, guardrail
+             and models), so it spends no token budget, uses no cache and opens no
+             reviews. Then scores what was retrieved and answered.
 
-  both     — runs RAGAS inline then submits a Bedrock evaluation job.
+What a run does is set by the EVALUATION_MODE environment variable:
 
-  disabled — skips evaluation entirely. Alarms remain but will not fire
-             (TreatMissingData = NOT_BREACHING).
+  ragas    — the platform's RAGAS-style metrics (faithfulness, answer relevancy,
+             context precision, context recall), computed with the judge model
+             (ADR-005). Published to CloudWatch per use case and for the whole
+             environment, which the alarms watch, and emailed when below threshold.
+  bedrock  — submits an Amazon Bedrock Model Evaluation job for the use case's
+             model, without retrieval. Results go to s3://{bucket}/bedrock-eval-results/.
+  both     — both of the above.
+  disabled — skips evaluation; the alarms see no data and stay OK.
 
-Golden dataset format (JSONL in S3):
-  {"question": "...", "ground_truth": "...", "contexts": ["...", "..."]}
-  (contexts are optional for Bedrock mode; required for RAGAS context metrics)
-
-RAGAS metrics published as CloudWatch custom metrics per use case, and
-for the whole environment, which the alarms watch.
-SNS alert sent if any RAGAS metric drops below threshold.
-Bedrock evaluation results are written to s3://{bucket}/bedrock-eval-results/.
+Golden dataset format (JSONL), one file per use case:
+  {"question": "...", "ground_truth": "...", "contexts": ["..."]}
+  ground_truth is needed for context recall and the Bedrock job; contexts is an
+  optional reference for the person writing the dataset and isn't scored.
 """
 
 import json
+import math
 import os
 import re
 import sys
+import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import boto3
+from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
 
 sys.path.insert(0, "/opt/python")
@@ -44,13 +52,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    answer_settings,
+    choose_models,
+    from_dynamodb,
+    get_dynamodb_resource,
     get_embedding,
+    get_lambda_client,
+    get_runtime_lambda_client,
     get_s3_client,
     get_sns_client,
     invoke_model,
+    invoke_runtime_lambda,
+    judge_models,
     logger,
     metrics,
     parse_model_json,
+    resolve_models,
     tracer,
 )
 
@@ -60,7 +77,27 @@ EVALUATION_MODE = os.environ.get("EVALUATION_MODE", "ragas")
 # the same values its CloudWatch alarms use
 THRESHOLDS: dict[str, float] = json.loads(os.environ["EVAL_THRESHOLDS"])
 
-JUDGE_MODEL = os.environ.get("JUDGE_MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
+METRICS_NAMESPACE = "GenAIAccelerator/Evaluation"
+
+# Where each use case's golden dataset lives in the knowledge bucket
+DATASET_PREFIX = "eval/"
+DATASET_NAME = "golden-dataset.jsonl"
+_DATASET_KEY = re.compile(rf"^{re.escape(DATASET_PREFIX)}([^/]+)/{re.escape(DATASET_NAME)}$")
+
+# Only these runtimes return the passages they used, which the metrics need
+EVALUATED_RUNTIMES = ("simple-rag",)
+
+# A run asks this many questions at once, and at most this many in all, so a
+# use case's run fits in the Lambda's 15 minutes (each question takes about
+# 20-30 s: the answer, then five or six judge calls)
+PARALLEL_QUESTIONS = 4
+MAX_QUESTIONS = 50
+
+# The longest passage the judge sees, in characters (about 2,000 tokens), so an
+# unusually large chunk can't crowd out the rest of the prompt. Well above a
+# default chunk (512 words, about 3,500 characters): the use case's model sees
+# whole chunks, so a judge that saw less would mark correct answers unsupported
+MAX_PASSAGE_CHARS = 8000
 
 # Bedrock Model Evaluation built-in metrics for Question & Answer task type
 BEDROCK_EVAL_METRICS = [
@@ -71,205 +108,465 @@ BEDROCK_EVAL_METRICS = [
     "Builtin.NotRefused",
 ]
 
+_lambda_client = get_lambda_client()
+_runtime_client = get_runtime_lambda_client()
 
-# ── RAGAS-style metric implementations ───────────────────────────────────────
+# Asks the judge model a prompt with a token limit and returns its reply
+Judge = Callable[[str, int], str]
 
-def score_faithfulness(question: str, answer: str, contexts: list[str]) -> float:
+
+def dataset_key(use_case_id: str) -> str:
+    """The S3 key of a use case's golden dataset."""
+    return f"{DATASET_PREFIX}{use_case_id}/{DATASET_NAME}"
+
+
+def _passages(contexts: list[str]) -> str:
+    cut = [len(text) for text in contexts if len(text) > MAX_PASSAGE_CHARS]
+    if cut:
+        logger.warning("eval_passages_shortened", extra=dict(lengths=cut, limit=MAX_PASSAGE_CHARS))
+    return "\n\n".join(f"[{i}] {text[:MAX_PASSAGE_CHARS]}" for i, text in enumerate(contexts, 1))
+
+
+def _verdicts(reply: str, expected: int) -> list[int] | None:
+    """A JSON list of 1/0 verdicts, one per item, or None if the reply isn't one."""
+    data = parse_model_json(reply)
+    if not isinstance(data, list) or len(data) != expected:
+        return None
+    return [1 if v in (1, True, "1", "yes") else 0 for v in data]
+
+
+# ── RAGAS-style metrics ───────────────────────────────────────────────────────
+# Each returns a score from 0 to 1, or None when it can't be scored: the judge
+# failed or gave an unreadable reply, or there was nothing to score. None is
+# left out of the average rather than counted as 0, so a judge outage doesn't
+# look like bad answers. Missing retrieval does score 0: that's a real failure.
+
+def score_faithfulness(judge: Judge, question: str, answer: str, contexts: list[str]) -> float | None:
+    """The fraction of the answer's statements the retrieved passages support.
+
+    As RAGAS does: the answer is split into standalone statements, then each is
+    checked against the passages. An answer that makes no claims, such as "the
+    documents don't cover this", has nothing to check and isn't scored.
     """
-    Score faithfulness: the fraction of the answer's claims the context supports.
-
-    Asks the judge model, claim by claim, whether each one is grounded in the context.
-    """
-    context_text = "\n\n".join(contexts)
-    prompt = f"""Given the following context and answer, identify each factual claim
-in the answer. For each claim, determine if it is directly supported by the context.
-
-Context:
-{context_text}
-
-Answer:
-{answer}
-
-Respond with ONLY a JSON object:
-{{"total_claims": <int>, "supported_claims": <int>, "unsupported": ["<claim>"]}}"""
-
     try:
-        result = invoke_model(
-            model_id=JUDGE_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=512,
-            temperature=0.0,
-        )
-        data = parse_model_json(result["content"])
-        total     = max(data.get("total_claims", 1), 1)
-        supported = data.get("supported_claims", 0)
-        return round(supported / total, 3)
-    except Exception:
-        logger.exception("faithfulness_score_error")
-        return 0.0
+        statements = parse_model_json(judge(f"""Split the answer below into short, standalone factual statements, each understandable without the others.
+Leave out sentences that make no factual claim, such as saying the information isn't available, greetings and source citations.
 
+Question: {question}
+Answer: {answer}
 
-def score_answer_relevancy(question: str, answer: str) -> float:
-    """
-    Score answer relevancy: how well the answer addresses the question.
-
-    Generates N questions from the answer and measures their cosine similarity
-    to the original question. High similarity = high relevancy.
-    """
-    import math
-
-    prompt = f"""Given the following answer, generate 3 questions that this answer
-could be responding to. Return ONLY a JSON array of question strings.
-
-Answer: {answer}"""
-
-    try:
-        result = invoke_model(
-            model_id=JUDGE_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=256,
-            temperature=0.0,
-        )
-        generated = parse_model_json(result["content"])
-        if not generated:
+Respond with ONLY a JSON array of strings (an empty array if there are none).""", 1024))
+        if not isinstance(statements, list):
+            raise ValueError("statements reply isn't a list")
+        statements = [s for s in statements if isinstance(s, str) and s.strip()]
+        if not statements:
+            return None
+        if not contexts:
             return 0.0
+        numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(statements, 1))
+        verdicts = _verdicts(judge(f"""For each numbered statement, decide whether it can be directly inferred from the passages.
 
-        q_emb  = get_embedding(question)
-        scores = []
-        for gen_q in generated[:3]:
-            gen_emb = get_embedding(gen_q)
-            dot     = sum(a * b for a, b in zip(q_emb, gen_emb, strict=True))
-            mag_a   = math.sqrt(sum(x**2 for x in q_emb))
-            mag_b   = math.sqrt(sum(x**2 for x in gen_emb))
-            if mag_a and mag_b:
-                scores.append(dot / (mag_a * mag_b))
-        return round(sum(scores) / len(scores), 3) if scores else 0.0
+Passages:
+{_passages(contexts)}
+
+Statements:
+{numbered}
+
+Respond with ONLY a JSON array with one entry per statement, in order: 1 if the passages support it, 0 if not.""", 256), len(statements))
+        if verdicts is None:
+            raise ValueError("verdicts reply doesn't match the statements")
+        return round(sum(verdicts) / len(statements), 3)
     except Exception:
-        logger.exception("answer_relevancy_score_error")
-        return 0.0
+        logger.warning("faithfulness_unscored", exc_info=True)
+        return None
 
 
-def score_context_precision(question: str, answer: str,
-                             contexts: list[str], ground_truth: str) -> float:
+def score_answer_relevancy(judge: Judge, question: str, answer: str) -> float | None:
+    """How well the answer addresses the question.
+
+    As RAGAS does: the judge writes three questions the answer could be
+    replying to, and the score is their mean cosine similarity to the real
+    question. An evasive answer ("I don't know") scores 0, so a use case that
+    stops finding its documents shows up here too.
     """
-    Score context precision: the fraction of retrieved chunks relevant to the question.
+    try:
+        data = parse_model_json(judge(f"""Here is an answer. Write 3 questions it could be replying to, and say whether the answer is noncommittal: evasive, vague, or saying it doesn't know or can't find the information.
 
-    Penalises noisy retrieval.
+Answer: {answer}
+
+Respond with ONLY a JSON object: {{"questions": ["...", "...", "..."], "noncommittal": true or false}}""", 256))
+        if not isinstance(data, dict):
+            raise ValueError("relevancy reply isn't an object")
+        if data.get("noncommittal") is True:
+            return 0.0
+        generated = [q for q in data.get("questions") or [] if isinstance(q, str) and q.strip()][:3]
+        if not generated:
+            raise ValueError("no questions generated")
+        q_emb = get_embedding(question)
+        scores = []
+        for gen_q in generated:
+            gen_emb = get_embedding(gen_q)
+            dot = sum(a * b for a, b in zip(q_emb, gen_emb, strict=True))
+            mag = math.sqrt(sum(x * x for x in q_emb)) * math.sqrt(sum(x * x for x in gen_emb))
+            if mag:
+                scores.append(dot / mag)
+        return round(sum(scores) / len(scores), 3) if scores else None
+    except Exception:
+        logger.warning("answer_relevancy_unscored", exc_info=True)
+        return None
+
+
+def score_context_precision(judge: Judge, question: str, contexts: list[str], reference: str) -> float | None:
+    """Whether the useful passages were retrieved, and ranked first.
+
+    As RAGAS does: each passage is judged useful or not for reaching the
+    reference answer, and the score is the mean precision at each useful
+    passage's rank, so a useful passage ranked first counts for more than one
+    ranked last. Nothing retrieved, or nothing useful, scores 0.
     """
     if not contexts:
         return 0.0
-
-    relevant = 0
-    for ctx in contexts:
-        prompt = f"""Is the following context chunk useful for answering the question?
+    try:
+        verdicts = _verdicts(judge(f"""For each numbered passage, decide whether it was useful in arriving at the reference answer to the question.
 
 Question: {question}
-Context chunk: {ctx[:500]}
+Reference answer: {reference}
 
-Answer with ONLY 'yes' or 'no'."""
-        try:
-            result = invoke_model(
-                model_id=JUDGE_MODEL,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=10,
-                temperature=0.0,
-            )
-            if "yes" in result["content"].lower():
-                relevant += 1
-        except Exception:
-            pass
+Passages:
+{_passages(contexts)}
 
-    return round(relevant / len(contexts), 3)
-
-
-def score_context_recall(question: str, ground_truth: str,
-                          contexts: list[str]) -> float:
-    """
-    Score context recall: how much of the ground truth the retrieved context supports.
-
-    Penalises missing context.
-    """
-    context_text = "\n\n".join(contexts)
-    prompt = f"""Given the following context and ground truth answer, determine what
-fraction of the ground truth answer's key claims are supported by the context.
-
-Context:
-{context_text}
-
-Ground truth answer:
-{ground_truth}
-
-Respond with ONLY a JSON object:
-{{"total_claims": <int>, "claims_in_context": <int>}}"""
-
-    try:
-        result = invoke_model(
-            model_id=JUDGE_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=256,
-            temperature=0.0,
-        )
-        data  = parse_model_json(result["content"])
-        total = max(data.get("total_claims", 1), 1)
-        found = data.get("claims_in_context", 0)
-        return round(found / total, 3)
+Respond with ONLY a JSON array with one entry per passage, in order: 1 if useful, 0 if not.""", 128), len(contexts))
+        if verdicts is None:
+            raise ValueError("verdicts reply doesn't match the passages")
+        useful = sum(verdicts)
+        if not useful:
+            return 0.0
+        hits, total = 0, 0.0
+        for rank, verdict in enumerate(verdicts, 1):
+            if verdict:
+                hits += 1
+                total += hits / rank
+        return round(total / useful, 3)
     except Exception:
-        logger.exception("context_recall_score_error")
+        logger.warning("context_precision_unscored", exc_info=True)
+        return None
+
+
+def score_context_recall(judge: Judge, ground_truth: str, contexts: list[str]) -> float | None:
+    """The fraction of the correct answer's statements the retrieved passages support.
+
+    As RAGAS does: the ground truth is split into statements and each is
+    attributed to the passages or not. Needs a ground truth; nothing retrieved scores 0.
+    """
+    if not ground_truth:
+        return None
+    if not contexts:
         return 0.0
+    try:
+        data = parse_model_json(judge(f"""Split the reference answer into short, standalone statements. For each, decide whether the passages support it.
+
+Passages:
+{_passages(contexts)}
+
+Reference answer: {ground_truth}
+
+Respond with ONLY a JSON array: [{{"statement": "...", "supported": 1 or 0}}, ...]""", 1024))
+        if not isinstance(data, list) or not data:
+            raise ValueError("recall reply isn't a non-empty list")
+        supported = sum(1 for item in data if isinstance(item, dict) and item.get("supported") in (1, True, "1"))
+        return round(supported / len(data), 3)
+    except Exception:
+        logger.warning("context_recall_unscored", exc_info=True)
+        return None
 
 
-# ── Evaluation runner ─────────────────────────────────────────────────────────
+# ── One use case ──────────────────────────────────────────────────────────────
+
+def read_flags() -> dict:
+    """The current AppConfig flags, through the circuit breaker; {} if they can't be read."""
+    try:
+        response = _lambda_client.invoke(FunctionName=os.environ["CIRCUIT_BREAKER_FN"],
+                                         InvocationType="RequestResponse", Payload=b"{}")
+        return json.loads(response["Payload"].read()) or {}
+    except Exception:
+        logger.warning("evaluation_without_flags", exc_info=True)
+        return {}
+
+
+def _get_use_case(use_case_id: str) -> dict | None:
+    table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+    item = table.get_item(Key={"useCaseId": use_case_id}).get("Item")
+    return from_dynamodb(item) if item else None
+
+
+def load_dataset(bucket: str, use_case_id: str) -> list[dict] | None:
+    """The use case's dataset rows that have a question, at most MAX_QUESTIONS; None if it has no dataset."""
+    try:
+        body = get_s3_client().get_object(Bucket=bucket, Key=dataset_key(use_case_id))["Body"].read()
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            return None
+        raise
+    rows, unusable = [], 0
+    for line in body.decode().splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            unusable += 1
+            continue
+        if isinstance(row, dict) and isinstance(row.get("question"), str) and row["question"].strip():
+            rows.append(row)
+        else:
+            unusable += 1
+    if unusable:
+        logger.warning("dataset_rows_skipped", extra=dict(rows=unusable))
+    if len(rows) > MAX_QUESTIONS:
+        logger.warning("dataset_truncated", extra=dict(rows=len(rows), used=MAX_QUESTIONS))
+        rows = rows[:MAX_QUESTIONS]
+    return rows
+
+
+def ask_use_case(use_case: dict, question: str, models: tuple[str, str]) -> dict:
+    """The simple-rag runtime's answer, with the settings the router would give it."""
+    return invoke_runtime_lambda(_runtime_client, os.environ["RUNTIME_SIMPLE_RAG_FN"], {
+        "requestId":           f"eval-{uuid.uuid4()}",
+        "query":               question,
+        "userId":              "evaluation",
+        "useCaseId":           use_case["useCaseId"],
+        "useCaseConfig":       use_case,
+        "activeModel":         models[0],
+        "fallbackModel":       models[1],
+        # The deployment's guardrail under another name: as GUARDRAIL_ID,
+        # invoke_model would apply it to the judge's own calls too
+        **answer_settings(use_case, os.environ.get("USE_CASE_GUARDRAIL_ID", "")),
+        "conversationHistory": [],
+        "enableStreaming":     False,
+    })
+
+
+def evaluate_question(use_case: dict, row: dict, models: tuple[str, str], judge: Judge) -> dict:
+    """Ask one question and score the answer; {"failed": True} if the use case didn't answer."""
+    question = row["question"]
+    ground_truth = row.get("ground_truth") or ""
+    result = ask_use_case(use_case, question, models)
+    if result.get("error") or not result.get("answer"):
+        logger.warning("evaluation_question_failed", extra=dict(error=result.get("error")))
+        return {"failed": True}
+    answer = result["answer"]
+    contexts = [c.get("text", "") for c in result.get("chunks") or [] if isinstance(c, dict)]
+    scores = {
+        "faithfulness":      score_faithfulness(judge, question, answer, contexts),
+        "answer_relevancy":  score_answer_relevancy(judge, question, answer),
+        "context_precision": score_context_precision(judge, question, contexts, ground_truth or answer),
+        "context_recall":    score_context_recall(judge, ground_truth, contexts),
+    }
+    # Each question's scores, so a drop can be traced to the questions behind it.
+    # The question comes from the dataset; the answer isn't logged
+    logger.info("eval_question_scored", extra=dict(
+        question=question[:200], scores=scores, passages=len(contexts)))
+    return {
+        "failed": False,
+        "guardrailIntervened": bool(result.get("guardrailIntervened")),
+        "scores": scores,
+    }
+
 
 @tracer.capture_method
-def run_evaluation(dataset: list[dict], use_case_id: str) -> dict:
-    """Run all metrics on the dataset and return aggregate scores."""
-    scores: dict[str, list[float]] = {k: [] for k in THRESHOLDS}
-
-    for i, item in enumerate(dataset):
-        question     = item["question"]
-        ground_truth = item.get("ground_truth", "")
-        contexts     = item.get("contexts", [])
-        answer       = item.get("answer", "")  # pre-generated or generate on the fly
-
-        if not answer:
-            # Generate answer from contexts (simulate what the system would produce)
-            ctx_text = "\n\n".join(contexts)
-            try:
-                result = invoke_model(
-                    model_id=os.environ.get("BEDROCK_MODEL_ID", JUDGE_MODEL),
-                    messages=[{"role": "user",
-                               "content": f"Context:\n{ctx_text}\n\nQuestion: {question}"}],
-                    system_prompt="Answer based only on the provided context.",
-                    max_tokens=512,
-                )
-                answer = result["content"]
-            except Exception:
-                logger.exception("eval_generation_error", extra=dict(item_idx=i))
-                continue
-
-        scores["faithfulness"].append(
-            score_faithfulness(question, answer, contexts))
-        scores["answer_relevancy"].append(
-            score_answer_relevancy(question, answer))
-        scores["context_precision"].append(
-            score_context_precision(question, answer, contexts, ground_truth))
-        scores["context_recall"].append(
-            score_context_recall(question, ground_truth, contexts))
-
-        logger.info("eval_item_complete",
-                    extra=dict(item=i+1, total=len(dataset)))
-
-    # Aggregate
-    aggregated = {
-        metric: round(sum(vals) / len(vals), 3) if vals else 0.0
-        for metric, vals in scores.items()
+def run_evaluation(use_case: dict, dataset: list[dict], models: tuple[str, str], judge: Judge) -> dict:
+    """Ask every question, a few at a time, and average each metric over the questions it could score."""
+    with ThreadPoolExecutor(max_workers=PARALLEL_QUESTIONS) as pool:
+        outcomes = list(pool.map(lambda row: evaluate_question(use_case, row, models, judge), dataset))
+    answered = [o for o in outcomes if not o["failed"]]
+    scores, scored = {}, {}
+    for metric in THRESHOLDS:
+        values = [o["scores"][metric] for o in answered if o["scores"].get(metric) is not None]
+        scored[metric] = len(values)
+        if values:
+            scores[metric] = round(sum(values) / len(values), 3)
+    return {
+        "scores":    scores,
+        "scored":    scored,
+        "questions": len(dataset),
+        "answered":  len(answered),
+        "failed":    len(outcomes) - len(answered),
+        "guardrailIntervened": sum(1 for o in answered if o["guardrailIntervened"]),
     }
-    return aggregated
+
+
+def make_judge(flags: dict) -> tuple[Judge, tuple[str, str]]:
+    """The judge for this run, with its models chosen as the judge Lambda chooses them."""
+    model, fallback = choose_models(*judge_models(flags))
+
+    def judge(prompt: str, max_tokens: int) -> str:
+        return invoke_model(model_id=model, messages=[{"role": "user", "content": prompt}],
+                            max_tokens=max_tokens, temperature=0.0, fallback_model_id=fallback)["content"]
+    return judge, (model, fallback)
+
+
+def publish_scores(use_case_id: str, scores: dict[str, float], timestamp: str) -> None:
+    """Each score per use case, for trends, and for the whole environment, which the alarms watch.
+
+    The alarms can't list use cases registered at runtime, so they watch the
+    environment series with Minimum: the lowest use case that night counts.
+    """
+    cw = boto3.client("cloudwatch")
+    environment = {"Name": "Environment", "Value": os.environ.get("ENVIRONMENT", "dev")}
+    for metric_name, value in scores.items():
+        datum = {
+            "MetricName": metric_name.replace("_", " ").title().replace(" ", ""),
+            "Value":      value,
+            "Unit":       "None",
+            "Timestamp":  timestamp,
+        }
+        cw.put_metric_data(Namespace=METRICS_NAMESPACE, MetricData=[
+            {**datum, "Dimensions": [{"Name": "UseCaseId", "Value": use_case_id}, environment]},
+            {**datum, "Dimensions": [environment]},
+        ])
+
+
+def evaluate_use_case(use_case_id: str) -> dict:
+    """Run the evaluation for one use case and return what it found."""
+    bucket = os.environ["KNOWLEDGE_BUCKET"]
+    use_case = _get_use_case(use_case_id)
+    if not use_case:
+        return {"status": "skipped", "useCaseId": use_case_id, "reason": "use case not registered"}
+    if not use_case.get("active", False):
+        return {"status": "skipped", "useCaseId": use_case_id, "reason": "use case is deregistered"}
+    runtime = use_case.get("runtime", "simple-rag")
+    if runtime not in EVALUATED_RUNTIMES:
+        return {"status": "skipped", "useCaseId": use_case_id,
+                "reason": f"{runtime} use cases aren't evaluated yet; only {', '.join(EVALUATED_RUNTIMES)}"}
+    dataset = load_dataset(bucket, use_case_id)
+    if dataset is None:
+        logger.warning("golden_dataset_not_found", extra=dict(key=dataset_key(use_case_id)))
+        return {"status": "skipped", "useCaseId": use_case_id,
+                "reason": f"no golden dataset at {dataset_key(use_case_id)}"}
+    if not dataset:
+        return {"status": "skipped", "useCaseId": use_case_id, "reason": "the golden dataset has no questions"}
+
+    flags = read_flags()
+    if flags.get("enableAI") is False:
+        return {"status": "skipped", "useCaseId": use_case_id, "reason": "enableAI is off"}
+    models = resolve_models(use_case, flags)
+    result: dict = {"status": "completed", "useCaseId": use_case_id, "evalMode": EVALUATION_MODE,
+                    "datasetSize": len(dataset), "model": models[0]}
+    logger.info("evaluation_use_case_start", extra=dict(questions=len(dataset), model=models[0]))
+
+    if EVALUATION_MODE in ("ragas", "both"):
+        judge, judge_pair = make_judge(flags)
+        run = run_evaluation(use_case, dataset, models, judge)
+        now = datetime.now(UTC).isoformat()
+        logger.info("ragas_evaluation_complete", extra=dict(run=run, judge=judge_pair[0]))
+        if not run["answered"]:
+            # Nothing to score: an error, so the evaluation errors alarm fires
+            raise RuntimeError(f"{use_case_id} answered none of its {run['questions']} golden questions")
+        unscored = [m for m in THRESHOLDS if m not in run["scores"]]
+        if not run["scores"]:
+            # The judge failed on everything: an error, so the evaluation errors alarm fires
+            raise RuntimeError(f"no metric could be scored for {use_case_id}: every judge call failed")
+        if unscored:
+            logger.error("evaluation_metrics_unscored", extra=dict(metrics=unscored))
+        publish_scores(use_case_id, run["scores"], now)
+        for metric_name, value in run["scores"].items():
+            metrics.add_metric(f"Eval_{metric_name}", MetricUnit.Count, int(value * 100))
+
+        below = {k: v for k, v in run["scores"].items() if v < THRESHOLDS.get(k, 0.0)}
+        alert_topic = os.environ.get("ALERT_TOPIC_ARN", "")
+        if (below or run["failed"] or unscored) and alert_topic:
+            get_sns_client().publish(
+                TopicArn=alert_topic,
+                Subject=f"Accelerator evaluation alert — {use_case_id}"[:100],
+                Message=json.dumps({
+                    "useCaseId":       use_case_id,
+                    "evaluatedAt":     now,
+                    "scores":          run["scores"],
+                    "belowThreshold":  below,
+                    "thresholds":      THRESHOLDS,
+                    "questions":       run["questions"],
+                    "questionsFailed": run["failed"],
+                    "unscored":        unscored,
+                }, indent=2),
+            )
+            logger.warning("ragas_alert_sent", extra=dict(
+                failed_metrics=list(below), questions_failed=run["failed"], unscored=unscored))
+
+        result.update({
+            "ragasScores":      run["scores"],
+            "scoredQuestions":  run["scored"],
+            "questionsFailed":  run["failed"],
+            "guardrailIntervened": run["guardrailIntervened"],
+            "unscored":         unscored,
+            "ragasAlerts":      list(below),
+            "ragasEvaluatedAt": now,
+            "judgeModel":       judge_pair[0],
+        })
+
+    if EVALUATION_MODE in ("bedrock", "both"):
+        try:
+            result["bedrockEvalJobArn"] = submit_bedrock_evaluation(dataset, use_case_id, bucket, models[0])
+        except Exception:
+            logger.exception("bedrock_eval_submission_failed")
+            result["bedrockEvalJobArn"] = None
+
+    return result
+
+
+# ── Nightly run ───────────────────────────────────────────────────────────────
+
+def datasets_in_bucket(bucket: str) -> set[str]:
+    """The IDs of the use cases with a golden dataset in the bucket."""
+    found: set[str] = set()
+    for page in get_s3_client().get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=DATASET_PREFIX):
+        for obj in page.get("Contents", []):
+            match = _DATASET_KEY.match(obj["Key"])
+            if match:
+                found.add(match.group(1))
+    return found
+
+
+def registered_use_cases() -> list[dict]:
+    """Every registered use case's ID, runtime and whether it's active; not the deletion records."""
+    table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+    scan = {"ProjectionExpression": "useCaseId, runtime, #active",
+            "ExpressionAttributeNames": {"#active": "active"},
+            "FilterExpression": ~Attr("useCaseId").begins_with("deletion#")}
+    items: list[dict] = []
+    while True:
+        page = table.scan(**scan)
+        items.extend(page.get("Items", []))
+        if "LastEvaluatedKey" not in page:
+            return items
+        scan["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def start_nightly_run(function_arn: str) -> dict:
+    """Start one asynchronous run of this function per use case that can be evaluated."""
+    datasets = datasets_in_bucket(os.environ["KNOWLEDGE_BUCKET"])
+    started, not_evaluated = [], []
+    registered = set()
+    for use_case in registered_use_cases():
+        use_case_id = use_case["useCaseId"]
+        registered.add(use_case_id)
+        if not use_case.get("active", False) or use_case_id not in datasets:
+            continue
+        if use_case.get("runtime", "simple-rag") not in EVALUATED_RUNTIMES:
+            not_evaluated.append(use_case_id)
+            continue
+        _lambda_client.invoke(FunctionName=function_arn, InvocationType="Event",
+                              Payload=json.dumps({"useCaseId": use_case_id}).encode())
+        started.append(use_case_id)
+    orphaned = sorted(datasets - registered)
+    logger.info("evaluation_nightly_started", extra=dict(
+        started=started, runtime_not_evaluated=not_evaluated, datasets_without_use_case=orphaned))
+    metrics.add_metric("EvaluationRunsStarted", MetricUnit.Count, len(started))
+    return {"status": "started", "useCases": started,
+            "notEvaluated": not_evaluated, "datasetsWithoutUseCase": orphaned}
 
 
 # ── Bedrock Model Evaluation (managed async) ──────────────────────────────────
 
-@tracer.capture_method
 def _bedrock_eval_names(use_case_id: str, timestamp: str) -> tuple[str, str]:
     """The evaluation job and dataset names, within Bedrock's 63-character limits.
 
@@ -284,94 +581,55 @@ def _bedrock_eval_names(use_case_id: str, timestamp: str) -> tuple[str, str]:
     return job_name, dataset_name
 
 
-def submit_bedrock_evaluation(dataset: list[dict], use_case_id: str, bucket: str) -> str:
-    """Transform the golden dataset to Bedrock QA format and submit an evaluation job.
+@tracer.capture_method
+def submit_bedrock_evaluation(dataset: list[dict], use_case_id: str, bucket: str, model_id: str) -> str:
+    """Submit a Bedrock Model Evaluation job for the use case's model; returns the job ARN.
 
-    Bedrock format: {"prompt": "...", "referenceResponse": "..."}
-    Our format:     {"question": "...", "ground_truth": "...", "contexts": [...]}
-
-    The job runs asynchronously; results are written to s3://{bucket}/bedrock-eval-results/.
-    Returns the job ARN for tracking.
+    Bedrock format: {"prompt": "...", "referenceResponse": "..."}, from each row's
+    question and ground_truth. The job calls the model directly, without
+    retrieval, and writes its results to s3://{bucket}/bedrock-eval-results/.
     """
     role_arn = os.environ.get("EVALUATION_ROLE_ARN", "")
     if not role_arn:
         logger.warning("bedrock_eval_no_role_arn_configured")
         return ""
 
-    bedrock_client = boto3.client("bedrock")
-    s3 = get_s3_client()
-    now = datetime.now(UTC)
-
-    # Transform dataset — Bedrock QA evaluation only needs prompt + referenceResponse
     bedrock_items = [
-        {"prompt": item["question"], "referenceResponse": item.get("ground_truth", "")}
-        for item in dataset
-        if item.get("question") and item.get("ground_truth")
+        {"prompt": item["question"], "referenceResponse": item["ground_truth"]}
+        for item in dataset if item.get("question") and item.get("ground_truth")
     ]
     if not bedrock_items:
-        logger.warning("bedrock_eval_no_valid_items",
-                       extra=dict(total_items=len(dataset)))
+        logger.warning("bedrock_eval_no_valid_items", extra=dict(total_items=len(dataset)))
         return ""
 
-    timestamp = now.strftime("%Y%m%d%H%M")
-    input_key  = f"bedrock-eval-input/{use_case_id}/{timestamp}/dataset.jsonl"
+    timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M")
+    input_key = f"bedrock-eval-input/{use_case_id}/{timestamp}/dataset.jsonl"
     output_prefix = f"bedrock-eval-results/{use_case_id}/{timestamp}/"
-
-    s3.put_object(
-        Bucket=bucket,
-        Key=input_key,
+    get_s3_client().put_object(
+        Bucket=bucket, Key=input_key, ContentType="application/jsonlines",
         Body="\n".join(json.dumps(item) for item in bedrock_items).encode(),
-        ContentType="application/jsonlines",
     )
-    logger.info("bedrock_eval_dataset_uploaded",
-                extra=dict(key=input_key, items=len(bedrock_items)))
+    logger.info("bedrock_eval_dataset_uploaded", extra=dict(key=input_key, items=len(bedrock_items)))
 
     job_name, dataset_name = _bedrock_eval_names(use_case_id, timestamp)
-    response = bedrock_client.create_evaluation_job(
+    response = boto3.client("bedrock").create_evaluation_job(
         jobName=job_name,
         jobDescription=f"Automated evaluation for use case: {use_case_id}",
         roleArn=role_arn,
-        evaluationConfig={
-            "automated": {
-                "datasetMetricConfigs": [
-                    {
-                        "taskType": "QuestionAndAnswer",
-                        "dataset": {
-                            "name": dataset_name,
-                            "datasetLocation": {
-                                "s3Uri": f"s3://{bucket}/{input_key}",
-                            },
-                        },
-                        "metricNames": BEDROCK_EVAL_METRICS,
-                    }
-                ]
-            }
-        },
-        inferenceConfig={
-            "models": [
-                {
-                    "bedrockModel": {
-                        "modelIdentifier": os.environ.get(
-                            "BEDROCK_MODEL_ID",
-                            "eu.anthropic.claude-sonnet-4-6",
-                        ),
-                        "inferenceParams": json.dumps({
-                            "maxTokens": 512,
-                            "temperature": 0.0,
-                        }),
-                    }
-                }
-            ]
-        },
-        outputDataConfig={
-            "s3Uri": f"s3://{bucket}/{output_prefix}",
-        },
+        evaluationConfig={"automated": {"datasetMetricConfigs": [{
+            "taskType": "QuestionAndAnswer",
+            "dataset": {"name": dataset_name, "datasetLocation": {"s3Uri": f"s3://{bucket}/{input_key}"}},
+            "metricNames": BEDROCK_EVAL_METRICS,
+        }]}},
+        inferenceConfig={"models": [{"bedrockModel": {
+            "modelIdentifier": model_id,
+            "inferenceParams": json.dumps({"maxTokens": 512, "temperature": 0.0}),
+        }}]},
+        outputDataConfig={"s3Uri": f"s3://{bucket}/{output_prefix}"},
     )
-
     job_arn = response["jobArn"]
     logger.info("bedrock_eval_job_submitted",
-                extra=dict(job_name=job_name, job_arn=job_arn,
-                           output_prefix=output_prefix))
+                extra=dict(job_name=job_name, job_arn=job_arn, output_prefix=output_prefix))
     metrics.add_metric("BedrockEvalJobsSubmitted", MetricUnit.Count, 1)
     return job_arn
 
@@ -380,98 +638,15 @@ def submit_bedrock_evaluation(dataset: list[dict], use_case_id: str, bucket: str
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
-    s3            = get_s3_client()
-    bucket        = os.environ["KNOWLEDGE_BUCKET"]
-    dataset_key   = os.environ.get("EVAL_DATASET_S3_KEY", "eval/golden-dataset.jsonl")
-    alert_topic   = os.environ.get("ALERT_TOPIC_ARN", "")
-    use_case_id   = event.get("useCaseId", "default")
-    eval_mode     = EVALUATION_MODE
+    use_case_id = event.get("useCaseId") if isinstance(event, dict) else None
+    logger.append_keys(use_case_id=use_case_id or "nightly", eval_mode=EVALUATION_MODE)
 
-    logger.info("evaluation_start",
-                extra=dict(dataset_key=dataset_key, use_case_id=use_case_id,
-                           eval_mode=eval_mode))
-
-    if eval_mode == "disabled":
+    if EVALUATION_MODE == "disabled":
         logger.info("evaluation_disabled")
         return {"status": "skipped", "reason": "evaluationMode=disabled"}
-
-    # Load golden dataset
-    try:
-        obj     = s3.get_object(Bucket=bucket, Key=dataset_key)
-        dataset = [json.loads(line) for line in
-                   obj["Body"].read().decode().strip().splitlines()
-                   if line.strip()]
-    except ClientError as e:
-        if e.response.get("Error", {}).get("Code") == "NoSuchKey":
-            logger.warning("golden_dataset_not_found", extra=dict(key=dataset_key))
-            return {"status": "skipped", "reason": "golden dataset not found"}
-        raise
-
-    logger.info("dataset_loaded", extra=dict(items=len(dataset)))
-
-    result: dict = {
-        "useCaseId":  use_case_id,
-        "evalMode":   eval_mode,
-        "datasetSize": len(dataset),
-    }
-
-    # ── RAGAS path ────────────────────────────────────────────────────────────
-    if eval_mode in ("ragas", "both"):
-        scores = run_evaluation(dataset, use_case_id)
-        now    = datetime.now(UTC).isoformat()
-        logger.info("ragas_evaluation_complete", extra=dict(scores=scores))
-
-        cw = boto3.client("cloudwatch")
-        environment = {"Name": "Environment", "Value": os.environ.get("ENVIRONMENT", "dev")}
-        for metric_name, value in scores.items():
-            datum = {
-                "MetricName": metric_name.replace("_", " ").title().replace(" ", ""),
-                "Value":      value,
-                "Unit":       "None",
-                "Timestamp":  now,
-            }
-            # Per use case for trends, and for the whole environment, which
-            # the alarms watch: they can't list use cases registered at runtime
-            cw.put_metric_data(
-                Namespace="GenAIAccelerator/Evaluation",
-                MetricData=[
-                    {**datum, "Dimensions": [{"Name": "UseCaseId", "Value": use_case_id},
-                                             environment]},
-                    {**datum, "Dimensions": [environment]},
-                ],
-            )
-            metrics.add_metric(f"Eval_{metric_name}", MetricUnit.Count,
-                               int(value * 100))
-
-        failed = {k: v for k, v in scores.items()
-                  if v < THRESHOLDS.get(k, 0.0)}
-        if failed and alert_topic:
-            sns = get_sns_client()
-            sns.publish(
-                TopicArn=alert_topic,
-                Subject=f"Accelerator RAGAS evaluation alert — {use_case_id}",
-                Message=json.dumps({
-                    "useCaseId":      use_case_id,
-                    "evaluatedAt":    now,
-                    "scores":         scores,
-                    "belowThreshold": failed,
-                    "thresholds":     THRESHOLDS,
-                }, indent=2),
-            )
-            logger.warning("ragas_alert_sent",
-                           extra=dict(failed_metrics=list(failed.keys())))
-
-        result["ragasScores"]    = scores
-        result["ragasAlerts"]    = list(failed.keys())
-        result["ragasEvaluatedAt"] = now
-
-    # ── Bedrock Model Evaluation path (async) ─────────────────────────────────
-    if eval_mode in ("bedrock", "both"):
-        try:
-            job_arn = submit_bedrock_evaluation(dataset, use_case_id, bucket)
-            result["bedrockEvalJobArn"] = job_arn
-        except Exception:
-            logger.exception("bedrock_eval_submission_failed")
-            result["bedrockEvalJobArn"] = None
-
+    if not use_case_id:
+        return start_nightly_run(context.invoked_function_arn)
+    result = evaluate_use_case(use_case_id)
+    if result["status"] == "skipped":
+        logger.info("evaluation_skipped", extra=dict(reason=result["reason"]))
     return result

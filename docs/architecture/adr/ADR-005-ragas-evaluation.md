@@ -1,11 +1,13 @@
 # ADR-005: RAGAS-Style Evaluation Using LLM-as-Evaluator
 
 **Date:** 15-09-2026  
-**Status:** Accepted  
+**Status:** Accepted, amended 18-11-2026 (evaluate each use case)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-25 in the [requirements](../../requirements.md)
 
 ---
+
+The sections up to Updates describe the decision as first made: they evaluate one dataset's own passages. Read the [amendment](#amendment-18-11-2026-evaluate-each-use-case) for how the evaluation works now.
 
 ## Context
 
@@ -32,9 +34,10 @@ This avoids a heavy dependency and works model-agnostically.
 
 ## Maintenance
 
-Golden dataset (`eval/golden-dataset.jsonl`) must be curated and expanded as
-new use cases are added. Target: ≥20 Q&A pairs per use case.
-Each metric alert threshold can be tuned per use case via CloudWatch alarm config.
+Each use case's golden dataset (`eval/{useCaseId}/golden-dataset.jsonl`, since
+the amendment below) must be curated and kept up to date as its documents
+change. Target: ≥20 Q&A pairs per use case. The thresholds are `evaluationThresholds`,
+the same for every use case.
 
 ## Consequences
 
@@ -53,11 +56,31 @@ Written up on 10-11-2026; the decision above was recorded with only its first re
 
 ## Updates
 
-- **Update (10-11-2026):** as built, the evaluation doesn't retrieve or ask the use cases. It answers each golden-dataset question from the dataset's own `contexts` with a generic prompt, so context precision and recall score the dataset, not retrieval, and a drop can't point at retrieval as this ADR intends. It also reads one dataset for the whole deployment. Scoring each use case's own retrieval and answers is FR-25's gap in the requirements; this ADR gets an amendment when that's built.
+- **Update (10-11-2026):** as built, the evaluation doesn't retrieve or ask the use cases. It answers each golden-dataset question from the dataset's own `contexts` with a generic prompt, so context precision and recall score the dataset, not retrieval, and a drop can't point at retrieval as this ADR intends. It also reads one dataset for the whole deployment. Scoring each use case's own retrieval and answers is FR-25's gap in the requirements; the amendment below builds it.
 - **Update (10-11-2026):** the thresholds are now a setting, `evaluationThresholds`, used by both the Lambda's emails and the alarms. Answer relevancy's default is 0.45, not 0.70: it compares Titan Text Embeddings v2 vectors, which score questions that mean the same thing around 0.5–0.7, so 0.70 alarmed on every run.
+
+## Amendment (18-11-2026): evaluate each use case
+
+**Context.** As built, the evaluation didn't ask the use cases (see the first update above), so it couldn't see a failed ingestion, a broken index or a bad prompt: the things it exists to catch. It also read one dataset for the whole deployment and called the deploy-time models with no fallback. This amendment was to decide, too, whether to move to the RAGAS library in a container-image Lambda.
+
+**Decision.**
+
+1. **Ask each use case.** The nightly run finds every active simple-rag use case with a dataset at `eval/{useCaseId}/golden-dataset.jsonl` and starts one asynchronous run of the evaluation Lambda for each, so each has the full 15 minutes and Lambda queues them when concurrency is short. A run invokes the simple-rag runtime Lambda directly with the settings the router would give it (index, `ragTopK`, prompt, guardrail, `maxTokens`, and models from `resolve_models()`), so the answer is what a user would get, but it spends no token budget, uses no cache, skips the live judge and opens no reviews. Invoking the runtime, rather than `inbound-rag` plus a copy of the prompt-building, keeps one implementation of the answer path. The metrics score the passages retrieved and the answer; the dataset's `contexts` become an optional note.
+2. **One dataset per use case, no setting.** `goldenDatasetS3Key` is removed, and synth refuses a config that still has it, with what to do instead. The accelerator hadn't been published, so a breaking change was cheap; one fixed location per use case needs no rules about which file wins.
+3. **Keep the platform's own metric prompts, with RAGAS's methods.** Faithfulness now splits the answer into statements and checks each, as RAGAS does; context precision weights useful passages by rank (RAGAS's average precision); context recall checks each statement of the correct answer; answer relevancy scores an evasive answer 0, as RAGAS's noncommittal check does. A judge failure, or an answer with no claims to check, is left out of the average instead of scoring 0, and a metric no question could be scored on isn't published. The judge's models come from AppConfig (`judgeModel`, `judgeFallbackModel`) through the circuit, like the live judge.
+4. **The RAGAS library isn't adopted.** It would add standard, comparable scores, more metrics (including agent metrics) and test-set generation, at the cost of a container image with LangChain, pandas and NumPy, a Bedrock adapter that bypasses the platform's failover, circuit and allowed-model checks, frequent API changes, two to four times the model calls and new thresholds. Most of the measurement gain comes from its methods, adopted above. Offering it as an `evaluationMode` value (such as `"ragas-library"`) is left for a concrete need: a deployer who must report standard RAGAS scores, or a side-by-side comparison. Generating test sets with it could be a developer script, outside the deployed platform.
+5. **A failed run alarms.** Each run is asynchronous, so a run that fails (no question answered, or a timeout) would only leave scores missing, which the score alarms treat as OK. Runs aren't retried, which would score the same questions twice, and the `<appName>-eval-errors` alarm fires instead.
+
+**Consequences.**
+
+- Scores now move with retrieval, documents, prompts and models, as the Decision section intended; they shift once when this is deployed, so recheck the thresholds after a few nights.
+- Only simple-rag use cases are evaluated. Strands and pipeline use cases need their runtimes to return the passages they used.
+- A run asks at most 50 questions, four at a time, to fit the Lambda's 15 minutes.
+- The Bedrock Model Evaluation mode now runs per use case, with the use case's model; it still calls the model without retrieval or the use case's prompt.
+- Deployers move their dataset to `eval/{useCaseId}/golden-dataset.jsonl` and delete `goldenDatasetS3Key` ([runbook](../../runbooks/ragas-evaluation.md#moving-from-one-dataset-for-the-whole-deployment)).
 
 ## Alternatives considered
 
 - **The RAGAS library in the Lambda.** Rejected for the reasons under Consequences: package size, OpenAI-first model setup and API churn. It gives standard, widely used metrics whose scores can be compared with published results.
-- **The RAGAS library in a container image.** A Lambda packaged as a container image can be up to 10 GB, which removes the size limit; the Bedrock setup and API churn remain. Not considered in September 2026; worth weighing when FR-25 reworks the evaluation and amends this ADR.
+- **The RAGAS library in a container image.** A Lambda packaged as a container image can be up to 10 GB, which removes the size limit; the Bedrock setup and API churn remain. Not considered in September 2026; weighed and not adopted in the 18-11-2026 amendment.
 - **Bedrock Model Evaluation only.** Managed, with built-in metrics (correctness, completeness, helpfulness and others), but its results go to S3, not CloudWatch, so there are no alarms. Kept as the `"bedrock"` and `"both"` evaluation modes.

@@ -1,11 +1,14 @@
-"""The nightly evaluation scores the golden dataset and publishes the scores its alarms watch.
+"""The nightly evaluation asks a use case its golden questions and publishes the scores its alarms watch.
 
-Runs the evaluation Lambda once, as the nightly schedule does, labelled
-hr-assistant. If the deployment has no golden dataset yet, the test uploads the
-repository's sample (src/eval/golden-dataset.jsonl) and keeps it, as
+Runs the evaluation Lambda for hr-assistant, as each night's run for a use case
+does, and once as the schedule does, which starts a run per use case with a
+dataset. If hr-assistant has no golden dataset yet, the test uploads the
+repository's sample (src/eval/golden-dataset.jsonl) to
+eval/hr-assistant/golden-dataset.jsonl and keeps it, as
 docs/runbooks/ragas-evaluation.md describes; a dataset that's already there is
-left alone. One run makes about 50 model calls, a few cents, outside the test
-user's token budget.
+left alone. A run of the sample makes about 40 model and embedding calls, a few cents, outside
+the test user's token budget; the nightly run test starts one more in the
+background, plus one for any other use case with a dataset.
 """
 
 import json
@@ -22,11 +25,20 @@ pytestmark = pytest.mark.example_use_cases
 NAMESPACE = "GenAIAccelerator/Evaluation"
 METRICS = ["Faithfulness", "AnswerRelevancy", "ContextPrecision", "ContextRecall"]
 SAMPLE_DATASET = Path(__file__).resolve().parents[3] / "eval" / "golden-dataset.jsonl"
+DATASET_KEY = "eval/hr-assistant/golden-dataset.jsonl"
+
+
+def _invoke(lam, function: str, payload: dict) -> dict:
+    response = lam.invoke(FunctionName=function, Payload=json.dumps(payload))
+    result = json.loads(response["Payload"].read())
+    if "FunctionError" in response:
+        pytest.fail(f"the evaluation failed: {result.get('errorMessage', result)}")
+    return result
 
 
 @pytest.fixture(scope="module")
-def evaluation(deployment) -> dict:
-    """Run the evaluation once and return its result, with the time it started and its settings."""
+def evaluator(deployment) -> dict:
+    """The evaluation Lambda, its settings and a client, with hr-assistant's golden dataset in place."""
     function = f"{deployment.names.prefix}-model-eval"
     lam = deployment.session.client("lambda", config=Config(read_timeout=900, retries={"max_attempts": 0}))
     settings = lam.get_function_configuration(FunctionName=function)["Environment"]["Variables"]
@@ -34,25 +46,42 @@ def evaluation(deployment) -> dict:
         pytest.skip(f"evaluationMode is {settings.get('EVALUATION_MODE')}, which publishes no RAGAS scores")
 
     s3 = deployment.session.client("s3")
-    bucket, key = deployment.outputs["KnowledgeBucketName"], settings["EVAL_DATASET_S3_KEY"]
+    bucket = deployment.outputs["KnowledgeBucketName"]
     try:
-        s3.head_object(Bucket=bucket, Key=key)
+        s3.head_object(Bucket=bucket, Key=DATASET_KEY)
     except ClientError:
-        s3.upload_file(str(SAMPLE_DATASET), bucket, key)
+        s3.upload_file(str(SAMPLE_DATASET), bucket, DATASET_KEY)
+    return {"function": function, "lambda": lam, "settings": settings}
 
+
+@pytest.fixture(scope="module")
+def evaluation(evaluator) -> dict:
+    """Evaluate hr-assistant once and return the result, with the time it started."""
     started = datetime.now(UTC)
-    response = lam.invoke(FunctionName=function, Payload=json.dumps({"useCaseId": "hr-assistant"}))
-    result = json.loads(response["Payload"].read())
-    if "FunctionError" in response:
-        pytest.fail(f"the evaluation failed: {result.get('errorMessage', result)}")
-    return {"result": result, "started": started, "environment": settings["ENVIRONMENT"]}
+    result = _invoke(evaluator["lambda"], evaluator["function"], {"useCaseId": "hr-assistant"})
+    return {"result": result, "started": started, "environment": evaluator["settings"]["ENVIRONMENT"]}
+
+
+def test_the_use_case_answers_every_question(evaluation):
+    result = evaluation["result"]
+    assert result.get("status") == "completed", result
+    assert result["questionsFailed"] == 0, f"the use case didn't answer some questions: {result}"
 
 
 def test_every_metric_is_scored(evaluation):
-    # A metric whose scoring fails, for example for a missing setting, scores 0
-    scores = evaluation["result"].get("ragasScores", {})
+    # The sample's questions are all answered by the example HR policy, so
+    # retrieval should find it: a 0 means it didn't, unscored means the judge failed
+    result = evaluation["result"]
+    scores = result.get("ragasScores", {})
+    assert not result.get("unscored"), f"the judge couldn't score: {result['unscored']}"
     assert set(scores) == {"faithfulness", "answer_relevancy", "context_precision", "context_recall"}, scores
-    assert all(score > 0 for score in scores.values()), f"a metric scored 0, so its scoring failed: {scores}"
+    assert all(score > 0 for score in scores.values()), f"a metric scored 0: {scores}"
+
+
+def test_the_nightly_run_starts_a_run_for_the_use_case(evaluator):
+    result = _invoke(evaluator["lambda"], evaluator["function"], {})
+    assert result.get("status") == "started", result
+    assert "hr-assistant" in result["useCases"], result
 
 
 def test_scores_reach_the_metrics_the_alarms_watch(deployment, evaluation):

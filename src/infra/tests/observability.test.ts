@@ -59,6 +59,7 @@ function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
     tags:   TEST_TAGS,
     env:    TEST_ENV,
     foundationOutputs:    foundation.outputs,
+    securityOutputs:      { bedrockGuardrailId: 'gr-test' },
     orchestrationOutputs: oo,
   });
 
@@ -155,6 +156,48 @@ describe('AcceleratorObservabilityStack', () => {
       });
       t.hasResourceProperties('AWS::CloudWatch::Alarm', {
         AlarmName: 'accelerator-eval-faithfulness-degraded', Threshold: 0.75,
+      });
+    });
+
+    it('asks use cases with the settings the router gives them', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-model-eval',
+        Environment: { Variables: Match.objectLike({
+          RUNTIME_SIMPLE_RAG_FN: 'accelerator-runtime-simple-rag',
+          CIRCUIT_BREAKER_FN: 'accelerator-circuit-breaker',
+          USE_CASE_GUARDRAIL_ID: 'gr-test',
+          RAG_TOP_K: Match.anyValue(), MAX_TOKENS: Match.anyValue(),
+          FALLBACK_MODEL_ID: Match.anyValue(), JUDGE_FALLBACK_MODEL_ID: Match.anyValue(),
+          ALLOWED_MODEL_IDS: Match.anyValue(), USE_CASE_REGISTRY_TABLE: Match.anyValue(),
+        }) },
+      });
+    });
+
+    it('no longer reads one dataset for the whole deployment, and puts no guardrail on its own calls', () => {
+      const fn = Object.values(template.findResources('AWS::Lambda::Function'))
+        .find((f: any) => f.Properties.FunctionName === 'accelerator-model-eval') as any;
+      expect(fn.Properties.Environment.Variables.EVAL_DATASET_S3_KEY).toBeUndefined();
+      // invoke_model would apply GUARDRAIL_ID to the judge's calls, which the role can't do
+      expect(fn.Properties.Environment.Variables.GUARDRAIL_ID).toBeUndefined();
+    });
+
+    it('can invoke the simple-rag runtime, the circuit breaker and itself, by name', () => {
+      const statement = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter((p: any) => JSON.stringify(p.Properties.Roles).includes('ModelEvalFn'))
+        .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+        .find((s: any) => s.Sid === 'AskUseCasesAndReadFlags');
+      const resources = JSON.stringify(statement.Resource);
+      expect(statement.Action).toBe('lambda:InvokeFunction');
+      for (const name of ['accelerator-runtime-simple-rag', 'accelerator-circuit-breaker', 'accelerator-model-eval']) {
+        expect(resources).toContain(`function:${name}`);
+      }
+    });
+
+    it("doesn't repeat a failed run, and alarms on it instead", () => {
+      template.hasResourceProperties('AWS::Lambda::EventInvokeConfig', { MaximumRetryAttempts: 0 });
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'accelerator-eval-errors', MetricName: 'Errors', Threshold: 1,
+        AlarmActions: Match.anyValue(),
       });
     });
 

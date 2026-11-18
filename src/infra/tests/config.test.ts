@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -29,6 +29,17 @@ describe('checkEmbeddingModel', () => {
   it('refuses a model the platform cannot call, listing the ones it can', () => {
     expect(() => checkEmbeddingModel({ embeddingModelId: 'cohere.embed-v4:0' }))
       .toThrow(/cohere\.embed-v4:0 isn't supported; use one of amazon\.titan-embed-text-v2:0/);
+  });
+});
+
+describe('checkRemovedSettings', () => {
+  it('refuses goldenDatasetS3Key, saying where datasets go now', () => {
+    expect(() => checkRemovedSettings({ goldenDatasetS3Key: 'eval/golden-dataset.jsonl' }))
+      .toThrow(/goldenDatasetS3Key was removed.*eval\/<useCaseId>\/golden-dataset\.jsonl/);
+  });
+
+  it('accepts a config without removed settings', () => {
+    expect(() => checkRemovedSettings({ evaluationMode: 'ragas' })).not.toThrow();
   });
 });
 

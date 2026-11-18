@@ -269,7 +269,7 @@ aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
 To try the nightly evaluation as well, upload the sample golden dataset, which has questions about the same HR policy ([the golden dataset](../guides/deployment.md#the-golden-dataset)):
 
 ```bash
-aws s3 cp src/eval/golden-dataset.jsonl s3://${BUCKET}/eval/golden-dataset.jsonl --region ${REGION}
+aws s3 cp src/eval/golden-dataset.jsonl s3://${BUCKET}/eval/hr-assistant/golden-dataset.jsonl --region ${REGION}
 ```
 
 ### Ask each one

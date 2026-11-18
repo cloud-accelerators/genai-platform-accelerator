@@ -17,6 +17,7 @@ import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { FoundationOutputs } from "./foundation";
 import { OrchestrationOutputs } from "./orchestration";
+import { SecurityOutputs } from "./security";
 import { resourceNames } from "../names";
 import { partitionOf } from "../partition";
 import { lambdaNetwork } from "../lambda-network";
@@ -26,6 +27,8 @@ interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
   tags: Record<string, string>;
   foundationOutputs: FoundationOutputs;
+  /** The deployment's guardrail, which the evaluation gives use cases without their own, as the router does. */
+  securityOutputs: Pick<SecurityOutputs, "bedrockGuardrailId">;
   orchestrationOutputs: OrchestrationOutputs;
 }
 
@@ -35,7 +38,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     super(scope, id, props);
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
 
-    const { orchestrationOutputs: oo, foundationOutputs: fo, config } = props;
+    const { orchestrationOutputs: oo, foundationOutputs: fo, securityOutputs: so, config } = props;
     const names = resourceNames(config);
 
     // ── SNS alert topic ─────────────────────────────────────────────────────
@@ -225,12 +228,30 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       code: serviceCode("../services/evaluation"),
       timeout: cdk.Duration.minutes(15),
       memorySize: 512,
-      // In the VPC with serviceNetwork "vpc": it reads golden-dataset answers
+      // In the VPC with serviceNetwork "vpc", like the runtime it asks
       ...lambdaNetwork(fo.vpc, fo.lambdaSg),
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
+      // A failed use case run isn't repeated: it would score the same questions
+      // twice. The errors alarm below reports it instead
+      retryAttempts: 0,
       environment: {
+        // The deployment's settings, which use cases without their own get, as
+        // the router gives them; the AppConfig flags override the models
         BEDROCK_MODEL_ID:    config.bedrockModelId,
+        FALLBACK_MODEL_ID:   fallbackModelId(config),
         JUDGE_MODEL_ID:      config.judgeModelId,
+        JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
+        ALLOWED_MODEL_IDS:   JSON.stringify(config.allowedModelIds ?? []),
+        MODEL_FAILOVER_THRESHOLD: String(config.modelFailoverThreshold ?? 5),
+        // Not GUARDRAIL_ID, which invoke_model would apply to the judge's calls too
+        USE_CASE_GUARDRAIL_ID: so.bedrockGuardrailId,
+        RAG_TOP_K:           String(config.ragTopK),
+        MAX_TOKENS:          String(config.maxTokens),
+        // Reads the AppConfig flags through it, as the router does
+        CIRCUIT_BREAKER_FN:  names.name("circuit-breaker"),
+        // Asks each use case its golden questions through it, directly
+        RUNTIME_SIMPLE_RAG_FN: names.name("runtime-simple-rag"),
+        USE_CASE_REGISTRY_TABLE: fo.useCaseRegistryTable.tableName,
         // Answer relevancy compares the question with ones generated from the answer
         EMBEDDING_MODEL_ID:  config.embeddingModelId,
         // The scores below which it emails; the alarms below use the same
@@ -238,13 +259,12 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
           faithfulness: thresholds.faithfulness, answer_relevancy: thresholds.answerRelevancy,
           context_precision: thresholds.contextPrecision, context_recall: thresholds.contextRecall,
         }),
-        // invoke_model counts Bedrock failures there for the circuit breaker
+        // invoke_model counts Bedrock failures there, and choose_models reads them
         COST_BUDGET_TABLE:   fo.costBudgetTable.tableName,
         // Bedrock evaluation job and dataset names start with it
         RESOURCE_PREFIX:     names.prefix,
         KNOWLEDGE_BUCKET:    fo.knowledgeBucket.bucketName,
         METRICS_TABLE:       fo.metricsTable.tableName,
-        EVAL_DATASET_S3_KEY: config.goldenDatasetS3Key,
         ALERT_TOPIC_ARN:     alertTopic.topicArn,
         EVALUATION_MODE:     evalMode,
         EVALUATION_ROLE_ARN: bedrockEvalRoleArn,
@@ -254,11 +274,23 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         POWERTOOLS_LOG_LEVEL:          "INFO",
       },
       logGroupRetention: logs.RetentionDays.THREE_MONTHS,
-      description: `Nightly evaluation (mode: ${evalMode}) - RAGAS metrics and/or Bedrock Model Evaluation`,
+      description: `Nightly evaluation of each use case (mode: ${evalMode}) - RAGAS metrics and/or Bedrock Model Evaluation`,
     });
     fo.knowledgeBucket.grantRead(modelEvalFn);
     fo.metricsTable.grantReadWriteData(modelEvalFn);
-    fo.costBudgetTable.grantWriteData(modelEvalFn);
+    fo.costBudgetTable.grantReadWriteData(modelEvalFn);
+    fo.useCaseRegistryTable.grantReadData(modelEvalFn);
+    // By name, not references, so Observability doesn't lock exports of
+    // Orchestration's functions; and its own, which the nightly run starts once
+    // per use case (a reference to itself would be a circular dependency)
+    const functionArn = (name: string) =>
+      `arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.name(name)}`;
+    modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AskUseCasesAndReadFlags",
+      actions: ["lambda:InvokeFunction"],
+      resources: [functionArn("circuit-breaker"), functionArn("runtime-simple-rag"),
+        functionArn("model-eval"), `${functionArn("model-eval")}:*`],
+    }));
     alertTopic.grantPublish(modelEvalFn);
     // The scores go to CloudWatch with PutMetricData, not Powertools' log
     // format, so the alarms below get them as 0-1 values
@@ -295,8 +327,24 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       schedule: events.Schedule.expression(config.evaluationSchedule),
       targets: [new targets.LambdaFunction(modelEvalFn)],
       ruleName: names.name("nightly-model-eval"),
-      description: `Triggers nightly evaluation (mode: ${evalMode})`,
+      description: `Starts the nightly evaluation of each use case (mode: ${evalMode})`,
     });
+
+    // Each use case's run is started asynchronously, so a run that fails (the
+    // use case answered none of its questions, or the Lambda timed out) would
+    // otherwise go unnoticed: its scores are just missing, which the score
+    // alarms treat as OK
+    const evalErrorsAlarm = new cloudwatch.Alarm(this, "EvalErrorsAlarm", {
+      metric: modelEvalFn.metricErrors({ period: cdk.Duration.days(1), statistic: "Sum" }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmName: names.name("eval-errors"),
+      alarmDescription: `A run of the ${names.name("model-eval")} Lambda failed, so a use case has no ` +
+        "evaluation scores today. Its log names the use case; see docs/runbooks/ragas-evaluation.md",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    evalErrorsAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
     // ── Model lifecycle alerts ───────────────────────────────────────────────
     // A daily check of every model the platform calls, from the settings, the

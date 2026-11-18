@@ -519,6 +519,36 @@ def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
     return choose_models(chosen["modelId"], chosen["fallbackModelId"])
 
 
+def judge_models(flags: dict) -> tuple[str, str]:
+    """The judge's model and fallback from the AppConfig flags, with any operator override.
+
+    The judge's models are the deployment's, from AppConfig so they can be
+    changed without a deploy. The circuit isn't checked here: callers check it
+    (choose_models) when the judge runs.
+    """
+    model = flags.get("judgeModel") or os.environ.get("JUDGE_MODEL_ID", "")
+    fallback = (flags.get("judgeFallbackModel") or os.environ.get("JUDGE_FALLBACK_MODEL_ID")
+                or os.environ["BEDROCK_MODEL_ID"])
+    return override_model(model, flags), override_model(fallback, flags)
+
+
+def answer_settings(use_case: dict, default_guardrail_id: str | None = None) -> dict:
+    """A use case's guardrail, retrieval depth and answer length: its own, else the deployment's.
+
+    The deployment's guardrail is GUARDRAIL_ID unless default_guardrail_id is
+    given: a Lambda that calls models for itself, such as the evaluation's
+    judge, can't have GUARDRAIL_ID set, since invoke_model would apply it to
+    every call.
+    """
+    if default_guardrail_id is None:
+        default_guardrail_id = os.environ.get("GUARDRAIL_ID", "")
+    return {
+        "guardrailId": use_case.get("guardrailId") or default_guardrail_id,
+        "ragTopK":     int(use_case.get("ragTopK") or os.environ.get("RAG_TOP_K", "5")),
+        "maxTokens":   int(use_case.get("maxTokens") or os.environ.get("MAX_TOKENS", "2048")),
+    }
+
+
 def from_dynamodb(value: Any) -> Any:
     """Convert DynamoDB numbers (Decimal) in an item to int or float, recursively.
 
