@@ -100,6 +100,8 @@ The circuit only switches a model after it fails. To move requests off a model b
 
 To move **every** request off a model, whichever use case or setting names it, including use cases with their own model, add it to `modelOverrides` in the same profile, with the model to call instead: for example `"modelOverrides": {"eu.anthropic.claude-sonnet-4-6": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"}`. The replacement is also checked by the circuit. Remove the entry once the model is back.
 
+**With `allowedModelIds` set, switch only to a model on the deployed list.** IAM grants only those models, so a model flag or override naming another is ignored: the flag keeps its deploy-time value, the override is dropped, and the logs show `model_flag_not_deployed` or `model_overrides_not_deployed`. This stops a typo or an unapproved model making every call fail. Keep a tested spare on the list for this ([when a model is retiring](bedrock-model-access.md#when-a-model-is-retiring)); to switch to a model that isn't on it, add it to `allowedModelIds` in `env.<env>.json` and deploy.
+
 Follow the steps in [emergency budget increase](cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase), editing the model flags instead of the budgets. A deploy that changes any of the AppConfig settings in `env.<env>.json` writes them all back ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)), so make a lasting change in `env.<env>.json` too.
 
 ---

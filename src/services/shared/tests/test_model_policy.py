@@ -39,10 +39,30 @@ class TestAllowedModelIds:
         monkeypatch.setenv("ALLOWED_MODEL_IDS", '["from-env"]')
         assert "from-env" in allowed_model_ids(STANDARD)
 
-    def test_the_flags_win_over_the_deploy_time_list(self, monkeypatch):
+    def test_appconfig_can_narrow_the_deployed_list(self, monkeypatch):
         from utils import allowed_model_ids
-        monkeypatch.setenv("ALLOWED_MODEL_IDS", '["from-env"]')
-        assert "from-env" not in allowed_model_ids({**STANDARD, "allowedModelIds": ["listed"]})
+        monkeypatch.setenv("ALLOWED_MODEL_IDS", '["a", "b"]')
+        allowed = allowed_model_ids({**STANDARD, "allowedModelIds": ["a"]})
+        assert "a" in allowed and "b" not in allowed
+
+    def test_appconfig_cant_add_a_model_that_wasnt_deployed(self, monkeypatch):
+        # IAM grants only the deployed list, so a model added in AppConfig alone would fail every call
+        from utils import allowed_model_ids
+        monkeypatch.setenv("ALLOWED_MODEL_IDS", '["a"]')
+        with patch("utils.logger.warning") as warning:
+            allowed = allowed_model_ids({**STANDARD, "allowedModelIds": ["a", "added-in-appconfig"]})
+        assert "added-in-appconfig" not in allowed and "a" in allowed
+        assert warning.call_args.args[0] == "allowed_models_not_deployed"
+
+    def test_appconfig_alone_applies_when_nothing_was_deployed(self):
+        from utils import allowed_model_ids
+        assert "listed" in allowed_model_ids({**STANDARD, "allowedModelIds": ["listed"]})
+
+    def test_a_list_narrowed_to_nothing_deployed_leaves_the_deployments_own_models(self, monkeypatch):
+        from utils import allowed_model_ids
+        monkeypatch.setenv("ALLOWED_MODEL_IDS", '["a"]')
+        # Never widened to any model: only the deployment's own are left
+        assert allowed_model_ids({**STANDARD, "allowedModelIds": ["not-deployed"]}) == {"standard", "standard-fallback"}
 
 
 class TestResolveModels:
@@ -91,3 +111,39 @@ class TestResolveModels:
 def test_override_model_leaves_a_model_without_a_replacement(overrides):
     from utils import override_model
     assert override_model("standard", {"modelOverrides": overrides}) == "standard"
+
+
+class TestWithinDeployedModels:
+    DEPLOYED = '["main", "main-fallback", "judge", "spare"]'
+
+    @pytest.fixture(autouse=True)
+    def _deployed(self, monkeypatch):
+        monkeypatch.setenv("ALLOWED_MODEL_IDS", self.DEPLOYED)
+        monkeypatch.setenv("BEDROCK_MODEL_ID", "main")
+        monkeypatch.setenv("FALLBACK_MODEL_ID", "main-fallback")
+        monkeypatch.setenv("JUDGE_MODEL_ID", "judge")
+        monkeypatch.delenv("JUDGE_FALLBACK_MODEL_ID", raising=False)
+
+    def test_a_switch_to_a_deployed_model_is_kept(self):
+        from utils import within_deployed_models
+        assert within_deployed_models({"activeModel": "spare"})["activeModel"] == "spare"
+
+    def test_a_model_that_wasnt_deployed_gets_the_deploy_time_value(self):
+        from utils import within_deployed_models
+        with patch("utils.logger.warning") as warning:
+            flags = within_deployed_models({"activeModel": "typo", "judgeModel": "unapproved",
+                                            "judgeFallbackModel": "unapproved", "enableAI": True})
+        assert (flags["activeModel"], flags["judgeModel"], flags["judgeFallbackModel"]) == ("main", "judge", "main")
+        assert flags["enableAI"] is True
+        assert warning.call_args.args[0] == "model_flag_not_deployed"
+
+    def test_an_override_to_a_model_that_wasnt_deployed_is_dropped(self):
+        from utils import within_deployed_models
+        flags = within_deployed_models({"modelOverrides": {"main": "spare", "judge": "unapproved"}})
+        assert flags["modelOverrides"] == {"main": "spare"}
+
+    def test_without_a_deployed_list_the_flags_are_unchanged(self, monkeypatch):
+        from utils import within_deployed_models
+        monkeypatch.delenv("ALLOWED_MODEL_IDS")
+        flags = {"activeModel": "anything", "modelOverrides": {"a": "b"}}
+        assert within_deployed_models(flags) == flags

@@ -137,7 +137,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockEmbed",
       actions: ["bedrock:InvokeModel"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
     if (fo.s3VectorBucketArn) {         // s3vectors, or bedrock-kb with a stack-created KB
       inboundRagFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
@@ -169,7 +169,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
 
     // ── Lambda: Quality Exception ───────────────────────────────────────────
@@ -208,7 +208,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     feedbackLoopFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockEmbed",
       actions: ["bedrock:InvokeModel"],
-      resources: bedrockModelResources(this),
+      resources: bedrockModelResources(this, config),
     }));
     if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
       feedbackLoopFn.addToRolePolicy(new iam.PolicyStatement({

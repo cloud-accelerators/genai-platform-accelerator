@@ -56,6 +56,14 @@ class TestHandler:
         assert flags["enableAI"] is False
 
 
+    def test_a_model_that_wasnt_deployed_is_never_handed_on(self, monkeypatch):
+        monkeypatch.setenv("ALLOWED_MODEL_IDS", '["main", "spare"]')
+        monkeypatch.setenv("BEDROCK_MODEL_ID", "main")
+        flags = self._run(monkeypatch, {"activeModel": "not-deployed", "modelOverrides": {"main": "not-deployed"}})
+        assert flags["activeModel"] == "main"
+        assert flags["modelOverrides"] == {}
+
+
 class TestGetFlags:
     """AppConfig rejects a poll made before NextPollIntervalInSeconds ("Request too early")."""
 

@@ -1,5 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Template } from 'aws-cdk-lib/assertions';
 import { MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
@@ -32,6 +33,40 @@ function build(enableHitlEscalation?: boolean): Template {
   });
   return Template.fromStack(stack);
 }
+
+const layer = (stack: cdk.Stack, id: string): lambda.ILayerVersion =>
+  lambda.LayerVersion.fromLayerVersionArn(stack, id, `arn:aws:lambda:${TEST_ENV.region}:${TEST_ENV.account}:layer:${id}:1`);
+
+describe('use case constructs: an agent Lambda may call only the allowed models', () => {
+  function agentPolicy(sharedEnv: Record<string, string>): string {
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, 'Agents', { env: TEST_ENV });
+    const registryTable = new dynamodb.Table(stack, 'Registry', {
+      partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+    });
+    new StrandsUseCase(stack, 'Agent', {
+      useCaseId: 'agent-test', displayName: 'Agent', description: 'd', allowedGroups: ['*'],
+      handlerPath: '../services/use-cases/research-assistant', registryTable,
+      powertoolsLayer: layer(stack, 'Powertools'), sharedUtilsLayer: layer(stack, 'Utils'),
+      sharedEnv: { RESOURCE_PREFIX: 'accelerator', INBOUND_RAG_FN: 'accelerator-inbound-rag', ...sharedEnv },
+    });
+    return JSON.stringify(Template.fromStack(stack).findResources('AWS::IAM::Policy'));
+  }
+
+  it('any model without an allowed list', () => {
+    expect(agentPolicy({})).toContain('foundation-model/*');
+  });
+
+  it('only the allowed models and the embedding model with one', () => {
+    const policy = agentPolicy({
+      ALLOWED_MODEL_IDS: JSON.stringify(['eu.anthropic.claude-sonnet-4-6']),
+      EMBEDDING_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+    });
+    expect(policy).not.toContain('foundation-model/*');
+    expect(policy).toContain('foundation-model/anthropic.claude-sonnet-4-6');
+    expect(policy).toContain('foundation-model/amazon.titan-embed-text-v2:0');
+  });
+});
 
 const records = (template: Template): string[] =>
   Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'))

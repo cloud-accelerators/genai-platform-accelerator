@@ -19,7 +19,7 @@ What the AWS GenAI Accelerator secures itself, how it authenticates and authoris
 | Network egress | With `serviceNetwork: "public"`, the Lambdas run outside any VPC and call AWS services over their public endpoints (TLS, IAM-signed). With the default `"vpc"`: gateway endpoints for S3 and DynamoDB; interface endpoints for Bedrock Runtime and Textract, plus Comprehend when pre-validation or PII scrubbing is on, API Gateway (`execute-api`) in the private network modes, and OpenSearch Serverless when it's the backend. Calls to other AWS services — for example Rekognition, AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, Bedrock Knowledge Bases and Prompt Management — leave through the VPC's NAT or other egress |
 | IAM | Per-trust-boundary Lambda execution roles; no wildcard resource policies |
 | Secrets | Model IDs, thresholds, and guardrail config are CDK config — no API keys in code |
-| Model choice | With `allowedModelIds`, use cases can only use the models the deployment allows, such as the ones approved for its data; the registry refuses others, and one taken off the list later is answered with the deployment's models. `modelOverrides` in AppConfig stops a model being called at once, everywhere ([configuration](configuration.md#models)) |
+| Model choice | With `allowedModelIds`, use cases can only use the models the deployment allows, such as the ones approved for its data; the registry refuses others, and one taken off the list later is answered with the deployment's models. IAM enforces the list as well: the platform's roles and agent Lambdas built with `StrandsUseCase` may call only those models and the embedding model. Adding a model takes a config change and a deploy; the copy in AppConfig can only narrow the list, never widen it. `modelOverrides` in AppConfig stops a model being called at once, everywhere ([configuration](configuration.md#models)) |
 
 ## How a request is authenticated and authorised
 
@@ -85,7 +85,7 @@ The platform is designed to sit on top of an existing AWS Landing Zone. The foll
 
 - CloudTrail organisation-level logging
 - AWS Config rules for baseline resource compliance
-- Service Control Policies (SCPs) for account-level guardrails
+- Service Control Policies (SCPs) for account-level guardrails. An SCP that denies Bedrock models wins over `allowedModelIds`: the platform doesn't read SCPs, so the registry accepts a model an SCP denies, and every call to it fails with `AccessDeniedException`, which isn't retried on the fallback. Keep `allowedModelIds` within what your SCPs allow, and agree changes to either with whoever owns the Landing Zone
 - Network baseline: VPC, subnets, NACLs, and any Transit Gateway or Direct Connect routing
 - Security Hub standards (FSBP, CIS)
 - GuardDuty threat detection

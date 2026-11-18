@@ -42,7 +42,7 @@ aws bedrock get-foundation-model-availability --model-id anthropic.claude-sonnet
 
 `agreementAvailability.status` should be `AVAILABLE` and `authorizationStatus` should be `AUTHORIZED`.
 
-**Restricting which models can be used:** denying `aws-marketplace:Subscribe` does not block a first invocation, because Bedrock auto-subscribes in the background. To block a model, deny `bedrock:InvokeModel*` on its ARN with an SCP or IAM policy.
+**Restricting which models can be used:** denying `aws-marketplace:Subscribe` does not block a first invocation, because Bedrock auto-subscribes in the background. Within the platform, set `allowedModelIds`: the registry refuses other models and the stacks' IAM grants only those ([configuration](../configuration.md#models)). Across the account, deny `bedrock:InvokeModel*` on a model's ARN with an SCP; an SCP wins over `allowedModelIds`, so keep the two in step.
 
 See [Access Amazon Bedrock foundation models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) for the full AWS guidance.
 
@@ -58,9 +58,9 @@ Current Claude models can't be called by their bare model ID from most Regions, 
 | `us.`, `au.`, `jp.` | Within that geography | `us.anthropic.claude-sonnet-4-6` |
 | `global.` | Any Region worldwide — no data residency | `global.anthropic.claude-sonnet-5-5` |
 
-Newer models sometimes launch with a `global.` profile only. At the time of writing, Claude Sonnet 5.5 has no `eu.` profile, so choosing it means accepting that prompts may be processed outside the EU.
+Newer models sometimes launch with a `global.` profile only, and get a geography's profile later. Choosing a `global.` profile means accepting that prompts may be processed outside your geography. On 18-11-2026, Claude Sonnet 5.5, Haiku 5.5 and Opus 5.5 all had `eu.` profiles in eu-west-2.
 
-The CDK stacks already grant the IAM permissions profiles need: the profile ARN plus the foundation model in every destination Region. See `src/infra/lib/bedrock-iam.ts`. If you add a new Lambda that calls Bedrock, use `bedrockModelResources()` rather than a Region-scoped `foundation-model/*` ARN, or calls through a profile fail with `AccessDeniedException`.
+The CDK stacks already grant the IAM permissions profiles need: the profile ARN plus the foundation model in every destination Region. See `src/infra/lib/bedrock-iam.ts`. If you add a new Lambda that calls Bedrock, use `bedrockModelResources(this, config)` rather than a Region-scoped `foundation-model/*` ARN, or calls through a profile fail with `AccessDeniedException`; with `allowedModelIds` set, it grants only the allowed models.
 
 Each model's card lists its profile IDs and the Regions it runs in: [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html).
 
@@ -129,8 +129,17 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 
 ### When a model is retiring
 
+**Keep a tested spare on the list.** With `allowedModelIds` set, AppConfig can only switch to models that were deployed on the list, because IAM grants nothing else. Keep at least one tested replacement for the answer model and one for the judge in `allowedModelIds`, so that in an emergency you can switch to it in AppConfig within about 15 seconds instead of waiting for a deploy. Widening the list takes a config change and a deploy of the Knowledge, Orchestration, Observability and UseCases stacks, roughly 15–25 minutes with an IAM approval prompt. That's fine for a planned retirement, but too slow in an emergency. If your Landing Zone's SCPs only allow approved models, get the replacement approved before you need it.
+
+**If a model has already retired:**
+
+- **A use case that names it as its own `modelId` or `fallbackModelId`** fails every request: a retired model's errors (`ValidationException`, `ResourceNotFoundException`) aren't retried on the fallback, because they also mean a wrong setting. As the first step, remove the model from `allowedModelIds` in AppConfig. That takes effect within about 15 seconds, and the router then answers those use cases with the standard models. Then fix the use cases in the admin console, and the list in `env.<env>.json`.
+- **A standard model** (`activeModel`, `fallbackModel`, `judgeModel` or `judgeFallbackModel`): switch it in AppConfig to a spare on the deployed list ([moving traffic off a model](circuit-breaker-failover.md#moving-traffic-off-a-model-by-hand)), then make the change in `env.<env>.json` and deploy.
+
+**Planned replacement:**
+
 1. Pick a replacement from [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html). Check it has a profile for your geography (`eu.` for EU data residency) and supports the Converse API and Guardrails.
-2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and replace the model in `allowedModelIds`, and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
+2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and replace the model in `allowedModelIds` (synth fails if a model setting isn't on it), and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
 3. Update per-use-case overrides: any `modelId` or `fallbackModelId` set in the use-case registry.
 4. Update the hard-coded fallbacks, used only when an environment variable is missing: `llm-judge` and `evaluation` handlers, the research-assistant use case, and the `AcceleratorPrompt` construct default. `grep -rn "anthropic\." src` finds them.
 5. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.
@@ -156,7 +165,9 @@ The error log includes the `modelId` that was denied. Common causes, in order:
 1. **The model hasn't been enabled for the account yet.** The first call came from a Lambda role without Marketplace permissions. Enable it once as an admin (see [First-time model access](#first-time-model-access)); allow a few minutes for the subscription to complete.
 2. **Anthropic's first-time use form hasn't been submitted.**
 3. **The model ID is a profile ID but the IAM policy is Region-scoped.** The policy needs the resources from `bedrockModelResources()`.
-4. **The model has reached end-of-life.** Check its status (see [Check model status](#check-model-status-by-hand)).
+4. **The model isn't in `allowedModelIds`.** With the list set, IAM grants only those models and the embedding model. Add it to `allowedModelIds` in `env.<env>.json` and deploy; adding it in AppConfig alone doesn't work, because AppConfig can only narrow the list. For a prompt router or application inference profile, the models behind it must be listed too.
+5. **A service control policy denies the model.** Your Landing Zone's SCPs apply before any IAM permission the stacks grant, and the platform can't see them: the registry accepts the model, but every call fails. Ask whoever owns the Landing Zone, or choose a model the SCPs allow.
+6. **The model has reached end-of-life.** Check its status (see [Check model status](#check-model-status-by-hand)).
 
 ---
 

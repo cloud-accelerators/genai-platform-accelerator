@@ -167,6 +167,8 @@ done
 
 See [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md).
 
+**With `allowedModelIds` set,** list the router's ARN and every model it routes to: IAM then grants only the listed models, and a call the router sends to a model that isn't listed fails with `AccessDeniedException`.
+
 ---
 
 ## Reverting to a direct model
