@@ -113,9 +113,42 @@ interface Issue {
   target?: string;
 }
 
+/** A use case already using this ID, if any. */
+function holder(id: string, existing: UseCase[]): UseCase | undefined {
+  return id ? existing.find(uc => uc.useCaseId === id) : undefined;
+}
+
+/** Why a new use case can't take this ID: one registered, or one being deleted, has it. */
+function idTaken(id: string, existing: UseCase[]): string | null {
+  const found = holder(id, existing);
+  if (!found) return null;
+  if (found.active !== false) return `${id} is already registered: choose another ID.`;
+  if (found.deletionId) return `${id} is being deleted: wait for the deletion to finish, or choose another ID.`;
+  return null;
+}
+
+/**
+ * A note under a new use case's ID when a deregistered use case has it: registering
+ * would bring back that one's documents, reviewed answers and conversations.
+ */
+function idNote(id: string, existing: UseCase[]) {
+  const found = holder(id, existing);
+  if (!found || found.active !== false || found.deletionId) return null;
+  return (
+    <span className="label-hint warning" role="note">
+      {id} is deregistered. Registering it here brings back its documents, reviewed answers, conversations and
+      cached answers, with these settings; a different index or vector store finds its documents only once
+      they're ingested again. To bring it back as it was, re-register it from the Deregistered list; to start
+      empty, delete it permanently there first.
+    </span>
+  );
+}
+
 /** A problem with the form to fix before saving, or null. */
-function problem(form: FormState): Issue | null {
+function problem(form: FormState, existing: UseCase[] = []): Issue | null {
   if (!form.basics.useCaseId.trim()) return { message: 'Enter a use case ID.', target: 'uc-id' };
+  const taken = idTaken(form.basics.useCaseId.trim(), existing);
+  if (taken) return { message: taken, target: 'uc-id' };
   for (const spec of FIELDS) {
     const issue = numberProblem(spec, form.values[spec.key]);
     if (issue) return { message: issue, target: `uc-${spec.key}` };
@@ -361,6 +394,8 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   // The values as loaded, so an edit sends only what changed and leaving can warn of unsaved changes
   const [loaded, setLoaded] = useState<FormState>(EMPTY);
   const [stepChoices, setStepChoices] = useState<UseCase[]>([]);
+  // Every registered or deregistered use case, so a new one's ID can be checked against them
+  const [existing, setExisting] = useState<UseCase[]>([]);
   const [defaults, setDefaults] = useState<Defaults | undefined>();
   const [choices, setChoices] = useState<Choices>({});
   const [loading, setLoading] = useState(!isNew || copyFrom !== null);
@@ -370,10 +405,13 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   const [folds, setFolds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    // Any registered use case but a pipeline can be a step; the defaults come with the list
-    listUseCasesAndDefaults()
+    // Any registered use case but a pipeline can be a step; the defaults come with the list.
+    // A new use case also gets the deregistered ones, to check its ID against.
+    listUseCasesAndDefaults(isNew)
       .then(({ useCases: all, defaults: deployment, choices: resources }) => {
-        setStepChoices(all.filter(uc => uc.runtime !== 'pipeline' && uc.useCaseId !== useCaseId));
+        setExisting(all);
+        setStepChoices(all.filter(uc => uc.active !== false && uc.runtime !== 'pipeline'
+          && uc.useCaseId !== useCaseId));
         setDefaults(deployment);
         setChoices(resources ?? {});
       })
@@ -513,7 +551,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   }
 
   async function handleSave() {
-    const found = problem(form);
+    const found = problem(form, isNew ? existing : []);
     if (found) {
       showIssue(found);
       return;
@@ -579,6 +617,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
               </label>
               <input id="uc-id" value={basics.useCaseId} disabled={!isNew || saving}
                 onChange={e => setBasic('useCaseId', e.target.value)} />
+              {isNew && idNote(basics.useCaseId.trim(), existing)}
               <FieldError issue={issue} id="uc-id" />
             </div>
             <div className="form-group">

@@ -1067,3 +1067,50 @@ describe('UseCaseList: re-registering a deregistered use case', () => {
     expect(screen.queryByLabelText('Re-register hr-assistant')).not.toBeInTheDocument();
   });
 });
+
+describe('UseCaseForm: registering an ID another use case has', () => {
+  const GONE: UseCase = { ...HR, useCaseId: 'old-assistant', active: false };
+  const DELETING: UseCase = { ...HR, useCaseId: 'going-assistant', active: false, deletionId: 'deletion#going-assistant#t' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(createUseCase).mockResolvedValue(HR);
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR, GONE, DELETING], defaults: DEFAULTS });
+  });
+
+  async function register(id: string) {
+    render(<UseCaseForm useCaseId={null} onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    await waitFor(() => expect(listUseCasesAndDefaults).toHaveBeenCalledWith(true));
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: id } });
+  }
+
+  it("warns that a deregistered use case's data comes back, but lets it be registered", async () => {
+    await register('old-assistant');
+    expect(await screen.findByText(/old-assistant is deregistered/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/all signed-in users/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalled());
+  });
+
+  it("refuses an ID that's registered", async () => {
+    await register('hr-assistant');
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findAllByText('hr-assistant is already registered: choose another ID.')).not.toHaveLength(0);
+    expect(createUseCase).not.toHaveBeenCalled();
+  });
+
+  it("refuses an ID that's being deleted", async () => {
+    await register('going-assistant');
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findAllByText(/going-assistant is being deleted/)).not.toHaveLength(0);
+    expect(createUseCase).not.toHaveBeenCalled();
+  });
+
+  it('offers only registered use cases as pipeline steps', async () => {
+    await register('new-pipeline');
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'pipeline' } });
+    fireEvent.click(await screen.findByRole('button', { name: /add a step/i }));
+    const options = Array.from(document.querySelectorAll('select option')).map(o => o.textContent ?? '');
+    expect(options.some(o => o.includes('old-assistant'))).toBe(false);
+  });
+});
