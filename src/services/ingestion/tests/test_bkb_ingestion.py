@@ -161,3 +161,11 @@ def test_handler_skips_metadata_files_and_decodes_keys(monkeypatch):
 
     assert ingested == ["documents/hr/leave policy.pdf"]
     assert result["processed"] == 1
+
+
+def test_the_record_names_the_version_it_ingests(bkb):
+    # The documents listing matches it against the object's ETag, not the clocks
+    handler, s3, table, _ = bkb
+    s3.head_object.return_value = {"ETag": '"abc123"'}
+    handler.ingest_document(BUCKET, KEY)
+    assert table.put_item.call_args_list[0].kwargs["Item"]["sourceETag"] == '"abc123"'

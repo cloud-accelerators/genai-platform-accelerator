@@ -559,11 +559,17 @@ def ingest_document(bucket: str, key: str,
             logger.exception("previous_chunk_keys_lookup_failed")
 
     now       = datetime.now(UTC).isoformat()
+    # Names the version being ingested, so a listing can tell it from a newer upload
+    try:
+        etag = get_s3_client().head_object(Bucket=bucket, Key=key).get("ETag", "")
+    except ClientError:
+        etag = ""
     ing_table.put_item(Item={
         "documentId": doc_id, "s3Key": key, "bucket": bucket,
         "status": "PROCESSING", "ingestedAt": now,
         "indexName": index_name, "strategy": strategy,
         "vectorBackend": backend,
+        **({"sourceETag": etag} if etag else {}),
     })
 
     try:

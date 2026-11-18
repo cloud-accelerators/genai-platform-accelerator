@@ -315,3 +315,40 @@ def test_corrections_listing_pages(aws, monkeypatch):
     assert token["reviewId"] == "r2"
     _, second = _call(_event(resource=CORRECTIONS, query={"nextToken": first["nextToken"]}))
     assert [c["reviewId"] for c in second["corrections"]] == ["r1"]
+
+
+def test_a_record_naming_the_uploaded_version_is_current_whatever_the_clocks_say(aws):
+    # S3's LastModified is whole seconds and can come out after ingestion started
+    s3, ddb = aws
+    from utils import document_id
+    etag = s3.put_object(Bucket=BUCKET, Key="documents/hr/policy.pdf", Body=b"new")["ETag"]
+    earlier = (datetime.now(UTC) - timedelta(seconds=5)).isoformat()
+    ddb.Table("accelerator-ingestion").put_item(Item={
+        "documentId": document_id(BUCKET, "documents/hr/policy.pdf"), "status": "COMPLETE",
+        "ingestedAt": earlier, "sourceETag": etag, "chunksIndexed": 3})
+    _, body = _call(_event())
+    assert body["documents"][0]["status"] == "COMPLETE"
+
+
+def test_a_record_naming_another_version_is_for_an_earlier_upload(aws):
+    s3, ddb = aws
+    from utils import document_id
+    s3.put_object(Bucket=BUCKET, Key="documents/hr/policy.pdf", Body=b"new")
+    later = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
+    ddb.Table("accelerator-ingestion").put_item(Item={
+        "documentId": document_id(BUCKET, "documents/hr/policy.pdf"), "status": "COMPLETE",
+        "ingestedAt": later, "sourceETag": '"an-older-version"', "chunksIndexed": 3})
+    _, body = _call(_event())
+    assert body["documents"][0]["status"] == "QUEUED"
+
+
+def test_a_record_without_an_etag_is_current_within_two_seconds_of_the_upload(aws):
+    s3, ddb = aws
+    from utils import document_id
+    s3.put_object(Bucket=BUCKET, Key="documents/hr/policy.pdf", Body=b"new")
+    modified = s3.head_object(Bucket=BUCKET, Key="documents/hr/policy.pdf")["LastModified"]
+    ddb.Table("accelerator-ingestion").put_item(Item={
+        "documentId": document_id(BUCKET, "documents/hr/policy.pdf"), "status": "COMPLETE",
+        "ingestedAt": (modified - timedelta(seconds=1)).isoformat(), "chunksIndexed": 3})
+    _, body = _call(_event())
+    assert body["documents"][0]["status"] == "COMPLETE"
