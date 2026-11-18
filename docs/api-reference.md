@@ -153,7 +153,7 @@ Every field is checked: one with the wrong type, a value out of range or an unkn
 
 Only administrators may register, change or deregister a use case. Administrators get every field back; anyone else, for a use case open to them, gets only `useCaseId`, `displayName`, `description`, `category`, `tags`, `runtime`, `active`, `suggestedQuestions` and `userFacing`, enough to offer the use case in an app. The registry adds `createdBy` and `updatedBy`, the caller IDs of the administrators who registered and last changed the use case, and `createdByName` and `updatedByName`, their email or name from the token for showing in a UI (the caller ID where the token has neither, as with `iam`); none can be set in a request.
 
-**Fields.** Only `useCaseId`, `runtime` and `allowedGroups` are required, `pipeline` for a pipeline, and `allowedTools` for an agent in the shared Strands container. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one.
+**Fields.** Only `useCaseId`, `runtime` and `allowedGroups` are required, `pipeline` for a pipeline, and `allowedTools` for an agent in the shared Strands container. A setting you leave out uses the deployment's value from [`env.<env>.json`](configuration.md), where there is one. It isn't stored: the use case's record in the registry table has no attribute for it, never `null` or an empty string, and a text setting sent as `""` is refused with `400`. Setting a field to `null` in a `PUT` removes the attribute, so the deployment's value applies again. A use case without `modelId` and `fallbackModelId` follows the deployment's standard models in AppConfig (`activeModel` and `fallbackModel`), so changing them there reaches it within about 15 seconds, with no deploy; one with its own keeps them ([changing settings without a deploy](configuration.md#changing-settings-without-a-deploy-appconfig)).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -170,8 +170,8 @@ Only administrators may register, change or deregister a use case. Administrator
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)) |
 | `ragTopK` | number | `ragTopK` | How many passages retrieval returns |
 | `chunkStrategy` | `fixed` \| `semantic` \| `hierarchical` | `defaultChunkStrategy` | How its documents are split when ingested |
-| `modelId` | string | `bedrockModelId` | The model that answers |
-| `fallbackModelId` | string | `fallbackModelId` | The model tried when that one fails |
+| `modelId` | string | `bedrockModelId` (`activeModel` in AppConfig) | The model that answers |
+| `fallbackModelId` | string | `fallbackModelId` (`fallbackModel` in AppConfig) | The model tried when that one fails, and called first while that one keeps failing |
 | `maxTokens` | number | `maxTokens` | The longest answer, in tokens |
 | `guardrailId` | string | the deployment's guardrail | A different Bedrock guardrail |
 | `strandsAgentFunctionName` | string | — | `strands` only: the agent Lambda to run. Without it, the agent runs in the shared AgentCore container |
