@@ -17,6 +17,11 @@ interface Props {
   emptyLabel: string;
   /** The ID the empty choice stands for, so it isn't listed twice. */
   emptyId?: unknown;
+  /**
+   * The list holds every value the registry accepts, so there's no "Other…", and
+   * a stored ID that isn't in it is marked "not allowed" rather than "not found".
+   */
+  closed?: boolean;
   disabled: boolean;
   onChange: (value: string) => void;
 }
@@ -24,9 +29,11 @@ interface Props {
 /**
  * A drop-down for a setting that names an AWS resource, showing each by name.
  * A stored ID that's no longer in the list is kept and marked "not found", and
- * "Other…" lets an administrator type an ID the list doesn't have.
+ * "Other…" lets an administrator type an ID the list doesn't have, unless the
+ * list is closed.
  */
-export default function Lookup({ id, label, value, choices, emptyLabel, emptyId, disabled, onChange }: Props) {
+export default function Lookup({ id, label, value, choices, emptyLabel, emptyId, closed = false, disabled,
+  onChange }: Props) {
   const [typing, setTyping] = useState(false);
   const listed = choices.filter(c => c.id !== emptyId);
   const missing = value !== '' && value !== emptyId && !choices.some(c => c.id === value);
@@ -49,7 +56,7 @@ export default function Lookup({ id, label, value, choices, emptyLabel, emptyId,
       <select id={id} value={typing ? OTHER : value === emptyId ? '' : value} disabled={disabled}
         onChange={e => choose(e.target.value)}>
         <option value="">{emptyLabel}</option>
-        {missing && <option value={value}>{value} (not found)</option>}
+        {missing && <option value={value}>{value} ({closed ? 'not allowed' : 'not found'})</option>}
         {groups.map(([group, items]) => items.length === 0 ? null : group ? (
           <optgroup key={group} label={group}>
             {items.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -57,7 +64,7 @@ export default function Lookup({ id, label, value, choices, emptyLabel, emptyId,
         ) : (
           items.map(c => <option key={c.id} value={c.id}>{c.name}</option>)
         ))}
-        <option value={OTHER}>Other…</option>
+        {!closed && <option value={OTHER}>Other…</option>}
       </select>
       {typing && (
         <input aria-label={`${label} ID`} value={value} disabled={disabled} placeholder="Type the ID"

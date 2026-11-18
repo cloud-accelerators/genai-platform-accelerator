@@ -41,7 +41,7 @@ export interface FieldSpec {
   /** Only shown for these runtimes. */
   runtimes?: Runtime[];
   /** A setting that names an AWS resource: chosen by name from this list when the registry sends it. */
-  choices?: keyof Choices;
+  choices?: Exclude<keyof Choices, 'closed'>;
   /**
    * Shown only when this says so, given the form's other values and the deployment's
    * defaults: such as the cache match only while the cache is on. A hidden setting keeps
