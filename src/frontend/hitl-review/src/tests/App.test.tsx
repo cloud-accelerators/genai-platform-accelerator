@@ -17,6 +17,7 @@ vi.mock('../api', () => ({
   listReviews: vi.fn(() => Promise.resolve([])),
   submitReview: vi.fn(),
   listUseCases: vi.fn(() => Promise.resolve([])),
+  listAllUseCases: vi.fn(() => Promise.resolve({ useCases: [] })),
   getUseCase: vi.fn(),
   createUseCase: vi.fn(),
   updateUseCase: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('../api', () => ({
 }));
 
 import * as Auth from '../auth';
-import { getReview, listUseCases } from '../api';
+import { getReview, listAllUseCases } from '../api';
 
 const REVIEW: Review = {
   reviewId: 'rev-042',
@@ -127,7 +128,7 @@ describe('App tabs by role', () => {
     expect(await screen.findByText(/pending reviews/i)).toBeInTheDocument();
     screen.getByRole('button', { name: 'Use cases' }).click();
     expect(await screen.findByRole('heading', { name: 'Use Cases' })).toBeInTheDocument();
-    expect(listUseCases).toHaveBeenCalled();
+    expect(listAllUseCases).toHaveBeenCalled();
   });
 
   it('tells a user in neither group to ask for access', async () => {

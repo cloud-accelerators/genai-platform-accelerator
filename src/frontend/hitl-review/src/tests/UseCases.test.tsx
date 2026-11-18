@@ -2,10 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import UseCaseList, { DEFAULT_VIEW } from '../components/UseCaseList';
 import UseCaseForm from '../components/UseCaseForm';
-import type { UseCase } from '../types';
+import { DELETION_STEPS, type UseCase } from '../types';
 
 vi.mock('../api', () => ({
   listUseCases: vi.fn(),
+  listAllUseCases: vi.fn(),
+  startDeletion: vi.fn(),
+  listDeletions: vi.fn(),
   listUseCasesAndDefaults: vi.fn(),
   getUseCase: vi.fn(),
   createUseCase: vi.fn(),
@@ -14,7 +17,7 @@ vi.mock('../api', () => ({
 }));
 
 import {
-  listUseCases, listUseCasesAndDefaults, getUseCase, createUseCase, updateUseCase, deregisterUseCase,
+  listUseCases, listAllUseCases, listUseCasesAndDefaults, getUseCase, startDeletion, listDeletions, createUseCase, updateUseCase, deregisterUseCase,
 } from '../api';
 
 // The deployment's defaults, as the registry sends them to administrators
@@ -52,7 +55,7 @@ describe('UseCaseList', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('opens a use case\'s documents', async () => {
-    vi.mocked(listUseCases).mockResolvedValue([HR]);
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [HR] });
     const onDocuments = vi.fn();
     const onEdit = vi.fn();
     render(<UseCaseList onNew={vi.fn()} onEdit={onEdit} onDocuments={onDocuments} showToast={showToast} />);
@@ -62,20 +65,20 @@ describe('UseCaseList', () => {
   });
 
   it('lists use cases with who last changed them', async () => {
-    vi.mocked(listUseCases).mockResolvedValue([HR]);
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [HR] });
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
     expect(await screen.findByText('HR Policy Assistant')).toBeInTheDocument();
     expect(screen.getByText('bob')).toBeInTheDocument();
   });
 
   it('shows the name of who last changed a use case, not their ID', async () => {
-    vi.mocked(listUseCases).mockResolvedValue([{ ...HR, updatedByName: 'bob@example.com' }]);
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [{ ...HR, updatedByName: 'bob@example.com' }] });
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
     expect(await screen.findByText('bob@example.com')).toBeInTheDocument();
   });
 
   it('deregisters after confirming', async () => {
-    vi.mocked(listUseCases).mockResolvedValue([HR]);
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [HR] });
     vi.mocked(deregisterUseCase).mockResolvedValue({});
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
@@ -85,7 +88,7 @@ describe('UseCaseList', () => {
   });
 
   it('shows the API refusal when the user is not an administrator', async () => {
-    vi.mocked(listUseCases).mockResolvedValue([HR]);
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [HR] });
     vi.mocked(deregisterUseCase).mockRejectedValue(new Error("You don't have permission to do this."));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
@@ -583,7 +586,7 @@ describe('Who can ask a use case', () => {
 
   it('lists who can ask each use case', async () => {
     const { allowedGroups: _, ...registeredBefore } = { ...HR, useCaseId: 'old-faq', displayName: 'Old FAQ' };
-    vi.mocked(listUseCases).mockResolvedValue([HR, AGENT, registeredBefore]);
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [HR, AGENT, registeredBefore] });
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
     await screen.findByText('HR Policy Assistant');
     expect(screen.getAllByRole('cell', { name: 'All signed-in users' })).toHaveLength(2);
@@ -747,7 +750,7 @@ describe('Finding use cases in the list', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listUseCases).mockResolvedValue([LEGAL, HR_DATED, AGENT_DATED]);
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [LEGAL, HR_DATED, AGENT_DATED] });
   });
 
   const names = () => screen.getAllByRole('row').slice(1).map(r => r.querySelector('.use-case-chip')?.textContent);
@@ -945,5 +948,84 @@ describe('UseCaseForm: only what applies, and finding your way', () => {
       useCaseId: 'hr-copy', allowedGroups: ['hr-staff'], maxTokens: 500, systemPrompt: 'You are an HR assistant.',
     })));
     expect(onDone).toHaveBeenCalledWith('hr-copy');
+  });
+});
+
+describe('UseCaseList: deleting a use case for good', () => {
+  const showToast = vi.fn();
+  const GONE: UseCase = { ...HR, useCaseId: 'old-assistant', displayName: 'Old assistant', active: false };
+  const RUNNING = {
+    deletionId: 'deletion#old-assistant#t', deletedUseCaseId: 'old-assistant', startedAt: '2026-11-18T10:00:00Z',
+    status: 'RUNNING' as const, done: ['index'], counts: { index: 1 },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [HR, GONE], deletions: [
+      { ...RUNNING, deletionId: 'deletion#older#t', deletedUseCaseId: 'older', status: 'COMPLETE',
+        requestedByName: 'alice@example.com' }] });
+  });
+
+  async function list(status: string) {
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
+    await screen.findByLabelText('Status');
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: status } });
+  }
+
+  it('lists deregistered use cases apart from registered ones', async () => {
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={showToast} />);
+    expect(await screen.findByText('HR Policy Assistant')).toBeInTheDocument();
+    expect(screen.queryByText('Old assistant')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'deregistered' } });
+    expect(screen.getByText('Old assistant')).toBeInTheDocument();
+    expect(screen.queryByText('HR Policy Assistant')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Delete old-assistant permanently')).toBeInTheDocument();
+  });
+
+  it('lists the use cases deleted for good, with who deleted them', async () => {
+    await list('deleted');
+    expect(screen.getByText('older')).toBeInTheDocument();
+    expect(screen.getByText('alice@example.com')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Deleted' })).toBeInTheDocument();
+  });
+
+  it('deletes only once the ID is typed, then shows the progress', async () => {
+    vi.mocked(startDeletion).mockResolvedValue(RUNNING);
+    await list('deregistered');
+    fireEvent.click(screen.getByLabelText('Delete old-assistant permanently'));
+    const button = screen.getByRole('button', { name: 'Delete permanently' });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'old-assistan' } });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'old-assistant' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(startDeletion).toHaveBeenCalledWith('old-assistant'));
+    expect(await screen.findByText(/Deleting old-assistant/)).toBeInTheDocument();
+    expect(screen.getByText(/✓ Index/)).toBeInTheDocument();
+  });
+
+  it('carries on showing the progress until the deletion finishes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(startDeletion).mockResolvedValue(RUNNING);
+      vi.mocked(listDeletions).mockResolvedValue([{ ...RUNNING, status: 'COMPLETE', done: [...DELETION_STEPS] }]);
+      await list('deregistered');
+      fireEvent.click(screen.getByLabelText('Delete old-assistant permanently'));
+      fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'old-assistant' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+      await vi.advanceTimersByTimeAsync(3500);
+      expect(await screen.findByText('old-assistant has been deleted.')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows why a deletion was refused', async () => {
+    vi.mocked(startDeletion).mockRejectedValue(new Error('1 of the use case\'s reviews is still waiting for a reviewer'));
+    await list('deregistered');
+    fireEvent.click(screen.getByLabelText('Delete old-assistant permanently'));
+    fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: 'old-assistant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    expect(await screen.findByText(/still waiting for a reviewer/)).toBeInTheDocument();
   });
 });

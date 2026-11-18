@@ -982,6 +982,74 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       }));
     }
 
+    // ── Lambda: Use Case Deletion ────────────────────────────────────────────
+    // Administrators permanently delete a deregistered use case and its data.
+    // The POST records the deletion and invokes this Lambda again, asynchronously,
+    // to do the work; it invokes itself once more if it runs out of time while
+    // ingestion is still removing the use case's documents.
+    const useCaseDeletionFn = new AcceleratorFunction(this, "UseCaseDeletionFn", {
+      ...vpcLambdaDefaults,
+      functionName: names.name("use-case-deletion"),
+      code: serviceCode("../services/use-case-deletion"),
+      handler: "src/handler.handler",
+      timeout: cdk.Duration.minutes(15),
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
+      environment: {
+        ...sharedEnv,
+        AGENTCORE_MEMORY_ID:             fo.agentcoreMemoryId,
+        AGENTCORE_MEMORY_NAMESPACE_ROOT: MEMORY_NAMESPACE_ROOT,
+      },
+      description: "Permanently deletes a deregistered use case and its data, for administrators",
+    });
+    fo.useCaseRegistryTable.grantReadWriteData(useCaseDeletionFn);
+    fo.hitlTable.grantReadData(useCaseDeletionFn);
+    fo.ingestionTable.grantReadWriteData(useCaseDeletionFn);
+    fo.cacheTable.grantReadWriteData(useCaseDeletionFn);
+    fo.conversationTable.grantReadWriteData(useCaseDeletionFn);
+    fo.metricsTable.grantReadData(useCaseDeletionFn);
+    fo.knowledgeBucket.grantDelete(useCaseDeletionFn, "documents/*");
+    useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "ListDocuments",
+      actions: ["s3:ListBucket"],
+      resources: [fo.knowledgeBucket.bucketArn],
+      conditions: { StringLike: { "s3:prefix": ["documents/*"] } },
+    }));
+    fo.feedbackBucket.grantRead(useCaseDeletionFn, "corrections/*");
+    fo.feedbackBucket.grantDelete(useCaseDeletionFn, "corrections/*");
+    if (fo.s3VectorBucketArn) {
+      useCaseDeletionFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      // Only this Lambda deletes whole indexes
+      useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "S3VectorsDeleteIndex",
+        actions: ["s3vectors:DeleteIndex"],
+        resources: [`${fo.s3VectorBucketArn}/index/*`],
+      }));
+    }
+    if (fo.openSearchCollectionArn) {
+      useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "OpenSearch",
+        actions: ["aoss:APIAccessAll"],
+        resources: [fo.openSearchCollectionArn],
+      }));
+    }
+    // Erases the AgentCore Memory of the use case's sessions
+    useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "AgentCoreMemoryErase",
+      actions: [
+        "bedrock-agentcore:ListEvents",
+        "bedrock-agentcore:DeleteEvent",
+        "bedrock-agentcore:ListMemoryRecords",
+        "bedrock-agentcore:BatchDeleteMemoryRecords",
+      ],
+      resources: [fo.agentcoreMemoryArn],
+    }));
+    // Invokes itself, by name, to run the deletion in the background
+    useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "RunInTheBackground",
+      actions: ["lambda:InvokeFunction"],
+      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.name("use-case-deletion")}`],
+    }));
+
     // ── Lambda: Agent Failure Handler (SFN catch — writes FAILED to asyncResultsTable) ─
     // Invoked by SFN catch blocks in the agent execution workflow. Ensures polling
     // clients receive a FAILED status instead of hanging indefinitely on PENDING.
@@ -1360,6 +1428,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const correctionsResource = registryItemResource.addResource("corrections");
     correctionsResource.addMethod("GET", li(documentsFn), authOpts);
     correctionsResource.addResource("{reviewId}").addMethod("DELETE", li(documentsFn), authOpts);
+
+    // /registry/{useCaseId}/deletion — administrators delete a deregistered use case for good
+    const deletionResource = registryItemResource.addResource("deletion");
+    deletionResource.addMethod("GET",  li(useCaseDeletionFn), authOpts);
+    deletionResource.addMethod("POST", li(useCaseDeletionFn), authOpts);
 
     // ── Internal ALB + WAF (private-alb-waf mode only) ───────────────────────
     // An internal Application Load Balancer sits in front of the private API GW.

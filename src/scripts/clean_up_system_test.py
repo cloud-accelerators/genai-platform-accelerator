@@ -100,12 +100,20 @@ class SystemTestCleanUp:
     # ── Discovery ────────────────────────────────────────────────────────────
 
     def find_registry_records(self) -> list[dict]:
-        """The use cases' registry records, active or not."""
+        """The use cases' registry records, active or not, and the records of their deletions.
+
+        A deletion record is kept for good in a real deployment; for a test use
+        case, deleted in every run, it would only pile up.
+        """
         found = []
         for uc in self.use_cases:
             item = self.registry.get_item(Key={"useCaseId": uc}).get("Item")
             if item:
                 found.append(item)
+        condition = Attr("useCaseId").begins_with(f"deletion#{self.use_cases[0]}#")
+        for uc in self.use_cases[1:]:
+            condition = condition | Attr("useCaseId").begins_with(f"deletion#{uc}#")
+        found += scan_all(self.registry, FilterExpression=condition)
         return found
 
     def find_documents(self) -> list[str]:
@@ -123,7 +131,8 @@ class SystemTestCleanUp:
         Index names come from the registry records, or the use case ID when the
         record has gone; the test use cases name their index after the use case.
         """
-        candidates = {r.get("knowledgeIndexName") or r["useCaseId"] for r in records} | set(self.use_cases)
+        candidates = ({r.get("knowledgeIndexName") or r["useCaseId"] for r in records if r.get("kind") != "deletion"}
+                      | set(self.use_cases))
         others = scan_all(self.registry, FilterExpression=~Attr("useCaseId").is_in(self.use_cases),
                           ProjectionExpression="knowledgeIndexName")
         in_use = {r.get("knowledgeIndexName") for r in others}

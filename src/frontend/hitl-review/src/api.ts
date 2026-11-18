@@ -1,7 +1,7 @@
 import config from './config';
 import { getToken } from './auth';
 import type {
-  Choices, DocumentPage, Review, ReviewedAnswerPage, SubmitReviewResult, UploadTicket, UseCase,
+  Choices, Deletion, DocumentPage, Review, ReviewedAnswerPage, SubmitReviewResult, UploadTicket, UseCase,
 } from './types';
 
 interface FetchOptions extends Omit<RequestInit, 'body'> {
@@ -102,6 +102,26 @@ export function createUseCase(useCase: UseCase): Promise<UseCase> {
 /** Change a use case's settings (administrators). */
 export function updateUseCase(useCaseId: string, changes: Partial<UseCase>): Promise<unknown> {
   return request(`/registry/${encodeURIComponent(useCaseId)}`, { method: 'PUT', body: changes });
+}
+
+/**
+ * Every use case, deregistered ones included, and the use cases deleted for good
+ * (administrators).
+ */
+export function listAllUseCases(): Promise<{ useCases: UseCase[]; deletions?: Deletion[] }> {
+  return request('/registry?includeDeregistered=true');
+}
+
+const deletionPath = (useCaseId: string) => `/registry/${encodeURIComponent(useCaseId)}/deletion`;
+
+/** Start deleting a deregistered use case and its data for good (administrators). */
+export function startDeletion(useCaseId: string): Promise<Deletion> {
+  return request<Deletion>(deletionPath(useCaseId), { method: 'POST' });
+}
+
+/** A use case's deletions, newest first, with their progress (administrators). */
+export async function listDeletions(useCaseId: string): Promise<Deletion[]> {
+  return (await request<{ deletions: Deletion[] }>(deletionPath(useCaseId))).deletions;
 }
 
 /** Deregister a use case (administrators); registering the same ID again restores it. */

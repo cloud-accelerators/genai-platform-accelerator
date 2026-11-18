@@ -104,7 +104,7 @@ def test_create_replaces_a_deregistered_use_case_but_not_an_active_one(monkeypat
     handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-test", "runtime": "simple-rag"}, "admin-user")
 
     kwargs = mock_table.put_item.call_args.kwargs
-    assert kwargs["ConditionExpression"] == "attribute_not_exists(useCaseId) OR active = :inactive"
+    assert kwargs["ConditionExpression"] == "attribute_not_exists(useCaseId) OR (active = :inactive AND attribute_not_exists(deletionId))"
     assert kwargs["ExpressionAttributeValues"] == {":inactive": False}
     assert kwargs["Item"]["active"] is True
 
@@ -1148,3 +1148,57 @@ def test_the_model_list_is_closed_only_with_an_allowed_list(monkeypatch, circuit
     import handler
     handler._choices_cache.update(at=0.0, value=None)
     assert _admin_list(monkeypatch)["choices"]["closed"] == ["models"]
+
+
+# ── Deleting use cases for good ───────────────────────────────────────────────
+
+def _list(monkeypatch, groups, items, include: bool) -> dict:
+    import handler
+    table = MagicMock()
+    table.scan.side_effect = lambda **kw: {"Items": (
+        [i for i in items if i.get("kind") == "deletion"] if "kind" in kw.get("FilterExpression", "")
+        else [i for i in items if "active" in i] if "attribute_exists(active)" in kw.get("FilterExpression", "")
+        else [i for i in items if i.get("active") is True])}
+    monkeypatch.setattr("handler._table", lambda: table)
+    query = {"includeDeregistered": "true"} if include else None
+    result = handler.handler({"httpMethod": "GET", "queryStringParameters": query, **_caller(groups)}, MagicMock())
+    return json.loads(result["body"])
+
+
+DELETION = {"useCaseId": "deletion#old#2026-11-18T10:00:00+00:00", "kind": "deletion", "deletedUseCaseId": "old",
+            "startedAt": "2026-11-18T10:00:00+00:00", "requestedBy": "alice", "status": "COMPLETE"}
+LIVE = {"useCaseId": "live", "runtime": "simple-rag", "active": True, "allowedGroups": ["*"]}
+DEREGISTERED = {"useCaseId": "gone", "runtime": "simple-rag", "active": False, "allowedGroups": ["*"]}
+
+
+def test_administrators_can_list_deregistered_use_cases_and_deletions(monkeypatch):
+    body = _list(monkeypatch, "admins", [LIVE, DEREGISTERED, DELETION], include=True)
+    assert sorted(u["useCaseId"] for u in body["useCases"]) == ["gone", "live"]
+    assert [d["deletionId"] for d in body["deletions"]] == [DELETION["useCaseId"]]
+    assert body["deletions"][0]["deletedUseCaseId"] == "old"
+
+
+def test_without_the_flag_only_active_use_cases_are_listed(monkeypatch):
+    body = _list(monkeypatch, "admins", [LIVE, DEREGISTERED, DELETION], include=False)
+    assert [u["useCaseId"] for u in body["useCases"]] == ["live"]
+    assert "deletions" not in body
+
+
+def test_other_callers_never_see_deregistered_use_cases_or_deletions(monkeypatch):
+    body = _list(monkeypatch, "reviewers", [LIVE, DEREGISTERED, DELETION], include=True)
+    assert [u["useCaseId"] for u in body["useCases"]] == ["live"]
+    assert "deletions" not in body
+
+
+def test_a_use_case_being_deleted_cant_be_registered_again(monkeypatch):
+    table = _registry(monkeypatch, {**DEREGISTERED, "deletionId": "deletion#gone#t"})
+    result = _post({"useCaseId": "gone", "runtime": "simple-rag", "allowedGroups": ["*"]})
+    assert result["status"] == 409 and "being deleted" in result["error"]
+    table.put_item.assert_not_called()
+
+
+def test_a_use_case_being_deleted_cant_be_changed(monkeypatch):
+    table = _registry(monkeypatch, {**DEREGISTERED, "deletionId": "deletion#gone#t"})
+    result = _put({"active": True}, "gone")
+    assert result["status"] == 409
+    table.update_item.assert_not_called()

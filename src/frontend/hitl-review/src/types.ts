@@ -95,6 +95,8 @@ export interface UseCase {
   updatedAt?: string;
   updatedBy?: string;
   updatedByName?: string;
+  /** Set while the use case is being deleted for good, or after a deletion failed: that deletion's ID */
+  deletionId?: string;
   /** Every other setting, such as pipeline, modelId or enableLlmJudge */
   [setting: string]: unknown;
 }
@@ -148,4 +150,26 @@ export interface ReviewedAnswer {
 export interface ReviewedAnswerPage {
   corrections: ReviewedAnswer[];
   nextToken: string | null;
+}
+
+/** The steps of deleting a use case for good, in order. */
+export const DELETION_STEPS = ['index', 'documents', 'correctionFiles', 'cache', 'conversations', 'ingestion',
+  'registry'] as const;
+
+/** A use case deleted for good, or being deleted: who did it, when, and how far it's got. */
+export interface Deletion {
+  deletionId: string;
+  deletedUseCaseId: string;
+  startedAt: string;
+  completedAt?: string;
+  requestedBy?: string;
+  requestedByName?: string;
+  status: 'RUNNING' | 'COMPLETE' | 'FAILED';
+  /** The steps finished so far */
+  done?: string[];
+  /** How many of each kind of data went, by step */
+  counts?: Record<string, number>;
+  error?: string;
+  /** The index is used by another use case too, so only this one's chunks were removed */
+  indexShared?: boolean;
 }

@@ -31,7 +31,7 @@ import json
 import os
 import re
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
@@ -118,14 +118,26 @@ def _decode_token(event: dict) -> tuple[dict | str | None, dict | None]:
 
 
 # ── Documents ────────────────────────────────────────────────────────────────
-def _status(record: dict | None, last_modified: datetime) -> str:
-    """The document's ingestion status, or QUEUED when ingestion hasn't started on this version."""
+# S3 gives LastModified in whole seconds, sometimes after the moment ingestion
+# started, so a record without an ETag is matched with this much slack
+_CLOCK_SLACK = timedelta(seconds=2)
+
+
+def _status(record: dict | None, obj: dict) -> str:
+    """The document's ingestion status, or QUEUED when ingestion hasn't started on this version.
+
+    The record names the version it ingested by its ETag; one written before
+    it did is matched by time instead.
+    """
     if not record:
         return "QUEUED"
-    started = record.get("ingestedAt", "")
-    if started and started < last_modified.isoformat():
-        return "QUEUED"   # the record is for an earlier upload
-    return record.get("status", "QUEUED")
+    if record.get("sourceETag"):
+        current = record["sourceETag"] == obj.get("ETag")
+    else:
+        started = record.get("ingestedAt", "")
+        current = not started or started >= (obj["LastModified"] - _CLOCK_SLACK).isoformat()
+    # Otherwise the record is for an earlier upload
+    return record.get("status", "QUEUED") if current else "QUEUED"
 
 
 def _ingestion_records(keys: list[str]) -> dict[str, dict]:
@@ -166,7 +178,7 @@ def list_documents(use_case_id: str, use_case: dict, token: str | None) -> dict:
             "name":          obj["Key"][len(prefix):],
             "size":          obj["Size"],
             "uploadedAt":    obj["LastModified"].isoformat(),
-            "status":        _status(record, obj["LastModified"]),
+            "status":        _status(record, obj),
             "chunksIndexed": int(record["chunksIndexed"]) if record and "chunksIndexed" in record else None,
             "completedAt":   (record or {}).get("completedAt"),
             "errorMessage":  (record or {}).get("errorMessage"),

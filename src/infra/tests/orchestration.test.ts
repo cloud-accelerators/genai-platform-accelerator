@@ -239,6 +239,30 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(listing.Condition).toEqual({ StringLike: { 's3:prefix': ['documents/*'] } });
     });
 
+    test('the use case deletion Lambda can delete what a use case kept, in the background', () => {
+      expect(actions('accelerator-use-case-deletion')).toEqual(expect.arrayContaining([
+        's3:ListBucket', 's3:DeleteObject*', 's3vectors:DeleteIndex', 's3vectors:DeleteVectors',
+        'dynamodb:DeleteItem', 'dynamodb:BatchWriteItem', 'lambda:InvokeFunction',
+        'bedrock-agentcore:DeleteEvent', 'bedrock-agentcore:BatchDeleteMemoryRecords',
+      ]));
+      // It invokes only itself
+      const invoke = statementsFor('accelerator-use-case-deletion')
+        .find(s => ([] as string[]).concat(s.Action).includes('lambda:InvokeFunction')) as any;
+      expect(JSON.stringify(invoke.Resource)).toContain('function:accelerator-use-case-deletion');
+      // A run can wait for ingestion to remove the documents
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-use-case-deletion', Timeout: 900,
+      });
+    });
+
+    test('only the use case deletion Lambda can delete a whole index', () => {
+      const withDeleteIndex = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('s3vectors:DeleteIndex'))
+        .map(p => JSON.stringify(p.Properties.Roles));
+      expect(withDeleteIndex).toHaveLength(1);
+      expect(withDeleteIndex[0]).toContain('UseCaseDeletion');
+    });
+
     test('the sessions Lambda can erase a session\'s AgentCore Memory, and the router cannot', () => {
       expect(actions('accelerator-sessions')).toEqual(expect.arrayContaining([
         'bedrock-agentcore:ListEvents', 'bedrock-agentcore:DeleteEvent',
@@ -283,8 +307,8 @@ describe('AcceleratorOrchestrationStack', () => {
       template.hasResourceProperties('AWS::ApiGateway::Authorizer', { Type: 'COGNITO_USER_POOLS' });
     });
 
-    it('registers all 18 routes', () => {
-      expect(routes()).toHaveLength(18);
+    it('registers all 20 routes', () => {
+      expect(routes()).toHaveLength(20);
     });
 
     it('manages documents and reviewed answers through the documents Lambda, under a use case', () => {
@@ -297,6 +321,16 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(documentMethods).toEqual([
         'DELETE documents', 'DELETE {reviewId}', 'GET corrections', 'GET documents', 'POST documents',
       ]);
+    });
+
+    it('deletes a use case for good through the use case deletion Lambda, under the use case', () => {
+      const paths = Object.fromEntries(Object.entries(template.findResources('AWS::ApiGateway::Resource'))
+        .map(([id, r]) => [id, r.Properties.PathPart]));
+      const deletionMethods = routes()
+        .filter(m => JSON.stringify(m.Properties.Integration).includes('UseCaseDeletionFn'))
+        .map(m => `${m.Properties.HttpMethod} ${paths[m.Properties.ResourceId.Ref]}`)
+        .sort();
+      expect(deletionMethods).toEqual(['GET deletion', 'POST deletion']);
     });
 
     it('lists, reads and erases sessions through the sessions Lambda', () => {
@@ -866,7 +900,7 @@ describe('AcceleratorOrchestrationStack roles and access (ADR-023)', () => {
   const API_HANDLERS = [
     'accelerator-runtime-router', 'accelerator-query-status', 'accelerator-use-case-registry',
     'accelerator-hitl-review-api', 'accelerator-sessions', 'accelerator-ws-handler',
-    'accelerator-documents',
+    'accelerator-documents', 'accelerator-use-case-deletion',
   ];
 
   it.each(API_HANDLERS)('%s gets the role and gate settings, with defaults', (functionName) => {

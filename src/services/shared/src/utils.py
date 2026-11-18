@@ -1289,6 +1289,7 @@ class VectorStore:
                                                        the index doesn't exist,
                                                        other errors raise)
       query(index_name, query_vector, top_k)         → (chunks, sources)
+      delete_index(index_name)                       → bool (False when it doesn't exist)
 
     Select backend with get_vector_store(vector_store_backend(use_case)):
       "s3vectors"   (default) → S3VectorStore
@@ -1304,6 +1305,9 @@ class VectorStore:
 
     def query(self, index_name: str, query_vector: list[float],
               top_k: int) -> tuple[list[dict], list[str]]:
+        raise NotImplementedError
+
+    def delete_index(self, index_name: str) -> bool:
         raise NotImplementedError
 
 
@@ -1377,6 +1381,17 @@ class OpenSearchVectorStore(VectorStore):
     def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
         self._ensure_index(index_name, len(doc["embedding"]))
         self._request("PUT", f"/{index_name}/_doc/{chunk_id}", {**doc, "embeddingModel": embedding_model_id()})
+
+    def delete_index(self, index_name: str) -> bool:
+        """Delete the whole index; False if it doesn't exist. Other errors raise."""
+        try:
+            self._request("DELETE", f"/{index_name}")
+        except HTTPError as exc:
+            if exc.code == 404:
+                return False
+            raise
+        self._ready_indexes.discard(index_name)
+        return True
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:
@@ -1514,6 +1529,16 @@ class S3VectorStore(VectorStore):
                 "metadata": metadata,
             }],
         )
+
+    def delete_index(self, index_name: str) -> bool:
+        """Delete the whole index; False if it doesn't exist. Other errors raise."""
+        try:
+            self._client.delete_index(vectorBucketName=self._bucket, indexName=index_name)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] in self._INDEX_NOT_FOUND_CODES:
+                return False
+            raise
+        return True
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:

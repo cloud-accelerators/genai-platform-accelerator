@@ -1,9 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
-import { listUseCases, deregisterUseCase } from '../api';
-import { RUNTIMES, type UseCase } from '../types';
+import { listAllUseCases, deregisterUseCase } from '../api';
+import { RUNTIMES, type Deletion, type UseCase } from '../types';
+import DeleteUseCase from './DeleteUseCase';
 
 /** How the list is searched, filtered and sorted; kept by the app, so it's the same on coming back. */
 export interface ListView {
+  /** Registered use cases, deregistered ones, or the record of those deleted for good. */
+  status: 'active' | 'deregistered' | 'deleted';
   search: string;
   runtime: '' | UseCase['runtime'];
   /** '' for any, or who can ask: everyone signed in, or only named groups. */
@@ -16,7 +19,7 @@ export interface ListView {
 type SortKey = 'name' | 'runtime' | 'category' | 'access' | 'changed';
 
 export const DEFAULT_VIEW: ListView = {
-  search: '', runtime: '', access: '', category: '', sort: 'name', descending: false,
+  status: 'active', search: '', runtime: '', access: '', category: '', sort: 'name', descending: false,
 };
 
 interface Props {
@@ -77,7 +80,10 @@ function when(iso: string): string {
 export default function UseCaseList({
   onNew, onEdit, onCopy, onDocuments, showToast, view: givenView, onViewChange, highlight = null,
 }: Props) {
-  const [useCases, setUseCases] = useState<UseCase[]>([]);
+  const [allUseCases, setUseCases] = useState<UseCase[]>([]);
+  const [deletions, setDeletions] = useState<Deletion[]>([]);
+  // The use case being deleted for good, and whether to show a deletion already under way
+  const [deleting, setDeleting] = useState<{ useCase: UseCase; resume: boolean } | null>(null);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [busyId, setBusyId] = useState<string | null>(null);
   // Kept here when the app doesn't keep it
@@ -94,9 +100,10 @@ export default function UseCaseList({
   async function load() {
     setLoadState('loading');
     try {
-      const data = await listUseCases();
-      setUseCases(data);
-      setLoadState(data.length === 0 ? 'empty' : 'loaded');
+      const data = await listAllUseCases();
+      setUseCases(data.useCases);
+      setDeletions(data.deletions ?? []);
+      setLoadState(data.useCases.length === 0 && !(data.deletions ?? []).length ? 'empty' : 'loaded');
     } catch (err) {
       showToast(`Failed to load use cases: ${err instanceof Error ? err.message : String(err)}`, 'error');
       setLoadState('empty');
@@ -128,6 +135,9 @@ export default function UseCaseList({
     }
   }
 
+  // A view kept from before the status filter existed shows registered use cases
+  const status = view.status ?? 'active';
+  const useCases = allUseCases.filter(uc => (status === 'deregistered') === (uc.active === false));
   const categories = [...new Set(useCases.map(uc => uc.category).filter((c): c is string => Boolean(c)))].sort();
   const filtered = useCases.filter(uc =>
     matches(uc, view.search)
@@ -140,6 +150,7 @@ export default function UseCaseList({
     return view.descending ? -order : order;
   });
   const filtering = view.search || view.runtime || view.access || view.category;
+  const deletedShown = deletions.filter(d => matches({ useCaseId: d.deletedUseCaseId, runtime: 'simple-rag' }, view.search));
 
   function sortBy(key: SortKey) {
     setView(view.sort === key ? { descending: !view.descending } : { sort: key, descending: key === 'changed' });
@@ -188,6 +199,12 @@ export default function UseCaseList({
         {loadState === 'loaded' && (
           <>
             <div className="list-filters">
+              <select aria-label="Status" value={status}
+                onChange={e => setView({ status: e.target.value as ListView['status'] })}>
+                <option value="active">Registered</option>
+                <option value="deregistered">Deregistered</option>
+                <option value="deleted">Deleted</option>
+              </select>
               <input type="search" aria-label="Search use cases" value={view.search}
                 placeholder="Search name, ID, description, category, tag or group"
                 onChange={e => setView({ search: e.target.value })} />
@@ -216,12 +233,37 @@ export default function UseCaseList({
                 </button>
               )}
               <span className="list-count" role="status">
-                {filtering ? `${shown.length} of ${useCases.length}` : `${useCases.length}`} use case
-                {useCases.length === 1 && !filtering ? '' : 's'}
+                {status === 'deleted'
+                  ? `${deletedShown.length} deletion${deletedShown.length === 1 ? '' : 's'}`
+                  : <>{filtering ? `${shown.length} of ${useCases.length}` : `${useCases.length}`} use case
+                    {useCases.length === 1 && !filtering ? '' : 's'}</>}
               </span>
             </div>
 
-            {shown.length === 0 ? (
+            {status === 'deleted' ? (
+              deletedShown.length === 0 ? (
+                <div className="empty-state">
+                  <h2>No use cases deleted</h2>
+                  <p>Deregistered use cases can be deleted for good from the Deregistered list.</p>
+                </div>
+              ) : (
+                <table className="data-table">
+                  <thead>
+                    <tr><th>Use case</th><th>Deleted by</th><th>Started</th><th>Status</th></tr>
+                  </thead>
+                  <tbody>
+                    {deletedShown.map(d => (
+                      <tr key={d.deletionId}>
+                        <td><span className="use-case-chip">{d.deletedUseCaseId}</span></td>
+                        <td>{d.requestedByName ?? d.requestedBy ?? '—'}</td>
+                        <td className="col-date">{when(d.startedAt)}</td>
+                        <td>{d.status === 'COMPLETE' ? 'Deleted' : d.status === 'FAILED' ? 'Failed' : 'Deleting…'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
+            ) : shown.length === 0 ? (
               <div className="empty-state">
                 <h2>No use cases match</h2>
                 <p>Change the search or filters to see more.</p>
@@ -273,13 +315,21 @@ export default function UseCaseList({
                             Copy
                           </button>
                         )}
-                        <button
-                          className="btn-ghost"
-                          onClick={() => handleDeregister(uc)}
-                          disabled={busyId !== null}
-                        >
-                          {busyId === uc.useCaseId ? 'Deregistering…' : 'Deregister'}
-                        </button>
+                        {uc.active === false ? (
+                          <button className="btn-ghost danger" disabled={busyId !== null}
+                            aria-label={`Delete ${uc.useCaseId} permanently`}
+                            onClick={() => setDeleting({ useCase: uc, resume: Boolean(uc.deletionId) })}>
+                            {uc.deletionId ? 'Deletion progress' : 'Delete permanently'}
+                          </button>
+                        ) : (
+                          <button
+                            className="btn-ghost"
+                            onClick={() => handleDeregister(uc)}
+                            disabled={busyId !== null}
+                          >
+                            {busyId === uc.useCaseId ? 'Deregistering…' : 'Deregister'}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -289,6 +339,14 @@ export default function UseCaseList({
           </>
         )}
       </div>
+      {deleting && (
+        <DeleteUseCase useCase={deleting.useCase} resume={deleting.resume}
+          onClose={deleted => {
+            setDeleting(null);
+            if (deleted) showToast(`${deleting.useCase.useCaseId} deleted.`, 'success');
+            load();
+          }} />
+      )}
     </div>
   );
 }
