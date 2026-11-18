@@ -15,7 +15,7 @@ What to do when something goes wrong in operation. Each runbook covers the sympt
 | Runbook | When to use |
 |---|---|
 | [Bedrock Model Access](bedrock-model-access.md) | Enabling model access; model not available in region; model retirement alerts and lifecycle checks |
-| [Circuit Breaker & Model Failover](circuit-breaker-failover.md) | Primary model failing; circuit breaker has promoted fallback |
+| [Circuit Breaker & Model Failover](circuit-breaker-failover.md) | A model keeps failing and its fallback is being called first, or a model must be switched by hand |
 | [Cost Budget Exhaustion](cost-budget-exhaustion.md) | Users hitting 429 token-budget errors |
 
 **Answers and knowledge**

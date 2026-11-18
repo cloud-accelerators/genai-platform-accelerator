@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.65 — 18-11-2026
+**Version:** 1.66 — 18-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -75,6 +75,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.63 | 18&#8209;11&#8209;2026 | FR-120 Done: a shared index keeps the other use cases' chunks rather than refusing, and deletion is refused while a review is pending |
 | 1.64 | 18&#8209;11&#8209;2026 | FR-37 Partial: an existing Knowledge Base's embedding model isn't checked (Low). FR-25's gap adds choosing models as requests do |
 | 1.65 | 18&#8209;11&#8209;2026 | FR-22 Partial: agent Lambdas aren't passed the fallback model (Low) |
+| 1.66 | 18&#8209;11&#8209;2026 | Section 6: the state changes of registering, deregistering and deleting a use case brought up to date. No requirement added, removed or reprioritised |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -196,8 +197,9 @@ Boundary rules:
 
 | Action | State change | Side effects |
 |---|---|---|
-| Register a use case | Registry record created, or a deregistered one reactivated | None; usable at once |
-| Deregister a use case | Record marked inactive | Its documents and vectors stay until removed; deleting a use case with its data isn't built yet |
+| Register a use case | Registry record created; with a deregistered one's ID, its record replaced with the new settings | None; usable at once. A reused ID brings back the old one's documents, reviewed answers, conversations and cached answers |
+| Deregister a use case | Record marked inactive | Nothing is deleted; re-registering it (`PUT` with `active: true`) restores it as it was |
+| Delete a use case for good | A deletion record created and its progress recorded; finally the use case's registry record deleted | Its index (or its own chunks in a shared one), documents, reviewed answers' files, cached answers, conversations with their AgentCore Memory and ingestion records deleted; reviews and audit records kept |
 | Upload a document | Ingestion record `PROCESSING` → `COMPLETE` or `FAILED` | Earlier chunks of the same document are replaced; a Knowledge Base document waits for a sync |
 | Ask a question (sync) | Audit record written; without a `sessionId`, a new session record owned by the caller; conversation turn added; answer cached if it qualifies | Token usage counted against the budgets; metrics and traces emitted |
 | Ask a question (async) | Async result `RUNNING` → `COMPLETED`, `ESCALATED` or `FAILED` | The same as sync, run by the agent-execution workflow; the result is pushed to the caller's WebSocket connection if given |

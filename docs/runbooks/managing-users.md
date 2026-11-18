@@ -177,7 +177,7 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 
 ## What an erasure request deletes
 
-`DELETE /sessions/{sessionId}` erases one session of the user who calls it: it's signed in as that user, and only their own data is touched. There's no way yet for an administrator to erase a session on someone's behalf, or to erase everything about a person at once, across every use case.
+`DELETE /sessions/{sessionId}` erases one session of the user who calls it: it's signed in as that user, and only their own data is touched. There's no way yet for an administrator to erase a session on someone's behalf, or to erase everything about a person at once, across every use case. Deleting a use case for good does delete every conversation with it, and the AgentCore Memory taken from them, for all its users ([removing a use case](../guides/building-use-cases.md#removing-a-use-case)).
 
 | Data | After `DELETE /sessions/{sessionId}` | Otherwise kept for |
 |---|---|---|
