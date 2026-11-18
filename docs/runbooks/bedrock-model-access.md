@@ -156,7 +156,7 @@ The error log includes the `modelId` that was denied. Common causes, in order:
 1. **The model hasn't been enabled for the account yet.** The first call came from a Lambda role without Marketplace permissions. Enable it once as an admin (see [First-time model access](#first-time-model-access)); allow a few minutes for the subscription to complete.
 2. **Anthropic's first-time use form hasn't been submitted.**
 3. **The model ID is a profile ID but the IAM policy is Region-scoped.** The policy needs the resources from `bedrockModelResources()`.
-4. **The model isn't in `allowedModelIds`.** With the list set, IAM grants only those models and the embedding model. A model added to the list in AppConfig alone isn't in IAM until the next deploy; add it to `env.<env>.json` and deploy. For a prompt router or application inference profile, the models behind it must be listed too.
+4. **The model isn't in `allowedModelIds`.** With the list set, IAM grants only those models and the embedding model. Add it to `allowedModelIds` in `env.<env>.json` and deploy; adding it in AppConfig alone doesn't work, because AppConfig can only narrow the list. For a prompt router or application inference profile, the models behind it must be listed too.
 5. **A service control policy denies the model.** Your Landing Zone's SCPs apply before any IAM permission the stacks grant, and the platform can't see them: the registry accepts the model, but every call fails. Ask whoever owns the Landing Zone, or choose a model the SCPs allow.
 6. **The model has reached end-of-life.** Check its status (see [Check model status](#check-model-status-by-hand)).
 

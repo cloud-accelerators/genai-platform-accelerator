@@ -404,26 +404,43 @@ _DEPLOYMENT_MODEL_FLAGS = ("activeModel", "fallbackModel", "judgeModel", "judgeF
 MODEL_FLAGS = ("activeModel", "fallbackModel", "allowedModelIds", "modelOverrides")
 
 
+def _deployed_allowed_model_ids() -> list[str]:
+    """The allowed models as deployed (ALLOWED_MODEL_IDS), which IAM was built from; [] when unset."""
+    try:
+        listed = json.loads(os.environ.get("ALLOWED_MODEL_IDS") or "[]")
+    except json.JSONDecodeError:
+        logger.warning("allowed_model_ids_unreadable")
+        return []
+    return [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else []
+
+
 def allowed_model_ids(flags: dict) -> frozenset[str] | None:
     """The models a use case may name, or None when any model is allowed.
 
-    From allowedModelIds in the AppConfig flags, else the ALLOWED_MODEL_IDS
-    environment variable (the deploy-time list, for when the flags can't be read).
-    An empty or missing list allows any model. The deployment's own models in the
-    flags are always allowed, so a list edited by hand can't shut every use case
-    out of them.
+    The deployed list (ALLOWED_MODEL_IDS) is the ceiling, because IAM grants only
+    those models and changes only on a deploy. allowedModelIds in the AppConfig
+    flags can narrow it without a deploy, but a model it adds that wasn't
+    deployed is left out: the registry would accept it and every call would fail
+    in IAM. To add a model, change allowedModelIds in the config and deploy.
+    With nothing deployed, the AppConfig list applies on its own, and an empty or
+    missing list allows any model. The deployment's own models in the flags are
+    always allowed, so a list edited by hand can't shut every use case out of them.
     """
+    deployed = _deployed_allowed_model_ids()
     listed = flags.get("allowedModelIds")
-    if listed is None:
-        try:
-            listed = json.loads(os.environ.get("ALLOWED_MODEL_IDS") or "[]")
-        except json.JSONDecodeError:
-            logger.warning("allowed_model_ids_unreadable")
-            listed = []
-    if not isinstance(listed, list) or not listed:
+    listed = [m for m in listed if isinstance(m, str)] if isinstance(listed, list) and listed else None
+    if deployed and listed is not None:
+        dropped = sorted(set(listed) - set(deployed))
+        if dropped:
+            logger.warning("allowed_models_not_deployed", extra=dict(models=dropped))
+        chosen = [m for m in listed if m in deployed]
+    else:
+        chosen = listed or deployed
+    # Nothing listed anywhere allows any model; a list narrowed to nothing allows only the deployment's own
+    if not chosen and not deployed and listed is None:
         return None
     own = [flags[name] for name in _DEPLOYMENT_MODEL_FLAGS if flags.get(name)]
-    return frozenset([*(m for m in listed if isinstance(m, str)), *own])
+    return frozenset([*chosen, *own])
 
 
 def override_model(model_id: str, flags: dict) -> str:
