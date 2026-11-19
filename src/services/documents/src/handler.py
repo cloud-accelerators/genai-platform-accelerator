@@ -59,6 +59,7 @@ from utils import (
     ADMIN,
     EVALUATED_RUNTIMES,
     GOLDEN_DATASET_MAX_QUESTIONS,
+    UPLOADED_BY_META,
     caller_id,
     caller_name,
     correction_document_id,
@@ -147,15 +148,18 @@ def _status(record: dict | None, obj: dict) -> str:
     The record names the version it ingested by its ETag; one written before
     it did is matched by time instead.
     """
-    if not record:
-        return "QUEUED"
-    if record.get("sourceETag"):
-        current = record["sourceETag"] == obj.get("ETag")
-    else:
-        started = record.get("ingestedAt", "")
-        current = not started or started >= (obj["LastModified"] - _CLOCK_SLACK).isoformat()
     # Otherwise the record is for an earlier upload
-    return record.get("status", "QUEUED") if current else "QUEUED"
+    return record.get("status", "QUEUED") if _is_current(record, obj) else "QUEUED"
+
+
+def _is_current(record: dict | None, obj: dict) -> bool:
+    """Whether the ingestion record is for this version of the document."""
+    if not record:
+        return False
+    if record.get("sourceETag"):
+        return record["sourceETag"] == obj.get("ETag")
+    started = record.get("ingestedAt", "")
+    return not started or started >= (obj["LastModified"] - _CLOCK_SLACK).isoformat()
 
 
 def _ingestion_records(keys: list[str]) -> dict[str, dict]:
@@ -200,6 +204,9 @@ def list_documents(use_case_id: str, use_case: dict, token: str | None) -> dict:
             "chunksIndexed": int(record["chunksIndexed"]) if record and "chunksIndexed" in record else None,
             "completedAt":   (record or {}).get("completedAt"),
             "errorMessage":  (record or {}).get("errorMessage"),
+            # Who asked for the upload URL, which ingestion copies from the
+            # object's metadata; None for a file copied into the bucket directly
+            "uploadedBy":    record.get("uploadedBy") if _is_current(record, obj) else None,
         })
     return {"documents": documents,
             "nextToken": _encode_token(resp.get("NextContinuationToken")),
@@ -237,7 +244,7 @@ def _exists(key: str) -> bool:
 
 
 @tracer.capture_method
-def upload_url(use_case_id: str, use_case: dict, body: dict) -> dict:
+def upload_url(use_case_id: str, use_case: dict, body: dict, event: dict) -> dict:
     name, size = body.get("fileName"), body.get("size")
     content_type = body.get("contentType") or "application/octet-stream"
     problem = _name_problem(name, vector_store_backend(use_case))
@@ -249,16 +256,20 @@ def upload_url(use_case_id: str, use_case: dict, body: dict) -> dict:
         return error("contentType must be a media type, such as application/pdf", 400)
 
     key = _prefix(use_case_id) + name
+    # Signed into the URL, so the upload must carry it and the object records
+    # who uploaded it. S3 metadata is ASCII only, so the name is percent-encoded
+    uploaded_by = quote(caller_name(event) or caller_id(event), safe="@. ")
     url = _presigner.generate_presigned_url(
         "put_object",
-        Params={"Bucket": _bucket(), "Key": key, "ContentType": content_type, "ContentLength": size},
+        Params={"Bucket": _bucket(), "Key": key, "ContentType": content_type, "ContentLength": size,
+                "Metadata": {UPLOADED_BY_META: uploaded_by}},
         ExpiresIn=UPLOAD_URL_SECONDS,
     )
     logger.info("document_upload_url", extra=dict(key=key, size=size))
     metrics.add_metric("DocumentUploadUrls", MetricUnit.Count, 1)
     return success({
         "name": name, "uploadUrl": url, "method": "PUT",
-        "headers": {"Content-Type": content_type},
+        "headers": {"Content-Type": content_type, f"x-amz-meta-{UPLOADED_BY_META}": uploaded_by},
         "expiresIn": UPLOAD_URL_SECONDS,
         "replaces": _exists(key),
     }, status_code=201)
@@ -289,8 +300,6 @@ MAX_CONTEXT_CHARS = 10000
 DATASET_FIELDS = ("question", "ground_truth", "contexts")
 # How many problems a refused upload lists
 MAX_PROBLEMS = 20
-# Saved with the dataset, so the console can say who uploaded it
-UPLOADED_BY_META = "uploaded-by"
 
 
 def _upload_key(use_case_id: str) -> str:
@@ -597,7 +606,7 @@ def _route(event: dict, use_case_id: str, use_case: dict) -> dict:
         body, refused = json_body(event)
         if refused:
             return refused
-        return upload_url(use_case_id, use_case, body)
+        return upload_url(use_case_id, use_case, body, event)
     if method == "DELETE":
         return delete_document(use_case_id, (event.get("queryStringParameters") or {}).get("name"))
     return error("Not found", 404)

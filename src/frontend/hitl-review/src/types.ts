@@ -111,6 +111,8 @@ export interface UseCaseDocument {
   name: string;
   size: number;
   uploadedAt: string;
+  /** Who uploaded it through the console or API, or null for a file copied into the bucket directly. */
+  uploadedBy?: string | null;
   status: DocumentStatus;
   chunksIndexed: number | null;
   completedAt?: string | null;

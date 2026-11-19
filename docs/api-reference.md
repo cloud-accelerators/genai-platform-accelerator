@@ -220,8 +220,8 @@ For administrators: the documents a use case answers from, in its folder of the 
 
 | Request | Body | Returns |
 |---|---|---|
-| `GET /registry/{useCaseId}/documents` | — | `200` with `documents`, up to 100, each with `name` (its file name in the folder), `size` (bytes), `uploadedAt`, `status`, `chunksIndexed` (how many passages were indexed, or `null`), `completedAt` and, when it failed, `errorMessage`. Also `fileTypes`, the extensions an upload can have for the use case's backend, and `maxUploadBytes`. With `nextToken` when there are more: pass it back as `?nextToken=` for the next page |
-| `POST /registry/{useCaseId}/documents` | `fileName`, `size` (bytes) and `contentType` (optional, default `application/octet-stream`) | `201` with `uploadUrl`, `method` (`PUT`), `headers` to send with it, `expiresIn` (seconds, 900) and `replaces`, `true` when a document of that name is already there |
+| `GET /registry/{useCaseId}/documents` | — | `200` with `documents`, up to 100, each with `name` (its file name in the folder), `size` (bytes), `uploadedAt`, `status`, `chunksIndexed` (how many passages were indexed, or `null`), `completedAt`, `uploadedBy` (who uploaded it through the console or API; `null` for a file copied into the bucket directly, or until ingestion starts on this version) and, when it failed, `errorMessage`. Also `fileTypes`, the extensions an upload can have for the use case's backend, and `maxUploadBytes`. With `nextToken` when there are more: pass it back as `?nextToken=` for the next page |
+| `POST /registry/{useCaseId}/documents` | `fileName`, `size` (bytes) and `contentType` (optional, default `application/octet-stream`) | `201` with `uploadUrl`, `method` (`PUT`), `headers` to send with it (all of them), `expiresIn` (seconds, 900) and `replaces`, `true` when a document of that name is already there |
 | `DELETE /registry/{useCaseId}/documents?name={name}` | — | `202` with `name` and `status: "DELETING"`. Ingestion removes it from the index within a minute or two. `404` if there's no such document |
 | `GET /registry/{useCaseId}/corrections` | — | `200` with `corrections`, newest first, up to 100, each with `reviewId`, `question`, `answer` (the approved answer), `reviewedAt` and `reviewedBy` (the reviewer's caller ID). With `nextToken` when there are more |
 | `DELETE /registry/{useCaseId}/corrections/{reviewId}` | — | `200` with `reviewId` and `deleted: true`. `404` if it isn't one of the use case's reviewed answers, or was already removed |
@@ -231,10 +231,11 @@ For administrators: the documents a use case answers from, in its folder of the 
 **Uploading** takes two steps. `POST` checks the file and returns a URL signed for that file's name, size and type. The client then sends the file straight to S3, so it isn't limited by API Gateway's 10 MB payload limit:
 
 ```bash
-curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/pdf" --data-binary @leave-policy.pdf
+curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/pdf" \
+  -H "x-amz-meta-uploaded-by: $UPLOADED_BY" --data-binary @leave-policy.pdf
 ```
 
-The `Content-Type` and the file's size must match what was given to `POST`, or S3 refuses the upload with `403`. Ingestion starts a few seconds after it lands; a document of the same name is replaced and indexed again. `POST` refuses with `400` a name with folders, a leading dot or control characters, one ending `.metadata.json`, a type the use case's backend doesn't read, and a file that's empty or bigger than 50 MB. The types are `.pdf`, `.docx`, `.html`, `.htm`, `.csv`, `.txt` and `.md` with OpenSearch Serverless or S3 Vectors ([how each is read](guides/building-use-cases.md#building-a-simple-rag-use-case)), and `.pdf`, `.docx`, `.doc`, `.html`, `.csv`, `.xls`, `.xlsx`, `.txt` and `.md` with a Bedrock Knowledge Base.
+Send every header in `headers` as it was returned. The `Content-Type`, the `x-amz-meta-uploaded-by` header (who asked for the URL, which the listing shows) and the file's size are signed, so S3 refuses the upload with `403` if any is missing or different, or if it's sent over plain HTTP. Ingestion starts a few seconds after it lands; a document of the same name is replaced and indexed again. `POST` refuses with `400` a name with folders, a leading dot or control characters, one ending `.metadata.json`, a type the use case's backend doesn't read, and a file that's empty or bigger than 50 MB. The types are `.pdf`, `.docx`, `.html`, `.htm`, `.csv`, `.txt` and `.md` with OpenSearch Serverless or S3 Vectors ([how each is read](guides/building-use-cases.md#building-a-simple-rag-use-case)), and `.pdf`, `.docx`, `.doc`, `.html`, `.csv`, `.xls`, `.xlsx`, `.txt` and `.md` with a Bedrock Knowledge Base.
 
 **Removing a reviewed answer** takes it out of the use case's vector store, or, for a Knowledge Base use case, deletes its document so the next sync removes it. Questions stop finding it straight away, or after the sync. The review, its decision and the answer the asker was given are kept; the review records who removed it (`correctionDeletedAt`, `correctionDeletedBy`). An answer already cached in the semantic cache can still be served from it until the cache entry expires.
 
@@ -255,7 +256,7 @@ For administrators: the golden dataset the nightly evaluation asks a use case ea
 
 **The file** is JSONL: one JSON object per line, with `question` (required, up to 2,000 characters), `ground_truth` (the correct answer, up to 5,000 characters) and, optionally, `contexts` (up to 20 passages you expect it to come from, a note for whoever checks a drop). Any other field is refused, so a misspelt `ground_truth` isn't silently ignored. At most 50 questions, the most a run asks.
 
-**Uploading** takes three steps, as the admin console does: `POST` for a signed URL, the file sent straight to S3, then `PUT` to check it and put it in place. The file goes straight to S3, as documents do, not through the API:
+**Uploading** takes three steps, as the admin console does: `POST` for a signed URL, the file sent straight to S3, then `PUT` to check it and put it in place:
 
 ```bash
 curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/jsonl" --data-binary @golden-dataset.jsonl

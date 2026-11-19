@@ -30,7 +30,7 @@ function docsPage(documents: DocumentPage['documents'], nextToken: string | null
 
 const POLICY = {
   name: 'leave-policy.pdf', size: 2048, uploadedAt: '2026-11-17T10:00:00+00:00', status: 'COMPLETE' as const,
-  chunksIndexed: 12, completedAt: '2026-11-17T10:01:00+00:00', errorMessage: null,
+  chunksIndexed: 12, completedAt: '2026-11-17T10:01:00+00:00', errorMessage: null, uploadedBy: 'ana@example.com',
 };
 const BROKEN = {
   name: 'broken.docx', size: 10, uploadedAt: '2026-11-17T10:00:00+00:00', status: 'FAILED' as const,
@@ -69,6 +69,7 @@ describe('UseCaseDocuments', () => {
     expect(within(row).getByText('Indexed')).toBeInTheDocument();
     expect(within(row).getByText('12')).toBeInTheDocument();
     expect(within(row).getByText('2 KB')).toBeInTheDocument();
+    expect(within(row).getByText('ana@example.com')).toBeInTheDocument();
     const broken = screen.getByText('broken.docx').closest('tr')!;
     expect(within(broken).getByText('Failed')).toBeInTheDocument();
     expect(within(broken).getByText('DOCX extraction failed: not a zip file')).toBeInTheDocument();

@@ -116,7 +116,7 @@ def test_lists_documents_with_their_ingestion_status(aws):
     later = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
     ddb.Table("accelerator-ingestion").put_item(Item={
         "documentId": document_id(BUCKET, "documents/hr/policy.pdf"), "status": "COMPLETE",
-        "ingestedAt": later, "completedAt": later, "chunksIndexed": 7})
+        "ingestedAt": later, "completedAt": later, "chunksIndexed": 7, "uploadedBy": "Ana Gómez"})
 
     status, body = _call(_event())
 
@@ -127,9 +127,11 @@ def test_lists_documents_with_their_ingestion_status(aws):
     assert docs["policy.pdf"]["status"] == "COMPLETE"
     assert docs["policy.pdf"]["chunksIndexed"] == 7
     assert docs["policy.pdf"]["size"] == 10
+    assert docs["policy.pdf"]["uploadedBy"] == "Ana Gómez"
     # Uploaded, but ingestion hasn't written a record yet
     assert docs["guide.txt"]["status"] == "QUEUED"
     assert docs["guide.txt"]["chunksIndexed"] is None
+    assert docs["guide.txt"]["uploadedBy"] is None
     assert body["nextToken"] is None
     assert body["fileTypes"] == ["pdf", "docx", "html", "htm", "csv", "txt", "md"]
     assert body["maxUploadBytes"] == 50 * 1024 * 1024
@@ -142,9 +144,11 @@ def test_a_replaced_document_is_queued_until_ingestion_starts_on_it(aws):
     earlier = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     ddb.Table("accelerator-ingestion").put_item(Item={
         "documentId": document_id(BUCKET, "documents/hr/policy.pdf"), "status": "COMPLETE",
-        "ingestedAt": earlier, "chunksIndexed": 3})
+        "ingestedAt": earlier, "chunksIndexed": 3, "uploadedBy": "Earlier Uploader"})
     _, body = _call(_event())
     assert body["documents"][0]["status"] == "QUEUED"
+    # The record names who uploaded the earlier version, not this one
+    assert body["documents"][0]["uploadedBy"] is None
 
 
 def test_listing_pages(aws, monkeypatch):
@@ -174,8 +178,9 @@ def test_upload_url_is_signed_for_the_file_size_and_type(aws):
     assert url.netloc == f"{BUCKET}.s3.eu-west-1.amazonaws.com"
     assert url.path == "/documents/hr/Leave%20policy.pdf"
     signed = parse_qs(url.query)["X-Amz-SignedHeaders"][0].split(";")
-    assert {"content-length", "content-type", "host"} <= set(signed)
-    assert body["headers"] == {"Content-Type": "application/pdf"}
+    # The uploader is signed in too, so the upload must carry it and the object records it
+    assert {"content-length", "content-type", "host", "x-amz-meta-uploaded-by"} <= set(signed)
+    assert body["headers"] == {"Content-Type": "application/pdf", "x-amz-meta-uploaded-by": "admin@example.com"}
     assert body["method"] == "PUT"
     assert body["replaces"] is False
 
