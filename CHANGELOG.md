@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.7.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.6.0...v0.7.0) (2026-11-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **evaluation:** goldenDatasetS3Key is removed and synth refuses a config that still sets it. Move the dataset to eval/{useCaseId}/golden-dataset.jsonl in the knowledge bucket, one per use case, and delete the setting.
+
+### Features
+
+* **access:** let each use case name the groups that may ask it ([#254](https://github.com/porteri101/aws-genai-accelerator/issues/254)) ([16405c4](https://github.com/porteri101/aws-genai-accelerator/commit/16405c4ed59297ef00b828968c8cb67b88a61daf))
+* **console:** make use cases easier to find and edit in the admin console ([#257](https://github.com/porteri101/aws-genai-accelerator/issues/257)) ([ec9c92e](https://github.com/porteri101/aws-genai-accelerator/commit/ec9c92e7800a7d0dc112a27c640f90b9e62bac95))
+* **console:** manage a use case's documents and reviewed answers ([#263](https://github.com/porteri101/aws-genai-accelerator/issues/263)) ([118ee52](https://github.com/porteri101/aws-genai-accelerator/commit/118ee5284c78b84f80c64b532ab54e80263b8a39))
+* **evaluation:** count the use cases left unevaluated for want of a golden dataset ([#282](https://github.com/porteri101/aws-genai-accelerator/issues/282)) ([fd9b460](https://github.com/porteri101/aws-genai-accelerator/commit/fd9b46077ca44b7fc718bb396654ede409a557cf))
+* **evaluation:** evaluate each use case through its own retrieval, prompt and model ([#280](https://github.com/porteri101/aws-genai-accelerator/issues/280)) ([3777ba0](https://github.com/porteri101/aws-genai-accelerator/commit/3777ba0bb99973f05946226c8222d459acd95609))
+* **models:** allowed models, operator overrides and a standard-models choice in the console ([#271](https://github.com/porteri101/aws-genai-accelerator/issues/271)) ([ff44775](https://github.com/porteri101/aws-genai-accelerator/commit/ff44775876d1da034442fd71753950ca84865db0))
+* **registry:** delete a deregistered use case and its data for good ([#275](https://github.com/porteri101/aws-genai-accelerator/issues/275)) ([4a6657e](https://github.com/porteri101/aws-genai-accelerator/commit/4a6657e42134485e1144a541c4c38dc0f7acca07))
+* **registry:** manage a use case's golden dataset and start its evaluation from the console and API ([#284](https://github.com/porteri101/aws-genai-accelerator/issues/284)) ([b53fb88](https://github.com/porteri101/aws-genai-accelerator/commit/b53fb88d247237e1707745c4247ecf400a88ed97))
+* **tools:** let each agent use only the tools its use case names ([#256](https://github.com/porteri101/aws-genai-accelerator/issues/256)) ([ddc3234](https://github.com/porteri101/aws-genai-accelerator/commit/ddc32343dff210ff51f0a07c32eb200e30e65012))
+
+
+### Bug Fixes
+
+* **console:** call the sign-in page the HITL and Admin Portal ([#264](https://github.com/porteri101/aws-genai-accelerator/issues/264)) ([b2d6d67](https://github.com/porteri101/aws-genai-accelerator/commit/b2d6d67f70c1a16b1d1ae95132bc6702d6920eed))
+* **console:** no Other… for models when only the allowed ones can be saved ([#272](https://github.com/porteri101/aws-genai-accelerator/issues/272)) ([bca52ab](https://github.com/porteri101/aws-genai-accelerator/commit/bca52abbb3c303db1f343a6bc0a734cb4c707c43))
+* **console:** re-register a deregistered use case with its settings ([#276](https://github.com/porteri101/aws-genai-accelerator/issues/276)) ([862ea1a](https://github.com/porteri101/aws-genai-accelerator/commit/862ea1a0911d5b20362a090ba42ce8d768926643))
+* **console:** rename the use case editor's sections and labels, and show inherited values as they are ([#258](https://github.com/porteri101/aws-genai-accelerator/issues/258)) ([fcb8216](https://github.com/porteri101/aws-genai-accelerator/commit/fcb821655b5a30f8235612a47afddd9bdd43d2ff))
+* **console:** warn when a new use case takes a deregistered one's ID ([#277](https://github.com/porteri101/aws-genai-accelerator/issues/277)) ([a3dabec](https://github.com/porteri101/aws-genai-accelerator/commit/a3dabec42c2b9f7596b82268b15b183655269b5b))
+* **embeddings:** every listed embedding model works, and two models' vectors are never compared ([#274](https://github.com/porteri101/aws-genai-accelerator/issues/274)) ([6d00fc2](https://github.com/porteri101/aws-genai-accelerator/commit/6d00fc2cb20121733291f48d9b83f0eb15fcab76))
+* **failover:** fail over every model, the judge's from AppConfig, for 15 minutes not a day ([#270](https://github.com/porteri101/aws-genai-accelerator/issues/270)) ([a7d6250](https://github.com/porteri101/aws-genai-accelerator/commit/a7d6250b397e8783792edd39002aa648c2a814a2))
+* **foundation:** take the VPC from the configuration instead of looking it up ([#261](https://github.com/porteri101/aws-genai-accelerator/issues/261)) ([2618093](https://github.com/porteri101/aws-genai-accelerator/commit/2618093c22584508c214d2872d140c73b77bcfa1))
+* **iam:** limit Bedrock permissions to the allowed models, and keep AppConfig within them ([#273](https://github.com/porteri101/aws-genai-accelerator/issues/273)) ([195ce72](https://github.com/porteri101/aws-genai-accelerator/commit/195ce72cf81d27abcd309fc190b12659a09bf446))
+* **ingestion:** delete a document's chunks when the document is deleted ([#255](https://github.com/porteri101/aws-genai-accelerator/issues/255)) ([3e557d9](https://github.com/porteri101/aws-genai-accelerator/commit/3e557d9652996a7875f3bb201166667a3716ac75))
+* **ingestion:** read PDFs page by page and keep short documents whole ([#265](https://github.com/porteri101/aws-genai-accelerator/issues/265)) ([e1f864c](https://github.com/porteri101/aws-genai-accelerator/commit/e1f864c38aeafbc451fbfcb09e42edab2dedc1fb))
+* **ingestion:** read scanned PDFs of any length, HTML and CSV documents ([#262](https://github.com/porteri101/aws-genai-accelerator/issues/262)) ([0a5983c](https://github.com/porteri101/aws-genai-accelerator/commit/0a5983c41686c2b17b122dd15e289418ef4f22e3))
+* **registry:** delete a use case's golden dataset and evaluation files with it ([#283](https://github.com/porteri101/aws-genai-accelerator/issues/283)) ([cceaffd](https://github.com/porteri101/aws-genai-accelerator/commit/cceaffda02b2529b4696fd5e7e059e61f7104702))
+* **runtimes:** tell the model what the guardrail's privacy masks mean ([#260](https://github.com/porteri101/aws-genai-accelerator/issues/260)) ([540d863](https://github.com/porteri101/aws-genai-accelerator/commit/540d86327801a5385376749939ffae12e3e37228))
+* **s3:** refuse plain HTTP on every bucket, and record who uploaded each document ([#286](https://github.com/porteri101/aws-genai-accelerator/issues/286)) ([92ba63c](https://github.com/porteri101/aws-genai-accelerator/commit/92ba63cb909415e47d8b332540c21b82b7d0b3fb))
+* **sessions:** don't bring back a deleted conversation when a late answer arrives ([#252](https://github.com/porteri101/aws-genai-accelerator/issues/252)) ([ee16498](https://github.com/porteri101/aws-genai-accelerator/commit/ee1649805d061a394d63d94c8595f2bea3b7f94c))
+* **strands:** let agents follow up from the conversation, drop unused packages, and document the standard agent ([#259](https://github.com/porteri101/aws-genai-accelerator/issues/259)) ([6630b8a](https://github.com/porteri101/aws-genai-accelerator/commit/6630b8ad056bc7daa7c7c89ec5ea6c229f8ebd41))
+* **waf:** let request bodies over 8 KB through, with the API's own limits ([#285](https://github.com/porteri101/aws-genai-accelerator/issues/285)) ([2586676](https://github.com/porteri101/aws-genai-accelerator/commit/2586676d0d81c70d27dde6f867fb468d80d554ea))
+
 ## [0.6.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.5.0...v0.6.0) (2026-11-17)
 
 
