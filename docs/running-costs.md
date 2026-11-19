@@ -58,6 +58,17 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 
 Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
 
+## Nightly evaluation
+
+Each night, every simple-rag use case with a golden dataset is asked its questions through its own model, and the judge model scores each answer on four measures. With the default `"ragas"` mode, a question costs about $0.04–0.07: one full answer (~$0.015–0.03, as above) plus about five judge calls and a few embeddings. So a use case costs roughly:
+
+| Golden dataset | Per night | Per month |
+|---|---|---|
+| The 6-question sample | ~$0.25–0.40 | ~$8–13 |
+| The 50-question maximum | ~$2–3.50 | ~$60–100 |
+
+These calls don't count against the token budgets. Use cases without a golden dataset cost nothing. To spend less, keep datasets to the questions that matter, run it less often (`evaluationSchedule`, such as weekly), or turn it off (`evaluationMode: "disabled"`).
+
 ## Cost controls built in
 
 Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenBudget` per use case) are enforced before any Bedrock call — a 429 is returned when the budget is exhausted. See the [configuration reference](configuration.md#cost-controls) for all budget fields.

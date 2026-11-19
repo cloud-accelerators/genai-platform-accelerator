@@ -115,7 +115,6 @@ Every request writes an audit record (user, use case, question, answer, sources,
 
 | Gap | Notes |
 |---|---|
-| Tools per use case | Every use case in the shared Strands container can use every tool the container has ([How a request is authenticated and authorised](#how-a-request-is-authenticated-and-authorised)) |
 | Removing access at once | A group change, or removing a user, reaches tokens already issued only when they expire, within an hour with Cognito; there's no list of revoked callers yet |
 | Customer-managed KMS | Data at rest in DynamoDB, S3, S3 Vectors and OpenSearch Serverless uses AWS-owned or AWS-managed keys. The stacks don't support customer-managed keys yet, which HIPAA or GDPR key control may require; they're in the [requirements](requirements.md) |
 | HIPAA / PCI / FedRAMP compliance | The platform provides supporting controls — you are responsible for the full compliance posture. See [Regulated data](#regulated-data) |
