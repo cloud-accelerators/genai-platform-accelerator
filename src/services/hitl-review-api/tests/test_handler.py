@@ -352,6 +352,9 @@ def test_a_review_with_no_asker_is_never_treated_as_the_reviewers_own():
     ('["approve"]', "The request body must be a JSON object"),
     ('{"action": "approve", "correctedAnswer": 340}', "correctedAnswer must be a string"),
     ('{"action": "reject", "reviewerNotes": ["no"]}', "reviewerNotes must be a string"),
+    (json.dumps({"action": "approve", "correctedAnswer": "x" * 20_001}),
+     "correctedAnswer must be at most 20,000 characters"),
+    (json.dumps({"action": "reject", "reviewerNotes": "x" * 5_001}), "reviewerNotes must be at most 5,000 characters"),
 ])
 def test_a_bad_decision_body_gets_400_and_decides_nothing(raw_body, message):
     table = MagicMock()

@@ -138,6 +138,21 @@ describe('AcceleratorSecurityStack', () => {
       });
     });
 
+    it('counts the common rule set\'s 8 KB body limit instead of blocking, so handlers set the limits', () => {
+      template.hasResourceProperties('AWS::WAFv2::WebACL', {
+        Rules: Match.arrayWith([
+          Match.objectLike({
+            Name: 'AWSManagedRulesCommonRuleSet',
+            Statement: {
+              ManagedRuleGroupStatement: Match.objectLike({
+                RuleActionOverrides: [{ Name: 'SizeRestrictions_BODY', ActionToUse: { Count: {} } }],
+              }),
+            },
+          }),
+        ]),
+      });
+    });
+
     it('includes a rate-limit rule set to block at 1000 requests per IP', () => {
       template.hasResourceProperties('AWS::WAFv2::WebACL', {
         Rules: Match.arrayWith([

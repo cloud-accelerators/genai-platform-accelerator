@@ -26,8 +26,8 @@ vector store reads are offered.
 A golden dataset is uploaded in two steps: the browser sends the file straight
 to S3 with a presigned PUT, to eval/<useCaseId>/upload.jsonl, and the PUT route
 then checks it and moves it to eval/<useCaseId>/golden-dataset.jsonl, where the
-nightly evaluation reads it. Sending it through the API instead would be
-refused by the WAF's managed rules, which block request bodies over 8 KB.
+nightly evaluation reads it. The file goes straight to S3, as documents do,
+not through the API.
 Only use cases the evaluation can score (simple-rag) take one.
 
 Reviewed answers are the answers reviewers approved, which the feedback loop

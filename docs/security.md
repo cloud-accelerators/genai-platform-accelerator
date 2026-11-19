@@ -9,7 +9,7 @@ What the AWS GenAI Accelerator secures itself, how it authenticates and authoris
 | Control | Implementation |
 |---|---|
 | Authentication | Cognito JWT, OIDC (any JWKS IdP), IAM SigV4, or API keys — selectable per deployment |
-| Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and the stage has no throttling of its own |
+| Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The managed rules' 8 KB body limit is counted, not blocked, so long questions and system prompts get through; each route limits its own fields instead, and API Gateway caps bodies at 10 MB. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and the stage has no throttling of its own |
 | Input validation | Comprehend (PII detection + language check). Rekognition image moderation is built but not yet used: requests can't carry an image yet |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
 | Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |

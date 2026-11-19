@@ -1,6 +1,6 @@
 # AWS GenAI Accelerator — Requirements Specification
 
-**Version:** 1.69 — 18-11-2026
+**Version:** 1.70 — 19-11-2026
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, updates its status in the same change.
 
@@ -79,6 +79,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 | 1.67 | 18&#8209;11&#8209;2026 | FR-25 built for simple-rag use cases: each is asked its own golden dataset's questions and scored on what it retrieves and answers (ADR-005 amendment); still Partial for agent and pipeline use cases. NFR-7's gap no longer lists it; glossary's RAGAS entry and FR-46 updated |
 | 1.68 | 18&#8209;11&#8209;2026 | FR-120 widened: deleting a use case also deletes its golden dataset and Bedrock Model Evaluation files; its evaluation scores stay in CloudWatch until they expire |
 | 1.69 | 18&#8209;11&#8209;2026 | FR-25's built text adds managing a use case's golden dataset and starting its evaluation from the admin console and API; its gap adds the nightly runs' Lambda concurrency (Low) |
+| 1.70 | 19&#8209;11&#8209;2026 | NFR-2 widened: the WAF's 8 KB request-body limit is counted, not blocked, and each route limits its own fields. It had refused questions over about 8,000 characters, long system prompts and long corrected answers with a bare 403 |
 
 Versions 1.0–1.4 record changes to the requirements before this document was written; they're taken from the ADRs of the same dates. This document starts at 1.5.
 
@@ -372,7 +373,7 @@ Priority scale and description format as in [7. Functional Requirements](#7-func
 | NFR&nbsp;No&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Title | Description | Priority | Status |
 |---|---|---|---|---|
 | NFR-1 | Least privilege | **Must:** give every component only the access it uses: each Lambda its own role with scoped grants, and Bedrock access limited to the configured models and inference profiles. **Why:** a compromised or faulty component should be able to reach as little as possible. | Critical | Done |
-| NFR-2 | Protected entry point | **Must:** protect every entry point against common web exploits and excessive traffic, and require sign-in (Cognito with MFA by default). **Why:** the API is the platform's attack surface, and every request it accepts costs money. **Gap:** AWS WAF guards the REST API in every network mode, but the WebSocket API can't have WAF and has no throttling (FR-43). | Critical | Partial |
+| NFR-2 | Protected entry point | **Must:** protect every entry point against common web exploits and excessive traffic, and require sign-in (Cognito with MFA by default). **Why:** the API is the platform's attack surface, and every request it accepts costs money. The managed rules' 8 KB request-body limit is counted, not blocked, so it doesn't refuse long questions or system prompts; each route limits its own fields instead, with a 400 that says why. **Gap:** AWS WAF guards the REST API in every network mode, but the WebSocket API can't have WAF and has no throttling (FR-43). | Critical | Partial |
 | NFR-3 | Encryption | **Must:** encrypt all data in transit and at rest. **Why:** conversations, documents and audit records are confidential. Customer-managed keys are FR-58. | Critical | Done |
 | NFR-4 | No secrets in code or config | **Must:** keep secrets out of the repository: AWS access through IAM roles, settings as configuration, and `env.<env>.json` never committed. **Why:** anything committed can leak, and stays in the history. | Critical | Done |
 | NFR-5 | Observability | **Must:** emit structured logs, metrics and traces across API Gateway, every Lambda and the workflows, with alarms and a dashboard on the platform's own metrics. **Why:** operators must see failures, follow one request end to end, and be alerted before users report a problem. | High | Done |
