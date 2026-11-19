@@ -464,7 +464,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         },
       });
 
-      new cdk.CfnResource(this, "BedrockInvocationLogging", {
+      const invocationLogging = new cdk.CfnResource(this, "BedrockInvocationLogging", {
         type: "AWS::Bedrock::LoggingConfiguration",
         properties: {
           LoggingConfig: {
@@ -477,6 +477,11 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
             EmbeddingDataDeliveryEnabled: false,
           },
         },
+      });
+      // CDK's template check doesn't know this type yet; CloudFormation does
+      cdk.Validations.of(invocationLogging).acknowledge({
+        id: "CloudFormation-Validate::F3006",
+        reason: "AWS::Bedrock::LoggingConfiguration is a valid type missing from the validator's schema",
       });
 
       new cdk.CfnOutput(this, "BedrockInvocationLogGroupName", {

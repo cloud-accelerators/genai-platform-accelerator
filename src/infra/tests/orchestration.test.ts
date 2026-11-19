@@ -34,6 +34,8 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Accelerat
   // With env: TEST_ENV the account/region are known values, so formatArn()
   // produces literal strings rather than token references.
   const foundationHelper = new cdk.Stack(app, 'FoundationHelper', { env: TEST_ENV });
+  // Holds only imported resources, so its template is empty by design
+  cdk.Validations.of(foundationHelper).acknowledge({ id: 'CloudFormation-Validate::F0001', reason: 'test helper stack of imports' });
 
   const fo: FoundationOutputs = {
     vpc: ec2.Vpc.fromVpcAttributes(foundationHelper, 'VPC', {
@@ -42,7 +44,7 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Accelerat
       privateSubnetIds:  mockConfig.privateSubnetIds!,
     }),
     lambdaSg: ec2.SecurityGroup.fromSecurityGroupId(
-      foundationHelper, 'LambdaSg', 'sg-mocksg123456',
+      foundationHelper, 'LambdaSg', 'sg-0123456789abcdef0',
     ) as unknown as ec2.SecurityGroup,
     knowledgeBucket: s3.Bucket.fromBucketName(
       foundationHelper, 'KB', 'accelerator-knowledge-test',
@@ -102,7 +104,7 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Accelerat
     userPool: cognito.UserPool.fromUserPoolId(
       foundationHelper, 'UserPool', 'eu-west-1_mockpool',
     ),
-    wafAclArn:               '',
+    wafAclArn:               'arn:aws:wafv2:eu-west-1:123456789012:regional/webacl/accelerator-waf/0123abcd-4567-89ab-cdef-0123456789ab',
     cognitoDomain:           undefined,
     userPoolClient:          { userPoolClientId: 'mock-client-id' } as any,
     agentWorkloadIdentityArn: `arn:aws:iam::${ACCOUNT}:role/mock-workload-identity`,

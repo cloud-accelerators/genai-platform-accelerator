@@ -328,13 +328,13 @@ describe('AcceleratorFoundationStack', () => {
     it('puts the interface endpoints in the configured subnets only', () => {
       const t = buildStack({
         ...mockConfig,
-        privateSubnetIds: ['subnet-aaa111', 'subnet-bbb222', 'subnet-ccc333'],
+        privateSubnetIds: ['subnet-0aaa1111', 'subnet-0bbb2222', 'subnet-0ccc3333'],
         availabilityZones: ['eu-west-1a', 'eu-west-1b', 'eu-west-1c'],
         privateSubnetRouteTableIds: ['rtb-aaa111', 'rtb-bbb222', 'rtb-ccc333'],
       });
       const endpoint = Object.values(t.findResources('AWS::EC2::VPCEndpoint'))
         .find((r: any) => r.Properties.VpcEndpointType === 'Interface') as any;
-      expect(endpoint.Properties.SubnetIds).toEqual(['subnet-aaa111', 'subnet-bbb222', 'subnet-ccc333']);
+      expect(endpoint.Properties.SubnetIds).toEqual(['subnet-0aaa1111', 'subnet-0bbb2222', 'subnet-0ccc3333']);
     });
 
     it('lets the whole VPC CIDR reach the interface endpoints over HTTPS', () => {

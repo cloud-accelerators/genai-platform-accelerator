@@ -6,7 +6,7 @@ All fields live in `src/infra/config/env.dev.json` (copy from `env.example.json`
 
 **Scope legend:**
 - **Global** — deploy-time only, all use cases share the value
-- **Global → per-use-case** — global default with per-use-case override in `UseCaseDefinition`
+- **Global → per-use-case** — global default that each use case can override in its registry record ([use case registry](api-reference.md#use-case-registry))
 - **Global switch → per-use-case off** — on only when it's on for the deployment and for the use case. Turning it off for the deployment, in `env.<env>.json` or in AppConfig, turns it off for every use case at once; a use case can turn it off for itself, but not back on
 - **Global only (infra)** — cannot be per-use-case (infrastructure or auth wiring)
 
