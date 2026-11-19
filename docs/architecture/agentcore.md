@@ -50,7 +50,7 @@ It returns the answer, its sources, the passages it retrieved (which the judge c
 |---|---|
 | Answers from documents, plus tools you connect | The standard agent |
 | Tools or logic written in code, short-running (under 15 minutes) | A dedicated agent Lambda (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`; it receives the same request, including `conversationHistory` ([building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)) |
-| An agent loop AWS runs, with no container to maintain | AgentCore Harness, planned ([requirements](../requirements.md)) |
+| An agent loop AWS runs, with no container to maintain | AgentCore Harness, planned as the `managed-agent` runtime ([ADR-024](adr/ADR-024-managed-agent-runtime.md)) |
 | Your own agent image | Bring your own agent container, planned ([requirements](../requirements.md)) |
 
 Because the standard agent is this project's image, you own its updates: rebuild it when the base image or a package has a fix ([image scanning](../runbooks/agentcore-container-deployment.md#image-scanning)).
