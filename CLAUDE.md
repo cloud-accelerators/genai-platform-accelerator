@@ -91,7 +91,7 @@ src/
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
 docs/requirements.md               Requirements spec — what's built, what's still to do (FR-n / NFR-n IDs)
-docs/architecture/adr/             ADRs 001–023 (see docs/architecture/adr/)
+docs/architecture/adr/             ADRs 001–024 (see docs/architecture/adr/)
 docs/architecture/                 Architecture overview, request and data flows (Mermaid), and draw.io diagrams (accelerator-layers.drawio.svg, shown in the README; accelerator-architecture.drawio.svg, shown in the architecture overview)
 ```
 
@@ -129,7 +129,7 @@ genai-accelerator-hitl-workflow SFN:
 - **CDK TypeScript for infra, Python for Lambdas** — type-safe cross-stack refs, Bedrock SDK is Python-first
 - **Bedrock Converse API** — model-agnostic, works with Claude/Titan/Llama/Mistral without code changes
 - **Runtime strategy pattern** — simple-rag / strands / pipeline are pluggable, router doesn't care which runs
-- **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` is the agent runtime, and an AgentCore harness runtime is planned (FR-41 in `docs/requirements.md`). Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
+- **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` is the agent runtime, and the `managed-agent` runtime on AgentCore Harness is designed, not built (ADR-024, FR-41 in `docs/requirements.md`). Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
 - **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
 - **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count
