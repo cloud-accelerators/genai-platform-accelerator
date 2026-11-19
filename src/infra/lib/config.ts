@@ -23,71 +23,6 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
 }
 
-/**
- * A use case defined in config. Legacy: only used by the deprecated
- * {@link AcceleratorConfig.useCases} field. Use cases are now registered at
- * runtime via `POST /registry` or defined with CDK constructs.
- */
-export interface UseCaseDefinition {
-  /** URL-safe use case ID, e.g. "hr-assistant". */
-  id: string;
-  /** Human-readable name. */
-  name: string;
-  /** What the use case is for. */
-  description: string;
-  /** Runtime that serves the use case. */
-  runtime: RuntimeType;
-  /** Vector index the use case retrieves from. */
-  knowledgeIndexName?: string;
-  /** Overrides the global ragTopK. */
-  ragTopK?: number;
-  /** System prompt for the model. */
-  systemPrompt?: string;
-  /** Overrides the global defaultChunkStrategy. */
-  chunkStrategy?: ChunkStrategy;
-  /** Name of the Strands agent Lambda (strands runtime). */
-  strandsAgentFunctionName?: string;
-  /** Overrides the global bedrockModelId. */
-  modelId?: string;
-  /**
-   * Overrides the global fallbackModelId for this use case.
-   * High-stakes use cases (legal, medical) can specify a stronger fallback.
-   */
-  fallbackModelId?: string;
-  /** Overrides the global judgeConfidenceThreshold. */
-  judgeConfidenceThreshold?: number;
-  /**
-   * Overrides the global maxTokens for this use case.
-   * Set higher for summarisation (8192), lower for Q&A (512) to reduce cost.
-   */
-  maxTokens?: number;
-  /**
-   * Overrides the global similarityThreshold for semantic cache lookups.
-   * Legal/contract use cases should use a higher value (0.97+) to avoid
-   * serving subtly-different cached answers.
-   */
-  similarityThreshold?: number;
-  /** Turns the semantic cache off for this use case; can't turn it on when the deployment has it off. */
-  enableSemanticCache?: boolean;
-  /** Turns the judge off for this use case; can't turn it on when the deployment has it off. */
-  enableLlmJudge?: boolean;
-  /** Turns human review off for this use case; can't turn it on when the deployment has it off. */
-  enableHitlEscalation?: boolean;
-  /** Overrides the global enableStreaming. */
-  enableStreaming?: boolean;
-  /** Overrides the global enableConversationMemory. */
-  enableConversationMemory?: boolean;
-  /** Overrides the global maxConversationTurns. */
-  maxConversationTurns?: number;
-  /** Bedrock Guardrail to apply instead of the platform guardrail. */
-  guardrailId?: string;
-  /**
-   * Daily token budget for this use case across all users.
-   * Enforced independently of perUserDailyTokenBudget.
-   */
-  dailyTokenBudget?: number;
-}
-
 /** Settings for the platform Bedrock Guardrail. */
 export interface GuardrailConfig {
   /** Topics the model will refuse to discuss. */
@@ -292,11 +227,6 @@ export interface AcceleratorConfig {
   /** Platform Bedrock Guardrail settings. */
   guardrail: GuardrailConfig;
 
-  /**
-   * Use cases — legacy field, no longer used by orchestration.
-   * Use AcceleratorUseCasesStack (src/infra/lib/stacks/use-cases.ts) to define use cases via CDK constructs.
-   */
-  useCases?: UseCaseDefinition[];
 
   // Evaluation
   /** Schedule expression for the nightly evaluation, e.g. "cron(0 2 * * ? *)". */
@@ -503,6 +433,8 @@ export function loadConfig(env: string): AcceleratorConfig {
 const REMOVED_SETTINGS: Record<string, string> = {
   goldenDatasetS3Key: "each use case now has its own golden dataset at eval/<useCaseId>/golden-dataset.jsonl " +
     "in the knowledge bucket. Move your dataset there (see docs/runbooks/ragas-evaluation.md) and delete the setting",
+  useCases: "use cases are registered at runtime with POST /registry or the admin console, or defined with the " +
+    "UseCases stack's constructs (src/infra/lib/stacks/use-cases.ts). Register yours and delete the setting",
 };
 
 /** Throws if the config still has a removed setting, which would otherwise be silently ignored. */

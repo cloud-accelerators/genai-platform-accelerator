@@ -33,6 +33,8 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
   // Helper stack — env: TEST_ENV gives explicit account/region so that
   // imported-resource ARNs are literal strings, not pseudo-parameter tokens.
   const helperStack = new cdk.Stack(app, 'KnowledgeHelper', { env: TEST_ENV });
+  // Holds only imported resources, so its template is empty by design
+  cdk.Validations.of(helperStack).acknowledge({ id: 'CloudFormation-Validate::F0001', reason: 'test helper stack of imports' });
 
   const fo: FoundationOutputs = {
     knowledgeBucket: s3.Bucket.fromBucketName(
@@ -74,7 +76,7 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
       privateSubnetIds:  mockConfig.privateSubnetIds!,
     }),
     lambdaSg: ec2.SecurityGroup.fromSecurityGroupId(
-      helperStack, 'LambdaSg', 'sg-mocksg123456',
+      helperStack, 'LambdaSg', 'sg-0123456789abcdef0',
     ) as unknown as ec2.SecurityGroup,
     // Unused by AcceleratorKnowledgeStack:
     executeApiVpcEndpointId: 'vpce-mock',

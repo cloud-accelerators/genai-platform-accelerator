@@ -7,7 +7,7 @@ export const mockConfig: AcceleratorConfig = {
   tags: { Project: 'GenAI-Accelerator', Application: 'GenAI-Platform', Owner: 'platform-team', CostCentre: 'platform-engineering', ManagedBy: 'CDK', DataClassification: 'Internal' },
   vpcId: 'vpc-12345678',
   vpcCidrBlock: '10.0.0.0/16',
-  privateSubnetIds: ['subnet-aaa111', 'subnet-bbb222'],
+  privateSubnetIds: ['subnet-0aaa1111', 'subnet-0bbb2222'],
   availabilityZones: ['eu-west-1a', 'eu-west-1b'],
   privateSubnetRouteTableIds: ['rtb-aaa111', 'rtb-bbb222'],
 
@@ -41,17 +41,6 @@ export const mockConfig: AcceleratorConfig = {
     piiTypesToBlock: ['US_SOCIAL_SECURITY_NUMBER'],
     piiTypesToAnonymize: ['EMAIL', 'PHONE'],
   },
-
-  useCases: [
-    {
-      id: 'hr-assistant',
-      name: 'HR Assistant',
-      description: 'Answers HR policy questions',
-      runtime: 'simple-rag',
-      knowledgeIndexName: 'hr-knowledge',
-      enableSemanticCache: true,
-    },
-  ],
 
   vectorStoreBackend: 's3vectors',
   networkMode: 'regional-waf',

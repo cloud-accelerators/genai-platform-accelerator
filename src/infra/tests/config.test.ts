@@ -38,6 +38,11 @@ describe('checkRemovedSettings', () => {
       .toThrow(/goldenDatasetS3Key was removed.*eval\/<useCaseId>\/golden-dataset\.jsonl/);
   });
 
+  it('refuses useCases, saying use cases are registered at runtime', () => {
+    expect(() => checkRemovedSettings({ useCases: [] }))
+      .toThrow(/useCases was removed.*POST \/registry/);
+  });
+
   it('accepts a config without removed settings', () => {
     expect(() => checkRemovedSettings({ evaluationMode: 'ragas' })).not.toThrow();
   });
