@@ -131,6 +131,11 @@ export class AcceleratorSecurityStack extends cdk.Stack {
             managedRuleGroupStatement: {
               vendorName: "AWS",
               name: "AWSManagedRulesCommonRuleSet",
+              // Its body size rule blocks any body over 8 KB, which refuses long
+              // questions, system prompts and corrected answers with a bare 403.
+              // It's counted instead, and each handler limits its own fields with
+              // a 400 that says why; API Gateway still caps bodies at 10 MB.
+              ruleActionOverrides: [{ name: "SizeRestrictions_BODY", actionToUse: { count: {} } }],
             },
           },
         },

@@ -240,6 +240,19 @@ def _string(value) -> str | None:
     return None if isinstance(value, str) else "must be a string"
 
 
+# Room for a detailed prompt, and far below the models' context; it's sent with
+# every question, so a longer one is a mistake that costs on every request
+MAX_SYSTEM_PROMPT_CHARS = 20_000
+
+
+def _system_prompt(value) -> str | None:
+    if not isinstance(value, str):
+        return "must be a string"
+    if len(value) > MAX_SYSTEM_PROMPT_CHARS:
+        return f"must be at most {MAX_SYSTEM_PROMPT_CHARS:,} characters"
+    return None
+
+
 def _string_list(value) -> str | None:
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return None
@@ -262,7 +275,7 @@ FIELD_CHECKS = {
     "description":              _string,
     "category":                 _string,
     "tags":                     _string_list,
-    "systemPrompt":             _string,
+    "systemPrompt":             _system_prompt,
     "promptId":                 _text,
     "promptVersion":            _text,
     "judgePromptId":            _text,

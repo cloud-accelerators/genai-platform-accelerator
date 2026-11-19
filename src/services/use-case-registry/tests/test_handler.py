@@ -821,6 +821,25 @@ def test_fields_read_back_from_the_registry_are_accepted_but_not_stored(monkeypa
     assert "someone" not in mock_table.update_item.call_args.kwargs["ExpressionAttributeValues"].values()
 
 
+def test_a_long_system_prompt_is_accepted_up_to_the_limit(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    prompt = "x" * handler.MAX_SYSTEM_PROMPT_CHARS
+    result = handler.update_use_case("hr-assistant", {"systemPrompt": prompt}, "admin-user")
+    assert result["statusCode"] == 200
+    assert prompt in mock_table.update_item.call_args.kwargs["ExpressionAttributeValues"].values()
+
+
+def test_a_system_prompt_over_the_limit_is_refused(monkeypatch):
+    import handler
+    mock_table = _registry(monkeypatch, _FULL_ITEM)
+    prompt = "x" * (handler.MAX_SYSTEM_PROMPT_CHARS + 1)
+    result = handler.update_use_case("hr-assistant", {"systemPrompt": prompt}, "admin-user")
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == "systemPrompt must be at most 20,000 characters"
+    mock_table.update_item.assert_not_called()
+
+
 def test_a_change_is_type_checked_too(monkeypatch):
     import handler
     mock_table = _registry(monkeypatch, _FULL_ITEM)

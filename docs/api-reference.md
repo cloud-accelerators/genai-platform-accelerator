@@ -175,7 +175,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
 | `suggestedQuestions` | list of up to 4 strings, each 1–200 characters | none | Example questions a chat UI offers when a conversation starts |
 | `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
-| `systemPrompt` | string | — | The model's instructions, written inline |
+| `systemPrompt` | string | — | The model's instructions, written inline, up to 20,000 characters |
 | `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
 | `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)) |
@@ -255,7 +255,7 @@ For administrators: the golden dataset the nightly evaluation asks a use case ea
 
 **The file** is JSONL: one JSON object per line, with `question` (required, up to 2,000 characters), `ground_truth` (the correct answer, up to 5,000 characters) and, optionally, `contexts` (up to 20 passages you expect it to come from, a note for whoever checks a drop). Any other field is refused, so a misspelt `ground_truth` isn't silently ignored. At most 50 questions, the most a run asks.
 
-**Uploading** takes three steps, as the admin console does: `POST` for a signed URL, the file sent straight to S3, then `PUT` to check it and put it in place. Sending the file in a request body would be refused by the API's WAF, which blocks bodies over 8 KB:
+**Uploading** takes three steps, as the admin console does: `POST` for a signed URL, the file sent straight to S3, then `PUT` to check it and put it in place. The file goes straight to S3, as documents do, not through the API:
 
 ```bash
 curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/jsonl" --data-binary @golden-dataset.jsonl
@@ -279,8 +279,8 @@ For reviewers: the answers the judge scored below a use case's confidence thresh
 | Body field | Type | Required | Description |
 |---|---|---|---|
 | `action` | `approve` \| `reject` | Yes | The decision |
-| `correctedAnswer` | string | No | With `approve`: the answer the user gets, in place of the draft. It's also added to the use case's knowledge, so the same question is answered correctly next time |
-| `reviewerNotes` | string | No | Notes kept with the review. The asker sees them in their conversation ([Answers sent for review](#answers-sent-for-review)) |
+| `correctedAnswer` | string | No | With `approve`: the answer the user gets, in place of the draft, up to 20,000 characters. It's also added to the use case's knowledge, so the same question is answered correctly next time |
+| `reviewerNotes` | string | No | Notes kept with the review, up to 5,000 characters. The asker sees them in their conversation ([Answers sent for review](#answers-sent-for-review)) |
 
 The decision also shows in the asker's conversation: an approved answer replaces the message that it's in review. A review already decided returns `409`, as does a decision made in the first seconds after an escalation, before the review is ready: try again. A decision on a review of the caller's own question returns `403`, for administrators too: another reviewer must decide it.
 

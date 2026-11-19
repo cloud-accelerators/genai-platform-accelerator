@@ -127,6 +127,6 @@ A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A ba
      --query "SampledRequests[?Action=='BLOCK'].[Timestamp,RuleNameWithinRuleGroup,Request.URI]"
    ```
 
-   `RuleNameWithinRuleGroup` names the rule, for example `AWS#AWSManagedRulesBotControlRuleSet#CategoryHttpLibrary`, which blocks `curl` and SDK clients (#32 made Bot Control opt-in and counts that rule instead of blocking).
+   `RuleNameWithinRuleGroup` names the rule, for example `AWS#AWSManagedRulesBotControlRuleSet#CategoryHttpLibrary`, which blocks `curl` and SDK clients (#32 made Bot Control opt-in and counts that rule instead of blocking). `AWS#AWSManagedRulesCommonRuleSet#SizeRestrictions_BODY` shows as `COUNT`, never `BLOCK`: the 8 KB body limit is counted, and the API's own checks refuse an overlong field with a 400.
 
 3. If the request is in the access log with status 403, it was API Gateway: check the API's resource policy (above) and that the route exists.

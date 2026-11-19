@@ -44,6 +44,11 @@ from utils import (
 # How long after a review is created its workflow may still be saving the task token
 _TOKEN_WAIT_SECONDS = 300
 
+# Far above any real answer or note; a corrected answer is indexed for later
+# questions, so a much longer one is a mistake
+MAX_CORRECTED_ANSWER_CHARS = 20_000
+MAX_REVIEWER_NOTES_CHARS = 5_000
+
 
 @tracer.capture_method
 def _show_in_conversation(item: dict, status: str, answer: str, notes: str) -> None:
@@ -109,9 +114,11 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
     action = body.get("action")
     if action not in ("approve", "reject"):
         return error("action must be 'approve' or 'reject'", 400)
-    for name in ("correctedAnswer", "reviewerNotes"):
+    for name, most in (("correctedAnswer", MAX_CORRECTED_ANSWER_CHARS), ("reviewerNotes", MAX_REVIEWER_NOTES_CHARS)):
         if body.get(name) is not None and not isinstance(body[name], str):
             return error(f"{name} must be a string", 400)
+        if len(body.get(name) or "") > most:
+            return error(f"{name} must be at most {most:,} characters", 400)
 
     # The asker can't decide their own review. A review with no userId never matches.
     asker = table.get_item(Key={"reviewId": review_id}).get("Item", {}).get("userId")
