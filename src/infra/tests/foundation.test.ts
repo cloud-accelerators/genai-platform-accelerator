@@ -54,6 +54,20 @@ describe('AcceleratorFoundationStack', () => {
       template.resourceCountIs('AWS::S3::Bucket', 3);
     });
 
+    it('every bucket refuses requests not made over HTTPS', () => {
+      const policies = Object.values(template.findResources('AWS::S3::BucketPolicy'));
+      expect(policies).toHaveLength(3);
+      for (const policy of policies) {
+        expect(policy.Properties.PolicyDocument.Statement).toEqual(expect.arrayContaining([
+          expect.objectContaining({
+            Effect: 'Deny',
+            Action: 's3:*',
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+          }),
+        ]));
+      }
+    });
+
     it('audit bucket has a glacier lifecycle transition', () => {
       template.hasResourceProperties('AWS::S3::Bucket', {
         LifecycleConfiguration: {

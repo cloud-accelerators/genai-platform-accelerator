@@ -241,7 +241,10 @@ export default function UseCaseDocuments({ useCaseId, onBack, showToast }: Props
                       </td>
                       <td>{doc.chunksIndexed ?? '—'}</td>
                       <td>{sizeText(doc.size)}</td>
-                      <td className="col-date">{when(doc.uploadedAt)}</td>
+                      <td className="col-date">
+                        {when(doc.uploadedAt)}
+                        {doc.uploadedBy && <div className="col-sub">{doc.uploadedBy}</div>}
+                      </td>
                       <td className="col-actions">
                         <button className="btn-ghost" onClick={() => removeDocument(doc)} disabled={busy !== null}
                           aria-label={`Delete ${doc.name}`}>

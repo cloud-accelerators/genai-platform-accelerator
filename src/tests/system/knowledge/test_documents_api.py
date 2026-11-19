@@ -1,15 +1,19 @@
 """Administrators manage a use case's documents and reviewed answers through the API.
 
 Uploads a document with a made-up fact through the documents API (a signed URL,
-then a PUT straight to S3), waits for the listing to show it indexed, checks
+then a PUT straight to S3), waits for the listing to show it indexed and who
+uploaded it, checks
 an answer uses it, then deletes it through the API and waits for ingestion to
-remove it. Also checks the refusals, and that the bucket lets a browser upload.
+remove it. Also checks the refusals: an upload of another size, without the
+signed uploader header or over plain HTTP; and that the bucket lets a browser
+upload.
 """
 
 import time
 import urllib.error
 import urllib.request
 import uuid
+from urllib.parse import unquote
 
 from conftest import wait_for_status
 
@@ -48,11 +52,19 @@ def test_upload_list_ask_and_delete(deployment, api, test_use_cases):
 
     # The size is signed, so a different body is refused
     assert _put(ticket["uploadUrl"], ticket["headers"], FACT + b"extra") == 403
+    # So is the uploader, so an upload without it is refused
+    without_uploader = {k: v for k, v in ticket["headers"].items() if k.lower() != "x-amz-meta-uploaded-by"}
+    assert without_uploader != ticket["headers"], ticket["headers"]
+    assert _put(ticket["uploadUrl"], without_uploader, FACT) == 403
+    # The bucket refuses plain HTTP, even with a valid signature
+    assert ticket["uploadUrl"].startswith("https://")
+    assert _put("http://" + ticket["uploadUrl"][len("https://"):], ticket["headers"], FACT) == 403
     assert _put(ticket["uploadUrl"], ticket["headers"], FACT) == 200
 
     doc = _listed(api, name, ("COMPLETE", "FAILED"))
     assert doc and doc["status"] == "COMPLETE", doc
     assert doc["chunksIndexed"] >= 1 and doc["size"] == len(FACT), doc
+    assert doc["uploadedBy"] == unquote(ticket["headers"]["x-amz-meta-uploaded-by"]), doc
 
     result = api.ask("system-test", FACT_QUESTION)
     assert result["httpStatus"] == 200, result

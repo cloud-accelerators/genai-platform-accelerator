@@ -53,7 +53,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from html.parser import HTMLParser
-from urllib.parse import unquote_plus
+from urllib.parse import unquote, unquote_plus
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
@@ -65,6 +65,7 @@ from botocore.exceptions import ClientError
 from utils import (
     DOCUMENT,
     INGESTED_FILE_TYPES,
+    UPLOADED_BY_META,
     document_id,
     get_dynamodb_resource,
     get_embedding,
@@ -559,17 +560,21 @@ def ingest_document(bucket: str, key: str,
             logger.exception("previous_chunk_keys_lookup_failed")
 
     now       = datetime.now(UTC).isoformat()
-    # Names the version being ingested, so a listing can tell it from a newer upload
+    # Names the version being ingested, so a listing can tell it from a newer
+    # upload, and who uploaded it through the documents API
     try:
-        etag = get_s3_client().head_object(Bucket=bucket, Key=key).get("ETag", "")
+        head = get_s3_client().head_object(Bucket=bucket, Key=key)
     except ClientError:
-        etag = ""
+        head = {}
+    etag = head.get("ETag", "")
+    uploaded_by = (head.get("Metadata") or {}).get(UPLOADED_BY_META)
     ing_table.put_item(Item={
         "documentId": doc_id, "s3Key": key, "bucket": bucket,
         "status": "PROCESSING", "ingestedAt": now,
         "indexName": index_name, "strategy": strategy,
         "vectorBackend": backend,
         **({"sourceETag": etag} if etag else {}),
+        **({"uploadedBy": unquote(uploaded_by)} if uploaded_by else {}),
     })
 
     try:

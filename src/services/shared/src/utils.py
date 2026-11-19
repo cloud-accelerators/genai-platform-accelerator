@@ -1728,6 +1728,11 @@ def readable_file_types(backend: str) -> tuple[str, ...]:
     return BEDROCK_KB_FILE_TYPES if backend == "bedrock-kb" else INGESTED_FILE_TYPES
 
 
+# S3 metadata on an object uploaded through the documents API, naming who
+# uploaded it (percent-encoded, as S3 metadata is ASCII only)
+UPLOADED_BY_META = "uploaded-by"
+
+
 def document_id(bucket: str, key: str) -> str:
     """A document's ID in the ingestion table and the vector store, from its S3 location."""
     return hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]

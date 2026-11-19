@@ -83,6 +83,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       versioned: true,
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      // Refuses any request not made over HTTPS (aws:SecureTransport)
+      enforceSSL: true,
       lifecycleRules: [
         { id: "archive-old-versions", noncurrentVersionExpiration: cdk.Duration.days(90) },
       ],
@@ -103,6 +105,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       versioned: true,
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      // Refuses any request not made over HTTPS (aws:SecureTransport)
+      enforceSSL: true,
       // Audit logs retained for 7 years
       lifecycleRules: [
         { id: "glacier-after-1yr", transitions: [{ storageClass: s3.StorageClass.GLACIER, transitionAfter: cdk.Duration.days(365) }] },
@@ -115,6 +119,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       versioned: true,
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      // Refuses any request not made over HTTPS (aws:SecureTransport)
+      enforceSSL: true,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
