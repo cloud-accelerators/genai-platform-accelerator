@@ -242,7 +242,7 @@ def _setup_dispatch(monkeypatch, runtime: str) -> dict:
                         lambda *args: calls["write_pending"].append(args))
     return calls
 
-@pytest.mark.parametrize("runtime", ["strands", "pipeline"])
+@pytest.mark.parametrize("runtime", ["strands", "pipeline", "managed-agent"])
 def test_async_runtime_starts_agent_sfn_and_returns_202(monkeypatch, runtime):
     import handler
     monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
@@ -906,8 +906,9 @@ def _dispatch_with_memories(monkeypatch, runtime: str, memories: list[str]) -> d
     return calls["start_sfn"][0][1]
 
 
-def test_an_agent_answer_shaped_by_the_users_memories_isnt_cached(monkeypatch):
-    request = _dispatch_with_memories(monkeypatch, "strands", ["Is thinking about getting a puppy"])
+@pytest.mark.parametrize("runtime", ["strands", "managed-agent"])
+def test_an_agent_answer_shaped_by_the_users_memories_isnt_cached(monkeypatch, runtime):
+    request = _dispatch_with_memories(monkeypatch, runtime, ["Is thinking about getting a puppy"])
     assert request["longTermMemories"] == ["Is thinking about getting a puppy"]
     assert request["useCache"] is False
 

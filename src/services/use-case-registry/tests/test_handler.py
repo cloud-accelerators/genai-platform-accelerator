@@ -28,7 +28,7 @@ def test_validate_rejects_the_removed_bedrock_agent_runtime():
     # bedrock-agent was removed (ADR-020)
     from handler import _validate
     err = _validate({"useCaseId": "uc-test", "runtime": "bedrock-agent"})
-    assert err == "runtime must be one of: pipeline, simple-rag, strands"
+    assert err == "runtime must be one of: managed-agent, pipeline, simple-rag, strands"
     # Its fields are gone too, so they're refused rather than stored
     err = _validate({"useCaseId": "uc-test", "runtime": "strands",
                      "bedrockAgentId": "abc", "bedrockAgentAliasId": "def"})
@@ -1221,3 +1221,57 @@ def test_a_use_case_being_deleted_cant_be_changed(monkeypatch):
     result = _put({"active": True}, "gone")
     assert result["status"] == 409
     table.update_item.assert_not_called()
+
+
+# ── managed-agent runtime (ADR-024) ───────────────────────────────────────────
+
+MANAGED = {"useCaseId": "hr-agent", "runtime": "managed-agent", "allowedGroups": ["*"]}
+
+
+def test_managed_agent_is_registered_when_deployed(monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
+    table = _registry(monkeypatch)
+    assert _post(MANAGED)["status"] == 201
+    assert table.put_item.call_args.kwargs["Item"]["runtime"] == "managed-agent"
+
+
+def test_managed_agent_is_refused_when_not_deployed(monkeypatch):
+    monkeypatch.delenv("MANAGED_AGENT_RUNTIME", raising=False)
+    _registry(monkeypatch)
+    result = _post(MANAGED)
+    assert result["status"] == 400
+    assert "managedAgentRuntime is off" in result["error"]
+
+
+@pytest.mark.parametrize("allowed", [["*"], ["gateway:office-hours"], ["mcp:jira"]])
+def test_managed_agent_refuses_tools(monkeypatch, allowed):
+    monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
+    _registry(monkeypatch)
+    result = _post({**MANAGED, "allowedTools": allowed})
+    assert result["status"] == 400
+    assert "allowedTools must be empty for a managed-agent use case" in result["error"]
+
+
+def test_managed_agent_with_empty_tools_is_registered(monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
+    _registry(monkeypatch)
+    assert _post({**MANAGED, "allowedTools": []})["status"] == 201
+
+
+def test_switching_to_managed_agent_checks_the_stored_tools(monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
+    _registry(monkeypatch, {**AGENT, "allowedTools": ["gateway:office-hours"]})
+    assert "allowedTools must be empty" in _put({"runtime": "managed-agent"})["error"]
+    assert _put({"runtime": "managed-agent", "allowedTools": []})["status"] == 200
+
+
+def test_switching_to_managed_agent_refused_when_not_deployed(monkeypatch):
+    monkeypatch.delenv("MANAGED_AGENT_RUNTIME", raising=False)
+    _registry(monkeypatch, {**AGENT, "runtime": "simple-rag"})
+    assert "managedAgentRuntime is off" in _put({"runtime": "managed-agent"})["error"]
+
+
+def test_adding_tools_to_a_managed_agent_is_refused(monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
+    _registry(monkeypatch, MANAGED)
+    assert _put({"allowedTools": ["mcp:jira"]})["status"] == 400

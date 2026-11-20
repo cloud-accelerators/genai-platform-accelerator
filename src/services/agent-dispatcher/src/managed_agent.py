@@ -19,6 +19,7 @@ Result (the runtime contract of every agent runtime):
 import json
 import os
 import time
+import uuid
 
 from botocore.exceptions import ClientError
 from utils import (
@@ -220,8 +221,8 @@ def _run_tool(call: dict, run_search, retrieved: list[dict]) -> dict:
 
 
 def _session_id(request_id: str, attempt: int) -> str:
-    # runtimeSessionId must be at least 33 characters
-    return f"managed-agent-{request_id}-{attempt}".ljust(33, "0")
+    # Unique per call: a pipeline's steps share the request ID. At least 33 characters.
+    return f"managed-agent-{request_id}-{attempt}-{uuid.uuid4().hex[:8]}".ljust(33, "0")
 
 
 def _stop_session(runtime_arn: str, session_id: str) -> None:
