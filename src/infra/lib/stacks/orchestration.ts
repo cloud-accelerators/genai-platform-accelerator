@@ -863,7 +863,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: names.name("agent-dispatcher"),
       timeout: cdk.Duration.minutes(12),
       memorySize: 1024,
-      code: serviceCode("../services/agent-dispatcher"),
+      // Its own boto3: the Lambda runtime's is too old for InvokeHarness's runtimeUserId
+      // and the model's additionalParams, which carry the guardrail (ADR-024)
+      code: serviceCode("../services/agent-dispatcher", {
+        bundling: {
+          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+          command: ["bash", "-c",
+            "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
+          ],
+        },
+      }),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
