@@ -380,10 +380,10 @@ These must happen in the **same commit** as the code change, never after:
 | New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in the README's project structure and in `CLAUDE.md` |
 | New CDK stack or stack renamed | README Getting Started deploy steps |
 | Workflow or convention changed | `CONTRIBUTING.md` |
-| A requirement delivered, or partly delivered | Its status in `docs/requirements.md` |
+| A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md` |
 | What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
 | A bug found on a deployment fixed | A test that would have caught it |
-| A requirement added, removed or reprioritised, or a new ADR | `docs/requirements.md`: the requirement, plus a new version and revision-history row |
+| A requirement added, removed or reprioritised, or a new ADR | The requirement's row in `docs/requirements.md`, with its acceptance criteria |
 
 **Dates.** Write dates in the documentation in UK format, `dd-mm-yyyy` (for example 07-11-2026). Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the hyphens as `&#8209;` (a non-breaking hyphen).
 
