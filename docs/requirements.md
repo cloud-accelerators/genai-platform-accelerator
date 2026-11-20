@@ -1,4 +1,4 @@
-# AWS GenAI Accelerator — Requirements Specification
+# GenAI Platform Accelerator — Requirements Specification
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, ticks its acceptance criteria and updates its status in the same change. This document's history is in git (`git log -p docs/requirements.md`). How to read the requirement tables, including the ✅ and ☐ marks, is at the start of [7. Functional Requirements](#how-to-read-the-requirement-tables).
 

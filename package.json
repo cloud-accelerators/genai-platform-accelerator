@@ -1,7 +1,7 @@
 {
-  "name": "aws-genai-accelerator",
+  "name": "genai-platform-accelerator",
   "version": "0.7.0",
-  "description": "AWS GenAI Accelerator — governed, secure, production-ready",
+  "description": "GenAI Platform Accelerator — governed, secure, production-ready",
   "private": true,
   "scripts": {
     "install:all": "npm install",

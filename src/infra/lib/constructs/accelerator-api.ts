@@ -60,7 +60,7 @@ export class AcceleratorApi extends Construct {
 
     const api = new apigateway.RestApi(this, "AcceleratorApi", {
       restApiName: names.name("api"),
-      description: `GenAI Accelerator API (${networkMode})`,
+      description: `GenAI Platform Accelerator API (${networkMode})`,
       endpointConfiguration: networkMode === "regional-waf"
         ? { types: [apigateway.EndpointType.REGIONAL] }
         : {

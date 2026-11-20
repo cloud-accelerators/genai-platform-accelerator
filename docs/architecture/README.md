@@ -1,6 +1,6 @@
 # Architecture Overview
 
-AWS GenAI Accelerator is a governed multi-use-case AI platform built on AWS CDK (TypeScript) and Python Lambdas. It provides a managed layer between enterprise users and Amazon Bedrock with built-in RAG, semantic caching, HITL review, async agent execution, and RAGAS-style evaluation.
+GenAI Platform Accelerator is a governed multi-use-case AI platform built on AWS CDK (TypeScript) and Python Lambdas. It provides a managed layer between enterprise users and Amazon Bedrock with built-in RAG, semantic caching, HITL review, async agent execution, and RAGAS-style evaluation.
 
 **Further reading:**
 - [Choosing a runtime](../guides/choosing-a-runtime.md) — when to use simple-rag vs strands vs pipeline
@@ -10,7 +10,7 @@ AWS GenAI Accelerator is a governed multi-use-case AI platform built on AWS CDK 
 - Diagrams for presentations and papers, in draw.io: [accelerator-layers.drawio.svg](accelerator-layers.drawio.svg), the platform's layers on one page, which the README shows, and [accelerator-architecture.drawio.svg](accelerator-architecture.drawio.svg), the services and request paths in detail, shown below. Open them in draw.io, diagrams.net or the VS Code draw.io extension, which also export them as PNG. Each `.drawio.svg` file is both the image and its source: edit it in draw.io and save, and the image updates
 
 
-![AWS GenAI Accelerator architecture. Enterprise users reach API Gateway through AWS WAF, signed in with Cognito. The runtime router checks the circuit breaker, token budgets, Comprehend and the use case registry and semantic cache, then sends the question to a runtime: simple-rag synchronously, or the strands, managed-agent and pipeline runtimes asynchronously through the agent execution workflow, polled with GET /query/{id}. Runtimes call Amazon Bedrock through the Converse API, retrieve through inbound-rag from S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, and are checked by Bedrock Guardrails and the LLM-as-Judge; low-scored answers go to the human review workflow, where reviewers decide. Documents uploaded to S3 are queued to the ingestion Lambda, which chunks, embeds and indexes them. DynamoDB, CloudWatch, X-Ray, EventBridge and SNS sit underneath.](accelerator-architecture.drawio.svg)
+![GenAI Platform Accelerator architecture. Enterprise users reach API Gateway through AWS WAF, signed in with Cognito. The runtime router checks the circuit breaker, token budgets, Comprehend and the use case registry and semantic cache, then sends the question to a runtime: simple-rag synchronously, or the strands, managed-agent and pipeline runtimes asynchronously through the agent execution workflow, polled with GET /query/{id}. Runtimes call Amazon Bedrock through the Converse API, retrieve through inbound-rag from S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, and are checked by Bedrock Guardrails and the LLM-as-Judge; low-scored answers go to the human review workflow, where reviewers decide. Documents uploaded to S3 are queued to the ingestion Lambda, which chunks, embeds and indexes them. DynamoDB, CloudWatch, X-Ray, EventBridge and SNS sit underneath.](accelerator-architecture.drawio.svg)
 
 ---
 
@@ -48,7 +48,7 @@ flowchart TB
     HR(["Human Reviewers"])
     ADM(["Platform Admins"])
 
-    subgraph Accelerator ["AWS GenAI Accelerator"]
+    subgraph Accelerator ["GenAI Platform Accelerator"]
         SEC["Security Layer\nCognito · WAF · API Gateway"]
         ORCH["Orchestration Layer\nruntime-router · circuit-breaker\ncost-enforcer · pre-validation"]
         RT["Runtime Layer\nsimple-rag · strands · pipeline"]

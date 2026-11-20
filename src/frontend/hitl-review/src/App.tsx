@@ -139,7 +139,7 @@ export default function App() {
         <header className="topbar">
           <div className="topbar-brand">
             <div className="brand-icon">⚡</div>
-            <span className="brand-name">GenAI Accelerator</span>
+            <span className="brand-name">GenAI Platform Accelerator</span>
             <span className="brand-sep">/</span>
             <span className="brand-section">Admin Console</span>
             {roles.admin && (

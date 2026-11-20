@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-An architecture decision record (ADR) captures one significant design decision: the problem, what was decided, the alternatives and the consequences. Together they explain why the AWS GenAI Accelerator is built the way it is. Read them before changing a part of the platform they cover, and write one for any non-obvious structural or technology decision when it's made (NFR-17 in the [requirements](../../requirements.md)).
+An architecture decision record (ADR) captures one significant design decision: the problem, what was decided, the alternatives and the consequences. Together they explain why the GenAI Platform Accelerator is built the way it is. Read them before changing a part of the platform they cover, and write one for any non-obvious structural or technology decision when it's made (NFR-17 in the [requirements](../../requirements.md)).
 
 **Statuses:** **Accepted** — decided, and built unless the record says otherwise. **Proposed** — written up and agreed in principle, not yet built; the linked requirement tracks the work.
 

@@ -1,4 +1,4 @@
-# AWS GenAI Accelerator
+# GenAI Platform Accelerator
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
@@ -8,9 +8,9 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 ## 🎯 What it is
 
-The AWS GenAI Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically.
+The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically.
 
-![AWS GenAI Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes, per use case (Simple RAG, Strands agent, Managed agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, a nightly evaluation of the AI model's answers, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
+![GenAI Platform Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes, per use case (Simple RAG, Strands agent, Managed agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, a nightly evaluation of the AI model's answers, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
 
@@ -132,8 +132,8 @@ Steps 5–9 are the path to your own first use case. If you took the quickest pa
 ### 1. Clone
 
 ```bash
-git clone https://github.com/YOUR_ORG/aws-genai-accelerator.git
-cd aws-genai-accelerator
+git clone https://github.com/YOUR_ORG/genai-platform-accelerator.git
+cd genai-platform-accelerator
 ```
 
 ### 2. Configure your environment
@@ -280,7 +280,7 @@ The code is under `src/`: CDK infrastructure in `src/infra/`, one folder per Lam
 <summary>Full project structure</summary>
 
 ```
-aws-genai-accelerator/
+genai-platform-accelerator/
 │
 ├── .claude/skills/                  ← Claude Code skills (see below)
 ├── .github/workflows/               ← PR title check + release-please (automated releases)

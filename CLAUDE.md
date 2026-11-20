@@ -1,4 +1,4 @@
-# AWS GenAI Accelerator — Claude Code Context
+# GenAI Platform Accelerator — Claude Code Context
 
 ## Ways of working
 
@@ -129,7 +129,7 @@ genai-accelerator-hitl-workflow SFN:
 - **CDK TypeScript for infra, Python for Lambdas** — type-safe cross-stack refs, Bedrock SDK is Python-first
 - **Bedrock Converse API** — model-agnostic, works with Claude/Titan/Llama/Mistral without code changes
 - **Runtime strategy pattern** — simple-rag / strands / pipeline are pluggable, router doesn't care which runs
-- **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` is the agent runtime, and the `managed-agent` runtime on AgentCore Harness is designed, not built (ADR-024, FR-41 in `docs/requirements.md`). Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
+- **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` and `managed-agent` (AgentCore Harness, ADR-024) are the agent runtimes. Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
 - **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
 - **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count
@@ -190,7 +190,7 @@ genai-accelerator-hitl-workflow SFN:
 
 ### README.md
 - Keep `README.md` in sync with any changes that affect the product name, description, project structure, or Getting Started steps
-- Product display name is **AWS GenAI Accelerator** — use this exact string in the README title and any user-facing copy
+- Product display name is **GenAI Platform Accelerator** — use this exact string in the README title and any user-facing copy
 - If you add a Lambda, update the directory map in the README
 - If you add an API endpoint, update its table in `docs/api-reference.md`
 - If you add or change an alarm, or the metric or dimensions it watches, update `docs/guides/alarms-and-metrics.md` (a CDK test fails if an alarm is missing)
