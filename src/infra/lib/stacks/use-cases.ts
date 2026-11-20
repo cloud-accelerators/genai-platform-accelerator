@@ -1,7 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import { Construct } from "constructs";
-import { AcceleratorConfig } from "../config";
+import { AcceleratorConfig, managedAgentSettings } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { FoundationOutputs } from "./foundation";
@@ -11,6 +11,7 @@ import {
   SimpleRagUseCase,
   StrandsUseCase,
   MultiAgentPipeline,
+  ManagedAgentUseCase,
 } from "../constructs";
 import { resourceNames } from "../names";
 
@@ -22,7 +23,7 @@ interface Props extends cdk.StackProps {
 }
 
 /**
- * Example use cases, one per runtime. Skip or customise for production.
+ * Example use cases, at least one per runtime. Skip or customise for production.
  *
  * This stack shows how to use the Accelerator CDK constructs to register
  * use cases. Copy, rename, and customise for your own use cases.
@@ -256,5 +257,35 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       registryTable: fo.useCaseRegistryTable,
       sharedEnv:     oo.sharedEnv,
     });
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Example 6 — HR Policy Agent (managed-agent, AgentCore Harness)
+    //
+    // An agent defined only by settings, run on the deployment's AgentCore
+    // Harness (ADR-024). It searches the HR Assistant's documents with the
+    // platform's search tool and cites them. Left out when the deployment has
+    // no harness (managedAgentRuntime: false).
+    // ─────────────────────────────────────────────────────────────────────────
+    if (managedAgentSettings(props.config).enabled) {
+      new ManagedAgentUseCase(this, "HrPolicyAgent", {
+        useCaseId:   "hr-policy-agent",
+        displayName: "HR Policy Agent",
+        description: "Answers HR policy questions as an agent, searching the HR policy documents",
+        allowedGroups: ["*"],
+        suggestedQuestions: [
+          "How much is the home office allowance?",
+          "How many days of annual leave do I get?",
+        ],
+        category:    "HR",
+        systemPrompt: [
+          "You are an HR policy assistant.",
+          "Search the documents before answering, and answer only from what they return, citing the document.",
+          "If the answer is not there, say so and suggest contacting HR.",
+        ].join(" "),
+        // The HR Assistant's documents: the sample HR policy
+        knowledgeIndexName: "hr-assistant",
+        registryTable: fo.useCaseRegistryTable,
+      });
+    }
   }
 }
