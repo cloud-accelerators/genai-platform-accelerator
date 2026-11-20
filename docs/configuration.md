@@ -154,7 +154,7 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 | `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
 |---|---|---|---|---|
 | `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
-| `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev, sandbox and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
+| `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
 
 With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
 
@@ -183,7 +183,7 @@ Typical choices:
 
 | Scenario | `networkMode` | `serviceNetwork` | Why |
 |---|---|---|---|
-| Trying it out, a dev or sandbox account, or no Landing Zone VPC | `regional-waf` | `public` | Lowest cost: no VPC endpoints or NAT, and deletions don't wait for network interfaces |
+| Trying it out, a dev account, or no Landing Zone VPC | `regional-waf` | `public` | Lowest cost: no VPC endpoints or NAT, and deletions don't wait for network interfaces |
 | Staff or customer app used over the internet, where policy keeps service traffic in your VPC | `regional-waf` | `vpc` | Clients reach the API directly; the Lambdas reach AWS through your VPC endpoints and egress |
 | Internal tool used only from your corporate network (VPN, Direct Connect or Transit Gateway into the VPC), with WAF handled by your network | `private` | `vpc` | The API has no internet-facing endpoint |
 | As above, where WAF must sit in front of the API | `private-alb-waf` | `vpc` | The internal ALB carries the WAF and Cognito sign-in |

@@ -15,7 +15,7 @@ Amazon Bedrock AgentCore Harness runs an agent loop that AWS manages. A harness 
 
 ### What a spike on dev showed (19-11-2026)
 
-A throwaway harness in the sandbox account (eu-west-2), public and then in the VPC Light private subnets:
+A throwaway harness on dev (eu-west-2), public and then in the VPC's private subnets:
 
 | Question | Finding |
 |---|---|
