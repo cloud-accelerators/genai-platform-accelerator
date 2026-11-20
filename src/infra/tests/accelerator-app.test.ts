@@ -128,6 +128,18 @@ describe('serviceNetwork vpc (ADR-021)', () => {
     expect(groups).toContain('AgentCoreSecurityGroup');
     expect(groups).not.toContain('LambdaSecurityGroup');
   });
+
+  it('runs the managed-agent harness on the same network as the AgentCore Runtime', () => {
+    const stacks = addAcceleratorStacks(createTestApp(), mockConfig, 'test', TEST_ENV);
+    const harness = Object.values(Template.fromStack(stacks.orchestration)
+      .findResources('AWS::BedrockAgentCore::Harness'))[0] as any;
+    const config = harness.Properties.Environment.AgentCoreRuntimeEnvironment.NetworkConfiguration;
+    expect(config.NetworkMode).toBe('VPC');
+    expect(config.NetworkModeConfig.Subnets).toEqual(mockConfig.privateSubnetIds);
+    const groups = JSON.stringify(config.NetworkModeConfig.SecurityGroups);
+    expect(groups).toContain('AgentCoreSecurityGroup');
+    expect(groups).not.toContain('LambdaSecurityGroup');
+  });
 });
 
 describe('metrics service name', () => {

@@ -1476,7 +1476,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // Wire pipeline-executor into agent-dispatcher
     agentDispatcherFn.addEnvironment("PIPELINE_EXECUTOR_FN", pipelineExecutorFn.functionName);
     // A managed-agent step runs through agent-dispatcher, which holds the harness adapter
-    pipelineExecutorFn.addEnvironment("AGENT_DISPATCHER_FN", agentDispatcherFn.functionName);
+    // By name, not a reference: agent-dispatcher already refers to pipeline-executor
+    pipelineExecutorFn.addEnvironment("AGENT_DISPATCHER_FN", names.name("agent-dispatcher"));
 
     // ── Wire SFN ARNs into Lambda environments ────────────────────────────────
     // Done post-construction to break CDK circular-reference cycles.

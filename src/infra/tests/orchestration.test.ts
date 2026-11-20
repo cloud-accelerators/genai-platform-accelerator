@@ -1196,7 +1196,6 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
       Memory: { Disabled: {} },
       Environment: { AgentCoreRuntimeEnvironment: Match.objectLike({
         LifecycleConfiguration: { IdleRuntimeSessionTimeout: 60 },
-        NetworkConfiguration: Match.objectLike({ NetworkMode: 'VPC' }),
       }) },
     });
   });
