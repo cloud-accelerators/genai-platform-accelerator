@@ -9,11 +9,13 @@ _SHARED = os.path.normpath(os.path.join(os.path.dirname(__file__), "../../shared
 
 @pytest.fixture(autouse=True)
 def _isolate_handler():
-    sys.modules.pop("handler", None)
+    for mod in ("handler", "managed_agent"):
+        sys.modules.pop(mod, None)
     sys.path.insert(0, _SHARED)
     sys.path.insert(0, _SRC)
     yield
-    sys.modules.pop("handler", None)
+    for mod in ("handler", "managed_agent"):
+        sys.modules.pop(mod, None)
     for p in [_SRC, _SHARED]:
         try:
             sys.path.remove(p)

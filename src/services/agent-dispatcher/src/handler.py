@@ -3,7 +3,8 @@ Agent Dispatcher Lambda — Step Functions task.
 
 Called by the Agent Execution SFN DispatchAgent state. Routes the request to
 the appropriate agent runtime (a strands agent Lambda, the Strands container
-on AgentCore Runtime, or the pipeline executor) and returns the raw runtime result. A runtime that crashes
+on AgentCore Runtime, the deployment's AgentCore Harness for managed-agent (see
+managed_agent.py), or the pipeline executor) and returns the raw runtime result. A runtime that crashes
 returns a runtime-contract error, so the request ends as FAILED.
 
 This Lambda exists solely to decouple async dispatch from the runtime-router,
@@ -16,6 +17,7 @@ import sys
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
 
+import managed_agent
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
@@ -71,6 +73,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
         fn = os.environ["RUNTIME_STRANDS_FN"]
         with tracer.provider.in_subsegment("strands-runtime"):
             result = _invoke(fn, event)
+    elif runtime == "managed-agent":
+        if not os.environ.get("MANAGED_AGENT_HARNESS_ARN"):
+            return {"error": "managed-agent runtime is not deployed (managedAgentRuntime is off)",
+                    "answer": "", "sources": [], "chunks": []}
+        metrics.add_metric("ManagedAgentDispatched", MetricUnit.Count, 1)
+        with tracer.provider.in_subsegment("managed-agent-runtime"):
+            result = managed_agent.run(event)
     elif runtime == "pipeline":
         fn = os.environ["PIPELINE_EXECUTOR_FN"]
         with tracer.provider.in_subsegment("pipeline-runtime"):

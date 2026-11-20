@@ -1,0 +1,318 @@
+"""Managed-agent adapter — runs a use case's agent on the deployment's AgentCore Harness.
+
+agent-dispatcher calls run() for a `managed-agent` request (ADR-024). One harness
+serves every use case: each call overrides its model, system prompt, tools and
+limits from the request, so registering a use case creates no AWS resources.
+
+Each request gets its own harness session. The conversation's earlier turns go
+in as messages with the question, as the Strands container receives them, and
+the session is stopped when the request ends, so the harness keeps no user data.
+
+The agent searches documents with one inline tool, search_documents, which the
+adapter runs here against the use case's own index through inbound-rag. Every
+passage it returns comes back in `sources` and `chunks`.
+
+Result (the runtime contract of every agent runtime):
+  { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened, error? }
+"""
+
+import json
+import os
+import time
+
+from botocore.exceptions import ClientError
+from utils import (
+    _RETRYABLE_BEDROCK_ERRORS,
+    _record_model_failure,
+    get_lambda_client,
+    get_runtime_agentcore_client,
+    history_messages,
+    invoke_lambda,
+    knowledge_index,
+    logger,
+    resolve_prompt,
+    tracer,
+    vector_store_backend,
+    with_privacy_note,
+)
+
+SEARCH_TOOL = "search_documents"
+GATEWAY_PREFIX = "gateway:"
+MCP_PREFIX = "mcp:"
+
+DEFAULT_SYSTEM_PROMPT = (
+    "You are a trusted enterprise AI assistant. "
+    f"Use the {SEARCH_TOOL} tool to find relevant information. "
+    "Always cite your sources. "
+    "If the answer is not in the documents, say so clearly."
+)
+
+_SEARCH_TOOL_SPEC = {
+    "type": "inline_function",
+    "name": SEARCH_TOOL,
+    "config": {"inlineFunction": {
+        "description": "Search the use case's documents for passages relevant to a query.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "What to search for"}},
+            "required": ["query"],
+        },
+    }},
+}
+
+# Stop reasons that end a turn with an answer. Any reason not handled here
+# (including ones a newer harness adds) fails the request rather than
+# passing something that isn't an answer to the user.
+_ANSWER_STOPS = frozenset({"end_turn", "stop_sequence", "max_tokens"})
+_GUARDRAIL_STOP = "guardrail_intervened"
+_TOOL_STOP = "tool_use"
+
+# A runtimeClientError carries Bedrock's error as text. These mean another
+# model might work: overloaded, unavailable, or a model ID that's gone.
+_FAILOVER_MARKERS = (*_RETRYABLE_BEDROCK_ERRORS, "ResourceNotFoundException",
+                     "model identifier is invalid")
+
+_lambda_client = get_lambda_client()
+_agentcore_client = None
+
+
+def _client():
+    global _agentcore_client
+    if _agentcore_client is None:
+        _agentcore_client = get_runtime_agentcore_client()
+    return _agentcore_client
+
+
+class HarnessCallError(Exception):
+    """A harness call that failed; `fails_over` when the fallback model might succeed."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.fails_over = any(marker in message for marker in _FAILOVER_MARKERS)
+
+
+def _settings() -> dict:
+    return {
+        "harness_arn":    os.environ["MANAGED_AGENT_HARNESS_ARN"],
+        "runtime_arn":    os.environ.get("MANAGED_AGENT_RUNTIME_ARN", ""),
+        "max_iterations": int(os.environ.get("MANAGED_AGENT_MAX_ITERATIONS", "10")),
+        "timeout":        int(os.environ.get("MANAGED_AGENT_TIMEOUT_SECONDS", "300")),
+    }
+
+
+def _contract(answer: str = "", **extra) -> dict:
+    result = {"answer": answer, "sources": [], "chunks": [], "steps": [],
+              "inputTokens": 0, "outputTokens": 0, "guardrailIntervened": False}
+    result.update(extra)
+    return result
+
+
+def system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dict) -> str:
+    """The agent's instructions: the managed prompt, else systemPrompt, else a default, with memories."""
+    managed = None
+    if use_case_cfg.get("promptId"):
+        managed = resolve_prompt(use_case_cfg["promptId"], str(use_case_cfg.get("promptVersion") or "1"),
+                                 {"useCaseId": event.get("useCaseId", ""), "userName": event.get("userId", "")})
+    base = with_privacy_note(managed or use_case_cfg.get("systemPrompt") or DEFAULT_SYSTEM_PROMPT)
+    if long_term_memories:
+        memory_block = "\n".join(f"- {m}" for m in long_term_memories)
+        return (f"{base}\n\nWhat earlier conversations show about this user and how they like answers. "
+                f"Use it to shape your answer, not as a source of facts: always search the documents "
+                f"for the answer itself.\n{memory_block}")
+    return base
+
+
+def unsupported_tools(use_case_cfg: dict) -> list[str]:
+    """The use case's allowedTools entries this runtime can't offer yet (ADR-024, decision 4)."""
+    return [t for t in use_case_cfg.get("allowedTools") or []
+            if t.startswith(MCP_PREFIX) or t.startswith(GATEWAY_PREFIX)]
+
+
+def model_config(model_id: str, max_tokens, guardrail_id: str) -> dict:
+    """The harness model override: the model, its answer length and the guardrail."""
+    cfg: dict = {"modelId": model_id}
+    if max_tokens:
+        cfg["maxTokens"] = int(max_tokens)
+    if guardrail_id:
+        cfg["additionalParams"] = {"guardrailConfig": {
+            "guardrailIdentifier": guardrail_id, "guardrailVersion": "DRAFT"}}
+    return {"bedrockModelConfig": cfg}
+
+
+def fold_stream(stream) -> dict:
+    """Fold an InvokeHarness event stream into one turn.
+
+    Returns the last assistant message's text and tool calls, the stop reason and
+    the token usage. An error event in the stream raises HarnessCallError.
+    """
+    text: list[str] = []
+    tool_uses: dict[int, dict] = {}
+    stop_reason = None
+    usage = {"inputTokens": 0, "outputTokens": 0}
+    try:
+        for event in stream:
+            if "messageStart" in event:
+                if event["messageStart"].get("role") == "assistant":
+                    text, tool_uses = [], {}
+            elif "contentBlockStart" in event:
+                start = event["contentBlockStart"]
+                tool = start.get("start", {}).get("toolUse")
+                if tool:
+                    tool_uses[start["contentBlockIndex"]] = {
+                        "toolUseId": tool["toolUseId"], "name": tool["name"], "input": ""}
+            elif "contentBlockDelta" in event:
+                block = event["contentBlockDelta"]
+                delta = block.get("delta", {})
+                if "text" in delta:
+                    text.append(delta["text"])
+                elif "toolUse" in delta and block["contentBlockIndex"] in tool_uses:
+                    tool_uses[block["contentBlockIndex"]]["input"] += delta["toolUse"].get("input", "")
+            elif "messageStop" in event:
+                stop_reason = event["messageStop"].get("stopReason")
+            elif "metadata" in event:
+                u = event["metadata"].get("usage", {})
+                usage["inputTokens"] += int(u.get("inputTokens", 0))
+                usage["outputTokens"] += int(u.get("outputTokens", 0))
+            else:
+                for kind in ("runtimeClientError", "validationException", "internalServerException"):
+                    if kind in event:
+                        raise HarnessCallError(f"{kind}: {event[kind].get('message', '')}")
+    except ClientError as exc:  # botocore raises stream errors as EventStreamError
+        err = exc.response.get("Error", {})
+        raise HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}") from exc
+
+    calls = []
+    for tu in tool_uses.values():
+        try:
+            tool_input = json.loads(tu["input"]) if tu["input"] else {}
+        except json.JSONDecodeError:
+            tool_input = {"_raw": tu["input"]}
+        calls.append({"toolUseId": tu["toolUseId"], "name": tu["name"], "input": tool_input})
+    return {"text": "".join(text), "toolUses": calls, "stopReason": stop_reason, "usage": usage}
+
+
+@tracer.capture_method
+def search_documents(use_case_cfg: dict, use_case_id: str, query: str, top_k: int) -> list[dict]:
+    """Passages for `query` from the use case's own index and backend, through inbound-rag."""
+    payload = {"query": query, "topK": top_k,
+               "indexName": knowledge_index(use_case_cfg, use_case_id),
+               "vectorStoreBackend": vector_store_backend(use_case_cfg)}
+    return invoke_lambda(_lambda_client, os.environ["INBOUND_RAG_FN"], payload).get("chunks", [])
+
+
+def _run_tool(call: dict, run_search, retrieved: list[dict]) -> dict:
+    """Run one inline tool call and return its toolResult block."""
+    name = call["name"].lstrip("@")
+    try:
+        if name != SEARCH_TOOL:
+            raise ValueError(f"unknown tool '{name}'")
+        query = str(call["input"].get("query", "")).strip()
+        if not query:
+            raise ValueError("query is required")
+        chunks = run_search(query)
+        retrieved.extend(chunks)
+        body = "\n\n".join(f"[Source: {c.get('source', '')}]\n{c.get('text', '')}" for c in chunks)
+        content, status = body or "No relevant passages found.", "success"
+    except Exception as exc:
+        logger.warning("managed_agent_tool_error tool=%s error=%s", name, exc)
+        content, status = f"Tool error: {exc}", "error"
+    return {"toolResult": {"toolUseId": call["toolUseId"], "content": [{"text": content}], "status": status}}
+
+
+def _session_id(request_id: str, attempt: int) -> str:
+    # runtimeSessionId must be at least 33 characters
+    return f"managed-agent-{request_id}-{attempt}".ljust(33, "0")
+
+
+def _stop_session(runtime_arn: str, session_id: str) -> None:
+    if not runtime_arn:
+        return
+    try:
+        _client().stop_runtime_session(runtimeSessionId=session_id, agentRuntimeArn=runtime_arn)
+    except Exception:
+        # The session would end at the idle timeout anyway; a request never fails on this
+        logger.warning("managed_agent_stop_session_failed session=%s", session_id, exc_info=True)
+
+
+@tracer.capture_method
+def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> dict:
+    """Run the agent loop on one model in one harness session."""
+    use_case_cfg = event.get("useCaseConfig") or {}
+    use_case_id = event.get("useCaseId", "")
+    top_k = int(event.get("ragTopK") or os.environ.get("RAG_TOP_K", "5"))
+    overrides = {
+        "model":         model_config(model_id, event.get("maxTokens"), event.get("guardrailId", "")),
+        "systemPrompt":  [{"text": system_prompt(use_case_cfg, event.get("longTermMemories") or [], event)}],
+        "tools":         [_SEARCH_TOOL_SPEC],
+        # Always explicit, so the harness's built-in tools are never offered
+        "allowedTools":  [f"@{SEARCH_TOOL}"],
+        "maxIterations": settings["max_iterations"],
+        "timeoutSeconds": settings["timeout"],
+    }
+    retrieved: list[dict] = []
+    steps: list[dict] = []
+    tokens = {"inputTokens": 0, "outputTokens": 0}
+    messages = history_messages(event.get("conversationHistory") or []) + [
+        {"role": "user", "content": [{"text": event.get("query", "")}]}]
+    deadline = time.monotonic() + settings["timeout"]
+
+    def run_search(query: str) -> list[dict]:
+        return search_documents(use_case_cfg, use_case_id, query, top_k)
+
+    try:
+        for _ in range(settings["max_iterations"]):
+            if time.monotonic() > deadline:
+                raise HarnessCallError("managed-agent request timed out")
+            resp = _client().invoke_harness(
+                harnessArn=settings["harness_arn"], runtimeSessionId=session_id,
+                runtimeUserId=event.get("userId") or "anonymous", messages=messages, **overrides)
+            turn = fold_stream(resp["stream"])
+            tokens["inputTokens"] += turn["usage"]["inputTokens"]
+            tokens["outputTokens"] += turn["usage"]["outputTokens"]
+            stop = turn["stopReason"]
+
+            if stop == _TOOL_STOP and turn["toolUses"]:
+                steps.extend({"tool": c["name"].lstrip("@"), "input": c["input"]} for c in turn["toolUses"])
+                # The session holds the history, so the next call sends only the results
+                messages = [{"role": "user", "content": [
+                    _run_tool(c, run_search, retrieved) for c in turn["toolUses"]]}]
+                continue
+            if stop in _ANSWER_STOPS or stop == _GUARDRAIL_STOP:
+                return _contract(
+                    turn["text"],
+                    sources=list(dict.fromkeys(c["source"] for c in retrieved if c.get("source"))),
+                    chunks=retrieved, steps=steps, guardrailIntervened=stop == _GUARDRAIL_STOP, **tokens)
+            raise HarnessCallError(f"unexpected stop reason '{stop}'")
+        raise HarnessCallError(f"no answer after {settings['max_iterations']} tool rounds")
+    finally:
+        _stop_session(settings["runtime_arn"], session_id)
+
+
+def run(event: dict) -> dict:
+    """Run a managed-agent request, failing over to the fallback model once."""
+    unsupported = unsupported_tools(event.get("useCaseConfig") or {})
+    if unsupported:
+        return _contract(error="managed-agent doesn't support these tools yet: " + ", ".join(unsupported))
+
+    settings = _settings()
+    request_id = event.get("requestId", "")
+    model_id = event.get("activeModel") or os.environ["BEDROCK_MODEL_ID"]
+    fallback = event.get("fallbackModel") or ""
+    try:
+        return _run_once(event, model_id, _session_id(request_id, 1), settings)
+    except HarnessCallError as exc:
+        if not exc.fails_over:
+            logger.error("managed_agent_failed model=%s error=%s", model_id, exc)
+            return _contract(error=str(exc))
+        _record_model_failure(model_id)
+        if not fallback or fallback == model_id:
+            return _contract(error=str(exc))
+        logger.warning("managed_agent_model_failover from=%s to=%s error=%s", model_id, fallback, exc)
+
+    try:
+        return _run_once(event, fallback, _session_id(request_id, 2), settings)
+    except HarnessCallError as exc:
+        if exc.fails_over:
+            _record_model_failure(fallback)
+        logger.error("managed_agent_failed model=%s error=%s", fallback, exc)
+        return _contract(error=str(exc))
