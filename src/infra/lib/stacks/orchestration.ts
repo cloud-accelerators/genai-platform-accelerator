@@ -890,13 +890,18 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_TIMEOUT_SECONDS", String(managedAgent.timeoutSeconds));
       agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "ManagedAgentHarness",
-        actions: ["bedrock-agentcore:InvokeHarness"],
+        // InvokeHarness is authorised as InvokeAgentRuntime on the harness
+        actions: ["bedrock-agentcore:InvokeHarness", "bedrock-agentcore:InvokeAgentRuntime"],
         resources: [managedAgentHarness.attrArn],
       }));
       agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "ManagedAgentStopSession",
         actions: ["bedrock-agentcore:StopRuntimeSession"],
-        resources: [managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn],
+        // Checked against the runtime's endpoint (.../runtime-endpoint/DEFAULT)
+        resources: [
+          managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn,
+          `${managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn}/runtime-endpoint/*`,
+        ],
       }));
       // The adapter counts a model's failures there, for the circuit check
       fo.costBudgetTable.grantWriteData(agentDispatcherFn);
