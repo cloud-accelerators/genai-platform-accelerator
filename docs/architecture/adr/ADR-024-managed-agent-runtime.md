@@ -1,7 +1,7 @@
 # ADR-024: Managed-Agent Runtime on AgentCore Harness
 
 **Date:** 19-11-2026  
-**Status:** Proposed  
+**Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-41 in the [requirements](../../requirements.md)
 
@@ -96,6 +96,16 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 - A `pipeline` step can use a `managed-agent` use case.
 - The optional UseCases stack gains an example `managed-agent` use case that answers from the sample HR policy, so every runtime still has one.
 - The harness role gets `bedrockModelResources(this, config)`, `ApplyGuardrail` on the account's guardrails (a use case can name any of them), Gateway invoke when the Gateway exists, and the log and trace permissions AgentCore needs. agent-dispatcher gets `InvokeHarness` on the harness and `StopRuntimeSession` on its runtime.
+
+### Built so far
+
+The runtime is built and checked on dev in eu-west-2 with the public network (20&#8209;11&#8209;2026). Three things differ from the design or were found on the way:
+
+- **Gateway tools aren't offered yet.** The registry refuses `gateway:` entries for a `managed-agent` use case, as it does `mcp:` ones, until the naming of a Gateway target's tools in `allowedTools` is tested.
+- **agent-dispatcher bundles its own boto3.** The Lambda runtime's is too old for `InvokeHarness`'s `runtimeUserId` and the model's `additionalParams`, which carry the guardrail.
+- **Permissions:** `InvokeHarness` is authorised as `bedrock-agentcore:InvokeAgentRuntime` on the harness, and `StopRuntimeSession` against the runtime's endpoint (`runtime-endpoint/DEFAULT`).
+
+Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU-hours, 0.054 GB-hours) per request, all cold starts.
 
 ## Consequences
 

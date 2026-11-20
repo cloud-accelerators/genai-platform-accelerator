@@ -21,6 +21,8 @@ Most of the bill is per question, and most of that is the AI models. With the de
 | Comprehend pre-validation | ~$0.0006 | Every question, cached or not |
 | Semantic cache lookup | Up to ~$0.0006 | Every question that doesn't continue a conversation. The lookup reads every entry in the cache table, up to 5,000, and DynamoDB charges for each one read, so the cost grows with the number of cached answers (24-hour lifetime) |
 
+A `managed-agent` use case also pays for its AgentCore Harness session: measured on dev at about $0.0007 a request (0.0022 vCPU-hours and 0.054 GB-hours, at about $0.0895 per vCPU-hour and $0.00945 per GB-hour; check the AgentCore pricing page for your Region). Its agent used about 750 tokens a request in the system tests. The harness costs nothing while no requests run.
+
 An answer from the semantic cache skips the model, the judge and Guardrails, so each cache hit saves about $0.015–0.03. The production examples below assume 40% of questions are answered from the cache.
 
 ## Dev / learning (S3 Vectors, low traffic, `public` or `vpc`)
