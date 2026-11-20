@@ -6,11 +6,14 @@ pytestmark = pytest.mark.example_use_cases
 
 EXAMPLES = {"hr-assistant": "simple-rag", "research-assistant": "strands",
             "hr-summarizer": "simple-rag", "hr-policy-with-summary": "pipeline",
-            "general-assistant": "strands"}
+            "general-assistant": "strands", "hr-policy-agent": "managed-agent"}
 
 
-def test_example_use_cases_are_registered(api):
+def test_example_use_cases_are_registered(api, deployment):
     status, body = api.call("GET", "/registry")
     assert status == 200, body
     registered = {u["useCaseId"]: u["runtime"] for u in body.get("useCases", [])}
-    assert {k: registered.get(k) for k in EXAMPLES} == EXAMPLES
+    # The managed-agent example is left out of a deployment without the harness
+    expected = {k: v for k, v in EXAMPLES.items()
+                if v != "managed-agent" or deployment.config.get("managedAgentRuntime", True)}
+    assert {k: registered.get(k) for k in expected} == expected

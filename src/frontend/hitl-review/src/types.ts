@@ -54,7 +54,7 @@ export interface Choices {
 }
 
 /** The runtimes a use case can run on. */
-export const RUNTIMES = ['simple-rag', 'strands', 'pipeline'] as const;
+export const RUNTIMES = ['simple-rag', 'strands', 'pipeline', 'managed-agent'] as const;
 
 /**
  * A use case from the registry. Callers who aren't administrators get only

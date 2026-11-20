@@ -43,6 +43,17 @@ def test_general_assistant_answers_on_agentcore_without_the_judge(api):
     assert result["judged"] is False and result["judgeScore"] is None, result
 
 
+def test_hr_policy_agent_answers_from_the_hr_policy_on_the_harness(api, deployment):
+    if deployment.config.get("managedAgentRuntime") is False:
+        pytest.skip("this deployment has no managed-agent runtime (managedAgentRuntime: false)")
+    # The managed-agent example searches the HR Assistant's documents through the
+    # platform's search tool and returns the passages it used
+    result = api.ask("hr-policy-agent", "How much is the home office allowance?")
+    assert result["status"] == "COMPLETED", result
+    assert _answered(result), result.get("answer")
+    assert result.get("sources"), result
+
+
 def test_hr_summarizer_answers_as_a_standalone_use_case(api):
     result = api.ask("hr-summarizer", CARRY_OVER)
     assert result["httpStatus"] == 200, result

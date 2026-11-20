@@ -3,7 +3,7 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Template } from 'aws-cdk-lib/assertions';
-import { MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
+import { ManagedAgentUseCase, MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
 import { accessAttributes, listingAttributes } from '../lib/constructs/use-case-registry-entry';
 import { TEST_ENV } from './fixtures/stack-builder';
 
@@ -224,5 +224,31 @@ describe('StrandsUseCase: tools per use case', () => {
     [['mcp:jira', 'mcp:jira'], /more than once/],
   ])('refuses allowedTools %j', (allowedTools, message) => {
     expect(() => agent({ allowedTools })).toThrow(message);
+  });
+});
+
+describe('ManagedAgentUseCase', () => {
+  const managed = () => {
+    const app = new cdk.App();
+    const stack = new cdk.Stack(app, 'TestManagedAgent', { env: TEST_ENV });
+    const registryTable = new dynamodb.Table(stack, 'Registry', {
+      partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+    });
+    new ManagedAgentUseCase(stack, 'Agent', {
+      useCaseId: 'policy-agent', displayName: 'Policy', description: 'd', allowedGroups: ['*'],
+      systemPrompt: 'p', knowledgeIndexName: 'hr-assistant', registryTable,
+    });
+    return Template.fromStack(stack);
+  };
+
+  it('registers a managed-agent use case with no tools, judge or human review, and no resources of its own', () => {
+    const t = managed();
+    const record = records(t)[0];
+    expect(record).toMatch(/runtime\\?":\{\\?"S\\?":\\?"managed-agent/);
+    expect(record).toMatch(/allowedTools\\?":\{\\?"L\\?":\[\]/);
+    expect(record).toMatch(/enableLlmJudge\\?":\{\\?"BOOL\\?":false/);
+    expect(record).toMatch(/enableHitlEscalation\\?":\{\\?"BOOL\\?":false/);
+    expect(record).toMatch(/knowledgeIndexName\\?":\{\\?"S\\?":\\?"hr-assistant/);
+    t.resourceCountIs('AWS::Lambda::Function', 1);   // only the registry custom resource's provider
   });
 });

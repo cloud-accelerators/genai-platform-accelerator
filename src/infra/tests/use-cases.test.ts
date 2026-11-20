@@ -104,7 +104,7 @@ describe('AcceleratorUseCasesStack', () => {
       // Otherwise deleting the stack leaves use cases registered, and active,
       // pointing at resources it removed
       const entries = Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'));
-      expect(entries).toHaveLength(5);
+      expect(entries).toHaveLength(6);
       for (const entry of entries) {
         const onDelete = JSON.stringify(entry.Properties.Delete);
         expect(onDelete).toContain('deleteItem');
@@ -118,14 +118,14 @@ describe('AcceleratorUseCasesStack', () => {
 
     it('uses the SDK built into Lambda rather than installing the latest from npm', () => {
       const entries = Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'));
-      expect(entries).toHaveLength(5);
+      expect(entries).toHaveLength(6);
       for (const entry of entries) {
         expect(entry.Properties.InstallLatestAwsSdk).toBe(false);
       }
     });
 
     it('creates no Bedrock Agent (the bedrock-agent runtime was removed, ADR-020)', () => {
-      template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
+      template.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 6);
       template.resourceCountIs('AWS::Bedrock::Agent', 0);
       template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
     });
@@ -171,6 +171,23 @@ describe('AcceleratorUseCasesStack', () => {
           }),
         },
       });
+    });
+  });
+
+  describe('HR policy agent (managed-agent)', () => {
+    const create = () => JSON.stringify(Object.entries(
+      template.findResources('Custom::AcceleratorUseCaseRegistry'),
+    ).find(([id]) => id.startsWith('HrPolicyAgent'))![1].Properties.Create);
+
+    it('registers a managed-agent use case on the HR Assistant\'s documents, with no tools', () => {
+      expect(create()).toMatch(/runtime\\?":\{\\?"S\\?":\\?"managed-agent/);
+      expect(create()).toMatch(/knowledgeIndexName\\?":\{\\?"S\\?":\\?"hr-assistant/);
+      expect(create()).toMatch(/allowedTools\\?":\{\\?"L\\?":\[\]/);
+    });
+
+    it('is left out when the deployment has no harness', () => {
+      const t = build({ ...mockConfig, managedAgentRuntime: false });
+      t.resourceCountIs('Custom::AcceleratorUseCaseRegistry', 5);
     });
   });
 
