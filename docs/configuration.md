@@ -616,3 +616,15 @@ To switch it off, do it in this order:
 2. Optionally, return the account to the default with `aws xray update-trace-segment-destination --region REGION --destination XRay`, if nothing else there uses Transaction Search.
 
 The other way round, the next Orchestration deploy fails on the trace delivery again while the flag is still `true`.
+
+## Managed-agent runtime
+
+Use cases registered with `runtime: "managed-agent"` run their agent on one AgentCore Harness shared by the whole deployment ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). Each request sets the use case's model, instructions and guardrail, so registering one creates no AWS resources. Its agent searches the use case's documents; Gateway and MCP tools aren't supported for it yet, so its `allowedTools` must be empty.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `managedAgentRuntime` | boolean | `true` | Global only (infra) | Deploy the harness. Set `false` in a Region without AgentCore Harness; the registry then refuses `runtime: "managed-agent"` |
+| `managedAgentMaxIterations` | number | `10` | Global only (infra) | The most tool rounds a request may take, 1–50. A request that needs more fails rather than answering |
+| `managedAgentTimeoutSeconds` | number | `300` | Global only (infra) | The longest a request may run, in seconds, 30–840 |
+
+The harness runs on the same network as the Strands agent: in the VPC with `serviceNetwork: "vpc"` and `agentcoreInVpc: true`, otherwise on AgentCore's public network. In the VPC it needs egress, such as a NAT.

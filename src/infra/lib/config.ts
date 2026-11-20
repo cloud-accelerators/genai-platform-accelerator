@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 /** Runtime that serves a use case. */
-export type RuntimeType = "simple-rag" | "strands" | "pipeline";
+export type RuntimeType = "simple-rag" | "strands" | "pipeline" | "managed-agent";
 /** How ingestion splits documents into chunks. */
 export type ChunkStrategy = "fixed" | "semantic" | "hierarchical";
 
@@ -406,6 +406,22 @@ export interface AcceleratorConfig {
    */
   agentcoreTracingEnabled?: boolean;
 
+  /**
+   * Deploy the managed-agent runtime: one AgentCore Harness that runs the agents of
+   * use cases registered with `runtime: "managed-agent"`. Default `true`. Set `false`
+   * in a Region without AgentCore Harness; the registry then refuses the runtime.
+   */
+  managedAgentRuntime?: boolean;
+  /**
+   * The most tool rounds a managed-agent request may take before it fails, 1–50.
+   * Default 10.
+   */
+  managedAgentMaxIterations?: number;
+  /**
+   * The longest a managed-agent request may run, in seconds, 30–840. Default 300.
+   */
+  managedAgentTimeoutSeconds?: number;
+
   // Alerting
   /** Email address for CloudWatch alarm notifications. */
   alarmEmailAddress: string;
@@ -422,6 +438,7 @@ export function loadConfig(env: string): AcceleratorConfig {
   const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
   checkNoQuotedBooleans(config);
   checkGatewaySettings(config);
+  managedAgentSettings(config);
   checkAccessSettings(config);
   checkAllowedModels(config);
   checkEmbeddingModel(config);
@@ -444,6 +461,38 @@ export function checkRemovedSettings(config: object): void {
       throw new Error(`${name} was removed from env.<env>.json: ${replacement}`);
     }
   }
+}
+
+/** The managed-agent runtime's settings, with their defaults. */
+export interface ManagedAgentSettings {
+  /** Whether the deployment has the runtime. */
+  enabled: boolean;
+  /** The most tool rounds a request may take. */
+  maxIterations: number;
+  /** The longest a request may run, in seconds. */
+  timeoutSeconds: number;
+}
+
+/**
+ * The managed-agent runtime's settings, with their defaults. Throws if a limit is
+ * not a whole number in its range; the timeout stays under the 15-minute Lambda
+ * limit of agent-dispatcher, which runs the requests.
+ */
+export function managedAgentSettings(
+  config: Pick<AcceleratorConfig, "managedAgentRuntime" | "managedAgentMaxIterations" | "managedAgentTimeoutSeconds">,
+): ManagedAgentSettings {
+  const whole = (name: string, value: unknown, fallback: number, min: number, max: number): number => {
+    if (value === undefined) return fallback;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+      throw new Error(`${name} must be a whole number from ${min} to ${max}. Got ${JSON.stringify(value)}`);
+    }
+    return value;
+  };
+  return {
+    enabled: config.managedAgentRuntime ?? true,
+    maxIterations: whole("managedAgentMaxIterations", config.managedAgentMaxIterations, 10, 1, 50),
+    timeoutSeconds: whole("managedAgentTimeoutSeconds", config.managedAgentTimeoutSeconds, 300, 30, 840),
+  };
 }
 
 /**
