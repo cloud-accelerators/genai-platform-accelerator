@@ -1178,3 +1178,63 @@ describe('AcceleratorOrchestrationStack: tool sources for allowedTools', () => {
     expect(statements(build()).find((st) => st.Sid === 'ListGatewayTargets')).toBeUndefined();
   });
 });
+
+describe('managed-agent runtime (AgentCore Harness)', () => {
+  const fnEnv = (t: Template, name: string) =>
+    Object.values(t.findResources('AWS::Lambda::Function', { Properties: { FunctionName: name } }))[0]
+      .Properties.Environment.Variables;
+  let template: Template;
+  beforeAll(() => { template = build(); });
+
+  it('creates one harness with no tools allowed, memory off and a 60-second idle timeout', () => {
+    template.resourceCountIs('AWS::BedrockAgentCore::Harness', 1);
+    template.hasResourceProperties('AWS::BedrockAgentCore::Harness', {
+      HarnessName: 'accelerator_managed_agent',
+      AllowedTools: [],
+      MaxIterations: 10,
+      TimeoutSeconds: 300,
+      Memory: { Disabled: {} },
+      Environment: { AgentCoreRuntimeEnvironment: Match.objectLike({
+        LifecycleConfiguration: { IdleRuntimeSessionTimeout: 60 },
+      }) },
+    });
+  });
+
+  it('runs the harness on the public network with agentcoreInVpc false or serviceNetwork public', () => {
+    for (const t of [build({ agentcoreInVpc: false }), build({ serviceNetwork: 'public' })]) {
+      t.hasResourceProperties('AWS::BedrockAgentCore::Harness', {
+        Environment: { AgentCoreRuntimeEnvironment: Match.objectLike({
+          NetworkConfiguration: { NetworkMode: 'PUBLIC' },
+        }) },
+      });
+    }
+  });
+
+  it('gives agent-dispatcher the harness, its runtime and the limits', () => {
+    const env = fnEnv(template, 'accelerator-agent-dispatcher');
+    expect(env.MANAGED_AGENT_HARNESS_ARN).toBeDefined();
+    expect(env.MANAGED_AGENT_RUNTIME_ARN).toBeDefined();
+    expect(env.MANAGED_AGENT_MAX_ITERATIONS).toBe('10');
+    expect(env.MANAGED_AGENT_TIMEOUT_SECONDS).toBe('300');
+    expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).toContain('bedrock-agentcore:InvokeHarness');
+    expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).toContain('bedrock-agentcore:StopRuntimeSession');
+  });
+
+  it('tells the registry the runtime is deployed, and the pipeline where agent-dispatcher is', () => {
+    expect(fnEnv(template, 'accelerator-use-case-registry').MANAGED_AGENT_RUNTIME).toBe('true');
+    expect(fnEnv(template, 'accelerator-pipeline-executor').AGENT_DISPATCHER_FN).toBe('accelerator-agent-dispatcher');
+  });
+
+  it('leaves the harness out with managedAgentRuntime false', () => {
+    const t = build({ managedAgentRuntime: false });
+    t.resourceCountIs('AWS::BedrockAgentCore::Harness', 0);
+    expect(fnEnv(t, 'accelerator-use-case-registry').MANAGED_AGENT_RUNTIME).toBe('false');
+    expect(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_HARNESS_ARN).toBeUndefined();
+  });
+
+  it('passes the deployment\'s limits to the harness and agent-dispatcher', () => {
+    const t = build({ managedAgentMaxIterations: 5, managedAgentTimeoutSeconds: 120 });
+    t.hasResourceProperties('AWS::BedrockAgentCore::Harness', { MaxIterations: 5, TimeoutSeconds: 120 });
+    expect(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_TIMEOUT_SECONDS).toBe('120');
+  });
+});

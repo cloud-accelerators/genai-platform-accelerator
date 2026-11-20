@@ -14,7 +14,8 @@ Pipeline definition (from useCaseConfig["pipeline"]):
 Each step runs on its use case's runtime: simple-rag and a strands use case with
 its own agent Lambda (strandsAgentFunctionName) through their runtime Lambdas, and
 any other strands use case in the shared Strands container on AgentCore Runtime,
-as the agent dispatcher runs it when the use case is asked directly.
+as the agent dispatcher runs it when the use case is asked directly. A managed-agent
+step runs through agent-dispatcher, which calls the deployment's AgentCore Harness.
 
 Each step runs with its own settings, as if it were asked directly: its model,
 fallback model, answer length, guardrail and passages retrieved come from its
@@ -54,6 +55,8 @@ _lambda_client = get_runtime_lambda_client()
 RUNTIME_FN_MAP = {
     "simple-rag": os.environ["SIMPLE_RAG_FN"],
     "strands":    os.environ["STRANDS_FN"],
+    # managed-agent runs in agent-dispatcher, which holds its AgentCore Harness adapter
+    "managed-agent": os.environ.get("AGENT_DISPATCHER_FN", ""),
 }
 
 # The shared Strands container, for strands steps without their own agent Lambda

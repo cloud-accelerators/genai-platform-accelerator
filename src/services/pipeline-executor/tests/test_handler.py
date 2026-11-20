@@ -473,3 +473,37 @@ def test_an_operator_override_applies_to_each_step(monkeypatch):
     first, second = _payloads_for(uc_items, modelFlags={"modelOverrides": {"eu.default-model": "eu.replacement"}})
     assert first["activeModel"] == "eu.replacement"
     assert second["activeModel"] == "eu.cheap"
+
+
+# ── managed-agent steps ───────────────────────────────────────────────────────
+
+def _run_managed_agent_step(monkeypatch, dispatcher_fn):
+    if dispatcher_fn:
+        monkeypatch.setenv("AGENT_DISPATCHER_FN", dispatcher_fn)
+    else:
+        monkeypatch.delenv("AGENT_DISPATCHER_FN", raising=False)
+    import handler
+    calls = []
+    monkeypatch.setattr("handler._invoke_step_runtime",
+                        lambda fn, payload: calls.append((fn, payload)) or _step_result("agent answer", ["kb.txt"]))
+    uc_items = {"hr-agent": _uc_item("hr-agent", runtime="managed-agent")}
+    event = _base_event(useCaseConfig={
+        "pipeline": [{"stepId": "s1", "useCaseId": "hr-agent", "description": "step"}],
+    })
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)):
+        return handler.handler(event, _ctx()), calls
+
+
+def test_managed_agent_step_runs_through_agent_dispatcher(monkeypatch):
+    result, calls = _run_managed_agent_step(monkeypatch, "accelerator-agent-dispatcher")
+    assert "error" not in result, result
+    assert result["answer"] == "agent answer"
+    fn, payload = calls[0]
+    assert fn == "accelerator-agent-dispatcher"
+    assert payload["runtime"] == "managed-agent" and payload["useCaseId"] == "hr-agent"
+
+
+def test_managed_agent_step_without_dispatcher_is_unsupported(monkeypatch):
+    result, calls = _run_managed_agent_step(monkeypatch, None)
+    assert calls == []
+    assert "managed-agent" in result["error"]

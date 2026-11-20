@@ -25,7 +25,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId } from "../config";
+import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, managedAgentSettings } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -623,6 +623,72 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       }));
     }
 
+    // ── AgentCore Harness: the managed-agent runtime (ADR-024) ───────────────
+    // One harness for the whole deployment. agent-dispatcher sets the use case's
+    // model, instructions, guardrail and tools on every call, so the values here
+    // are only placeholders, and no tool is allowed unless a call names it.
+    const managedAgent = managedAgentSettings(config);
+    let managedAgentHarness: agentcore.CfnHarness | undefined;
+    if (managedAgent.enabled) {
+      const harnessRole = new iam.Role(this, "ManagedAgentHarnessRole", {
+        roleName: names.name("managed-agent-harness"),
+        assumedBy: new iam.ServicePrincipal("bedrock-agentcore.amazonaws.com"),
+      });
+      harnessRole.addToPolicy(new iam.PolicyStatement({
+        sid: "BedrockInvoke",
+        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+        resources: bedrockModelResources(this, config),
+      }));
+      // A use case can name any of the account's guardrails
+      harnessRole.addToPolicy(new iam.PolicyStatement({
+        sid: "ApplyGuardrails",
+        actions: ["bedrock:ApplyGuardrail"],
+        resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:guardrail/*`],
+      }));
+      // Its hidden AgentCore Runtime's logs, traces and metrics
+      harnessRole.addToPolicy(new iam.PolicyStatement({
+        sid: "RuntimeLogs",
+        actions: ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
+        resources: [`arn:${partitionOf(this)}:logs:${this.region}:${this.account}:log-group:/aws/bedrock-agentcore/runtimes/*`],
+      }));
+      harnessRole.addToPolicy(new iam.PolicyStatement({
+        sid: "RuntimeTraces",
+        actions: ["xray:PutTraceSegments", "xray:PutTelemetryRecords"],
+        resources: ["*"],
+      }));
+      harnessRole.addToPolicy(new iam.PolicyStatement({
+        sid: "RuntimeMetrics",
+        actions: ["cloudwatch:PutMetricData"],
+        resources: ["*"],
+        conditions: { StringEquals: { "cloudwatch:namespace": "bedrock-agentcore" } },
+      }));
+      const inVpc = fo.vpc && fo.agentcoreSg && (config.agentcoreInVpc ?? true);
+      managedAgentHarness = new agentcore.CfnHarness(this, "ManagedAgentHarness", {
+        harnessName: names.underscored("managed_agent"),
+        executionRoleArn: harnessRole.roleArn,
+        model: { bedrockModelConfig: { modelId: config.bedrockModelId } },
+        systemPrompt: [{ text: "You are an assistant. Follow the instructions given with each request." }],
+        allowedTools: [],
+        maxIterations: managedAgent.maxIterations,
+        timeoutSeconds: managedAgent.timeoutSeconds,
+        // The platform keeps conversations and long-term memory itself (ADR-024)
+        memory: { disabled: {} },
+        environment: { agentCoreRuntimeEnvironment: {
+          // Sessions end with each request; this only catches one left open
+          lifecycleConfiguration: { idleRuntimeSessionTimeout: 60 },
+          // The Strands runtime's network, and its security group
+          networkConfiguration: inVpc
+            ? { networkMode: "VPC", networkModeConfig: {
+              subnets: fo.vpc!.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }).subnetIds,
+              securityGroups: [fo.agentcoreSg!.securityGroupId],
+            } }
+            : { networkMode: "PUBLIC" },
+        } },
+      });
+      managedAgentHarness.node.addDependency(harnessRole);
+    }
+    useCaseRegistryFn.addEnvironment("MANAGED_AGENT_RUNTIME", String(managedAgent.enabled));
+
     // ── Lambda: Runtime Router (replaces old orchestrator) ───────────────────
     const runtimeRouterFn = new AcceleratorFunction(this, "RuntimeRouterFn", {
       ...vpcLambdaDefaults,
@@ -797,7 +863,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: names.name("agent-dispatcher"),
       timeout: cdk.Duration.minutes(12),
       memorySize: 1024,
-      code: serviceCode("../services/agent-dispatcher"),
+      // Its own boto3: the Lambda runtime's is too old for InvokeHarness's runtimeUserId
+      // and the model's additionalParams, which carry the guardrail (ADR-024)
+      code: serviceCode("../services/agent-dispatcher", {
+        bundling: {
+          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+          command: ["bash", "-c",
+            "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
+          ],
+        },
+      }),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -805,8 +880,32 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         RUNTIME_STRANDS_FN:         runtimeStrandsFn.functionName,
         RUNTIME_STRANDS_RUNTIME_ARN: strandsAgentcoreRuntime.agentRuntimeArn,
       },
-      description: "SFN task: dispatches async agent executions to strands and pipeline runtimes",
+      description: "SFN task: dispatches async agent executions to strands, managed-agent and pipeline runtimes",
     });
+    if (managedAgentHarness) {
+      agentDispatcherFn.addEnvironment("MANAGED_AGENT_HARNESS_ARN", managedAgentHarness.attrArn);
+      agentDispatcherFn.addEnvironment("MANAGED_AGENT_RUNTIME_ARN",
+        managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn);
+      agentDispatcherFn.addEnvironment("MANAGED_AGENT_MAX_ITERATIONS", String(managedAgent.maxIterations));
+      agentDispatcherFn.addEnvironment("MANAGED_AGENT_TIMEOUT_SECONDS", String(managedAgent.timeoutSeconds));
+      agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "ManagedAgentHarness",
+        // InvokeHarness is authorised as InvokeAgentRuntime on the harness
+        actions: ["bedrock-agentcore:InvokeHarness", "bedrock-agentcore:InvokeAgentRuntime"],
+        resources: [managedAgentHarness.attrArn],
+      }));
+      agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "ManagedAgentStopSession",
+        actions: ["bedrock-agentcore:StopRuntimeSession"],
+        // Checked against the runtime's endpoint (.../runtime-endpoint/DEFAULT)
+        resources: [
+          managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn,
+          `${managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn}/runtime-endpoint/*`,
+        ],
+      }));
+      // The adapter counts a model's failures there, for the circuit check
+      fo.costBudgetTable.grantWriteData(agentDispatcherFn);
+    }
     fo.metricsTable.grantReadWriteData(agentDispatcherFn);
     asyncResultsTable.grantReadWriteData(agentDispatcherFn);
     agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
@@ -1390,6 +1489,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // Wire pipeline-executor into agent-dispatcher
     agentDispatcherFn.addEnvironment("PIPELINE_EXECUTOR_FN", pipelineExecutorFn.functionName);
+    // A managed-agent step runs through agent-dispatcher, which holds the harness adapter
+    // By name, not a reference: agent-dispatcher already refers to pipeline-executor
+    pipelineExecutorFn.addEnvironment("AGENT_DISPATCHER_FN", names.name("agent-dispatcher"));
 
     // ── Wire SFN ARNs into Lambda environments ────────────────────────────────
     // Done post-construction to break CDK circular-reference cycles.

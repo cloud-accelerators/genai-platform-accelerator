@@ -36,7 +36,7 @@ Use-case schema stored in DynamoDB:
     "description":              "Answers questions about HR policies and annual leave",
     "category":                 "HR",                    # grouping tag e.g. HR/Finance/Legal
     "tags":                     ["hr", "policies"],      # optional free-form tags
-    "runtime":                  "simple-rag" | "strands" | "pipeline",
+    "runtime":                  "simple-rag" | "strands" | "pipeline" | "managed-agent",
     "allowedGroups":            ["hr-staff"],            # required: who may ask it; ["*"] = every signed-in caller
     "allowedTools":             ["gateway:hr-records"],  # required for an agent in the shared Strands container:
                                                          # "gateway:<target>", "mcp:<server>"; ["*"] = every tool
@@ -120,7 +120,14 @@ from utils import (
     tracer,
 )
 
-VALID_RUNTIMES = {"simple-rag", "strands", "pipeline"}
+VALID_RUNTIMES = {"simple-rag", "strands", "pipeline", "managed-agent"}
+
+# The agent runtime on the deployment's AgentCore Harness (ADR-024)
+MANAGED_AGENT = "managed-agent"
+_MANAGED_AGENT_OFF = ("runtime managed-agent isn't available in this deployment: "
+                      "managedAgentRuntime is off")
+_MANAGED_AGENT_TOOLS = ("allowedTools must be empty for a managed-agent use case: its agent searches "
+                        "the use case's documents, and Gateway and MCP tools aren't supported for it yet")
 
 CHUNK_STRATEGIES = ("fixed", "semantic", "hierarchical")
 
@@ -204,6 +211,17 @@ def _allowed_tools(value) -> str | None:
 def runs_in_container(use_case: dict) -> bool:
     """Whether the use case's agent runs in the shared Strands container, where allowedTools applies."""
     return use_case.get("runtime") == "strands" and not use_case.get("strandsAgentFunctionName")
+
+
+def managed_agent_problem(use_case: dict) -> str | None:
+    """Why this deployment can't run the use case on the managed-agent runtime, if it can't."""
+    if use_case.get("runtime") != MANAGED_AGENT:
+        return None
+    if os.environ.get("MANAGED_AGENT_RUNTIME") != "true":
+        return _MANAGED_AGENT_OFF
+    if use_case.get("allowedTools"):
+        return _MANAGED_AGENT_TOOLS
+    return None
 
 
 def _chunk_strategy(value) -> str | None:
@@ -699,6 +717,8 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
                f'or ["{EVERY_CALLER}"] for every signed-in caller')
     if not err and runs_in_container(body) and "allowedTools" not in body:
         err = _TOOLS_REQUIRED
+    if not err:
+        err = managed_agent_problem(body)
     if not err and "allowedTools" in body:
         err = _check_tool_sources(body["allowedTools"])
     if not err:
@@ -780,6 +800,13 @@ def _needs_tools_now(use_case_id: str, body: dict) -> str | None:
     return _TOOLS_REQUIRED if runs_in_container(after) else None
 
 
+def _managed_agent_after(use_case_id: str, body: dict) -> str | None:
+    """Check a change that makes, or keeps, the use case a managed-agent one."""
+    current = _table().get_item(Key={"useCaseId": use_case_id}).get("Item") or {}
+    after = {k: v for k, v in {**current, **body}.items() if v is not None}
+    return managed_agent_problem(after)
+
+
 @tracer.capture_method
 def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None = None) -> dict:
     """Change the settings in body; a setting set to null is removed, so the deployment's value applies again."""
@@ -800,6 +827,9 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
             err = "pipeline must be a non-empty list of {stepId, useCaseId, description}"
         else:
             err = _validate_step_shape(steps, use_case_id) or _check_steps_registered(steps)
+    # Before the tool names are checked, so a managed-agent use case is told it takes no tools
+    if not err and ("runtime" in body or "allowedTools" in body):
+        err = _managed_agent_after(use_case_id, body)
     if not err and "allowedTools" in given:
         err = _check_tool_sources(given["allowedTools"])
     if not err:

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, managedAgentSettings, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -304,5 +304,27 @@ describe('checkAccessSettings', () => {
     expect(() => checkAccessSettings({
       principalGroups: { 'arn:aws:iam::111122223333:role/ci-deployer': ['admins'] },
     })).not.toThrow();
+  });
+});
+
+describe('managedAgentSettings', () => {
+  it('defaults to on, 10 tool rounds and 300 seconds', () => {
+    expect(managedAgentSettings({})).toEqual({ enabled: true, maxIterations: 10, timeoutSeconds: 300 });
+  });
+
+  it('takes the deployment\'s values', () => {
+    expect(managedAgentSettings({
+      managedAgentRuntime: false, managedAgentMaxIterations: 50, managedAgentTimeoutSeconds: 330,
+    })).toEqual({ enabled: false, maxIterations: 50, timeoutSeconds: 330 });
+  });
+
+  it.each([0, 51, 2.5, '10'])('refuses managedAgentMaxIterations %p', (value) => {
+    expect(() => managedAgentSettings({ managedAgentMaxIterations: value as any }))
+      .toThrow(/managedAgentMaxIterations must be a whole number from 1 to 50/);
+  });
+
+  it.each([29, 331, '300'])('refuses managedAgentTimeoutSeconds %p', (value) => {
+    expect(() => managedAgentSettings({ managedAgentTimeoutSeconds: value as any }))
+      .toThrow(/managedAgentTimeoutSeconds must be a whole number from 30 to 330/);
   });
 });

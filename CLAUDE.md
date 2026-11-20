@@ -5,7 +5,7 @@
 ### What this project adds
 
 **Claude Code owns additionally:**
-- Runtime strategy pattern changes — `simple-rag`, `strands`, `pipeline` runtimes and the router that selects between them
+- Runtime strategy pattern changes — `simple-rag`, `strands`, `pipeline`, `managed-agent` runtimes and the router that selects between them
 - Semantic cache namespace design and embedding model changes
 - AgentCore Memory / Identity integration (Strands runtime)
 
@@ -45,7 +45,7 @@ src/
     foundation.ts         S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
     security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
     knowledge.ts          RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
-    orchestration.ts      REST API + routes, runtime router, 3 runtimes, registry, ingestion, eval
+    orchestration.ts      REST API + routes, runtime router, 4 runtimes (incl. the managed-agent AgentCore Harness), registry, ingestion, eval
     observability.ts      CloudWatch dashboard (platform-health), alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
     use-cases.ts          Example use cases — at least one per runtime; skip or customise for prod
 
@@ -72,7 +72,7 @@ src/
   services/evaluation/             RAGAS-style nightly quality scoring
   services/example-gateway-tool/   get_office_hours tool behind the example AgentCore Gateway (exampleGateway: true; dev and test)
   services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
-  services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution
+  services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution; managed_agent.py runs managed-agent requests on the AgentCore Harness
   services/async-postprocessor/    SFN PostProcess task — writes result to genai-accelerator-async-results
   services/query-status/           GET /query/{requestId} — polls genai-accelerator-async-results for async responses
   services/agent-failure-handler/  SFN catch state — writes FAILED to genai-accelerator-async-results, pushes to WebSocket
@@ -113,7 +113,7 @@ POST /query?useCaseId=hr-assistant
           → semantic-cache store
           → audit log (DynamoDB metrics table)
           → return {requestId, answer, sources, judgeScore, sessionId}
-      → strands / pipeline runtime (ASYNC — returns 202 immediately)
+      → strands / pipeline / managed-agent runtime (ASYNC — returns 202 immediately)
           → genai-accelerator-agent-execution SFN: agent-dispatcher → async-postprocessor
           → result written to genai-accelerator-async-results (TTL 24h)
           → WebSocket push (if connectionId in request) OR client polls GET /query/{requestId} until result ready

@@ -7,7 +7,7 @@ Runs the shared request pipeline, then dispatches to the use case's runtime:
   - Context: use-case registry lookup, the caller's own session (a new one per
     conversation), conversation memory (ConversationStore),
     semantic cache lookup
-  - Dispatch: simple-rag runs synchronously; strands and pipeline start the agent execution Step Functions workflow and return 202
+  - Dispatch: simple-rag runs synchronously; strands, pipeline and managed-agent start the agent execution Step Functions workflow and return 202
   - After a sync answer: LLM-as-Judge, HITL escalation below the confidence
     threshold, cache write, audit log. A guardrail block skips the judge, HITL,
     cache and conversation history, and is recorded in the audit log
@@ -78,7 +78,10 @@ RUNTIME_FN_MAP = {
 # via the Agent Execution SFN. Client polls GET /query/{requestId} for the result.
 # pipeline is async-only: agent-dispatcher invokes pipeline-executor inside the SFN,
 # so it has no Lambda in RUNTIME_FN_MAP and no sync fallback.
-ASYNC_RUNTIMES = {"strands", "pipeline"}
+ASYNC_RUNTIMES = {"strands", "pipeline", "managed-agent"}
+
+# Agent runtimes that add the user's long-term memories to the agent's instructions
+MEMORY_RUNTIMES = {"strands", "managed-agent"}
 
 
 def _invoke(fn_name: str, payload: dict) -> dict:
@@ -503,8 +506,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
         if runtime not in all_runtimes:
             return error(f"Unknown runtime: {runtime}", 500)
 
-        # A strands agent shapes its answer with the user's long-term memories
-        personalised = bool(long_term_memories) and runtime == "strands"
+        # An agent shapes its answer with the user's long-term memories
+        personalised = bool(long_term_memories) and runtime in MEMORY_RUNTIMES
         if personalised and use_cache:
             metrics.add_metric("CacheSkippedPersonalised", MetricUnit.Count, 1)
             logger.info("cache_store_skipped_personalised", extra=dict(memories=len(long_term_memories)))
@@ -544,7 +547,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             # Whether the post-processor may store the answer. Not an answer
             # shaped by the user's long-term memories: the cache is shared by
             # everyone who asks the use case, so it would hand one person's
-            # circumstances to another. Only strands uses the memories.
+            # circumstances to another. Only the MEMORY_RUNTIMES use the memories.
             "useCache":               use_cache and not personalised,
             "similarityThreshold":    flags["similarityThreshold"],
             "startedAt":              started_at,
@@ -557,7 +560,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                                              if name in global_flags}
 
         # ── 7a. Async path — agent runtimes ──────────────────────────────────
-        # strands and pipeline can take longer than the 29-second
+        # strands, pipeline and managed-agent can take longer than the 29-second
         # API GW integration timeout. Start the Agent Execution SFN and return 202.
         # The async-postprocessor SFN task handles judge/cache/audit/result.
         if runtime in ASYNC_RUNTIMES:
