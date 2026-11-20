@@ -314,8 +314,8 @@ describe('managedAgentSettings', () => {
 
   it('takes the deployment\'s values', () => {
     expect(managedAgentSettings({
-      managedAgentRuntime: false, managedAgentMaxIterations: 50, managedAgentTimeoutSeconds: 840,
-    })).toEqual({ enabled: false, maxIterations: 50, timeoutSeconds: 840 });
+      managedAgentRuntime: false, managedAgentMaxIterations: 50, managedAgentTimeoutSeconds: 330,
+    })).toEqual({ enabled: false, maxIterations: 50, timeoutSeconds: 330 });
   });
 
   it.each([0, 51, 2.5, '10'])('refuses managedAgentMaxIterations %p', (value) => {
@@ -323,8 +323,8 @@ describe('managedAgentSettings', () => {
       .toThrow(/managedAgentMaxIterations must be a whole number from 1 to 50/);
   });
 
-  it.each([29, 841, '300'])('refuses managedAgentTimeoutSeconds %p', (value) => {
+  it.each([29, 331, '300'])('refuses managedAgentTimeoutSeconds %p', (value) => {
     expect(() => managedAgentSettings({ managedAgentTimeoutSeconds: value as any }))
-      .toThrow(/managedAgentTimeoutSeconds must be a whole number from 30 to 840/);
+      .toThrow(/managedAgentTimeoutSeconds must be a whole number from 30 to 330/);
   });
 });

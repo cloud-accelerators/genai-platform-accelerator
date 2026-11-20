@@ -418,7 +418,7 @@ export interface AcceleratorConfig {
    */
   managedAgentMaxIterations?: number;
   /**
-   * The longest a managed-agent request may run, in seconds, 30–840. Default 300.
+   * The longest a managed-agent request may run, in seconds, 30–330. Default 300.
    */
   managedAgentTimeoutSeconds?: number;
 
@@ -475,8 +475,8 @@ export interface ManagedAgentSettings {
 
 /**
  * The managed-agent runtime's settings, with their defaults. Throws if a limit is
- * not a whole number in its range; the timeout stays under the 15-minute Lambda
- * limit of agent-dispatcher, which runs the requests.
+ * not a whole number in its range. The timeout is at most 330 seconds so that a
+ * request and its retry on the fallback model fit in agent-dispatcher's 12 minutes.
  */
 export function managedAgentSettings(
   config: Pick<AcceleratorConfig, "managedAgentRuntime" | "managedAgentMaxIterations" | "managedAgentTimeoutSeconds">,
@@ -491,7 +491,7 @@ export function managedAgentSettings(
   return {
     enabled: config.managedAgentRuntime ?? true,
     maxIterations: whole("managedAgentMaxIterations", config.managedAgentMaxIterations, 10, 1, 50),
-    timeoutSeconds: whole("managedAgentTimeoutSeconds", config.managedAgentTimeoutSeconds, 300, 30, 840),
+    timeoutSeconds: whole("managedAgentTimeoutSeconds", config.managedAgentTimeoutSeconds, 300, 30, 330),
   };
 }
 
