@@ -22,7 +22,7 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 |---|---|---|
 | **Entry and sign-in** | One REST and WebSocket API for every assistant, behind AWS WAF, with sign-in through Cognito (with MFA) or your own identity provider, or IAM and API keys for other systems. Answers can stream over the WebSocket as they're written | Only approved people and systems can reach any assistant, and there's one front door to secure and monitor instead of one per assistant |
 | **Runtime router** | For every request: a check against the user's and the assistant's daily token budget, a semantic cache that answers repeated questions, and the registry that holds each assistant's settings | Spend is capped before any AI model is called, repeated questions cost almost nothing, and a new assistant is a registration through the API, with no code or redeploy |
-| **Runtimes** | Three ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers and AgentCore Gateway tools) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
+| **Runtimes** | Four ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers and AgentCore Gateway tools), a managed agent (an agent defined only by settings, run on AgentCore Harness, that searches your documents) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
 | **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF, Word, HTML and CSV files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), and AgentCore Memory for conversations | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation |
 | **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores answers from documents against their sources, and human review for low-scoring answers | Wrong or unsafe answers are caught before users see them, and experts' corrections are fed back into the assistant's knowledge |
 | **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation of the AI model's answers against a golden dataset ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style or Bedrock Model Evaluation), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can see what each assistant costs and how its answers are judged, notice when the model's answers get worse, and show who asked what |
@@ -76,7 +76,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 **Building on it**
 - [API reference](docs/api-reference.md): every endpoint's request and response, async answers, conversations, human review, and every field a use case can have
-- [Choosing a runtime](docs/guides/choosing-a-runtime.md): `simple-rag`, `strands` and `pipeline` compared, and when to use each
+- [Choosing a runtime](docs/guides/choosing-a-runtime.md): `simple-rag`, `strands`, `managed-agent` and `pipeline` compared, and when to use each
 - [Building use cases](docs/guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
 - [Example frontends](docs/guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
 - [Example use cases](docs/examples/README.md): one per runtime, with a sample HR policy
@@ -300,7 +300,7 @@ aws-genai-accelerator/
 │   │   └── sample-documents/        ← Sample HR policy the examples and system tests upload
 │   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
 │   ├── guides/building-use-cases.md ← Building each runtime, CDK constructs, WebSocket, judge, prompts
-│   ├── guides/choosing-a-runtime.md ← simple-rag, strands and pipeline compared, and when to use each
+│   ├── guides/choosing-a-runtime.md ← simple-rag, strands, managed-agent and pipeline compared, and when to use each
 │   ├── guides/deployment.md         ← Account settings, stack order, post-deploy steps, full teardown
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
 │   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
@@ -346,7 +346,7 @@ aws-genai-accelerator/
     ├── tests/                       ← Tests against a deployed environment (pytest): system/ (api, runtimes, knowledge, checks, operations, network, use_cases) and optional load/
     │
     └── services/
-        ├── agent-dispatcher/        ← SFN task: dispatches to the strands or pipeline runtime
+        ├── agent-dispatcher/        ← SFN task: dispatches to the strands, managed-agent or pipeline runtime
         ├── agent-failure-handler/   ← SFN catch: writes FAILED to asyncResultsTable + WebSocket push
         ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch

@@ -1,12 +1,14 @@
 # Choosing a Runtime
 
-The Accelerator supports three runtimes, selected per use case via the `runtime` field in the use-case registry. The router does not care which runtime runs — it applies the same circuit-breaker, cost-enforcer, pre-validation, and semantic cache checks before handing off.
+The Accelerator supports four runtimes, selected per use case via the `runtime` field in the use-case registry. The router does not care which runtime runs — it applies the same circuit-breaker, cost-enforcer, pre-validation, and semantic cache checks before handing off.
 
-> The `bedrock-agent` runtime, which delegated to an Amazon Bedrock Agent, was removed because Bedrock Agents Classic is in maintenance mode ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Build agents as `strands` use cases.
+> The `bedrock-agent` runtime, which delegated to an Amazon Bedrock Agent, was removed because Bedrock Agents Classic is in maintenance mode ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Build agents as `managed-agent` use cases, defined only by settings, or as `strands` use cases when they need code or tools of their own.
 
 ---
 
 ## At a glance
+
+The table compares `simple-rag`, `strands` and `pipeline`. [`managed-agent`](#managed-agent) is compared with `strands` in its own section.
 
 | | `simple-rag` | `strands` | `pipeline` |
 |---|---|---|---|
@@ -47,7 +49,9 @@ flowchart TD
     P -->|No| B{"Needs persistent memory\nacross sessions?"}
     B -->|Yes| STRANDS["strands\n— AgentCore Memory\n— WorkloadIdentity\n— custom Python tools"]
     B -->|No| D{"Needs multi-step\ntool use or\nopen-ended reasoning?"}
-    D -->|Yes| STRANDS
+    D -->|Yes| M{"Needs code, tools\nor MCP servers\nof its own?"}
+    M -->|Yes| STRANDS
+    M -->|No| MANAGED["managed-agent\n— settings only, no code\n— searches its documents\n— runs on AgentCore Harness"]
     D -->|No| SR["simple-rag\n— fastest path\n— Accelerator-owned RAG\n— synchronous response"]
 ```
 
@@ -136,6 +140,42 @@ runtime-router → SFN StartExecution → 202
 
 ---
 
+## managed-agent
+
+An agent defined entirely by its registry settings: instructions, model, documents and guardrail. It runs on the deployment's AgentCore Harness, which AWS manages, so there's no code or container to write ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md)). Registering one creates no AWS resources.
+
+```
+runtime-router → SFN StartExecution → 202
+  SFN: agent-dispatcher
+    → AgentCore Harness (one per deployment; the use case's settings go with every call)
+    ↔ search_documents tool, run by agent-dispatcher through inbound-rag
+    → result with the passages it used
+  SFN: async-postprocessor
+    → genai-accelerator-async-results DDB (TTL 24 h)
+    → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
+```
+
+**Choose managed-agent when:**
+- You want an agent that decides when and what to search, without writing or deploying any code
+- You're moving off Bedrock Agents and want a configuration-driven equivalent
+
+**Compared with `strands`:**
+
+| | `managed-agent` | `strands` |
+|---|---|---|
+| **What you write** | Settings only | Settings, or your own agent code in a Lambda |
+| **Tools** | Searching the use case's documents only. Gateway and MCP tools aren't supported yet, so `allowedTools` must be empty | Document search, plus the deployment's Gateway targets and MCP servers that `allowedTools` names, or your own Python tools |
+| **Where it runs** | AgentCore Harness, managed by AWS. Each request gets a new session, stopped when it ends | The shared Strands container on AgentCore Runtime, or your own Lambda |
+| **Typical latency** | About 6 s of start-up, plus the agent's turns | 10–120 s |
+| **History and memory** | The conversation's earlier turns and the user's long-term memories, sent by the platform; the harness keeps neither | The same, read by the container |
+| **Sources returned** | Yes: every passage its search returned | Yes |
+| **LLM judge** | Can be on, since it returns the passages it used; agents usually turn it off, as the example does | Can be on; agents usually turn it off |
+| **Deployment setting** | `managedAgentRuntime` (default `true`); set `false` in a Region without AgentCore Harness | Always deployed |
+
+**Example:** the optional UseCases stack registers `hr-policy-agent`, which answers HR questions from the sample HR policy.
+
+---
+
 ## Registering a use case with a specific runtime
 
 ```bash
@@ -150,6 +190,6 @@ curl -X POST https://{API_ENDPOINT}/registry \
   }'
 ```
 
-Valid values for `runtime`: `simple-rag`, `strands`, `pipeline`.
+Valid values for `runtime`: `simple-rag`, `strands`, `pipeline`, `managed-agent`.
 
 The runtime can be changed at any time by updating the registry record — no redeploy required. Every field a use case can have is in the [API reference](../api-reference.md#use-case-registry).

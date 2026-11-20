@@ -224,6 +224,29 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ---
 
+## Building a `managed-agent` use case
+
+A `managed-agent` use case is an agent defined only by its settings, run on the deployment's AgentCore Harness ([choosing a runtime](choosing-a-runtime.md#managed-agent)). It needs `managedAgentRuntime` on, which is the default ([configuration](../configuration.md#managed-agent-runtime)). Give it instructions and the documents it searches; it takes no tools, so leave `allowedTools` out or empty:
+
+```bash
+curl -X POST https://{API_ENDPOINT}/registry \
+  -H "Authorization: Bearer {TOKEN}" -H "Content-Type: application/json" \
+  -d '{
+    "useCaseId": "policy-agent",
+    "runtime": "managed-agent",
+    "allowedGroups": ["*"],
+    "knowledgeIndexName": "hr-assistant",
+    "enableLlmJudge": false,
+    "systemPrompt": "Search the documents before answering, answer only from what they return, and cite them."
+  }'
+```
+
+Upload its documents to `documents/{useCaseId}/` as for any use case, or point `knowledgeIndexName` at another use case's index, as above. Answers come back asynchronously (`202`, then WebSocket push or polling), with the passages its search returned as `sources`. In the admin console, choose **managed-agent** as the runtime in the Use cases tab.
+
+In CDK, use the `ManagedAgentUseCase` construct ([below](#managedagentusecase)).
+
+---
+
 ## Building a `pipeline` use case
 
 A pipeline chains multiple use cases sequentially. Each step receives the original query plus the accumulated output from previous steps as context.
@@ -264,7 +287,7 @@ So in `grounded` mode the judge asks: *is the last answer supported by the docum
 
 **Constraints:**
 - Nested pipelines are not allowed
-- Each step must be an existing registered use case with runtime `simple-rag` or `strands`, checked when the pipeline is registered or its steps change: a step that isn't registered, or is itself a pipeline, is refused with `400`. A step deregistered later fails the pipeline when it's next asked
+- Each step must be an existing registered use case with runtime `simple-rag`, `strands` or `managed-agent`, checked when the pipeline is registered or its steps change: a step that isn't registered, or is itself a pipeline, is refused with `400`. A step deregistered later fails the pipeline when it's next asked
 - Each step needs a `stepId`, unique in the pipeline, and a `useCaseId`
 - A `strands` step runs where its use case does: in its own agent Lambda when it has `strandsAgentFunctionName`, otherwise in the shared AgentCore container
 - Pipelines always run asynchronously via Step Functions
@@ -422,6 +445,10 @@ new StrandsUseCase(this, "GeneralAssistant", {
 The agent Lambda's handler contract, and an example to start from, are in [building a `strands` use case](#building-a-strands-use-case).
 
 ---
+
+### `ManagedAgentUseCase`
+
+Registers a `managed-agent` use case. It creates no AWS resources of its own, sets no tools, and turns the judge and human review off, as agents usually do. Its props are the listing and access props every use case construct takes, plus `systemPrompt` or `promptId` and `promptVersion`, `knowledgeIndexName` (default: the use case's ID), `guardrailId`, `dailyTokenBudget` and `enableSemanticCache` (default `false`). The UseCases stack's `hr-policy-agent` is an example.
 
 ### `MultiAgentPipeline`
 
