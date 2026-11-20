@@ -351,7 +351,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ## CDK constructs
 
-Three constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the three runtimes: `SimpleRagUseCase`, `StrandsUseCase` and `MultiAgentPipeline`. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
+Four constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the four runtimes: `SimpleRagUseCase`, `StrandsUseCase`, `ManagedAgentUseCase` and `MultiAgentPipeline`. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
 
 **Import them:**
 ```typescript

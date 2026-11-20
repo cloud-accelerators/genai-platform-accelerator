@@ -48,9 +48,10 @@ def test_hr_policy_agent_answers_from_the_hr_policy_on_the_harness(api, deployme
         pytest.skip("this deployment has no managed-agent runtime (managedAgentRuntime: false)")
     # The managed-agent example searches the HR Assistant's documents through the
     # platform's search tool and returns the passages it used
-    result = api.ask("hr-policy-agent", "How much is the home office allowance?")
+    result = api.ask("hr-policy-agent", "What is my annual learning budget?")
     assert result["status"] == "COMPLETED", result
     assert _answered(result), result.get("answer")
+    assert "1,500" in result["answer"] or "1500" in result["answer"], result["answer"]
     assert result.get("sources"), result
 
 

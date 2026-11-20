@@ -273,8 +273,8 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         description: "Answers HR policy questions as an agent, searching the HR policy documents",
         allowedGroups: ["*"],
         suggestedQuestions: [
-          "How much is the home office allowance?",
-          "How many days of annual leave do I get?",
+          "What is my annual learning budget, and when do I need approval?",
+          "How many days a week can I work remotely?",
         ],
         category:    "HR",
         systemPrompt: [

@@ -128,7 +128,7 @@ genai-accelerator-hitl-workflow SFN:
 
 - **CDK TypeScript for infra, Python for Lambdas** — type-safe cross-stack refs, Bedrock SDK is Python-first
 - **Bedrock Converse API** — model-agnostic, works with Claude/Titan/Llama/Mistral without code changes
-- **Runtime strategy pattern** — simple-rag / strands / pipeline are pluggable, router doesn't care which runs
+- **Runtime strategy pattern** — simple-rag / strands / managed-agent / pipeline are pluggable, router doesn't care which runs
 - **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` and `managed-agent` (AgentCore Harness, ADR-024) are the agent runtimes. Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
 - **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
