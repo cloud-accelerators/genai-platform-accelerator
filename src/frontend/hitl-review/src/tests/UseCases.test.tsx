@@ -214,6 +214,17 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
       { useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'strands', strandsAgentFunctionName: 'my-agent' }));
   });
 
+  it('registers a managed agent with no tools and a note on how it uses documents', async () => {
+    newForm();
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'managed-agent' } });
+    expect(screen.queryByLabelText(/shared strands container/i)).toBeNull();
+    expect(screen.queryByLabelText(/^tools/i)).toBeNull();
+    expect(screen.getByText(/searches these documents with the platform's search tool/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
+      { useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'managed-agent' }));
+  });
+
   it('moves an agent from its own Lambda to the shared container', async () => {
     vi.mocked(getUseCase).mockResolvedValue({ ...AGENT, strandsAgentFunctionName: 'old-agent' });
     render(<UseCaseForm useCaseId="general-assistant" onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);

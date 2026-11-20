@@ -63,7 +63,7 @@ export const SECTIONS = [
 ] as const;
 export type Section = (typeof SECTIONS)[number];
 
-const ANSWERING: Runtime[] = ['simple-rag', 'strands'];
+const ANSWERING: Runtime[] = ['simple-rag', 'strands', 'managed-agent'];
 
 /** The form's choice to use the deployment's models rather than the use case's own. */
 export const STANDARD_MODELS = 'useStandardModels';
@@ -267,6 +267,9 @@ export function sectionNote(section: Section, runtime: Runtime, ownLambda: boole
   if (runtime === 'strands' && ownLambda
       && (section === 'Prompt' || section === 'Model' || section === 'Knowledge Base')) {
     return "Dedicated agent Lambda: these settings are passed to the agent's code, and take effect only if that code uses them.";
+  }
+  if (runtime === 'managed-agent' && section === 'Knowledge Base') {
+    return 'The agent searches these documents with the platform\'s search tool. It takes no other tools.';
   }
   return null;
 }
