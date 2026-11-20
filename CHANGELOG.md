@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.7.0...v0.8.0) (2026-11-20)
+
+
+### Features
+
+* **console:** add managed-agent to the console, an example and docs ([#294](https://github.com/porteri101/aws-genai-accelerator/issues/294)) ([f460470](https://github.com/porteri101/aws-genai-accelerator/commit/f460470031cce4f283ec4fa39d808eb880924ce8))
+* **runtime:** add the managed-agent runtime on AgentCore Harness ([#292](https://github.com/porteri101/aws-genai-accelerator/issues/292)) ([8c155d7](https://github.com/porteri101/aws-genai-accelerator/commit/8c155d7995e83f556aaa81757c76e880c3b010e8))
+
 ## [0.7.0](https://github.com/porteri101/aws-genai-accelerator/compare/v0.6.0...v0.7.0) (2026-11-19)
 
 

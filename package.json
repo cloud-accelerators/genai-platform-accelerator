@@ -1,6 +1,6 @@
 {
   "name": "aws-genai-accelerator",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "AWS GenAI Accelerator — governed, secure, production-ready",
   "private": true,
   "scripts": {
