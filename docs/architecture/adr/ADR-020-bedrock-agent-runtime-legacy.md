@@ -25,7 +25,7 @@ Amazon Bedrock Agents is now Amazon Bedrock Agents Classic, and since 30 July 20
 - There's no end-of-life date.
 - Bedrock Knowledge Bases aren't affected.
 
-Deploying the UseCases stack to the dev sandbox on 04-11-2026 failed for this reason. The account had never used Bedrock Agents, so `CreateAgent` returned `AccessDenied` with "Bedrock Agents is in Maintenance Mode. New agent creation is not available for accounts without prior service usage", and the whole stack rolled back. Most deployments of the Accelerator will be in new accounts like this one.
+Deploying the UseCases stack to dev on 04-11-2026 failed for this reason. The account had never used Bedrock Agents, so `CreateAgent` returned `AccessDenied` with "Bedrock Agents is in Maintenance Mode. New agent creation is not available for accounts without prior service usage", and the whole stack rolled back. Most deployments of the Accelerator will be in new accounts like this one.
 
 ---
 

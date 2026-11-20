@@ -125,4 +125,4 @@ A stopped review workflow is lost, so on a deployment with real users, resolve p
 
 - **You can redeploy straight after a teardown**, with either `serviceNetwork` value. The AgentCore Runtime's group from the old deployment stays until AgentCore releases it, up to about 8 hours later; delete it then (Step 1 finds it, and the network system tests flag it).
 - **Resolve test reviews** before a teardown. The system tests resolve their own; queries you send by hand can leave reviews waiting.
-- Dev and sandbox deployments on `"public"` have no network interfaces, so none of this applies to them.
+- Dev deployments on `"public"` have no network interfaces, so none of this applies to them.
