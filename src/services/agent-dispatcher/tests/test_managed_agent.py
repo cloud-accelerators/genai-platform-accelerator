@@ -129,6 +129,7 @@ def test_no_guardrail_or_max_tokens_leaves_them_out(ma, monkeypatch):
 
 
 def test_default_model_when_no_active_model(ma, monkeypatch):
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "eu.model-standard")
     fake = _use(ma, monkeypatch, [answer_stream()])
     ma.run(_event(activeModel=None))
     assert fake.invokes[0]["model"]["bedrockModelConfig"]["modelId"] == "eu.model-standard"
