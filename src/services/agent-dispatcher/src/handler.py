@@ -15,6 +15,8 @@ import os
 import sys
 
 sys.path.insert(0, "/opt/python")
+# Lambda loads this file as src/handler, so its sibling managed_agent.py needs src/ on the path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
 
 import managed_agent

@@ -827,14 +827,15 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
             err = "pipeline must be a non-empty list of {stepId, useCaseId, description}"
         else:
             err = _validate_step_shape(steps, use_case_id) or _check_steps_registered(steps)
+    # Before the tool names are checked, so a managed-agent use case is told it takes no tools
+    if not err and ("runtime" in body or "allowedTools" in body):
+        err = _managed_agent_after(use_case_id, body)
     if not err and "allowedTools" in given:
         err = _check_tool_sources(given["allowedTools"])
     if not err:
         err = _check_models(given)
     if not err and ("runtime" in body or "strandsAgentFunctionName" in body) and "allowedTools" not in given:
         err = _needs_tools_now(use_case_id, body)
-    if not err and ("runtime" in body or "allowedTools" in body):
-        err = _managed_agent_after(use_case_id, body)
     if err:
         return error(err, 400)
     if _being_deleted(use_case_id):
