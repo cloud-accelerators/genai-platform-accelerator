@@ -1,11 +1,11 @@
 # Example use cases
 
-Five small example use cases, covering all three runtimes, that answer from a sample HR policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
+Six small example use cases, covering all four runtimes, that answer from a sample HR policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
 
 There are two ways to set them up. Use one or the other, since both register use cases with the same IDs:
 
-- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the five: all except `general-assistant`.
-- **With the optional UseCases stack** (section 4): registers all five from CDK code, with two of them set up differently. It's for demos only; don't deploy it in production.
+- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the six: all except `general-assistant` and `hr-policy-agent`.
+- **With the optional UseCases stack** (section 4): registers all six from CDK code, with two of them set up differently. It's for demos only; don't deploy it in production.
 
 | Use case | Runtime | By hand (sections 1–3) | UseCases stack (section 4) |
 |---|---|---|---|
@@ -13,6 +13,7 @@ There are two ways to set them up. Use one or the other, since both register use
 | `research-assistant` | `strands` | An agent in the shared AgentCore container, searching its documents | An agent in its own Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), with its own code and tools |
 | `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; registered in section 3 as the pipeline's second step | The same |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` | The same |
+| `hr-policy-agent` | `managed-agent` | Not included | An agent defined only by settings, run on the deployment's AgentCore Harness, searching `hr-assistant`'s documents; left out when `managedAgentRuntime` is `false` |
 | `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
 
 ## Before you start
@@ -254,7 +255,7 @@ cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV} && c
 
 ### Upload the sample document
 
-The stack registers the use cases but adds no documents. `hr-assistant` and `research-assistant` each search their own index, filled from their own folder; `hr-summarizer` needs none.
+The stack registers the use cases but adds no documents. `hr-assistant` and `research-assistant` each search their own index, filled from their own folder; `hr-policy-agent` searches `hr-assistant`'s, and `hr-summarizer` needs none.
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/hr-assistant/hr-policy.txt --region ${REGION}
@@ -286,19 +287,21 @@ curl -sS -X POST "${API}/query?useCaseId=hr-assistant" \
 
 If anyone asked the same thing, or something close, in the last 24 hours, the answer comes from the semantic cache instead: `"cached": true` and no `judgeScore`. Ask something else about the policy to see it judged, for example "Do part-time employees get annual leave?".
 
-The other three answer asynchronously:
+The other four answer asynchronously:
 
 ```bash
 ask_async research-assistant "What is the sick leave policy, and what happens if I am off for more than a few days?"
 ask_async hr-policy-with-summary "Can I carry over unused annual leave, and how much?"
 ask_async general-assistant "In one sentence, what is the difference between gross and net pay?"
+ask_async hr-policy-agent "What is my annual learning budget, and when do I need approval?"
 ```
 
-**Expect:** `"status": "COMPLETED"` for all three. The first two have `"judged": true` and a `judgeScore` of 3 or more; `general-assistant` has `"judged": false` and no score. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
+**Expect:** `"status": "COMPLETED"` for all four. The first two have `"judged": true` and a `judgeScore` of 3 or more; `general-assistant` and `hr-policy-agent` have `"judged": false` and no score. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
 
 - `research-assistant`: 10 days of paid sick leave, self-certification for 1–3 days and a doctor's certificate from 4, with `documents/research-assistant/hr-policy.txt` as the source. The first request after deploying can take half a minute while the agent Lambda starts.
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
 - `general-assistant`: a one-sentence explanation from the model's own knowledge, with no sources.
+- `hr-policy-agent`: a £1,500 learning budget a year, with line manager approval for requests over £500, with `documents/hr-assistant/hr-policy.txt` as the source. Every question starts a new harness session, so it takes a few seconds longer than the others.
 
 `ESCALATED` means the judge scored the answer below the use case's confidence threshold, so it went to human review; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
 
@@ -321,4 +324,4 @@ The same script removes the use cases registered by hand in sections 1–3: list
 - Add your own documents: upload to `s3://${BUCKET}/documents/{useCaseId}/`
 - Register additional use cases via `POST /registry` — no redeploy needed
 - See [docs/guides/building-use-cases.md](../guides/building-use-cases.md) for the full configuration reference
-- See [Choosing a runtime](../guides/choosing-a-runtime.md) for a side-by-side comparison of all three runtimes
+- See [Choosing a runtime](../guides/choosing-a-runtime.md) for a side-by-side comparison of all four runtimes

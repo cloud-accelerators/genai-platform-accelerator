@@ -2,7 +2,7 @@
 Use-Case Registry Lambda — CRUD API for registered use cases.
 
 Manages the catalogue of registered GenAI use cases. Each use case
-defines which runtime to use (simple-rag / strands / pipeline)
+defines which runtime to use (simple-rag / strands / managed-agent / pipeline)
 and its specific configuration overrides.
 
 Routes:
