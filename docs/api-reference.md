@@ -1,6 +1,6 @@
 # API reference
 
-The AWS GenAI Accelerator is a REST API: applications ask use cases questions, and administrators and reviewers manage use cases and human review, all through the endpoints below. This page lists every endpoint, what each request can contain and what it returns.
+The GenAI Platform Accelerator is a REST API: applications ask use cases questions, and administrators and reviewers manage use cases and human review, all through the endpoints below. This page lists every endpoint, what each request can contain and what it returns.
 
 **Where it is.** The API's address is the Orchestration stack's `ApiEndpoint` output, such as `https://abc123.execute-api.eu-west-2.amazonaws.com/v1/`, written `{API_ENDPOINT}` in these docs. Async answers can also be pushed over a WebSocket API, whose address is the `WsApiUrl` output ([WebSocket push](guides/building-use-cases.md#real-time-results-websocket-push)).
 

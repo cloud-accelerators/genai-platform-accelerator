@@ -1,4 +1,4 @@
-# Contributing to AWS GenAI Accelerator
+# Contributing to GenAI Platform Accelerator
 
 Thank you for your interest in contributing. This document covers branching, commit format, the verification gate, and the PR process.
 

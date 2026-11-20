@@ -1,4 +1,4 @@
-# AWS GenAI Accelerator — Design Envelope
+# GenAI Platform Accelerator — Design Envelope
 
 **Version:** 1.8 — 10-11-2026
 **Audience:** Enterprise teams evaluating the accelerator for adoption

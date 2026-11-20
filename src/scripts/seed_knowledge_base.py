@@ -146,7 +146,7 @@ def ingest_file(filepath: Path, endpoint: str, region: str, index: str) -> int:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Seed the GenAI Accelerator knowledge base")
+    parser = argparse.ArgumentParser(description="Seed the GenAI Platform Accelerator knowledge base")
     parser.add_argument("--source-dir", required=True, help="Directory containing documents to ingest")
     parser.add_argument("--endpoint", required=True, help="OpenSearch collection endpoint (without https://)")
     parser.add_argument("--region", default="eu-west-1", help="AWS region")

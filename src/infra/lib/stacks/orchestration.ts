@@ -220,7 +220,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // ── AppConfig — Circuit Breakers ─────────────────────────────────────────
     const appConfigApp = new appconfig.CfnApplication(this, "AppConfigApp", {
       name: appName(config),
-      description: "GenAI Accelerator runtime configuration and circuit breakers",
+      description: "GenAI Platform Accelerator runtime configuration and circuit breakers",
     });
 
     const appConfigEnv = new appconfig.CfnEnvironment(this, "AppConfigEnv", {

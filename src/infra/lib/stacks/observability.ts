@@ -44,7 +44,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     // ── SNS alert topic ─────────────────────────────────────────────────────
     const alertTopic = new sns.Topic(this, "AlertTopic", {
       topicName: names.name("alerts"),
-      displayName: "GenAI Accelerator Platform Alerts",
+      displayName: "GenAI Platform Accelerator Platform Alerts",
     });
     alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
 
@@ -142,7 +142,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     dashboard.addWidgets(
       new cloudwatch.TextWidget({
-        markdown: "# GenAI Accelerator - Platform Health",
+        markdown: "# GenAI Platform Accelerator - Platform Health",
         width: 24, height: 1,
       })
     );
