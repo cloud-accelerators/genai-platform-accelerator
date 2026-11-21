@@ -23,6 +23,8 @@ The question was whether to support routing profiles as a valid `bedrockModelId`
 
 2. **Routing observability** — when the header differs from the requested `model_id`, a `prompt_routing_resolved` log event and a `PromptRoutingResolved` CloudWatch metric are emitted. This makes routing activity visible without requiring a separate instrumentation layer.
 
+**Narrowed 21-11-2026:** a router is now only ever the `modelId` of a `simple-rag` use case, never `bedrockModelId`. See [the update below](#update-21-11-2026-routers-defined-in-configuration).
+
 ---
 
 ## Interaction with ADR-010 (Model Failover)
@@ -73,7 +75,7 @@ Rejected. If the routing profile ARN is broken or unavailable, keying the counte
 
 ## Consequences
 
-- Deployers can set `bedrockModelId` to a routing profile (prompt router) ARN (e.g. `arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example`) and the platform routes transparently.
+- Deployers can set `bedrockModelId` to a routing profile (prompt router) ARN (e.g. `arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example`) and the platform routes transparently. (Withdrawn 21-11-2026: routers are chosen per `simple-rag` use case only.)
 - `fallbackModelId` must always be a direct foundation model ID when using a routing profile as `bedrockModelId`.
 - `modelUsed` in API responses now reflects the model Bedrock actually ran, which may differ from `bedrockModelId` when routing is active.
 - Audit log entries and token cost attribution reflect the resolved model, giving accurate per-model cost visibility.
@@ -129,7 +131,12 @@ Either kind may also set `fallbackModelId` (see below).
 
 **Where routers are used.**
 
-- A router is never the default. `bedrockModelId` and `fallbackModelId` stay plain models, and a use case uses a router only when an administrator chooses it.
+- A router is never the default. `bedrockModelId` and `fallbackModelId` stay plain models, and a use case uses a router only when an administrator chooses it. The reasons:
+  - `bedrockModelId` is also the model of the runtimes that ignore routers (`strands`, `managed-agent`) and of evaluation, which need a model they can call directly.
+  - A router as the default would move every use case without its own model onto the router's model family, today Nova, without anyone choosing it.
+  - A router the platform creates has no ARN until Foundation deploys, so it can't be written into `env.<env>.json`. Naming it (below) solves that for use cases, but the default stays a plain model for the first two reasons.
+  - A fallback exists for when the router fails, so it must skip routing.
+- These rules apply from this update, before the build: the docs offer a router only as a `simple-rag` use case's `modelId`, and no longer describe setting `bedrockModelId` to a router ARN. Until the checks below are built, the registry and synth don't enforce them, and a router ARN that doesn't exist fails only when a question is asked.
 - Use cases save `prompt-router:<name>`, not the ARN, and the platform looks up the ARN at runtime, so a router that's replaced (and gets a new ARN) doesn't break them.
 - The registry and admin console offer a router only as the `modelId` of a `simple-rag` use case, which includes one used as a pipeline step. It's refused as `fallbackModelId`, `judgeModelId`, `judgeFallbackModelId` and `bedrockModelId`, for an unknown name, and when a use case on a router changes to another runtime. A raw router ARN as a model is refused from now on, a breaking change noted in the changelog: no current Claude model supports routing, so it's unlikely to be in use.
 - A use case with a Prompt Management prompt that names a model still uses the use case's model, the router.

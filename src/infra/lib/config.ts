@@ -102,7 +102,8 @@ export interface AcceleratorConfig {
 
   // Models
   /**
-   * Primary LLM for inference: a model ID or cross-Region inference profile ID.
+   * Primary LLM for inference: a model ID or cross-Region inference profile ID, never
+   * a prompt router (routing is chosen per `simple-rag` use case).
    * Current Claude models need an inference profile (`eu.*` keeps inference in EU Regions).
    */
   bedrockModelId: string;
@@ -127,7 +128,8 @@ export interface AcceleratorConfig {
   modelFailoverThreshold?: number;
   /**
    * The models a use case may name as its `modelId` or `fallbackModelId`: model IDs,
-   * inference profile IDs, prompt router ARNs or custom model ARNs. Must include the
+   * inference profile IDs, prompt router ARNs (as a `simple-rag` use case's `modelId`
+   * only) or custom model ARNs. Must include the
    * deployment's own models. Unset: any model.
    */
   allowedModelIds?: string[];

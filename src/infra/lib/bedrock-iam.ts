@@ -31,7 +31,8 @@ const PROFILE_PREFIX = /^(us|us-gov|eu|apac|jp|au|ca|global)\./;
  *   - arn:aws:bedrock:*::foundation-model/*   direct calls + geo (eu./us.) profiles
  *   - arn:aws:bedrock:::foundation-model/*    global. profiles (Region-less ARN)
  *   - inference-profile/* in this account     the profile itself
- *   - prompt-router/*, default-prompt-router/* when bedrockModelId is a router ARN
+ *   - prompt-router/*, default-prompt-router/* for a simple-rag use case whose
+ *     modelId is a router ARN
  *     (see docs/guides/intelligent-prompt-routing.md)
  *
  * With `allowedModelIds` set, only those models and the embedding model, so IAM
