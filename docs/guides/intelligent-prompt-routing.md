@@ -1,8 +1,27 @@
 # Intelligent Prompt Routing
 
-Bedrock Intelligent Prompt Routing lets you set a prompt router ARN as your `bedrockModelId`. (The Accelerator's docs and code call this a *routing profile*; AWS calls it a *prompt router*.) Bedrock inspects each prompt at invocation time and routes it to the most appropriate model in the router — typically a faster, cheaper model for simple queries and a more capable model for complex ones. Your code and config stay the same; only the ARN value changes.
+Bedrock Intelligent Prompt Routing lets a use case's model be a prompt router instead of a single model. (Older parts of the Accelerator's docs and code call this a *routing profile*; AWS calls it a *prompt router*.) A router holds two models of the same family. Bedrock looks at each prompt when it's called and sends it to one of them: usually the cheaper model for simple questions and the stronger one for harder ones. The use case's code and settings stay the same; only its model changes.
 
-For the architectural rationale and the interaction with model failover (ADR-010), see [ADR-016](../architecture/adr/ADR-016-intelligent-prompt-routing.md).
+For the reasoning and how routing works with model failover, see [ADR-016](../architecture/adr/ADR-016-intelligent-prompt-routing.md).
+
+---
+
+## Routing is chosen per use case
+
+A prompt router is only ever the model of an individual `simple-rag` use case, which an administrator chooses. It's never the deployment's model.
+
+| Where | Prompt router allowed? | Why |
+|---|---|---|
+| A `simple-rag` use case's `modelId` | ✅ Yes | Its answers go through `invoke_model`, which records the model Bedrock actually used |
+| A `pipeline` use case's `simple-rag` step | ✅ Yes, set on that step's use case | Each step is a `simple-rag` call |
+| A `strands` or `managed-agent` use case's `modelId` | ✗ No | The agent makes its own model calls and doesn't go through the router |
+| `bedrockModelId` (the deployment's model) | ✗ No | It's also the model of every use case that ignores routers (`strands`, `managed-agent`), and of evaluation. A router there would also move every use case without its own model onto the router's model family |
+| `fallbackModelId`, per use case or the deployment's | ✗ No | The fallback is there for when the router fails, so it must skip routing: a plain model or inference profile ID |
+| `judgeModelId`, `judgeFallbackModelId` | ✗ No | The judge needs one known model, so its scores can be compared |
+
+**Today these rules are guidance, not checks.** The registry accepts a router ARN in any model field, and a router ARN in `bedrockModelId` still deploys and runs. Don't rely on either: routers defined in the platform's configuration are planned ([ADR-016](../architecture/adr/ADR-016-intelligent-prompt-routing.md#update-21-11-2026-routers-defined-in-configuration)), and from then on synth and the registry refuse a router anywhere except a `simple-rag` use case's model.
+
+**A router ARN is not checked when it's set.** If it doesn't exist or has a typo, nothing fails at deploy or on save. Every question to that use case then fails with a Bedrock error, and `fallbackModelId` isn't tried, because a missing router isn't an error that model failover retries. Ask the use case a question straight after changing its model.
 
 ---
 
@@ -14,15 +33,13 @@ Prompt routing only works with the models AWS lists as supported, and that list 
 - **In eu-west-1 the only supported pair still available is Amazon Nova Lite + Nova Pro**, through their EU cross-Region inference profiles.
 - The supported Meta Llama models are only available in US Regions.
 
-Check the [supported models table](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-routing.html#prompt-routing-support) and the model's lifecycle status before building a router — see [Model lifecycle](../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time). A router whose models are retired fails on every call.
+Check the [supported models table](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-routing.html#prompt-routing-support) and the model's lifecycle status before building a router: see [Model lifecycle](../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time). A router whose models are retired fails on every call.
 
 ---
 
 ## Constraints
 
-**All models in a router must be from the same model family,** and the console requires exactly two. Bedrock doesn't route between families — a router mixing Nova and Llama models is rejected when CloudFormation creates it. Valid combinations are Nova-to-Nova (Lite ↔ Pro) or Llama-to-Llama.
-
-The Accelerator does not add its own validation for this — the CDK deploy fails immediately if the combination is invalid, which is the right place to catch it. There is no runtime impact.
+**Both models in a router must be from the same model family,** and the console requires exactly two. Bedrock doesn't route between families: a router mixing Nova and Llama models is rejected when it's created. Valid pairs are Nova Lite with Nova Pro, or two Llama models.
 
 Prompt routing is optimised for English prompts only.
 
@@ -32,98 +49,52 @@ Prompt routing is optimised for English prompts only.
 
 - Accelerator deployed ([deployment guide](deployment.md))
 - Both router models available in your account and Region (see [Bedrock Model Access](../runbooks/bedrock-model-access.md))
-- A router created in CDK (steps below)
-
-IAM is already in place: the stacks' Bedrock permissions include `prompt-router/*` and `default-prompt-router/*` (see `src/infra/lib/bedrock-iam.ts`).
-
-**Runtime scope:** routing applies to the `simple-rag` and `pipeline` runtimes only. `strands` manages its own model selection and are unaffected by this setting.
+- An administrator's token, or the admin console
 
 ---
 
-## Step 1 — Create a router in CDK
+## Step 1: Create the router
 
-Add a `CfnIntelligentPromptRouter` to the orchestration stack. The router is a global infrastructure resource — it belongs alongside the other Bedrock config in `src/infra/lib/stacks/orchestration.ts`.
+In the Bedrock console, open **Prompt routers**, choose the two models, the fallback model (AWS's name for the router's baseline model) and the response quality difference, and create it. Copy the router ARN, for example `arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example`.
 
-```typescript
-import * as bedrock from "aws-cdk-lib/aws-bedrock";
-
-// In OrchestrationStack constructor, after the existing sharedEnv block.
-// Nova Lite and Nova Pro are only callable from eu-west-1 through their EU
-// cross-Region inference profiles, so the router targets the profile ARNs.
-const novaProfile = (id: string) =>
-  `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${id}`;
-
-const promptRouter = new bedrock.CfnIntelligentPromptRouter(
-  this, "PromptRouter", {
-    promptRouterName: "genai-accelerator-prompt-router",
-    description:      "Routes prompts between Nova Lite and Nova Pro",
-    // Both models must be from the same family — mixing Nova and Llama is
-    // rejected by Bedrock at deploy time.
-    models: [
-      { modelArn: novaProfile("eu.amazon.nova-pro-v1:0") },
-      { modelArn: novaProfile("eu.amazon.nova-lite-v1:0") },
-    ],
-    // The fallback is the baseline: the router only switches to the other model
-    // when it predicts a better response by at least responseQualityDifference.
-    fallbackModel: { modelArn: novaProfile("eu.amazon.nova-lite-v1:0") },
-    routingCriteria: {
-      // 0–1: how much better the other model's predicted response must be
-      // before routing away from the fallback. Lower = uses Nova Pro more often.
-      responseQualityDifference: 0.5,
-    },
-    tags: Object.entries(props.tags).map(([k, v]) => ({ key: k, value: v })),
-  }
-);
-```
-
-The construct exposes the ARN as `promptRouter.attrPromptRouterArn`. Pass it into `sharedEnv` (or use it directly as the `BEDROCK_MODEL_ID` value) so it reaches the Lambda environment:
-
-```typescript
-// In the sharedEnv block — replace the existing BEDROCK_MODEL_ID line:
-BEDROCK_MODEL_ID: promptRouter.attrPromptRouterArn,
-```
-
-**Alternative — console:** if you prefer to create the router manually, open the Bedrock console → **Prompt routers**, configure the two models, fallback and quality threshold, then copy the resulting router ARN into `bedrockModelId` in `env.dev.json`.
+You can create it with `CfnIntelligentPromptRouter` in your own CDK app instead. Create it in the same account and Region as the deployment. AWS's ready-made routers (`default-prompt-router/…`) work too.
 
 ---
 
-## Step 2 — Set the fallback model
+## Step 2: Allow the router, if you use `allowedModelIds`
 
-`fallbackModelId` must be a **model or inference profile ID**, not another router ARN. If the routing service itself becomes unavailable, requests are switched to `fallbackModelId` to bypass routing entirely — a router ARN would fail in exactly the same way.
+With `allowedModelIds` unset, IAM already lets the platform call any router in the deployment's account and Region (`prompt-router/*` and `default-prompt-router/*`, see `src/infra/lib/bedrock-iam.ts`). Skip to step 3.
 
-The fallback doesn't have to be from the router's model family. The default Claude Haiku 4.5 profile works:
-
-```json
-{
-  "fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
-}
-```
-
-`bedrockModelId` doesn't need to be set in `env.dev.json` when using the CDK approach — the router ARN is wired directly from `promptRouter.attrPromptRouterArn` into `BEDROCK_MODEL_ID` in the stack (see Step 1). If you created the router via the console instead, set `bedrockModelId` to the router ARN here.
+With `allowedModelIds` set, add the router ARN **and both of its models** to the list in `env.<env>.json`, then deploy. IAM grants only the listed models, so a call the router sends to a model that isn't listed fails with `AccessDeniedException`. The admin console then offers the router as a model.
 
 ---
 
-## Step 3 — Redeploy
+## Step 3: Set the use case's model
+
+Set the `simple-rag` use case's `modelId` to the router ARN, and its `fallbackModelId` to a plain model or inference profile ID. No deploy is needed:
 
 ```bash
-cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
+curl -X PUT "https://${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"modelId": "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example", "fallbackModelId": "eu.amazon.nova-lite-v1:0"}'
 ```
 
-Only the orchestration stack needs redeploying — `BEDROCK_MODEL_ID` flows into all Lambda environment variables via `sharedEnv`.
+Or, when the router is in `allowedModelIds`, use the admin console's Use cases tab: untick **Use the standard models** and choose the router. Without `allowedModelIds`, the console lists only Bedrock's own models, so use the API.
+
+The fallback doesn't have to be from the router's model family. If it's left unset, the use case uses the deployment's `fallbackModelId`.
+
+To stop routing, set `modelId` back to `null` (or tick **Use the standard models**), and the use case returns to the deployment's models.
 
 ---
 
-## Step 4 — Verify it is working
+## Step 4: Check it's working
 
-### Check the CloudWatch metric
-
-After a few queries, open CloudWatch → **Metrics** → `GenAIAccelerator` namespace and look for `PromptRoutingResolved`. This metric increments each time Bedrock resolves the router to a model other than the ARN you configured (i.e. every successful routed call).
-
-If `PromptRoutingResolved` stays at zero, Bedrock is returning the router ARN itself as the invoked model ID — check that the router ARN is correct and that the router is active in the console.
+Ask the use case a question straight away. An error here usually means a wrong router ARN, or, with `allowedModelIds` set, a router model missing from the list.
 
 ### Check the logs
 
-Each routed invocation emits a structured log event (values are illustrative):
+Each routed call writes a structured log event in the `<appName>-runtime-simple-rag` log group (values are illustrative):
 
 ```json
 {
@@ -133,7 +104,7 @@ Each routed invocation emits a structured log event (values are illustrative):
 }
 ```
 
-Search for `prompt_routing_resolved` in the `genai-accelerator-runtime-router` log group in CloudWatch Logs Insights:
+In CloudWatch Logs Insights:
 
 ```
 fields @timestamp, requested, invoked
@@ -144,13 +115,17 @@ fields @timestamp, requested, invoked
 
 ### Check the audit log
 
-The `genai-accelerator-metrics` DynamoDB table records `modelId` per request. When routing is active, `modelId` shows the resolved model (e.g. Nova Lite), not the router ARN. This gives accurate per-model cost attribution in the audit trail.
+The `<appName>-metrics` DynamoDB table records `modelId` per request. For a routed use case it shows the model that answered (for example Nova Lite), not the router ARN, so per-model costs in the audit trail are accurate. API responses report the same model in `modelUsed`.
+
+### Check the metric
+
+The `PromptRoutingResolved` metric in the `GenAIAccelerator` namespace counts calls answered by a model other than the one requested. That includes every routed call, but also any call that failed over to `fallbackModelId`, so it shows routing is active rather than how much. The log events above show which model answered.
 
 ---
 
 ## Circuit breaker behaviour
 
-Failures are counted against the router ARN, not the resolved model. If the routing service fails `modelFailoverThreshold` times in 15 minutes, requests call `fallbackModelId` first, skipping the router, until the failures stop.
+Failures are counted against the router ARN, not the model that answered. If the router fails `modelFailoverThreshold` times in 15 minutes, the use case calls its `fallbackModelId` first, skipping the router, until the failures stop.
 
 Failures are counted in 5-minute slots. To see the router's failures in the last 15 minutes:
 
@@ -165,18 +140,6 @@ for s in $SLOT $((SLOT - 1)) $((SLOT - 2)); do
 done
 ```
 
-See [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md).
+Replace `genai-accelerator` with your `appName` if you changed it. See [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md).
 
-**With `allowedModelIds` set,** list the router's ARN and every model it routes to: IAM then grants only the listed models, and a call the router sends to a model that isn't listed fails with `AccessDeniedException`.
-
----
-
-## Reverting to a direct model
-
-Remove the `CfnIntelligentPromptRouter` construct from `orchestration.ts` and restore `BEDROCK_MODEL_ID` in `sharedEnv` to read from config:
-
-```typescript
-BEDROCK_MODEL_ID: props.config.bedrockModelId,
-```
-
-Then redeploy the orchestration stack. CDK will delete the router and the Lambdas will revert to using the model or profile ID from `env.dev.json`.
+**Retirement:** the daily model check follows a router to the models behind it, and warns before either is retired.
