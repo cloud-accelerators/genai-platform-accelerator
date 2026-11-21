@@ -85,7 +85,7 @@ AWS's list of models supported by prompt routing has not kept up with new releas
 
 ### Model family constraint
 
-All models in a routing profile must be from the same model family. Bedrock rejects cross-family profiles (e.g. Claude + Llama) at the CloudFormation resource creation level — the CDK deploy fails before any runtime is involved. The Accelerator adds no additional validation; the deploy-time failure is the correct enforcement point.
+All models in a routing profile must be from the same model family. Bedrock rejects cross-family profiles (e.g. Claude + Llama) at the CloudFormation resource creation level — the CDK deploy fails before any runtime is involved. The Accelerator adds no additional validation; the deploy-time failure is the correct enforcement point. (The 21-11-2026 update below adds a synth check for routers defined in configuration.)
 
 ### Runtime scope
 
@@ -95,8 +95,76 @@ Routing applies only to runtimes that invoke Bedrock through `invoke_model` / `i
 |---|---|---|
 | `simple-rag` | ✅ Yes | Fully supported — `modelUsed` is propagated to the audit log |
 | `pipeline` | ✅ Yes | Each pipeline step is a `simple-rag` invocation; orchestrator audit log records the resolved model |
-| `bedrock-agent` | ✗ Not applicable | The model is configured on the Bedrock Agent resource itself, not via `bedrockModelId` |
 | `strands` | ✗ Not applicable | The Strands SDK drives its own Bedrock invocations inside the AgentCore container; `invoke_model` is not in the call path |
+| `managed-agent` | ✗ Not applicable | The AgentCore Harness runs its own agent loop and model calls ([ADR-024](ADR-024-managed-agent-runtime.md)) |
+
+The `bedrock-agent` runtime that was in this table was removed ([ADR-020](ADR-020-bedrock-agent-runtime-legacy.md)).
+
+### Update 21-11-2026: routers defined in configuration
+
+**Status of this update:** decided, not yet built. FR-24 is back to Partial until it is.
+
+Setting a router today means building it by hand (CDK or the console) and pasting its ARN in as a model. Nothing stops a router being chosen for a runtime that ignores it, as a fallback model or as the judge, and an operator can't take it out of use quickly. The decisions below make a router something a deployment switches on deliberately and administrators choose per use case.
+
+**Configuration.** An optional `promptRouters` map in `env.<env>.json` holds up to three routers, keyed by a name (lowercase letters, numbers and hyphens). With none, nothing changes. Each router is one of:
+
+- **Created by the platform:** `defaultModelId` and `alternateModelId` (two models of the same family) and `responseQualityDifference` (0–1).
+- **Brought by ARN:** `arn` of a router that already exists in the deployment's account and Region, including AWS's ready-made `default-prompt-router/…` routers.
+
+Either kind may also set `fallbackModelId` (see below).
+
+```json
+"promptRouters": {
+  "nova-saver": {
+    "defaultModelId": "eu.amazon.nova-lite-v1:0",
+    "alternateModelId": "eu.amazon.nova-pro-v1:0",
+    "responseQualityDifference": 0.7,
+    "fallbackModelId": "eu.amazon.nova-lite-v1:0"
+  },
+  "existing": { "arn": "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc" }
+}
+```
+
+**Naming.** AWS calls the router's baseline model its `fallbackModel` (its API describes it as "the default model to use when the routing criteria is not met") and both models together `models`. The Accelerator calls them `defaultModelId` and `alternateModelId`, so "fallback" keeps one meaning everywhere: `fallbackModelId`, the plain model the platform calls when the main model fails. Primary/secondary was rejected because the docs already call `bedrockModelId` the primary model, and "secondary" reads as failover.
+
+**Where routers are used.**
+
+- A router is never the default. `bedrockModelId` and `fallbackModelId` stay plain models, and a use case uses a router only when an administrator chooses it.
+- Use cases save `prompt-router:<name>`, not the ARN, and the platform looks up the ARN at runtime, so a router that's replaced (and gets a new ARN) doesn't break them.
+- The registry and admin console offer a router only as the `modelId` of a `simple-rag` use case, which includes one used as a pipeline step. It's refused as `fallbackModelId`, `judgeModelId`, `judgeFallbackModelId` and `bedrockModelId`, for an unknown name, and when a use case on a router changes to another runtime. A raw router ARN as a model is refused from now on, a breaking change noted in the changelog: no current Claude model supports routing, so it's unlikely to be in use.
+- A use case with a Prompt Management prompt that names a model still uses the use case's model, the router.
+
+**Fallback.** A use case on a router keeps a plain `fallbackModelId`: its own, else its router's `fallbackModelId`, else the deployment's. Model failover (ADR-010) works as above, counting failures against the router.
+
+**Allowed models and narrowing.** At synth, each router's `prompt-router:<name>` and both its models are added to `allowedModelIds` (when it's set) and to IAM. The AppConfig copy can narrow them like any model: taking `prompt-router:<name>`, or either of the router's models, off the list switches that router off, and its use cases fall back as for a model no longer allowed. Without the second rule a model "taken out of use" would still be called through the router. AppConfig can't add or change routers: what can be called stays fixed at deploy time.
+
+**Retirement.** The daily model check already follows routers to their models. It also names the router and the use cases on it, and starts alerting earlier than for a single model, because a retired model breaks every call through the router. At end of life, or when a router is removed from the configuration, only that router's use cases fall back, with a warning.
+
+**Checks, and where each runs.**
+
+| Problem | Caught by |
+|---|---|
+| More than three routers, a duplicate or invalid name, both or neither of the model pair and `arn`, a missing or repeated model, models of different families, `responseQualityDifference` outside 0–1, an `arn` that isn't a prompt router in the account and Region, a router as `fallbackModelId` | Synth fails |
+| A model not on the Accelerator's list of models known to support routing, or a Region or partition without prompt routing | Synth warns (AWS's list changes faster than the code) |
+| A pair AWS doesn't support for routing, or a model not offered in the Region | Deploy fails when the router is created |
+| An `arn` router that doesn't exist | Saving a use case on it, and the daily model check |
+| A router model turning Legacy or nearing end of life | The daily model check |
+
+**Observability.** `PromptRoutingResolved` counts every routed call, so it says little. A metric with the router and the model that answered as dimensions shows the split between the two models, with a dashboard widget.
+
+**Example.** When at least one router is configured, the optional UseCases stack also registers a `simple-rag` example use case on the first router.
+
+**Rejected alternatives.** One router per deployment (two routers with the same pair and different `responseQualityDifference` serve cost-sensitive and quality-sensitive use cases); any number of routers (each adds alerts, IAM and console entries); letting AppConfig add routers (IAM must stay fixed at deploy time).
+
+**To confirm in dev before building.**
+
+1. Whether `defaultModelId` must also be in AWS's `models` list. AWS's console asks for exactly two models, its API for at least one, and its CLI example puts one model in `models` and the other in `fallbackModel`.
+2. Whether changing a router's models replaces it. Assume it does: name the router with a short hash of its settings so a replacement doesn't clash, and pass the name-to-ARN map through AppConfig or SSM rather than a CloudFormation export, which can't change while another stack uses it.
+3. That routers work with ConverseStream, which `simple-rag` uses to stream.
+4. That a use case's guardrail still applies through a router.
+5. That a use case's inference settings, such as `maxTokens`, are valid for both of a router's models.
+
+Routers are created in the Foundation stack, with the other shared resources.
 
 ---
 
