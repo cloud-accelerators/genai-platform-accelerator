@@ -84,16 +84,18 @@ The legacy period is usually at least 6 months, so there is time to act, and the
 
 ### Retirement alerts
 
-The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId` and `embeddingModelId`; any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; and any `modelId` or `fallbackModelId` a use case sets in the registry. It follows each inference profile or prompt router to the models behind it and checks each one in every Region it runs in.
+The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId` and `embeddingModelId`; any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; any `modelId` or `fallbackModelId` a use case sets in the registry; and each router in `promptRouters`. It follows each inference profile or prompt router to the models behind it (for a router, both its models and its default, each through its inference profile) and checks each one in every Region it runs in.
 
 A model counts as a problem when Bedrock has marked it Legacy or given it an end-of-life date, or when Bedrock can't find its ID. Custom, imported and provisioned models are skipped: Bedrock doesn't retire them on a schedule. Problems reach the alert topic, so the `alarmEmailAddress` subscription:
 
 | Email | When |
 |---|---|
-| From the Lambda, naming the model, its Legacy, extended-access and end-of-life dates, the Regions and the settings or use cases that use it | The day a model turns Legacy; 180, 120, 90, 60, 30 and 14 days before its end of life; every day of the last week and after it; every day a model can't be found |
+| From the Lambda, naming the model, its Legacy, extended-access and end-of-life dates, the Regions and the settings or use cases that use it | The day a model turns Legacy; 180, 120, 90, 60, 30 and 14 days before its end of life, and for a prompt router 270 days before as well, naming the use cases on it; every day of the last week and after it; every day a model or router can't be found |
 | The `<appName>-models-retiring` alarm | The first day any model has a problem, including the first run after a deploy, so a model that's already Legacy is reported straight away. It returns to OK when no model has one |
 | The `<appName>-model-lifecycle-errors` alarm | The check itself failed, so models aren't being checked |
 | AWS Health events about Amazon Bedrock | Whenever AWS Health publishes one. AWS doesn't document a Health event for model retirements, so the daily check is what to rely on |
+
+**A prompt router** is warned about earlier because replacing it takes longer: change its models in `promptRouters` and deploy Foundation, and Bedrock may not yet offer a newer pair that can route. Its use cases keep its name, so they move to the new router without a change. If no pair is available, move its use cases to a plain model in the admin console first. At end of life, calls through the router fail and model failover answers with each use case's fallback model. See [Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md#retirement).
 
 A Region the account hasn't opted in to, such as `eu-south-1` in an `eu.` profile, can't be checked and is skipped; the log records it as `model_lifecycle_unchecked`.
 

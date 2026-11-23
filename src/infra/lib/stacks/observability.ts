@@ -21,6 +21,7 @@ import { SecurityOutputs } from "./security";
 import { resourceNames } from "../names";
 import { partitionOf } from "../partition";
 import { lambdaNetwork } from "../lambda-network";
+import { hasPromptRouters, promptRoutersEnv, promptRoutersReadStatement } from "../prompt-routers";
 import { EVAL_METRICS_NAMESPACE, METRICS_NAMESPACE, METRICS_SERVICE, platformDimensions } from "../metrics";
 
 interface Props extends cdk.StackProps {
@@ -268,6 +269,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         ALERT_TOPIC_ARN:     alertTopic.topicArn,
         EVALUATION_MODE:     evalMode,
         EVALUATION_ROLE_ARN: bedrockEvalRoleArn,
+        // A use case's prompt-router:<name> is resolved as the router does
+        ...promptRoutersEnv(config, names),
         ENVIRONMENT:         environment,
         POWERTOOLS_SERVICE_NAME:       METRICS_SERVICE,
         POWERTOOLS_METRICS_NAMESPACE:  METRICS_NAMESPACE,
@@ -376,6 +379,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         USE_CASE_REGISTRY_TABLE: fo.useCaseRegistryTable.tableName,
         ALERT_TOPIC_ARN:         alertTopic.topicArn,
         RESOURCE_PREFIX:         names.prefix,
+        // Each router is checked by name, and so are the use cases on it
+        ...promptRoutersEnv(config, names),
         POWERTOOLS_SERVICE_NAME:       METRICS_SERVICE,
         POWERTOOLS_METRICS_NAMESPACE:  METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL:          "INFO",
@@ -385,6 +390,10 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
     fo.useCaseRegistryTable.grantReadData(modelLifecycleFn);
     alertTopic.grantPublish(modelLifecycleFn);
+    if (hasPromptRouters(config)) {
+      modelLifecycleFn.addToRolePolicy(promptRoutersReadStatement(this, names));
+      modelEvalFn.addToRolePolicy(promptRoutersReadStatement(this, names));
+    }
     // By name, not a reference, so Observability doesn't lock an export of Orchestration's
     modelLifecycleFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "ReadAppConfigFlags",
@@ -431,6 +440,25 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     modelLifecycleErrorsAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // A use case answered with another model than it was set up with: its own
+    // model taken off the allowed list, or its prompt router removed or switched
+    // off. It keeps answering, so without this only the logs would show it
+    const useCaseModelNotAllowedAlarm = new cloudwatch.Alarm(this, "UseCaseModelNotAllowedAlarm", {
+      metric: new cloudwatch.Metric({
+        namespace: ns, metricName: "UseCaseModelNotAllowed", dimensionsMap: platformDimensions,
+        statistic: "Sum", period: cdk.Duration.days(1),
+      }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmName: names.name("use-case-model-not-allowed"),
+      alarmDescription: "A use case was answered with another model than its own: its model isn't allowed, or its " +
+        `prompt router was removed or switched off. The ${names.name("model-lifecycle")} Lambda's daily email names ` +
+        "the use cases; see docs/guides/intelligent-prompt-routing.md",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    useCaseModelNotAllowedAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
     // AWS Health events about Bedrock, such as retirement notices, when Health
     // publishes them; they reach EventBridge without a support plan
@@ -593,6 +621,25 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         width: 12, height: 6,
       }),
     );
+
+    // ── Dashboard row 4b: prompt routers (ADR-016) ───────────────────────────
+    // Which of each router's two models answered; SEARCH must list every
+    // dimension PromptRouterCalls has, service included
+    if (hasPromptRouters(config)) {
+      dashboard.addWidgets(
+        new cloudwatch.GraphWidget({
+          title: "Prompt Router Calls by Model (1h)",
+          left: [
+            new cloudwatch.MathExpression({
+              expression: `SEARCH('{${ns},InvokedModel,PromptRouter,service} MetricName="PromptRouterCalls"', 'Sum', 3600)`,
+              label: "PromptRouterCalls",
+              period: cdk.Duration.hours(1),
+            }),
+          ],
+          width: 24, height: 6,
+        }),
+      );
+    }
 
     // ── Dashboard row 5: nightly evaluation ──────────────────────────────────
     // Coverage first: a use case without a golden dataset isn't evaluated, and

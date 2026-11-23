@@ -39,7 +39,7 @@ from urllib.request import Request, urlopen
 
 import boto3
 from aws_lambda_powertools import Logger, Metrics, Tracer
-from aws_lambda_powertools.metrics import MetricUnit
+from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 from botocore.config import Config
@@ -83,6 +83,7 @@ def get_agentcore_client():       return boto3.client("bedrock-agentcore",      
 def get_agentcore_control_client(): return boto3.client("bedrock-agentcore-control", region_name=os.environ.get("AWS_REGION", "eu-west-1"))
 def get_s3vectors_client():       return boto3.client("s3vectors",                  region_name=os.environ.get("AWS_REGION", "eu-west-1"))
 def get_sfn_client():             return boto3.client("stepfunctions")
+def get_ssm_client():             return boto3.client("ssm")
 def get_comprehend_client():      return boto3.client("comprehend")
 
 
@@ -447,12 +448,27 @@ def within_deployed_models(flags: dict) -> dict:
     deploy-time value instead, and a modelOverrides entry whose replacement
     wasn't deployed is dropped, each with a warning. AppConfig can then switch
     between deployed models at once, but a typo or an unapproved model can't
-    take the platform down. Without a deployed list, the flags are unchanged.
+    take the platform down. A model flag or override naming a prompt router is
+    treated the same way, with or without a deployed list: a router is only ever
+    a simple-rag use case's model (ADR-016).
     """
+    checked = dict(flags)
+    # A router is only ever a simple-rag use case's model (ADR-016), never a deployment model
+    for flag, setting in _MODEL_FLAG_SETTINGS.items():
+        model = checked.get(flag)
+        if model and is_prompt_router(model):
+            replacement = os.environ.get(setting) or (
+                os.environ.get("BEDROCK_MODEL_ID", "") if flag == "judgeFallbackModel" else "")
+            logger.warning("model_flag_is_prompt_router", extra=dict(flag=flag, model=model, used=replacement))
+            checked[flag] = replacement
+    overrides = checked.get("modelOverrides")
+    if isinstance(overrides, dict) and any(is_prompt_router(v) for v in overrides.values()):
+        logger.warning("model_overrides_to_prompt_router", extra=dict(
+            dropped={k: v for k, v in overrides.items() if is_prompt_router(v)}))
+        checked["modelOverrides"] = {k: v for k, v in overrides.items() if not is_prompt_router(v)}
     deployed = set(_deployed_allowed_model_ids())
     if not deployed:
-        return flags
-    checked = dict(flags)
+        return checked
     for flag, setting in _MODEL_FLAG_SETTINGS.items():
         model = checked.get(flag)
         if model and model not in deployed:
@@ -507,6 +523,89 @@ def override_model(model_id: str, flags: dict) -> str:
     return model_id
 
 
+def _count_use_case_model_not_allowed() -> None:
+    """Count UseCaseModelNotAllowed in the platform-wide series (service alone), which its alarm watches.
+
+    A single metric, so it stays out of any UseCaseId dimension the caller has
+    added to its other metrics, as the runtime router does.
+    """
+    with single_metric("UseCaseModelNotAllowed", MetricUnit.Count, 1,
+                       namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
+        pass
+
+
+# ── Prompt routers (ADR-016) ──────────────────────────────────────────────────
+# How a use case names one of the deployment's routers as its model
+PROMPT_ROUTER_PREFIX = "prompt-router:"
+# The runtimes that call a use case's model through invoke_model, so can route
+ROUTING_RUNTIMES = frozenset({"simple-rag"})
+# The routers change only on a deploy, so each warm Lambda reads them at most this often
+_ROUTERS_SECONDS = 300
+_routers_cache: dict = {"at": 0.0, "value": None}
+
+
+def is_prompt_router(model_id: str | None) -> bool:
+    """Whether a model ID names a prompt router: prompt-router:<name>, or a router ARN."""
+    return isinstance(model_id, str) and (
+        model_id.startswith(PROMPT_ROUTER_PREFIX)
+        or ":prompt-router/" in model_id or ":default-prompt-router/" in model_id)
+
+
+def _model_id_of(model: str) -> str:
+    """The model or inference profile ID in a model ARN, such as eu.amazon.nova-lite-v1:0."""
+    if model.startswith("arn:") and ("/inference-profile/" in model or ":inference-profile/" in model
+                                     or "foundation-model/" in model):
+        return model.rsplit("/", 1)[-1]
+    return model
+
+
+def prompt_routers() -> dict[str, dict]:
+    """The deployment's prompt routers by name, each {"arn", "models", "fallbackModelId"?}.
+
+    Read from the SSM parameter PROMPT_ROUTERS_PARAMETER names, which the
+    Foundation stack writes; {} when the deployment has no routers. The models
+    are model or inference profile IDs, as allowedModelIds lists them. If the
+    parameter can't be read, the last value read is kept.
+    """
+    parameter = os.environ.get("PROMPT_ROUTERS_PARAMETER")
+    if not parameter:
+        return {}
+    if _routers_cache["value"] is not None and _time.monotonic() - _routers_cache["at"] < _ROUTERS_SECONDS:
+        return _routers_cache["value"]
+    try:
+        stored = json.loads(get_ssm_client().get_parameter(Name=parameter)["Parameter"]["Value"])
+        routers = {name: {**router, "models": [_model_id_of(m) for m in router.get("models", [])]}
+                   for name, router in stored.items()}
+    except Exception:
+        logger.exception("prompt_routers_unreadable")
+        return _routers_cache["value"] or {}
+    _routers_cache.update(at=_time.monotonic(), value=routers)
+    return routers
+
+
+def prompt_router_problem(model_id: str, flags: dict, runtime: str | None = None) -> str | None:
+    """Why a use case can't be answered through this router now, or None if it can.
+
+    A raw router ARN, a runtime that doesn't route, a name not in the
+    deployment's promptRouters, or a router switched off: its name or either of
+    its models taken out of the allowed list (AppConfig can narrow it).
+    """
+    if not model_id.startswith(PROMPT_ROUTER_PREFIX):
+        return f"{model_id} is a router ARN; choose a router by name, as {PROMPT_ROUTER_PREFIX}<name>"
+    name = model_id[len(PROMPT_ROUTER_PREFIX):]
+    if runtime and runtime not in ROUTING_RUNTIMES:
+        return f"runtime {runtime} doesn't use prompt routers, only {', '.join(sorted(ROUTING_RUNTIMES))} does"
+    router = prompt_routers().get(name)
+    if not router:
+        return f"prompt router {name} isn't configured in this deployment"
+    allowed = allowed_model_ids(flags)
+    if allowed is not None:
+        off = [m for m in [model_id, *router.get("models", [])] if m not in allowed]
+        if off:
+            return f"prompt router {name} is switched off: {', '.join(off)} isn't allowed"
+    return None
+
+
 @tracer.capture_method
 def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
     """A use case's model and fallback for one request, from its settings and the AppConfig flags.
@@ -516,21 +615,46 @@ def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
        activeModel and fallbackModel, with a warning and the
        UseCaseModelNotAllowed metric, so the use case keeps answering.
     2. Any operator override (modelOverrides) of either.
-    3. The circuit (choose_models): the fallback first while the model keeps failing.
+    3. A model of prompt-router:<name> becomes the router's ARN, and a use case
+       without its own fallback gets the router's fallbackModelId. A router that
+       can't be used (prompt_router_problem: removed from the config, switched
+       off, or a runtime that doesn't route) is skipped like a model that isn't
+       allowed: the use case's own fallback answers, else the standard model.
+    4. The circuit (choose_models): the fallback first while the model keeps failing.
     """
     standard = {"modelId": flags.get("activeModel") or os.environ["BEDROCK_MODEL_ID"],
                 "fallbackModelId": flags.get("fallbackModel") or os.environ.get("FALLBACK_MODEL_ID", "")}
     allowed = allowed_model_ids(flags)
-    chosen = {}
+    chosen, own_used = {}, {}
     for setting, default in standard.items():
         own = use_case.get(setting)
-        if own and allowed is not None and own not in allowed:
+        # A fallback is there for when the main model fails, so it never routes
+        if own and ((allowed is not None and own not in allowed)
+                    or (setting == "fallbackModelId" and is_prompt_router(own))):
             logger.warning("use_case_model_not_allowed", extra=dict(
                 use_case_id=use_case.get("useCaseId"), setting=setting, model=own, used=default))
-            metrics.add_metric("UseCaseModelNotAllowed", MetricUnit.Count, 1)
+            _count_use_case_model_not_allowed()
             own = None
+        own_used[setting] = bool(own)
         chosen[setting] = override_model(own or default, flags)
-    return choose_models(chosen["modelId"], chosen["fallbackModelId"])
+
+    model, fallback = chosen["modelId"], chosen["fallbackModelId"]
+    if is_prompt_router(model):
+        problem = prompt_router_problem(model, flags, use_case.get("runtime"))
+        if problem:
+            replacement = fallback if own_used["fallbackModelId"] else override_model(standard["modelId"], flags)
+            logger.warning("use_case_prompt_router_unavailable", extra=dict(
+                use_case_id=use_case.get("useCaseId"), model=model, problem=problem, used=replacement))
+            _count_use_case_model_not_allowed()
+            if own_used["fallbackModelId"]:
+                fallback = override_model(standard["fallbackModelId"], flags)
+            model = replacement
+        else:
+            router = prompt_routers()[model[len(PROMPT_ROUTER_PREFIX):]]
+            if not own_used["fallbackModelId"] and router.get("fallbackModelId"):
+                fallback = override_model(router["fallbackModelId"], flags)
+            model = router["arn"]
+    return choose_models(model, fallback)
 
 
 def judge_models(flags: dict) -> tuple[str, str]:
@@ -630,6 +754,28 @@ def parse_model_json(text: str) -> Any:
     raise json.JSONDecodeError("no JSON found in model reply", text, 0)
 
 
+def _routed_model(trace: dict | None) -> str | None:
+    """The model a prompt router chose, from a Converse response's trace; None when no router was called."""
+    return ((trace or {}).get("promptRouter") or {}).get("invokedModelId") or None
+
+
+def _record_routed_call(router_arn: str, invoked: str) -> None:
+    """Log and count a call a prompt router answered, by router name and the model it chose.
+
+    PromptRouterCalls has PromptRouter and InvokedModel as dimensions, as well
+    as the service dimension every metric has, so the split between a router's
+    two models can be seen.
+    """
+    name = next((n for n, r in prompt_routers().items() if r.get("arn") == router_arn),
+                router_arn.rsplit("/", 1)[-1])
+    model = _model_id_of(invoked)
+    logger.info("prompt_routing_resolved", extra=dict(router=name, requested=router_arn, invoked=model))
+    with single_metric("PromptRouterCalls", MetricUnit.Count, 1,
+                       namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")) as m:
+        m.add_dimension("PromptRouter", name)
+        m.add_dimension("InvokedModel", model)
+
+
 def _call_fallback(call: Any, kwargs: dict, fallback: str) -> Any:
     """Call the fallback model, counting its failure too, so its own circuit can open."""
     try:
@@ -696,18 +842,10 @@ def invoke_model(
         else:
             raise
 
-    # When model_id is a routing profile ARN, Bedrock resolves it to a specific
-    # foundation model. The actual invoked model is returned in the response header.
-    invoked_model_id = (
-        response.get("ResponseMetadata", {})
-        .get("HTTPHeaders", {})
-        .get("x-amzn-bedrock-invoked-model-id", effective_model)
-    )
-    if invoked_model_id != model_id:
-        logger.info("prompt_routing_resolved", extra=dict(
-            requested=model_id, invoked=invoked_model_id,
-        ))
-        metrics.add_metric("PromptRoutingResolved", MetricUnit.Count, 1)
+    # Through a prompt router, the model that answered is in the response's trace
+    invoked_model_id = _routed_model(response.get("trace")) or effective_model
+    if invoked_model_id != effective_model:
+        _record_routed_call(effective_model, invoked_model_id)
 
     input_tokens  = response["usage"]["inputTokens"]
     output_tokens = response["usage"]["outputTokens"]
@@ -783,21 +921,9 @@ def invoke_model_stream(
         else:
             raise
 
-    # When model_id is a routing profile ARN, Bedrock resolves it to a specific
-    # foundation model. The actual invoked model is returned in the response header.
-    invoked_model_id = (
-        response.get("ResponseMetadata", {})
-        .get("HTTPHeaders", {})
-        .get("x-amzn-bedrock-invoked-model-id", effective_model)
-    )
-    if invoked_model_id != model_id:
-        logger.info("prompt_routing_resolved", extra=dict(
-            requested=model_id, invoked=invoked_model_id,
-        ))
-        metrics.add_metric("PromptRoutingResolved", MetricUnit.Count, 1)
-
     input_tokens = output_tokens = 0
     stop_reason = ""
+    invoked_model_id = effective_model
 
     for event in response["stream"]:
         if "contentBlockDelta" in event:
@@ -810,7 +936,11 @@ def invoke_model_stream(
             usage = event["metadata"].get("usage", {})
             input_tokens  = usage.get("inputTokens", 0)
             output_tokens = usage.get("outputTokens", 0)
+            # Through a prompt router, the model that answered is in the trace
+            invoked_model_id = _routed_model(event["metadata"].get("trace")) or effective_model
 
+    if invoked_model_id != effective_model:
+        _record_routed_call(effective_model, invoked_model_id)
     metrics.add_metric("InputTokens",  MetricUnit.Count, input_tokens)
     metrics.add_metric("OutputTokens", MetricUnit.Count, output_tokens)
     return {"inputTokens": input_tokens, "outputTokens": output_tokens,

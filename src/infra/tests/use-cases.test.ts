@@ -217,3 +217,22 @@ describe('AcceleratorUseCasesStack', () => {
     });
   });
 });
+
+describe('HR Quick Answers (simple-rag on a prompt router)', () => {
+  const routers = { nova: { defaultModelId: 'eu.amazon.nova-lite-v1:0', alternateModelId: 'eu.amazon.nova-pro-v1:0',
+                            responseQualityDifference: 50 } };
+
+  it('is registered on the first router when the deployment defines promptRouters', () => {
+    const t = build({ ...mockConfig, promptRouters: routers } as typeof mockConfig);
+    const create = JSON.stringify(Object.entries(t.findResources('Custom::AcceleratorUseCaseRegistry'))
+      .find(([id]) => id.startsWith('HrQuickAnswers'))![1].Properties.Create);
+    expect(create).toMatch(/modelId\\?":\{\\?"S\\?":\\?"prompt-router:nova/);
+    expect(create).toMatch(/runtime\\?":\{\\?"S\\?":\\?"simple-rag/);
+  });
+
+  it('is left out without routers', () => {
+    const t = build();
+    expect(Object.keys(t.findResources('Custom::AcceleratorUseCaseRegistry')).some((id) => id.startsWith('HrQuickAnswers')))
+      .toBe(false);
+  });
+});

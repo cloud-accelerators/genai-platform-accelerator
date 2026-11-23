@@ -99,6 +99,7 @@ from utils import (
     EVERY_CALLER,
     GROUNDED,
     JUDGE_GROUNDING_MODES,
+    PROMPT_ROUTER_PREFIX,
     allowed_model_ids,
     available_vector_store_backends,
     caller_groups,
@@ -109,11 +110,14 @@ from utils import (
     error,
     get_dynamodb_resource,
     get_lambda_client,
+    is_prompt_router,
     json_body,
     knowledge_index,
     logger,
     may_ask,
     metrics,
+    prompt_router_problem,
+    prompt_routers,
     require_platform_user,
     require_role,
     success,
@@ -453,28 +457,70 @@ def _current_flags() -> dict:
         return {}
 
 
-def _check_models(body: dict) -> str | None:
-    """Refuse a modelId or fallbackModelId that isn't in the deployment's allowedModelIds."""
+def _check_models(body: dict, runtime: str | None = None) -> str | None:
+    """Refuse a modelId or fallbackModelId the deployment doesn't allow, or a router where it can't be used.
+
+    A prompt router (ADR-016) is only ever a simple-rag use case's modelId,
+    named prompt-router:<name> from the deployment's promptRouters, and not
+    switched off. runtime is the use case's runtime after the change.
+    """
     named = {field: body[field] for field in ("modelId", "fallbackModelId") if body.get(field)}
     if not named:
         return None
-    allowed = allowed_model_ids(_current_flags())
+    flags = _current_flags()
+    for field, model in named.items():
+        if not is_prompt_router(model):
+            continue
+        if not model.startswith(PROMPT_ROUTER_PREFIX):
+            return (f"{field} can't be a router ARN: choose one of the deployment's prompt routers by name, "
+                    f"as {PROMPT_ROUTER_PREFIX}<name>")
+        if field == "fallbackModelId":
+            return ("fallbackModelId can't be a prompt router: the fallback is tried when the model fails, "
+                    "so it's always a plain model")
+        problem = prompt_router_problem(model, flags, runtime)
+        if problem:
+            configured = ", ".join(f"{PROMPT_ROUTER_PREFIX}{n}" for n in sorted(prompt_routers())) or "none"
+            return f"modelId {model} can't be used: {problem} (configured routers: {configured})"
+    allowed = allowed_model_ids(flags)
     if allowed is None:
         return None
     for field, model in named.items():
         if model not in allowed:
             return (f"{field} {model} isn't one of the models this deployment allows: "
-                    f"{', '.join(sorted(allowed))}. Leave it out to use the deployment's model")
+                    f"{', '.join(sorted(m for m in allowed if not is_prompt_router(m)))}. "
+                    f"Leave it out to use the deployment's model")
     return None
 
 
+def _router_after(use_case_id: str, body: dict) -> str | None:
+    """Check the models of a use case as a change leaves it, so a runtime change can't strand a router."""
+    current = _table().get_item(Key={"useCaseId": use_case_id}).get("Item") or {}
+    after = {k: v for k, v in {**current, **body}.items() if v is not None}
+    if "runtime" in body and is_prompt_router(after.get("modelId")) and "modelId" not in body:
+        problem = prompt_router_problem(after["modelId"], _current_flags(), after.get("runtime"))
+        if problem:
+            return (f"runtime can't change to {after.get('runtime')} while modelId is {after['modelId']}: "
+                    f"{problem}. Choose a plain model, or leave modelId out, in the same change")
+    return _check_models({k: v for k, v in body.items() if k in ("modelId", "fallbackModelId") and v},
+                         after.get("runtime"))
+
+
 def _allowed_model_choices(models: list[dict] | None, allowed: frozenset[str] | None) -> list[dict] | None:
-    """The models to offer: only the allowed ones, including any Bedrock doesn't list, such as a prompt router."""
+    """The models to offer: only the allowed ones, including any Bedrock doesn't list. Routers are listed apart."""
     if allowed is None:
         return models
     listed = {m["id"]: m for m in models or []}
-    return sorted((listed.get(m) or {"id": m, "name": m, "kind": "listed"} for m in allowed),
+    return sorted((listed.get(m) or {"id": m, "name": m, "kind": "listed"} for m in allowed
+                   if not is_prompt_router(m)),
                   key=lambda m: m["name"].lower())
+
+
+def _router_choices(flags: dict) -> list[dict]:
+    """The prompt routers a simple-rag use case can choose now: configured and not switched off."""
+    return [{"id": f"{PROMPT_ROUTER_PREFIX}{name}", "name": f"Prompt router {name}",
+             "description": " or ".join(router.get("models", [])), "kind": "router"}
+            for name, router in sorted(prompt_routers().items())
+            if prompt_router_problem(f"{PROMPT_ROUTER_PREFIX}{name}", flags, "simple-rag") is None]
 
 
 # An agent Lambda is offered as a choice when it has this tag; StrandsUseCase sets it
@@ -667,6 +713,14 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset(), deregistere
     if allowed is not None:
         # Every model that can be saved is listed, so the console offers no others
         choices["closed"] = ["models"]
+    if prompt_routers():
+        choices["promptRouters"] = _router_choices(flags)
+        for item in items:
+            if is_prompt_router(item.get("modelId")):
+                problem = prompt_router_problem(item["modelId"], flags, item.get("runtime"))
+                if problem:
+                    # Not stored: the console shows it, and says which model answers instead
+                    item["promptRouterProblem"] = problem
     listing = {"useCases": items, "count": len(items), "defaults": deployment_defaults(flags), "choices": choices}
     if deregistered:
         listing["deletions"] = _deletions()
@@ -722,7 +776,7 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     if not err and "allowedTools" in body:
         err = _check_tool_sources(body["allowedTools"])
     if not err:
-        err = _check_models(body)
+        err = _check_models(body, body["runtime"])
     if not err and body["runtime"] == "pipeline":
         err = _check_steps_registered(body["pipeline"])
     if err:
@@ -833,7 +887,7 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
     if not err and "allowedTools" in given:
         err = _check_tool_sources(given["allowedTools"])
     if not err:
-        err = _check_models(given)
+        err = _router_after(use_case_id, body)
     if not err and ("runtime" in body or "strandsAgentFunctionName" in body) and "allowedTools" not in given:
         err = _needs_tools_now(use_case_id, body)
     if err:

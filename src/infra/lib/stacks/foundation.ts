@@ -14,6 +14,7 @@ import { AcceleratorConfig, EMBEDDING_DIMENSIONS, serviceNetwork } from "../conf
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
 import { memoryNamespace, PREFERENCES } from "../agentcore-memory";
+import { hasPromptRouters, PromptRouters } from "../prompt-routers";
 
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
@@ -398,6 +399,13 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config.embeddingModelId, names);
       bedrockKnowledgeBaseId           = kb.knowledgeBaseId;
       bedrockKnowledgeBaseDataSourceId = kb.dataSourceId;
+    }
+
+    // ── Prompt routers (ADR-016) ─────────────────────────────────────────────
+    // Read by name at runtime from an SSM parameter, never exported: a router
+    // is replaced, with a new ARN, whenever its settings change
+    if (hasPromptRouters(props.config)) {
+      new PromptRouters(this, "PromptRouters", { config: props.config, names });
     }
 
     // ── Outputs ─────────────────────────────────────────────────────────────

@@ -1,8 +1,10 @@
 # Intelligent Prompt Routing
 
-Bedrock Intelligent Prompt Routing lets a use case's model be a prompt router instead of a single model. (Older parts of the Accelerator's docs and code call this a *routing profile*; AWS calls it a *prompt router*.) A router holds two models of the same family. Bedrock looks at each prompt when it's called and sends it to one of them: usually the cheaper model for simple questions and the stronger one for harder ones. The use case's code and settings stay the same; only its model changes.
+Bedrock Intelligent Prompt Routing lets a use case's model be a prompt router instead of a single model. A router holds two models from the same provider. Bedrock looks at each prompt when it's called and sends it to one of them: the cheaper model unless it expects the other to answer clearly better. The use case's code and settings stay the same; only its model changes.
 
-For the reasoning and how routing works with model failover, see [ADR-016](../architecture/adr/ADR-016-intelligent-prompt-routing.md).
+The deployment defines its routers in configuration (`promptRouters`), up to three of them. None is used by default: an administrator chooses one as the model of a `simple-rag` use case.
+
+For the reasoning, see [ADR-016](../architecture/adr/ADR-016-intelligent-prompt-routing.md).
 
 ---
 
@@ -12,122 +14,204 @@ A prompt router is only ever the model of an individual `simple-rag` use case, w
 
 | Where | Prompt router allowed? | Why |
 |---|---|---|
-| A `simple-rag` use case's `modelId` | ✅ Yes | Its answers go through `invoke_model`, which records the model Bedrock actually used |
+| A `simple-rag` use case's `modelId` | ✅ Yes, as `prompt-router:<name>` | Its answers go through `invoke_model`, which records the model Bedrock actually used |
 | A `pipeline` use case's `simple-rag` step | ✅ Yes, set on that step's use case | Each step is a `simple-rag` call |
 | A `strands` or `managed-agent` use case's `modelId` | ✗ No | The agent makes its own model calls and doesn't go through the router |
-| `bedrockModelId` (the deployment's model) | ✗ No | It's also the model of every use case that ignores routers (`strands`, `managed-agent`), and of evaluation. A router there would also move every use case without its own model onto the router's model family |
-| `fallbackModelId`, per use case or the deployment's | ✗ No | The fallback is there for when the router fails, so it must skip routing: a plain model or inference profile ID |
+| `bedrockModelId` (the deployment's model) | ✗ No | It's also the model of every use case that ignores routers (`strands`, `managed-agent`), and of evaluation. A router there would also move every use case without its own model onto the router's models |
+| `fallbackModelId`, per use case, per router or the deployment's | ✗ No | The fallback is there for when the router fails, so it must skip routing: a plain model or inference profile ID |
 | `judgeModelId`, `judgeFallbackModelId` | ✗ No | The judge needs one known model, so its scores can be compared |
+| The AppConfig model flags and `modelOverrides` | ✗ No | They stand for the deployment's models; a router there is replaced by the deploy-time value, with a warning |
 
-**Today these rules are guidance, not checks.** The registry accepts a router ARN in any model field, and a router ARN in `bedrockModelId` still deploys and runs. Don't rely on either: routers defined in the platform's configuration are planned ([ADR-016](../architecture/adr/ADR-016-intelligent-prompt-routing.md#update-21-11-2026-routers-defined-in-configuration)), and from then on synth and the registry refuse a router anywhere except a `simple-rag` use case's model.
-
-**A router ARN is not checked when it's set.** If it doesn't exist or has a typo, nothing fails at deploy or on save. Every question to that use case then fails with a Bedrock error, and `fallbackModelId` isn't tried, because a missing router isn't an error that model failover retries. Ask the use case a question straight after changing its model.
-
----
-
-## Check model support first
-
-Prompt routing only works with the models AWS lists as supported, and that list moves more slowly than new model releases. **As of 30-09-2026:**
-
-- **No current Claude model supports prompt routing.** The Claude models on the supported list (Claude 3 Haiku, 3.5 Haiku, 3.5 Sonnet) have all been retired, and the model cards for Claude Haiku 4.5, Sonnet 4.6 and Sonnet 5.5 list Intelligent Prompt Routing as not supported. The Accelerator's default models can't be used in a router.
-- **In eu-west-1 the only supported pair still available is Amazon Nova Lite + Nova Pro**, through their EU cross-Region inference profiles.
-- The supported Meta Llama models are only available in US Regions.
-
-Check the [supported models table](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-routing.html#prompt-routing-support) and the model's lifecycle status before building a router: see [Model lifecycle](../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time). A router whose models are retired fails on every call.
+Synth refuses a router in the deployment's model settings, and the registry refuses one anywhere but a `simple-rag` use case's `modelId`. A use case names a router by name, never by ARN: a router's ARN changes whenever its settings change.
 
 ---
 
-## Constraints
+## Check model and Region support first
 
-**Both models in a router must be from the same model family,** and the console requires exactly two. Bedrock doesn't route between families: a router mixing Nova and Llama models is rejected when it's created. Valid pairs are Nova Lite with Nova Pro, or two Llama models.
+Prompt routing only works with the models AWS lists as supported, in some Regions, and that list moves more slowly than new model releases. **As of 23-11-2026:**
+
+- **No current Claude model supports prompt routing.** Bedrock refuses a router of Claude Haiku 4.5 and Sonnet 4.6 ("Routing is not supported for the specified model identifier"). AWS's ready-made Anthropic router still uses Claude 3 Haiku and 3.5 Sonnet, which are old models.
+- **In eu-west-1 the supported pair still available is Amazon Nova Lite + Nova Pro** (`eu.amazon.nova-lite-v1:0`, `eu.amazon.nova-pro-v1:0`). No Nova 2 router is offered yet.
+- **Prompt routing isn't offered in eu-west-2 (London).** It is in eu-west-1, eu-central-1, eu-west-3 and us-east-1. The supported Meta Llama models are only in US Regions.
+
+Synth warns about a model or Region not known to support routing, and goes on: AWS adds them faster than the Accelerator's list changes. If AWS doesn't support the pair, Bedrock refuses the router when Foundation deploys.
+
+Check the [supported models table](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-routing.html#prompt-routing-support) and the models' lifecycle status before defining a router: see [Model lifecycle](../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time).
 
 Prompt routing is optimised for English prompts only.
 
 ---
 
-## Prerequisites
+## What it costs
 
-- Accelerator deployed ([deployment guide](deployment.md))
-- Both router models available in your account and Region (see [Bedrock Model Access](../runbooks/bedrock-model-access.md))
-- An administrator's token, or the admin console
+Each routed request costs **$1.00 per 1,000 requests** on top of the tokens of whichever model answered (Amazon Bedrock pricing page, Intelligent Prompt Routing section, checked 23-11-2026; confirm it there, as prices change). Creating and keeping a router costs nothing as far as AWS's pages say. At about $0.001 a question, routing pays for itself when it moves enough questions from the stronger model to the cheaper one; see [Running costs](../running-costs.md).
 
 ---
 
-## Step 1: Create the router
+## Step 1: Define the router
 
-In the Bedrock console, open **Prompt routers**, choose the two models, the fallback model (AWS's name for the router's baseline model) and the response quality difference, and create it. Copy the router ARN, for example `arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example`.
+Add `promptRouters` to `env.<env>.json`. Each entry is keyed by a name (1–20 lowercase letters, numbers and hyphens) and is one of two kinds.
 
-You can create it with `CfnIntelligentPromptRouter` in your own CDK app instead. Create it in the same account and Region as the deployment. AWS's ready-made routers (`default-prompt-router/…`) work too.
+**Created by the platform**, from two models of the same provider:
+
+```json
+"promptRouters": {
+  "nova-saver": {
+    "defaultModelId": "eu.amazon.nova-lite-v1:0",
+    "alternateModelId": "eu.amazon.nova-pro-v1:0",
+    "responseQualityDifference": 50,
+    "fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+  }
+}
+```
+
+- `defaultModelId`: the model the router uses unless it expects the other to answer clearly better. AWS calls it the router's *fallback model*; the Accelerator doesn't, so "fallback" keeps one meaning: platform failover.
+- `alternateModelId`: the other model.
+- `responseQualityDifference`: how much better, **in percent, from 0 to 100 in steps of 5**, the alternate model's answer must be expected to be before the router chooses it. Higher keeps more questions on the default model. Bedrock refuses other values, such as 0.5.
+- `fallbackModelId` (optional): the plain model tried when the router fails, for use cases on this router without their own.
+
+Every setting of a router is fixed once it's created, so changing any of them replaces the router on the next Foundation deploy. Its name includes a hash of its settings, so the new one doesn't clash with the old. Use cases keep working, because they name the router, not its ARN.
+
+**Brought by ARN**, a router that already exists in the deployment's account and Region, such as one of AWS's ready-made routers:
+
+```json
+"promptRouters": {
+  "nova-default": { "arn": "arn:aws:bedrock:eu-west-1:123456789012:default-prompt-router/amazon.nova:1" }
+}
+```
+
+Foundation reads the router's models when it deploys, so a router that doesn't exist fails the deploy.
+
+Up to three routers can be defined: for example the same pair twice, with different `responseQualityDifference`, for cost-sensitive and quality-sensitive use cases.
+
+Then deploy the Foundation stack, and the stacks that read the routers (Orchestration and Observability):
+
+```bash
+cd src/infra && npx cdk deploy --all --context env=dev
+```
 
 ---
 
-## Step 2: Allow the router, if you use `allowedModelIds`
+## Step 2: Allowed models
 
-With `allowedModelIds` unset, IAM already lets the platform call any router in the deployment's account and Region (`prompt-router/*` and `default-prompt-router/*`, see `src/infra/lib/bedrock-iam.ts`). Skip to step 3.
+**With `allowedModelIds` unset**, any model is allowed, and IAM lets the platform call any router in the deployment's account and Region. Nothing to do.
 
-With `allowedModelIds` set, add the router ARN **and both of its models** to the list in `env.<env>.json`, then deploy. IAM grants only the listed models, so a call the router sends to a model that isn't listed fails with `AccessDeniedException`. The admin console then offers the router as a model.
+**With `allowedModelIds` set**, each router is added for you, as `prompt-router:<name>`, with its models and its `fallbackModelId`. Don't list routers or router ARNs yourself: synth refuses them.
+
+The exception is a router brought by `arn`. Its models aren't known until Foundation deploys, so they can't be added for you, and synth warns: **list its two models in `allowedModelIds` too.** IAM grants only listed models, and a router's call to a model that isn't listed fails with `AccessDeniedException`. Saving a use case on it is refused while either model isn't listed.
 
 ---
 
-## Step 3: Set the use case's model
+## Step 3: Choose the router for a use case
 
-Set the `simple-rag` use case's `modelId` to the router ARN, and its `fallbackModelId` to a plain model or inference profile ID. No deploy is needed:
+In the admin console's Use cases tab, open a `simple-rag` use case, untick **Use the standard models** and choose the router under **Prompt routers** in the Model list. Routers are only offered for a `simple-rag` use case's model, never as the fallback model.
+
+Or with the API, setting the use case's `modelId` to `prompt-router:<name>`. No deploy is needed:
 
 ```bash
 curl -X PUT "https://${API}/registry/my-use-case" \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{"modelId": "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example", "fallbackModelId": "eu.amazon.nova-lite-v1:0"}'
+  -d '{"modelId": "prompt-router:nova-saver"}'
 ```
 
-Or, when the router is in `allowedModelIds`, use the admin console's Use cases tab: untick **Use the standard models** and choose the router. Without `allowedModelIds`, the console lists only Bedrock's own models, so use the API.
+The registry refuses a router name that isn't configured or is switched off, a router ARN, a router as `fallbackModelId`, a router for a runtime other than `simple-rag`, and a change of runtime while the use case is on a router (choose a plain model in the same change).
 
-The fallback doesn't have to be from the router's model family. If it's left unset, the use case uses the deployment's `fallbackModelId`.
+**Fallback model:** a use case on a router falls back to its own `fallbackModelId`, else its router's, else the deployment's. It doesn't have to be one of the router's models.
 
 To stop routing, set `modelId` back to `null` (or tick **Use the standard models**), and the use case returns to the deployment's models.
+
+**Example:** with at least one router defined, the optional UseCases stack registers `hr-quick-answers`, a `simple-rag` use case on the HR Assistant's documents that uses the first router.
 
 ---
 
 ## Step 4: Check it's working
 
-Ask the use case a question straight away. An error here usually means a wrong router ARN, or, with `allowedModelIds` set, a router model missing from the list.
+Ask the use case a question straight away.
 
-### Check the logs
+### The logs
 
 Each routed call writes a structured log event in the `<appName>-runtime-simple-rag` log group (values are illustrative):
 
 ```json
 {
   "message": "prompt_routing_resolved",
+  "router": "nova-saver",
   "requested": "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example",
-  "invoked": "amazon.nova-lite-v1:0"
+  "invoked": "eu.amazon.nova-lite-v1:0"
 }
 ```
 
 In CloudWatch Logs Insights:
 
 ```
-fields @timestamp, requested, invoked
+fields @timestamp, router, invoked
 | filter message = "prompt_routing_resolved"
-| sort @timestamp desc
-| limit 50
+| stats count() by router, invoked
 ```
 
-### Check the audit log
+### The audit log
 
-The `<appName>-metrics` DynamoDB table records `modelId` per request. For a routed use case it shows the model that answered (for example Nova Lite), not the router ARN, so per-model costs in the audit trail are accurate. API responses report the same model in `modelUsed`.
+The `<appName>-metrics` DynamoDB table records `modelId` per request. For a routed use case it's the model that answered (for example Nova Lite's inference profile), not the router, so per-model costs in the audit trail are accurate. API responses report the same model in `modelUsed`.
 
-### Check the metric
+### The metric and dashboard
 
-The `PromptRoutingResolved` metric in the `GenAIAccelerator` namespace counts calls answered by a model other than the one requested. That includes every routed call, but also any call that failed over to `fallbackModelId`, so it shows routing is active rather than how much. The log events above show which model answered.
+`PromptRouterCalls`, in the `GenAIAccelerator` namespace, counts each routed call with two dimensions: `PromptRouter` (the router's name) and `InvokedModel` (the model that answered). The platform-health dashboard's **Prompt Router Calls by Model** graph, shown when the deployment defines routers, plots the split between each router's two models.
+
+---
+
+## When a router can't be used
+
+A use case on a router never stops answering because of it. When its router can't be used, its questions are answered with **its own fallback model, else the deployment's model** (`bedrockModelId`, or AppConfig's `activeModel`), and its saved `modelId` is left as it is. That happens when:
+
+- the router is **removed from `promptRouters`** in a redeploy;
+- the router is **switched off in AppConfig**: `allowedModelIds` there no longer lists `prompt-router:<name>`, or either of its models (otherwise a model taken out of use would still be called through the router);
+- the use case's **runtime isn't `simple-rag`** (the registry refuses this, so only a record written another way can get there).
+
+If the router comes back under the same name, or is allowed again, the use case routes again with no change to it.
+
+Each such answer logs `use_case_prompt_router_unavailable`, with the reason and the model used, and counts `UseCaseModelNotAllowed` (also counted for a use case whose own model was taken off the allowed list). Three things say so:
+
+| Where | What it shows |
+|---|---|
+| The `<appName>-use-case-model-not-allowed` alarm | Emails the alert topic the first day a use case is answered with another model than its own ([Alarms and metrics](alarms-and-metrics.md)) |
+| The daily model check's email | Every day while there are any: each use case, its router and why it can't be used |
+| The admin console | The use case list flags it, and the use case's form says the router can't be used and which model answers instead |
+
+To fix it, choose a configured router or a plain model for the use case, or put the router back in `promptRouters` (or AppConfig's `allowedModelIds`) and deploy.
+
+---
+
+## Which check catches what
+
+| Problem | Caught by |
+|---|---|
+| More than three routers, a duplicate or invalid name, an unknown setting, both or neither of the model pair and `arn`, a missing or repeated model, models from different providers, a model given as an ARN, `responseQualityDifference` not 0–100 in steps of 5, an `arn` that isn't a prompt router in the deployment's Region, a router as any deployment model or fallback, a router listed in `allowedModelIds` | Synth fails |
+| A model not on the Accelerator's list of models known to support routing, a Region not known to offer routing, a router brought by `arn` while `allowedModelIds` is set (list its models) | Synth warns |
+| A pair AWS doesn't support for routing, a model not offered in the Region, an `arn` in another account (synth, when the account is known) or that doesn't exist | Foundation deploy fails |
+| A router used where it isn't allowed, a name that isn't configured, a router switched off | The registry, when the use case is saved |
+| A use case left on a router that was removed or switched off | The `use-case-model-not-allowed` alarm, the daily model check's email and the admin console |
+| A router's model turning Legacy or nearing end of life, a router brought by `arn` that was deleted | The daily model check |
+
+---
+
+## Retirement
+
+The daily model check follows each router to the models behind it (both models, and its default, each through its inference profile to every Region it runs in), names the router and the use cases on it, and warns before any is retired. A router is reminded about **270 days before end of life**, as well as on the usual days (180, 120, 90, 60, 30, 14, then daily): replacing a router needs a change to `promptRouters` and a deploy, and Bedrock may not offer a newer pair that can route. The day a model turns Legacy is emailed whatever the days left, so the first warning comes when AWS publishes the date. See [Model lifecycle](../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time).
+
+At end of life, calls through the router fail, and model failover answers with the use case's fallback model. To replace a router, change its models in `promptRouters` (its use cases keep its name), or move its use cases to another router or model first.
 
 ---
 
 ## Circuit breaker behaviour
 
-Failures are counted against the router ARN, not the model that answered. If the router fails `modelFailoverThreshold` times in 15 minutes, the use case calls its `fallbackModelId` first, skipping the router, until the failures stop.
+Failures are counted against the router, not the model that answered. If the router fails `modelFailoverThreshold` times in 15 minutes, the use case calls its fallback model first, skipping the router, until the failures stop.
 
-Failures are counted in 5-minute slots. To see the router's failures in the last 15 minutes:
+Failures are counted in 5-minute slots under the router's ARN. To find the ARN, read the routers parameter, then the router's failures in the last 15 minutes:
+
+```bash
+aws ssm get-parameter --name /genai-accelerator-prompt-routers --query Parameter.Value --output text
+```
 
 ```bash
 ROUTER_ARN="arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example"
@@ -141,5 +225,3 @@ done
 ```
 
 Replace `genai-accelerator` with your `appName` if you changed it. See [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md).
-
-**Retirement:** the daily model check follows a router to the models behind it, and warns before either is retired.

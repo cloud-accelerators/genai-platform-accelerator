@@ -104,13 +104,13 @@ The `bedrock-agent` runtime that was in this table was removed ([ADR-020](ADR-02
 
 ### Update 21-11-2026: routers defined in configuration
 
-**Status of this update:** decided, not yet built. FR-24 is back to Partial until it is.
+**Status of this update:** built 23-11-2026; see the update below for what dev showed and what changed from this plan.
 
 Setting a router today means building it by hand (CDK or the console) and pasting its ARN in as a model. Nothing stops a router being chosen for a runtime that ignores it, as a fallback model or as the judge, and an operator can't take it out of use quickly. The decisions below make a router something a deployment switches on deliberately and administrators choose per use case.
 
 **Configuration.** An optional `promptRouters` map in `env.<env>.json` holds up to three routers, keyed by a name (lowercase letters, numbers and hyphens). With none, nothing changes. Each router is one of:
 
-- **Created by the platform:** `defaultModelId` and `alternateModelId` (two models of the same family) and `responseQualityDifference` (0–1).
+- **Created by the platform:** `defaultModelId` and `alternateModelId` (two models of the same family) and `responseQualityDifference` (a percentage, 0–100 in steps of 5; this said 0–1 until dev showed otherwise).
 - **Brought by ARN:** `arn` of a router that already exists in the deployment's account and Region, including AWS's ready-made `default-prompt-router/…` routers.
 
 Either kind may also set `fallbackModelId` (see below).
@@ -120,7 +120,7 @@ Either kind may also set `fallbackModelId` (see below).
   "nova-saver": {
     "defaultModelId": "eu.amazon.nova-lite-v1:0",
     "alternateModelId": "eu.amazon.nova-pro-v1:0",
-    "responseQualityDifference": 0.7,
+    "responseQualityDifference": 70,
     "fallbackModelId": "eu.amazon.nova-lite-v1:0"
   },
   "existing": { "arn": "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc" }
@@ -151,7 +151,7 @@ Either kind may also set `fallbackModelId` (see below).
 
 | Problem | Caught by |
 |---|---|
-| More than three routers, a duplicate or invalid name, both or neither of the model pair and `arn`, a missing or repeated model, models of different families, `responseQualityDifference` outside 0–1, an `arn` that isn't a prompt router in the account and Region, a router as `fallbackModelId` | Synth fails |
+| More than three routers, a duplicate or invalid name, both or neither of the model pair and `arn`, a missing or repeated model, models of different families, `responseQualityDifference` not 0–100 in steps of 5, an `arn` that isn't a prompt router in the account and Region, a router as `fallbackModelId` | Synth fails |
 | A model not on the Accelerator's list of models known to support routing, or a Region or partition without prompt routing | Synth warns (AWS's list changes faster than the code) |
 | A pair AWS doesn't support for routing, or a model not offered in the Region | Deploy fails when the router is created |
 | An `arn` router that doesn't exist | Saving a use case on it, and the daily model check |
@@ -172,6 +172,35 @@ Either kind may also set `fallbackModelId` (see below).
 5. That a use case's inference settings, such as `maxTokens`, are valid for both of a router's models.
 
 Routers are created in the Foundation stack, with the other shared resources.
+
+---
+
+### Update 23-11-2026: what dev showed, and what was built
+
+The five questions above were checked in eu-west-1 with the CLI, against AWS's Nova router and short-lived test routers:
+
+1. **The default model must be in `models`.** Bedrock refuses a router whose `fallbackModel` isn't also in `models` ("The fallback model is not present in the list of models for routing"). The platform sends both models in `models` and `defaultModelId` as `fallbackModel`, as AWS's own routers do.
+2. **Every setting replaces the router.** In CloudFormation's `AWS::Bedrock::IntelligentPromptRouter`, the models, `fallbackModel`, routing criteria, name and description are all create-only; only tags update. The router's name carries a hash of its settings, and its name-to-ARN map is in an SSM parameter (`/<appName>-prompt-routers`) the Lambdas read at runtime, cached for five minutes, rather than a CloudFormation export.
+3. **ConverseStream works** through a router, and routes between both models. The model that answered is in the response's `trace.promptRouter.invokedModelId` (the stream's `metadata` event), not in a response header as the code had assumed, so `modelUsed` and the old `PromptRoutingResolved` metric only ever showed failover. The routed model is now read from the trace.
+4. **A use case's guardrail applies** through a router, on Converse and ConverseStream.
+5. **Inference settings pass through:** `maxTokens` of 10,000, `temperature` and `topP` were accepted for the Nova pair, whose two models have the same limits. A pair with different limits would need settings valid for both.
+
+Also found:
+
+- **`responseQualityDifference` is a percentage**, 0–100 in steps of 5: Bedrock refuses 0.5 ("must be a value multiple of 5") and 105. The decisions above said 0–1, and are corrected.
+- **Bedrock refuses a pair from different providers** ("is from a different provider than the other models"), and **refuses Claude Haiku 4.5 with Sonnet 4.6** ("Routing is not supported for the specified model identifier"). In eu-west-1 the usable pair is Nova Lite and Nova Pro v1, through their EU profiles; prompt routing isn't offered in eu-west-2 at all.
+- **A router's models are inference-profile ARNs** in Bedrock's answers, which the daily model check didn't follow (it assumed foundation-model ARNs), and it didn't check the router's default model. Both are fixed.
+- **Price:** $1.00 per 1,000 routed requests on top of the model's tokens, per the Bedrock pricing page (Intelligent Prompt Routing), checked 23-11-2026. Nothing says creating or keeping a router costs anything.
+
+What was built differs from the plan in these ways:
+
+- **A router given by `arn`:** Foundation reads its models with `GetPromptRouter` when it deploys, so a router that doesn't exist fails the deploy, earlier than the registry and daily check planned above. Its models can't be added to `allowedModelIds` and IAM at synth, since they aren't known then: with `allowedModelIds` set, the deployer lists them, synth warns, and the registry refuses a use case on the router while either isn't allowed.
+- **IAM for a created router** grants `prompt-router/*` in the deployment's account and Region, since its ARN isn't known at synth in the stacks that call it; its models are still listed, so with `allowedModelIds` set IAM grants only them for the calls the router makes.
+- **Removed or switched-off routers:** the use case answers with its own fallback model, else the deployment's model, never with the removed router's fallback, and its saved `modelId` is kept, so it routes again if the router comes back. `UseCaseModelNotAllowed`, which also counts a use case whose own model isn't allowed, now has an alarm (`<appName>-use-case-model-not-allowed`) and is counted in the platform-wide series whatever dimensions the caller adds; the daily model check emails the use cases and why; the admin console flags them.
+- **Retirement:** a router is also reminded about 270 days before end of life, against 180 for a single model, because replacing it needs a config change and a deploy, and Bedrock may not offer a newer pair. The day a model turns Legacy is emailed whatever the days left, so the first warning comes when AWS publishes the date.
+- **Metric:** `PromptRoutingResolved` is replaced by `PromptRouterCalls`, with `PromptRouter` and `InvokedModel` dimensions, graphed on the platform-health dashboard when routers are defined.
+
+The [Intelligent Prompt Routing guide](../../guides/intelligent-prompt-routing.md) has the steps and the table of which check catches what.
 
 ---
 

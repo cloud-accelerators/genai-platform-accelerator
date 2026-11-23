@@ -275,18 +275,15 @@ class TestFallbackFailureCounted:
 
 class TestIntelligentPromptRouting:
     ROUTING_PROFILE_ARN = "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example"
-    RESOLVED_MODEL      = "anthropic.claude-3-haiku-20240307-v1:0"
+    RESOLVED_MODEL      = "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.amazon.nova-lite-v1:0"
 
     def _routing_response(self, text: str = "hello") -> dict:
+        # As Bedrock returns it: the model the router chose is in the trace
         return {
             "output":     {"message": {"content": [{"text": text}]}},
             "usage":      {"inputTokens": 10, "outputTokens": 5},
             "stopReason": "end_turn",
-            "ResponseMetadata": {
-                "HTTPHeaders": {
-                    "x-amzn-bedrock-invoked-model-id": self.RESOLVED_MODEL,
-                },
-            },
+            "trace":      {"promptRouter": {"invokedModelId": self.RESOLVED_MODEL}},
         }
 
     def test_routing_profile_resolves_actual_model_in_model_used(self):
@@ -303,7 +300,7 @@ class TestIntelligentPromptRouting:
         assert result["modelUsed"] == self.RESOLVED_MODEL
         assert result["content"] == "routed answer"
 
-    def test_no_routing_header_falls_back_to_model_id(self):
+    def test_no_routing_trace_falls_back_to_model_id(self):
         from utils import invoke_model
 
         mock_client = MagicMock()

@@ -403,4 +403,24 @@ describe('AcceleratorObservabilityStack', () => {
       expect(body).toContain('{GenAIAccelerator/Evaluation,Environment,UseCaseId}');
     });
   });
+
+  describe('prompt routers (ADR-016)', () => {
+    it('alarms when a use case is answered with another model than its own', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName: 'accelerator-use-case-model-not-allowed',
+        MetricName: 'UseCaseModelNotAllowed',
+        Dimensions: [{ Name: 'service', Value: 'accelerator' }],
+        Threshold: 1,
+      });
+    });
+
+    it("shows each router's calls by model only when routers are defined", () => {
+      const body = (t: Template) => JSON.stringify(
+        Object.values(t.findResources('AWS::CloudWatch::Dashboard'))[0].Properties.DashboardBody);
+      expect(body(template)).not.toContain('PromptRouterCalls');
+      const routed = build({ promptRouters: { nova: {
+        defaultModelId: 'eu.amazon.nova-lite-v1:0', alternateModelId: 'eu.amazon.nova-pro-v1:0', responseQualityDifference: 50 } } });
+      expect(body(routed)).toContain('{GenAIAccelerator,InvokedModel,PromptRouter,service}');
+    });
+  });
 });

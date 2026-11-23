@@ -38,8 +38,9 @@ export default function Lookup({ id, label, value, choices, emptyLabel, emptyId,
   const listed = choices.filter(c => c.id !== emptyId);
   const missing = value !== '' && value !== emptyId && !choices.some(c => c.id === value);
   const groups: [string, Choice[]][] = choices.some(c => c.kind)
-    ? [['Inference profiles', listed.filter(c => c.kind === 'profile')],
-       ['Foundation models', listed.filter(c => c.kind !== 'profile')]]
+    ? [['Prompt routers', listed.filter(c => c.kind === 'router')],
+       ['Inference profiles', listed.filter(c => c.kind === 'profile')],
+       ['Foundation models', listed.filter(c => c.kind !== 'profile' && c.kind !== 'router')]]
     : [['', listed]];
 
   function choose(next: string) {

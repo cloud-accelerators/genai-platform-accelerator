@@ -1092,7 +1092,7 @@ def test_other_callers_dont_see_allowed_tools(monkeypatch):
 # ── Allowed models (allowedModelIds) ──────────────────────────────────────────
 
 RAG = {"useCaseId": "legal", "runtime": "simple-rag", "allowedGroups": ["*"]}
-ALLOWED = ["eu.anthropic.claude-sonnet-4-6", "arn:aws:bedrock:eu-west-2:123456789012:prompt-router/r1"]
+ALLOWED = ["eu.anthropic.claude-sonnet-4-6", "arn:aws:bedrock:eu-west-2:123456789012:custom-model/m1"]
 
 
 @pytest.fixture
@@ -1120,7 +1120,7 @@ def test_a_model_that_isnt_allowed_is_refused_on_change(monkeypatch, allowed):
 
 
 @pytest.mark.parametrize("body", [
-    {"modelId": "arn:aws:bedrock:eu-west-2:123456789012:prompt-router/r1"},
+    {"modelId": "arn:aws:bedrock:eu-west-2:123456789012:custom-model/m1"},
     # The deployment's own fallback is allowed without being listed
     {"fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"},
 ])
@@ -1153,8 +1153,8 @@ def test_the_deploy_time_list_applies_when_the_flags_cant_be_read(monkeypatch):
 def test_the_model_choices_are_only_the_allowed_ones(monkeypatch, allowed):
     choices = _admin_list(monkeypatch)["choices"]["models"]
     assert [m["id"] for m in choices] == [
-        # A model Bedrock doesn't list, such as a prompt router, is offered by its ID
-        "arn:aws:bedrock:eu-west-2:123456789012:prompt-router/r1",
+        # A model Bedrock doesn't list, such as a custom model, is offered by its ID
+        "arn:aws:bedrock:eu-west-2:123456789012:custom-model/m1",
         "eu.anthropic.claude-sonnet-4-6",
         "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     ]
@@ -1275,3 +1275,97 @@ def test_adding_tools_to_a_managed_agent_is_refused(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
     _registry(monkeypatch, MANAGED)
     assert _put({"allowedTools": ["mcp:jira"]})["status"] == 400
+
+
+# ── Prompt routers (ADR-016) ──────────────────────────────────────────────────
+
+ROUTERS = {"nova": {"arn": "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc",
+                    "models": ["eu.amazon.nova-lite-v1:0", "eu.amazon.nova-pro-v1:0"]}}
+ON_ROUTER = {**RAG, "modelId": "prompt-router:nova"}
+
+
+@pytest.fixture
+def routers(monkeypatch, circuit_breaker):
+    import handler
+    monkeypatch.setattr(handler, "prompt_routers", lambda: ROUTERS)
+    monkeypatch.setattr("utils.prompt_routers", lambda: ROUTERS)
+    return circuit_breaker
+
+
+def test_a_simple_rag_use_case_can_choose_a_router_by_name(monkeypatch, routers):
+    _registry(monkeypatch)
+    assert _post(ON_ROUTER)["status"] == 201
+
+
+@pytest.mark.parametrize("runtime", ["strands", "pipeline", "managed-agent"])
+def test_a_router_is_refused_for_a_runtime_that_doesnt_route(monkeypatch, routers, runtime):
+    _registry(monkeypatch)
+    body = {**ON_ROUTER, "runtime": runtime,
+            "pipeline": [{"stepId": "s", "useCaseId": "legal-step", "description": "d"}]}
+    result = _post(body)
+    assert result["status"] == 400
+
+
+def test_a_router_that_isnt_configured_is_refused(monkeypatch, routers):
+    _registry(monkeypatch)
+    result = _post({**RAG, "modelId": "prompt-router:gone"})
+    assert result["status"] == 400
+    assert "isn't configured" in result["error"] and "prompt-router:nova" in result["error"]
+
+
+def test_a_router_is_refused_as_the_fallback(monkeypatch, routers):
+    _registry(monkeypatch)
+    result = _post({**RAG, "fallbackModelId": "prompt-router:nova"})
+    assert result["status"] == 400
+    assert "always a plain model" in result["error"]
+
+
+def test_a_raw_router_arn_is_refused(monkeypatch, routers):
+    _registry(monkeypatch)
+    result = _post({**RAG, "modelId": ROUTERS["nova"]["arn"]})
+    assert result["status"] == 400
+    assert "prompt-router:<name>" in result["error"]
+
+
+def test_a_router_switched_off_in_appconfig_is_refused(monkeypatch, routers):
+    monkeypatch.setenv("ALLOWED_MODEL_IDS", json.dumps(
+        ["eu.anthropic.claude-sonnet-4-6", "prompt-router:nova", *ROUTERS["nova"]["models"]]))
+    routers.update(allowedModelIds=["eu.anthropic.claude-sonnet-4-6", "eu.amazon.nova-lite-v1:0"])
+    _registry(monkeypatch)
+    result = _post(ON_ROUTER)
+    assert result["status"] == 400
+    assert "switched off" in result["error"]
+
+
+def test_the_runtime_cant_change_while_the_use_case_is_on_a_router(monkeypatch, routers):
+    table = _registry(monkeypatch, ON_ROUTER)
+    result = _put({"runtime": "strands", "allowedTools": []}, "legal")
+    assert result["status"] == 400
+    assert "while modelId is prompt-router:nova" in result["error"]
+    table.update_item.assert_not_called()
+
+
+def test_the_runtime_can_change_with_a_plain_model_in_the_same_change(monkeypatch, routers):
+    _registry(monkeypatch, ON_ROUTER)
+    assert _put({"runtime": "strands", "allowedTools": [], "modelId": None}, "legal")["status"] == 200
+
+
+def test_a_use_case_on_a_removed_router_can_still_be_edited(monkeypatch, routers):
+    _registry(monkeypatch, {**RAG, "modelId": "prompt-router:gone"})
+    assert _put({"displayName": "Legal"}, "legal")["status"] == 200
+
+
+def test_routers_are_offered_apart_from_models(monkeypatch, routers):
+    choices = _admin_list(monkeypatch)["choices"]
+    assert choices["promptRouters"] == [{
+        "id": "prompt-router:nova", "name": "Prompt router nova",
+        "description": "eu.amazon.nova-lite-v1:0 or eu.amazon.nova-pro-v1:0", "kind": "router"}]
+    assert not any(m["id"].startswith("prompt-router:") for m in choices["models"])
+
+
+def test_a_use_case_on_a_removed_router_is_flagged_in_the_listing(monkeypatch, routers):
+    import handler
+    _registry(monkeypatch, {**_FULL_ITEM, "modelId": "prompt-router:gone"})
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    item = json.loads(result["body"])["useCases"][0]
+    assert "isn't configured" in item["promptRouterProblem"]

@@ -1,7 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import { Construct } from "constructs";
-import { AcceleratorConfig, managedAgentSettings } from "../config";
+import { AcceleratorConfig, managedAgentSettings, PROMPT_ROUTER_PREFIX } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { FoundationOutputs } from "./foundation";
@@ -285,6 +285,41 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         // The HR Assistant's documents: the sample HR policy
         knowledgeIndexName: "hr-assistant",
         registryTable: fo.useCaseRegistryTable,
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Example 7 — HR Quick Answers (simple-rag on a prompt router)
+    //
+    // The HR Assistant's documents, answered through the deployment's first
+    // prompt router (ADR-016): each question goes to whichever of the router's
+    // two models it expects to answer well for less. Left out when the
+    // deployment defines no promptRouters.
+    // ─────────────────────────────────────────────────────────────────────────
+    const [firstRouter] = Object.keys(props.config.promptRouters ?? {});
+    if (firstRouter) {
+      new SimpleRagUseCase(this, "HrQuickAnswers", {
+        useCaseId:   "hr-quick-answers",
+        displayName: "HR Quick Answers",
+        description: "Answers HR policy questions through a prompt router, which picks the cheaper model when it can",
+        allowedGroups: ["*"],
+        suggestedQuestions: [
+          "How many days of annual leave do I get?",
+          "Compare the rules for carrying leave over with the rules for sick leave.",
+        ],
+        category:    "HR",
+        systemPrompt: [
+          "You are an HR policy assistant. Answer only from the provided documents, citing them.",
+          "If the answer is not there, say so and suggest contacting HR.",
+        ].join(" "),
+        modelId:            `${PROMPT_ROUTER_PREFIX}${firstRouter}`,
+        // The HR Assistant's documents: the sample HR policy
+        knowledgeIndexName: "hr-assistant",
+        judgeGroundingMode: "grounded",
+        // Off so every question reaches the router, and the split between its models shows
+        enableSemanticCache: false,
+        registryTable:   fo.useCaseRegistryTable,
+        knowledgeBucket: fo.knowledgeBucket,
       });
     }
   }

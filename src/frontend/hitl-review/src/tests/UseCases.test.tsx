@@ -1137,3 +1137,55 @@ describe('UseCaseForm: registering an ID another use case has', () => {
     expect(options.some(o => o.includes('old-assistant'))).toBe(false);
   });
 });
+
+describe('UseCaseForm: prompt routers', () => {
+  const ROUTER = { id: 'prompt-router:nova', name: 'Prompt router nova', kind: 'router' as const,
+                   description: 'eu.amazon.nova-lite-v1:0 or eu.amazon.nova-pro-v1:0' };
+  const CHOICES = {
+    models: [{ id: 'eu.anthropic.claude-sonnet-4-6', name: 'EU Claude Sonnet 4.6', kind: 'profile' as const }],
+    promptRouters: [ROUTER],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], choices: CHOICES, defaults: DEFAULTS });
+  });
+
+  async function edit(useCase: UseCase) {
+    vi.mocked(getUseCase).mockResolvedValue(useCase);
+    render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    await screen.findByLabelText(/display name/i);
+    await waitFor(() => expect(screen.getByLabelText(/^model/i).tagName).toBe('SELECT'));
+  }
+
+  const groups = (label: RegExp) =>
+    Array.from((screen.getByLabelText(label) as HTMLSelectElement).querySelectorAll('optgroup'))
+      .map(g => [g.label, Array.from(g.querySelectorAll('option')).map(o => o.textContent)]);
+
+  it('offers the routers as a simple-rag model, but never as the fallback', async () => {
+    await edit({ ...HR, modelId: 'eu.anthropic.claude-sonnet-4-6' });
+    expect(groups(/^model/i)).toContainEqual(['Prompt routers', ['Prompt router nova']]);
+    expect(groups(/^fallback model/i).map(([label]) => label)).not.toContain('Prompt routers');
+  });
+
+  it('warns when the use case is on a router that can no longer be used, naming the model that answers', async () => {
+    await edit({ ...HR, modelId: 'prompt-router:gone' });
+    expect(screen.getByText(/This prompt router can't be used: it isn't configured in this deployment/))
+      .toBeInTheDocument();
+    expect(screen.getByText(/answered with EU Claude Sonnet 4.6 instead/)).toBeInTheDocument();
+  });
+
+  it('says nothing for a router that can be used', async () => {
+    await edit({ ...HR, modelId: 'prompt-router:nova' });
+    expect(screen.queryByText(/This prompt router can't be used/)).not.toBeInTheDocument();
+  });
+});
+
+describe('UseCaseList: prompt routers', () => {
+  it("flags a use case whose prompt router can't be used", async () => {
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [
+      { ...HR, modelId: 'prompt-router:gone', promptRouterProblem: "prompt router gone isn't configured" }] });
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={vi.fn()} />);
+    expect(await screen.findByText("Prompt router can't be used: answering with another model")).toBeInTheDocument();
+  });
+});

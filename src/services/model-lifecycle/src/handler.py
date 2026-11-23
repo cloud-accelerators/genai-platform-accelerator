@@ -5,10 +5,11 @@ Runs daily. It collects every model the deployment may call: the answer, judge,
 fallback and embedding models from its settings, any model an operator has
 put in the AppConfig flags (the standard models, allowedModelIds and
 modelOverrides), and any model or fallback model a use case in the registry
-overrides them with. Cross-Region inference
-profiles and prompt routers are followed to the models behind them, and each
-model is checked in every Region it runs in, because Bedrock retires models
-Region by Region.
+overrides them with, and each of the deployment's prompt routers. Cross-Region
+inference profiles and prompt routers are followed to the models behind them
+(a router's two models and its default, each of which may itself be a
+profile), and each model is checked in every Region it runs in, because
+Bedrock retires models Region by Region.
 
 A model is a problem when Bedrock has marked it Legacy or given it an end-of-life
 date, or when its ID can't be found (already retired, or a typo). Custom,
@@ -21,11 +22,14 @@ alarm on ModelsRetiring emails the alert topic the first day a problem appears.
 The Lambda also emails the details itself, naming each model, its dates and the
 settings that use it, on the day a model turns Legacy, when the days left reach
 one of REMINDER_DAYS, every day in the last week, and every day a model can't be
-found.
+found. A prompt router is also reminded about ROUTER_REMINDER_DAYS before, since
+replacing one takes a config change and a deploy, and Bedrock may not offer a
+newer pair that can route; its email names the use cases on it.
 
 It also emails, every day while there are any, the active use cases whose own
-model isn't in allowedModelIds: the router answers them with the deployment's
-models instead.
+model isn't in allowedModelIds, or whose prompt router can't be used (removed
+from promptRouters, switched off in AppConfig, or on a runtime that doesn't
+route): the router answers them with another model instead.
 
 Invoke it with {"notify": false} to get the report without emailing.
 """
@@ -45,12 +49,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    PROMPT_ROUTER_PREFIX,
     allowed_model_ids,
     get_dynamodb_resource,
     get_lambda_client,
     get_sns_client,
+    is_prompt_router,
     logger,
     metrics,
+    prompt_router_problem,
+    prompt_routers,
     tracer,
 )
 
@@ -59,6 +67,8 @@ REGION = os.environ.get("AWS_REGION", "eu-west-1")
 # Days before end of life on which a reminder is emailed; every day of the last week too
 REMINDER_DAYS = {180, 120, 90, 60, 30, 14}
 FINAL_DAYS = 7
+# A prompt router is reminded about earlier too: replacing one needs a config change and a deploy
+ROUTER_REMINDER_DAYS = {270}
 
 # The settings that name a model, in the order the email lists them
 SETTINGS = {
@@ -109,8 +119,8 @@ def read_flags() -> dict:
 def _use_cases() -> list[dict]:
     """Every use case's ID, models and whether it's active, reading every page of the registry."""
     table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
-    scan = {"ProjectionExpression": "useCaseId, modelId, fallbackModelId, #active",
-            "ExpressionAttributeNames": {"#active": "active"}}
+    scan = {"ProjectionExpression": "useCaseId, modelId, fallbackModelId, #active, #runtime",
+            "ExpressionAttributeNames": {"#active": "active", "#runtime": "runtime"}}
     items: list[dict] = []
     while True:
         page = table.scan(**scan)
@@ -150,25 +160,45 @@ def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None
     for original, replacement in (overrides.items() if isinstance(overrides, dict) else []):
         add(replacement, f"AppConfig modelOverrides (in place of {original})")
 
+    routers = prompt_routers()
+    for name in routers:
+        add(f"{PROMPT_ROUTER_PREFIX}{name}", f"promptRouters.{name}")
     for item in _use_cases() if use_cases is None else use_cases:
         for field in ("modelId", "fallbackModelId"):
-            add(item.get(field), f"use case {item['useCaseId']} ({field})")
+            model_id = item.get(field)
+            # A router that isn't configured is reported with the use cases that can't use it
+            if model_id and model_id.startswith(PROMPT_ROUTER_PREFIX) \
+                    and model_id[len(PROMPT_ROUTER_PREFIX):] not in routers:
+                continue
+            add(model_id, f"use case {item['useCaseId']} ({field})")
     return used
 
 
 def use_cases_not_allowed(flags: dict, use_cases: list[dict]) -> list[dict]:
-    """Active use cases whose own model or fallback isn't in the allowed list.
+    """Active use cases whose own model or fallback isn't in the allowed list, or whose router can't be used.
 
-    The router answers their questions with the deployment's models instead,
-    so they keep working, but not as their administrators set them up.
+    The router answers their questions with another model instead (their own
+    fallback, else the deployment's), so they keep working, but not as their
+    administrators set them up. A router entry says why it can't be used.
     """
     allowed = allowed_model_ids(flags)
-    if allowed is None:
-        return []
-    return [{"useCaseId": item["useCaseId"], "setting": field, "modelId": item[field]}
-            for item in use_cases if item.get("active", True) is not False
-            for field in ("modelId", "fallbackModelId")
-            if item.get(field) and item[field] not in allowed]
+    found = []
+    for item in use_cases:
+        if item.get("active", True) is False:
+            continue
+        for field in ("modelId", "fallbackModelId"):
+            model_id = item.get(field)
+            if not model_id:
+                continue
+            if model_id.startswith(PROMPT_ROUTER_PREFIX):
+                problem = ("a fallback is never a router" if field == "fallbackModelId"
+                           else prompt_router_problem(model_id, flags, item.get("runtime")))
+                if problem:
+                    found.append({"useCaseId": item["useCaseId"], "setting": field, "modelId": model_id,
+                                  "problem": problem})
+            elif allowed is not None and model_id not in allowed:
+                found.append({"useCaseId": item["useCaseId"], "setting": field, "modelId": model_id})
+    return found
 
 
 # ── Resolve each ID to foundation models and Regions ─────────────────────────
@@ -179,6 +209,23 @@ def _foundation_model(arn: str) -> tuple[str, str]:
     return region, arn.split("foundation-model/", 1)[1]
 
 
+def _router_models(router: dict) -> list[tuple[str, str]] | None:
+    """The foundation models behind a router: its models and its default (AWS's fallbackModel).
+
+    Each may be a foundation model or an inference profile, which is followed in
+    turn. None when one of them can't be found.
+    """
+    arns = [m["modelArn"] for m in router.get("models", [])]
+    default = (router.get("fallbackModel") or {}).get("modelArn")
+    targets: list[tuple[str, str]] = []
+    for arn in dict.fromkeys([*arns, *([default] if default else [])]):
+        found = resolve(arn)
+        if found is None:
+            return None
+        targets.extend(t for t in found if t not in targets)
+    return targets
+
+
 @tracer.capture_method
 def resolve(model_id: str) -> list[tuple[str, str]] | None:
     """The (Region, foundation model ID) pairs behind a configured ID.
@@ -187,9 +234,11 @@ def resolve(model_id: str) -> list[tuple[str, str]] | None:
     (custom, imported, provisioned), and None when the ID can't be found.
     """
     try:
+        if model_id.startswith(PROMPT_ROUTER_PREFIX):
+            router = prompt_routers().get(model_id[len(PROMPT_ROUTER_PREFIX):])
+            return resolve(router["arn"]) if router else None
         if ":prompt-router/" in model_id or ":default-prompt-router/" in model_id:
-            router = _bedrock(REGION).get_prompt_router(promptRouterArn=model_id)
-            return [_foundation_model(m["modelArn"]) for m in router.get("models", [])]
+            return _router_models(_bedrock(REGION).get_prompt_router(promptRouterArn=model_id))
         if "inference-profile/" in model_id or PROFILE_PREFIX.match(model_id):
             profile = _bedrock(REGION).get_inference_profile(inferenceProfileIdentifier=model_id)
             return [_foundation_model(m["modelArn"]) for m in profile.get("models", [])]
@@ -241,12 +290,13 @@ def is_problem(check: dict) -> bool:
     return check["status"] in ("LEGACY", "NOT_FOUND") or "daysLeft" in check
 
 
-def is_due(check: dict) -> bool:
-    """Whether today's run emails about this problem."""
+def is_due(check: dict, router: bool = False) -> bool:
+    """Whether today's run emails about this problem; a router's also on ROUTER_REMINDER_DAYS."""
     if check["status"] == "NOT_FOUND" or check.get("newlyLegacy"):
         return True
     days = check.get("daysLeft")
-    return days is not None and (days in REMINDER_DAYS or days <= FINAL_DAYS)
+    reminders = REMINDER_DAYS | ROUTER_REMINDER_DAYS if router else REMINDER_DAYS
+    return days is not None and (days in reminders or days <= FINAL_DAYS)
 
 
 # ── The email ────────────────────────────────────────────────────────────────
@@ -254,6 +304,9 @@ def is_due(check: dict) -> bool:
 def _describe(problem: dict) -> str:
     lines = [f"- {problem['configuredId']}"]
     lines.append(f"  Used by: {', '.join(problem['usedBy'])}")
+    if is_prompt_router(problem["configuredId"]):
+        lines.append("  A prompt router: when either of its models retires, every call through it fails. "
+                     "Replacing it needs a change to promptRouters and a deploy.")
     if problem["status"] == "NOT_FOUND":
         lines.append("  Bedrock can't find this model: it may already be retired, or the ID is wrong. "
                      "Every call to it fails.")
@@ -295,16 +348,19 @@ def email(problems: list[dict]) -> tuple[str, str]:
 def not_allowed_email(found: list[dict]) -> tuple[str, str]:
     """Subject and body of the email naming use cases on models the deployment doesn't allow."""
     prefix = os.environ["RESOURCE_PREFIX"]
-    lines = "\n".join(f"- {f['useCaseId']}: {f['setting']} {f['modelId']}" for f in found)
+    lines = "\n".join(f"- {f['useCaseId']}: {f['setting']} {f['modelId']}"
+                      + (f" ({f['problem']})" if f.get("problem") else "") for f in found)
     body = "\n\n".join([
-        "These use cases name a model that isn't in the deployment's allowedModelIds. Their questions "
-        "are answered with the deployment's models instead, so they keep working, but not with the "
+        "These use cases name a model that isn't in the deployment's allowedModelIds, or a prompt "
+        "router they can't use. Their questions are answered with another model instead (the use "
+        "case's own fallback model, else the deployment's), so they keep working, but not with the "
         "model they were set up with.",
         lines,
-        "What to do: choose an allowed model for each in the admin console (or tick Use the standard "
-        "models), or add the model to allowedModelIds if it should be allowed.",
+        "What to do: choose an allowed model or a configured router for each in the admin console (or "
+        "tick Use the standard models), or add the model to allowedModelIds, or the router back to "
+        "promptRouters, and deploy, if it should be allowed.",
     ])
-    return f"[{prefix}] Use cases name a model this deployment doesn't allow"[:100], body
+    return f"[{prefix}] Use cases name a model or router this deployment doesn't allow"[:100], body
 
 
 # ── Handler ──────────────────────────────────────────────────────────────────
@@ -333,9 +389,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         found = [c for c in checks if is_problem(c)]
         if found:
             days = [c["daysLeft"] for c in found if "daysLeft" in c]
+            router = is_prompt_router(configured_id)
             problem = {**entry, "checks": found,
                        "status": "NOT_FOUND" if any(c["status"] == "NOT_FOUND" for c in found) else "LEGACY",
-                       "due": any(is_due(c) for c in found)}
+                       "due": any(is_due(c, router) for c in found)}
             if days:
                 problem["daysLeft"] = min(days)
             problems.append(problem)

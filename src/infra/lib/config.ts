@@ -38,6 +38,27 @@ export interface GuardrailConfig {
 }
 
 /**
+ * One Intelligent Prompt Routing router: either a model pair the Foundation stack
+ * creates a router from, or the `arn` of a router that already exists.
+ */
+export interface PromptRouterConfig {
+  /** The model the router uses unless the other is expected to answer clearly better (AWS's `fallbackModel`). */
+  defaultModelId?: string;
+  /** The other model, of the same provider, the router sends a question to when it expects a better answer. */
+  alternateModelId?: string;
+  /**
+   * How much better, in percent, the alternate model's answer must be expected to be
+   * before the router chooses it: 0–100 in steps of 5. Higher keeps more questions
+   * on the default model.
+   */
+  responseQualityDifference?: number;
+  /** ARN of a router that already exists in the deployment's account and Region, instead of a model pair. */
+  arn?: string;
+  /** The plain model tried when the router fails, for the use cases on this router without their own. */
+  fallbackModelId?: string;
+}
+
+/**
  * Infrastructure config, loaded from `config/env.{env}.json`.
  * Every field is described in docs/configuration.md — keep the two in step.
  */
@@ -128,11 +149,16 @@ export interface AcceleratorConfig {
   modelFailoverThreshold?: number;
   /**
    * The models a use case may name as its `modelId` or `fallbackModelId`: model IDs,
-   * inference profile IDs, prompt router ARNs (as a `simple-rag` use case's `modelId`
-   * only) or custom model ARNs. Must include the
-   * deployment's own models. Unset: any model.
+   * inference profile IDs or custom model ARNs. Must include the deployment's own
+   * models. Each router in `promptRouters` is added with its models. Unset: any model.
    */
   allowedModelIds?: string[];
+  /**
+   * Up to three Intelligent Prompt Routing routers, keyed by name (lowercase letters,
+   * numbers and hyphens). An administrator chooses one as a `simple-rag` use case's
+   * model, as `prompt-router:<name>`; none is used by default. Unset: no routers.
+   */
+  promptRouters?: Record<string, PromptRouterConfig>;
 
   // Cognito
   /** Import an existing Cognito user pool instead of creating one. */
@@ -443,9 +469,10 @@ export function loadConfig(env: string): AcceleratorConfig {
   managedAgentSettings(config);
   checkAccessSettings(config);
   checkAllowedModels(config);
+  checkPromptRouters(config);
   checkEmbeddingModel(config);
   checkRemovedSettings(config);
-  return config as AcceleratorConfig;
+  return withRouterModels(config as AcceleratorConfig);
 }
 
 /** Settings that were removed, and what replaced each. */
@@ -696,6 +723,188 @@ export function checkAllowedModels(
       `allowedModelIds must include the deployment's own models; missing ` +
       missing.map(([name, id]) => `${id} (${name})`).join(", "));
   }
+}
+
+/** How a use case names a router from `promptRouters` as its model: `prompt-router:<name>`. */
+export const PROMPT_ROUTER_PREFIX = "prompt-router:";
+
+/** The most routers a deployment can define. Each adds alerts, IAM and console entries. */
+export const MAX_PROMPT_ROUTERS = 3;
+
+const ROUTER_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const ROUTER_NAME_MAX = 20;
+const ROUTER_FIELDS = new Set(["defaultModelId", "alternateModelId", "responseQualityDifference", "arn", "fallbackModelId"]);
+const GEO_PREFIX = /^(us|us-gov|eu|apac|jp|au|ca|global)\./;
+
+/**
+ * Foundation models Bedrock is known to route between: the ones in AWS's ready-made
+ * routers. AWS's list changes faster than this one, so a model not on it only warns.
+ */
+export const KNOWN_ROUTING_MODELS = new Set([
+  "amazon.nova-lite-v1:0",
+  "amazon.nova-pro-v1:0",
+  "anthropic.claude-3-haiku-20240307-v1:0",
+  "anthropic.claude-3-5-sonnet-20240620-v1:0",
+  "meta.llama3-1-8b-instruct-v1:0",
+  "meta.llama3-1-70b-instruct-v1:0",
+]);
+
+/** Regions where prompt routing has been seen to work. Others only warn, since AWS adds Regions. */
+export const KNOWN_ROUTING_REGIONS = new Set(["us-east-1", "eu-west-1", "eu-central-1", "eu-west-3"]);
+
+/** Whether a model ID names a prompt router: `prompt-router:<name>`, or a router ARN. */
+export function isPromptRouter(modelId: string | undefined): boolean {
+  return typeof modelId === "string"
+    && (modelId.startsWith(PROMPT_ROUTER_PREFIX) || /:(default-)?prompt-router\//.test(modelId));
+}
+
+/** The provider part of a model or profile ID, such as `amazon` for `eu.amazon.nova-lite-v1:0`. */
+function provider(modelId: string): string {
+  return modelId.replace(GEO_PREFIX, "").split(".")[0];
+}
+
+/**
+ * Throws on a `promptRouters` setting that can't work, and on a router where one
+ * isn't allowed: as `bedrockModelId`, a fallback or a judge model, or in
+ * `allowedModelIds` (each router is added there automatically).
+ */
+export function checkPromptRouters(
+  config: Pick<AcceleratorConfig, "promptRouters" | "region" | "bedrockModelId" | "fallbackModelId"
+    | "judgeModelId" | "judgeFallbackModelId" | "allowedModelIds">,
+): void {
+  const deploymentModels: [string, string | undefined][] = [
+    ["bedrockModelId", config.bedrockModelId],
+    ["fallbackModelId", config.fallbackModelId],
+    ["judgeModelId", config.judgeModelId],
+    ["judgeFallbackModelId", config.judgeFallbackModelId],
+  ];
+  for (const [field, id] of deploymentModels) {
+    if (isPromptRouter(id)) {
+      throw new Error(`${field} can't be a prompt router: a router is only ever chosen as a simple-rag ` +
+        `use case's model. Define it in promptRouters and choose it per use case`);
+    }
+  }
+  const listedRouter = (config.allowedModelIds ?? []).find((id) => isPromptRouter(id));
+  if (listedRouter) {
+    throw new Error(`allowedModelIds can't list ${listedRouter}: define the router in promptRouters, ` +
+      `which adds it and its models to allowedModelIds`);
+  }
+
+  const routers = config.promptRouters;
+  if (routers === undefined) {
+    return;
+  }
+  if (typeof routers !== "object" || routers === null || Array.isArray(routers)) {
+    throw new Error("promptRouters must be a map of router name to settings");
+  }
+  const names = Object.keys(routers);
+  if (names.length > MAX_PROMPT_ROUTERS) {
+    throw new Error(`promptRouters can define at most ${MAX_PROMPT_ROUTERS} routers. Got ${names.length}`);
+  }
+  for (const name of names) {
+    const where = `promptRouters.${name}`;
+    if (!ROUTER_NAME.test(name) || name.length > ROUTER_NAME_MAX) {
+      throw new Error(`${where}: a router name is 1–${ROUTER_NAME_MAX} lowercase letters, numbers and ` +
+        `hyphens, not starting or ending with a hyphen`);
+    }
+    const router = routers[name] as Record<string, unknown>;
+    if (typeof router !== "object" || router === null || Array.isArray(router)) {
+      throw new Error(`${where} must be an object`);
+    }
+    const unknown = Object.keys(router).filter((key) => !ROUTER_FIELDS.has(key));
+    if (unknown.length) {
+      throw new Error(`${where} has an unknown setting "${unknown[0]}"; a router takes ` +
+        [...ROUTER_FIELDS].join(", "));
+    }
+    const hasPair = ["defaultModelId", "alternateModelId", "responseQualityDifference"].some((k) => k in router);
+    const hasArn = "arn" in router;
+    if (hasPair === hasArn) {
+      throw new Error(`${where} needs either defaultModelId, alternateModelId and responseQualityDifference ` +
+        `(the platform creates the router) or arn (a router that already exists), not ${hasPair ? "both" : "neither"}`);
+    }
+    if (hasPair) {
+      checkModelPair(where, router);
+    } else if (typeof router.arn !== "string"
+        || !new RegExp(`^arn:aws[a-z-]*:bedrock:${config.region}:\\d{12}:(prompt-router/[a-z0-9]+|default-prompt-router/[A-Za-z0-9.:-]+)$`)
+          .test(router.arn)) {
+      throw new Error(`${where}.arn must be the ARN of a prompt router in ${config.region}, such as ` +
+        `arn:aws:bedrock:${config.region}:123456789012:prompt-router/abc123. Got ${JSON.stringify(router.arn)}`);
+    }
+    const fallback = router.fallbackModelId;
+    if (fallback !== undefined && (typeof fallback !== "string" || fallback.trim() === "" || isPromptRouter(fallback))) {
+      throw new Error(`${where}.fallbackModelId must be a plain model ID: the fallback is there for when ` +
+        `the router fails, so it can't be a router`);
+    }
+  }
+}
+
+function checkModelPair(where: string, router: Record<string, unknown>): void {
+  for (const field of ["defaultModelId", "alternateModelId"]) {
+    const id = router[field];
+    if (typeof id !== "string" || id.trim() === "") {
+      throw new Error(`${where}.${field} is required: the router chooses between two models`);
+    }
+    if (id.startsWith("arn:") || isPromptRouter(id)) {
+      throw new Error(`${where}.${field} must be a model or inference profile ID, not an ARN. Got ${id}`);
+    }
+  }
+  const [first, second] = [router.defaultModelId as string, router.alternateModelId as string];
+  if (first === second) {
+    throw new Error(`${where}: defaultModelId and alternateModelId must be different models`);
+  }
+  if (provider(first) !== provider(second)) {
+    throw new Error(`${where}: defaultModelId and alternateModelId must come from the same provider ` +
+      `(Bedrock refuses a router across providers). Got ${provider(first)} and ${provider(second)}`);
+  }
+  const difference = router.responseQualityDifference;
+  if (typeof difference !== "number" || !Number.isInteger(difference) || difference < 0 || difference > 100
+      || difference % 5 !== 0) {
+    throw new Error(`${where}.responseQualityDifference must be a percentage from 0 to 100 in steps of 5, ` +
+      `such as 50. Got ${JSON.stringify(difference)}`);
+  }
+}
+
+/**
+ * What synth warns about in `promptRouters`: settings that may work but often don't.
+ * A model or Region not known to support routing fails when Foundation creates the
+ * router, if at all.
+ */
+export function promptRouterWarnings(
+  config: Pick<AcceleratorConfig, "promptRouters" | "region" | "allowedModelIds">,
+): string[] {
+  const routers = config.promptRouters ?? {};
+  const warnings: string[] = [];
+  if (Object.keys(routers).length && !KNOWN_ROUTING_REGIONS.has(config.region)) {
+    warnings.push(`promptRouters: prompt routing isn't known to be offered in ${config.region} ` +
+      `(known: ${[...KNOWN_ROUTING_REGIONS].join(", ")}); creating or calling a router may fail`);
+  }
+  for (const [name, router] of Object.entries(routers)) {
+    for (const id of [router.defaultModelId, router.alternateModelId]) {
+      if (id && !KNOWN_ROUTING_MODELS.has(id.replace(GEO_PREFIX, ""))) {
+        warnings.push(`promptRouters.${name}: ${id} isn't known to support prompt routing; ` +
+          `Bedrock refuses the router when Foundation deploys if it doesn't`);
+      }
+    }
+    if (router.arn && config.allowedModelIds) {
+      warnings.push(`promptRouters.${name}: list the models behind ${router.arn} in allowedModelIds too. ` +
+        `They aren't known until Foundation deploys, so they can't be added for you, and IAM only grants listed models`);
+    }
+  }
+  return warnings;
+}
+
+/**
+ * The config with each router in `promptRouters` added to `allowedModelIds`, as
+ * `prompt-router:<name>`, with its models and its fallback model, when the list is set.
+ */
+export function withRouterModels<T extends Pick<AcceleratorConfig, "allowedModelIds" | "promptRouters">>(config: T): T {
+  if (!config.allowedModelIds || !config.promptRouters) {
+    return config;
+  }
+  const added = Object.entries(config.promptRouters).flatMap(([name, router]) =>
+    [`${PROMPT_ROUTER_PREFIX}${name}`, router.defaultModelId, router.alternateModelId, router.fallbackModelId]);
+  const allowed = [...new Set([...config.allowedModelIds, ...added.filter((id): id is string => !!id)])];
+  return { ...config, allowedModelIds: allowed };
 }
 
 /** The model each answer falls back to: `fallbackModelId`, or `judgeModelId` when it isn't set. */

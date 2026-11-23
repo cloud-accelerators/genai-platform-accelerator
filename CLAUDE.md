@@ -216,6 +216,7 @@ Key values:
 | `fallbackModelId` | Retried on a failed call; called first while `bedrockModelId` keeps failing |
 | `modelFailoverThreshold` | Failures of a model in 15 minutes before its fallback is called first |
 | `allowedModelIds` | Models use cases may choose (registry refuses others; unset = any); `resolve_models()` in utils falls back to the standard models for one no longer allowed |
+| `promptRouters` | Up to 3 named Intelligent Prompt Routing routers (Foundation creates them, or `arn`); a `simple-rag` use case chooses one as `modelId: "prompt-router:<name>"`, resolved to the ARN at runtime from SSM (`prompt_routers()` in utils), never a deployment, fallback or judge model (ADR-016) |
 | `guardrail` | Topic deny, PII handling, competitor blocking |
 
 ## DynamoDB tables

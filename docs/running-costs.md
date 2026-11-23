@@ -23,6 +23,8 @@ Most of the bill is per question, and most of that is the AI models. With the de
 
 A `managed-agent` use case also pays for its AgentCore Harness session: measured on dev at about $0.0007 a request (0.0022 vCPU-hours and 0.054 GB-hours, at about $0.0895 per vCPU-hour and $0.00945 per GB-hour; check the AgentCore pricing page for your Region). Its agent used about 750 tokens a request in the system tests. The harness costs nothing while no requests run.
 
+A `simple-rag` use case on a prompt router pays the tokens of whichever of the router's models answered, plus **$1.00 per 1,000 routed requests** for the routing (Bedrock pricing page, checked 23-11-2026). The pair available in the EU today is Amazon Nova Lite and Nova Pro, both far cheaper per token than Claude Sonnet, so the routing charge (~$0.001 a question) can be a large part of such an answer's cost. See [Intelligent Prompt Routing](guides/intelligent-prompt-routing.md#what-it-costs).
+
 An answer from the semantic cache skips the model, the judge and Guardrails, so each cache hit saves about $0.015–0.03. The production examples below assume 40% of questions are answered from the cache.
 
 ## Dev / learning (S3 Vectors, low traffic, `public` or `vpc`)

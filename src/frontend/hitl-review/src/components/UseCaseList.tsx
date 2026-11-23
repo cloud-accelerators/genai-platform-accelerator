@@ -308,6 +308,11 @@ export default function UseCaseList({
                       <td>
                         <div>{nameOf(uc)}</div>
                         <span className="use-case-chip">{uc.useCaseId}</span>
+                        {uc.promptRouterProblem && (
+                          <span className="col-sub warning" title={uc.promptRouterProblem}>
+                            Prompt router can't be used: answering with another model
+                          </span>
+                        )}
                       </td>
                       <td>{uc.runtime}</td>
                       <td>{uc.category || '—'}</td>
