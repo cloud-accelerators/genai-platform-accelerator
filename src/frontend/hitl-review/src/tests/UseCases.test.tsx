@@ -15,10 +15,14 @@ vi.mock('../api', () => ({
   createUseCase: vi.fn(),
   updateUseCase: vi.fn(),
   deregisterUseCase: vi.fn(),
+  // What moves with an index change: none of its own documents, and no golden dataset, unless a test says so
+  listDocuments: vi.fn().mockResolvedValue({ documents: [], nextToken: null, fileTypes: [], maxUploadBytes: 0 }),
+  getGoldenDataset: vi.fn().mockResolvedValue({ dataset: null }),
 }));
 
 import {
   listUseCases, listAllUseCases, reregisterUseCase, listUseCasesAndDefaults, getUseCase, startDeletion, listDeletions, createUseCase, updateUseCase, deregisterUseCase,
+  listDocuments, getGoldenDataset,
 } from '../api';
 
 // The deployment's defaults, as the registry sends them to administrators
@@ -1212,7 +1216,7 @@ describe('Shared knowledge indexes', () => {
     const field = await screen.findByLabelText(/^index name/i);
     expect(screen.queryByText(/Saving moves this use case's own documents/)).not.toBeInTheDocument();
     fireEvent.change(field, { target: { value: '' } });
-    expect(screen.getByText(/Saving moves this use case's own documents .* Documents other use cases uploaded stay/))
+    expect(screen.getByText(/Saving moves only this use case's own documents .* Documents other use cases uploaded stay/))
       .toBeInTheDocument();
   });
 });
@@ -1236,20 +1240,42 @@ describe('UseCaseForm: choosing an index', () => {
     vi.mocked(getUseCase).mockResolvedValue(useCase);
     render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
     const select = await screen.findByLabelText(/^index name/i) as HTMLSelectElement;
-    await waitFor(() => expect(select.options.length).toBeGreaterThan(2));
+    await waitFor(() => expect(select.options.length).toBeGreaterThan(1));
     return select;
   }
 
-  it("offers its own index, other use cases' indexes on the same vector store with who searches them, and a new one",
+  it("offers its own index, saying it's empty, and other use cases' indexes with who searches them, but no typed one",
     async () => {
       const select = await indexOptions(QUICK);
+      await waitFor(() => expect(select.options[0].textContent).toBe('Own index (hr-quick-answers), no documents yet'));
       expect(Array.from(select.options).map(o => o.textContent)).toEqual([
-        'Own index (hr-quick-answers)',
+        'Own index (hr-quick-answers), no documents yet',
         'hr-assistant (searched by HR Policy Agent, HR Policy Assistant)',
-        'Other…',
       ]);
       expect(select.value).toBe('hr-assistant');
     });
+
+  it('says how many documents of its own move to Own index', async () => {
+    vi.mocked(listDocuments).mockResolvedValueOnce({ documents: [{ name: 'a.pdf' }, { name: 'b.pdf' }] as never,
+      nextToken: 'more', fileTypes: [], maxUploadBytes: 0 });
+    const select = await indexOptions(QUICK);
+    await waitFor(() => expect(select.options[0].textContent).toBe('Own index (hr-quick-answers), 2+ documents'));
+  });
+
+  it('warns that the golden dataset asks about the documents searched until now', async () => {
+    vi.mocked(getGoldenDataset).mockResolvedValueOnce({ dataset: { count: 6 } } as never);
+    const select = await indexOptions(QUICK);
+    fireEvent.change(select, { target: { value: '' } });
+    expect(await screen.findByText(/The golden dataset still asks about the documents searched until now/))
+      .toBeInTheDocument();
+  });
+
+  it('says nothing about a golden dataset the use case doesn\'t have', async () => {
+    const select = await indexOptions(QUICK);
+    fireEvent.change(select, { target: { value: '' } });
+    expect(screen.getByText(/Own index starts empty when this use case has none of its own/)).toBeInTheDocument();
+    expect(screen.queryByText(/golden dataset/)).not.toBeInTheDocument();
+  });
 
   it('moves a use case from a shared index to its own', async () => {
     const select = await indexOptions(QUICK);
@@ -1259,10 +1285,4 @@ describe('UseCaseForm: choosing an index', () => {
       expect.objectContaining({ knowledgeIndexName: null })));
   });
 
-  it('marks a typed index no use case has yet as new', async () => {
-    const select = await indexOptions(QUICK);
-    fireEvent.change(select, { target: { value: '__other__' } });
-    fireEvent.change(screen.getByLabelText('Index name ID'), { target: { value: 'hr-faq' } });
-    expect(Array.from(select.options).map(o => o.textContent)).toContain('hr-faq (new index)');
-  });
 });

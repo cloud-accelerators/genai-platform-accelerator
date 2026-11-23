@@ -113,8 +113,8 @@ export const FIELDS: FieldSpec[] = [
 
   // Knowledge
   { key: 'knowledgeIndexName', label: 'Index name', kind: 'text', section: 'Knowledge Base', runtimes: ANSWERING,
-    hint: 'Where documents are kept and searched. Choose another use case\'s index to answer from its documents '
-      + 'too, or Other… for a new one.' },
+    hint: 'Where documents are kept and searched. Own index holds only this use case\'s own documents; another '
+      + 'use case\'s index answers from that use case\'s documents too.' },
   { key: 'vectorStoreBackend', label: 'Vector store', kind: 'select', section: 'Knowledge Base', runtimes: ANSWERING,
     hint: 'One of the backends this deployment created',
     options: [['s3vectors', 'S3 Vectors'], ['bedrock-kb', 'Bedrock Knowledge Base']] },
