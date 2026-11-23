@@ -9,14 +9,14 @@ There are two ways to set them up. Use one or the other, since both register use
 
 | Use case | Runtime | By hand (sections 1–3) | UseCases stack (section 4) |
 |---|---|---|---|
+| `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
 | `hr-assistant` | `simple-rag` | Answers from the HR policy, with its system prompt written inline | The same, with its system prompt kept in Bedrock Prompt Management |
-| `research-assistant` | `strands` | An agent in the shared AgentCore container, searching its documents | An agent in its own Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), with its own code and tools |
-| `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; registered in section 3 as the pipeline's second step | The same |
+| `hr-policy-agent` | `managed-agent` | Not included | An agent defined only by settings, run on the deployment's AgentCore Harness, searching `hr-assistant`'s documents; left out when `managedAgentRuntime` is `false` |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` | The same |
 | `hr-quick-answers` | `simple-rag` | Not included | Answers from `hr-assistant`'s documents through the deployment's first prompt router, which picks the cheaper of its two models when it can; only when `promptRouters` is set ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
-| `hr-policy-agent` | `managed-agent` | Not included | An agent defined only by settings, run on the deployment's AgentCore Harness, searching `hr-assistant`'s documents; left out when `managedAgentRuntime` is `false` |
+| `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; registered in section 3 as the pipeline's second step | The same |
 | `it-service-desk` | `managed-agent` | Not included | The kind of agent once built on Bedrock Agents, defined only by settings: answers from the sample IT service desk guide and, with `exampleGateway: true`, gets the desk's opening hours from the example AgentCore Gateway's `get_office_hours` tool; left out when `managedAgentRuntime` is `false` |
-| `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
+| `research-assistant` | `strands` | An agent in the shared AgentCore container, searching its documents | An agent in its own Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), with its own code and tools |
 
 ## Before you start
 
