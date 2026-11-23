@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.8.0](https://github.com/porteri101/genai-platform-accelerator/compare/v0.7.0...v0.8.0) (2026-11-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **orchestration:** a router ARN is no longer accepted as a use case's modelId, in allowedModelIds or as bedrockModelId. Define the router in promptRouters and choose it as prompt-router:<name>. The PromptRoutingResolved metric is replaced by PromptRouterCalls.
+
+### Features
+
+* **console:** add managed-agent to the console, an example and docs ([#294](https://github.com/porteri101/genai-platform-accelerator/issues/294)) ([f460470](https://github.com/porteri101/genai-platform-accelerator/commit/f460470031cce4f283ec4fa39d808eb880924ce8))
+* **orchestration:** define prompt routers in config, chosen per use case ([#304](https://github.com/porteri101/genai-platform-accelerator/issues/304)) ([663bdc5](https://github.com/porteri101/genai-platform-accelerator/commit/663bdc56bee93289630dd5bcc436ecd67c0371ae))
+* **runtime:** add the managed-agent runtime on AgentCore Harness ([#292](https://github.com/porteri101/genai-platform-accelerator/issues/292)) ([8c155d7](https://github.com/porteri101/genai-platform-accelerator/commit/8c155d7995e83f556aaa81757c76e880c3b010e8))
+
+
+### Bug Fixes
+
+* **console:** choose an index from a list, name the default models ([#306](https://github.com/porteri101/genai-platform-accelerator/issues/306)) ([5e81681](https://github.com/porteri101/genai-platform-accelerator/commit/5e816816f3420ee8065c1655f04f406f35c401b8))
+* **console:** say what own index holds, warn about the golden dataset ([#307](https://github.com/porteri101/genai-platform-accelerator/issues/307)) ([728253d](https://github.com/porteri101/genai-platform-accelerator/commit/728253dbf7ddb8fd61db40607225900a67d6b14d))
+* **console:** tag a shared index on the Documents page, plain index names ([#310](https://github.com/porteri101/genai-platform-accelerator/issues/310)) ([0fd0429](https://github.com/porteri101/genai-platform-accelerator/commit/0fd04290cf40b6640e71d4498a89c479ab52df8a))
+* **knowledge:** move documents on index change, report orphaned indexes ([#305](https://github.com/porteri101/genai-platform-accelerator/issues/305)) ([792cf19](https://github.com/porteri101/genai-platform-accelerator/commit/792cf19008a6415da3f7732c45d6bf7c7d437fa0))
+* **scripts:** delete CDK helper and harness log groups in teardown ([#301](https://github.com/porteri101/genai-platform-accelerator/issues/301)) ([d87619c](https://github.com/porteri101/genai-platform-accelerator/commit/d87619c10cf914dbb7f8eb5ccf44524f66e67b68))
+* **tests:** upload the sample documents before the evaluation runs ([#302](https://github.com/porteri101/genai-platform-accelerator/issues/302)) ([b6f1f3a](https://github.com/porteri101/genai-platform-accelerator/commit/b6f1f3a0bc69a6ee4be136d0960f9019a53ed77f))
+
 ## [0.7.0](https://github.com/porteri101/genai-platform-accelerator/compare/v0.6.0...v0.7.0) (2026-11-19)
 
 
