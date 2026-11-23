@@ -649,4 +649,14 @@ Use cases registered with `runtime: "managed-agent"` run their agent on one Agen
 | `managedAgentMaxIterations` | number | `10` | Global only (infra) | The most tool rounds a request may take, 1–50. A request that needs more fails rather than answering |
 | `managedAgentTimeoutSeconds` | number | `300` | Global only (infra) | The longest a request may run, in seconds, 30–330, so that a request and its retry on the fallback model fit in the 12 minutes agent-dispatcher has |
 
+**When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses:
+
+```bash
+aws bedrock-agentcore-control list-harnesses --region eu-west-1 --max-results 1
+```
+
+In a Region with the service, this returns a list, empty or not. Where the service isn't available, it fails with `Could not connect to the endpoint URL`.
+
+Turning it off on a deployment that already has `managed-agent` use cases leaves them registered, but their requests then fail. Move each one to another runtime, or delete it, before you deploy with the setting off.
+
 The harness runs on the same network as the Strands agent: in the VPC with `serviceNetwork: "vpc"` and `agentcoreInVpc: true`, otherwise on AgentCore's public network. In the VPC it needs egress, such as a NAT.
