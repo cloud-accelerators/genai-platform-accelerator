@@ -28,12 +28,21 @@ A few settings are also copied into AWS AppConfig, in the `circuit-breakers` con
 
 **`allowedModelIds` in AppConfig can only narrow.** IAM grants only the models in the deployed list, and IAM changes only when you deploy. So removing a model in AppConfig takes effect at once, but a model added there alone is ignored, with an `allowed_models_not_deployed` warning in the logs: otherwise the registry would accept it and every call to it would fail. To add a model, change `allowedModelIds` in `env.<env>.json` and deploy. Widening the list then goes through the same review as any other config change, and the IAM permission is created at the same time. The same ceiling applies to the model flags: with a deployed list, `activeModel`, `fallbackModel`, `judgeModel` or `judgeFallbackModel` naming a model outside it keeps its deploy-time value, and a `modelOverrides` entry to one is dropped, with a warning. So AppConfig can switch between deployed models at once, which is why it's worth keeping a tested spare on the list ([when a model is retiring](runbooks/bedrock-model-access.md#when-a-model-is-retiring)).
 
-AppConfig also has `modelOverrides`, which has no setting in `env.<env>.json`: a map from a model ID to the one to call in its place, for every request, whichever use case or setting names it, such as `{"eu.anthropic.claude-sonnet-4-6": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"}`. It's for an incident, when a model must stop being called at once. Deployed empty, and a deploy that changes the flags empties it again ([Circuit Breaker and Failover](runbooks/circuit-breaker-failover.md#moving-traffic-off-a-model-by-hand)).
-
-**A deploy can put AppConfig back to `env.<env>.json`.** When a deploy changes any of these settings in `env.<env>.json`, it writes all of them to AppConfig, so every change made in AppConfig since is lost. Turning human review back on, or a raised budget dropping to its old value, can then come from a deploy that changed something else. A deploy that changes none of them leaves AppConfig as it is. So:
+**A deploy can put the `circuit-breakers` profile back to `env.<env>.json`.** When a deploy changes any of these settings, it writes all of them to AppConfig, so every change made in the profile since is lost. The settings can change because you changed `env.<env>.json`, or because a new version of the platform changes what goes in the profile. Turning human review back on, or a raised budget dropping to its old value, can then come from a deploy that changed something else. A deploy that changes none of them leaves the profile as it is. So:
 
 - for a change that should last, make it in `env.<env>.json` as well as in AppConfig;
 - for a temporary change, such as turning human review off in an emergency, check AppConfig after any deploy until you've changed it back.
+
+### Incident switches
+
+Two switches have no setting in `env.<env>.json`. They live in a second profile, `incident-switches`, in the same AppConfig application and environment. The stack deploys it once, with both switches off, and never again, so a switch you set there stays set through every deploy until you change it back:
+
+| Name in AppConfig | Deployed as | What it does |
+|---|---|---|
+| `enableAI` | `true` | The kill switch. `false` stops every request reaching a model: the router answers every question with `503` ("AI service is temporarily unavailable"), and the nightly evaluation skips its run. The circuit breaker counts the `CircuitBreakerOpen` metric while it's off |
+| `modelOverrides` | `{}` | A map from a model ID to the one to call in its place, for every request, whichever use case or setting names it, such as `{"eu.anthropic.claude-sonnet-4-6": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"}`. For an incident, when a model must stop being called at once ([Circuit Breaker and Failover](runbooks/circuit-breaker-failover.md#moving-traffic-off-a-model-by-hand)). With `allowedModelIds` set, an entry whose replacement isn't on the deployed list is dropped, with a warning |
+
+Only these two are read from `incident-switches`; any other setting there is ignored, with an `incident_switches_ignored_keys` warning in the circuit breaker's logs. Because no deploy turns them off, turn them off yourself when the incident is over: `enableAI` back to `true`, and remove the `modelOverrides` entry.
 
 The runbooks that change these settings, such as [Cost Budget Exhaustion](runbooks/cost-budget-exhaustion.md) and [HITL Queue Management](runbooks/hitl-queue-management.md#disabling-hitl-temporarily), show how.
 

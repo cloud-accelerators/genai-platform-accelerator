@@ -58,12 +58,13 @@ If the global or per-user budget is exhausted and legitimate users are being blo
 Or from the CLI. First save the deployed flags to `flags.json` (use your `appName` if it isn't the default):
 
 ```bash
+PROFILE_NAME=circuit-breakers
 APP=$(aws appconfig list-applications --query "Items[?Name=='genai-accelerator'].Id" --output text)
 ENV_ID=$(aws appconfig list-environments --application-id $APP --query "Items[?Name=='dev'].Id" --output text)
-PROFILE=$(aws appconfig list-configuration-profiles --application-id $APP --query "Items[?Name=='circuit-breakers'].Id" --output text)
+PROFILE=$(aws appconfig list-configuration-profiles --application-id $APP --query "Items[?Name=='$PROFILE_NAME'].Id" --output text)
 STRATEGY=$(aws appconfig list-deployment-strategies --query "Items[?Name=='genai-accelerator-all-at-once'].Id" --output text)
 DEPLOYED=$(aws appconfig list-deployments --application-id $APP --environment-id $ENV_ID \
-  --query "max_by(Items, &DeploymentNumber).ConfigurationVersion" --output text)
+  --query "max_by(Items[?ConfigurationName=='$PROFILE_NAME'], &DeploymentNumber).ConfigurationVersion" --output text)
 aws appconfig get-hosted-configuration-version --application-id $APP --configuration-profile-id $PROFILE \
   --version-number $DEPLOYED flags.json
 ```
