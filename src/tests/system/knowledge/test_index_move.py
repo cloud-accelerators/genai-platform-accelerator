@@ -1,0 +1,111 @@
+"""Changing a use case's knowledge index moves its documents, and indexes no use case uses are found.
+
+Uses two use cases the test registers itself: system-test-move, with one
+document, and system-test-move-reader, with none, pointed at the mover's index
+so the two share it. Each run moves the mover between two indexes
+(system-test-move-a and system-test-move-b), so it starts wherever the last run
+left it. While the reader shares the old index, the move keeps it; once the
+reader moves away too, the old index is deleted. Finally the daily orphaned
+index check runs without emailing and mustn't report either index.
+
+S3 Vectors only: the index checks read the deployment's vector bucket.
+"""
+
+import hashlib
+import json
+import time
+
+import pytest
+
+MOVER, READER = "system-test-move", "system-test-move-reader"
+INDEXES = ("system-test-move-a", "system-test-move-b")
+KEY = f"documents/{MOVER}/locker-rules.txt"
+FACT = "Harbourline Logistics staff lockers are emptied every Friday at 18:30."
+
+
+@pytest.fixture(scope="module")
+def s3vectors(deployment):
+    if deployment.config.get("vectorStoreBackend", "s3vectors") != "s3vectors":
+        pytest.skip("the index checks read the S3 Vectors bucket")
+    return deployment.session.client("s3vectors")
+
+
+def _indexes(deployment, s3vectors) -> set[str]:
+    return {i["indexName"] for i in s3vectors.list_indexes(vectorBucketName=deployment.names.vector_bucket)["indexes"]}
+
+
+def _register(api, use_case_id: str, index: str) -> None:
+    """Register the use case on the index, or point it there if it's already registered."""
+    body = {"useCaseId": use_case_id, "runtime": "simple-rag", "allowedGroups": ["*"], "knowledgeIndexName": index,
+            "displayName": use_case_id, "description": "System test: moving a knowledge index",
+            "systemPrompt": "Answer only from the documents.", "enableSemanticCache": False}
+    status, result = api.call("POST", "/registry", body)
+    if status == 409:
+        status, result = api.call("PUT", f"/registry/{use_case_id}", {"knowledgeIndexName": index})
+    assert status in (200, 201), result
+
+
+def _wait_for_index(deployment, index: str, timeout: int = 300) -> dict:
+    """Wait for the document to be ingested into the index; its ingestion record."""
+    table = deployment.session.resource("dynamodb").Table(deployment.names.table("ingestion"))
+    doc_id = hashlib.sha256(f"{deployment.outputs['KnowledgeBucketName']}/{KEY}".encode()).hexdigest()[:24]
+    deadline, record = time.monotonic() + timeout, {}
+    while time.monotonic() < deadline:
+        record = table.get_item(Key={"documentId": doc_id}).get("Item") or {}
+        if record.get("indexName") == index and record.get("status") == "COMPLETE":
+            return record
+        time.sleep(5)
+    return record
+
+
+@pytest.fixture(scope="module")
+def start(deployment, api, s3vectors, upload_and_ingest, tmp_path_factory) -> str:
+    """The mover on its current index, with its document ingested there; returns that index."""
+    status, current = api.call("GET", f"/registry/{MOVER}")
+    index = current.get("knowledgeIndexName") if status == 200 else None
+    index = index if index in INDEXES else INDEXES[0]
+    _register(api, MOVER, index)
+    path = tmp_path_factory.mktemp("move") / "locker-rules.txt"
+    path.write_text(FACT + "\n")
+    ingested = upload_and_ingest({"doc": (path, KEY)}).get("doc")
+    assert ingested and ingested["status"] == "COMPLETE" and ingested["indexName"] == index, ingested
+    return index
+
+
+def test_a_use_case_sharing_an_index_is_named(api, start):
+    _register(api, READER, start)
+    status, mover = api.call("GET", f"/registry/{MOVER}")
+    assert status == 200 and mover.get("indexSharedWith") == [READER], mover
+    status, listing = api.call("GET", "/registry")
+    reader = next(u for u in listing["useCases"] if u["useCaseId"] == READER)
+    assert reader.get("indexSharedWith") == [MOVER], reader
+
+
+def test_changing_the_index_moves_the_documents(deployment, api, s3vectors, start):
+    old, new = start, INDEXES[1] if start == INDEXES[0] else INDEXES[0]
+    status, result = api.call("PUT", f"/registry/{MOVER}", {"knowledgeIndexName": new})
+    assert status == 200 and result.get("indexMove", {}).get("toIndex") == new, result
+
+    record = _wait_for_index(deployment, new)
+    assert record.get("indexName") == new and record.get("status") == "COMPLETE", record
+    answer = api.ask(MOVER, "When are the staff lockers emptied?")
+    assert answer["httpStatus"] == 200 and "18:30" in answer["answer"], answer
+    # The reader still uses the old index, so it's kept
+    assert {old, new} <= _indexes(deployment, s3vectors)
+
+    # Once the reader moves away too, no use case uses the old index, and it's deleted
+    _register(api, READER, new)
+    deadline = time.monotonic() + 120
+    while old in _indexes(deployment, s3vectors) and time.monotonic() < deadline:
+        time.sleep(5)
+    assert old not in _indexes(deployment, s3vectors), f"{old} was left behind"
+
+
+def test_the_orphan_check_reports_neither_index(deployment, api, s3vectors, start):
+    response = deployment.session.client("lambda").invoke(
+        FunctionName=f"{deployment.names.prefix}-knowledge-index",
+        Payload=json.dumps({"checkOrphans": True, "notify": False}))
+    report = json.loads(response["Payload"].read())
+    assert "FunctionError" not in response, report
+    orphaned = {o["index"] for o in report["orphans"]}
+    assert not orphaned & set(INDEXES), f"reported as orphans: {orphaned & set(INDEXES)}"

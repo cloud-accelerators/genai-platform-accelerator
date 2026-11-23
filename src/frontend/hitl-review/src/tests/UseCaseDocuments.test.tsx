@@ -9,6 +9,8 @@ vi.mock('../api', () => ({
   deleteDocument: vi.fn(),
   listReviewedAnswers: vi.fn(),
   deleteReviewedAnswer: vi.fn(),
+  // A use case on its own index unless a test says otherwise
+  getUseCase: vi.fn().mockResolvedValue({ useCaseId: 'hr-assistant', runtime: 'simple-rag' }),
   // The golden dataset section has its own tests (GoldenDataset.test.tsx)
   getGoldenDataset: vi.fn().mockResolvedValue({
     useCaseId: 'hr-assistant', evaluable: true, notEvaluableReason: null, dataset: null, lastEvaluation: null,
@@ -20,7 +22,9 @@ vi.mock('../api', () => ({
   ApiError: class ApiError extends Error {},
 }));
 
-import { listDocuments, uploadDocument, deleteDocument, listReviewedAnswers, deleteReviewedAnswer } from '../api';
+import {
+  listDocuments, uploadDocument, deleteDocument, listReviewedAnswers, deleteReviewedAnswer, getUseCase,
+} from '../api';
 
 const TYPES = ['pdf', 'docx', 'html', 'htm', 'csv', 'txt', 'md'];
 
@@ -161,5 +165,28 @@ describe('UseCaseDocuments', () => {
     vi.mocked(listDocuments).mockRejectedValue(new Error('404: Use case not found'));
     show();
     expect(await screen.findByRole('alert')).toHaveTextContent('404: Use case not found');
+  });
+});
+
+
+describe('UseCaseDocuments: a shared index', () => {
+  beforeEach(() => {
+    vi.mocked(listDocuments).mockResolvedValue(docsPage([]));
+    vi.mocked(listReviewedAnswers).mockResolvedValue({ corrections: [], nextToken: null });
+  });
+
+  it('says which other use cases search the same index', async () => {
+    vi.mocked(getUseCase).mockResolvedValueOnce({
+      useCaseId: 'hr-quick-answers', runtime: 'simple-rag', knowledgeIndexName: 'hr-assistant',
+      indexSharedWith: ['hr-assistant', 'hr-policy-agent'] });
+    render(<UseCaseDocuments useCaseId="hr-quick-answers" onBack={vi.fn()} showToast={vi.fn()} />);
+    const note = await screen.findByRole('note');
+    expect(note).toHaveTextContent('searches the hr-assistant index, which hr-assistant, hr-policy-agent search too');
+  });
+
+  it('says nothing for a use case on its own index', async () => {
+    render(<UseCaseDocuments useCaseId="hr-assistant" onBack={vi.fn()} showToast={vi.fn()} />);
+    await screen.findByText(/No documents yet/);
+    expect(screen.queryByText(/index, which/)).not.toBeInTheDocument();
   });
 });

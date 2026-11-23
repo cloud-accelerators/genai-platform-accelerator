@@ -116,16 +116,18 @@ def test_list_reads_every_scan_page(monkeypatch):
 
     import handler
     mock_table = MagicMock()
-    mock_table.scan.side_effect = [
+    pages = [
         {"Items": [{"useCaseId": "b", "displayName": "Beta"}], "LastEvaluatedKey": {"useCaseId": "b"}},
         {"Items": [{"useCaseId": "a", "displayName": "Alpha"}]},
     ]
+    # The listing, then every use case again to see who shares each one's index
+    mock_table.scan.side_effect = pages + pages
     monkeypatch.setattr("handler._table", lambda: mock_table)
 
     body = json.loads(handler.list_use_cases(full=True)["body"])
 
     assert body["count"] == 2
-    assert mock_table.scan.call_count == 2
+    assert mock_table.scan.call_count == 4
     assert mock_table.scan.call_args_list[1].kwargs["ExclusiveStartKey"] == {"useCaseId": "b"}
     assert [uc["useCaseId"] for uc in body["useCases"]] == ["a", "b"]
 
@@ -1369,3 +1371,72 @@ def test_a_use_case_on_a_removed_router_is_flagged_in_the_listing(monkeypatch, r
     result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
     item = json.loads(result["body"])["useCases"][0]
     assert "isn't configured" in item["promptRouterProblem"]
+
+
+# ── Shared indexes and moving documents ──────────────────────────────────────
+
+def test_the_listing_names_the_use_cases_that_share_an_index(monkeypatch):
+    import handler
+    table = MagicMock()
+    items = [{"useCaseId": "hr-assistant", "runtime": "simple-rag", "active": True},
+             {"useCaseId": "hr-quick-answers", "runtime": "simple-rag", "active": True,
+              "knowledgeIndexName": "hr-assistant"},
+             # Being deleted for good, so it no longer counts
+             {"useCaseId": "hr-old", "runtime": "simple-rag", "active": False,
+              "knowledgeIndexName": "hr-assistant", "deletionId": "deletion#hr-old#2026"},
+             {"useCaseId": "deletion#hr-old#2026", "kind": "deletion"},
+             {"useCaseId": "legal", "runtime": "simple-rag", "active": True}]
+    table.scan.return_value = {"Items": items}
+    monkeypatch.setattr("handler._table", lambda: table)
+    listed = {u["useCaseId"]: u for u in json.loads(handler.list_use_cases(full=True)["body"])["useCases"]}
+    assert listed["hr-assistant"]["indexSharedWith"] == ["hr-quick-answers"]
+    assert listed["hr-quick-answers"]["indexSharedWith"] == ["hr-assistant"]
+    assert "indexSharedWith" not in listed["legal"]
+
+
+@pytest.mark.parametrize(("change", "moved_to"), [
+    ({"knowledgeIndexName": "hr-shared"}, ("hr-shared", "s3vectors")),
+    # Removing it goes back to the index named after the use case
+    ({"knowledgeIndexName": None}, ("legal", "s3vectors")),
+])
+def test_changing_the_index_moves_the_documents(monkeypatch, change, moved_to):
+    import handler
+    lam = MagicMock()
+    lam.invoke.side_effect = lambda **kw: (
+        {"Payload": MagicMock(read=lambda: b"{}")} if kw.get("InvocationType") == "RequestResponse" else {})
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: lam)
+    _registry(monkeypatch, {**RAG, "knowledgeIndexName": "legal-old"})
+    result = _put(change, "legal")
+    assert result["status"] == 200
+    moves = [json.loads(c.kwargs["Payload"])["move"] for c in lam.invoke.call_args_list
+             if c.kwargs.get("FunctionName") == "accelerator-knowledge-index"]
+    assert moves == [{"useCaseId": "legal", "fromIndex": "legal-old", "fromBackend": "s3vectors",
+                      "toIndex": moved_to[0], "toBackend": moved_to[1]}]
+    assert result["indexMove"]["toIndex"] == moved_to[0]
+    assert lam.invoke.call_args.kwargs["InvocationType"] == "Event"
+
+
+def test_a_change_that_leaves_the_index_as_it_was_moves_nothing(monkeypatch):
+    import handler
+    lam = MagicMock()
+    lam.invoke.side_effect = lambda **kw: {"Payload": MagicMock(read=lambda: b"{}")}
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: lam)
+    _registry(monkeypatch, {**RAG, "knowledgeIndexName": "legal"})
+    # Setting it to the use case's own ID is the same index as leaving it out
+    result = _put({"knowledgeIndexName": None, "displayName": "Legal"}, "legal")
+    assert result["status"] == 200 and "indexMove" not in result
+    assert not any(c.kwargs.get("FunctionName") == "accelerator-knowledge-index" for c in lam.invoke.call_args_list)
+
+
+def test_one_use_case_says_who_shares_its_index(monkeypatch):
+    import handler
+    table = MagicMock()
+    quick = {"useCaseId": "hr-quick-answers", "runtime": "simple-rag", "knowledgeIndexName": "hr-assistant"}
+    table.get_item.return_value = {"Item": quick}
+    table.scan.return_value = {"Items": [quick, {"useCaseId": "hr-assistant", "runtime": "simple-rag"}]}
+    monkeypatch.setattr("handler._table", lambda: table)
+    result = json.loads(handler.get_use_case("hr-quick-answers", full=True)["body"])
+    assert result["indexSharedWith"] == ["hr-assistant"]
+    # Never to someone who isn't an administrator
+    assert "indexSharedWith" not in json.loads(
+        handler.get_use_case("hr-quick-answers", full=False, groups=frozenset({"*"}))["body"])

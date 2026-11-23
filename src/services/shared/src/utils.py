@@ -1464,6 +1464,7 @@ class VectorStore:
                                                        other errors raise)
       query(index_name, query_vector, top_k)         → (chunks, sources)
       delete_index(index_name)                       → bool (False when it doesn't exist)
+      list_indexes()                                 → list[str], every index in the store
 
     Select backend with get_vector_store(vector_store_backend(use_case)):
       "s3vectors"   (default) → S3VectorStore
@@ -1482,6 +1483,9 @@ class VectorStore:
         raise NotImplementedError
 
     def delete_index(self, index_name: str) -> bool:
+        raise NotImplementedError
+
+    def list_indexes(self) -> list[str]:
         raise NotImplementedError
 
 
@@ -1566,6 +1570,11 @@ class OpenSearchVectorStore(VectorStore):
             raise
         self._ready_indexes.discard(index_name)
         return True
+
+    def list_indexes(self) -> list[str]:
+        """Every index in the collection, leaving out OpenSearch's own (starting with a dot)."""
+        indexes = self._request("GET", "/_cat/indices?format=json")
+        return sorted(i["index"] for i in indexes if not i.get("index", ".").startswith("."))
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:
@@ -1703,6 +1712,16 @@ class S3VectorStore(VectorStore):
                 "metadata": metadata,
             }],
         )
+
+    def list_indexes(self) -> list[str]:
+        """Every index in the vector bucket, the Knowledge Base's own included."""
+        names, kwargs = [], {"vectorBucketName": self._bucket}
+        while True:
+            page = self._client.list_indexes(**kwargs)
+            names += [i["indexName"] for i in page.get("indexes", [])]
+            if not page.get("nextToken"):
+                return sorted(names)
+            kwargs["nextToken"] = page["nextToken"]
 
     def delete_index(self, index_name: str) -> bool:
         """Delete the whole index; False if it doesn't exist. Other errors raise."""
@@ -1861,6 +1880,36 @@ def readable_file_types(backend: str) -> tuple[str, ...]:
 # S3 metadata on an object uploaded through the documents API, naming who
 # uploaded it (percent-encoded, as S3 metadata is ASCII only)
 UPLOADED_BY_META = "uploaded-by"
+
+
+# The registry key of a deletion record, kept in the registry table beside the use cases
+DELETION_PREFIX = "deletion#"
+
+
+def registered_use_cases() -> list[dict]:
+    """Every registered use case, active or deregistered, reading every page; not deletion records."""
+    table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
+    kwargs: dict = {}
+    items: list[dict] = []
+    while True:
+        page = table.scan(**kwargs)
+        items += [i for i in page.get("Items", []) if not str(i.get("useCaseId", "")).startswith(DELETION_PREFIX)]
+        if "LastEvaluatedKey" not in page:
+            return items
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def use_cases_on_index(use_cases: list[dict], index: str, backend: str, exclude: str | None = None) -> list[str]:
+    """The use cases whose documents are in this index of this backend, by ID.
+
+    Active and deregistered use cases count, since a deregistered one can be
+    re-registered with its documents. One whose deletion for good has started
+    (it has a deletionId) doesn't: its data is going, so two deletions running
+    at once don't each keep the index for the other and leave it behind.
+    """
+    return sorted(str(i["useCaseId"]) for i in use_cases
+                  if i.get("useCaseId") != exclude and not i.get("deletionId")
+                  and knowledge_index(i, i["useCaseId"]) == index and vector_store_backend(i) == backend)
 
 
 def document_id(bucket: str, key: str) -> str:

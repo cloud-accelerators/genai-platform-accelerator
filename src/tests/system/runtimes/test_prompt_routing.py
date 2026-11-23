@@ -2,10 +2,10 @@
 
 Runs only when the deployment's config defines promptRouters. Checks that each
 router exists and is published to the Lambdas by name, that the example use
-case hr-quick-answers is answered through the first router by one of its two
-models, that the registry keeps routers to simple-rag models, and that a use
-case whose router was removed still answers, with another model, and is
-reported by the daily model check. For that last one, the test writes a router
+case hr-quick-answers is answered through its router (the first, unless an
+administrator chose another) by one of its two models, that the registry keeps
+routers to simple-rag models, and that a use case whose router was removed
+still answers, with another model, and is reported by the daily model check. For that last one, the test writes a router
 name that isn't configured straight into system-test-no-judge's registry
 record, as if the router had been removed after it was saved, and removes it
 afterwards, even if the test fails.
@@ -63,18 +63,20 @@ def test_every_router_is_published_by_name_and_exists(deployment, routers, publi
             assert found["routingCriteria"]["responseQualityDifference"] == routers[name]["responseQualityDifference"]
 
 
-def test_the_example_is_answered_through_the_first_router_by_one_of_its_models(
+def test_the_example_is_answered_through_its_router_by_one_of_its_models(
         api, deployment, routers, published, example_documents):
-    first = next(iter(routers))
+    # Registered on the first router; an administrator may have chosen another since
     status, body = api.call("GET", f"/registry/{EXAMPLE}")
-    assert status == 200 and body["modelId"] == f"prompt-router:{first}", body
+    assert status == 200 and body.get("modelId", "").startswith("prompt-router:"), body
+    router = body["modelId"].removeprefix("prompt-router:")
+    assert router in routers, f"{EXAMPLE} is on {router}, which isn't in promptRouters"
 
     result = api.ask(EXAMPLE, CARRY_OVER)
     assert result["httpStatus"] == 200, result
     assert "5" in result["answer"], result["answer"]
     used = _model_of(str(_audit(deployment, result["requestId"]).get("modelId", "")))
-    assert used in {_model_of(m) for m in published[first]["models"]}, \
-        f"answered by {used}, not one of the router's models"
+    assert used in {_model_of(m) for m in published[router]["models"]}, \
+        f"answered by {used}, not one of {router}'s models"
 
 
 def test_the_registry_offers_routers_only_as_a_simple_rag_model(api, routers):

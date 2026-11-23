@@ -16,7 +16,9 @@ where it stopped when it's invoked again. It deletes:
 
   1. the use case's index, in S3 Vectors or OpenSearch Serverless, unless
      another use case uses the same one; then only the use case's own reviewed
-     answers are removed from it here, and its documents' chunks by step 2
+     answers are removed from it here, and its documents' chunks by step 2. A use
+     case whose own deletion has started doesn't count as using it, so two use
+     cases on one index deleted at once don't each keep it for the other
   2. its documents under documents/<useCaseId>/ in the knowledge bucket, with
      any Knowledge Base metadata files and reviewed answers saved there; the
      ingestion Lambda removes each one's chunks, or syncs the Knowledge Base,
@@ -56,6 +58,7 @@ from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
 from utils import (
     ADMIN,
+    DELETION_PREFIX,
     AgentCoreMemoryStore,
     ConversationStore,
     caller_id,
@@ -70,14 +73,14 @@ from utils import (
     knowledge_index,
     logger,
     metrics,
+    registered_use_cases,
     require_role,
     success,
     tracer,
+    use_cases_on_index,
     vector_store_backend,
 )
 
-# The registry key of a deletion record; "#" can't be in a use case ID
-DELETION_PREFIX = "deletion#"
 RUNNING, COMPLETE, FAILED = "RUNNING", "COMPLETE", "FAILED"
 # The steps, in order; each is recorded on the deletion record once done
 STEPS = ["index", "documents", "correctionFiles", "evaluation", "cache", "conversations", "ingestion", "registry"]
@@ -148,11 +151,15 @@ def start_deletion(use_case_id: str, caller: str, name: str | None) -> dict:
     started = _now()
     key = deletion_key(use_case_id, started)
     settings = {k: v for k, v in from_dynamodb(use_case).items() if k != "deletionId"}
+    index, backend = knowledge_index(use_case, use_case_id), vector_store_backend(use_case)
+    # They search this use case's documents too, and lose them with it
+    shared_with = _other_use_cases_of_index(use_case_id, index, backend)
     record = {
         "useCaseId": key, "kind": "deletion", "deletedUseCaseId": use_case_id,
         "startedAt": started, "requestedBy": caller, "requestedByName": name or caller,
         "status": RUNNING, "done": [], "counts": {}, "invocations": 0,
-        "index": knowledge_index(use_case, use_case_id), "backend": vector_store_backend(use_case),
+        "index": index, "backend": backend,
+        **({"indexSharedWith": shared_with} if shared_with else {}),
         "useCase": settings,
     }
     # Claimed on the use case first, so two deletions can't start at once and
@@ -191,7 +198,7 @@ def _to_dynamodb(value):
 def _public(record: dict) -> dict:
     """A deletion record as the API returns it: progress and who started it, not the stored settings."""
     keep = ("deletedUseCaseId", "startedAt", "requestedBy", "requestedByName", "status", "done", "counts",
-            "completedAt", "error", "index", "backend", "indexShared")
+            "completedAt", "error", "index", "backend", "indexShared", "indexSharedWith")
     out = {k: record[k] for k in keep if k in record}
     out["deletionId"] = record["useCaseId"]
     out["steps"] = STEPS
@@ -223,11 +230,11 @@ def _record_step(key: str, step: str, count: int | None = None, **fields) -> Non
 
 
 def _other_use_cases_of_index(use_case_id: str, index: str, backend: str) -> list[str]:
-    """Other registered use cases, active or not, whose documents are in the same index."""
-    items = _scan(_registry(), FilterExpression=~Attr("useCaseId").begins_with(DELETION_PREFIX))
-    return sorted(i["useCaseId"] for i in items
-                  if i["useCaseId"] != use_case_id
-                  and knowledge_index(i, i["useCaseId"]) == index and vector_store_backend(i) == backend)
+    """Other registered use cases whose documents are in the same index, read just before it's needed.
+
+    Use cases being deleted for good don't count (use_cases_on_index).
+    """
+    return use_cases_on_index(registered_use_cases(), index, backend, exclude=use_case_id)
 
 
 def _reviews(use_case_id: str) -> list[str]:

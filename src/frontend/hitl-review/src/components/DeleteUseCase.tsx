@@ -81,6 +81,15 @@ export default function DeleteUseCase({ useCase, resume = false, onClose }: Prop
                 The last deletion stopped: {deletion?.error ?? 'unknown error'}. Delete again to finish it.
               </p>
             )}
+            {useCase.indexSharedWith?.length ? (
+              <p className="field-error" role="alert">
+                {useCase.indexSharedWith.length === 1
+                  ? `${useCase.indexSharedWith[0]} searches the same index, so it also answers from this use case's `
+                    + 'documents, and stops finding them once they\'re deleted. The index itself is kept for it.'
+                  : `${useCase.indexSharedWith.join(', ')} search the same index, so they also answer from this use `
+                    + 'case\'s documents, and stop finding them once they\'re deleted. The index itself is kept for them.'}
+              </p>
+            ) : null}
             <p>This deletes, for good:</p>
             <ul className="modal-list">
               <li>its documents and its index, or its own chunks if another use case shares the index</li>

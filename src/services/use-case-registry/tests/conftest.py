@@ -11,6 +11,7 @@ for name, value in {
     "BEDROCK_MODEL_ID":   "eu.anthropic.claude-sonnet-4-6",
     "MAX_TOKENS":         "2048",
     "RESOURCE_PREFIX":    "accelerator",
+    "KNOWLEDGE_INDEX_FN": "accelerator-knowledge-index",
 }.items():
     os.environ.setdefault(name, value)
 

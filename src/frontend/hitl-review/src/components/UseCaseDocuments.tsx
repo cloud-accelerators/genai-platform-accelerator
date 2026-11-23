@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  listDocuments, uploadDocument, deleteDocument, listReviewedAnswers, deleteReviewedAnswer,
+  listDocuments, uploadDocument, deleteDocument, listReviewedAnswers, deleteReviewedAnswer, getUseCase,
 } from '../api';
 import type { DocumentStatus, ReviewedAnswer, UseCaseDocument } from '../types';
 import GoldenDataset from './GoldenDataset';
@@ -59,6 +59,14 @@ export default function UseCaseDocuments({ useCaseId, onBack, showToast }: Props
   const [busy, setBusy] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // The index it searches, and the other use cases searching it too, whose documents it also answers from
+  const [index, setIndex] = useState<{ name: string; sharedWith: string[] } | null>(null);
+
+  useEffect(() => {
+    getUseCase(useCaseId)
+      .then(uc => setIndex({ name: String(uc.knowledgeIndexName || useCaseId), sharedWith: uc.indexSharedWith ?? [] }))
+      .catch(() => setIndex(null));
+  }, [useCaseId]);
 
   const loadDocuments = useCallback(async () => {
     try {
@@ -204,6 +212,15 @@ export default function UseCaseDocuments({ useCaseId, onBack, showToast }: Props
         </div>
 
         {loadError && <div className="empty-state" role="alert"><p>{loadError}</p></div>}
+
+        {index && index.sharedWith.length > 0 && (
+          <p className="page-note" role="note">
+            This use case searches the <strong>{index.name}</strong> index, which{' '}
+            {index.sharedWith.join(', ')} {index.sharedWith.length === 1 ? 'searches' : 'search'} too. Its answers
+            can come from their documents as well as the ones listed here, and theirs from these. Each use
+            case&apos;s own documents are listed on its own Documents page.
+          </p>
+        )}
 
         {documents === null && !loadError && <div className="loading-state">Loading documents…</div>}
 
