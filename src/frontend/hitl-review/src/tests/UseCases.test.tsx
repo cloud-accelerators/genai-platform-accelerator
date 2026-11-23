@@ -1244,13 +1244,13 @@ describe('UseCaseForm: choosing an index', () => {
     return select;
   }
 
-  it("offers its own index, saying it's empty, and other use cases' indexes with who searches them, but no typed one",
+  it("offers its own index, saying it's empty, and other use cases' indexes by name, but no typed one",
     async () => {
       const select = await indexOptions(QUICK);
-      await waitFor(() => expect(select.options[0].textContent).toBe('Own index (hr-quick-answers), no documents yet'));
+      await waitFor(() => expect(select.options[0].textContent).toBe('Own index, no documents yet'));
       expect(Array.from(select.options).map(o => o.textContent)).toEqual([
-        'Own index (hr-quick-answers), no documents yet',
-        'hr-assistant (searched by HR Policy Agent, HR Policy Assistant)',
+        'Own index, no documents yet',
+        'hr-assistant',
       ]);
       expect(select.value).toBe('hr-assistant');
     });
@@ -1259,7 +1259,7 @@ describe('UseCaseForm: choosing an index', () => {
     vi.mocked(listDocuments).mockResolvedValueOnce({ documents: [{ name: 'a.pdf' }, { name: 'b.pdf' }] as never,
       nextToken: 'more', fileTypes: [], maxUploadBytes: 0 });
     const select = await indexOptions(QUICK);
-    await waitFor(() => expect(select.options[0].textContent).toBe('Own index (hr-quick-answers), 2+ documents'));
+    await waitFor(() => expect(select.options[0].textContent).toBe('Own index, 2+ documents'));
   });
 
   it('warns that the golden dataset asks about the documents searched until now', async () => {
