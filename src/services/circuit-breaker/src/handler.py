@@ -1,9 +1,20 @@
 """
 Circuit Breaker Lambda — reads AppConfig feature flags.
 
-The AppConfig session token and the flags are kept across warm invocations. AppConfig
-rejects a poll made before the interval it returned has passed, so calls in between
-reuse the cached flags.
+The flags come from two AppConfig configuration profiles:
+
+- circuit-breakers: the settings copied from env.<env>.json. A deploy that
+  changes any of them deploys them all again, so it replaces any edit made here
+  by hand.
+- incident-switches: enableAI (the kill switch) and modelOverrides. The stack
+  creates this profile once with fixed content and never deploys it again, so a
+  switch an operator sets here survives every deploy. Only those two keys are
+  read from it; any other key is ignored with a warning. Where the profile sets
+  one, it wins over the same key in circuit-breakers.
+
+For each profile the AppConfig session token and the content are kept across warm
+invocations. AppConfig rejects a poll made before the interval it returned has
+passed, so calls in between reuse the cached content.
 
 The flags are returned as configured: the models in them are the deployment's
 default models, never switched here. Whether a model has failed too often is
@@ -26,13 +37,77 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import logger, metrics, tracer, within_deployed_models
 
-_appconfig  = boto3.client("appconfigdata")
-_session_token: str | None  = None
-_cached_config: dict | None = None
+_appconfig = boto3.client("appconfigdata")
 # Shortest poll interval AppConfig allows, used until it returns its own
 _POLL_INTERVAL_SECS = 15
-# time.monotonic() before which AppConfig would reject a poll as "Request too early"
-_next_poll_at = 0.0
+# The only keys read from the incident-switches profile
+INCIDENT_SWITCHES = ("enableAI", "modelOverrides")
+
+
+class _ProfileReader:
+    """Polls one AppConfig configuration profile, keeping its content between polls."""
+
+    def __init__(self, profile_env_var: str):
+        self.profile_env_var = profile_env_var
+        self.session_token: str | None = None
+        self.content: dict | None = None
+        # time.monotonic() before which AppConfig would reject a poll as "Request too early"
+        self.next_poll_at = 0.0
+
+    def read(self) -> dict | None:
+        """The profile's content; None if it can't be read and was never read before."""
+        app_id     = os.environ.get("APPCONFIG_APP_ID", "")
+        env_id     = os.environ.get("APPCONFIG_ENV_ID", "")
+        profile_id = os.environ.get(self.profile_env_var, "")
+
+        if not all([app_id, env_id, profile_id]):
+            logger.warning("appconfig_ids_missing", extra=dict(profile=self.profile_env_var))
+            return None
+
+        if time.monotonic() < self.next_poll_at:
+            return self.content
+
+        try:
+            if not self.session_token:
+                resp = _appconfig.start_configuration_session(
+                    ApplicationIdentifier=app_id,
+                    EnvironmentIdentifier=env_id,
+                    ConfigurationProfileIdentifier=profile_id,
+                    RequiredMinimumPollIntervalInSeconds=_POLL_INTERVAL_SECS,
+                )
+                self.session_token = resp["InitialConfigurationToken"]
+
+            resp = _appconfig.get_latest_configuration(ConfigurationToken=self.session_token)
+            self.session_token = resp["NextPollConfigurationToken"]
+            self.next_poll_at  = time.monotonic() + resp.get("NextPollIntervalInSeconds", _POLL_INTERVAL_SECS)
+
+            raw = resp["Configuration"].read()
+            # AppConfig returns an empty body when the content is unchanged since the
+            # last poll; only replace the kept content when there is new content.
+            if raw:
+                self.content = json.loads(raw)
+                logger.info("appconfig_refreshed", extra=dict(profile=self.profile_env_var))
+                self._on_refresh(self.content)
+
+        except Exception:
+            logger.exception("appconfig_fetch_error", extra=dict(profile=self.profile_env_var))
+
+        return self.content
+
+    def _on_refresh(self, content: dict) -> None:
+        """Hook for checks on new content."""
+
+
+class _IncidentSwitchesReader(_ProfileReader):
+    def _on_refresh(self, content: dict) -> None:
+        ignored = sorted(set(content) - set(INCIDENT_SWITCHES))
+        if ignored:
+            logger.warning("incident_switches_ignored_keys", extra=dict(
+                keys=ignored, read_only=list(INCIDENT_SWITCHES)))
+
+
+_flags_reader     = _ProfileReader("APPCONFIG_PROFILE_ID")
+_incident_reader  = _IncidentSwitchesReader("APPCONFIG_INCIDENT_PROFILE_ID")
 
 
 def _default_flags() -> dict:
@@ -47,58 +122,31 @@ def _default_flags() -> dict:
         "judgeModel":           os.environ.get("JUDGE_MODEL_ID", ""),
         "judgeFallbackModel":   os.environ.get("JUDGE_FALLBACK_MODEL_ID",
                                     os.environ.get("BEDROCK_MODEL_ID", "")),
-        "maintenanceMode":      False,
+        "modelOverrides":       {},
     }
 
 
 @tracer.capture_method
 def _get_flags() -> dict:
-    global _session_token, _cached_config, _next_poll_at
+    """The circuit-breakers profile's flags; {} if it can't be read."""
+    return _flags_reader.read() or {}
 
-    app_id     = os.environ.get("APPCONFIG_APP_ID", "")
-    env_id     = os.environ.get("APPCONFIG_ENV_ID", "")
-    profile_id = os.environ.get("APPCONFIG_PROFILE_ID", "")
 
-    if not all([app_id, env_id, profile_id]):
-        logger.warning("appconfig_ids_missing")
-        return _default_flags()
-
-    if time.monotonic() < _next_poll_at:
-        return _cached_config or _default_flags()
-
-    try:
-        if not _session_token:
-            resp           = _appconfig.start_configuration_session(
-                ApplicationIdentifier=app_id,
-                EnvironmentIdentifier=env_id,
-                ConfigurationProfileIdentifier=profile_id,
-                RequiredMinimumPollIntervalInSeconds=_POLL_INTERVAL_SECS,
-            )
-            _session_token = resp["InitialConfigurationToken"]
-
-        resp           = _appconfig.get_latest_configuration(ConfigurationToken=_session_token)
-        _session_token = resp["NextPollConfigurationToken"]
-        _next_poll_at  = time.monotonic() + resp.get("NextPollIntervalInSeconds", _POLL_INTERVAL_SECS)
-
-        raw = resp["Configuration"].read()
-        # AppConfig returns an empty body when config is unchanged since the last
-        # poll — only update _cached_config when there is actually new content.
-        if raw:
-            _cached_config = json.loads(raw)
-            logger.info("appconfig_refreshed")
-
-    except Exception:
-        logger.exception("appconfig_fetch_error")
-
-    return _cached_config or _default_flags()
+@tracer.capture_method
+def _get_incident_switches() -> dict:
+    """The switches set in the incident-switches profile; {} if it can't be read."""
+    content = _incident_reader.read() or {}
+    return {key: content[key] for key in INCIDENT_SWITCHES if key in content}
 
 
 @tracer.capture_lambda_handler
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
+    # Defaults, then the settings from env.<env>.json, then the switches set for an incident
+    flags = {**_default_flags(), **_get_flags(), **_get_incident_switches()}
     # A model the deployment didn't allow (IAM wouldn't let it be called) is never handed on
-    flags = within_deployed_models({**_default_flags(), **_get_flags()})
+    flags = within_deployed_models(flags)
 
     if not flags.get("enableAI", True):
         metrics.add_metric("CircuitBreakerOpen", MetricUnit.Count, 1)

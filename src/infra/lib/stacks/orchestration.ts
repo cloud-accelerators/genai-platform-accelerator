@@ -71,6 +71,12 @@ interface Props extends cdk.StackProps {
   knowledgeOutputs: KnowledgeOutputs;
 }
 
+/**
+ * The incident-switches AppConfig profile as deployed: every switch off. Fixed, so the
+ * stack deploys it once and never replaces what an operator sets there.
+ */
+export const INCIDENT_SWITCHES_CONTENT = { enableAI: true, modelOverrides: {} } as const;
+
 /** Lambda service errors raised before a task's function runs, so always safe to retry. */
 const LAMBDA_ERRORS_BEFORE_RUN = ["Lambda.ServiceException", "Lambda.AWSLambdaException"];
 /** Lambda errors that can come after the function has started running. */
@@ -252,7 +258,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       configurationProfileId: circuitBreakerProfile.ref,
       contentType: "application/json",
       content: JSON.stringify({
-        enableAI:             true,
         enableSemanticCache:  config.enableSemanticCache,
         enableLlmJudge:       config.enableLlmJudge,
         enableHitlEscalation: config.enableHitlEscalation,
@@ -264,9 +269,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         judgeFallbackModel:   judgeFallbackModelId(config),
         // The models use cases may choose; left out when any model is allowed
         allowedModelIds:      config.allowedModelIds,
-        // For an incident: a model to call in place of another, for every request
-        modelOverrides:       {},
-        maintenanceMode:      false,
         // The router checks these, so they can be raised here without a deploy
         globalDailyTokenBudget:  config.globalDailyTokenBudget,
         perUserDailyTokenBudget: config.perUserDailyTokenBudget,
@@ -285,7 +287,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       replicateTo: "NONE",
     });
 
-    new appconfig.CfnDeployment(this, "CircuitBreakerDeployment", {
+    const circuitBreakerDeployment = new appconfig.CfnDeployment(this, "CircuitBreakerDeployment", {
       applicationId: appConfigApp.ref,
       environmentId: appConfigEnv.ref,
       configurationProfileId: circuitBreakerProfile.ref,
@@ -293,6 +295,38 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       deploymentStrategyId: allAtOnce.ref,
       description: "Circuit-breaker flags from the stack config",
     });
+
+    // The switches an operator sets during an incident: the kill switch and model
+    // overrides. Kept apart from the flags above, which a deploy that changes any of
+    // them deploys again in full. This content never changes, so the stack deploys
+    // it once and never again, and a switch set here by hand survives every deploy.
+    // Never put a config value in it: a change would redeploy it and undo the switches.
+    const incidentSwitchesProfile = new appconfig.CfnConfigurationProfile(this, "IncidentSwitchesProfile", {
+      applicationId: appConfigApp.ref,
+      name: "incident-switches",
+      locationUri: "hosted",
+      type: "AWS.Freeform",
+      // See the environment above
+      deletionProtectionCheck: "BYPASS",
+    });
+
+    const incidentSwitchesConfig = new appconfig.CfnHostedConfigurationVersion(this, "IncidentSwitchesConfig", {
+      applicationId: appConfigApp.ref,
+      configurationProfileId: incidentSwitchesProfile.ref,
+      contentType: "application/json",
+      content: JSON.stringify(INCIDENT_SWITCHES_CONTENT),
+    });
+
+    const incidentSwitchesDeployment = new appconfig.CfnDeployment(this, "IncidentSwitchesDeployment", {
+      applicationId: appConfigApp.ref,
+      environmentId: appConfigEnv.ref,
+      configurationProfileId: incidentSwitchesProfile.ref,
+      configurationVersion: incidentSwitchesConfig.ref,
+      deploymentStrategyId: allAtOnce.ref,
+      description: "Incident switches, all off",
+    });
+    // AppConfig runs one deployment at a time in an environment
+    incidentSwitchesDeployment.addDependency(circuitBreakerDeployment);
 
     // ── Lambda: Circuit Breaker ──────────────────────────────────────────────
     const circuitBreakerFn = new AcceleratorFunction(this, "CircuitBreakerFn", {
@@ -307,6 +341,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         APPCONFIG_APP_ID:     appConfigApp.ref,
         APPCONFIG_ENV_ID:     appConfigEnv.ref,
         APPCONFIG_PROFILE_ID: circuitBreakerProfile.ref,
+        APPCONFIG_INCIDENT_PROFILE_ID: incidentSwitchesProfile.ref,
       },
       description: "Reads AppConfig flags - default models, feature toggles, kill switch",
     });

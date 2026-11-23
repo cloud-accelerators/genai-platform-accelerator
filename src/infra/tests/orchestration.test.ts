@@ -703,6 +703,15 @@ describe('AcceleratorOrchestrationStack', () => {
   });
 
   describe('AppConfig', () => {
+    /** The circuit-breaker profile's flags in a built template. */
+    const circuitBreakerFlags = (t: Template) => {
+      const profileId = Object.entries(t.findResources('AWS::AppConfig::ConfigurationProfile'))
+        .find(([, p]) => (p as any).Properties.Name === 'circuit-breakers')![0];
+      const version = Object.values(t.findResources('AWS::AppConfig::HostedConfigurationVersion'))
+        .find(v => (v as any).Properties.ConfigurationProfileId.Ref === profileId) as any;
+      return JSON.parse(version.Properties.Content);
+    };
+
     it('names the AppConfig application genai-accelerator by default', () => {
       build({ appName: undefined }).hasResourceProperties('AWS::AppConfig::Application', {
         Name: 'genai-accelerator',
@@ -710,8 +719,7 @@ describe('AcceleratorOrchestrationStack', () => {
     });
 
     it('puts the default models and the judge models in the circuit-breaker flags', () => {
-      const [version] = Object.values(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
-      const flags = JSON.parse((version as any).Properties.Content);
+      const flags = circuitBreakerFlags(template);
       expect(flags.activeModel).toBe(mockConfig.bedrockModelId);
       expect(flags.fallbackModel).toBe(mockConfig.fallbackModelId ?? mockConfig.judgeModelId);
       expect(flags.judgeModel).toBe(mockConfig.judgeModelId);
@@ -719,18 +727,68 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(flags.judgeFallbackModel).toBe(mockConfig.bedrockModelId);
     });
 
-    it('leaves allowedModelIds out of the flags when any model is allowed, and seeds empty overrides', () => {
-      const [version] = Object.values(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
-      const flags = JSON.parse((version as any).Properties.Content);
+    it('leaves allowedModelIds out of the flags when any model is allowed', () => {
+      const flags = circuitBreakerFlags(template);
       expect('allowedModelIds' in flags).toBe(false);
-      expect(flags.modelOverrides).toEqual({});
+    });
+
+    // A deploy that changes the flags deploys them again in full, so the switches set
+    // by hand in an incident live in their own profile
+    it('keeps the incident switches out of the circuit-breaker flags', () => {
+      const flags = circuitBreakerFlags(template);
+      expect('enableAI' in flags).toBe(false);
+      expect('modelOverrides' in flags).toBe(false);
+      expect('maintenanceMode' in flags).toBe(false);
+    });
+
+    it('deploys the incident switches, all off, in their own profile', () => {
+      const profiles = template.findResources('AWS::AppConfig::ConfigurationProfile');
+      const [profileId] = Object.entries(profiles)
+        .filter(([, p]) => (p as any).Properties.Name === 'incident-switches').map(([id]) => id);
+      expect(profileId).toBeDefined();
+      const versions = Object.entries(template.findResources('AWS::AppConfig::HostedConfigurationVersion'))
+        .filter(([, v]) => (v as any).Properties.ConfigurationProfileId.Ref === profileId);
+      expect(versions).toHaveLength(1);
+      const [versionId, version] = versions[0];
+      expect(JSON.parse((version as any).Properties.Content)).toEqual({ enableAI: true, modelOverrides: {} });
+      template.hasResourceProperties('AWS::AppConfig::Deployment', {
+        ConfigurationProfileId: { Ref: profileId },
+        ConfigurationVersion: { Ref: versionId },
+      });
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-circuit-breaker',
+        Environment: { Variables: Match.objectLike({ APPCONFIG_INCIDENT_PROFILE_ID: { Ref: profileId } }) },
+      });
+    });
+
+    // Its content must never depend on config: a change would redeploy it and undo the switches
+    it('deploys the same incident switches whatever the config', () => {
+      const content = (t: Template) => Object.values(t.findResources('AWS::AppConfig::HostedConfigurationVersion'))
+        .map(v => (v as any).Properties.Content)
+        .find(c => 'modelOverrides' in JSON.parse(c));
+      const changed = build({
+        perUserDailyTokenBudget: mockConfig.perUserDailyTokenBudget + 1,
+        enableLlmJudge: !mockConfig.enableLlmJudge,
+        allowedModelIds: [mockConfig.bedrockModelId, mockConfig.judgeModelId],
+        judgeFallbackModelId: 'eu.judge-backup',
+      });
+      expect(content(changed)).toBe(content(template));
+    });
+
+    // AppConfig runs one deployment at a time in an environment
+    it('deploys the incident switches after the circuit-breaker flags', () => {
+      const deployments = template.findResources('AWS::AppConfig::Deployment');
+      const [flagsDeploymentId] = Object.entries(deployments)
+        .filter(([, d]) => (d as any).Properties.Description.startsWith('Circuit-breaker')).map(([id]) => id);
+      const incident = Object.values(deployments)
+        .find(d => (d as any).Properties.Description.startsWith('Incident')) as any;
+      expect(incident.DependsOn).toContain(flagsDeploymentId);
     });
 
     it('puts allowedModelIds in the flags and the Lambdas when it is set', () => {
       const allowed = [mockConfig.bedrockModelId, mockConfig.judgeModelId, 'eu.amazon.nova-pro-v1:0'];
       const built = build({ allowedModelIds: allowed });
-      const [version] = Object.values(built.findResources('AWS::AppConfig::HostedConfigurationVersion'));
-      expect(JSON.parse((version as any).Properties.Content).allowedModelIds).toEqual(allowed);
+      expect(circuitBreakerFlags(built).allowedModelIds).toEqual(allowed);
       built.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-use-case-registry',
         Environment: { Variables: Match.objectLike({ ALLOWED_MODEL_IDS: JSON.stringify(allowed) }) },
@@ -738,14 +796,12 @@ describe('AcceleratorOrchestrationStack', () => {
     });
 
     it('puts judgeFallbackModelId in the flags when it is set', () => {
-      const [version] = Object.values(build({ judgeFallbackModelId: 'eu.judge-backup' })
-        .findResources('AWS::AppConfig::HostedConfigurationVersion'));
-      expect(JSON.parse((version as any).Properties.Content).judgeFallbackModel).toBe('eu.judge-backup');
+      expect(circuitBreakerFlags(build({ judgeFallbackModelId: 'eu.judge-backup' })).judgeFallbackModel)
+        .toBe('eu.judge-backup');
     });
 
     it('puts the daily token budgets in the circuit-breaker flags', () => {
-      const [version] = Object.values(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
-      const flags = JSON.parse((version as any).Properties.Content);
+      const flags = circuitBreakerFlags(template);
       expect(flags.globalDailyTokenBudget).toBe(mockConfig.globalDailyTokenBudget);
       expect(flags.perUserDailyTokenBudget).toBe(mockConfig.perUserDailyTokenBudget);
     });
