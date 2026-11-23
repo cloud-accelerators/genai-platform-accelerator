@@ -208,7 +208,17 @@ Removing a router from `promptRouters` doesn't stop its use cases answering: eac
    ```
 
 2. **Move them** to another router or model, or tick **Use the default models**. Leaving one on the router is fine if answering with its fallback is what you want, but it's then reported every day until it's changed.
-3. **Take the router out of `promptRouters`** in `env.<env>.json`, and deploy Foundation, which publishes the routers the Lambdas read. With `allowedModelIds` set, deploy Orchestration and Observability too, since the router's name and models leave the allowed list and IAM. With the optional UseCases stack, deploy it as well if the router was the first one: its example use case `hr-quick-answers` moves to the new first router, or, when no router is left, its registry record is deleted.
+3. **Take the router out of `promptRouters`** in `env.<env>.json` (remove the entry, or rename the whole setting to `_promptRouters` to remove them all), and deploy every stack but Security:
+
+   ```bash
+   cd src/infra && npx cdk deploy --all --context env=dev
+   ```
+
+   - **Foundation** deletes a router it created, and updates the routers the Lambdas read (or deletes that list when no router is left).
+   - **Knowledge, Orchestration and Observability** drop the router from the allowed models and IAM, and, when no router is left, stop the Lambdas reading the list.
+   - **UseCases**, if deployed: when the router was the first one, its example use case `hr-quick-answers` moves to the new first router, or, when no router is left, its registry record is deleted.
+
+   Security doesn't change. Run `npx cdk diff --all --context env=dev` first to see the same list for your deployment.
 4. **A router the stack created** is deleted by that Foundation deploy. **A router given by `arn`** isn't, because the deployment doesn't own it: delete it yourself now, if nothing else uses it:
 
    ```bash
