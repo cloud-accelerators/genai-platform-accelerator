@@ -20,7 +20,7 @@ All three write to the same DynamoDB registry table and are interchangeable. Thr
 
 See [Choosing a runtime](choosing-a-runtime.md) for the full comparison table, decision flowchart, and per-runtime detail. The sections below cover the practical steps for building each type of use case.
 
-**Choosing a model:** by default all use cases share the platform `bedrockModelId` and its `fallbackModelId`, read from AppConfig, so changing them there moves every use case that hasn't chosen its own, with no deploy. You can override them per use case with the `modelId` and `fallbackModelId` registry fields, or in the admin console by unticking **Use the standard models**; setting them back to `null`, or ticking the box, returns the use case to the deployment's models. When the deployment sets `allowedModelIds`, a use case can only choose from those models ([configuration](../configuration.md#models)). For Bedrock to send each prompt to the cheaper or the stronger of two models, a `simple-rag` use case's `modelId` can be a Bedrock Intelligent Prompt Routing router ARN. Routing is chosen per use case only, never as the deployment's `bedrockModelId` or as any fallback or judge model. See [Intelligent Prompt Routing](intelligent-prompt-routing.md).
+**Choosing a model:** by default all use cases share the platform `bedrockModelId` and its `fallbackModelId`, read from AppConfig, so changing them there moves every use case that hasn't chosen its own, with no deploy. You can override them per use case with the `modelId` and `fallbackModelId` registry fields, or in the admin console by unticking **Use the standard models**; setting them back to `null`, or ticking the box, returns the use case to the deployment's models. When the deployment sets `allowedModelIds`, a use case can only choose from those models ([configuration](../configuration.md#models)). For Bedrock to send each prompt to the cheaper or the stronger of two models, a `simple-rag` use case's `modelId` can be one of the deployment's prompt routers (`promptRouters`), as `prompt-router:<name>`. Routing is chosen per use case only, never as the deployment's `bedrockModelId` or as any fallback or judge model, and a use case whose router is removed keeps answering with another model. See [Intelligent Prompt Routing](intelligent-prompt-routing.md).
 
 ---
 
@@ -820,7 +820,7 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 | New Lambda runtime code (Strands) | Deploy new Lambda version, update alias, update `strandsAgentFunctionName` in registry | Lambda only (not CDK stacks) |
 | New runtime type | Requires CDK changes | Yes |
 | Add / remove a pipeline step | `PUT /registry/{useCaseId}` with updated `pipeline` array | No |
-| Switch a `simple-rag` use case to Intelligent Prompt Routing | `PUT /registry/{useCaseId}` with `modelId` set to the router ARN (with `allowedModelIds` set, add the router and its models to it and deploy first). See [Intelligent Prompt Routing](intelligent-prompt-routing.md) | Only with `allowedModelIds` set |
+| Switch a `simple-rag` use case to Intelligent Prompt Routing | `PUT /registry/{useCaseId}` with `modelId` set to `prompt-router:<name>`, or the admin console. The router must be in `promptRouters` first. See [Intelligent Prompt Routing](intelligent-prompt-routing.md) | Only to define a new router (`promptRouters`) |
 
 ## Removing a use case
 

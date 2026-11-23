@@ -481,6 +481,7 @@ fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6
 .form-subsection { font-size: 13px; margin: 16px 0 8px; }
 .form-fold + .form-fold { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
 .label-hint.warning { color: var(--red); }
+.col-sub.warning { display: block; color: var(--red); }
 .section-note { color: var(--text-secondary); font-size: 13px; margin: -4px 0 12px; }
 
 /* ── Use case list: search, filters, sorting ──────────────────────────────── */

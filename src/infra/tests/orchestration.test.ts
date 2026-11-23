@@ -1238,3 +1238,28 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
     expect(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_TIMEOUT_SECONDS).toBe('120');
   });
 });
+
+describe('prompt routers (ADR-016)', () => {
+  const fnEnv = (t: Template, name: string) =>
+    Object.values(t.findResources('AWS::Lambda::Function', { Properties: { FunctionName: name } }))[0]
+      .Properties.Environment.Variables;
+  const routers = { nova: { defaultModelId: 'eu.amazon.nova-lite-v1:0', alternateModelId: 'eu.amazon.nova-pro-v1:0',
+                            responseQualityDifference: 50 } };
+
+  it('tells the Lambdas that resolve router names where the routers are, and lets them read it', () => {
+    const t = build({ promptRouters: routers });
+    for (const name of ['use-case-registry', 'runtime-simple-rag', 'runtime-router', 'pipeline-executor']) {
+      expect(fnEnv(t, `accelerator-${name}`).PROMPT_ROUTERS_PARAMETER).toBe('/accelerator-prompt-routers');
+    }
+    t.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({
+        Sid: 'ReadPromptRouters', Action: 'ssm:GetParameter',
+        Resource: Match.stringLikeRegexp('parameter/accelerator-prompt-routers$'),
+      })]) },
+    });
+  });
+
+  it('sets nothing without routers', () => {
+    expect(fnEnv(build(), 'accelerator-runtime-router').PROMPT_ROUTERS_PARAMETER).toBeUndefined();
+  });
+});

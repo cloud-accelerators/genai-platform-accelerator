@@ -84,9 +84,10 @@ class TestResolveModels:
         from utils import resolve_models
         flags = {**STANDARD, "allowedModelIds": ["other"]}
         use_case = {"useCaseId": "hr", "modelId": "own", "fallbackModelId": "own-fallback"}
-        with patch("utils.metrics.add_metric") as add_metric, patch("utils.logger.warning") as warning:
+        # Counted in the platform-wide series its alarm watches, apart from any UseCaseId the caller added
+        with patch("utils.single_metric") as single, patch("utils.logger.warning") as warning:
             assert resolve_models(use_case, flags) == ("standard", "standard-fallback")
-        assert [c.args[0] for c in add_metric.call_args_list] == ["UseCaseModelNotAllowed"] * 2
+        assert [c.args[0] for c in single.call_args_list] == ["UseCaseModelNotAllowed"] * 2
         assert warning.call_args.args[0] == "use_case_model_not_allowed"
 
     def test_an_override_replaces_the_model_it_names(self):

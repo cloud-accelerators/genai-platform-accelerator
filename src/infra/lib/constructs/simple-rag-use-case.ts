@@ -41,6 +41,14 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
   promptId?: string;
   /** Bedrock Prompt Management prompt version. Defaults to "1". */
   promptVersion?: string;
+  /**
+   * The use case's own model, instead of the deployment's: a model or inference
+   * profile ID, or one of the deployment's prompt routers as `prompt-router:<name>`.
+   * Written to the registry as it is, so it must be one the deployment allows.
+   */
+  modelId?: string;
+  /** The plain model tried when the use case's model fails, instead of the deployment's (or its router's). */
+  fallbackModelId?: string;
   /** How strictly the judge checks answers. Defaults to "grounded". */
   judgeGroundingMode?: JudgeGroundingMode;
   /** Score threshold 1–6. Below this value escalates to HITL; 6 escalates every answer. Defaults to 3. */
@@ -118,6 +126,8 @@ export class SimpleRagUseCase extends Construct {
     if (props.systemPrompt)      item["systemPrompt"]      = { S: props.systemPrompt };
     if (props.promptId)          item["promptId"]          = { S: props.promptId };
     if (props.promptVersion)     item["promptVersion"]     = { S: props.promptVersion ?? "1" };
+    if (props.modelId)           item["modelId"]           = { S: props.modelId };
+    if (props.fallbackModelId)   item["fallbackModelId"]   = { S: props.fallbackModelId };
     if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };
     if (props.judgePromptVersion) item["judgePromptVersion"] = { S: props.judgePromptVersion };
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };

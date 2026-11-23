@@ -31,8 +31,8 @@ export interface Choice {
   id: string;
   name: string;
   description?: string;
-  /** Models only: an inference profile or a foundation model. */
-  kind?: 'profile' | 'model';
+  /** Models only: an inference profile, a foundation model, or one of the deployment's prompt routers. */
+  kind?: 'profile' | 'model' | 'router';
 }
 
 /**
@@ -46,6 +46,11 @@ export interface Choices {
   agentFunctions?: Choice[];
   /** allowedTools entries: the Gateway's targets (gateway:<name>) and MCP servers (mcp:<name>) */
   toolSources?: Choice[];
+  /**
+   * The deployment's prompt routers a simple-rag use case can choose as its model now, as
+   * prompt-router:<name>; missing when the deployment has none. Never a fallback model.
+   */
+  promptRouters?: Choice[];
   /**
    * The lists that hold every value the registry accepts, such as models when the
    * deployment sets allowedModelIds: no other ID can be typed for them.
@@ -97,6 +102,12 @@ export interface UseCase {
   updatedByName?: string;
   /** Set while the use case is being deleted for good, or after a deletion failed: that deletion's ID */
   deletionId?: string;
+  /**
+   * In the administrators' list only, for a use case on a prompt router it can't use (removed from
+   * the configuration, switched off, or on a runtime that doesn't route): why. It still answers, with
+   * its fallback model or the deployment's model.
+   */
+  promptRouterProblem?: string;
   /** Every other setting, such as pipeline, modelId or enableLlmJudge */
   [setting: string]: unknown;
 }

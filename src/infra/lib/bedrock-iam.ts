@@ -1,5 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
+import { PROMPT_ROUTER_PREFIX, PromptRouterConfig } from "./config";
 import { partitionOf } from "./partition";
 
 /**
@@ -12,6 +13,8 @@ export interface ModelAccess {
   allowedModelIds?: string[];
   /** The embedding model, granted whatever the list says. */
   embeddingModelId: string;
+  /** The deployment's prompt routers, so a `prompt-router:<name>` in the list grants that router. */
+  promptRouters?: Record<string, PromptRouterConfig>;
 }
 
 // Prefixes of system-defined cross-Region inference profile IDs, such as eu.anthropic.claude-…
@@ -31,17 +34,20 @@ const PROFILE_PREFIX = /^(us|us-gov|eu|apac|jp|au|ca|global)\./;
  *   - arn:aws:bedrock:*::foundation-model/*   direct calls + geo (eu./us.) profiles
  *   - arn:aws:bedrock:::foundation-model/*    global. profiles (Region-less ARN)
  *   - inference-profile/* in this account     the profile itself
- *   - prompt-router/*, default-prompt-router/* for a simple-rag use case whose
- *     modelId is a router ARN
+ *   - prompt-router/*, default-prompt-router/* the deployment's prompt routers
  *     (see docs/guides/intelligent-prompt-routing.md)
  *
  * With `allowedModelIds` set, only those models and the embedding model, so IAM
  * enforces the list as well as the registry and router, including for agent
  * Lambdas whose own code picks the model. A profile ID is the model ID with a
  * geography prefix, so `eu.anthropic.claude-sonnet-4-6` grants that profile and
- * `anthropic.claude-sonnet-4-6` in any Region. An ARN in the list (a prompt
- * router, an application inference profile, a custom model) is granted as it is;
- * the models behind a router or application profile must be listed too.
+ * `anthropic.claude-sonnet-4-6` in any Region. An ARN in the list (an
+ * application inference profile, a custom model) is granted as it is; the models
+ * behind an application profile must be listed too. A `prompt-router:<name>`
+ * (added for each router in `promptRouters`) grants that router: its `arn`, or
+ * any router in the account for one the Foundation stack creates, whose ARN
+ * isn't known until it deploys. Calling a router is also authorised against its
+ * models, which `withRouterModels` adds to the list for a created router.
  */
 export function bedrockModelResources(stack: cdk.Stack, models?: ModelAccess): string[] {
   const partition = partitionOf(stack);
@@ -57,7 +63,14 @@ export function bedrockModelResources(stack: cdk.Stack, models?: ModelAccess): s
   }
   const resources = new Set<string>();
   for (const id of [...allowed, models.embeddingModelId].filter(Boolean)) {
-    if (id.startsWith("arn:")) {
+    if (id.startsWith(PROMPT_ROUTER_PREFIX)) {
+      const router = models.promptRouters?.[id.slice(PROMPT_ROUTER_PREFIX.length)];
+      if (router?.arn) {
+        resources.add(router.arn);
+      } else if (router) {
+        resources.add(`arn:${partition}:bedrock:${stack.region}:${stack.account}:prompt-router/*`);
+      }
+    } else if (id.startsWith("arn:")) {
       resources.add(id);
     } else if (PROFILE_PREFIX.test(id)) {
       const model = id.replace(PROFILE_PREFIX, "");

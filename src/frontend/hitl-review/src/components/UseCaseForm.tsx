@@ -273,10 +273,13 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
  * words, shown when the use case doesn't set it, or null when it isn't known;
  * `deploymentValue` is the same value as the registry stores it.
  */
-function Field({ spec, value, deployment, deploymentValue, resources, closed, disabled, error, note, onChange }: {
+function Field({ spec, value, deployment, deploymentValue, resources, closed, disabled, error, note, warning,
+  onChange }: {
   spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown;
   /** Shown under a checkbox, such as the models it stands for. */
   note?: string | null;
+  /** Shown under a drop-down, such as a prompt router that can't be used. */
+  warning?: string | null;
   /** For a setting that names an AWS resource, the resources to choose from by name. */
   resources?: Choice[];
   /** The resources are every value the registry accepts, so no other ID can be typed. */
@@ -301,6 +304,7 @@ function Field({ spec, value, deployment, deploymentValue, resources, closed, di
         <Lookup id={id} label={spec.label} value={String(value)} choices={resources} disabled={disabled}
           emptyLabel={spec.choices === 'prompts' ? 'None' : inheritedText(deployment)}
           emptyId={deploymentValue === '' ? undefined : deploymentValue} closed={closed} onChange={onChange} />
+        {warning && <span className="label-hint warning">{warning}</span>}
         {reset}
         <FieldError issue={error} id={id} />
       </div>
@@ -503,6 +507,21 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   };
   const standardModels = modelText('modelId')
     && [modelText('modelId'), modelText('fallbackModelId')].filter(Boolean).join(', falling back to ');
+
+  // A prompt router is only ever a simple-rag use case's model, never its fallback (ADR-016)
+  const resourcesFor = (spec: FieldSpec): Choice[] | undefined => {
+    const listed = spec.choices && choices[spec.choices];
+    if (spec.key !== 'modelId' || !listed || runtime !== 'simple-rag') return listed;
+    return [...(choices.promptRouters ?? []), ...listed];
+  };
+  const chosenModel = String(form.values.modelId ?? '');
+  const routerWarning = chosenModel.startsWith('prompt-router:')
+    && !(runtime === 'simple-rag' && (choices.promptRouters ?? []).some(r => r.id === chosenModel))
+    ? `This prompt router can't be used: ${runtime === 'simple-rag'
+        ? "it isn't configured in this deployment, or is switched off"
+        : 'only simple-rag use cases route'}. Questions are answered with ${
+        String(form.values.fallbackModelId ?? '') || modelText('modelId') || 'the standard model'} instead.`
+    : null;
 
   // The settings sections, each with only the settings that apply now
   const settingSections = SECTIONS.map(section => {
@@ -824,7 +843,8 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                   <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving} error={issue}
                     deployment={defaultText(spec, defaults, choices)} deploymentValue={defaults?.[spec.key]}
                     note={spec.key === STANDARD_MODELS ? standardModels : null}
-                    resources={spec.choices && choices[spec.choices]}
+                    warning={spec.key === 'modelId' ? routerWarning : null}
+                    resources={resourcesFor(spec)}
                     closed={Boolean(spec.choices && choices.closed?.includes(spec.choices))}
                     onChange={value => setValue(spec.key, value)} />
                 ))}

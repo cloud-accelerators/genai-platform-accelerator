@@ -38,6 +38,7 @@ import { AcceleratorApi } from "../constructs/accelerator-api";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 import { lambdaNetwork } from "../lambda-network";
+import { hasPromptRouters, promptRoutersEnv, promptRoutersReadStatement } from "../prompt-routers";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 import { MEMORY_NAMESPACE_ROOT } from "../agentcore-memory";
 
@@ -215,6 +216,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ASYNC_RESULTS_TABLE:        asyncResultsTable.tableName,
       WS_CONNECTIONS_TABLE:       fo.wsConnectionsTable.tableName,
       ENABLE_PII_SCRUBBING:       String(config.enablePiiScrubbing ?? false),
+      // The prompt routers use cases may name, read at runtime (ADR-016)
+      ...promptRoutersEnv(config, names),
     };
 
     // ── AppConfig — Circuit Breakers ─────────────────────────────────────────
@@ -986,6 +989,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // Each step's use case is read from the registry
     fo.useCaseRegistryTable.grantReadData(pipelineExecutorFn);
     fo.conversationTable.grantReadWriteData(pipelineExecutorFn);
+    // The Lambdas that turn a use case's prompt-router:<name> into the router's ARN
+    if (hasPromptRouters(config)) {
+      for (const fn of [useCaseRegistryFn, runtimeSimpleRagFn, runtimeRouterFn, pipelineExecutorFn]) {
+        fn.addToRolePolicy(promptRoutersReadStatement(this, names));
+      }
+    }
     pipelineExecutorFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],

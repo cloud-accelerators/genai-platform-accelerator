@@ -266,3 +266,98 @@ def test_publishes_the_metrics_the_alarm_watches(run):
 def test_subject_fits_sns_limit(run):
     _, sns = run(lifecycles={"amazon.titan-embed-text-v2:0": _legacy(7)})
     assert len(sns.publish.call_args.kwargs["Subject"]) <= 100
+
+
+# ── Prompt routers (ADR-016) ──────────────────────────────────────────────────
+
+NOVA_ROUTER = "arn:aws:bedrock:eu-west-2:123456789012:prompt-router/nova1"
+PROFILE_ARN = "arn:aws:bedrock:eu-west-2:123456789012:inference-profile/"
+ROUTERS = {"nova": {"arn": NOVA_ROUTER, "models": ["eu.amazon.nova-lite-v1:0", "eu.amazon.nova-pro-v1:0"]}}
+
+
+class NovaRouterBedrock(FakeBedrock):
+    """A router as Bedrock returns one: inference-profile ARNs, its default given apart as fallbackModel."""
+
+    def get_prompt_router(self, promptRouterArn):
+        if promptRouterArn in self.missing:
+            raise _client_error("ResourceNotFoundException")
+        return {"models": [{"modelArn": f"{PROFILE_ARN}eu.amazon.nova-lite-v1:0"}],
+                "fallbackModel": {"modelArn": f"{PROFILE_ARN}eu.amazon.nova-pro-v1:0"}}
+
+
+@pytest.fixture
+def run_routers(monkeypatch):
+    """Run the handler with the deployment's routers, against a Bedrock that returns profile ARNs."""
+    def _run(lifecycles=None, missing=(), use_cases=(), flags=None, routers=None):
+        import handler
+        handler._bedrock_clients.clear()
+        monkeypatch.setattr(handler, "prompt_routers", lambda: ROUTERS if routers is None else routers)
+        monkeypatch.setattr("utils.prompt_routers", lambda: ROUTERS if routers is None else routers)
+        table = MagicMock()
+        table.scan.return_value = {"Items": list(use_cases)}
+        dynamodb = MagicMock()
+        dynamodb.Table.return_value = table
+        sns = MagicMock()
+        with patch("handler.boto3.client",
+                   side_effect=lambda svc, region_name: NovaRouterBedrock(region_name, lifecycles or {}, set(missing))), \
+             patch("handler.get_dynamodb_resource", return_value=dynamodb), \
+             patch("handler.get_sns_client", return_value=sns), \
+             patch("handler.read_flags", return_value=flags or {}):
+            result = handler.handler({}, _ctx())
+        return result, sns
+    return _run
+
+
+def test_follows_a_routers_profile_models_and_its_default_to_each_region(run_routers):
+    result, _ = run_routers()
+    router = next(c for c in result["checked"] if c["configuredId"] == "prompt-router:nova")
+    assert {(c["region"], c["modelId"]) for c in router["checks"]} == {
+        (r, m) for r in PROFILE_REGIONS for m in ("amazon.nova-lite-v1:0", "amazon.nova-pro-v1:0")}
+
+
+def test_a_router_names_the_use_cases_on_it(run_routers):
+    result, _ = run_routers(use_cases=[{"useCaseId": "faq", "runtime": "simple-rag", "modelId": "prompt-router:nova"}])
+    router = next(c for c in result["checked"] if c["configuredId"] == "prompt-router:nova")
+    assert router["usedBy"] == ["promptRouters.nova", "use case faq (modelId)"]
+
+
+@pytest.mark.parametrize("days_left, emailed", [(270, True), (269, False), (180, True)])
+def test_a_router_is_reminded_about_earlier(run_routers, days_left, emailed):
+    # The router's default model, only reachable through it
+    result, sns = run_routers(lifecycles={"amazon.nova-pro-v1:0": _legacy(days_left)})
+    assert result["emailed"] is emailed
+    if emailed:
+        assert "A prompt router" in sns.publish.call_args.kwargs["Message"]
+
+
+def test_a_single_model_isnt_reminded_at_270_days(run):
+    result, _ = run(lifecycles={"amazon.titan-embed-text-v2:0": _legacy(270)})
+    assert result["emailed"] is False
+
+
+def test_a_router_given_by_arn_that_no_longer_exists_is_emailed(run_routers):
+    result, sns = run_routers(missing={NOVA_ROUTER})
+    problem = next(p for p in result["problems"] if p["configuredId"] == "prompt-router:nova")
+    assert problem["status"] == "NOT_FOUND" and sns.publish.called
+
+
+def test_emails_the_use_cases_on_a_router_that_was_removed(run_routers):
+    result, sns = run_routers(routers={}, use_cases=[
+        {"useCaseId": "faq", "runtime": "simple-rag", "modelId": "prompt-router:nova"}])
+    assert result["notAllowed"] == [{"useCaseId": "faq", "setting": "modelId", "modelId": "prompt-router:nova",
+                                     "problem": "prompt router nova isn't configured in this deployment"}]
+    # Not reported as a model that can't be found: the use case still answers
+    assert result["problems"] == []
+    assert "router" in sns.publish.call_args.kwargs["Subject"]
+
+
+def test_emails_the_use_cases_on_a_router_switched_off_in_appconfig(run_routers, monkeypatch):
+    monkeypatch.setenv("ALLOWED_MODEL_IDS", '["prompt-router:nova", "eu.amazon.nova-lite-v1:0", "eu.amazon.nova-pro-v1:0"]')
+    result, _ = run_routers(flags={"allowedModelIds": ["eu.amazon.nova-lite-v1:0"]}, use_cases=[
+        {"useCaseId": "faq", "runtime": "simple-rag", "modelId": "prompt-router:nova"}])
+    assert "switched off" in result["notAllowed"][0]["problem"]
+
+
+def test_a_router_in_use_isnt_reported_when_it_can_be_used(run_routers):
+    result, _ = run_routers(use_cases=[{"useCaseId": "faq", "runtime": "simple-rag", "modelId": "prompt-router:nova"}])
+    assert result["notAllowed"] == []
