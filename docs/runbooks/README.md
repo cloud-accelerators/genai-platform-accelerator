@@ -26,6 +26,7 @@ What to do when something goes wrong in operation. Each runbook covers the sympt
 | [Semantic Cache Invalidation](semantic-cache-invalidation.md) | Stale cached answers after knowledge base update |
 | [HITL Queue Management](hitl-queue-management.md) | Human review queue backed up; reviewer decisions not completing |
 | [Feedback Loop Failures](feedback-loop-failures.md) | HITL corrections not being indexed back into the vector store |
+| [Knowledge Indexes](knowledge-indexes.md) | An orphaned index reported, or a use case's documents not moving after its index changed |
 | [RAGAS Evaluation Alerts](ragas-evaluation.md) | Faithfulness, relevancy, precision, or recall scores drop in nightly evaluation |
 
 **Blocked questions and security**

@@ -195,6 +195,37 @@ To fix it, choose a configured router or a plain model for the use case, or put 
 
 ---
 
+## Removing a router
+
+Removing a router from `promptRouters` doesn't stop its use cases answering: each one then answers with its own fallback model, else the deployment's default model, and the alarm, the daily email and the admin console say so ([When a router can't be used](#when-a-router-cant-be-used)). To remove one cleanly:
+
+1. **Find the use cases on it.** In the admin console, open each `simple-rag` use case whose Model is the router; or list them:
+
+   ```bash
+   aws dynamodb scan --table-name genai-accelerator-use-case-registry \
+     --filter-expression "modelId = :m" --expression-attribute-values '{":m": {"S": "prompt-router:nova-saver"}}' \
+     --query 'Items[].useCaseId.S' --output text
+   ```
+
+2. **Move them** to another router or model, or tick **Use the default models**. Leaving one on the router is fine if answering with its fallback is what you want, but it's then reported every day until it's changed.
+3. **Take the router out of `promptRouters`** in `env.<env>.json`, and deploy Foundation, which publishes the routers the Lambdas read. With `allowedModelIds` set, deploy Orchestration and Observability too, since the router's name and models leave the allowed list and IAM. With the optional UseCases stack, deploy it as well if the router was the first one: its example use case `hr-quick-answers` moves to the new first router, or, when no router is left, its registry record is deleted.
+4. **A router the stack created** is deleted by that Foundation deploy. **A router given by `arn`** isn't, because the deployment doesn't own it: delete it yourself now, if nothing else uses it:
+
+   ```bash
+   aws bedrock delete-prompt-router --prompt-router-arn arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example
+   ```
+
+   Do this after the deploy, not before: while it's still in `promptRouters`, every question to a use case on it fails (a missing router isn't an error model failover retries), and the daily model check emails every day that the router can't be found.
+5. **Check nothing still names it:**
+
+   ```bash
+   aws lambda invoke --function-name genai-accelerator-model-lifecycle \
+     --payload '{"notify": false}' --cli-binary-format raw-in-base64-out lifecycle.json
+   jq '[.checked[].configuredId, .notAllowed[]]' lifecycle.json
+   ```
+
+   The router shouldn't be in the list, and nor should any use case on it.
+
 ## Retirement
 
 The daily model check follows each router to the models behind it (both models, and its default, each through its inference profile to every Region it runs in), names the router and the use cases on it, and warns before any is retired. A router is reminded about **270 days before end of life**, as well as on the usual days (180, 120, 90, 60, 30, 14, then daily): replacing a router needs a change to `promptRouters` and a deploy, and Bedrock may not offer a newer pair that can route. The day a model turns Legacy is emailed whatever the days left, so the first warning comes when AWS publishes the date. See [Model lifecycle](../runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time).
