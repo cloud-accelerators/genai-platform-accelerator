@@ -52,6 +52,9 @@ from resource_names import KEPT_BUCKET_KINDS, KEPT_TABLE_KINDS, ResourceNames
 
 STACKS = ["UseCases", "Observability", "Orchestration", "Knowledge", "Security", "Foundation"]
 
+# How much of the stack name CloudFormation keeps in a Lambda function name it generates
+GENERATED_NAME_STACK_CHARS = 25
+
 
 class Teardown:
     """Finds and deletes one environment's resources in a single account and Region."""
@@ -209,18 +212,22 @@ class Teardown:
 
         Also covers the Lambdas CDK adds itself (bucket notifications, custom
         resources): their log groups are named after the stack and outlive it.
+        CloudFormation keeps only the first 25 characters of the stack name in
+        those function names (``GenAiAcceleratorFoundatio-BucketNotificationsHandl-…``),
+        so environments whose stack names differ only after that share a prefix,
+        as every name that comes from ``appName`` does.
         """
         prefixes = (
             self.names.log_group_prefixes
-            + [f"/aws/lambda/{self.stack_name(s)}-" for s in STACKS]
+            + sorted({f"/aws/lambda/{self.stack_name(s)[:GENERATED_NAME_STACK_CHARS]}-" for s in STACKS})
             + [f"API-Gateway-Execution-Logs_{i}/" for i in api_ids]
         )
-        names = []
+        names: dict[str, None] = {}   # ordered, and a group two prefixes match is listed once
         paginator = self.logs.get_paginator("describe_log_groups")
         for prefix in prefixes:
             for page in paginator.paginate(logGroupNamePrefix=prefix):
-                names += [g["logGroupName"] for g in page["logGroups"]]
-        return names
+                names.update(dict.fromkeys(g["logGroupName"] for g in page["logGroups"]))
+        return list(names)
 
     # ── Deletion ─────────────────────────────────────────────────────────────
 

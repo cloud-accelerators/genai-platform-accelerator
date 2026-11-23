@@ -229,3 +229,48 @@ class TestLeftoverAgentCoreSecurityGroup:
         assert "held by 1 AgentCore Runtime" in teardown.left_behind[0]
         assert "doesn't block a new deploy" in teardown.left_behind[0]
         assert f"delete-security-group --region eu-west-2 --group-id {self.AGENTCORE_SG}" in teardown.left_behind[0]
+
+
+class TestLogGroups:
+    """The log groups the teardown finds, including ones AWS and CDK name themselves."""
+
+    LEFT_OVER = [
+        "/aws/lambda/gen-ai-accelerator-runtime-router",
+        "/aws/lambda/GenAiAcceleratorFoundatio-BucketNotificationsHandl-6A93xXPbpaK4",
+        "/aws/lambda/GenAiAcceleratorOrchestra-AWS679f53fac002430cb0da5-DtMKs2ocdDcT",
+        "/aws/lambda/GenAiAcceleratorUseCases--AWS679f53fac002430cb0da5-Cee3PDkNPsFS",
+        "/aws/bedrock-agentcore/runtimes/gen_ai_accelerator_strands_agent-abc123-DEFAULT",
+        "/aws/bedrock-agentcore/runtimes/harness_gen_ai_accelerator_managed_agent-T7A7ppHKHA-DEFAULT",
+        "API-Gateway-Execution-Logs_of67byn863/v1",
+    ]
+    NOT_OURS = [
+        "/aws/apigateway/welcome",
+        "/aws/lambda/VpcLight-CustomVpcRestrictDefaultSGCustomResourceP-8gMjPSMbQqxH",
+        "/aws/bedrock-agentcore/runtimes/harness_other_app_agent-xyz-DEFAULT",
+        "API-Gateway-Execution-Logs_someoneelse/v1",
+    ]
+
+    @pytest.fixture(autouse=True)
+    def account_log_groups(self, teardown):
+        groups = self.LEFT_OVER + self.NOT_OURS
+
+        def paginate(logGroupNamePrefix):
+            return [{"logGroups": [{"logGroupName": g} for g in groups if g.startswith(logGroupNamePrefix)]}]
+        teardown.logs = MagicMock()
+        teardown.logs.get_paginator.return_value.paginate.side_effect = paginate
+
+    def test_finds_the_deployments_log_groups_and_no_others(self, teardown):
+        assert sorted(teardown.log_groups(["of67byn863"])) == sorted(self.LEFT_OVER)
+
+    def test_finds_the_cdk_helper_lambdas_by_the_cut_stack_name(self, teardown):
+        found = teardown.log_groups([])
+        assert "/aws/lambda/GenAiAcceleratorFoundatio-BucketNotificationsHandl-6A93xXPbpaK4" in found
+        assert "/aws/lambda/GenAiAcceleratorUseCases--AWS679f53fac002430cb0da5-Cee3PDkNPsFS" in found
+
+    def test_finds_the_managed_agent_harness_log_groups(self, teardown):
+        assert ("/aws/bedrock-agentcore/runtimes/harness_gen_ai_accelerator_managed_agent-T7A7ppHKHA-DEFAULT"
+                in teardown.log_groups([]))
+
+    def test_lists_each_group_once(self, teardown):
+        found = teardown.log_groups(["of67byn863"])
+        assert len(found) == len(set(found))
