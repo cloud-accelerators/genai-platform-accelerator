@@ -22,7 +22,7 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 |---|---|---|
 | **Entry and sign-in** | One REST and WebSocket API for every assistant, behind AWS WAF, with sign-in through Cognito (with MFA) or your own identity provider, or IAM and API keys for other systems. Answers can stream over the WebSocket as they're written | Only approved people and systems can reach any assistant, and there's one front door to secure and monitor instead of one per assistant |
 | **Runtime router** | For every request: a check against the user's and the assistant's daily token budget, a semantic cache that answers repeated questions, and the registry that holds each assistant's settings | Spend is capped before any AI model is called, repeated questions cost almost nothing, and a new assistant is a registration through the API, with no code or redeploy |
-| **Runtimes** | Four ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers and AgentCore Gateway tools), a managed agent (an agent defined only by settings, run on AgentCore Harness, that searches your documents) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
+| **Runtimes** | Four ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers and AgentCore Gateway tools), a managed agent (an agent defined only by settings, run on AgentCore Harness, that searches your documents and calls AgentCore Gateway tools) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
 | **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF, Word, HTML and CSV files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), and AgentCore Memory for conversations | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation |
 | **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores answers from documents against their sources, and human review for low-scoring answers | Wrong or unsafe answers are caught before users see them, and experts' corrections are fed back into the assistant's knowledge |
 | **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation of the AI model's answers against a golden dataset ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style or Bedrock Model Evaluation), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can see what each assistant costs and how its answers are judged, notice when the model's answers get worse, and show who asked what |
@@ -79,7 +79,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 - [Choosing a runtime](docs/guides/choosing-a-runtime.md): `simple-rag`, `strands`, `managed-agent` and `pipeline` compared, and when to use each
 - [Building use cases](docs/guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
 - [Example frontends](docs/guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
-- [Example use cases](docs/examples/README.md): one per runtime, with a sample HR policy
+- [Example use cases](docs/examples/README.md): at least one per runtime, with a sample HR policy and IT service desk guide
 - [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): defining prompt routers and choosing one per use case
 
 **Running it**
@@ -247,7 +247,7 @@ To check the whole deployment end to end, including human review, run the system
 
 ### 9. Try the example use cases
 
-Small example use cases show each runtime working with the sample HR policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production. Register them by hand through the API, or deploy the optional UseCases stack, which registers them from CDK code, with two of them set up differently and one more:
+Small example use cases show each runtime working with the sample HR policy and IT service desk guide in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production. Register them by hand through the API, or deploy the optional UseCases stack, which registers them from CDK code, with two of them set up differently and more of its own:
 
 | Use case | Runtime | What it shows | By hand | UseCases stack |
 |---|---|---|---|---|
@@ -256,6 +256,8 @@ Small example use cases show each runtime working with the sample HR policy in [
 | `hr-summarizer` | `simple-rag` | A step that rewrites a draft answer for an employee, using no documents of its own | ✓ | ✓ |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request | ✓ | ✓ |
 | `general-assistant` | `strands` | An agent answering from the model's own knowledge, with the judge off | — | ✓ |
+| `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on AgentCore Harness, answering from the HR policy | — | ✓ |
+| `it-service-desk` | `managed-agent` | The kind of agent once built on Bedrock Agents: answers from the IT service desk guide, and with `exampleGateway: true` gets the desk's opening hours from an AgentCore Gateway tool | — | ✓ |
 
 [Example use cases](docs/examples/README.md) covers both routes. Use one or the other: they register use cases with the same IDs.
 
@@ -296,8 +298,8 @@ genai-platform-accelerator/
 │   ├── running-costs.md             ← Rough monthly costs for dev and small production
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
-│   │   ├── README.md                ← Example use cases: five, covering every runtime, by hand or with the UseCases stack
-│   │   └── sample-documents/        ← Sample HR policy the examples and system tests upload
+│   │   ├── README.md                ← Example use cases, covering every runtime, by hand or with the UseCases stack
+│   │   └── sample-documents/        ← Sample HR policy and IT guide the examples and system tests upload
 │   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
 │   ├── guides/building-use-cases.md ← Building each runtime, CDK constructs, WebSocket, judge, prompts
 │   ├── guides/choosing-a-runtime.md ← simple-rag, strands, managed-agent and pipeline compared, and when to use each

@@ -1,11 +1,12 @@
 """Example use cases answer, each through its own runtime.
 
-These use the documents in documents/hr-assistant/: the sample HR policy, which
-the tests upload if the folder is empty, or your own. They check behaviour rather
+These use the documents in each example's folder, such as documents/hr-assistant/:
+the sample document, which the tests upload if the folder is empty, or your own. They check behaviour rather
 than exact figures: the carry-over rule (5 days) is in both the sample policy and
 typical replacements.
 """
 
+import re
 import uuid
 
 import pytest
@@ -53,6 +54,19 @@ def test_hr_policy_agent_answers_from_the_hr_policy_on_the_harness(api, deployme
     assert _answered(result), result.get("answer")
     assert "1,500" in result["answer"] or "1500" in result["answer"], result["answer"]
     assert result.get("sources"), result
+
+
+def test_it_service_desk_answers_from_its_guide_and_the_gateway(api, deployment):
+    if deployment.config.get("managedAgentRuntime") is False:
+        pytest.skip("this deployment has no managed-agent runtime (managedAgentRuntime: false)")
+    # The guide says to call the desk, and only the example Gateway's tool knows its hours
+    result = api.ask("it-service-desk", "I've lost my laptop. What should I do, and when can I call the service desk?")
+    assert result["status"] == "COMPLETED", result
+    assert _answered(result), result.get("answer")
+    assert re.search(r"\b(1|one|an) hour", result["answer"], re.IGNORECASE), result["answer"]
+    assert any(s.startswith("documents/it-service-desk/") for s in result.get("sources", [])), result
+    if deployment.config.get("exampleGateway"):
+        assert "06:10" in result["answer"] and "22:50" in result["answer"], result["answer"]
 
 
 def test_hr_summarizer_answers_as_a_standalone_use_case(api):

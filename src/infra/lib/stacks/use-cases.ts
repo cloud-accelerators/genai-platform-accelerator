@@ -322,5 +322,39 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         knowledgeBucket: fo.knowledgeBucket,
       });
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Example 8 — IT Service Desk (managed-agent with a Gateway tool)
+    //
+    // The kind of agent once built on Bedrock Agents (ADR-020), defined only by
+    // settings on the AgentCore Harness: it searches the IT service desk guide
+    // and calls a tool behind the deployment's AgentCore Gateway. With
+    // exampleGateway: true, it's given the example Gateway's get_office_hours
+    // tool (target office-hours); without, it answers from the guide alone.
+    // Left out when the deployment has no harness (managedAgentRuntime: false).
+    // ─────────────────────────────────────────────────────────────────────────
+    if (managedAgentSettings(props.config).enabled) {
+      new ManagedAgentUseCase(this, "ItServiceDesk", {
+        useCaseId:   "it-service-desk",
+        displayName: "IT Service Desk",
+        description: "Helps with IT problems and requests from the IT service desk guide, and says when the desk is open",
+        allowedGroups: ["*"],
+        suggestedQuestions: [
+          "I've lost my laptop. What should I do, and can I call the service desk now?",
+          "How do I get software that isn't in the catalogue?",
+          "My account is locked. How long until I can sign in again?",
+        ],
+        category:    "IT",
+        systemPrompt: [
+          "You are the IT service desk assistant.",
+          "Search the documents before answering, and answer only from what they return, citing the document.",
+          "When someone needs to call or visit the IT service desk, get its opening hours with the",
+          "get_office_hours tool (office it-service-desk) if you have it, and include them.",
+          "If the answer is not there, say so and suggest raising a ticket through the IT portal.",
+        ].join(" "),
+        allowedTools: props.config.exampleGateway ? ["gateway:office-hours"] : [],
+        registryTable: fo.useCaseRegistryTable,
+      });
+    }
   }
 }
