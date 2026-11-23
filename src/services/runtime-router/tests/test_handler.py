@@ -772,7 +772,7 @@ def test_a_pipeline_request_carries_the_deployment_defaults_for_its_steps(monkey
     _, sfn_input = calls["start_sfn"][0]
     assert ("deploymentDefaults" in sfn_input) is carries
     if carries:
-        # The deployment's standard models; each step checks its own circuit
+        # The deployment's default models; each step checks its own circuit
         assert sfn_input["deploymentDefaults"]["modelId"] == _circuit_ok()["activeModel"]
 
 
@@ -943,7 +943,7 @@ def test_a_use_case_whose_model_isnt_allowed_gets_the_standard_models(monkeypatc
     calls = _setup_sync_with_flags(monkeypatch, {"allowedModelIds": ["eu.allowed"], "fallbackModel": "eu.std-fb"},
                                    modelId="eu.not-allowed", fallbackModelId="eu.allowed")
     result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
-    # It still answers, with the standard model in place of the one it isn't allowed
+    # It still answers, with the default model in place of the one it isn't allowed
     assert result["statusCode"] == 200
     payload = _runtime_payload(calls)
     assert (payload["activeModel"], payload["fallbackModel"]) == (_circuit_ok()["activeModel"], "eu.allowed")

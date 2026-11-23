@@ -156,7 +156,7 @@ function problem(form: FormState, existing: UseCase[] = []): Issue | null {
   const modelSpec = FIELDS.find(f => f.key === 'modelId');
   if (modelSpec && isShown(modelSpec, form.basics.runtime as UseCase['runtime'], form.values, undefined)
       && !String(form.values.modelId ?? '').trim()) {
-    return { message: 'Choose a model, or tick Use the standard models.', target: 'uc-modelId' };
+    return { message: 'Choose a model, or tick Use the default models.', target: 'uc-modelId' };
   }
   if (form.basics.runtime === 'strands' && form.agentPlace === 'lambda' && !form.agentFunctionName.trim()) {
     return { message: "Choose the agent's Lambda, or the shared container.", target: 'uc-agent-function' };
@@ -207,7 +207,7 @@ function FieldError({ issue, id }: { issue: Issue | null; id: string }) {
 }
 
 /**
- * The settings as they're saved: with Use the standard models ticked, the use
+ * The settings as they're saved: with Use the default models ticked, the use
  * case sets no model of its own, whatever the hidden model inputs hold.
  */
 function savedValues(form: FormState): Record<string, FieldValue> {
@@ -274,12 +274,16 @@ function changeBody(id: string, form: FormState, loaded: FormState) {
  * `deploymentValue` is the same value as the registry stores it.
  */
 function Field({ spec, value, deployment, deploymentValue, resources, closed, disabled, error, note, warning,
-  onChange }: {
+  emptyLabel, missingLabel, onChange }: {
   spec: FieldSpec; value: FieldValue; deployment: string | null; deploymentValue: unknown;
   /** Shown under a checkbox, such as the models it stands for. */
   note?: string | null;
   /** Shown under a drop-down, such as a prompt router that can't be used. */
   warning?: string | null;
+  /** For a drop-down, the empty choice's text, in place of the deployment's value. */
+  emptyLabel?: string;
+  /** For a drop-down, how a stored value that isn't listed is marked, in place of "not found". */
+  missingLabel?: string;
   /** For a setting that names an AWS resource, the resources to choose from by name. */
   resources?: Choice[];
   /** The resources are every value the registry accepts, so no other ID can be typed. */
@@ -302,8 +306,12 @@ function Field({ spec, value, deployment, deploymentValue, resources, closed, di
       <div className="form-group">
         <label htmlFor={id}>{spec.label}{hint}</label>
         <Lookup id={id} label={spec.label} value={String(value)} choices={resources} disabled={disabled}
-          emptyLabel={spec.choices === 'prompts' ? 'None' : inheritedText(deployment)}
-          emptyId={deploymentValue === '' ? undefined : deploymentValue} closed={closed} onChange={onChange} />
+          emptyLabel={emptyLabel ?? (spec.choices === 'prompts' ? 'None'
+            // A model left empty is the deployment's default model: say so, as the list would otherwise read
+            // as just one more model (the one exception to showing inherited values plainly)
+            : spec.choices === 'models' ? `${inheritedText(deployment)} (default)` : inheritedText(deployment))}
+          emptyId={deploymentValue === '' ? undefined : deploymentValue} closed={closed}
+          missingLabel={missingLabel} onChange={onChange} />
         {warning && <span className="label-hint warning">{warning}</span>}
         {reset}
         <FieldError issue={error} id={id} />
@@ -501,7 +509,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   }
 
   const runtime = form.basics.runtime as UseCase['runtime'];
-  // The deployment's models, by name, as Use the standard models stands for them
+  // The deployment's models, by name, as Use the default models stands for them
   const modelText = (key: string) => {
     const spec = FIELDS.find(f => f.key === key);
     return spec ? defaultText(spec, defaults, choices) : null;
@@ -510,22 +518,43 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
     && [modelText('modelId'), modelText('fallbackModelId')].filter(Boolean).join(', falling back to ');
 
   // A prompt router is only ever a simple-rag use case's model, never its fallback (ADR-016)
+  // The index: its own (named after the ID), another use case's on the same vector store, or a new name
+  const ownIndex = (isNew ? form.basics.useCaseId : useCaseId) || '';
+  const backendOf = (values: Record<string, unknown>) =>
+    String(values.vectorStoreBackend || defaults?.vectorStoreBackend || '');
+  const indexChoices = (): Choice[] => {
+    const users = new Map<string, string[]>();
+    for (const uc of existing) {
+      if (uc.useCaseId === ownIndex || uc.active === false || backendOf(uc) !== backendOf(form.values)) continue;
+      const index = String(uc.knowledgeIndexName || uc.useCaseId);
+      if (index === ownIndex) continue;
+      users.set(index, [...(users.get(index) ?? []), String(uc.displayName || uc.useCaseId)]);
+    }
+    const listed: Choice[] = [...users].sort(([a], [b]) => a.localeCompare(b))
+      .map(([index, names]) => ({ id: index, name: `${index} (searched by ${names.sort().join(', ')})` }));
+    // A named index no other use case uses yet, such as one typed earlier
+    const saved = String(loaded.values.knowledgeIndexName ?? '');
+    if (saved && saved !== ownIndex && !users.has(saved)) listed.unshift({ id: saved, name: saved });
+    return listed;
+  };
   const resourcesFor = (spec: FieldSpec): Choice[] | undefined => {
+    if (spec.key === 'knowledgeIndexName') return indexChoices();
     const listed = spec.choices && choices[spec.choices];
     if (spec.key !== 'modelId' || !listed || runtime !== 'simple-rag') return listed;
     return [...(choices.promptRouters ?? []), ...listed];
   };
   // Saving another index or vector store moves the use case's documents (knowledge-index Lambda)
   const indexChanged = (key: string) => !isNew && String(form.values[key] ?? '') !== String(loaded.values[key] ?? '');
-  const moveNote = 'Saving moves this use case\'s documents and reviewed answers to it: they\'re indexed again '
-    + 'there within a few minutes, and the old index is deleted if no other use case uses it.';
+  const moveNote = 'Saving moves this use case\'s own documents (those on its Documents page) and reviewed answers '
+    + 'to it: they\'re indexed again there within a few minutes, and the old index is deleted if no other use case '
+    + 'uses it. Documents other use cases uploaded stay with them.';
   const chosenModel = String(form.values.modelId ?? '');
   const routerWarning = chosenModel.startsWith('prompt-router:')
     && !(runtime === 'simple-rag' && (choices.promptRouters ?? []).some(r => r.id === chosenModel))
     ? `This prompt router can't be used: ${runtime === 'simple-rag'
         ? "it isn't configured in this deployment, or is switched off"
         : 'only simple-rag use cases route'}. Questions are answered with ${
-        String(form.values.fallbackModelId ?? '') || modelText('modelId') || 'the standard model'} instead.`
+        String(form.values.fallbackModelId ?? '') || modelText('modelId') || 'the default model'} instead.`
     : null;
 
   // The settings sections, each with only the settings that apply now
@@ -852,6 +881,9 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                       : (spec.key === 'knowledgeIndexName' || spec.key === 'vectorStoreBackend')
                         && indexChanged(spec.key) ? moveNote : null}
                     resources={resourcesFor(spec)}
+                    emptyLabel={spec.key === 'knowledgeIndexName'
+                      ? (ownIndex ? `Own index (${ownIndex})` : 'Own index, named after the ID') : undefined}
+                    missingLabel={spec.key === 'knowledgeIndexName' ? 'new index' : undefined}
                     closed={Boolean(spec.choices && choices.closed?.includes(spec.choices))}
                     onChange={value => setValue(spec.key, value)} />
                 ))}

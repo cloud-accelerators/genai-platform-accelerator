@@ -5,7 +5,7 @@ Six small example use cases, covering all four runtimes, that answer from a samp
 There are two ways to set them up. Use one or the other, since both register use cases with the same IDs:
 
 - **By hand, through the API** (sections 1–3, one section per runtime): registers four of the six: all except `general-assistant` and `hr-policy-agent`.
-- **With the optional UseCases stack** (section 4): registers all six from CDK code, with two of them set up differently. It's for demos only; don't deploy it in production.
+- **With the optional UseCases stack** (section 4): registers all six from CDK code, with two of them set up differently, and a seventh, `hr-quick-answers`, when the deployment defines prompt routers. It's for demos only; don't deploy it in production.
 
 | Use case | Runtime | By hand (sections 1–3) | UseCases stack (section 4) |
 |---|---|---|---|
@@ -13,6 +13,7 @@ There are two ways to set them up. Use one or the other, since both register use
 | `research-assistant` | `strands` | An agent in the shared AgentCore container, searching its documents | An agent in its own Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), with its own code and tools |
 | `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; registered in section 3 as the pipeline's second step | The same |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` | The same |
+| `hr-quick-answers` | `simple-rag` | Not included | Answers from `hr-assistant`'s documents through the deployment's first prompt router, which picks the cheaper of its two models when it can; only when `promptRouters` is set ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
 | `hr-policy-agent` | `managed-agent` | Not included | An agent defined only by settings, run on the deployment's AgentCore Harness, searching `hr-assistant`'s documents; left out when `managedAgentRuntime` is `false` |
 | `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
 
@@ -255,7 +256,7 @@ cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV} && c
 
 ### Upload the sample document
 
-The stack registers the use cases but adds no documents. `hr-assistant` and `research-assistant` each search their own index, filled from their own folder; `hr-policy-agent` searches `hr-assistant`'s, and `hr-summarizer` needs none.
+The stack registers the use cases but adds no documents. `hr-assistant` and `research-assistant` each search their own index, filled from their own folder; `hr-policy-agent` and `hr-quick-answers` share `hr-assistant`'s index, so they answer from the documents uploaded for `hr-assistant` (each one's Documents page in the admin console says so), and `hr-summarizer` needs none.
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/hr-assistant/hr-policy.txt --region ${REGION}
@@ -283,6 +284,8 @@ curl -sS -X POST "${API}/query?useCaseId=hr-assistant" \
   -d '{"query":"How many days of annual leave do full-time employees get, and how many can I carry over?"}' | python3 -m json.tool --no-ensure-ascii
 ```
 
+With prompt routers defined, ask `hr-quick-answers` the same way (`useCaseId=hr-quick-answers`): the same facts, with `modelUsed` naming whichever of the router's two models answered.
+
 **Expect:** `200` with 25 days of leave and up to 5 carried over, `sources` listing `documents/hr-assistant/hr-policy.txt`, and a `judgeScore` of 4 or more (below 4, the use case's confidence threshold, it goes to human review).
 
 If anyone asked the same thing, or something close, in the last 24 hours, the answer comes from the semantic cache instead: `"cached": true` and no `judgeScore`. Ask something else about the policy to see it judged, for example "Do part-time employees get annual leave?".
@@ -307,7 +310,7 @@ ask_async hr-policy-agent "What is my annual learning budget, and when do I need
 
 ### Remove it
 
-Deleting the stack removes the agent Lambda, the prompt and the five registry records. The documents, indexes and the history the requests created stay; the system tests' clean-up script removes them. Without `--delete` it only lists what it found:
+Deleting the stack removes the agent Lambda, the prompt and the use cases' registry records. The documents, indexes and the history the requests created stay; the system tests' clean-up script removes them. Without `--delete` it only lists what it found:
 
 ```bash
 cd src/infra && npx cdk destroy ${STACK}UseCases-${ENV} --context env=${ENV} && cd ../..

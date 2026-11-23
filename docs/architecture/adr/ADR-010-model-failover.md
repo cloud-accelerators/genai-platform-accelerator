@@ -18,7 +18,7 @@ As first built, the cross-invocation switch below protected only the deployment'
 **What changed:**
 
 - **The circuit is checked where each request's models are chosen, for whichever model that is.** `choose_models(model, fallback)` in `utils.py` reads the model's failures and, at or over `modelFailoverThreshold`, returns the pair switched round: the fallback is called first and the failing model becomes the retry, so a request still has two chances. The router calls it for the use case's own models or the deployment's, the pipeline executor for each step, and the judge for its own models. Failures are counted per model ID, so a model failing for one use case is switched for every use case that uses it.
-- **The circuit breaker Lambda only reads AppConfig.** It returns the flags as configured and no longer switches anything, so the admin console shows the real standard models.
+- **The circuit breaker Lambda only reads AppConfig.** It returns the flags as configured and no longer switches anything, so the admin console shows the real default models.
 - **Failures are counted in 5-minute slots, and the check reads the last three.** The key is `model-failure:{modelId}:{slot}`, where the slot is the Unix time divided by 300, with a 1-hour TTL. A switch starts within minutes of a burst and ends by itself about 15 minutes after the failures stop.
 - **A fallback that fails too is counted**, so its own circuit can open.
 - **The judge's models are in AppConfig:** `judgeModel` and `judgeFallbackModel`, seeded from `judgeModelId` and a new optional `judgeFallbackModelId` (default `bedrockModelId`). The router sends them to the judge, which checks their circuit and calls its model with the fallback.

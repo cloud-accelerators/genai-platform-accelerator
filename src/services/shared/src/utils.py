@@ -611,7 +611,7 @@ def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
     """A use case's model and fallback for one request, from its settings and the AppConfig flags.
 
     1. The use case's own modelId and fallbackModelId, each only if allowed
-       (allowed_model_ids); otherwise the deployment's standard models,
+       (allowed_model_ids); otherwise the deployment's default models,
        activeModel and fallbackModel, with a warning and the
        UseCaseModelNotAllowed metric, so the use case keeps answering.
     2. Any operator override (modelOverrides) of either.
@@ -619,7 +619,7 @@ def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
        without its own fallback gets the router's fallbackModelId. A router that
        can't be used (prompt_router_problem: removed from the config, switched
        off, or a runtime that doesn't route) is skipped like a model that isn't
-       allowed: the use case's own fallback answers, else the standard model.
+       allowed: the use case's own fallback answers, else the default model.
     4. The circuit (choose_models): the fallback first while the model keeps failing.
     """
     standard = {"modelId": flags.get("activeModel") or os.environ["BEDROCK_MODEL_ID"],

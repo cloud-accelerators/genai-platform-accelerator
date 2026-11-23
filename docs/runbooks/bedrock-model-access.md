@@ -135,8 +135,8 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 
 **If a model has already retired:**
 
-- **A use case that names it as its own `modelId` or `fallbackModelId`** fails every request: a retired model's errors (`ValidationException`, `ResourceNotFoundException`) aren't retried on the fallback, because they also mean a wrong setting. As the first step, remove the model from `allowedModelIds` in AppConfig. That takes effect within about 15 seconds, and the router then answers those use cases with the standard models. Then fix the use cases in the admin console, and the list in `env.<env>.json`.
-- **A standard model** (`activeModel`, `fallbackModel`, `judgeModel` or `judgeFallbackModel`): switch it in AppConfig to a spare on the deployed list ([moving traffic off a model](circuit-breaker-failover.md#moving-traffic-off-a-model-by-hand)), then make the change in `env.<env>.json` and deploy.
+- **A use case that names it as its own `modelId` or `fallbackModelId`** fails every request: a retired model's errors (`ValidationException`, `ResourceNotFoundException`) aren't retried on the fallback, because they also mean a wrong setting. As the first step, remove the model from `allowedModelIds` in AppConfig. That takes effect within about 15 seconds, and the router then answers those use cases with the default models. Then fix the use cases in the admin console, and the list in `env.<env>.json`.
+- **A default model** (`activeModel`, `fallbackModel`, `judgeModel` or `judgeFallbackModel`): switch it in AppConfig to a spare on the deployed list ([moving traffic off a model](circuit-breaker-failover.md#moving-traffic-off-a-model-by-hand)), then make the change in `env.<env>.json` and deploy.
 
 **Planned replacement:**
 

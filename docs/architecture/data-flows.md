@@ -4,7 +4,7 @@
 
 ## Document Ingestion Pipeline
 
-Documents are uploaded to S3 and processed automatically — no manual trigger required. Each use case has its own S3 prefix and its own index (its `knowledgeIndexName`), so knowledge is isolated between use cases ([knowledge indexes](../guides/building-use-cases.md#knowledge-indexes)). This diagram shows the S3 Vectors and OpenSearch Serverless path; for a use case on a Bedrock Knowledge Base, see [Vector Store Backends](#vector-store-backends).
+Documents are uploaded to S3 and processed automatically — no manual trigger required. Each use case has its own S3 prefix and, unless it's set to share another use case's, its own index (its `knowledgeIndexName`), so knowledge is isolated between use cases that don't share one ([knowledge indexes](../guides/building-use-cases.md#knowledge-indexes)). This diagram shows the S3 Vectors and OpenSearch Serverless path; for a use case on a Bedrock Knowledge Base, see [Vector Store Backends](#vector-store-backends).
 
 ```mermaid
 flowchart LR

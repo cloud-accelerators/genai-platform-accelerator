@@ -3,7 +3,7 @@ Model Lifecycle Lambda — warns operators before a Bedrock model the platform u
 
 Runs daily. It collects every model the deployment may call: the answer, judge,
 fallback and embedding models from its settings, any model an operator has
-put in the AppConfig flags (the standard models, allowedModelIds and
+put in the AppConfig flags (the default models, allowedModelIds and
 modelOverrides), and any model or fallback model a use case in the registry
 overrides them with, and each of the deployment's prompt routers. Cross-Region
 inference profiles and prompt routers are followed to the models behind them
@@ -357,7 +357,7 @@ def not_allowed_email(found: list[dict]) -> tuple[str, str]:
         "model they were set up with.",
         lines,
         "What to do: choose an allowed model or a configured router for each in the admin console (or "
-        "tick Use the standard models), or add the model to allowedModelIds, or the router back to "
+        "tick Use the default models), or add the model to allowedModelIds, or the router back to "
         "promptRouters, and deploy, if it should be allowed.",
     ])
     return f"[{prefix}] Use cases name a model or router this deployment doesn't allow"[:100], body

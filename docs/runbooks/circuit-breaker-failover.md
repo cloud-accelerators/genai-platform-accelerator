@@ -96,7 +96,7 @@ The circuit is checked on every request, so the next request calls the model fir
 
 ## Moving traffic off a model by hand
 
-The circuit only switches a model after it fails. To move requests off a model before that (a model behaving badly, or a planned change), change the models in AppConfig. No deploy is needed. The `circuit-breakers` profile holds the standard models: `activeModel` and `fallbackModel` for answers, `judgeModel` and `judgeFallbackModel` for the judge. Use cases without their own model follow them within about 15 seconds; a use case with its own `modelId` keeps it.
+The circuit only switches a model after it fails. To move requests off a model before that (a model behaving badly, or a planned change), change the models in AppConfig. No deploy is needed. The `circuit-breakers` profile holds the default models: `activeModel` and `fallbackModel` for answers, `judgeModel` and `judgeFallbackModel` for the judge. Use cases without their own model follow them within about 15 seconds; a use case with its own `modelId` keeps it.
 
 To move **every** request off a model, whichever use case or setting names it, including use cases with their own model, add it to `modelOverrides` in the same profile, with the model to call instead: for example `"modelOverrides": {"eu.anthropic.claude-sonnet-4-6": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"}`. The replacement is also checked by the circuit. Remove the entry once the model is back.
 

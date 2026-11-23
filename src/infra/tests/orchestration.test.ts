@@ -709,7 +709,7 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
-    it('puts the standard models and the judge models in the circuit-breaker flags', () => {
+    it('puts the default models and the judge models in the circuit-breaker flags', () => {
       const [version] = Object.values(template.findResources('AWS::AppConfig::HostedConfigurationVersion'));
       const flags = JSON.parse((version as any).Properties.Content);
       expect(flags.activeModel).toBe(mockConfig.bedrockModelId);

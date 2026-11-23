@@ -388,7 +388,7 @@ describe("UseCaseForm: the deployment's defaults", () => {
 
   it('shows the actual default in empty inputs and default options', async () => {
     await open(DEFAULTS);
-    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByLabelText('Use the default models'));
     await waitFor(() => expect(screen.getByLabelText(/^model/i)).toHaveAttribute(
       'placeholder', 'eu.anthropic.claude-sonnet-4-6'));
     expect(screen.getByLabelText(/max answer length/i)).toHaveAttribute('placeholder', '2048');
@@ -414,7 +414,7 @@ describe("UseCaseForm: the deployment's defaults", () => {
 
   it('says "Not set" when the registry sends no deployment values', async () => {
     await open(undefined);
-    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByLabelText('Use the default models'));
     expect(screen.getByLabelText(/^model/i)).toHaveAttribute('placeholder', 'Not set');
     // Sections with nothing set start folded, so their options are hidden
     expect(screen.getAllByRole('option', { name: 'Not set', hidden: true }).length).toBeGreaterThan(0);
@@ -481,9 +481,9 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
   const optionTexts = (label: RegExp) =>
     Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map(o => o.textContent);
 
-  it('uses the standard models for a use case without its own, naming them', async () => {
+  it('uses the default models for a use case without its own, naming them', async () => {
     await edit(HR);
-    expect(screen.getByLabelText('Use the standard models')).toBeChecked();
+    expect(screen.getByLabelText('Use the default models')).toBeChecked();
     expect(screen.queryByLabelText(/^model/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^fallback model/i)).not.toBeInTheDocument();
     expect(screen.getByText('EU Claude Sonnet 4.6, falling back to EU Claude Haiku 4.5')).toBeInTheDocument();
@@ -491,13 +491,13 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it("shows a use case's own models with the box unticked", async () => {
     await edit({ ...HR, modelId: 'amazon.nova-pro-v1:0' });
-    expect(screen.getByLabelText('Use the standard models')).not.toBeChecked();
+    expect(screen.getByLabelText('Use the default models')).not.toBeChecked();
     expect((screen.getByLabelText(/^model/i) as HTMLSelectElement).value).toBe('amazon.nova-pro-v1:0');
   });
 
   it('ticking the box removes the use case\'s own models', async () => {
     await edit({ ...HR, modelId: 'amazon.nova-pro-v1:0', fallbackModelId: 'eu.anthropic.claude-haiku-4-5' });
-    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByLabelText('Use the default models'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant',
       { modelId: null, fallbackModelId: null }));
@@ -505,9 +505,9 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it('needs a model chosen when the box is unticked', async () => {
     await edit(HR);
-    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByLabelText('Use the default models'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findAllByText('Choose a model, or tick Use the standard models.')).not.toHaveLength(0);
+    expect(await screen.findAllByText('Choose a model, or tick Use the default models.')).not.toHaveLength(0);
     expect(updateUseCase).not.toHaveBeenCalled();
   });
 
@@ -539,12 +539,12 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it('groups models into inference profiles and foundation models', async () => {
     await edit(HR);
-    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByLabelText('Use the default models'));
     const select = screen.getByLabelText(/^model/i) as HTMLSelectElement;
     const groups = Array.from(select.querySelectorAll('optgroup')).map(g => g.label);
     expect(groups).toEqual(['Inference profiles', 'Foundation models']);
-    // The default is the first choice, by name
-    expect(select.options[0].textContent).toBe('EU Claude Sonnet 4.6');
+    // The default is the first choice, by name, marked as the default
+    expect(select.options[0].textContent).toBe('EU Claude Sonnet 4.6 (default)');
   });
 
   it("keeps a stored ID that's no longer found, and doesn't change it on save", async () => {
@@ -557,7 +557,7 @@ describe('UseCaseForm: AWS resources chosen by name', () => {
 
   it('lets an administrator type an ID the list does not have', async () => {
     await edit(HR);
-    fireEvent.click(screen.getByLabelText('Use the standard models'));
+    fireEvent.click(screen.getByLabelText('Use the default models'));
     fireEvent.change(screen.getByLabelText(/^model/i), { target: { value: '__other__' } });
     fireEvent.change(screen.getByLabelText('Model ID'), { target: { value: 'us.meta.llama4-v1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -1210,8 +1210,59 @@ describe('Shared knowledge indexes', () => {
     vi.mocked(getUseCase).mockResolvedValue({ ...HR, knowledgeIndexName: 'hr-old' });
     render(<UseCaseForm useCaseId="hr-assistant" onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
     const field = await screen.findByLabelText(/^index name/i);
-    expect(screen.queryByText(/Saving moves this use case's documents/)).not.toBeInTheDocument();
-    fireEvent.change(field, { target: { value: 'hr-new' } });
-    expect(screen.getByText(/Saving moves this use case's documents and reviewed answers to it/)).toBeInTheDocument();
+    expect(screen.queryByText(/Saving moves this use case's own documents/)).not.toBeInTheDocument();
+    fireEvent.change(field, { target: { value: '' } });
+    expect(screen.getByText(/Saving moves this use case's own documents .* Documents other use cases uploaded stay/))
+      .toBeInTheDocument();
+  });
+});
+
+
+describe('UseCaseForm: choosing an index', () => {
+  const QUICK: UseCase = { ...HR, useCaseId: 'hr-quick-answers', displayName: 'HR Quick Answers',
+                           knowledgeIndexName: 'hr-assistant' };
+  const AGENT_ON_HR: UseCase = { ...HR, useCaseId: 'hr-policy-agent', displayName: 'HR Policy Agent',
+                                 runtime: 'managed-agent', knowledgeIndexName: 'hr-assistant' };
+  const ON_KB: UseCase = { ...HR, useCaseId: 'legal', displayName: 'Legal', vectorStoreBackend: 'bedrock-kb' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({
+      useCases: [HR, QUICK, AGENT_ON_HR, ON_KB], defaults: { ...DEFAULTS, vectorStoreBackend: 's3vectors' } });
+    vi.mocked(updateUseCase).mockResolvedValue({});
+  });
+
+  async function indexOptions(useCase: UseCase) {
+    vi.mocked(getUseCase).mockResolvedValue(useCase);
+    render(<UseCaseForm useCaseId={useCase.useCaseId} onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    const select = await screen.findByLabelText(/^index name/i) as HTMLSelectElement;
+    await waitFor(() => expect(select.options.length).toBeGreaterThan(2));
+    return select;
+  }
+
+  it("offers its own index, other use cases' indexes on the same vector store with who searches them, and a new one",
+    async () => {
+      const select = await indexOptions(QUICK);
+      expect(Array.from(select.options).map(o => o.textContent)).toEqual([
+        'Own index (hr-quick-answers)',
+        'hr-assistant (searched by HR Policy Agent, HR Policy Assistant)',
+        'Other…',
+      ]);
+      expect(select.value).toBe('hr-assistant');
+    });
+
+  it('moves a use case from a shared index to its own', async () => {
+    const select = await indexOptions(QUICK);
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-quick-answers',
+      expect.objectContaining({ knowledgeIndexName: null })));
+  });
+
+  it('marks a typed index no use case has yet as new', async () => {
+    const select = await indexOptions(QUICK);
+    fireEvent.change(select, { target: { value: '__other__' } });
+    fireEvent.change(screen.getByLabelText('Index name ID'), { target: { value: 'hr-faq' } });
+    expect(Array.from(select.options).map(o => o.textContent)).toContain('hr-faq (new index)');
   });
 });

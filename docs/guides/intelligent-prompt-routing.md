@@ -104,7 +104,7 @@ The exception is a router brought by `arn`. Its models aren't known until Founda
 
 ## Step 3: Choose the router for a use case
 
-In the admin console's Use cases tab, open a `simple-rag` use case, untick **Use the standard models** and choose the router under **Prompt routers** in the Model list. Routers are only offered for a `simple-rag` use case's model, never as the fallback model.
+In the admin console's Use cases tab, open a `simple-rag` use case, untick **Use the default models** and choose the router under **Prompt routers** in the Model list. Routers are only offered for a `simple-rag` use case's model, never as the fallback model.
 
 Or with the API, setting the use case's `modelId` to `prompt-router:<name>`. No deploy is needed:
 
@@ -119,7 +119,7 @@ The registry refuses a router name that isn't configured or is switched off, a r
 
 **Fallback model:** a use case on a router falls back to its own `fallbackModelId`, else its router's, else the deployment's. It doesn't have to be one of the router's models.
 
-To stop routing, set `modelId` back to `null` (or tick **Use the standard models**), and the use case returns to the deployment's models.
+To stop routing, set `modelId` back to `null` (or tick **Use the default models**), and the use case returns to the deployment's models.
 
 **Example:** with at least one router defined, the optional UseCases stack registers `hr-quick-answers`, a `simple-rag` use case on the HR Assistant's documents that uses the first router.
 

@@ -40,7 +40,7 @@ Not measured: what a session costs. The harness itself is free, and its microVM 
 
 Orchestration creates one harness (`names.underscored("managed_agent")`) with:
 
-- the deployment's standard model and a neutral system prompt, both replaced on every call
+- the deployment's default model and a neutral system prompt, both replaced on every call
 - `allowedTools: []`, so a call that forgets to name its tools gets none
 - memory **disabled** (see 5)
 - an idle session timeout of 60 seconds, the minimum
