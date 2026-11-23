@@ -1,0 +1,149 @@
+# Runbook: Knowledge Indexes
+
+## What this is
+
+Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSearch Serverless (a Bedrock Knowledge Base use case's "index" is a label on its documents instead). Two use cases can share one. The `<appName>-knowledge-index` Lambda (Orchestration stack) looks after them in two ways:
+
+- **It moves a use case's documents** when its index name (`knowledgeIndexName`) or vector store (`vectorStoreBackend`) changes. The registry starts the move in the background; the Lambda clears the old index, sends the use case's own documents back to ingestion and writes its reviewed answers to the new index.
+- **It checks daily, at 07:30 UTC, for orphaned indexes**: indexes no registered use case uses. It emails the alert topic about them, every day while any is left, and publishes `OrphanedIndexes`.
+
+How indexes, sharing and moves work is in [Knowledge indexes](../guides/building-use-cases.md#knowledge-indexes). This runbook is for when something needs doing.
+
+Commands use the default `appName` (`genai-accelerator`) and `eu-west-1`; substitute yours. Set these first:
+
+```bash
+export AWS_PAGER="" AWS_REGION=eu-west-1
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+VECTORS=genai-accelerator-vectors-${ACCOUNT}-${AWS_REGION}
+BUCKET=genai-accelerator-knowledge-${ACCOUNT}-${AWS_REGION}
+```
+
+`VECTORS` is the S3 Vectors bucket: check its name with `aws s3vectors list-vector-buckets`.
+
+---
+
+## Alarms
+
+| Alarm | Means | Section |
+|---|---|---|
+| `<appName>-orphaned-indexes` | The daily check found an index no registered use case uses | [Orphaned indexes](#orphaned-indexes) |
+| `<appName>-knowledge-index-errors` | A move or the daily check failed | [A move failed or didn't finish](#a-move-failed-or-didnt-finish) |
+
+Both return to OK on a day with nothing to report.
+
+---
+
+## Orphaned indexes
+
+The email names each orphaned index, its vector store, and the command to delete it. It never reports the default index (`accelerator-knowledge`), the Knowledge Base's own index (`<appName>-bedrock-kb`), or the index of a use case being deleted for good.
+
+### 1. See what's in it
+
+The first passages tell you whose documents they are:
+
+```bash
+INDEX=the-orphaned-index
+aws s3vectors list-vectors --vector-bucket-name ${VECTORS} --index-name ${INDEX} \
+  --return-metadata --max-items 5 \
+  --query 'vectors[].metadata.{source: source, useCase: useCaseId}' --output table
+```
+
+`source` is each document's S3 key, such as `documents/hr-faq/leave.pdf`, so it also names the folder the documents came from.
+
+### 2. Work out why it's there, and act
+
+| Where it came from | How to tell | What to do |
+|---|---|---|
+| Documents uploaded to a folder no use case is registered for, such as a typo in `documents/<name>/` | `aws s3 ls s3://${BUCKET}/documents/${INDEX}/` lists files, and no use case has that ID | Register the use case with that ID, which then uses the index; or delete the folder (`aws s3 rm s3://${BUCKET}/documents/${INDEX}/ --recursive`), which removes the passages, then delete the index (step 3) |
+| A use case's index changed before moves existed, or a move failed | The passages' `useCase` is a registered use case that now uses another index | Make sure that use case's documents are in its current index (its Documents page in the admin console shows each as Indexed), then delete the index |
+| A use case deletion that failed | The use case is still in the admin console's Deregistered list, and **Delete permanently** says the last deletion stopped | Delete it again from there, which finishes the job, or delete the index |
+| An index someone should use | You know which use case it belongs to | Set it as that use case's index name through the API (the console only offers indexes a use case already uses): `PUT /registry/{useCaseId}` with `{"knowledgeIndexName": "<index>"}`. That use case's own documents move into it too |
+
+An orphaned index's passages stay searchable by any use case set to that name later, so don't leave one that holds documents people shouldn't see.
+
+### 3. Delete it
+
+**S3 Vectors:**
+
+```bash
+aws s3vectors delete-index --vector-bucket-name ${VECTORS} --index-name ${INDEX}
+```
+
+**OpenSearch Serverless** has no CLI command for this; sign the request with curl. Your role needs `aoss:APIAccessAll` on the collection and a data access policy that lets it delete indexes. The endpoint is the Foundation stack's collection endpoint, without `https://`:
+
+```bash
+ENDPOINT=abc123.eu-west-1.aoss.amazonaws.com
+eval "$(aws configure export-credentials --format env)"
+curl -sS -X DELETE "https://${ENDPOINT}/${INDEX}" --aws-sigv4 "aws:amz:${AWS_REGION}:aoss" \
+  --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" -H "x-amz-security-token: ${AWS_SESSION_TOKEN}"
+```
+
+The daily check's listing of OpenSearch Serverless indexes hasn't yet been tried on a real collection. If the check fails on an OpenSearch deployment, the `knowledge-index-errors` alarm fires; its log (below) says why.
+
+### 4. Check, without emailing
+
+```bash
+aws lambda invoke --function-name genai-accelerator-knowledge-index \
+  --payload '{"checkOrphans": true, "notify": false}' --cli-binary-format raw-in-base64-out orphans.json
+jq '.orphans' orphans.json
+```
+
+An empty list means nothing is left. The alarm returns to OK after the next daily check.
+
+---
+
+## A move failed or didn't finish
+
+A move starts when a registered use case's index name or vector store is saved with a new value. Saving the same value again doesn't start another: the registry only moves documents when the index or vector store actually changes. A move that fails is retried twice by Lambda, then trips `<appName>-knowledge-index-errors`.
+
+### 1. Find the error
+
+In CloudWatch Logs Insights, on the `/aws/lambda/genai-accelerator-knowledge-index` log group:
+
+```
+fields @timestamp, level, message, use_case_id, error
+| filter message like /move/ or level = "ERROR"
+| sort @timestamp desc
+| limit 50
+```
+
+A move logs `move_start` with the old and new index, then `move_queued` with what it did: `oldIndex` (`deleted`, `kept` for a shared one, `relabelled` within a Knowledge Base, or `left Knowledge Base`), `documentsQueued` and `reviewedAnswersQueued`. Missing `move_queued` means it stopped part-way; the error says where.
+
+### 2. See how far it got
+
+- **The old index**: gone if no other use case uses it (`aws s3vectors list-indexes --vector-bucket-name ${VECTORS}`).
+- **The documents**: the use case's Documents page in the admin console shows each one Indexing, then Indexed. Or check the ingestion records, which name the index each document is in:
+
+  ```bash
+  USE_CASE=hr-quick-answers
+  aws dynamodb scan --table-name genai-accelerator-ingestion \
+    --filter-expression "begins_with(s3Key, :p)" --expression-attribute-values "{\":p\": {\"S\": \"documents/${USE_CASE}/\"}}" \
+    --query 'Items[].{key: s3Key.S, index: indexName.S, status: status.S}' --output table
+  ```
+
+  Every document should be in the new index, `COMPLETE`. A document stuck or `FAILED` is an ingestion problem: see [Document Ingestion Failures](document-ingestion-failures.md).
+
+### 3. Run it again
+
+Moving again is safe: an old index that's already gone is skipped, documents are indexed again in place of themselves, and reviewed answers are written over themselves. Take the move's details from the registry's log, on `/aws/lambda/genai-accelerator-use-case-registry`:
+
+```
+fields @timestamp, useCaseId, fromIndex, fromBackend, toIndex, toBackend
+| filter message = "index_move_started"
+| sort @timestamp desc
+| limit 10
+```
+
+Then start it, in the background as the registry does:
+
+```bash
+aws lambda invoke --function-name genai-accelerator-knowledge-index --invocation-type Event \
+  --cli-binary-format raw-in-base64-out response.json --payload '{"move": {"useCaseId": "hr-quick-answers",
+  "fromIndex": "hr-assistant", "fromBackend": "s3vectors", "toIndex": "hr-quick-answers", "toBackend": "s3vectors"}}'
+```
+
+Then check again as in step 2.
+
+### A move out of a Bedrock Knowledge Base
+
+Leaving the Knowledge Base deletes the use case's metadata files and starts a sync, so its documents stop being found there. If a sync was already running, the new one isn't started (`move_kb_sync_not_started` in the log) and the next sync finishes the job, which any upload starts. To start one now, use the Knowledge Base's data source in the Bedrock console (**Sync**).
