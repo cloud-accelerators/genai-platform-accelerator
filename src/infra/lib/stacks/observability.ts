@@ -441,6 +441,40 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
     modelLifecycleErrorsAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
+    // Knowledge indexes no use case uses, found daily by Orchestration's knowledge-index
+    // Lambda, which also emails their names; the metric and function are named, not referenced
+    const orphanedIndexesAlarm = new cloudwatch.Alarm(this, "OrphanedIndexesAlarm", {
+      metric: new cloudwatch.Metric({
+        namespace: ns, metricName: "OrphanedIndexes", dimensionsMap: platformDimensions,
+        statistic: "Maximum", period: cdk.Duration.days(1),
+      }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmName: names.name("orphaned-indexes"),
+      alarmDescription: "A knowledge index no registered use case uses still holds passages. The " +
+        `${names.name("knowledge-index")} Lambda's email names it; see docs/guides/building-use-cases.md (Knowledge indexes)`,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    orphanedIndexesAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // A move or orphan check that fails would otherwise go unnoticed
+    const knowledgeIndexErrorsAlarm = new cloudwatch.Alarm(this, "KnowledgeIndexErrorsAlarm", {
+      metric: new cloudwatch.Metric({
+        namespace: "AWS/Lambda", metricName: "Errors",
+        dimensionsMap: { FunctionName: names.name("knowledge-index") },
+        statistic: "Sum", period: cdk.Duration.days(1),
+      }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmName: names.name("knowledge-index-errors"),
+      alarmDescription: "Moving a use case's documents to its new index, or the daily orphaned index check, failed. " +
+        `See the ${names.name("knowledge-index")} Lambda's log group`,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    knowledgeIndexErrorsAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
     // A use case answered with another model than it was set up with: its own
     // model taken off the allowed list, or its prompt router removed or switched
     // off. It keeps answering, so without this only the logs would show it

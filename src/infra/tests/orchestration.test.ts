@@ -276,12 +276,25 @@ describe('AcceleratorOrchestrationStack', () => {
         'documents/*', 'eval/*', 'bedrock-eval-input/*', 'bedrock-eval-results/*'] } });
     });
 
-    test('only the use case deletion Lambda can delete a whole index', () => {
+    test('only the use case deletion and knowledge index Lambdas can delete a whole index', () => {
+      // Deleting a use case, and moving one to another index, delete an index no other use case uses
       const withDeleteIndex = Object.values(template.findResources('AWS::IAM::Policy'))
         .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('s3vectors:DeleteIndex'))
         .map(p => JSON.stringify(p.Properties.Roles));
-      expect(withDeleteIndex).toHaveLength(1);
-      expect(withDeleteIndex[0]).toContain('UseCaseDeletion');
+      expect(withDeleteIndex).toHaveLength(2);
+      expect(withDeleteIndex.join()).toContain('UseCaseDeletion');
+      expect(withDeleteIndex.join()).toContain('KnowledgeIndex');
+    });
+
+    test('the knowledge index Lambda checks for orphaned indexes daily, and the registry can start a move', () => {
+      template.hasResourceProperties('AWS::Events::Rule', {
+        Name: 'accelerator-orphaned-index-check',
+        ScheduleExpression: 'cron(30 7 * * ? *)',
+        Targets: [Match.objectLike({ Input: '{"checkOrphans":true}' })],
+      });
+      const registry = Object.values(template.findResources('AWS::Lambda::Function', {
+        Properties: { FunctionName: 'accelerator-use-case-registry' } }))[0];
+      expect(registry.Properties.Environment.Variables.KNOWLEDGE_INDEX_FN).toBeDefined();
     });
 
     test('the sessions Lambda can erase a session\'s AgentCore Memory, and the router cannot', () => {

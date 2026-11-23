@@ -79,7 +79,27 @@ What an index is depends on the use case's [vector store backend](../configurati
 
 Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. Every valid `useCaseId` is also a valid index name.
 
-**Sharing an index.** Give two use cases the same `knowledgeIndexName` and they search the same documents, including each other's corrections. That's what you want for a staging copy of a use case ([testing a prompt version](#testing-a-prompt-version-before-promoting)); otherwise keep them separate.
+**Sharing an index.** Give two use cases the same `knowledgeIndexName` (and the same backend) and they search the same documents, including each other's reviewed answers. That's what you want for a staging copy of a use case ([testing a prompt version](#testing-a-prompt-version-before-promoting)), or two ways of answering from the same documents, as the example use cases HR Quick Answers and HR Policy Agent do with HR Assistant's; otherwise keep them separate. What sharing means:
+
+- **Documents belong to the folder they're uploaded to,** not to the index. A file uploaded to either use case's `documents/<useCaseId>/` goes into the shared index, and each use case's Documents page in the admin console lists only its own folder, with a note naming the other use cases on its index.
+- **Every use case on the index can find every document in it.** One use case's `allowedGroups` doesn't protect documents uploaded through another, so sharing also widens who can see what.
+- **Everything else stays per use case:** prompt, model, guardrail, budgets, cache, conversations, access and the judge's threshold.
+- **Deleting one use case for good takes its documents with it,** so the others stop finding them; the index is kept for them. The admin console names the use cases affected before you confirm, and `GET /registry` lists them for each use case as `indexSharedWith`. The index goes when the last use case on it is deleted.
+
+**Changing a use case's index.** Saving a new `knowledgeIndexName` or `vectorStoreBackend` for a registered use case moves its documents, in the background, usually within a few minutes:
+
+1. Its old index is deleted if no other use case uses it; otherwise only its own documents' passages and reviewed answers are taken out of it.
+2. Every file in its folder is sent to ingestion again, and indexed in the new index.
+3. Its reviewed answers (approved, and not taken out of use) are written to the new index again.
+
+Until ingestion finishes, the use case finds fewer documents than before. Moving to or from the Bedrock Knowledge Base works the same way: within the Knowledge Base, re-ingestion relabels each document; out of it, its metadata files are deleted and the Knowledge Base synced. A move that fails trips the `<appName>-knowledge-index-errors` alarm; the `<appName>-knowledge-index` log group says why, and saving the setting again starts the move again.
+
+**Indexes no use case uses.** Every day the `<appName>-knowledge-index` Lambda lists the indexes in the deployment's S3 Vectors bucket and OpenSearch Serverless collection and emails the alert topic about any that no registered use case uses, with the command to delete each (the `<appName>-orphaned-indexes` alarm fires too). They come from documents uploaded to a folder no use case is registered for, a deletion that failed, or an index changed before moves existed. Their passages stay searchable by any use case set to that index name, so register the use case, point a use case at it, or delete it. The default index and the Knowledge Base's own index are never reported. To check now, without emailing:
+
+```bash
+aws lambda invoke --function-name genai-accelerator-knowledge-index \
+  --payload '{"checkOrphans": true, "notify": false}' --cli-binary-format raw-in-base64-out orphans.json
+```
 
 **The shared default index**, `accelerator-knowledge`, is only used for requests without a `useCaseId` and for documents uploaded straight into `documents/` rather than a use case folder.
 
@@ -835,7 +855,7 @@ So for a genuinely new use case, choose a new ID, or delete the old use case per
 
 **Deleting it for good** removes what it kept, once it's deregistered: in the admin console, choose **Deregistered** in the Status filter and **Delete permanently**, then type its ID to confirm (or `POST /registry/{useCaseId}/deletion`). It goes:
 
-- its index, or, when another use case uses the same index, only its own documents' chunks and reviewed answers in it
+- its index, or, when another use case uses the same index, only its own documents' chunks and reviewed answers in it. Those other use cases then stop finding its documents: the console names them before you confirm, and the deletion's record lists them as `indexSharedWith`. A use case whose own deletion has already started doesn't count, so two use cases on one index deleted at once don't each keep it for the other
 - its documents, and the reviewed answers saved for it
 - its golden dataset (`eval/<useCaseId>/`), and any Bedrock Model Evaluation inputs and results
 - its cached answers and ingestion records

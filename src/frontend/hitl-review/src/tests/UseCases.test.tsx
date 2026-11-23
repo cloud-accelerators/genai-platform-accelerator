@@ -1189,3 +1189,29 @@ describe('UseCaseList: prompt routers', () => {
     expect(await screen.findByText("Prompt router can't be used: answering with another model")).toBeInTheDocument();
   });
 });
+
+describe('Shared knowledge indexes', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('warns before deleting a use case whose documents other use cases search', async () => {
+    const shared: UseCase = { ...HR, useCaseId: 'old-hr', displayName: 'Old HR', active: false,
+                              indexSharedWith: ['hr-quick-answers'] };
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [shared], deletions: [] });
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={vi.fn()} />);
+    await screen.findByLabelText('Status');
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'deregistered' } });
+    fireEvent.click(screen.getByLabelText('Delete old-hr permanently'));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "hr-quick-answers searches the same index, so it also answers from this use case's documents");
+  });
+
+  it('says a changed index name moves the documents when saved', async () => {
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS });
+    vi.mocked(getUseCase).mockResolvedValue({ ...HR, knowledgeIndexName: 'hr-old' });
+    render(<UseCaseForm useCaseId="hr-assistant" onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    const field = await screen.findByLabelText(/^index name/i);
+    expect(screen.queryByText(/Saving moves this use case's documents/)).not.toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'hr-new' } });
+    expect(screen.getByText(/Saving moves this use case's documents and reviewed answers to it/)).toBeInTheDocument();
+  });
+});

@@ -79,6 +79,7 @@ src/
   services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in genai-accelerator-ws-connections
   services/documents/              /registry/{useCaseId}/documents, /corrections and /golden-dataset — administrators manage a use case's documents, reviewed answers and golden dataset, and start its evaluation
   services/use-case-deletion/      POST and GET /registry/{useCaseId}/deletion — deletes a deregistered use case and its data for good, in the background; keeps a deletion record per deletion in the registry table
+  services/knowledge-index/        Moves a use case's documents and reviewed answers when its knowledgeIndexName or vectorStoreBackend changes (started by the registry); daily orphaned-index check emailing the alert topic
   services/sessions/               GET /sessions, GET and DELETE /sessions/{sessionId} — the caller's own conversations; DELETE is GDPR erasure of turns and AgentCore Memory
   services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc
   services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack

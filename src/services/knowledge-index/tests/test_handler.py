@@ -1,0 +1,232 @@
+"""Unit tests for the knowledge index Lambda — moving a use case's documents, and finding orphaned indexes."""
+
+import json
+import os
+from unittest.mock import MagicMock, patch
+from urllib.parse import unquote_plus
+
+import boto3
+import pytest
+from moto import mock_aws
+
+os.environ.update({
+    "KNOWLEDGE_BUCKET":             "accelerator-knowledge-test",
+    "FEEDBACK_BUCKET":              "accelerator-feedback-test",
+    "INGESTION_TABLE":              "accelerator-ingestion",
+    "USE_CASE_REGISTRY_TABLE":      "accelerator-use-case-registry",
+    "HITL_TABLE":                   "accelerator-hitl-queue",
+    "RESOURCE_PREFIX":              "accelerator",
+    "S3_VECTOR_BUCKET_NAME":        "accelerator-vectors",
+    "VECTOR_STORE_BACKEND":         "s3vectors",
+    "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
+    "POWERTOOLS_METRICS_NAMESPACE": "GenAIAccelerator",
+    "AWS_DEFAULT_REGION":           "eu-west-1",
+    "AWS_REGION":                   "eu-west-1",
+    "AWS_ACCESS_KEY_ID":            "testing",
+    "AWS_SECRET_ACCESS_KEY":        "testing",
+})
+
+TABLES = {
+    "accelerator-use-case-registry": "useCaseId",
+    "accelerator-hitl-queue":        "reviewId",
+    "accelerator-ingestion":         "documentId",
+}
+KB, FB = os.environ["KNOWLEDGE_BUCKET"], os.environ["FEEDBACK_BUCKET"]
+
+
+def _ctx():
+    ctx = MagicMock()
+    ctx.function_name = "accelerator-knowledge-index"
+    return ctx
+
+
+@pytest.fixture
+def aws(monkeypatch):
+    with mock_aws():
+        ddb = boto3.resource("dynamodb")
+        for name, key in TABLES.items():
+            ddb.create_table(TableName=name, BillingMode="PAY_PER_REQUEST",
+                             KeySchema=[{"AttributeName": key, "KeyType": "HASH"}],
+                             AttributeDefinitions=[{"AttributeName": key, "AttributeType": "S"}])
+        s3 = boto3.client("s3")
+        for bucket in (KB, FB):
+            s3.create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": "eu-west-1"})
+        sqs = boto3.client("sqs")
+        monkeypatch.setenv("INGESTION_QUEUE_URL", sqs.create_queue(QueueName="ingestion")["QueueUrl"])
+        monkeypatch.setenv("FEEDBACK_QUEUE_URL", sqs.create_queue(QueueName="feedback")["QueueUrl"])
+        topic = boto3.client("sns").create_topic(Name="accelerator-alerts")["TopicArn"]
+        monkeypatch.setenv("ALERT_TOPIC_ARN", topic)
+        import handler
+        handler._sqs = None
+        yield {"ddb": ddb, "s3": s3, "sqs": sqs}
+
+
+def _register(aws, *use_cases):
+    table = aws["ddb"].Table("accelerator-use-case-registry")
+    for uc in use_cases:
+        table.put_item(Item={"runtime": "simple-rag", "active": True, **uc})
+
+
+def _upload(aws, *keys):
+    for key in keys:
+        aws["s3"].put_object(Bucket=KB, Key=key, Body=b"text")
+
+
+def _review(aws, review_id, use_case_id, status="RESOLVED", **fields):
+    aws["ddb"].Table("accelerator-hitl-queue").put_item(
+        Item={"reviewId": review_id, "useCaseId": use_case_id, "status": status, **fields})
+    aws["s3"].put_object(Bucket=FB, Key=f"corrections/{review_id}.json", Body=b"{}")
+
+
+def _messages(aws, queue: str) -> list[dict]:
+    url = os.environ["INGESTION_QUEUE_URL" if queue == "ingestion" else "FEEDBACK_QUEUE_URL"]
+    found = []
+    while True:
+        batch = aws["sqs"].receive_message(QueueUrl=url, MaxNumberOfMessages=10).get("Messages", [])
+        if not batch:
+            return found
+        for m in batch:
+            record = json.loads(m["Body"])["Records"][0]
+            found.append(unquote_plus(record["s3"]["object"]["key"]))
+            aws["sqs"].delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
+
+
+def _move(**job):
+    import handler
+    with patch("handler.get_vector_store") as factory:
+        store = factory.return_value
+        store.delete_index.return_value = True
+        store.delete_by_document.return_value = 2
+        result = handler.handler({"move": {"useCaseId": "legal", "fromIndex": "legal-old", "fromBackend": "s3vectors",
+                                           "toIndex": "legal", "toBackend": "s3vectors", **job}}, _ctx())
+    return result, store
+
+
+# ── Moving a use case's documents ────────────────────────────────────────────
+
+def test_a_move_sends_every_document_to_ingestion_and_replays_reviewed_answers(aws):
+    _register(aws, {"useCaseId": "legal"})
+    _upload(aws, "documents/legal/contract terms.pdf", "documents/legal/sub/notes.txt", "documents/other/x.txt")
+    _review(aws, "r1", "legal")
+    _review(aws, "r2", "legal", correctionDeletedAt="2026-11-20")   # taken out of use
+    _review(aws, "r3", "legal", status="PENDING")
+    _review(aws, "r4", "hr")
+    result, _ = _move()
+    # Keys are URL-encoded as S3 sends them, and ingestion decodes them
+    assert sorted(_messages(aws, "ingestion")) == ["documents/legal/contract terms.pdf", "documents/legal/sub/notes.txt"]
+    assert _messages(aws, "feedback") == ["corrections/r1.json"]
+    assert result["documentsQueued"] == 2 and result["reviewedAnswersQueued"] == 1
+
+
+def test_an_old_index_no_one_else_uses_is_deleted(aws):
+    _register(aws, {"useCaseId": "legal"})
+    result, store = _move()
+    store.delete_index.assert_called_once_with("legal-old")
+    assert result["oldIndex"] == "deleted"
+
+
+def test_an_old_index_another_use_case_uses_keeps_its_documents(aws):
+    _register(aws, {"useCaseId": "legal"}, {"useCaseId": "contracts", "knowledgeIndexName": "legal-old"})
+    aws["ddb"].Table("accelerator-ingestion").put_item(Item={
+        "documentId": "d1", "s3Key": "documents/legal/a.pdf", "indexName": "legal-old",
+        "vectorBackend": "s3vectors", "chunkKeys": ["d1-0"]})
+    aws["ddb"].Table("accelerator-ingestion").put_item(Item={
+        "documentId": "d2", "s3Key": "documents/contracts/b.pdf", "indexName": "legal-old",
+        "vectorBackend": "s3vectors"})
+    _review(aws, "r1", "legal")
+    result, store = _move()
+    store.delete_index.assert_not_called()
+    removed = [c.args[1] for c in store.delete_by_document.call_args_list]
+    # Only this use case's document and reviewed answer, not the other use case's document
+    assert removed == ["d1", "correction-r1"]
+    assert result["oldIndex"] == "kept" and result["sharedWith"] == ["contracts"]
+
+
+def test_a_use_case_being_deleted_doesnt_keep_the_old_index(aws):
+    _register(aws, {"useCaseId": "legal"},
+              {"useCaseId": "contracts", "knowledgeIndexName": "legal-old", "deletionId": "deletion#contracts#1"})
+    _, store = _move()
+    store.delete_index.assert_called_once_with("legal-old")
+
+
+def test_moving_out_of_the_knowledge_base_removes_its_labels_and_saved_answers(aws, monkeypatch):
+    monkeypatch.setenv("BEDROCK_KB_ID", "kb-1")
+    monkeypatch.setenv("BEDROCK_KB_DATA_SOURCE_ID", "ds-1")
+    _register(aws, {"useCaseId": "legal"})
+    _upload(aws, "documents/legal/a.pdf", "documents/legal/a.pdf.metadata.json",
+            "documents/legal/corrections/correction-r1.txt")
+    _review(aws, "r1", "legal")
+    agent, real_client = MagicMock(), boto3.client
+    with patch("handler.boto3.client", side_effect=lambda svc, **kw: agent if svc == "bedrock-agent"
+               else real_client(svc, **kw)):
+        result, _ = _move(fromIndex="legal", fromBackend="bedrock-kb")
+    left = [o["Key"] for o in aws["s3"].list_objects_v2(Bucket=KB, Prefix="documents/legal/").get("Contents", [])]
+    assert left == ["documents/legal/a.pdf"]
+    agent.start_ingestion_job.assert_called_once_with(knowledgeBaseId="kb-1", dataSourceId="ds-1")
+    # The document goes to the new index; the answer is replayed as a reviewed answer, not a document
+    assert _messages(aws, "ingestion") == ["documents/legal/a.pdf"]
+    assert _messages(aws, "feedback") == ["corrections/r1.json"]
+    assert result["syncStarted"] is True
+
+
+def test_moving_within_the_knowledge_base_reingests_saved_answers_as_documents(aws):
+    _register(aws, {"useCaseId": "legal"})
+    _upload(aws, "documents/legal/a.pdf", "documents/legal/a.pdf.metadata.json",
+            "documents/legal/corrections/correction-r1.txt")
+    _review(aws, "r1", "legal")
+    result, store = _move(fromBackend="bedrock-kb", toBackend="bedrock-kb")
+    # Re-ingestion writes each metadata file again with the new index name
+    assert sorted(_messages(aws, "ingestion")) == ["documents/legal/a.pdf", "documents/legal/corrections/correction-r1.txt"]
+    assert _messages(aws, "feedback") == []
+    assert result["oldIndex"] == "relabelled"
+    store.delete_index.assert_not_called()
+
+
+# ── Orphaned indexes ─────────────────────────────────────────────────────────
+
+def _check(aws, indexes, notify=True):
+    import handler
+    with patch("handler.get_vector_store") as factory:
+        factory.return_value.list_indexes.return_value = indexes
+        return handler.handler({"checkOrphans": True, "notify": notify}, _ctx())
+
+
+def test_reports_indexes_no_use_case_uses(aws):
+    _register(aws, {"useCaseId": "hr-assistant"},
+              {"useCaseId": "hr-quick-answers", "knowledgeIndexName": "hr-assistant"},
+              # Deregistered, and being deleted: still its index until the deletion removes it
+              {"useCaseId": "legal", "active": False, "deletionId": "deletion#legal#1"},
+              {"useCaseId": "deletion#legal#1", "kind": "deletion"})
+    result = _check(aws, ["accelerator-bedrock-kb", "accelerator-knowledge", "hr-assistant", "legal",
+                          "legal-old", "typo-folder"])
+    assert result["orphans"] == [{"index": "legal-old", "backend": "s3vectors"},
+                                 {"index": "typo-folder", "backend": "s3vectors"}]
+    assert result["emailed"] is True
+
+
+def test_an_index_in_another_backend_than_its_use_case_is_an_orphan(aws):
+    _register(aws, {"useCaseId": "legal", "vectorStoreBackend": "bedrock-kb"})
+    assert _check(aws, ["legal"])["orphans"] == [{"index": "legal", "backend": "s3vectors"}]
+
+
+def test_nothing_to_report_without_orphans(aws):
+    _register(aws, {"useCaseId": "legal"})
+    result = _check(aws, ["legal"])
+    assert result == {"orphans": [], "emailed": False}
+
+
+def test_reports_without_emailing_when_asked(aws):
+    assert _check(aws, ["old"], notify=False)["emailed"] is False
+
+
+def test_the_email_says_how_to_delete_each_orphan(aws):
+    import handler
+    subject, body = handler.orphan_email([{"index": "legal-old", "backend": "s3vectors"}])
+    assert "no use case uses" in subject
+    assert "aws s3vectors delete-index --vector-bucket-name accelerator-vectors --index-name legal-old" in body
+
+
+def test_an_unknown_event_is_refused(aws):
+    import handler
+    with pytest.raises(ValueError):
+        handler.handler({}, _ctx())

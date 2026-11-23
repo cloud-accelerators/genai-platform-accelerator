@@ -108,6 +108,11 @@ export interface UseCase {
    * its fallback model or the deployment's model.
    */
   promptRouterProblem?: string;
+  /**
+   * Administrators only: the other use cases searching the same knowledge index, which answer
+   * from this use case's documents too (and it from theirs). Left out when there are none.
+   */
+  indexSharedWith?: string[];
   /** Every other setting, such as pipeline, modelId or enableLlmJudge */
   [setting: string]: unknown;
 }

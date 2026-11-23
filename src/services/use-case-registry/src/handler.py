@@ -96,6 +96,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     ADMIN,
+    DELETION_PREFIX,
     EVERY_CALLER,
     GROUNDED,
     JUDGE_GROUNDING_MODES,
@@ -122,6 +123,8 @@ from utils import (
     require_role,
     success,
     tracer,
+    use_cases_on_index,
+    vector_store_backend,
 )
 
 VALID_RUNTIMES = {"simple-rag", "strands", "pipeline", "managed-agent"}
@@ -713,6 +716,13 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset(), deregistere
     if allowed is not None:
         # Every model that can be saved is listed, so the console offers no others
         choices["closed"] = ["models"]
+    # Who else searches each use case's documents, so the console can say so before a deletion
+    everyone = _all_use_cases()
+    for item in items:
+        sharing = use_cases_on_index(everyone, knowledge_index(item, item["useCaseId"]),
+                                     vector_store_backend(item), exclude=item["useCaseId"])
+        if sharing:
+            item["indexSharedWith"] = sharing
     if prompt_routers():
         choices["promptRouters"] = _router_choices(flags)
         for item in items:
@@ -760,7 +770,11 @@ def get_use_case(use_case_id: str, full: bool, groups: frozenset[str] = frozense
     # Not found, rather than forbidden, so an ID says nothing about a use case the caller can't ask
     if not item or (not full and not may_ask(item, groups)):
         return error("Use case not found", 404)
-    return success(item if full else _public(item))
+    if not full:
+        return success(_public(item))
+    sharing = use_cases_on_index(_all_use_cases(), knowledge_index(item, use_case_id),
+                                 vector_store_backend(item), exclude=use_case_id)
+    return success({**item, "indexSharedWith": sharing} if sharing else item)
 
 
 @tracer.capture_method
@@ -896,6 +910,8 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
         return error(_BEING_DELETED, 409)
     now   = datetime.now(UTC).isoformat()
     table = _table()
+    # Where its documents are now, so a change of index or backend can move them
+    before = table.get_item(Key={"useCaseId": use_case_id}).get("Item") or {}
 
     # Build update expression dynamically from provided fields
     updatable = ["displayName", "description", "category", "tags",
@@ -943,7 +959,45 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
     logger.info("use_case_updated", extra=dict(use_case_id=use_case_id, caller=caller,
                                                fields=[f for f in updatable if f in body],
                                                removed=[f for f in updatable if f in removed]))
-    return success({"useCaseId": use_case_id, "updatedAt": now, "updatedBy": caller})
+    result = {"useCaseId": use_case_id, "updatedAt": now, "updatedBy": caller}
+    move = _start_index_move(use_case_id, before, body)
+    if move:
+        result["indexMove"] = move
+    return success(result)
+
+
+def _all_use_cases() -> list[dict]:
+    """Every registered use case, active or deregistered, without the deletion records beside them."""
+    table, kwargs, found = _table(), {}, []
+    while True:
+        page = table.scan(**kwargs)
+        found += [i for i in page.get("Items", []) if not str(i.get("useCaseId", "")).startswith(DELETION_PREFIX)]
+        if "LastEvaluatedKey" not in page:
+            return found
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _start_index_move(use_case_id: str, before: dict, body: dict) -> dict | None:
+    """Move the use case's documents if the change gave it another index or backend; the move, or None.
+
+    The knowledge-index Lambda does the work in the background: it clears the
+    old index (deleting it if no other use case uses it), sends the use case's
+    documents back to ingestion and replays its reviewed answers.
+    """
+    if not before or not ({"knowledgeIndexName", "vectorStoreBackend"} & set(body)):
+        return None
+    after = {k: v for k, v in {**before, **body}.items() if v is not None}
+    old = (knowledge_index(before, use_case_id), vector_store_backend(before))
+    new = (knowledge_index(after, use_case_id), vector_store_backend(after))
+    if old == new:
+        return None
+    job = {"useCaseId": use_case_id, "fromIndex": old[0], "fromBackend": old[1],
+           "toIndex": new[0], "toBackend": new[1]}
+    get_lambda_client().invoke(FunctionName=os.environ["KNOWLEDGE_INDEX_FN"], InvocationType="Event",
+                               Payload=json.dumps({"move": job}).encode())
+    logger.info("index_move_started", extra=job)
+    metrics.add_metric("KnowledgeIndexMoveStarted", MetricUnit.Count, 1)
+    return {k: v for k, v in job.items() if k != "useCaseId"}
 
 
 @tracer.capture_method

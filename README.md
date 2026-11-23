@@ -374,6 +374,7 @@ genai-platform-accelerator/
         ├── shared/src/utils.py      ← THE key file — Logger, Tracer, Metrics,
         │                               invoke_model, ConversationStore, CostEnforcer
         ├── use-case-deletion/       ← Deletes a deregistered use case and its data for good, in the background, for administrators
+        ├── knowledge-index/         ← Moves a use case's documents when its index changes; reports indexes no use case uses, daily
         ├── use-case-registry/       ← CRUD API for registered use cases
         ├── use-cases/research-assistant/ ← Deployed Strands agent example (genai-accelerator-strands-research-assistant Lambda)
         ├── ws-handler/              ← WebSocket $connect / $disconnect

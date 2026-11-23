@@ -368,7 +368,7 @@ A use case can store its documents in a different backend from the deployment's 
 | `bedrock-kb`, existing Knowledge Base | `bedrock-kb` |
 | `opensearch` | `opensearch`; plus `bedrock-kb` and `s3vectors` with `enableBedrockKnowledgeBase: true` |
 
-OpenSearch Serverless can only be the deployment's backend, because the collection costs about $350/month whether one use case uses it or all of them. Changing a use case's backend doesn't move its documents: upload them again afterwards. Agent runtimes that call `inbound-rag` directly (Strands tools) don't send the use case's backend, so they search the deployment's.
+OpenSearch Serverless can only be the deployment's backend, because the collection costs about $350/month whether one use case uses it or all of them. Changing a use case's backend moves its documents to the new one, in the background ([changing a use case's index](guides/building-use-cases.md#knowledge-indexes)). Agent runtimes that call `inbound-rag` directly (Strands tools) don't send the use case's backend, so they search the deployment's.
 
 ---
 

@@ -358,6 +358,7 @@ function Field({ spec, value, deployment, deploymentValue, resources, closed, di
           placeholder={placeholder} min={spec.min} max={spec.max} step={spec.step}
           onChange={e => onChange(e.target.value)} />
       )}
+      {warning && <span className="label-hint warning">{warning}</span>}
       {reset}
       <FieldError issue={error} id={id} />
     </div>
@@ -514,6 +515,10 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
     if (spec.key !== 'modelId' || !listed || runtime !== 'simple-rag') return listed;
     return [...(choices.promptRouters ?? []), ...listed];
   };
+  // Saving another index or vector store moves the use case's documents (knowledge-index Lambda)
+  const indexChanged = (key: string) => !isNew && String(form.values[key] ?? '') !== String(loaded.values[key] ?? '');
+  const moveNote = 'Saving moves this use case\'s documents and reviewed answers to it: they\'re indexed again '
+    + 'there within a few minutes, and the old index is deleted if no other use case uses it.';
   const chosenModel = String(form.values.modelId ?? '');
   const routerWarning = chosenModel.startsWith('prompt-router:')
     && !(runtime === 'simple-rag' && (choices.promptRouters ?? []).some(r => r.id === chosenModel))
@@ -843,7 +848,9 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                   <Field key={spec.key} spec={spec} value={form.values[spec.key]} disabled={saving} error={issue}
                     deployment={defaultText(spec, defaults, choices)} deploymentValue={defaults?.[spec.key]}
                     note={spec.key === STANDARD_MODELS ? standardModels : null}
-                    warning={spec.key === 'modelId' ? routerWarning : null}
+                    warning={spec.key === 'modelId' ? routerWarning
+                      : (spec.key === 'knowledgeIndexName' || spec.key === 'vectorStoreBackend')
+                        && indexChanged(spec.key) ? moveNote : null}
                     resources={resourcesFor(spec)}
                     closed={Boolean(spec.choices && choices.closed?.includes(spec.choices))}
                     onChange={value => setValue(spec.key, value)} />

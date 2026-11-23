@@ -16,6 +16,8 @@ import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import * as sns from "aws-cdk-lib/aws-sns";
+import * as events from "aws-cdk-lib/aws-events";
+import * as eventsTargets from "aws-cdk-lib/aws-events-targets";
 import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
@@ -1170,6 +1172,79 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["lambda:InvokeFunction"],
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.name("use-case-deletion")}`],
     }));
+
+    // ── Lambda: Knowledge Index (moves a use case's documents; finds orphaned indexes) ─
+    // Started by the registry when a use case's index or backend changes, and daily
+    // to report indexes no use case uses. The alert topic is Observability's,
+    // named rather than referenced, since Observability deploys after this stack.
+    const alertTopicArn = `arn:${partitionOf(this)}:sns:${this.region}:${this.account}:${names.name("alerts")}`;
+    const knowledgeIndexFn = new AcceleratorFunction(this, "KnowledgeIndexFn", {
+      ...vpcLambdaDefaults,
+      functionName: names.name("knowledge-index"),
+      code: serviceCode("../services/knowledge-index"),
+      handler: "src/handler.handler",
+      timeout: cdk.Duration.minutes(15),
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
+      environment: {
+        ...sharedEnv,
+        INGESTION_QUEUE_URL: fo.ingestionQueue.queueUrl,
+        FEEDBACK_QUEUE_URL:  fo.feedbackQueue.queueUrl,
+        ALERT_TOPIC_ARN:     alertTopicArn,
+      },
+      description: "Moves a use case's documents when its index changes; reports indexes no use case uses",
+    });
+    fo.useCaseRegistryTable.grantReadData(knowledgeIndexFn);
+    fo.ingestionTable.grantReadData(knowledgeIndexFn);
+    fo.hitlTable.grantReadData(knowledgeIndexFn);
+    fo.ingestionQueue.grantSendMessages(knowledgeIndexFn);
+    fo.feedbackQueue.grantSendMessages(knowledgeIndexFn);
+    fo.feedbackBucket.grantRead(knowledgeIndexFn, "corrections/*");
+    // Lists a use case's documents; deletes its Knowledge Base metadata files and saved answers on a move out
+    fo.knowledgeBucket.grantDelete(knowledgeIndexFn, "documents/*");
+    knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "ListDocuments",
+      actions: ["s3:ListBucket"],
+      resources: [fo.knowledgeBucket.bucketArn],
+      conditions: { StringLike: { "s3:prefix": ["documents/*"] } },
+    }));
+    if (fo.s3VectorBucketArn) {
+      knowledgeIndexFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "S3VectorsListAndDeleteIndexes",
+        actions: ["s3vectors:ListIndexes", "s3vectors:DeleteIndex"],
+        resources: [fo.s3VectorBucketArn, `${fo.s3VectorBucketArn}/index/*`],
+      }));
+    }
+    if (fo.openSearchCollectionArn) {
+      knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "OpenSearch",
+        actions: ["aoss:APIAccessAll"],
+        resources: [fo.openSearchCollectionArn],
+      }));
+    }
+    if (fo.bedrockKnowledgeBaseId) {
+      knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "SyncKnowledgeBase",
+        actions: ["bedrock:StartIngestionJob"],
+        resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${fo.bedrockKnowledgeBaseId}`],
+      }));
+    }
+    knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "EmailAlertTopic",
+      actions: ["sns:Publish"],
+      resources: [alertTopicArn],
+    }));
+    new events.Rule(this, "OrphanedIndexCheckRule", {
+      ruleName: names.name("orphaned-index-check"),
+      description: "Daily check for knowledge indexes no use case uses",
+      schedule: events.Schedule.cron({ minute: "30", hour: "7" }),
+      targets: [new eventsTargets.LambdaFunction(knowledgeIndexFn, {
+        event: events.RuleTargetInput.fromObject({ checkOrphans: true }),
+      })],
+    });
+    // The registry starts a move when a use case's index or backend changes
+    useCaseRegistryFn.addEnvironment("KNOWLEDGE_INDEX_FN", knowledgeIndexFn.functionName);
+    knowledgeIndexFn.grantInvoke(useCaseRegistryFn);
 
     // ── Lambda: Agent Failure Handler (SFN catch — writes FAILED to asyncResultsTable) ─
     // Invoked by SFN catch blocks in the agent execution workflow. Ensures polling
