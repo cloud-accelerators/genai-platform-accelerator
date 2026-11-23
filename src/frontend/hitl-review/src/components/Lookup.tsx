@@ -22,6 +22,8 @@ interface Props {
    * a stored ID that isn't in it is marked "not allowed" rather than "not found".
    */
   closed?: boolean;
+  /** How a stored ID that isn't in the list is marked, in place of "not found" or "not allowed". */
+  missingLabel?: string;
   disabled: boolean;
   onChange: (value: string) => void;
 }
@@ -32,8 +34,8 @@ interface Props {
  * "Other…" lets an administrator type an ID the list doesn't have, unless the
  * list is closed.
  */
-export default function Lookup({ id, label, value, choices, emptyLabel, emptyId, closed = false, disabled,
-  onChange }: Props) {
+export default function Lookup({ id, label, value, choices, emptyLabel, emptyId, closed = false, missingLabel,
+  disabled, onChange }: Props) {
   const [typing, setTyping] = useState(false);
   const listed = choices.filter(c => c.id !== emptyId);
   const missing = value !== '' && value !== emptyId && !choices.some(c => c.id === value);
@@ -57,7 +59,7 @@ export default function Lookup({ id, label, value, choices, emptyLabel, emptyId,
       <select id={id} value={typing ? OTHER : value === emptyId ? '' : value} disabled={disabled}
         onChange={e => choose(e.target.value)}>
         <option value="">{emptyLabel}</option>
-        {missing && <option value={value}>{value} ({closed ? 'not allowed' : 'not found'})</option>}
+        {missing && <option value={value}>{value} ({missingLabel ?? (closed ? 'not allowed' : 'not found')})</option>}
         {groups.map(([group, items]) => items.length === 0 ? null : group ? (
           <optgroup key={group} label={group}>
             {items.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}

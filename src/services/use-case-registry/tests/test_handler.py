@@ -875,7 +875,7 @@ def test_administrators_get_the_deployment_defaults_with_the_list(monkeypatch, c
     circuit_breaker.update(activeModel="eu.fallback-model", enableLlmJudge=False)
     result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
     defaults = json.loads(result["body"])["defaults"]
-    # The standard model in AppConfig, and its master switches
+    # The default model in AppConfig, and its master switches
     assert defaults["modelId"] == "eu.fallback-model"
     assert defaults["enableLlmJudge"] is False
     assert defaults["maxTokens"] == 2048

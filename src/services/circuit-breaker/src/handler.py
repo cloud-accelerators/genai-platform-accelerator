@@ -6,7 +6,7 @@ rejects a poll made before the interval it returned has passed, so calls in betw
 reuse the cached flags.
 
 The flags are returned as configured: the models in them are the deployment's
-standard models, never switched here. Whether a model has failed too often is
+default models, never switched here. Whether a model has failed too often is
 checked where each request's models are chosen (choose_models in the shared utils),
 so it works for a use case's own models and the judge's too. A key missing from
 AppConfig, such as one added since the flags were last deployed, gets its default.

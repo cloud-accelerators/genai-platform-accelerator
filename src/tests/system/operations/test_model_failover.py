@@ -53,7 +53,7 @@ def use_case_with_failing_model(api, deployment, test_use_cases, test_documents)
     try:
         yield model, fallback
     finally:
-        # The registry removes a setting given as null, so the use case gets the standard models again
+        # The registry removes a setting given as null, so the use case gets the default models again
         api.call("PUT", f"/registry/{USE_CASE}", {"modelId": None, "fallbackModelId": None})
         for s in range(slot - 1, slot + 4):
             table.delete_item(Key={"budgetKey": f"model-failure:{model}:{s}"})

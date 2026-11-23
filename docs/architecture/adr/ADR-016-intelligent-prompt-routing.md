@@ -5,6 +5,8 @@
 **Deciders:** Platform Engineering  
 **Requirement:** FR-24 in the [requirements](../../requirements.md)
 
+> **Superseded in part.** The original decision below (a router ARN as `bedrockModelId`, the routed model read from a response header, the `PromptRoutingResolved` metric) no longer holds. Routers are now defined in `promptRouters` and chosen per `simple-rag` use case, the routed model comes from the Converse trace, and `PromptRouterCalls` replaces the metric: see the updates of 21-11-2026 and 23-11-2026 at the end.
+
 ---
 
 ## Context

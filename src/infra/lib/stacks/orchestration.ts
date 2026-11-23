@@ -257,7 +257,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         enableLlmJudge:       config.enableLlmJudge,
         enableHitlEscalation: config.enableHitlEscalation,
         enablePreValidation:  config.enablePreValidation ?? true,
-        // The deployment's standard models; a use case with its own uses those
+        // The deployment's default models; a use case with its own uses those
         activeModel:          config.bedrockModelId,
         fallbackModel:        fallbackModelId(config),
         judgeModel:           config.judgeModelId,
@@ -308,7 +308,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         APPCONFIG_ENV_ID:     appConfigEnv.ref,
         APPCONFIG_PROFILE_ID: circuitBreakerProfile.ref,
       },
-      description: "Reads AppConfig flags - standard models, feature toggles, kill switch",
+      description: "Reads AppConfig flags - default models, feature toggles, kill switch",
     });
     fo.metricsTable.grantReadWriteData(circuitBreakerFn);
     circuitBreakerFn.addToRolePolicy(new iam.PolicyStatement({

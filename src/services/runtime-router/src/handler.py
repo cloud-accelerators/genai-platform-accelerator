@@ -554,7 +554,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         }
         if runtime == "pipeline":
             # Each step runs with its own settings, and these where it has none:
-            # the deployment's standard models, as configured in AppConfig
+            # the deployment's default models, as configured in AppConfig
             runtime_request["deploymentDefaults"] = deployment_defaults(global_flags)
             runtime_request["modelFlags"] = {name: global_flags[name] for name in MODEL_FLAGS
                                              if name in global_flags}

@@ -80,7 +80,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 - [Building use cases](docs/guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
 - [Example frontends](docs/guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
 - [Example use cases](docs/examples/README.md): one per runtime, with a sample HR policy
-- [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): using a Bedrock prompt router as the model
+- [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): defining prompt routers and choosing one per use case
 
 **Running it**
 - [Alarms and metrics](docs/guides/alarms-and-metrics.md): every alarm, the metric and dimensions it watches, and the other alert emails
@@ -303,7 +303,7 @@ genai-platform-accelerator/
 │   ├── guides/choosing-a-runtime.md ← simple-rag, strands, managed-agent and pipeline compared, and when to use each
 │   ├── guides/deployment.md         ← Account settings, stack order, post-deploy steps, full teardown
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
-│   ├── guides/intelligent-prompt-routing.md ← Using a Bedrock prompt router as the model
+│   ├── guides/intelligent-prompt-routing.md ← Defining prompt routers and choosing one per use case
 │   ├── guides/testing.md            ← Unit and system tests: setup, how to run and debug them, what a change needs
 │   └── runbooks/                    ← Operational runbooks (15 topics)
 │

@@ -31,7 +31,7 @@ export interface FieldSpec {
   defaultOn?: boolean;
   /**
    * A choice the form offers that the registry doesn't store, such as using the
-   * standard models: worked out from the use case, and never sent.
+   * default models: worked out from the use case, and never sent.
    */
   formOnly?: (useCase: Partial<UseCase>) => FieldValue;
   /** For a number: the allowed range. */
@@ -101,7 +101,7 @@ export const FIELDS: FieldSpec[] = [
   // Model
   // Ticked, the use case sets no model of its own and follows the deployment's,
   // including changes made to them in AppConfig
-  { key: STANDARD_MODELS, label: 'Use the standard models', kind: 'checkbox', section: 'Model',
+  { key: STANDARD_MODELS, label: 'Use the default models', kind: 'checkbox', section: 'Model',
     runtimes: ANSWERING, defaultOn: true, formOnly: useCase => !useCase.modelId && !useCase.fallbackModelId },
   { key: 'modelId', label: 'Model', kind: 'text', section: 'Model', runtimes: ANSWERING, choices: 'models',
     hint: 'A Bedrock model or inference profile ID', shownWhen: values => values[STANDARD_MODELS] !== true },
@@ -113,8 +113,8 @@ export const FIELDS: FieldSpec[] = [
 
   // Knowledge
   { key: 'knowledgeIndexName', label: 'Index name', kind: 'text', section: 'Knowledge Base', runtimes: ANSWERING,
-    hint: 'Where documents are kept and searched. The use case ID if left empty; use cases that share documents '
-      + 'can share an index.' },
+    hint: 'Where documents are kept and searched. Choose another use case\'s index to answer from its documents '
+      + 'too, or Other… for a new one.' },
   { key: 'vectorStoreBackend', label: 'Vector store', kind: 'select', section: 'Knowledge Base', runtimes: ANSWERING,
     hint: 'One of the backends this deployment created',
     options: [['s3vectors', 'S3 Vectors'], ['bedrock-kb', 'Bedrock Knowledge Base']] },
