@@ -196,8 +196,9 @@ export default function UseCaseDocuments({ useCaseId, onBack, showToast }: Props
             <p className="page-subtitle">
               <span className="use-case-chip">{useCaseId}</span>
               {index && index.sharedWith.length > 0 && (
-                <span className="shared-index-tag" title={`Also searched by ${index.sharedWith.join(', ')}`}>
-                  Shared index: {index.name}
+                <span className="shared-index-tag"
+                  title={`The ${index.name} index, also searched by ${index.sharedWith.join(', ')}`}>
+                  Shared index
                 </span>
               )}
             </p>

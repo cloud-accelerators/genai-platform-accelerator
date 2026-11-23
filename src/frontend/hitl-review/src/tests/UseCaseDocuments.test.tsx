@@ -183,14 +183,15 @@ describe('UseCaseDocuments: a shared index', () => {
     const note = await screen.findByRole('note');
     expect(note).toHaveTextContent('searches the hr-assistant index, which hr-assistant, hr-policy-agent search too');
     // Tagged at the top, so it shows before reading the note
-    const tag = screen.getByText('Shared index: hr-assistant');
-    expect(tag).toHaveAttribute('title', 'Also searched by hr-assistant, hr-policy-agent');
+    // Says it's shared; which index, and who else searches it, on hover
+    const tag = screen.getByText('Shared index');
+    expect(tag).toHaveAttribute('title', 'The hr-assistant index, also searched by hr-assistant, hr-policy-agent');
   });
 
   it('says nothing for a use case on its own index', async () => {
     render(<UseCaseDocuments useCaseId="hr-assistant" onBack={vi.fn()} showToast={vi.fn()} />);
     await screen.findByText(/No documents yet/);
     expect(screen.queryByText(/index, which/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Shared index:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Shared index')).not.toBeInTheDocument();
   });
 });
