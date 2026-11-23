@@ -92,6 +92,10 @@ Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and star
 2. Every file in its folder is sent to ingestion again, and indexed in the new index.
 3. Its reviewed answers (approved, and not taken out of use) are written to the new index again.
 
+Only the use case's **own** documents move: the files in its own folder, listed on its Documents page. Documents other use cases uploaded to a shared index stay there with them. So a use case that searched another use case's documents and has none of its own, like the example HR Quick Answers, gets an empty index when it moves to its own: upload its documents on its Documents page afterwards. There's no separate "clean index" choice, because a use case's index always holds its own folder's documents; to start a use case afresh, delete its documents. In the admin console, **Index name** offers **Own index**, with how many documents of its own it has ("no documents yet" when none), and each other use case's index on the same vector store, with the use cases that search it. A name of your own can only be set through the API (`PUT /registry/{useCaseId}` with `knowledgeIndexName`), so a typo in the console can't create a new, empty index.
+
+**A golden dataset doesn't move with the index.** It belongs to the use case (`eval/<useCaseId>/`), and the nightly evaluation asks its questions of whatever index the use case searches now. After a change of index, the questions may be about documents the use case no longer finds, so its scores drop and the evaluation alert emails you: upload its documents, or update the dataset, before the next nightly run. The console says so when the use case has a dataset. Use cases sharing an index don't share a dataset either: to evaluate two of them on the same questions, download one's dataset and upload it to the other.
+
 Until ingestion finishes, the use case finds fewer documents than before. Moving to or from the Bedrock Knowledge Base works the same way: within the Knowledge Base, re-ingestion relabels each document; out of it, its metadata files are deleted and the Knowledge Base synced. A move that fails trips the `<appName>-knowledge-index-errors` alarm; the `<appName>-knowledge-index` log group says why, and saving the setting again starts the move again.
 
 **Indexes no use case uses.** Every day the `<appName>-knowledge-index` Lambda lists the indexes in the deployment's S3 Vectors bucket and OpenSearch Serverless collection and emails the alert topic about any that no registered use case uses, with the command to delete each (the `<appName>-orphaned-indexes` alarm fires too). They come from documents uploaded to a folder no use case is registered for, a deletion that failed, or an index changed before moves existed. Their passages stay searchable by any use case set to that index name, so register the use case, point a use case at it, or delete it. The default index and the Knowledge Base's own index are never reported. To check now, without emailing:
@@ -102,8 +106,6 @@ aws lambda invoke --function-name genai-accelerator-knowledge-index \
 ```
 
 **The shared default index**, `accelerator-knowledge`, is only used for requests without a `useCaseId` and for documents uploaded straight into `documents/` rather than a use case folder.
-
-**Changing a use case's index** doesn't move its documents. Upload them again under `documents/<useCaseId>/` so they're ingested into the new one.
 
 ---
 

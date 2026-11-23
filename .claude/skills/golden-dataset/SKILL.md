@@ -17,6 +17,10 @@ before telling the user what a score means.
 
 Golden dataset location: `s3://genai-accelerator-knowledge-{account}-{region}/eval/{useCaseId}/golden-dataset.jsonl`,
 one file per use case. There's no setting for it (`goldenDatasetS3Key` was removed).
+The dataset belongs to the use case, not its knowledge index: use cases sharing an
+index each need their own (copy one to compare them on the same questions), and it
+doesn't follow a change of `knowledgeIndexName`, so after one check its questions are
+still about documents the use case searches.
 
 ## JSONL format (one JSON object per line)
 

@@ -1,5 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react';
-import { getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults } from '../api';
+import {
+  getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults, listDocuments, getGoldenDataset,
+} from '../api';
 import { RUNTIMES, type Choice, type Choices, type PipelineStep, type UseCase } from '../types';
 import Lookup from './Lookup';
 import {
@@ -409,6 +411,9 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   const [stepChoices, setStepChoices] = useState<UseCase[]>([]);
   // Every registered or deregistered use case, so a new one's ID can be checked against them
   const [existing, setExisting] = useState<UseCase[]>([]);
+  // The use case's own documents (its Documents page), which move with it to another index
+  const [ownDocuments, setOwnDocuments] = useState<{ count: number; more: boolean } | null>(null);
+  const [hasDataset, setHasDataset] = useState(false);
   const [defaults, setDefaults] = useState<Defaults | undefined>();
   const [choices, setChoices] = useState<Choices>({});
   const [loading, setLoading] = useState(!isNew || copyFrom !== null);
@@ -429,6 +434,15 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
         setChoices(resources ?? {});
       })
       .catch(() => setStepChoices([]));
+    // What moves with a change of index: the use case's own documents, and whether a golden dataset asks about them
+    if (useCaseId !== null) {
+      listDocuments(useCaseId)
+        .then(page => setOwnDocuments({ count: page.documents.length, more: Boolean(page.nextToken) }))
+        .catch(() => setOwnDocuments(null));
+      getGoldenDataset(useCaseId)
+        .then(view => setHasDataset(Boolean(view.dataset)))
+        .catch(() => setHasDataset(false));
+    }
     const source = useCaseId ?? copyFrom;
     if (source === null) return;
     getUseCase(source)
@@ -545,9 +559,16 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   };
   // Saving another index or vector store moves the use case's documents (knowledge-index Lambda)
   const indexChanged = (key: string) => !isNew && String(form.values[key] ?? '') !== String(loaded.values[key] ?? '');
-  const moveNote = 'Saving moves this use case\'s own documents (those on its Documents page) and reviewed answers '
-    + 'to it: they\'re indexed again there within a few minutes, and the old index is deleted if no other use case '
-    + 'uses it. Documents other use cases uploaded stay with them.';
+  const moveNote = 'Saving moves only this use case\'s own documents (those on its Documents page) and reviewed '
+    + 'answers to the chosen index, indexed again there within a few minutes; the old index is deleted if no other use '
+    + 'case uses it. Documents other use cases uploaded stay with them, so Own index starts empty when this use case '
+    + 'has none of its own: upload them on its Documents page after saving.'
+    + (hasDataset ? ' The golden dataset still asks about the documents searched until now: upload documents or '
+      + 'update the dataset before the nightly evaluation, or the scores drop.' : '');
+  // What Own index holds: the use case's own documents, so none means an empty index
+  const ownDocumentsText = ownDocuments === null ? ''
+    : ownDocuments.count === 0 ? ', no documents yet'
+    : `, ${ownDocuments.count}${ownDocuments.more ? '+' : ''} document${ownDocuments.count === 1 && !ownDocuments.more ? '' : 's'}`;
   const chosenModel = String(form.values.modelId ?? '');
   const routerWarning = chosenModel.startsWith('prompt-router:')
     && !(runtime === 'simple-rag' && (choices.promptRouters ?? []).some(r => r.id === chosenModel))
@@ -882,9 +903,12 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                         && indexChanged(spec.key) ? moveNote : null}
                     resources={resourcesFor(spec)}
                     emptyLabel={spec.key === 'knowledgeIndexName'
-                      ? (ownIndex ? `Own index (${ownIndex})` : 'Own index, named after the ID') : undefined}
-                    missingLabel={spec.key === 'knowledgeIndexName' ? 'new index' : undefined}
-                    closed={Boolean(spec.choices && choices.closed?.includes(spec.choices))}
+                      ? (ownIndex ? `Own index (${ownIndex})${ownDocumentsText}` : 'Own index, named after the ID')
+                      : undefined}
+                    missingLabel={spec.key === 'knowledgeIndexName' ? 'no active use case uses this index' : undefined}
+                    // An index is one of the use cases' own, never typed: a typo would make a new, empty one
+                    closed={spec.key === 'knowledgeIndexName'
+                      || Boolean(spec.choices && choices.closed?.includes(spec.choices))}
                     onChange={value => setValue(spec.key, value)} />
                 ))}
               </FormSection>
