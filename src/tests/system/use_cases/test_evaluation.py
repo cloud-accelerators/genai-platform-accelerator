@@ -37,8 +37,16 @@ def _invoke(lam, function: str, payload: dict) -> dict:
 
 
 @pytest.fixture(scope="module")
-def evaluator(deployment) -> dict:
-    """The evaluation Lambda, its settings and a client, with hr-assistant's golden dataset in place."""
+def evaluator(deployment, request) -> dict:
+    """The evaluation Lambda, its settings and a client, with hr-assistant's golden dataset in place.
+
+    Uploads the sample documents itself: the example_use_cases marker only does
+    that before each test, after module fixtures such as evaluation have already
+    run, so on a fresh deployment the evaluation would find no documents to retrieve.
+    """
+    if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
+        pytest.skip("the UseCases stack isn't deployed")
+    request.getfixturevalue("example_documents")
     function = f"{deployment.names.prefix}-model-eval"
     lam = deployment.session.client("lambda", config=Config(read_timeout=900, retries={"max_attempts": 0}))
     settings = lam.get_function_configuration(FunctionName=function)["Environment"]["Variables"]
