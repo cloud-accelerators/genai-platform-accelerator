@@ -545,7 +545,8 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
       users.set(index, [...(users.get(index) ?? []), String(uc.displayName || uc.useCaseId)]);
     }
     const listed: Choice[] = [...users].sort(([a], [b]) => a.localeCompare(b))
-      .map(([index, names]) => ({ id: index, name: `${index} (searched by ${names.sort().join(', ')})` }));
+      // Just the name: the Documents page's Shared index tag says who searches it
+      .map(([index]) => ({ id: index, name: index }));
     // A named index no other use case uses yet, such as one typed earlier
     const saved = String(loaded.values.knowledgeIndexName ?? '');
     if (saved && saved !== ownIndex && !users.has(saved)) listed.unshift({ id: saved, name: saved });
@@ -903,7 +904,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                         && indexChanged(spec.key) ? moveNote : null}
                     resources={resourcesFor(spec)}
                     emptyLabel={spec.key === 'knowledgeIndexName'
-                      ? (ownIndex ? `Own index (${ownIndex})${ownDocumentsText}` : 'Own index, named after the ID')
+                      ? `Own index${ownDocumentsText}`
                       : undefined}
                     missingLabel={spec.key === 'knowledgeIndexName' ? 'no active use case uses this index' : undefined}
                     // An index is one of the use cases' own, never typed: a typo would make a new, empty one
