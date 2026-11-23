@@ -125,9 +125,12 @@ class ResourceNames:
         """The starts of the log groups the stacks and AgentCore create.
 
         AgentCore Runtime names allow no hyphens, so its log groups use underscores.
+        The managed-agent harness runs on a runtime AgentCore names
+        ``harness_<harness name>``, so its log groups start with ``harness_``.
         """
         underscored = self.prefix.replace("-", "_")
         return [
             f"/aws/lambda/{self.prefix}-", f"/aws/states/{self.prefix}-", f"/{self.prefix}/",
             f"/aws/bedrock-agentcore/runtimes/{underscored}_strands_agent-",
+            f"/aws/bedrock-agentcore/runtimes/harness_{underscored}_",
         ]
