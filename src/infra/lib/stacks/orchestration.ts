@@ -586,6 +586,25 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       new cdk.CfnOutput(this, "ExampleGatewayId", { value: exampleGateway.gatewayId });
     }
     const gatewayId = config.agentcoreGatewayId ?? exampleGateway?.gatewayId ?? "";
+    const gatewayArn = config.agentcoreGatewayId
+      ? `arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${config.agentcoreGatewayId}`
+      : exampleGateway?.gatewayArn ?? "";
+    // Agents call the Gateway signed in with their own role (IAM inbound authorization)
+    const grantGatewayInvoke = (role: iam.IRole) => {
+      if (exampleGateway) {
+        exampleGateway.grantInvoke(role);
+      } else if (config.agentcoreGatewayId) {
+        role.addToPrincipalPolicy(new iam.PolicyStatement({
+          sid: "AgentCoreGatewayInvoke",
+          effect: iam.Effect.ALLOW,
+          actions: [
+            "bedrock-agentcore:InvokeGateway",
+            "bedrock-agentcore:InvokeGatewayTool",
+          ],
+          resources: [gatewayArn, `${gatewayArn}/*`],
+        }));
+      }
+    };
 
     // The registry offers the Gateway's targets and the MCP servers as allowedTools
     // choices, and refuses names that aren't among them
@@ -644,24 +663,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "Strands agent on AgentCore Runtime - multi-step reasoning, tool-heavy workflows",
     });
 
-    // AgentCore Gateway IAM — grant when gateway ID is provided so the Runtime
-    // container can invoke tools registered in Gateway.
-    if (exampleGateway) {
-      exampleGateway.grantInvoke(agentcoreExecutionRole);
-    } else if (config.agentcoreGatewayId) {
-      agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
-        sid: "AgentCoreGatewayInvoke",
-        effect: iam.Effect.ALLOW,
-        actions: [
-          "bedrock-agentcore:InvokeGateway",
-          "bedrock-agentcore:InvokeGatewayTool",
-        ],
-        resources: [
-          `arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${config.agentcoreGatewayId}`,
-          `arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${config.agentcoreGatewayId}/*`,
-        ],
-      }));
-    }
+    // So the Runtime container can call the tools registered in the Gateway
+    grantGatewayInvoke(agentcoreExecutionRole);
 
     // ── AgentCore Harness: the managed-agent runtime (ADR-024) ───────────────
     // One harness for the whole deployment. agent-dispatcher sets the use case's
@@ -702,6 +705,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         resources: ["*"],
         conditions: { StringEquals: { "cloudwatch:namespace": "bedrock-agentcore" } },
       }));
+      // A use case's gateway:<target> tools, which the harness calls itself
+      grantGatewayInvoke(harnessRole);
       const inVpc = fo.vpc && fo.agentcoreSg && (config.agentcoreInVpc ?? true);
       managedAgentHarness = new agentcore.CfnHarness(this, "ManagedAgentHarness", {
         harnessName: names.underscored("managed_agent"),
@@ -928,6 +933,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn);
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_MAX_ITERATIONS", String(managedAgent.maxIterations));
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_TIMEOUT_SECONDS", String(managedAgent.timeoutSeconds));
+      agentDispatcherFn.addEnvironment("MANAGED_AGENT_GATEWAY_ARN", gatewayArn);
       agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "ManagedAgentHarness",
         // InvokeHarness is authorised as InvokeAgentRuntime on the harness

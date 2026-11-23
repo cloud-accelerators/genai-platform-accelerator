@@ -269,7 +269,7 @@ export function sectionNote(section: Section, runtime: Runtime, ownLambda: boole
     return "Dedicated agent Lambda: these settings are passed to the agent's code, and take effect only if that code uses them.";
   }
   if (runtime === 'managed-agent' && section === 'Knowledge Base') {
-    return 'The agent searches these documents with the platform\'s search tool. It takes no other tools.';
+    return 'The agent searches these documents with the platform\'s search tool.';
   }
   return null;
 }

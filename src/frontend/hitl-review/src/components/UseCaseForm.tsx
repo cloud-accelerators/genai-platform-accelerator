@@ -76,17 +76,23 @@ function fromUseCase(uc: Partial<UseCase>): FormState {
       : (uc.useCaseId ? 'everyone' : 'groups'),
     groups: (uc.allowedGroups ?? []).filter(g => g !== EVERY_CALLER).join(', '),
     accessSaved: Boolean(uc.allowedGroups),
-    // A new agent starts with no tools, so it gets one only when someone chooses it
+    // A new agent starts with no tools, so it gets one only when someone chooses it.
+    // A managed agent without allowedTools has none; it never had every tool.
     tools: uc.allowedTools ? (uc.allowedTools.includes(EVERY_TOOL) ? 'every' : 'chosen')
-      : (uc.useCaseId ? 'every' : 'chosen'),
+      : (uc.useCaseId && uc.runtime !== 'managed-agent' ? 'every' : 'chosen'),
     toolText: (uc.allowedTools ?? []).filter(t => t !== EVERY_TOOL).join(', '),
-    toolsSaved: Boolean(uc.allowedTools),
+    toolsSaved: Boolean(uc.allowedTools) || uc.runtime === 'managed-agent',
   };
 }
 
-/** Whether the form's use case is an agent in the shared Strands container, where allowedTools applies. */
+/** Whether the form's use case is an agent in the shared Strands container. */
 function inContainer(form: FormState): boolean {
   return form.basics.runtime === 'strands' && form.agentPlace === 'container';
+}
+
+/** Whether allowedTools applies: an agent in the shared container, or a managed agent (Gateway tools only). */
+function takesTools(form: FormState): boolean {
+  return inContainer(form) || form.basics.runtime === 'managed-agent';
 }
 
 const EMPTY = fromUseCase({});
@@ -105,7 +111,7 @@ function structured(form: FormState): Record<string, unknown> {
     }),
     ...(form.basics.runtime === 'pipeline' && { pipeline: form.steps }),
     allowedGroups: form.access === 'everyone' ? [EVERY_CALLER] : tagList(form.groups),
-    ...(inContainer(form) && { allowedTools: form.tools === 'every' ? [EVERY_TOOL] : tagList(form.toolText) }),
+    ...(takesTools(form) && { allowedTools: form.tools === 'every' ? [EVERY_TOOL] : tagList(form.toolText) }),
   };
 }
 
@@ -178,10 +184,17 @@ function problem(form: FormState, existing: UseCase[] = []): Issue | null {
   if (form.access === 'groups' && tagList(form.groups).includes(EVERY_CALLER)) {
     return { message: `"${EVERY_CALLER}" isn't a group name: choose All signed-in users instead.`, target: 'uc-groups' };
   }
-  if (inContainer(form) && form.tools === 'chosen') {
+  if (takesTools(form) && form.tools === 'chosen') {
     const entries = tagList(form.toolText);
     if (entries.includes(EVERY_TOOL)) {
       return { message: `"${EVERY_TOOL}" isn't a tool source: choose All tools instead.`, target: 'uc-tools' };
+    }
+    if (form.basics.runtime === 'managed-agent') {
+      const odd = entries.find(t => !/^gateway:.+/.test(t));
+      if (odd) {
+        return { message: `"${odd}" isn't a Gateway target: a managed agent can use gateway:<target name> only.`,
+          target: 'uc-tools' };
+      }
     }
     const odd = entries.find(t => !/^(gateway|mcp):.+/.test(t));
     if (odd) {
@@ -491,12 +504,67 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   }
 
   const chosenTools = tagList(form.toolText);
+  const managed = form.basics.runtime === 'managed-agent';
+  // A managed agent can use Gateway targets only, not MCP servers
+  const sources = (choices.toolSources ?? []).filter(c => !managed || c.id.startsWith('gateway:'));
   // The deployment's tool sources, and any saved one it no longer has, so it can be unticked
   const toolOptions: Choice[] = [
-    ...(choices.toolSources ?? []),
-    ...chosenTools.filter(t => !(choices.toolSources ?? []).some(c => c.id === t))
+    ...sources,
+    ...chosenTools.filter(t => !sources.some(c => c.id === t))
       .map(t => ({ id: t, name: `${t} (not found in this deployment)` })),
   ];
+  const toolSummary = form.tools === 'every' ? 'all tools'
+    : `${chosenTools.length || 'no'} tool source${chosenTools.length === 1 ? '' : 's'}`;
+
+  const toolsFieldset = (
+    <fieldset className="form-group" aria-label="Tools">
+      <legend>Tools</legend>
+      {!isNew && !form.toolsSaved && !managed && (
+        <p className="section-note">
+          Registered before tools were recorded, so all tools are available. Saving records the choice.
+        </p>
+      )}
+      <label className="choice">
+        <input type="radio" name="tools" checked={form.tools === 'every'} disabled={saving}
+          onChange={() => setForm(f => ({ ...f, tools: 'every' }))} />
+        {managed ? 'All Gateway tools' : 'All tools'} (including ones added later)
+      </label>
+      <label className="choice">
+        <input type="radio" name="tools" checked={form.tools === 'chosen'} disabled={saving}
+          onChange={() => setForm(f => ({ ...f, tools: 'chosen' }))} />
+        Selected tools
+      </label>
+      {form.tools === 'chosen' && (choices.toolSources ? (
+        <>
+          {toolOptions.map(option => (
+            <label className="choice" key={option.id}>
+              <input type="checkbox" checked={chosenTools.includes(option.id)} disabled={saving}
+                onChange={() => toggleTool(option.id)} />
+              {option.name}{option.description ? ` — ${option.description}` : ''}
+            </label>
+          ))}
+          {toolOptions.length === 0 && (
+            <p className="section-note">
+              {managed ? 'The deployment has no Gateway targets.' : 'The deployment has no Gateway targets or MCP servers.'}
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <input id="uc-tools" aria-label="Tools" value={form.toolText} disabled={saving}
+            onChange={e => setForm(f => ({ ...f, toolText: e.target.value }))} />
+          <p className="section-note">
+            Separated by commas, such as gateway:office-hours{managed ? '' : ', mcp:jira'}
+          </p>
+        </>
+      ))}
+      <FieldError issue={issue} id="uc-tools" />
+      <p className="section-note">
+        Knowledge Base search is always available. Select none for an agent that answers only from
+        documents or the model's own knowledge.{managed ? ' A managed agent can\'t use MCP servers yet.' : ''}
+      </p>
+    </fieldset>
+  );
 
   function toggleTool(id: string) {
     setForm(f => {
@@ -796,53 +864,13 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                 <FieldError issue={issue} id="uc-agent-function" />
               </fieldset>
 
-              {inContainer(form) && (
-                <fieldset className="form-group" aria-label="Tools">
-                  <legend>Tools</legend>
-                  {!isNew && !form.toolsSaved && (
-                    <p className="section-note">
-                      Registered before tools were recorded, so all tools are available. Saving records the choice.
-                    </p>
-                  )}
-                  <label className="choice">
-                    <input type="radio" name="tools" checked={form.tools === 'every'} disabled={saving}
-                      onChange={() => setForm(f => ({ ...f, tools: 'every' }))} />
-                    All tools (including ones added later)
-                  </label>
-                  <label className="choice">
-                    <input type="radio" name="tools" checked={form.tools === 'chosen'} disabled={saving}
-                      onChange={() => setForm(f => ({ ...f, tools: 'chosen' }))} />
-                    Selected tools
-                  </label>
-                  {form.tools === 'chosen' && (choices.toolSources ? (
-                    <>
-                      {toolOptions.map(option => (
-                        <label className="choice" key={option.id}>
-                          <input type="checkbox" checked={chosenTools.includes(option.id)} disabled={saving}
-                            onChange={() => toggleTool(option.id)} />
-                          {option.name}{option.description ? ` — ${option.description}` : ''}
-                        </label>
-                      ))}
-                      {toolOptions.length === 0 && (
-                        <p className="section-note">The deployment has no Gateway targets or MCP servers.</p>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <input id="uc-tools" aria-label="Tools" value={form.toolText} disabled={saving}
-                        onChange={e => setForm(f => ({ ...f, toolText: e.target.value }))} />
-                      <p className="section-note">
-                        Separated by commas, such as gateway:office-hours, mcp:jira
-                      </p>
-                    </>
-                  ))}
-                  <FieldError issue={issue} id="uc-tools" />
-                  <p className="section-note">
-                    Knowledge Base search is always available. Select none for an agent that answers only from
-                    documents or the model's own knowledge.
-                  </p>
-                </fieldset>
-              )}
+              {inContainer(form) && toolsFieldset}
+            </FormSection>
+          )}
+
+          {managed && (
+            <FormSection {...fold('Tools', toolSummary.charAt(0).toUpperCase() + toolSummary.slice(1))}>
+              {toolsFieldset}
             </FormSection>
           )}
 

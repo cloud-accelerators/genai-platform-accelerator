@@ -267,12 +267,90 @@ def test_event_stream_client_error_is_folded(ma):
     assert exc.value.fails_over
 
 
-# ── Unsupported tools ─────────────────────────────────────────────────────────
+# ── Gateway and MCP tools ─────────────────────────────────────────────────────
 
-def test_mcp_and_gateway_tools_refused(ma, monkeypatch):
+GATEWAY = "arn:aws:bedrock-agentcore:eu-west-2:123456789012:gateway/example-gw"
+
+
+def gateway_answer_stream(answer="Open 06:10 to 22:50.", tool_id="g1"):
+    """One stream in which the harness runs a Gateway tool itself, then answers."""
+    return [{"messageStart": {"role": "assistant"}},
+            {"contentBlockStart": {"contentBlockIndex": 0, "start": {"toolUse": {
+                "toolUseId": tool_id, "name": "office-hours___get_office_hours"}}}},
+            {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"toolUse": {"input": '{"office": "it"}'}}}},
+            {"messageStop": {"stopReason": "tool_use"}},
+            {"messageStart": {"role": "user"}},
+            {"contentBlockStart": {"contentBlockIndex": 0, "start": {"toolResult": {
+                "toolUseId": tool_id, "status": "success"}}}},
+            {"messageStop": {"stopReason": "tool_result"}},
+            *answer_stream(answer)]
+
+
+def mixed_tool_stream():
+    """The model calls search_documents and a Gateway tool together."""
+    stream = tool_stream()
+    gateway_call = [{"contentBlockStart": {"contentBlockIndex": 2, "start": {"toolUse": {
+                        "toolUseId": "g1", "name": "office-hours___get_office_hours"}}}},
+                    {"contentBlockStop": {"contentBlockIndex": 2}}]
+    return stream[:6] + gateway_call + stream[6:]
+
+
+@pytest.mark.parametrize(("allowed", "patterns"), [
+    (["gateway:office-hours"], ["@gateway/office-hours___*"]),
+    (["gateway:office-hours", "gateway:hr-records"], ["@gateway/office-hours___*", "@gateway/hr-records___*"]),
+    (["*"], ["@gateway"]),
+])
+def test_gateway_tools_offered_through_the_gateway(ma, monkeypatch, allowed, patterns):
+    monkeypatch.setenv("MANAGED_AGENT_GATEWAY_ARN", GATEWAY)
+    fake = _use(ma, monkeypatch, [answer_stream()])
+    ma.run(_event(useCaseConfig={"useCaseId": "it-desk", "allowedTools": allowed}))
+    call = fake.invokes[0]
+    assert call["allowedTools"] == ["@search_documents", *patterns]
+    assert call["tools"][1] == {"type": "agentcore_gateway", "name": "gateway", "config": {
+        "agentCoreGateway": {"gatewayArn": GATEWAY, "outboundAuth": {"awsIam": {}}}}}
+
+
+def test_no_gateway_tool_without_gateway_entries(ma, monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_GATEWAY_ARN", GATEWAY)
+    fake = _use(ma, monkeypatch, [answer_stream()])
+    ma.run(_event(useCaseConfig={"useCaseId": "hr-agent", "allowedTools": []}))
+    assert [t["name"] for t in fake.invokes[0]["tools"]] == ["search_documents"]
+    assert fake.invokes[0]["allowedTools"] == ["@search_documents"]
+
+
+def test_gateway_tool_run_by_harness_is_a_step(ma, monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_GATEWAY_ARN", GATEWAY)
+    fake = _use(ma, monkeypatch, [gateway_answer_stream()])
+    result = ma.run(_event(useCaseConfig={"allowedTools": ["gateway:office-hours"]}))
+    assert result["answer"] == "Open 06:10 to 22:50."
+    assert result["steps"] == [{"tool": "office-hours___get_office_hours", "input": {"office": "it"}}]
+    assert len(fake.invokes) == 1
+
+
+def test_only_search_answered_when_called_with_a_gateway_tool(ma, monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_GATEWAY_ARN", GATEWAY)
+    fake = _use(ma, monkeypatch, [mixed_tool_stream(), answer_stream("Both.")])
+    result = ma.run(_event(useCaseConfig={"allowedTools": ["gateway:office-hours"]}))
+    assert result["answer"] == "Both."
+    content = fake.invokes[1]["messages"][0]["content"]
+    assert [c["toolResult"]["toolUseId"] for c in content] == ["t1"]
+    assert [s["tool"] for s in result["steps"]] == ["search_documents", "office-hours___get_office_hours"]
+    assert result["sources"] == ["hr-policy.txt"]
+
+
+def test_gateway_tools_without_a_gateway_fail(ma, monkeypatch):
+    monkeypatch.delenv("MANAGED_AGENT_GATEWAY_ARN", raising=False)
+    fake = _use(ma, monkeypatch, [])
+    result = ma.run(_event(useCaseConfig={"allowedTools": ["gateway:office-hours"]}))
+    assert "no AgentCore Gateway for these tools: gateway:office-hours" in result["error"]
+    assert fake.invokes == []
+
+
+def test_mcp_tools_refused(ma, monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_GATEWAY_ARN", GATEWAY)
     fake = _use(ma, monkeypatch, [])
     result = ma.run(_event(useCaseConfig={"allowedTools": ["mcp:github", "gateway:office-hours"]}))
-    assert "mcp:github, gateway:office-hours" in result["error"]
+    assert result["error"].endswith("these tools yet: mcp:github")
     assert fake.invokes == []
 
 

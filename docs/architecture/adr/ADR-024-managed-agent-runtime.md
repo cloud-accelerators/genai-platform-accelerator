@@ -70,7 +70,7 @@ Every call sets `allowedTools` explicitly: `@search_documents` plus the use case
 
 A use case names its other tools in `allowedTools`, as for the shared Strands container:
 
-- `gateway:<target>`: a target of the deployment's AgentCore Gateway, passed as an `agentcore_gateway` tool with IAM outbound auth
+- `gateway:<target>`: a target of the deployment's AgentCore Gateway. The Gateway is passed as one `agentcore_gateway` tool named `gateway`, with IAM outbound auth, and each target becomes `@gateway/<target>___*` in `allowedTools`. `["*"]` becomes `@gateway`, every tool on the Gateway
 - `mcp:<server>`: not supported at first. The Strands container's MCP servers are container settings with secrets in headers, and passing those on every call isn't designed yet.
 
 The AgentCore browser and code interpreter aren't offered. They can be added later as tools a use case opts into.
@@ -101,7 +101,7 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 
 The runtime is built and checked on dev in eu-west-2 with the public network (20&#8209;11&#8209;2026). Three things differ from the design or were found on the way:
 
-- **Gateway tools aren't offered yet.** The registry refuses `gateway:` entries for a `managed-agent` use case, as it does `mcp:` ones, until the naming of a Gateway target's tools in `allowedTools` is tested.
+- **Gateway tools came after the first build.** The registry refused `gateway:` entries until their naming was tested on dev (23&#8209;11&#8209;2026, eu-west-1): the model sees a target's tools as `<target>___<tool>`, `@gateway/<target>___*` allows one target's tools, and a target the Gateway doesn't have leaves the agent without them rather than failing. The harness runs Gateway tools itself within the stream. When the model calls one together with `search_documents`, the harness stops with `tool_use` and returns both calls; the adapter answers only `search_documents`, and the harness runs the Gateway tool on the next call. A target name can be at most 51 characters, so its pattern fits the 64 that `allowedTools` allows.
 - **agent-dispatcher bundles its own boto3.** The Lambda runtime's is too old for `InvokeHarness`'s `runtimeUserId` and the model's `additionalParams`, which carry the guardrail.
 - **Permissions:** `InvokeHarness` is authorised as `bedrock-agentcore:InvokeAgentRuntime` on the harness, and `StopRuntimeSession` against the runtime's endpoint (`runtime-endpoint/DEFAULT`).
 
@@ -122,7 +122,7 @@ Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU
 - A cold start of about 6 seconds on every request.
 - Each request also bills a microVM for its length, which no token budget counts. The cost per request isn't measured yet. Before the build merges, about 20 requests on dev are measured from AgentCore's CPU and memory usage metrics, and the result goes in the [running costs](../../running-costs.md). If it isn't well below the model's cost per request, the session's memory limits and alternative B are revisited before going further.
 - Orchestration deploys take longer the first time: about 4 minutes for the harness, 9 in a VPC.
-- AgentCore Harness is new. Its stop reasons already include one boto3 doesn't list, and the naming of an inline tool in `allowedTools` is found by testing, not documented. The adapter's tests and a system test pin the behaviour this ADR relies on.
+- AgentCore Harness is new. Its stop reasons already include one boto3 doesn't list, and the naming of inline and Gateway tools in `allowedTools` is found by testing, not documented. The adapter's tests and a system test pin the behaviour this ADR relies on.
 - In a VPC, the harness needs egress (a NAT) like the Strands runtime. A deployment with no internet egress (FR-75) can't use it yet.
 
 **Not decided here:**

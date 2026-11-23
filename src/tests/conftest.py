@@ -403,13 +403,17 @@ def delete_document(deployment: Deployment, key: str) -> None:
 
 
 # The example use cases' document folders, and the sample document the example use cases guide (docs/examples/README.md) uploads to each
-EXAMPLE_DOCUMENT_FOLDERS = ["hr-assistant", "research-assistant"]
-SAMPLE_DOCUMENT = REPO / "docs" / "examples" / "sample-documents" / "hr-policy.txt"
+SAMPLE_DOCUMENTS = REPO / "docs" / "examples" / "sample-documents"
+SAMPLE_DOCUMENT = SAMPLE_DOCUMENTS / "hr-policy.txt"
+EXAMPLE_DOCUMENTS = {"hr-assistant": SAMPLE_DOCUMENT, "research-assistant": SAMPLE_DOCUMENT,
+                     "it-service-desk": SAMPLE_DOCUMENTS / "it-service-desk.txt"}
+# The examples left out of a deployment without the managed-agent harness
+MANAGED_AGENT_EXAMPLES = {"it-service-desk"}
 
 
 @pytest.fixture(scope="session")
 def example_documents(deployment: Deployment) -> None:
-    """Upload the sample HR policy to each example use case folder that's empty, as the example use cases guide does.
+    """Upload its sample document to each example use case folder that's empty, as the example use cases guide does.
 
     A folder that already holds documents is left alone, so your own
     documents are never replaced. What this uploads is kept after the run,
@@ -417,15 +421,17 @@ def example_documents(deployment: Deployment) -> None:
     """
     s3 = deployment.session.client("s3")
     bucket = deployment.outputs["KnowledgeBucketName"]
-    empty = [f for f in EXAMPLE_DOCUMENT_FOLDERS
+    folders = [f for f in EXAMPLE_DOCUMENTS
+               if f not in MANAGED_AGENT_EXAMPLES or deployment.config.get("managedAgentRuntime") is not False]
+    empty = [f for f in folders
              if not s3.list_objects_v2(Bucket=bucket, Prefix=f"documents/{f}/", MaxKeys=1).get("KeyCount")]
     if not empty:
         return
-    files = {f: (SAMPLE_DOCUMENT, f"documents/{f}/{SAMPLE_DOCUMENT.name}") for f in empty}
+    files = {f: (EXAMPLE_DOCUMENTS[f], f"documents/{f}/{EXAMPLE_DOCUMENTS[f].name}") for f in empty}
     records = _upload_and_ingest(deployment, files)
     not_ingested = {f: records.get(f, {}).get("status", "still ingesting") for f in empty
                     if records.get(f, {}).get("status") != "COMPLETE"}
-    assert not not_ingested, f"the sample document didn't ingest for the example use cases: {not_ingested}"
+    assert not not_ingested, f"the sample documents didn't ingest for the example use cases: {not_ingested}"
 
 
 # ── Skipping what a deployment doesn't have ───────────────────────────────────

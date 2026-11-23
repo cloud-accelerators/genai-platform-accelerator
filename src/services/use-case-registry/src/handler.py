@@ -27,7 +27,8 @@ ask: the others aren't listed, and fetching one is 404, as if it didn't exist.
 
 An agent in the shared Strands container also says which tools it may use in
 allowedTools, in the same way: "gateway:<target>" and "mcp:<server>" entries,
-["*"] for every tool or [] for none. Names must exist when they're saved.
+["*"] for every tool or [] for none. Names must exist when they're saved. A
+managed-agent use case takes the same entries apart from "mcp:" ones.
 
 Use-case schema stored in DynamoDB:
   {
@@ -133,8 +134,10 @@ VALID_RUNTIMES = {"simple-rag", "strands", "pipeline", "managed-agent"}
 MANAGED_AGENT = "managed-agent"
 _MANAGED_AGENT_OFF = ("runtime managed-agent isn't available in this deployment: "
                       "managedAgentRuntime is off")
-_MANAGED_AGENT_TOOLS = ("allowedTools must be empty for a managed-agent use case: its agent searches "
-                        "the use case's documents, and Gateway and MCP tools aren't supported for it yet")
+_MANAGED_AGENT_MCP = ("a managed-agent use case can't use MCP servers yet: allowedTools may name "
+                      "Gateway targets (gateway:<target name>), [\"*\"] for every Gateway tool, or [] for none")
+# The harness allows a target's tools as "@gateway/<target>___*", at most 64 characters
+_MAX_MANAGED_AGENT_TARGET = 64 - len("@gateway/___*")
 
 CHUNK_STRATEGIES = ("fixed", "semantic", "hierarchical")
 
@@ -226,8 +229,13 @@ def managed_agent_problem(use_case: dict) -> str | None:
         return None
     if os.environ.get("MANAGED_AGENT_RUNTIME") != "true":
         return _MANAGED_AGENT_OFF
-    if use_case.get("allowedTools"):
-        return _MANAGED_AGENT_TOOLS
+    allowed = use_case.get("allowedTools") or []
+    if any(t.startswith("mcp:") for t in allowed):
+        return _MANAGED_AGENT_MCP
+    too_long = [t for t in allowed if t.startswith("gateway:") and len(t) - len("gateway:") > _MAX_MANAGED_AGENT_TARGET]
+    if too_long:
+        return (f"a managed-agent use case can use Gateway targets with names of up to "
+                f"{_MAX_MANAGED_AGENT_TARGET} characters, not {', '.join(too_long)}")
     return None
 
 
@@ -895,7 +903,7 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
             err = "pipeline must be a non-empty list of {stepId, useCaseId, description}"
         else:
             err = _validate_step_shape(steps, use_case_id) or _check_steps_registered(steps)
-    # Before the tool names are checked, so a managed-agent use case is told it takes no tools
+    # Before the tool names are checked, so a managed-agent use case is told it takes no MCP servers
     if not err and ("runtime" in body or "allowedTools" in body):
         err = _managed_agent_after(use_case_id, body)
     if not err and "allowedTools" in given:

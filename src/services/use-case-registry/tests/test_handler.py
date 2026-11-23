@@ -1245,26 +1245,41 @@ def test_managed_agent_is_refused_when_not_deployed(monkeypatch):
     assert "managedAgentRuntime is off" in result["error"]
 
 
-@pytest.mark.parametrize("allowed", [["*"], ["gateway:office-hours"], ["mcp:jira"]])
-def test_managed_agent_refuses_tools(monkeypatch, allowed):
+def test_managed_agent_refuses_mcp_servers(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
     _registry(monkeypatch)
-    result = _post({**MANAGED, "allowedTools": allowed})
+    result = _post({**MANAGED, "allowedTools": ["gateway:office-hours", "mcp:jira"]})
     assert result["status"] == 400
-    assert "allowedTools must be empty for a managed-agent use case" in result["error"]
+    assert "can't use MCP servers yet" in result["error"]
 
 
-def test_managed_agent_with_empty_tools_is_registered(monkeypatch):
+@pytest.mark.parametrize("allowed", [[], ["*"], ["gateway:office-hours"]])
+def test_managed_agent_takes_gateway_tools(monkeypatch, allowed):
     monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
     _registry(monkeypatch)
-    assert _post({**MANAGED, "allowedTools": []})["status"] == 201
+    assert _post({**MANAGED, "allowedTools": allowed})["status"] == 201
+
+
+def test_managed_agent_gateway_target_must_exist(monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
+    _registry(monkeypatch)
+    result = _post({**MANAGED, "allowedTools": ["gateway:payroll"]})
+    assert result["status"] == 400
+    assert "gateway:payroll, which this deployment doesn't have" in result["error"]
+
+
+def test_managed_agent_refuses_a_target_name_too_long_for_the_harness(monkeypatch):
+    import handler
+    monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
+    assert handler.managed_agent_problem({**MANAGED, "allowedTools": ["gateway:" + "t" * 51]}) is None
+    assert "up to 51 characters" in handler.managed_agent_problem({**MANAGED, "allowedTools": ["gateway:" + "t" * 52]})
 
 
 def test_switching_to_managed_agent_checks_the_stored_tools(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
-    _registry(monkeypatch, {**AGENT, "allowedTools": ["gateway:office-hours"]})
-    assert "allowedTools must be empty" in _put({"runtime": "managed-agent"})["error"]
-    assert _put({"runtime": "managed-agent", "allowedTools": []})["status"] == 200
+    _registry(monkeypatch, {**AGENT, "allowedTools": ["mcp:jira"]})
+    assert "can't use MCP servers yet" in _put({"runtime": "managed-agent"})["error"]
+    assert _put({"runtime": "managed-agent", "allowedTools": ["gateway:office-hours"]})["status"] == 200
 
 
 def test_switching_to_managed_agent_refused_when_not_deployed(monkeypatch):

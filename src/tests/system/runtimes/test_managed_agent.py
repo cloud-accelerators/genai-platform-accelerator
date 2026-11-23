@@ -1,5 +1,6 @@
-"""The managed-agent runtime on AgentCore Harness answers from the use case's documents, returns its passages, follows up from the conversation, and takes no tools."""
+"""The managed-agent runtime on AgentCore Harness answers from the use case's documents, returns its passages, follows up from the conversation, and uses Gateway tools only when allowed them."""
 
+import re
 import uuid
 
 import pytest
@@ -7,6 +8,7 @@ from clean_up_system_test import SystemTestCleanUp
 
 AGENT = "system-test-managed-agent"
 CHAT = "system-test-managed-agent-chat"
+GATEWAY = "system-test-managed-agent-gateway"
 
 USE_CASES = [
     {"useCaseId": AGENT, "displayName": "System test (managed agent)", "runtime": "managed-agent",
@@ -17,7 +19,16 @@ USE_CASES = [
      "allowedGroups": ["*"], "enableLlmJudge": False, "enableSemanticCache": False,
      "systemPrompt": "You are a helpful assistant. Answer in one short sentence, from the conversation. "
                      "Don't search the documents."},
+    {"useCaseId": GATEWAY, "displayName": "System test (managed agent with a Gateway tool)",
+     "runtime": "managed-agent", "allowedGroups": ["*"], "enableLlmJudge": False, "enableSemanticCache": False,
+     "allowedTools": ["gateway:office-hours"],
+     "systemPrompt": "Answer questions about opening hours with the get_office_hours tool. Answer briefly."},
 ]
+
+
+def _has_gateway_hours(answer: str) -> bool:
+    """The HR helpdesk hours the example Gateway's tool returns, which the model can't know."""
+    return bool(re.search(r"0?7[:.]45", answer) and re.search(r"16[:.]15|4[:.]15", answer))
 
 
 @pytest.fixture(scope="module")
@@ -25,16 +36,18 @@ def managed_agent_use_cases(request, deployment, api, test_use_cases, test_docum
     """Register the managed-agent test use cases; delete them and their data afterwards unless --keep."""
     if deployment.config.get("managedAgentRuntime") is False:
         pytest.skip("this deployment has no managed-agent runtime (managedAgentRuntime: false)")
-    for use_case in USE_CASES:
+    # The Gateway use case names a target only the example Gateway has
+    use_cases = [u for u in USE_CASES if u["useCaseId"] != GATEWAY or deployment.config.get("exampleGateway")]
+    for use_case in use_cases:
         status, body = api.call("POST", "/registry", use_case)
         if status == 409:   # already registered: bring it up to this definition
             fields = {k: v for k, v in use_case.items() if k != "useCaseId"}
             status, body = api.call("PUT", f"/registry/{use_case['useCaseId']}", fields)
         assert status in (200, 201), f"registering {use_case['useCaseId']}: HTTP {status} {body}"
-    yield [u["useCaseId"] for u in USE_CASES]
+    yield [u["useCaseId"] for u in use_cases]
     if not request.config.getoption("--keep"):
         SystemTestCleanUp(deployment.config["region"], deployment.names.account, deployment.config,
-                          dry_run=False, use_cases=[u["useCaseId"] for u in USE_CASES],
+                          dry_run=False, use_cases=[u["useCaseId"] for u in use_cases],
                           test_users=[test_user_id]).run()
 
 
@@ -57,8 +70,27 @@ def test_managed_agent_follows_up_from_the_conversation(api, managed_agent_use_c
     assert "heron-42" in second["answer"].lower(), second["answer"]
 
 
-@pytest.mark.parametrize("tools", [["*"], ["mcp:anything"], ["gateway:office-hours"]])
-def test_managed_agent_takes_no_tools(api, managed_agent_use_cases, tools):
-    status, body = api.call("PUT", f"/registry/{AGENT}", {"allowedTools": tools})
+def test_managed_agent_refuses_mcp_servers(api, managed_agent_use_cases):
+    status, body = api.call("PUT", f"/registry/{AGENT}", {"allowedTools": ["mcp:anything"]})
     assert status == 400, body
-    assert "allowedTools must be empty" in body.get("error", ""), body
+    assert "can't use MCP servers yet" in body.get("error", ""), body
+
+
+@pytest.mark.example_gateway
+def test_managed_agent_answers_with_a_gateway_tool(api, managed_agent_use_cases):
+    # The harness calls the example Gateway's get_office_hours itself; its hours
+    # are ones the model can't know, so an answer with them came from the tool
+    result = api.ask(GATEWAY, "When is the HR helpdesk open?")
+    assert result["status"] == "COMPLETED", result
+    assert _has_gateway_hours(result["answer"]), (
+        f"the answer doesn't have the hours the Gateway tool returns (Monday to Thursday, 07:45 to 16:15); "
+        f"check agent-dispatcher's log for the harness call: {result['answer']}")
+
+
+@pytest.mark.example_gateway
+def test_managed_agent_not_allowed_the_tool_cant_use_it(api, managed_agent_use_cases):
+    # AGENT has no allowedTools, so the harness is given only its document search
+    result = api.ask(AGENT, "When is the HR helpdesk open? Use any tool you have.")
+    assert result["status"] == "COMPLETED", result
+    assert not _has_gateway_hours(result["answer"]), (
+        f"a managed agent without allowedTools answered with the Gateway tool's hours: {result['answer']}")

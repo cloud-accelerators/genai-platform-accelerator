@@ -1306,6 +1306,28 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
     t.hasResourceProperties('AWS::BedrockAgentCore::Harness', { MaxIterations: 5, TimeoutSeconds: 120 });
     expect(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_TIMEOUT_SECONDS).toBe('120');
   });
+
+  const harnessPolicies = (t: Template) => JSON.stringify(Object.values(t.findResources('AWS::IAM::Policy'))
+    .filter(p => JSON.stringify(p.Properties.Roles).includes('ManagedAgentHarnessRole')));
+
+  it('lets the harness call the example Gateway, and tells agent-dispatcher which it is', () => {
+    const t = build({ exampleGateway: true });
+    expect(harnessPolicies(t)).toContain('bedrock-agentcore:InvokeGateway');
+    expect(JSON.stringify(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_GATEWAY_ARN))
+      .toContain('ExampleGateway');
+  });
+
+  it('lets the harness call a Gateway of your own', () => {
+    const t = build({ agentcoreGatewayId: 'tools-abc123' });
+    expect(harnessPolicies(t)).toContain('gateway/tools-abc123');
+    expect(JSON.stringify(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_GATEWAY_ARN))
+      .toContain('gateway/tools-abc123');
+  });
+
+  it('gives the harness no Gateway without one', () => {
+    expect(harnessPolicies(template)).not.toContain('InvokeGateway');
+    expect(fnEnv(template, 'accelerator-agent-dispatcher').MANAGED_AGENT_GATEWAY_ARN).toBe('');
+  });
 });
 
 describe('prompt routers (ADR-016)', () => {

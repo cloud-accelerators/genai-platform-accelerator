@@ -164,7 +164,7 @@ runtime-router → SFN StartExecution → 202
 | | `managed-agent` | `strands` |
 |---|---|---|
 | **What you write** | Settings only | Settings, or your own agent code in a Lambda |
-| **Tools** | Searching the use case's documents only. Gateway and MCP tools aren't supported yet, so `allowedTools` must be empty | Document search, plus the deployment's Gateway targets and MCP servers that `allowedTools` names, or your own Python tools |
+| **Tools** | Document search, plus the deployment's AgentCore Gateway targets that `allowedTools` names, which the harness calls itself. MCP servers aren't supported yet | Document search, plus the deployment's Gateway targets and MCP servers that `allowedTools` names, or your own Python tools |
 | **Where it runs** | AgentCore Harness, managed by AWS. Each request gets a new session, stopped when it ends | The shared Strands container on AgentCore Runtime, or your own Lambda |
 | **Typical latency** | About 6 s of start-up, plus the agent's turns | 10–120 s |
 | **History and memory** | The conversation's earlier turns and the user's long-term memories, sent by the platform; the harness keeps neither | The same, read by the container |
@@ -172,7 +172,7 @@ runtime-router → SFN StartExecution → 202
 | **LLM judge** | Can be on, since it returns the passages it used; agents usually turn it off, as the example does | Can be on; agents usually turn it off |
 | **Deployment setting** | `managedAgentRuntime` (default `true`); set `false` in a Region without AgentCore Harness | Always deployed |
 
-**Example:** the optional UseCases stack registers `hr-policy-agent`, which answers HR questions from the sample HR policy.
+**Examples:** the optional UseCases stack registers `hr-policy-agent`, which answers HR questions from the sample HR policy, and `it-service-desk`, which answers from a sample IT service desk guide and, with `exampleGateway: true`, gets the desk's opening hours from a Gateway tool: the kind of agent once built on Bedrock Agents.
 
 ---
 

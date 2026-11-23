@@ -222,11 +222,11 @@ describe('UseCaseForm: runtimes, steps and chat listing', () => {
     newForm();
     fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'managed-agent' } });
     expect(screen.queryByLabelText(/shared strands container/i)).toBeNull();
-    expect(screen.queryByLabelText(/^tools/i)).toBeNull();
+    expect(screen.getByLabelText(/^selected tools$/i)).toBeChecked();
     expect(screen.getByText(/searches these documents with the platform's search tool/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
-      { useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'managed-agent' }));
+      { useCaseId: 'new-one', allowedGroups: ['*'], runtime: 'managed-agent', allowedTools: [] }));
   });
 
   it('moves an agent from its own Lambda to the shared container', async () => {
@@ -739,6 +739,37 @@ describe('Tools an agent may use', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('general-assistant',
       { displayName: 'General', allowedTools: ['*'] }));
+  });
+
+  it('offers a managed agent the Gateway targets only', async () => {
+    await newAgent();
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: 'managed-agent' } });
+    expect(screen.queryByLabelText(/MCP: jira/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/all gateway tools \(including/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Gateway: office-hours/));
+    fireEvent.click(screen.getByRole('button', { name: 'Register' }));
+    await waitFor(() => expect(createUseCase).toHaveBeenCalledWith(
+      { useCaseId: 'new-agent', allowedGroups: ['*'], runtime: 'managed-agent',
+        allowedTools: ['gateway:office-hours'] }));
+  });
+
+  it('shows a managed agent saved without allowedTools as having none, and leaves them alone', async () => {
+    await edit({ useCaseId: 'it-desk', displayName: 'IT', runtime: 'managed-agent', allowedGroups: ['*'] } as UseCase);
+    expect(screen.getByLabelText(/^selected tools$/i)).toBeChecked();
+    expect(screen.queryByText(/registered before tools were recorded/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/display name/i), { target: { value: 'IT desk' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('it-desk', { displayName: 'IT desk' }));
+  });
+
+  it('refuses an MCP server typed in for a managed agent', async () => {
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: DEFAULTS, choices: {} });
+    await edit({ useCaseId: 'it-desk', displayName: 'IT', runtime: 'managed-agent', allowedGroups: ['*'],
+      allowedTools: [] } as UseCase);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tools' }), { target: { value: 'mcp:jira' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText(/"mcp:jira" isn't a Gateway target/).length).toBeGreaterThan(0);
+    expect(updateUseCase).not.toHaveBeenCalled();
   });
 
   it('takes tool sources as text when the registry couldn\'t list them', async () => {

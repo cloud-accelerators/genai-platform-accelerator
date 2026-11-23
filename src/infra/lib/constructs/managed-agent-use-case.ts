@@ -6,6 +6,7 @@ import {
   accessAttributes,
   listingAttributes,
   registerUseCase,
+  toolAttributes,
 } from "./use-case-registry-entry";
 
 /** Props for a use case whose agent runs on the deployment's AgentCore Harness. */
@@ -26,6 +27,12 @@ export interface ManagedAgentUseCaseProps extends UseCaseListingProps, UseCaseAc
   promptVersion?: string;
   /** The index its agent searches. Defaults to the use case's ID. */
   knowledgeIndexName?: string;
+  /**
+   * The AgentCore Gateway targets whose tools its agent may use, as `gateway:<target name>`
+   * entries, `["*"]` for every Gateway tool, or `[]` for none (the default). MCP servers
+   * aren't supported on this runtime yet. Document search is always given.
+   */
+  allowedTools?: string[];
   /** A guardrail of its own, instead of the deployment's. */
   guardrailId?: string;
   /** Its daily token budget, instead of the deployment's default. */
@@ -39,8 +46,8 @@ export interface ManagedAgentUseCaseProps extends UseCaseListingProps, UseCaseAc
 /**
  * Registers a `managed-agent` use case: an agent defined only by settings, run on
  * the deployment's AgentCore Harness (ADR-024). It creates no AWS resources of its
- * own. Its agent searches the use case's documents and takes no other tools, and
- * the LLM judge is off, as for every agent.
+ * own. Its agent searches the use case's documents and can use the deployment's
+ * AgentCore Gateway tools in `allowedTools`, and the LLM judge is off, as for every agent.
  */
 export class ManagedAgentUseCase extends Construct {
   constructor(scope: Construct, id: string, props: ManagedAgentUseCaseProps) {
@@ -55,8 +62,6 @@ export class ManagedAgentUseCase extends Construct {
       enableSemanticCache:  { BOOL: props.enableSemanticCache ?? false },
       enableLlmJudge:       { BOOL: false },
       enableHitlEscalation: { BOOL: false },
-      // Gateway and MCP tools aren't supported on this runtime yet
-      allowedTools:         { L: [] },
       active:               { BOOL: true },
     };
     if (props.systemPrompt)     item["systemPrompt"]     = { S: props.systemPrompt };
@@ -66,6 +71,11 @@ export class ManagedAgentUseCase extends Construct {
     if (props.dailyTokenBudget) item["dailyTokenBudget"] = { N: String(props.dailyTokenBudget) };
     Object.assign(item, listingAttributes(props.useCaseId, props));
     Object.assign(item, accessAttributes(props.useCaseId, props));
+    const allowedTools = props.allowedTools ?? [];
+    if (allowedTools.some((t) => t.startsWith("mcp:"))) {
+      throw new Error(`${props.useCaseId}: a managed-agent use case can't use MCP servers yet`);
+    }
+    Object.assign(item, toolAttributes(props.useCaseId, allowedTools));
     registerUseCase(this, props.registryTable, props.useCaseId, item);
   }
 }

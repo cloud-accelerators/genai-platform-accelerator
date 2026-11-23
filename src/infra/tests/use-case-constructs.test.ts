@@ -228,7 +228,7 @@ describe('StrandsUseCase: tools per use case', () => {
 });
 
 describe('ManagedAgentUseCase', () => {
-  const managed = () => {
+  const managed = (allowedTools?: string[]) => {
     const app = new cdk.App();
     const stack = new cdk.Stack(app, 'TestManagedAgent', { env: TEST_ENV });
     const registryTable = new dynamodb.Table(stack, 'Registry', {
@@ -236,7 +236,7 @@ describe('ManagedAgentUseCase', () => {
     });
     new ManagedAgentUseCase(stack, 'Agent', {
       useCaseId: 'policy-agent', displayName: 'Policy', description: 'd', allowedGroups: ['*'],
-      systemPrompt: 'p', knowledgeIndexName: 'hr-assistant', registryTable,
+      systemPrompt: 'p', knowledgeIndexName: 'hr-assistant', registryTable, allowedTools,
     });
     return Template.fromStack(stack);
   };
@@ -250,5 +250,17 @@ describe('ManagedAgentUseCase', () => {
     expect(record).toMatch(/enableHitlEscalation\\?":\{\\?"BOOL\\?":false/);
     expect(record).toMatch(/knowledgeIndexName\\?":\{\\?"S\\?":\\?"hr-assistant/);
     t.resourceCountIs('AWS::Lambda::Function', 1);   // only the registry custom resource's provider
+  });
+
+  it('registers the Gateway targets it may use', () => {
+    expect(records(managed(['gateway:office-hours']))[0])
+      .toMatch(/allowedTools\\?":\{\\?"L\\?":\[\{\\?"S\\?":\\?"gateway:office-hours/);
+  });
+
+  it.each([
+    [['mcp:jira'], /can't use MCP servers yet/],
+    [['shell'], /allowedTools must be a list/],
+  ])('refuses allowedTools %j', (allowedTools, message) => {
+    expect(() => managed(allowedTools)).toThrow(message);
   });
 });

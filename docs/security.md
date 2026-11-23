@@ -46,7 +46,7 @@ Every request is checked in two places, and neither is the client app:
 
 The field is required for an agent in the shared container, and the registry refuses a name the deployment doesn't have, so a typo can't silently give an agent no tools or the wrong ones. Give a tool that reaches restricted data its own Gateway target, name that target only on use cases limited to the users who may see the data, and keep `["*"]` for agents whose users may use every tool. `["*"]` includes targets added to the Gateway later.
 
-Agents registered before `allowedTools` existed keep every tool until an administrator sets it ([upgrading](guides/deployment.md)). An agent in its own Lambda gets only the tools in its code. Pipeline steps use their own `allowedTools`, so a pipeline can't give a step tools the step doesn't have.
+Agents registered before `allowedTools` existed keep every tool until an administrator sets it ([upgrading](guides/deployment.md)). An agent in its own Lambda gets only the tools in its code. A `managed-agent` use case names its Gateway targets the same way, and the platform passes only those to the AgentCore Harness on each request, which never offers its built-in tools (shell, files, web fetch); without `allowedTools`, it has document search only. Pipeline steps use their own `allowedTools`, so a pipeline can't give a step tools the step doesn't have.
 
 ### Who counts as one caller
 

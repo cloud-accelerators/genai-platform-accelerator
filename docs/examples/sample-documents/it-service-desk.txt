@@ -1,0 +1,33 @@
+ACME Corp — IT Service Desk Guide
+Last updated: January 2026
+
+CONTACTING THE IT SERVICE DESK
+
+Raise a ticket through the IT portal, or call the IT Service Desk on extension 4357. Calls are answered only while the desk is open; outside those hours, raise a ticket and it is picked up when the desk next opens. For a priority 1 incident outside opening hours, call the duty engineer on extension 4300.
+
+TICKET PRIORITIES AND RESPONSE TIMES
+
+Priority 1 (a service down for a whole team or site): first response within 20 minutes, updates every hour until resolved.
+Priority 2 (one person can't work): first response within 2 hours.
+Priority 3 (a problem with a workaround): first response within 1 working day.
+Priority 4 (requests and questions): first response within 3 working days.
+
+PASSWORDS AND ACCOUNTS
+
+Passwords must be at least 14 characters and are changed every 180 days. Reset a forgotten password yourself at the self-service portal, confirming with your authenticator app. After 6 failed sign-ins in a row, the account locks for 30 minutes; the IT Service Desk can unlock it sooner once it has confirmed who you are. Shared accounts are not allowed.
+
+LOST OR STOLEN DEVICES
+
+Report a lost or stolen laptop or phone to the IT Service Desk within 1 hour of noticing, as a priority 1 ticket, so it can be locked and wiped remotely. Also report it to Security if it was stolen. A replacement laptop is normally ready within 2 working days.
+
+LAPTOPS AND EQUIPMENT
+
+Laptops are replaced every 4 years, or sooner if they fail and can't be repaired. Each employee may have one laptop, one monitor and one headset; a second monitor needs line manager approval. Return all equipment to the IT Service Desk on your last working day.
+
+SOFTWARE
+
+Request software through the IT portal's software catalogue. Software in the catalogue is installed within 1 working day. Software not in the catalogue needs a security review, which takes up to 10 working days. Don't install software from outside the catalogue yourself.
+
+REMOTE ACCESS
+
+Use the company VPN to reach internal systems from outside the office. The VPN disconnects after 12 hours, and you sign in again with your authenticator app. Public Wi-Fi is allowed only with the VPN connected.

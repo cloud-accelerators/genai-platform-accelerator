@@ -248,7 +248,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 ## Building a `managed-agent` use case
 
-A `managed-agent` use case is an agent defined only by its settings, run on the deployment's AgentCore Harness ([choosing a runtime](choosing-a-runtime.md#managed-agent)). It needs `managedAgentRuntime` on, which is the default ([configuration](../configuration.md#managed-agent-runtime)). Give it instructions and the documents it searches; it takes no tools, so leave `allowedTools` out or empty:
+A `managed-agent` use case is an agent defined only by its settings, run on the deployment's AgentCore Harness ([choosing a runtime](choosing-a-runtime.md#managed-agent)). It needs `managedAgentRuntime` on, which is the default ([configuration](../configuration.md#managed-agent-runtime)). Give it instructions and the documents it searches. It can also use the tools of the deployment's [AgentCore Gateway](../architecture/agentcore.md#agentcore-gateway) targets its `allowedTools` names, `"gateway:<target name>"`, or `["*"]` for every Gateway tool; left out or empty, it has document search only. MCP servers (`mcp:`) aren't supported on this runtime yet:
 
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
@@ -262,6 +262,8 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "systemPrompt": "Search the documents before answering, answer only from what they return, and cite them."
   }'
 ```
+
+The harness calls a Gateway tool itself, signed in with its own role, so the Gateway must use IAM inbound authorization, as for the shared Strands container. The model sees a target's tools as `<target>___<tool>`, so instructions can name a tool by its own name, such as `get_office_hours`.
 
 Upload its documents to `documents/{useCaseId}/` as for any use case, or point `knowledgeIndexName` at another use case's index, as above. Answers come back asynchronously (`202`, then WebSocket push or polling), with the passages its search returned as `sources`. In the admin console, choose **managed-agent** as the runtime in the Use cases tab.
 
@@ -470,7 +472,7 @@ The agent Lambda's handler contract, and an example to start from, are in [build
 
 ### `ManagedAgentUseCase`
 
-Registers a `managed-agent` use case. It creates no AWS resources of its own, sets no tools, and turns the judge and human review off, as agents usually do. Its props are the listing and access props every use case construct takes, plus `systemPrompt` or `promptId` and `promptVersion`, `knowledgeIndexName` (default: the use case's ID), `guardrailId`, `dailyTokenBudget` and `enableSemanticCache` (default `false`). The UseCases stack's `hr-policy-agent` is an example.
+Registers a `managed-agent` use case. It creates no AWS resources of its own, and turns the judge and human review off, as agents usually do. Its props are the listing and access props every use case construct takes, plus `systemPrompt` or `promptId` and `promptVersion`, `knowledgeIndexName` (default: the use case's ID), `allowedTools` (Gateway targets only; default `[]`), `guardrailId`, `dailyTokenBudget` and `enableSemanticCache` (default `false`). The UseCases stack's `hr-policy-agent` and `it-service-desk` are examples; `it-service-desk` gets `["gateway:office-hours"]` when the deployment has `exampleGateway: true`.
 
 ### `MultiAgentPipeline`
 

@@ -153,6 +153,8 @@ The model decides which tools to call, and may call several, or the same one mor
 
 An agent in the **shared container** gets the tools its use case's `allowedTools` names, alongside its knowledge base search: `"gateway:<target name>"` for all the tools of a Gateway target, `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]` for none ([tools per use case](../security.md#tools-per-use-case)). The Gateway names each tool `<target name>___<tool name>`, which is how the container tells which target a tool belongs to. An agent that runs in **its own Lambda** (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`, gets only the tools in its code. To give it a Gateway's tools, connect to the Gateway from that code.
 
+A **`managed-agent`** use case gets Gateway tools the same way, `"gateway:<target name>"` or `["*"]` for every Gateway tool, but not MCP servers. The platform passes the Gateway to the AgentCore Harness on each request, and the harness lists the tools and calls them itself, signed in with its own role ([ADR-024](adr/ADR-024-managed-agent-runtime.md)). Without `allowedTools` it has none.
+
 With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
 
 ### Trying it with the example Gateway
@@ -182,6 +184,8 @@ aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --fi
 ```
 
 Its `tools=` list should include a name ending `get_office_hours`. If it doesn't straight after a deploy, ask again in a new conversation a few minutes later. Remove the use case afterwards with `python src/scripts/clean_up_system_test.py ${ENV} --use-case help-desk-hours --delete`.
+
+The UseCases stack's `it-service-desk` example is a `managed-agent` use case given the same tool ([example use cases](../examples/README.md)); `runtimes/test_managed_agent.py` checks a managed agent using it.
 
 ---
 

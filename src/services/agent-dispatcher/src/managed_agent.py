@@ -12,6 +12,10 @@ The agent searches documents with one inline tool, search_documents, which the
 adapter runs here against the use case's own index through inbound-rag. Every
 passage it returns comes back in `sources` and `chunks`.
 
+A use case's "gateway:<target>" allowedTools entries give it that target's tools
+on the deployment's AgentCore Gateway, which the harness calls itself with its
+own role. The model sees them as "<target>___<tool>".
+
 Result (the runtime contract of every agent runtime):
   { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened, error? }
 """
@@ -38,8 +42,12 @@ from utils import (
 )
 
 SEARCH_TOOL = "search_documents"
+EVERY_TOOL = "*"
 GATEWAY_PREFIX = "gateway:"
 MCP_PREFIX = "mcp:"
+# The harness tool that holds the Gateway, and how the Gateway names a target's tools
+GATEWAY_TOOL = "gateway"
+GATEWAY_TOOL_SEPARATOR = "___"
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are a trusted enterprise AI assistant. "
@@ -98,6 +106,7 @@ def _settings() -> dict:
         "runtime_arn":    os.environ.get("MANAGED_AGENT_RUNTIME_ARN", ""),
         "max_iterations": int(os.environ.get("MANAGED_AGENT_MAX_ITERATIONS", "10")),
         "timeout":        int(os.environ.get("MANAGED_AGENT_TIMEOUT_SECONDS", "300")),
+        "gateway_arn":    os.environ.get("MANAGED_AGENT_GATEWAY_ARN", ""),
     }
 
 
@@ -124,9 +133,34 @@ def system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dict
 
 
 def unsupported_tools(use_case_cfg: dict) -> list[str]:
-    """The use case's allowedTools entries this runtime can't offer yet (ADR-024, decision 4)."""
-    return [t for t in use_case_cfg.get("allowedTools") or []
-            if t.startswith(MCP_PREFIX) or t.startswith(GATEWAY_PREFIX)]
+    """The use case's allowedTools entries this runtime can't offer yet: MCP servers (ADR-024)."""
+    return [t for t in use_case_cfg.get("allowedTools") or [] if t.startswith(MCP_PREFIX)]
+
+
+def gateway_patterns(use_case_cfg: dict) -> list[str]:
+    """The harness allowedTools patterns for the use case's Gateway tools.
+
+    ["*"] allows every tool on the Gateway; "gateway:<target>" only that target's.
+    """
+    allowed = use_case_cfg.get("allowedTools") or []
+    if EVERY_TOOL in allowed:
+        return [f"@{GATEWAY_TOOL}"]
+    return [f"@{GATEWAY_TOOL}/{t[len(GATEWAY_PREFIX):]}{GATEWAY_TOOL_SEPARATOR}*"
+            for t in allowed if t.startswith(GATEWAY_PREFIX)]
+
+
+def tool_overrides(use_case_cfg: dict, gateway_arn: str) -> dict:
+    """The harness tools and allowedTools for the use case: document search, plus its Gateway tools.
+
+    allowedTools is always explicit, so the harness's built-in tools are never offered.
+    """
+    tools, allowed = [_SEARCH_TOOL_SPEC], [f"@{SEARCH_TOOL}"]
+    patterns = gateway_patterns(use_case_cfg)
+    if patterns and gateway_arn:
+        tools.append({"type": "agentcore_gateway", "name": GATEWAY_TOOL, "config": {"agentCoreGateway": {
+            "gatewayArn": gateway_arn, "outboundAuth": {"awsIam": {}}}}})
+        allowed += patterns
+    return {"tools": tools, "allowedTools": allowed}
 
 
 def model_config(model_id: str, max_tokens, guardrail_id: str) -> dict:
@@ -143,17 +177,20 @@ def model_config(model_id: str, max_tokens, guardrail_id: str) -> dict:
 def fold_stream(stream) -> dict:
     """Fold an InvokeHarness event stream into one turn.
 
-    Returns the last assistant message's text and tool calls, the stop reason and
+    Returns the last assistant message's text and tool calls, every tool call in
+    the stream (the harness runs Gateway tools within it), the stop reason and
     the token usage. An error event in the stream raises HarnessCallError.
     """
     text: list[str] = []
     tool_uses: dict[int, dict] = {}
+    earlier: list[dict] = []
     stop_reason = None
     usage = {"inputTokens": 0, "outputTokens": 0}
     try:
         for event in stream:
             if "messageStart" in event:
                 if event["messageStart"].get("role") == "assistant":
+                    earlier += tool_uses.values()
                     text, tool_uses = [], {}
             elif "contentBlockStart" in event:
                 start = event["contentBlockStart"]
@@ -182,14 +219,22 @@ def fold_stream(stream) -> dict:
         err = exc.response.get("Error", {})
         raise HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}") from exc
 
-    calls = []
-    for tu in tool_uses.values():
-        try:
-            tool_input = json.loads(tu["input"]) if tu["input"] else {}
-        except json.JSONDecodeError:
-            tool_input = {"_raw": tu["input"]}
-        calls.append({"toolUseId": tu["toolUseId"], "name": tu["name"], "input": tool_input})
-    return {"text": "".join(text), "toolUses": calls, "stopReason": stop_reason, "usage": usage}
+    calls = [_call(tu) for tu in tool_uses.values()]
+    return {"text": "".join(text), "toolUses": calls, "allToolUses": [_call(tu) for tu in earlier] + calls,
+            "stopReason": stop_reason, "usage": usage}
+
+
+def _call(tool_use: dict) -> dict:
+    try:
+        tool_input = json.loads(tool_use["input"]) if tool_use["input"] else {}
+    except json.JSONDecodeError:
+        tool_input = {"_raw": tool_use["input"]}
+    return {"toolUseId": tool_use["toolUseId"], "name": tool_use["name"], "input": tool_input}
+
+
+def _is_gateway_tool(name: str) -> bool:
+    """A Gateway tool ("<target>___<tool>"), which the harness runs itself."""
+    return GATEWAY_TOOL_SEPARATOR in name
 
 
 @tracer.capture_method
@@ -244,12 +289,11 @@ def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> di
     overrides = {
         "model":         model_config(model_id, event.get("maxTokens"), event.get("guardrailId", "")),
         "systemPrompt":  [{"text": system_prompt(use_case_cfg, event.get("longTermMemories") or [], event)}],
-        "tools":         [_SEARCH_TOOL_SPEC],
-        # Always explicit, so the harness's built-in tools are never offered
-        "allowedTools":  [f"@{SEARCH_TOOL}"],
+        **tool_overrides(use_case_cfg, settings["gateway_arn"]),
         "maxIterations": settings["max_iterations"],
         "timeoutSeconds": settings["timeout"],
     }
+    gateway_on = len(overrides["tools"]) > 1
     retrieved: list[dict] = []
     steps: list[dict] = []
     tokens = {"inputTokens": 0, "outputTokens": 0}
@@ -271,12 +315,14 @@ def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> di
             tokens["inputTokens"] += turn["usage"]["inputTokens"]
             tokens["outputTokens"] += turn["usage"]["outputTokens"]
             stop = turn["stopReason"]
+            steps.extend({"tool": c["name"].lstrip("@"), "input": c["input"]} for c in turn["allToolUses"])
 
-            if stop == _TOOL_STOP and turn["toolUses"]:
-                steps.extend({"tool": c["name"].lstrip("@"), "input": c["input"]} for c in turn["toolUses"])
+            # A Gateway tool called with search_documents comes back here too, but
+            # the harness runs it itself on the next call, so only ours are answered
+            ours = [c for c in turn["toolUses"] if not (gateway_on and _is_gateway_tool(c["name"]))]
+            if stop == _TOOL_STOP and ours:
                 # The session holds the history, so the next call sends only the results
-                messages = [{"role": "user", "content": [
-                    _run_tool(c, run_search, retrieved) for c in turn["toolUses"]]}]
+                messages = [{"role": "user", "content": [_run_tool(c, run_search, retrieved) for c in ours]}]
                 continue
             if stop in _ANSWER_STOPS or stop == _GUARDRAIL_STOP:
                 return _contract(
@@ -296,6 +342,11 @@ def run(event: dict) -> dict:
         return _contract(error="managed-agent doesn't support these tools yet: " + ", ".join(unsupported))
 
     settings = _settings()
+    gateway_tools = [t for t in (event.get("useCaseConfig") or {}).get("allowedTools") or []
+                     if t.startswith(GATEWAY_PREFIX)]
+    if gateway_tools and not settings["gateway_arn"]:
+        return _contract(error="this deployment has no AgentCore Gateway for these tools: "
+                         + ", ".join(gateway_tools))
     request_id = event.get("requestId", "")
     model_id = event.get("activeModel") or os.environ["BEDROCK_MODEL_ID"]
     fallback = event.get("fallbackModel") or ""
