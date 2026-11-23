@@ -193,7 +193,14 @@ export default function UseCaseDocuments({ useCaseId, onBack, showToast }: Props
         <div className="page-header">
           <div>
             <h1 className="page-title">Documents</h1>
-            <p className="page-subtitle"><span className="use-case-chip">{useCaseId}</span></p>
+            <p className="page-subtitle">
+              <span className="use-case-chip">{useCaseId}</span>
+              {index && index.sharedWith.length > 0 && (
+                <span className="shared-index-tag" title={`Also searched by ${index.sharedWith.join(', ')}`}>
+                  Shared index: {index.name}
+                </span>
+              )}
+            </p>
           </div>
           <div className="page-actions">
             <button className="btn-secondary" onClick={() => { loadDocuments(); loadAnswers(); }}>Refresh</button>
