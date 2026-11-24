@@ -697,7 +697,7 @@ describe('What each tool source offers', () => {
     await newUseCase('managed-agent');
     expect(screen.queryByLabelText(/MCP: jira/)).not.toBeInTheDocument();
     expect(screen.getByText(/Managed agents reach MCP servers through the Gateway/)).toBeInTheDocument();
-    expect(screen.getByText(/The agent always searches its documents/)).toBeInTheDocument();
+    expect(screen.getByText(/Document search is always included\. Choose any other tools below\./)).toBeInTheDocument();
   });
 });
 
