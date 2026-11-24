@@ -356,6 +356,7 @@ genai-platform-accelerator/
     │   └── tests/                   ← CDK unit tests (Jest), one file per stack or construct
     │
     ├── scripts/
+    │   ├── clean_up_network.py      ← Deletes the security groups a switch to public, or a teardown, left behind
     │   ├── clean_up_system_test.py  ← Deletes everything the system tests' use cases (or `--use-case`) left, except the test user
     │   ├── debug_lambda.py          ← Local Lambda invocation for VS Code debugger
     │   ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
