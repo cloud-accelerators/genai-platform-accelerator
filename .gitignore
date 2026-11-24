@@ -18,6 +18,7 @@ src/infra/cdk.context.json
 dist/
 build/
 *.zip
+*.tsbuildinfo
 
 # Environment / secrets — NEVER commit these
 src/infra/config/env.dev.json
