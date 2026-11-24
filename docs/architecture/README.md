@@ -97,7 +97,7 @@ graph TD
     KN --> ORC
     ORC --> OBS
     ORC --> UC
-    ET -.->|"agentcoreGatewayId (config)"| ORC
+    ET -.->|"agentcoreGatewayId, mcpServers (config)"| ORC
 ```
 
 Deploy order in production: `Foundation → Security → Knowledge → Orchestration → Observability`, by name. ExampleTools and UseCases are dev and test examples, never deployed to production: there the order is `Foundation → ExampleTools → Security → Knowledge → Orchestration → Observability → UseCases`, with ExampleTools' outputs put in the configuration before Orchestration ([stack order](../guides/deployment.md#stack-order)).

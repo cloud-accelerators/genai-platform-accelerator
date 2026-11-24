@@ -107,7 +107,7 @@ The platform is five stacks, each depending on the one before it: Foundation, Se
 
 Two more stacks are examples, for dev and test only:
 
-- **ExampleTools** creates an example AgentCore Gateway with one tool, and a mock MCP server ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test), [the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)).
+- **ExampleTools** creates an example AgentCore Gateway and a mock MCP server, which is also one of the Gateway's targets ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test), [the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)).
 - **UseCases** registers the example use cases ([example use cases](../examples/README.md)).
 
 > **Production: deploy only the five platform stacks, by name.** Never deploy ExampleTools or UseCases there, and never use `cdk deploy --all`, which deploys every stack the app defines, both examples included. ExampleTools would put a public mock MCP server and an example Gateway in your account, and UseCases would register demo assistants that every signed-in user can ask. Production uses your own Gateway and MCP servers through `agentcoreGatewayId` and `mcpServers`, and your own use cases.

@@ -6,9 +6,9 @@ import time
 import pytest
 
 # Straight after a deploy, the Gateway can take a few minutes to list a new
-# target's tool, and an agent container that started without it waits 5 minutes
-# before reading the list again. Each question starts a new conversation, which
-# AgentCore runs in a new container that reads the list afresh, so ask again.
+# target's tool. AgentCore starts every conversation from the container as it was
+# at the deploy, tools list included, and the container reads the list again
+# once it's 5 minutes old (30 seconds while it has none), so ask again.
 ATTEMPTS = 4
 WAIT_SECONDS = 60
 

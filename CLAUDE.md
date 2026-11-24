@@ -48,7 +48,7 @@ src/
     orchestration.ts      REST API + routes, runtime router, 4 runtimes (incl. the managed-agent AgentCore Harness), registry, ingestion, eval
     observability.ts      CloudWatch dashboard (platform-health), alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
     use-cases.ts          Example use cases — at least one per runtime; skip or customise for prod
-    example-tools.ts      Example AgentCore Gateway with one Lambda tool, and a mock MCP server; dev and test set agentcoreGatewayId and an mcpServers entry from its outputs; skip for prod
+    example-tools.ts      Example AgentCore Gateway (a Lambda tool, and the mock MCP server as a target) and the mock MCP server; dev and test set agentcoreGatewayId and an mcpServers entry from its outputs; skip for prod
 
   services/shared/src/utils.py     THE most important file — read this first
                                   Contains: Logger/Tracer/Metrics, invoke_model,
