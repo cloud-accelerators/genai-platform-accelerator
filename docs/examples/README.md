@@ -27,7 +27,7 @@ Set these from the repository root, in the virtual environment. `APP` is your `a
 ```bash
 export AWS_PAGER=""
 ENV=dev
-REGION=$(node -p "require('./src/infra/config/env.${ENV}.json').region")
+REGION=$(python src/scripts/accelerator_config.py ${ENV})
 APP=$(node -p "require('./src/infra/config/env.${ENV}.json').appName || 'genai-accelerator'")
 STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
 out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \

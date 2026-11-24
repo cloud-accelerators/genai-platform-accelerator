@@ -10,12 +10,12 @@ The user pool has no self sign-up and requires MFA with an authenticator app. Ev
 
 ## Setup
 
-Run from the repository root, once per terminal:
+Run from the repository root, in the virtual environment, once per terminal:
 
 ```bash
 export AWS_PAGER=""
 ENV=dev
-REGION=$(node -p "require('./src/infra/config/env.${ENV}.json').region")
+REGION=$(python src/scripts/accelerator_config.py ${ENV})
 out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
           --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
 POOL=$(out GenaiAcceleratorSecurity-${ENV} UserPoolId)

@@ -42,6 +42,7 @@ import sys
 from pathlib import Path
 
 import boto3
+from accelerator_config import ConfigError, load_config
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from resource_names import MEMORY_NAMESPACE_ROOT, ResourceNames
@@ -383,10 +384,10 @@ def main() -> None:
                              "Deletes everything belonging to it, so only use it for test use cases")
     args = parser.parse_args()
 
-    config_path = Path(__file__).resolve().parents[1] / "infra" / "config" / f"env.{args.env}.json"
-    if not config_path.exists():
-        sys.exit(f"No config at {config_path}")
-    config  = json.loads(config_path.read_text())
+    try:
+        config = load_config(args.env)
+    except ConfigError as exc:
+        sys.exit(str(exc))
     region  = config["region"]
     account = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
 

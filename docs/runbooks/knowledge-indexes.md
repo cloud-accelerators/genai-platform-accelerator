@@ -9,10 +9,10 @@ Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSe
 
 How indexes, sharing and moves work is in [Knowledge indexes](../guides/building-use-cases.md#knowledge-indexes). This runbook is for when something needs doing.
 
-Commands use the default `appName` (`genai-accelerator`) and `eu-west-1`; substitute yours. Set these first:
+Commands use the default `appName` (`genai-accelerator`); substitute yours. Set these first, from the repository root in the virtual environment (`dev` is the environment, as in `env.dev.json`):
 
 ```bash
-export AWS_PAGER="" AWS_REGION=eu-west-1
+export AWS_PAGER="" AWS_REGION=$(python src/scripts/accelerator_config.py dev)
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 VECTORS=genai-accelerator-vectors-${ACCOUNT}-${AWS_REGION}
 BUCKET=genai-accelerator-knowledge-${ACCOUNT}-${AWS_REGION}

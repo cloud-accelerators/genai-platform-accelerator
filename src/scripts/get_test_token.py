@@ -26,6 +26,7 @@ import sys
 
 import boto3
 import pyotp
+from accelerator_config import aws_setup_region
 from pycognito.aws_srp import AWSSRP
 
 
@@ -84,13 +85,16 @@ def main() -> None:
     parser.add_argument("--password-file", required=True, help="file holding the password")
     parser.add_argument("--totp-secret-file", required=True,
                         help="MFA secret file: written on first sign-in, read afterwards")
-    parser.add_argument("--region", default=os.environ.get("AWS_REGION", "eu-west-2"))
+    parser.add_argument("--region", help="the user pool's Region (default: the Region from your AWS setup)")
     args = parser.parse_args()
+    region = args.region or aws_setup_region()
+    if not region:
+        sys.exit("No Region set: pass --region, set AWS_REGION, or set one for your profile with aws configure")
 
     with open(os.path.expanduser(args.password_file)) as f:
         password = f.read().strip()
     print(get_id_token(args.user_pool_id, args.client_id, args.username, password,
-                       os.path.expanduser(args.totp_secret_file), args.region))
+                       os.path.expanduser(args.totp_secret_file), region))
 
 
 if __name__ == "__main__":

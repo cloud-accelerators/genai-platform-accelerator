@@ -150,7 +150,7 @@ python src/scripts/clean_up_system_test.py dev --use-case hitl-demo --delete
 **To remove the test users as well,** delete them from the user pool and remove their local files. The next run creates them again and sets up MFA:
 
 ```bash
-REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
+REGION=$(python src/scripts/accelerator_config.py dev)
 APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-accelerator'")
 STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
 POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)

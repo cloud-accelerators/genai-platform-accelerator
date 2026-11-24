@@ -63,7 +63,10 @@ export interface PromptRouterConfig {
  * Every field is described in docs/configuration.md — keep the two in step.
  */
 export interface AcceleratorConfig {
-  /** AWS Region to deploy into, e.g. "eu-west-1". */
+  /**
+   * AWS Region to deploy into. Optional in the file: left out, it's the Region
+   * from your AWS setup (see {@link resolveRegion}), which `loadConfig` fills in.
+   */
   region: string;
   /** Resource tags applied to all stacks. `Environment` is added automatically, and `Project` defaults to `appName`. */
   tags: Record<string, string>;
@@ -457,13 +460,30 @@ export interface AcceleratorConfig {
   hitlNotificationEmail: string;
 }
 
-/** Load and parse `config/env.{env}.json`; throws if the file doesn't exist. */
-export function loadConfig(env: string): AcceleratorConfig {
+/**
+ * The Region to deploy into: the config file's `region` if set, otherwise the
+ * one from your AWS setup. The CDK CLI passes that in as `CDK_DEFAULT_REGION`,
+ * taken from `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile's `region` in
+ * `~/.aws/config`, in that order; `src/scripts/accelerator_config.py` follows
+ * the same order. Throws if neither gives one.
+ */
+export function resolveRegion(configured: string | undefined, fromAwsSetup: string | undefined): string {
+  const region = configured || fromAwsSetup;
+  if (!region) {
+    throw new Error('No Region set: add "region" to env.<env>.json, set AWS_REGION, ' +
+      "or set one for your profile with aws configure set region <region>");
+  }
+  return region;
+}
+
+/** Load and parse `config/env.{env}.json` and fill in the Region; throws if the file doesn't exist. */
+export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_REGION): AcceleratorConfig {
   const configPath = path.join(__dirname, `../config/env.${env}.json`);
   if (!fs.existsSync(configPath)) {
     throw new Error(`Config file not found: ${configPath}\nCopy env.example.json to env.${env}.json`);
   }
   const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+  config.region = resolveRegion(config.region, fromAwsSetup);
   checkNoQuotedBooleans(config);
   checkGatewaySettings(config);
   managedAgentSettings(config);

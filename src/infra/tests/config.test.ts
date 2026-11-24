@@ -1,9 +1,27 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, managedAgentSettings, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+
+describe('region', () => {
+  it("uses the config file's region over the AWS setup's", () => {
+    expect(resolveRegion('eu-west-1', 'eu-west-2')).toBe('eu-west-1');
+  });
+
+  it("falls back to the AWS setup's when the config file leaves it out", () => {
+    expect(resolveRegion(undefined, 'eu-west-2')).toBe('eu-west-2');
+  });
+
+  it('fails clearly when neither sets one', () => {
+    expect(() => resolveRegion(undefined, undefined)).toThrow(/No Region set/);
+  });
+
+  it('leaves the example config to the AWS setup', () => {
+    expect(loadConfig('example', 'eu-west-3').region).toBe('eu-west-3');
+  });
+});
 
 describe('appName', () => {
   it('defaults to genai-accelerator', () => {
