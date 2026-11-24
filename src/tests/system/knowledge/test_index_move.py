@@ -2,11 +2,12 @@
 
 Uses two use cases the test registers itself: system-test-move, with one
 document, and system-test-move-reader, with none, pointed at the mover's index
-so the two share it. Each run moves the mover between two indexes
-(system-test-move-a and system-test-move-b), so it starts wherever the last run
-left it. While the reader shares the old index, the move keeps it; once the
-reader moves away too, the old index is deleted. Finally the daily orphaned
-index check runs without emailing and mustn't report either index.
+so the two share it. The run moves the mover between two indexes
+(system-test-move-a and system-test-move-b), starting from wherever a run kept
+with --keep left it. While the reader shares the old index, the move keeps it;
+once the reader moves away too, the old index is deleted. Finally the daily
+orphaned index check runs without emailing and mustn't report either index.
+Afterwards both use cases, their document and index are deleted, unless --keep.
 
 S3 Vectors only: the index checks read the deployment's vector bucket.
 """
@@ -16,6 +17,7 @@ import json
 import time
 
 import pytest
+from clean_up_system_test import SystemTestCleanUp
 
 MOVER, READER = "system-test-move", "system-test-move-reader"
 INDEXES = ("system-test-move-a", "system-test-move-b")
@@ -59,8 +61,12 @@ def _wait_for_index(deployment, index: str, timeout: int = 300) -> dict:
 
 
 @pytest.fixture(scope="module")
-def start(deployment, api, s3vectors, upload_and_ingest, tmp_path_factory) -> str:
-    """The mover on its current index, with its document ingested there; returns that index."""
+def start(request, deployment, api, s3vectors, upload_and_ingest, tmp_path_factory, test_user_id):
+    """The mover on its current index, with its document ingested there; yields that index.
+
+    Afterwards deletes both use cases and what they left (document, index,
+    records) unless --keep, as the other tests' use cases are.
+    """
     status, current = api.call("GET", f"/registry/{MOVER}")
     index = current.get("knowledgeIndexName") if status == 200 else None
     index = index if index in INDEXES else INDEXES[0]
@@ -69,7 +75,10 @@ def start(deployment, api, s3vectors, upload_and_ingest, tmp_path_factory) -> st
     path.write_text(FACT + "\n")
     ingested = upload_and_ingest({"doc": (path, KEY)}).get("doc")
     assert ingested and ingested["status"] == "COMPLETE" and ingested["indexName"] == index, ingested
-    return index
+    yield index
+    if not request.config.getoption("--keep"):
+        SystemTestCleanUp(deployment.config["region"], deployment.names.account, deployment.config,
+                          dry_run=False, use_cases=[MOVER, READER], test_users=[test_user_id]).run()
 
 
 def test_a_use_case_sharing_an_index_is_named(api, start):
