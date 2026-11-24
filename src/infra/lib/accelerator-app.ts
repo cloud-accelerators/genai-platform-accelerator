@@ -14,7 +14,7 @@ import { AcceleratorUseCasesStack } from "./stacks/use-cases";
 export interface AcceleratorStacks {
   /** Tables, buckets, queues, vector store, ECR and AgentCore Memory. */
   foundation: AcceleratorFoundationStack;
-  /** An example AgentCore Gateway with one tool, for `agentcoreGatewayId` in dev and test. */
+  /** An example AgentCore Gateway and mock MCP server, for `agentcoreGatewayId` and `mcpServers` in dev and test. */
   exampleTools: AcceleratorExampleToolsStack;
   /** Cognito, WAF, Guardrails and AgentCore Identity. */
   security: AcceleratorSecurityStack;
@@ -52,10 +52,9 @@ export function addAcceleratorStacks(
   });
 
   // ── Example tools (dev and test) ─────────────────────────────────────────────
-  // An example AgentCore Gateway with one Lambda tool. Nothing references it:
-  // deploy it before Orchestration and set agentcoreGatewayId to its
-  // ExampleGatewayId output, as production sets it to its own Gateway. Skip it
-  // for production.
+  // An example AgentCore Gateway and mock MCP server. Nothing references them:
+  // deploy it before Orchestration and set agentcoreGatewayId and mcpServers from
+  // its outputs, as production sets them to its own. Skip it for production.
   const exampleTools = new AcceleratorExampleToolsStack(app, names.stack("ExampleTools", env), {
     env: awsEnv,
     config,

@@ -629,7 +629,7 @@ For the Gateway switching guide, see [docs/architecture/agentcore.md](architectu
 
 ### The example Gateway (dev and test)
 
-The optional ExampleTools stack creates an AgentCore Gateway with IAM inbound authorization and one Lambda tool, `get_office_hours`, as the target `office-hours`. Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use it. Don't deploy it to production.
+The optional ExampleTools stack creates an AgentCore Gateway with IAM inbound authorization and two targets: a Lambda tool, `get_office_hours`, as the target `office-hours`, and the stack's mock MCP server as the target `expenses-rates` ([below](#the-example-mcp-server-dev-and-test)). Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use `office-hours`; the managed-agent and MCP checks use `expenses-rates`. Don't deploy it to production.
 
 It needs Foundation, and Orchestration needs its ID, so deploy it in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
 

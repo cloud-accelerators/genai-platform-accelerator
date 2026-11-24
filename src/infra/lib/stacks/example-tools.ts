@@ -26,7 +26,7 @@ export const EXAMPLE_MCP_SERVER_NAME = "expenses-rates";
 /**
  * Example tools for dev and test deployments; skip this stack in production:
  *
- * - An AgentCore Gateway with one Lambda tool, `get_office_hours`. The platform
+ * - An AgentCore Gateway with a Lambda tool, `get_office_hours`. The platform
  *   never creates a Gateway itself: every deployment uses one through
  *   `agentcoreGatewayId`. Set it to the `ExampleGatewayId` output and agents get
  *   the tool exactly as they'd get one from your own Gateway. The
@@ -79,7 +79,7 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
     // Orchestration stack grants on the Gateway set in agentcoreGatewayId
     const gateway = new agentcore.Gateway(this, "ExampleGateway", {
       gatewayName: names.name("example-gateway"),
-      description: "Example Gateway with one Lambda tool, for dev and test",
+      description: "Example Gateway with a Lambda tool and an MCP server, for dev and test",
       authorizerConfiguration: agentcore.GatewayAuthorizer.usingAwsIam(),
     });
     gateway.addLambdaTarget("OfficeHoursTarget", {

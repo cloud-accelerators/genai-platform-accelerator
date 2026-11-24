@@ -9,9 +9,8 @@ import urllib.request
 import pytest
 from conftest import example_mcp_server
 
-# An agent container that started while the server couldn't be reached tries
-# again 30 seconds later, and each question starts a new conversation, which
-# AgentCore may run in a new container, so ask again before failing
+# A server that couldn't be reached when the container started is tried again
+# 30 seconds later, on an agent's next request, so ask again before failing
 ATTEMPTS = 3
 WAIT_SECONDS = 40
 
