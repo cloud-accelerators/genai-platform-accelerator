@@ -48,7 +48,7 @@ src/
     orchestration.ts      REST API + routes, runtime router, 4 runtimes (incl. the managed-agent AgentCore Harness), registry, ingestion, eval
     observability.ts      CloudWatch dashboard (platform-health), alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
     use-cases.ts          Example use cases — at least one per runtime; skip or customise for prod
-    example-tools.ts      Example AgentCore Gateway with one Lambda tool; dev and test set agentcoreGatewayId to it; skip for prod
+    example-tools.ts      Example AgentCore Gateway with one Lambda tool, and a mock MCP server; dev and test set agentcoreGatewayId and an mcpServers entry from its outputs; skip for prod
 
   services/shared/src/utils.py     THE most important file — read this first
                                   Contains: Logger/Tracer/Metrics, invoke_model,
@@ -72,6 +72,7 @@ src/
   services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
   services/evaluation/             RAGAS-style nightly quality scoring
   services/example-gateway-tool/   get_office_hours tool behind the example AgentCore Gateway (ExampleTools stack; dev and test)
+  services/example-mcp-server/     Mock travel and expenses rates MCP server on a function URL, API key in Secrets Manager (ExampleTools stack; dev and test)
   services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution; managed_agent.py runs managed-agent requests on the AgentCore Harness
   services/async-postprocessor/    SFN PostProcess task — writes result to <appName>-async-results

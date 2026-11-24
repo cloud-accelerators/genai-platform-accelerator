@@ -6,22 +6,35 @@ export type RuntimeType = "simple-rag" | "strands" | "pipeline" | "managed-agent
 /** How ingestion splits documents into chunks. */
 export type ChunkStrategy = "fixed" | "semantic" | "hierarchical";
 
-/** An MCP server the Strands AgentCore Runtime connects to at container startup. */
+/** A Secrets Manager secret whose value is sent as an MCP server header. */
+export interface McpHeaderSecret {
+  /** The secret's name or ARN. Its whole value (`SecretString`) is the header's value. */
+  secret: string;
+}
+
+/** An MCP server the Strands AgentCore Runtime connects to. */
 export interface McpServerConfig {
   /**
    * The server's name, unique in `mcpServers`: shown in logs, and how a use case's
    * `allowedTools` gives an agent its tools (`"mcp:<name>"`).
    */
   name: string;
-  /** SSE endpoint URL, e.g. "https://mcp.internal/sse". */
+  /** The server's MCP endpoint, e.g. "https://mcp.example.com/mcp" (or its SSE endpoint with `transport: "sse"`). */
   url: string;
+  /** How to connect: "streamable-http" (the default, MCP's current transport) or "sse" (the older one). */
+  transport?: McpTransport;
   /**
-   * HTTP headers sent on every request.  Values of the form "${ENV_VAR}" are
-   * expanded from the container environment at startup — use this pattern to
-   * keep secrets out of config files.
+   * HTTP headers sent on every request. A value is either the text to send or
+   * `{ "secret": "<name or ARN>" }`, read from Secrets Manager each time the
+   * container connects, which keeps keys out of config files.
    */
-  headers?: Record<string, string>;
+  headers?: Record<string, string | McpHeaderSecret>;
 }
+
+/** The MCP transports the Strands AgentCore Runtime can connect over. */
+export const MCP_TRANSPORTS = ["streamable-http", "sse"] as const;
+/** One of {@link MCP_TRANSPORTS}. */
+export type McpTransport = (typeof MCP_TRANSPORTS)[number];
 
 /** Settings for the platform Bedrock Guardrail. */
 export interface GuardrailConfig {
@@ -403,7 +416,8 @@ export interface AcceleratorConfig {
 
   /**
    * MCP servers available to the Strands AgentCore Runtime.
-   * Each entry is connected once at container startup. An agent gets a server's
+   * The container connects to each at startup and re-reads its tools every 5 minutes
+   * (every 30 seconds while it has none). An agent gets a server's
    * tools when its use case's `allowedTools` names it (`"mcp:<name>"`) or is `["*"]`.
    * Omit or set to [] to run with no external MCP servers.
    * Used alongside an AgentCore Gateway when agentcoreGatewayId is set.
@@ -542,10 +556,13 @@ export function managedAgentSettings(
 }
 
 /**
- * Throws if two MCP servers share a name, which use cases' `allowedTools` couldn't tell apart.
+ * Throws if an MCP server has no name or URL, shares a name with another (which use
+ * cases' `allowedTools` couldn't tell apart), names an unknown transport, or has a
+ * header the container can't send.
  */
 export function checkGatewaySettings(config: Pick<AcceleratorConfig, "mcpServers">): void {
-  const names = (config.mcpServers ?? []).map((s) => s.name);
+  const servers = config.mcpServers ?? [];
+  const names = servers.map((s) => s.name);
   const repeated = names.find((name, i) => names.indexOf(name) !== i);
   if (names.some((name) => !name || !name.trim())) {
     throw new Error("Every mcpServers entry needs a name: use cases give agents its tools as \"mcp:<name>\"");
@@ -554,6 +571,33 @@ export function checkGatewaySettings(config: Pick<AcceleratorConfig, "mcpServers
     throw new Error(`Two mcpServers entries are named "${repeated}"; use cases name a server in allowedTools ` +
       "(\"mcp:<name>\"), so each needs its own name");
   }
+  for (const server of servers) {
+    if (!server.url || !/^https?:\/\//.test(server.url)) {
+      throw new Error(`mcpServers "${server.name}" needs a url starting with https:// (or http://)`);
+    }
+    if (server.transport !== undefined && !(MCP_TRANSPORTS as readonly string[]).includes(server.transport)) {
+      throw new Error(`mcpServers "${server.name}" has transport ${JSON.stringify(server.transport)}; ` +
+        `use one of ${MCP_TRANSPORTS.join(", ")}`);
+    }
+    for (const [header, value] of Object.entries(server.headers ?? {})) {
+      if (typeof value === "string") {
+        if (/^\$\{\w+\}$/.test(value)) {
+          throw new Error(`mcpServers "${server.name}" header ${header} is ${value}, but the container's ` +
+            "environment can't be set from config. Put the value in a Secrets Manager secret and use " +
+            "{ \"secret\": \"<name or ARN>\" } (docs/configuration.md#mcp-servers)");
+        }
+      } else if (!value || typeof value.secret !== "string" || !value.secret.trim()) {
+        throw new Error(`mcpServers "${server.name}" header ${header} must be text or { "secret": "<name or ARN>" }`);
+      }
+    }
+  }
+}
+
+/** The Secrets Manager secrets named in MCP server headers, which the container must be able to read. */
+export function mcpHeaderSecrets(config: Pick<AcceleratorConfig, "mcpServers">): string[] {
+  const secrets = (config.mcpServers ?? []).flatMap((server) => Object.values(server.headers ?? {})
+    .flatMap((value) => (typeof value === "string" ? [] : [value.secret])));
+  return [...new Set(secrets)];
 }
 
 /**

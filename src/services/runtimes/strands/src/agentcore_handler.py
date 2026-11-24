@@ -24,21 +24,23 @@ Output:
   { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened, error? }
 
 MCP servers:
-  Set MCP_SERVERS to a JSON array of server configs before starting the container:
-    [{"name": "my-server", "url": "https://mcp.example.com/sse",
-      "headers": {"Authorization": "${MCP_API_KEY}"}}]
-  Header values of the form ${ENV_VAR} are expanded from the container environment
-  at startup — use this to keep secrets out of config.
-  All servers are connected once at startup. If a server fails to connect the
-  container still starts; that server's tools are simply absent and the error is logged.
+  MCP_SERVERS is a JSON array of server configs:
+    [{"name": "my-server", "url": "https://mcp.example.com/mcp",
+      "transport": "streamable-http", "headers": {"x-api-key": {"secret": "my-mcp-key"}}}]
+  transport is "streamable-http" (the default) or "sse". A header value is sent as
+  it is, or, as {"secret": "<name or ARN>"}, read from Secrets Manager each time
+  the server connects, so keys stay out of config. A server that can't be reached
+  doesn't stop the container: it has no tools until a later try succeeds.
 
 AgentCore Gateway:
   Set AGENTCORE_GATEWAY_ID to connect to that Gateway's MCP endpoint as well, signing
   each request with the runtime role (SigV4), so the Gateway must use IAM inbound
-  authorization. Its tools are added alongside the MCP servers'. The tool list is
-  read at startup and again when an agent runs: every 30 seconds while there are no
-  tools (the Gateway or its targets may still be starting), and every 5 minutes after,
-  so tools added to the Gateway reach agents without a restart.
+  authorization. Its tools are added alongside the MCP servers'.
+
+  Each MCP server's and the Gateway's tools are read at startup and again when an
+  agent runs: every 30 seconds while there are none (a server may still be
+  starting or unreachable), and every 5 minutes after, so tools added to a server
+  reach agents without a restart.
 
 Tools per use case:
   An agent gets search_knowledge_base and only the tools its use case's
@@ -50,7 +52,6 @@ Tools per use case:
 import json
 import logging
 import os
-import re
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -89,18 +90,76 @@ _FAILOVER_ERRORS = frozenset({
 _PROMPT_CACHE_SECONDS = 300
 _prompt_cache: dict[str, tuple[str, float]] = {}
 
-# MCP state — each server's tools by server name, populated once at container
-# startup and shared across all requests
-_mcp_tools: dict[str, list] = {}
-_active_mcp_clients: list[MCPClient] = []
-
-# Gateway state — the session and its tools, re-read while agents run (_gateway_tools)
-_GATEWAY_REFRESH_SECONDS = 300
-_GATEWAY_RETRY_SECONDS = 30
-_gateway: dict = {"client": None, "tools": [], "listed_at": None}
+# Tool sources: the MCP servers by name, and the Gateway. Each one's tools are
+# read at startup and again while agents run (_ToolSource.current)
+_TOOLS_REFRESH_SECONDS = 300
+_TOOLS_RETRY_SECONDS = 30
+_mcp_servers: dict[str, "_ToolSource"] = {}
+_gateway_source: "_ToolSource | None" = None
 
 
-# ── MCP helpers ───────────────────────────────────────────────────────────────
+class _ToolSource:
+    """An MCP server, or the Gateway, and the tools it offers.
+
+    The tools are read when it connects and again when an agent asks for them and
+    they're due: every 30 seconds while there are none (the server may still be
+    starting, or unreachable), every 5 minutes after. A failure is logged and
+    leaves no tools until the next try; a broken session is dropped so the next
+    try reconnects, reading header secrets again.
+    """
+
+    def __init__(self, kind: str, label: str, connect):
+        self.kind, self.label, self._connect = kind, label, connect
+        self.client: MCPClient | None = None
+        self.tools: list = []
+        self.listed_at: float | None = None
+
+    def refresh(self) -> None:
+        try:
+            if self.client is None:
+                client = self._connect()
+                client.__enter__()
+                self.client = client
+            self.tools = _list_all_tools(self.client)
+            logger.info("%s_connected %s tool_count=%d tools=%s", self.kind, self.label, len(self.tools),
+                        ",".join(sorted(str(getattr(t, "tool_name", "?")) for t in self.tools)))
+        except Exception:
+            logger.exception("%s_connection_failed %s", self.kind, self.label)
+            self.tools = []
+            self.close()
+        finally:
+            self.listed_at = time.monotonic()
+
+    def current(self) -> list:
+        wait = _TOOLS_REFRESH_SECONDS if self.tools else _TOOLS_RETRY_SECONDS
+        if self.listed_at is None or time.monotonic() - self.listed_at >= wait:
+            self.refresh()
+        return self.tools
+
+    def close(self) -> None:
+        client, self.client = self.client, None
+        if client is not None:
+            try:
+                client.__exit__(None, None, None)
+            except Exception:
+                pass
+
+
+def _list_all_tools(client: MCPClient) -> list:
+    """Every tool the server offers, following pagination (a Gateway can have many)."""
+    tools, token = [], None
+    while True:
+        page = client.list_tools_sync(pagination_token=token)
+        tools.extend(page)
+        token = getattr(page, "pagination_token", None)
+        if not token:
+            return tools
+
+
+# ── MCP servers ───────────────────────────────────────────────────────────────
+
+_secrets_client = None
+
 
 def _parse_mcp_servers() -> list[dict]:
     raw = os.environ.get("MCP_SERVERS", "[]")
@@ -112,29 +171,54 @@ def _parse_mcp_servers() -> list[dict]:
 
 
 def _resolve_headers(headers: dict) -> dict:
-    """Expand ${ENV_VAR} references in header values so secrets stay out of config."""
+    """Header values as sent: a string as it is, {"secret": "<name or ARN>"} as that secret's value.
+
+    Secrets are read from Secrets Manager each time the server connects, so a
+    rotated key is used from the next reconnection.
+    """
+    global _secrets_client
     resolved = {}
     for key, value in headers.items():
-        match = re.fullmatch(r"\$\{(\w+)\}", str(value))
-        resolved[key] = os.environ.get(match.group(1), "") if match else value
+        if isinstance(value, dict) and value.get("secret"):
+            if _secrets_client is None:
+                _secrets_client = boto3.client("secretsmanager")
+            resolved[key] = _secrets_client.get_secret_value(SecretId=value["secret"])["SecretString"]
+        else:
+            resolved[key] = str(value)
     return resolved
 
 
-def _connect_mcp_servers() -> None:
-    for srv in _parse_mcp_servers():
-        name = srv.get("name", srv.get("url", "unknown"))
-        try:
-            url = srv["url"]
-            headers = _resolve_headers(srv.get("headers", {}))
-            client = MCPClient(lambda u=url, h=headers: sse_client(u, headers=h))
-            client.__enter__()
-            tools = client.list_tools_sync()
-            _active_mcp_clients.append(client)
-            _mcp_tools[name] = tools
-            logger.info("mcp_server_connected server=%s tool_count=%d", name, len(tools))
-        except Exception:
-            logger.exception("mcp_server_connection_failed server=%s", name)
+def _mcp_connector(srv: dict):
+    """How to open a session with an MCP server, over its transport: streamable HTTP unless it says sse."""
+    url = srv["url"]
+    sse = srv.get("transport") == "sse"
 
+    def connect() -> MCPClient:
+        headers = _resolve_headers(srv.get("headers") or {})
+        if sse:
+            return MCPClient(lambda: sse_client(url, headers=headers))
+        return MCPClient(lambda: streamable_http_client(url, http_client=create_mcp_http_client(headers=headers)))
+    return connect
+
+
+def _connect_mcp_servers() -> None:
+    """Connect to each MCP server in MCP_SERVERS and read its tools; one that fails doesn't stop the others."""
+    for srv in _parse_mcp_servers():
+        name = srv.get("name") or srv.get("url") or "unknown"
+        if not srv.get("url"):
+            logger.error("mcp_server_config_invalid server=%s reason=no url", name)
+            continue
+        source = _ToolSource("mcp_server", f"server={name}", _mcp_connector(srv))
+        _mcp_servers[name] = source
+        source.refresh()
+
+
+def _mcp_tools(name: str) -> list:
+    source = _mcp_servers.get(name)
+    return source.current() if source else []
+
+
+# ── AgentCore Gateway ─────────────────────────────────────────────────────────
 
 # The service name AgentCore Gateway expects in a SigV4 signature
 _GATEWAY_SIGNING_SERVICE = "bedrock-agentcore"
@@ -164,57 +248,22 @@ def _gateway_url(gateway_id: str, region: str) -> str:
     return f"https://{gateway_id}.gateway.bedrock-agentcore.{region}.amazonaws.com/mcp"
 
 
-def _list_all_tools(client: MCPClient) -> list:
-    """Every tool the server offers, following pagination (a Gateway can have many)."""
-    tools, token = [], None
-    while True:
-        page = client.list_tools_sync(pagination_token=token)
-        tools.extend(page)
-        token = getattr(page, "pagination_token", None)
-        if not token:
-            return tools
-
-
-def _refresh_gateway_tools() -> None:
-    """Read the Gateway's tools, connecting first if there's no session.
-
-    A failure is logged and leaves the agent without the Gateway's tools until the
-    next try; a broken session is dropped so the next try reconnects.
-    """
+def _connect_gateway() -> None:
+    """Connect to the Gateway in AGENTCORE_GATEWAY_ID, if any, and read its tools."""
+    global _gateway_source
     gateway_id = os.environ.get("AGENTCORE_GATEWAY_ID", "")
     if not gateway_id:
+        _gateway_source = None
         return
     region = os.environ.get("AWS_REGION", "eu-west-1")
     url = _gateway_url(gateway_id, region)
-    try:
-        if _gateway["client"] is None:
-            client = MCPClient(lambda: streamable_http_client(
-                url, http_client=create_mcp_http_client(auth=_GatewaySigV4(region))))
-            client.__enter__()
-            _gateway["client"] = client
-        _gateway["tools"] = _list_all_tools(_gateway["client"])
-        logger.info("gateway_connected gateway_id=%s tool_count=%d tools=%s", gateway_id, len(_gateway["tools"]),
-                    ",".join(sorted(str(getattr(t, "tool_name", "?")) for t in _gateway["tools"])))
-    except Exception:
-        logger.exception("gateway_connection_failed gateway_id=%s", gateway_id)
-        _close_gateway()
-    finally:
-        _gateway["listed_at"] = time.monotonic()
-
-
-def _connect_gateway() -> None:
-    """Read the Gateway's tools at startup; agents read them again later."""
-    _refresh_gateway_tools()
+    _gateway_source = _ToolSource("gateway", f"gateway_id={gateway_id}", lambda: MCPClient(
+        lambda: streamable_http_client(url, http_client=create_mcp_http_client(auth=_GatewaySigV4(region)))))
+    _gateway_source.refresh()
 
 
 def _gateway_tools() -> list:
-    """The Gateway's tools, re-read when they're due: soon while there are none, else every 5 minutes."""
-    if not os.environ.get("AGENTCORE_GATEWAY_ID"):
-        return []
-    wait = _GATEWAY_REFRESH_SECONDS if _gateway["tools"] else _GATEWAY_RETRY_SECONDS
-    if _gateway["listed_at"] is None or time.monotonic() - _gateway["listed_at"] >= wait:
-        _refresh_gateway_tools()
-    return _gateway["tools"]
+    return _gateway_source.current() if _gateway_source else []
 
 
 # allowedTools values: every tool, a Gateway target's tools, an MCP server's tools
@@ -234,31 +283,18 @@ def _allowed_tools(use_case_cfg: dict) -> list:
     allowed = use_case_cfg.get("allowedTools")
     if allowed is None or EVERY_TOOL in allowed:
         # None: registered before allowedTools existed, so it keeps every tool
-        return [t for tools in _mcp_tools.values() for t in tools] + _gateway_tools()
+        return [t for name in _mcp_servers for t in _mcp_tools(name)] + _gateway_tools()
     servers = [a[len(MCP_PREFIX):] for a in allowed if a.startswith(MCP_PREFIX)]
     targets = {a[len(GATEWAY_PREFIX):] for a in allowed if a.startswith(GATEWAY_PREFIX)}
-    chosen = [t for server in servers for t in _mcp_tools.get(server, [])]
+    chosen = [t for server in servers for t in _mcp_tools(server)]
     if targets:
         chosen += [t for t in _gateway_tools() if _gateway_target(t) in targets]
     return chosen
 
 
-def _close_gateway() -> None:
-    client, _gateway["client"] = _gateway["client"], None
-    if client is not None:
-        try:
-            client.__exit__(None, None, None)
-        except Exception:
-            pass
-
-
-def _disconnect_mcp_servers() -> None:
-    for client in _active_mcp_clients:
-        try:
-            client.__exit__(None, None, None)
-        except Exception:
-            pass
-    _close_gateway()
+def _disconnect_tool_sources() -> None:
+    for source in [*_mcp_servers.values(), *([_gateway_source] if _gateway_source else [])]:
+        source.close()
 
 
 # ── FastAPI app ───────────────────────────────────────────────────────────────
@@ -268,7 +304,7 @@ async def lifespan(app: FastAPI):
     _connect_mcp_servers()
     _connect_gateway()
     yield
-    _disconnect_mcp_servers()
+    _disconnect_tool_sources()
 
 
 DEFAULT_INDEX = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")

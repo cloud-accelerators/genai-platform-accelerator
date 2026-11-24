@@ -25,10 +25,11 @@ The Accelerator has four runtimes. Only one is a natural fit for MCP:
 Add MCP server support **to the Strands AgentCore Runtime container only** (`agentcore_handler.py`).
 
 - MCP servers are configured via a `MCP_SERVERS` environment variable (JSON array) set in CDK config (`mcpServers` field in `AcceleratorConfig`).
-- Servers are connected **once at container startup** via FastAPI lifespan — persistent connections, zero per-request connection overhead.
+- Servers are connected **once at container startup** via FastAPI lifespan — persistent connections, zero per-request connection overhead. **Update (24-11-2026):** each server's tools are also re-read every 5 minutes (every 30 seconds while it has none), as the Gateway's are, and a broken connection is reopened on the next try, so a server that was down at startup, or adds tools, reaches agents without a restart.
 - Each server's tools are merged with the built-in `search_knowledge_base` tool and injected into every agent invocation. **Update (17-11-2026):** each agent now gets only the servers its use case's `allowedTools` names ([ADR-023](ADR-023-roles-and-use-case-access.md), FR-115).
 - If a server fails to connect at startup the container still starts; that server's tools are absent and the failure is logged. This avoids hard dependencies on MCP infrastructure availability.
-- Header values of the form `${ENV_VAR}` are resolved from the container environment so secrets never appear in `env.dev.json`.
+- Header values of the form `${ENV_VAR}` are resolved from the container environment so secrets never appear in `env.dev.json`. **Update (24-11-2026):** replaced. Nothing could set the container's environment from config, so a deployer had to edit `orchestration.ts`, and the value then sat in the Runtime's configuration. A header value is now `{ "secret": "<name or ARN>" }`, read from Secrets Manager each time the container connects, and Orchestration lets the runtime role read only the secrets named in `mcpServers`.
+- **Update (24-11-2026):** servers are connected over **streamable HTTP** by default, MCP's transport since 2025, with SSE kept as `"transport": "sse"` for older servers. Most new servers no longer offer SSE, and streamable HTTP in its stateless form runs on a plain Lambda, as the ExampleTools stack's mock server shows ([connecting an MCP server](../../guides/connecting-an-mcp-server.md)).
 
 ## Alternatives considered
 
@@ -46,15 +47,15 @@ In `infra/config/env.dev.json`:
 "mcpServers": [
   {
     "name": "internal-data-api",
-    "url": "https://data-api.internal.example.com/sse",
+    "url": "https://data-api.internal.example.com/mcp",
     "headers": {
-      "Authorization": "${DATA_API_KEY}"
+      "x-api-key": { "secret": "internal-data-api-key" }
     }
   }
 ]
 ```
 
-Add `DATA_API_KEY` as an additional `environmentVariables` entry in the `strandsAgentcoreRuntime` CDK construct for secrets.
+Every field is described in [MCP servers](../../configuration.md#mcp-servers).
 
 ## Consequences
 

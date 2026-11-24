@@ -13,7 +13,7 @@ import { AcceleratorOrchestrationStack } from '../lib/stacks/orchestration';
 import { FoundationOutputs } from '../lib/stacks/foundation';
 import { SecurityOutputs } from '../lib/stacks/security';
 import { KnowledgeOutputs } from '../lib/stacks/knowledge';
-import { AcceleratorConfig } from '../lib/config';
+import { AcceleratorConfig, McpServerConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
 import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
 
@@ -1198,6 +1198,35 @@ describe('example AgentCore Gateway', () => {
     expect(runtimePolicies(t)).toContain('bedrock-agentcore:InvokeGateway');
     expect(runtimePolicies(t)).toContain('gateway/tools-abc123');
     expect(Object.keys(t.findResources('AWS::BedrockAgentCore::Gateway'))).toHaveLength(0);
+  });
+});
+
+describe('MCP server header secrets', () => {
+  const secretStatement = (t: Template) => Object.values(t.findResources('AWS::IAM::Policy'))
+    .filter(p => JSON.stringify(p.Properties.Roles).includes('AgentCoreExecutionRole'))
+    .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+    .find((st: any) => st.Sid === 'McpServerHeaderSecrets');
+
+  it('grants no secrets when no header names one', () => {
+    expect(secretStatement(build({ mcpServers: [{ name: 'a', url: 'https://a.example.com/mcp',
+      headers: { 'x-team': 'finance' } }] }))).toBeUndefined();
+  });
+
+  it('lets the runtime role read each named secret, by name or ARN, and passes the servers to the container', () => {
+    const servers: McpServerConfig[] = [
+      { name: 'a', url: 'https://a.example.com/mcp', headers: { 'x-api-key': { secret: 'a-key' } } },
+      { name: 'b', url: 'https://b.example.com/sse', transport: 'sse' as const,
+        headers: { Authorization: { secret: 'arn:aws:secretsmanager:eu-west-1:111111111111:secret:b-AbCdEf' } } },
+    ];
+    const t = build({ mcpServers: servers });
+    const st = secretStatement(t);
+    expect(st.Action).toBe('secretsmanager:GetSecretValue');
+    const resources = JSON.stringify(st.Resource);
+    expect(resources).toContain(':secret:a-key-??????');
+    expect(resources).toContain('arn:aws:secretsmanager:eu-west-1:111111111111:secret:b-AbCdEf*');
+    const env = (Object.values(t.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any)
+      .Properties.EnvironmentVariables;
+    expect(JSON.parse(env.MCP_SERVERS)).toEqual(servers);
   });
 });
 

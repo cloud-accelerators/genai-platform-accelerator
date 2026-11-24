@@ -79,7 +79,8 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 - [Choosing a runtime](docs/guides/choosing-a-runtime.md): `simple-rag`, `strands`, `managed-agent` and `pipeline` compared, and when to use each
 - [Building use cases](docs/guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
 - [Example frontends](docs/guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
-- [Example use cases](docs/examples/README.md): at least one per runtime, with a sample HR policy and IT service desk guide
+- [Example use cases](docs/examples/README.md): at least one per runtime, with a sample HR policy, IT service desk guide and travel and expenses policy
+- [Connecting an MCP server](docs/guides/connecting-an-mcp-server.md): what the platform expects of an MCP server, designing its tools, keeping its key in Secrets Manager and giving it to agents
 - [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): defining prompt routers and choosing one per use case
 
 **Running it**
@@ -120,14 +121,15 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 These are the steps in order. Run every command from the repository root. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
 
-**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed; step 3 sets the variables these commands use. Deploy Foundation and the example Gateway first, and print the Gateway's ID:
+**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed; step 3 sets the variables these commands use. Deploy Foundation and the example tools (an AgentCore Gateway and a mock MCP server) first, and print the Gateway's ID and the MCP server's `mcpServers` entry:
 
 ```bash
 (cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV})
 aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
 ```
 
-Set `agentcoreGatewayId` in `env.dev.json` to that ID. Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, human review and the network setup end to end:
+Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
 
 ```bash
 (cd src/infra && npx cdk deploy --all --context env=${ENV})
@@ -274,6 +276,7 @@ Small example use cases show each runtime working with the sample HR policy and 
 | `general-assistant` | `strands` | An agent answering from the model's own knowledge, with the judge off | — | ✓ |
 | `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on AgentCore Harness, answering from the HR policy | — | ✓ |
 | `it-service-desk` | `managed-agent` | The kind of agent once built on Bedrock Agents: answers from the IT service desk guide, and with the ExampleTools stack's Gateway as `agentcoreGatewayId` gets the desk's opening hours from an AgentCore Gateway tool | — | ✓ |
+| `expenses-assistant` | `strands` | An agent combining a travel and expenses policy with rates from an MCP server; only with the ExampleTools stack's mock MCP server in `mcpServers` | — | ✓ |
 
 [Example use cases](docs/examples/README.md) covers both routes. Use one or the other: they register use cases with the same IDs.
 
@@ -315,10 +318,11 @@ genai-platform-accelerator/
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
 │   │   ├── README.md                ← Example use cases, covering every runtime, by hand or with the UseCases stack
-│   │   └── sample-documents/        ← Sample HR policy and IT guide the examples and system tests upload
+│   │   └── sample-documents/        ← Sample HR policy, IT guide and expenses policy the examples and system tests upload
 │   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
 │   ├── guides/building-use-cases.md ← Building each runtime, CDK constructs, WebSocket, judge, prompts
 │   ├── guides/choosing-a-runtime.md ← simple-rag, strands, managed-agent and pipeline compared, and when to use each
+│   ├── guides/connecting-an-mcp-server.md ← Building or connecting an MCP server for the agents' tools
 │   ├── guides/deployment.md         ← Account settings, stack order, post-deploy steps, full teardown
 │   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
 │   ├── guides/intelligent-prompt-routing.md ← Defining prompt routers and choosing one per use case
@@ -342,7 +346,7 @@ genai-platform-accelerator/
     │   │   ├── config.ts            ← TypeScript types for all config
     │   │   ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
     │   │   └── stacks/
-    │   │       ├── example-tools.ts ← Example AgentCore Gateway with one tool, for agentcoreGatewayId in dev and test (skip for prod)
+    │   │       ├── example-tools.ts ← Example AgentCore Gateway and mock MCP server, for agentcoreGatewayId and mcpServers in dev and test (skip for prod)
     │   │       ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
     │   │       ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
     │   │       ├── observability.ts ← CloudWatch dashboard, alarms, eval and model lifecycle schedules
@@ -372,6 +376,7 @@ genai-platform-accelerator/
         ├── documents/               ← A use case's documents (list, upload URL, delete), reviewed answers and golden dataset, for administrators
         ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
         ├── example-gateway-tool/    ← get_office_hours tool behind the example AgentCore Gateway (ExampleTools stack)
+        ├── example-mcp-server/      ← Mock travel and expenses rates MCP server on a function URL (ExampleTools stack)
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
         ├── hitl-notifier/           ← Expert + user email notifications
         ├── hitl-review-api/         ← Human reviewer REST API

@@ -241,12 +241,8 @@ The teardown script deletes it too, when it removes a deployment.
 
 **Prefer an AgentCore Gateway** for tools that need credentials. The Gateway holds them, and the container signs in to it with its runtime role, so no secret goes in the container ([AgentCore Gateway](../architecture/agentcore.md#agentcore-gateway)).
 
-For an MCP server connected directly through `mcpServers`, header values of the form `${ENV_VAR}` are read from the container's environment at startup. Add each such variable to the AgentCore Runtime's `environmentVariables` in `src/infra/lib/stacks/orchestration.ts`, next to `MCP_SERVERS`, then deploy the Orchestration stack:
+For an MCP server connected directly through `mcpServers`, keep its key in AWS Secrets Manager and name the secret in the header: `{ "x-api-key": { "secret": "<name or ARN>" } }` ([MCP servers](../configuration.md#mcp-servers)). Orchestration lets the runtime role read the secrets named there, and nothing else, and the container reads them each time it connects to the server.
 
-```typescript
-        MCP_SERVERS: JSON.stringify(config.mcpServers ?? []),
-        MY_MCP_API_KEY: "...",   // read by a header written "${MY_MCP_API_KEY}"
-```
+**After rotating a key,** the container uses the new value the next time it connects: when a new container starts, or once the server refuses the old key when the container next re-reads its tools (every 5 minutes) and the container reconnects, about 30 seconds later. Until then the agent's calls to that server fail, so keep the old key working for a few minutes after rotating, or, to switch straight away, update the AgentCore Runtime (deploy Orchestration), which starts new containers.
 
-Environment variables are visible to anyone who can read the Runtime's configuration, and AgentCore allows 50 of them. For a real secret, keep it in AWS Secrets Manager. The container doesn't read Secrets Manager today, so that needs a small change to `agentcore_handler.py` and `secretsmanager:GetSecretValue` on the secret for the runtime role; a Gateway needs neither.
-
+**If the server's tools are missing,** search the Runtime's logs for `mcp_server_connection_failed server=<name>`: an `AccessDeniedException` means the secret isn't the one named (or is encrypted with a KMS key the role can't use), and a `401` from the server means the value is wrong.

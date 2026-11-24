@@ -322,13 +322,17 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
     Memory), unless --keep is passed. The test user is kept.
 
     Without the ExampleTools stack's Gateway, the agents' gateway: tools are left
-    out, since the registry refuses a target the deployment's Gateway doesn't have.
+    out, and without its mock MCP server their mcp: tools, since the registry
+    refuses a tool source the deployment doesn't have.
     """
     ids = []
     has_gateway = has_example_gateway(deployment)
+    has_mcp_server = example_mcp_server(deployment.config) is not None
     for use_case in json.loads((DATA / "use-cases.json").read_text()):
-        if not has_gateway and "allowedTools" in use_case:
-            use_case["allowedTools"] = [t for t in use_case["allowedTools"] if not t.startswith("gateway:")]
+        if "allowedTools" in use_case:
+            use_case["allowedTools"] = [t for t in use_case["allowedTools"]
+                                        if (has_gateway or not t.startswith("gateway:"))
+                                        and (has_mcp_server or not t.startswith("mcp:"))]
         status, body = api.call("POST", "/registry", use_case)
         if status == 409:   # already registered: bring it up to this definition
             fields = {k: v for k, v in use_case.items() if k != "useCaseId"}
@@ -407,9 +411,27 @@ def delete_document(deployment: Deployment, key: str) -> None:
 SAMPLE_DOCUMENTS = REPO / "docs" / "examples" / "sample-documents"
 SAMPLE_DOCUMENT = SAMPLE_DOCUMENTS / "hr-policy.txt"
 EXAMPLE_DOCUMENTS = {"hr-assistant": SAMPLE_DOCUMENT, "research-assistant": SAMPLE_DOCUMENT,
-                     "it-service-desk": SAMPLE_DOCUMENTS / "it-service-desk.txt"}
+                     "it-service-desk": SAMPLE_DOCUMENTS / "it-service-desk.txt",
+                     "expenses-assistant": SAMPLE_DOCUMENTS / "expenses-policy.txt"}
 # The examples left out of a deployment without the managed-agent harness
 MANAGED_AGENT_EXAMPLES = {"it-service-desk"}
+# The ExampleTools stack's mock MCP server, as named in mcpServers; the
+# expenses-assistant example is left out of a deployment without it
+EXAMPLE_MCP_SERVER = "expenses-rates"
+
+
+def example_mcp_server(config: dict) -> dict | None:
+    """The deployment's mcpServers entry for the ExampleTools stack's mock MCP server, if it has one."""
+    return next((s for s in config.get("mcpServers") or [] if s.get("name") == EXAMPLE_MCP_SERVER), None)
+
+
+def has_example(config: dict, use_case_id: str) -> bool:
+    """Whether the UseCases stack registers this example on this deployment."""
+    if use_case_id in MANAGED_AGENT_EXAMPLES:
+        return config.get("managedAgentRuntime") is not False
+    if use_case_id == "expenses-assistant":
+        return example_mcp_server(config) is not None
+    return True
 
 
 @pytest.fixture(scope="session")
@@ -422,8 +444,7 @@ def example_documents(deployment: Deployment) -> None:
     """
     s3 = deployment.session.client("s3")
     bucket = deployment.outputs["KnowledgeBucketName"]
-    folders = [f for f in EXAMPLE_DOCUMENTS
-               if f not in MANAGED_AGENT_EXAMPLES or deployment.config.get("managedAgentRuntime") is not False]
+    folders = [f for f in EXAMPLE_DOCUMENTS if has_example(deployment.config, f)]
     empty = [f for f in folders
              if not s3.list_objects_v2(Bucket=bucket, Prefix=f"documents/{f}/", MaxKeys=1).get("KeyCount")]
     if not empty:
@@ -489,6 +510,9 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
     if "example_gateway" in request.keywords:
         if not has_example_gateway(request.getfixturevalue("deployment")):
             pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's office-hours target")
+    if "example_mcp_server" in request.keywords:
+        if not example_mcp_server(request.getfixturevalue("deployment").config):
+            pytest.skip("mcpServers has no expenses-rates entry (the ExampleTools stack's ExampleMcpServerConfig output)")
     if "example_use_cases" in request.keywords:
         deployment = request.getfixturevalue("deployment")
         if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):

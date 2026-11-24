@@ -93,12 +93,12 @@ The shared Strands container takes tools from two places, used together:
 | | `mcpServers` | AgentCore Gateway (`agentcoreGatewayId`) |
 |---|---|---|
 | Where tools are defined | MCP server URLs in `env.<env>.json` | Registered in the Gateway, in the console or with the API |
-| Add or change a tool | Edit `env.<env>.json` and deploy the Orchestration stack | Change it in the Gateway; agents get it within 5 minutes, with no deploy or restart |
-| Backend credentials | In the container's environment (`${ENV_VAR}` in headers) | Held by the Gateway |
+| Add or change a server | Edit `env.<env>.json` and deploy the Orchestration stack; a tool the server adds reaches agents within 5 minutes | Change it in the Gateway; agents get it within 5 minutes, with no deploy or restart |
+| Backend credentials | Secrets Manager secrets named in the headers, read by the container | Held by the Gateway |
 | Tool audit log | The container's logs | The Gateway logs every tool call |
 | Best for | A few tools, development | Production, many tools, tools shared with other agents |
 
-**Which to use.** Start with `mcpServers` for a few tools while developing, such as a public MCP server. For production, use a Gateway: it can sit in front of REST APIs (from an OpenAPI or Smithy description), Lambda functions **and MCP servers**, so the MCP servers you'd otherwise connect directly can go behind it, with their credentials, and every tool is managed in one place. The two work together, so you can move tools to the Gateway one at a time.
+**Which to use.** Start with `mcpServers` for a few tools while developing, such as a public MCP server or one your team runs ([connecting an MCP server](../guides/connecting-an-mcp-server.md)). For production, use a Gateway: it can sit in front of REST APIs (from an OpenAPI or Smithy description), Lambda functions **and MCP servers**, so the MCP servers you'd otherwise connect directly can go behind it, with their credentials, and every tool is managed in one place. The two work together, so you can move tools to the Gateway one at a time.
 
 ### Using a Gateway
 
@@ -116,7 +116,7 @@ The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_searc
 
 ### How a tool call works
 
-Nothing of the platform's runs an MCP server. **The Gateway is the MCP server**, hosted by AWS, and **the shared Strands container is its MCP client**. Behind the Gateway, a target such as a Lambda function doesn't speak MCP at all: the Gateway turns each MCP tool call into an ordinary invocation. The agent's knowledge base search isn't MCP either: it's a Python tool in the container that invokes the `inbound-rag` Lambda directly.
+The platform itself runs no MCP server (the ExampleTools stack's mock is an example, not part of it). **The Gateway is the MCP server**, hosted by AWS, and **the shared Strands container is its MCP client**. Behind the Gateway, a target such as a Lambda function doesn't speak MCP at all: the Gateway turns each MCP tool call into an ordinary invocation. The agent's knowledge base search isn't MCP either: it's a Python tool in the container that invokes the `inbound-rag` Lambda directly.
 
 Taking the example Gateway's tool, here's what happens when a `strands` use case is asked "When is the HR helpdesk open?":
 

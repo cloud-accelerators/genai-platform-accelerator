@@ -27,7 +27,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, managedAgentSettings } from "../config";
+import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, managedAgentSettings, mcpHeaderSecrets } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -627,6 +627,20 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // So the Runtime container can call the tools registered in the Gateway
     grantGatewayInvoke(agentcoreExecutionRole);
+
+    // So the container can read the secrets MCP server headers name ({ "secret": … }).
+    // A name matches the random suffix Secrets Manager adds to every secret's ARN
+    const headerSecrets = mcpHeaderSecrets(config);
+    if (headerSecrets.length > 0) {
+      agentcoreExecutionRole.addToPrincipalPolicy(new iam.PolicyStatement({
+        sid: "McpServerHeaderSecrets",
+        effect: iam.Effect.ALLOW,
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: headerSecrets.map((secret) => secret.startsWith("arn:")
+          ? `${secret}*`
+          : `arn:${partitionOf(this)}:secretsmanager:${this.region}:${this.account}:secret:${secret}-??????`),
+      }));
+    }
 
     // ── AgentCore Harness: the managed-agent runtime (ADR-024) ───────────────
     // One harness for the whole deployment. agent-dispatcher sets the use case's

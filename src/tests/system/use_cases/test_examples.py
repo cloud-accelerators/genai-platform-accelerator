@@ -10,7 +10,7 @@ import re
 import uuid
 
 import pytest
-from conftest import has_example_gateway
+from conftest import example_mcp_server, has_example_gateway
 
 pytestmark = pytest.mark.example_use_cases
 
@@ -68,6 +68,21 @@ def test_it_service_desk_answers_from_its_guide_and_the_gateway(api, deployment)
     assert any(s.startswith("documents/it-service-desk/") for s in result.get("sources", [])), result
     if has_example_gateway(deployment):
         assert "06:10" in result["answer"] and "22:50" in result["answer"], result["answer"]
+
+
+def test_expenses_assistant_combines_its_policy_with_the_mcp_servers_rates(api, deployment):
+    if not example_mcp_server(deployment.config):
+        pytest.skip("this deployment has no example MCP server in mcpServers (the ExampleTools stack's "
+                    "ExampleMcpServerConfig output)")
+    # The policy says to claim each day and in pounds; only the MCP server knows
+    # Lisbon's allowance (87 EUR a day) and the expenses rate (1.25 EUR to the pound):
+    # 3 x 87 = 261 EUR = 208.80 GBP
+    result = api.ask("expenses-assistant",
+                     "I'm going to Lisbon for 3 days. What daily allowance can I claim in total, in pounds?")
+    assert result["status"] == "COMPLETED", result
+    assert _answered(result), result.get("answer")
+    assert re.search(r"208\.80?\b", result["answer"]), result["answer"]
+    assert any(s.startswith("documents/expenses-assistant/") for s in result.get("sources", [])), result
 
 
 def test_hr_summarizer_answers_as_a_standalone_use_case(api):

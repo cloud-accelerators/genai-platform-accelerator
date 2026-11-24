@@ -108,7 +108,7 @@ Each stack depends on the one before it: Foundation, Security, Knowledge, Orches
 Two example stacks are optional and not for production:
 
 - UseCases registers the example use cases (README step 9). It deploys last.
-- ExampleTools creates an example AgentCore Gateway with one tool. It deploys after Foundation and before Orchestration, which takes its ID from `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)).
+- ExampleTools creates an example AgentCore Gateway with one tool, and a mock MCP server. It deploys after Foundation and before Orchestration, which takes the Gateway's ID from `agentcoreGatewayId` and the server from `mcpServers` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test), [the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)).
 
 ### Deploy
 
@@ -120,7 +120,7 @@ npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowled
 
 `cdk diff` shows what will be created; on a first deploy, that's everything. The deploy asks you to approve security-related changes, such as new IAM roles and security group rules; `--require-approval never` skips the question. A first deploy takes about 20–30 minutes, most of it in Orchestration, which also builds the Strands image.
 
-To include the example use cases, add `${STACK}UseCases-${ENV}` to the list, or deploy it afterwards. For the example Gateway, deploy `${STACK}ExampleTools-${ENV}` with Foundation first and set `agentcoreGatewayId` before deploying the rest.
+To include the example use cases, add `${STACK}UseCases-${ENV}` to the list, or deploy it afterwards. For the example tools, deploy `${STACK}ExampleTools-${ENV}` with Foundation first, and set `agentcoreGatewayId` and add its MCP server to `mcpServers` before deploying the rest.
 
 ### The Strands container image
 
@@ -217,6 +217,8 @@ Stacks with nothing to change are skipped quickly. To deploy only the stacks the
 **Updating a deployment from before tools per use case:** agents in the shared Strands container already registered have no `allowedTools`, so they keep every tool from the AgentCore Gateway and `mcpServers`, as before. After deploying Orchestration, set each one's tools, in the admin console's **Tools** choice (in the **Agent** section) or with `PUT /registry/{useCaseId}`: `[]` for an agent that only searches its documents, or the targets and servers it needs ([tools per use case](../security.md#tools-per-use-case)). Every new agent in the shared container must now include `allowedTools`, so add it to scripts that call `POST /registry`, and to `StrandsUseCase` constructs without `handlerPath`, which won't synth without it. Give each server in `mcpServers` its own `name`: the synth refuses two with the same name.
 
 **Updating a deployment with `serviceNetwork: "vpc"` from before the VPC came from the configuration:** add `vpcCidrBlock` and `privateSubnetRouteTableIds` to your `env.<env>.json` ([how to find them](../configuration.md#infrastructure)), and check `privateSubnetIds` and `availabilityZones` list the subnets the deployment uses: they weren't read before, and the stacks used every private subnet in the VPC. With the same subnets, `cdk diff` shows no change to the network. Listing fewer subnets than before moves the Lambdas, endpoints and AgentCore Runtime out of the others. Deployments on `public` need nothing.
+
+**Updating a deployment with `mcpServers` from before transports and secret headers:** an entry with no `transport` now connects over streamable HTTP, and synth refuses `${ENV_VAR}` header values. Add `"transport": "sse"` to entries for servers that only offer SSE, and move each key into a Secrets Manager secret named in the header ([upgrading an `mcpServers` entry](../configuration.md#mcp-servers)).
 
 Re-run the system tests after any update.
 
