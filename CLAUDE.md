@@ -178,7 +178,7 @@ POST /query?useCaseId=hr-assistant
 - Every exported TypeScript item gets a `/** */`; every `AcceleratorConfig` field too, worded to match `docs/configuration.md`
 - Function docstrings only where the name and type hints don't say enough; no version history in comments
 - `ruff check` enforces the Python rules; ESLint (`jsdoc/require-jsdoc`) enforces the TypeScript ones in `src/infra`
-- `python src/scripts/type_check.py` runs mypy (`mypy.ini`) on every Lambda and the shared utils, one folder at a time; fix a type error rather than silencing it, and give `# type: ignore[code]` a comment saying why when it's the stubs that are wrong
+- `python src/scripts/type_check.py` runs mypy (`mypy.ini`) on every Lambda, the shared utils and `src/scripts`, one folder at a time, with the Strands container's pinned packages installed through `requirements-dev.txt`'s constraint; fix a type error rather than silencing it, and give `# type: ignore[code]` a comment saying why when it's the stubs that are wrong
 
 ### Tests
 - Lambda tests are **co-located** — each Lambda has a `tests/test_handler.py` alongside its `src/`

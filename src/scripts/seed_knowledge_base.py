@@ -63,9 +63,16 @@ def get_embedding(text: str, region: str) -> list[float]:
     return body["embedding"]
 
 
+def _credentials():
+    """The caller's AWS credentials, to sign OpenSearch Serverless requests with."""
+    found = boto3.Session().get_credentials()
+    if found is None:
+        sys.exit("No AWS credentials found: sign in first (aws sso login, or aws login)")
+    return found.get_frozen_credentials()
+
+
 def opensearch_index(endpoint: str, region: str, index: str, doc_id: str, document: dict) -> dict:
-    session = boto3.Session()
-    credentials = session.get_credentials().get_frozen_credentials()
+    credentials = _credentials()
     url = f"https://{endpoint}/{index}/_doc/{doc_id}"
     payload = json.dumps(document).encode()
 
@@ -80,8 +87,7 @@ def opensearch_index(endpoint: str, region: str, index: str, doc_id: str, docume
 
 def ensure_index(endpoint: str, region: str, index: str) -> None:
     """Create the vector index if it doesn't exist."""
-    session = boto3.Session()
-    credentials = session.get_credentials().get_frozen_credentials()
+    credentials = _credentials()
     url = f"https://{endpoint}/{index}"
 
     aws_request = AWSRequest(method="HEAD", url=url, headers={})

@@ -43,6 +43,7 @@ Usage:
 
 import argparse
 import sys
+from typing import Any
 
 import boto3
 from accelerator_config import ConfigError, load_config
@@ -123,9 +124,10 @@ class Teardown:
 
         Leaves out the Knowledge Base's index: CloudFormation deletes it with the stack.
         """
-        names, token = [], None
+        names: list[str] = []
+        token = None
         while True:
-            kwargs = {"vectorBucketName": self.vector_bucket()}
+            kwargs: dict[str, Any] = {"vectorBucketName": self.vector_bucket()}
             if token:
                 kwargs["nextToken"] = token
             try:
@@ -201,7 +203,7 @@ class Teardown:
             Filters=[{"Name": "tag:Name", "Values": [self.names.agentcore_security_group]}])["SecurityGroups"]
         return [g["GroupId"] for g in groups]
 
-    def interfaces_in(self, group_id: str) -> list[dict]:
+    def interfaces_in(self, group_id: str) -> list[Any]:
         """The network interfaces that use a security group."""
         return self.ec2.describe_network_interfaces(
             Filters=[{"Name": "group-id", "Values": [group_id]}])["NetworkInterfaces"]
@@ -264,10 +266,10 @@ class Teardown:
             kinds[kind] = kinds.get(kind, 0) + 1
         return ", ".join(f"{n} {kind}" for kind, n in kinds.items())
 
-    def failed_resources(self, name: str) -> list[dict]:
+    def failed_resources(self, name: str) -> list[Any]:
         """The resources whose latest event in a stack is DELETE_FAILED."""
         events = self.cfn.describe_stack_events(StackName=name)["StackEvents"]
-        latest: dict[str, dict] = {}
+        latest: dict[str, Any] = {}
         for event in events:   # newest first, so the first event per resource is its state
             latest.setdefault(event["LogicalResourceId"], event)
         return [e for e in latest.values()

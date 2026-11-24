@@ -200,7 +200,7 @@ The image's inputs are pinned, so it only changes when you change them:
 | `requirements.in` | The agent's direct packages, with the version ranges it accepts | Hand |
 | `requirements.txt` | Every package in the image, at exact versions | Generated from `requirements.in`; don't edit by hand |
 
-The verification gate audits `requirements.txt` with `pip-audit`, so it checks exactly what the image installs.
+The verification gate audits `requirements.txt` with `pip-audit`, so it checks exactly what the image installs. `requirements-dev.txt` also takes it as a constraint (`-c`), so the development environment has the image's versions, and the container's unit tests and type check run against what it deploys.
 
 **To move to a newer base image,** look up the latest patch release of Python 3.12 and its digest:
 
@@ -221,7 +221,7 @@ mv requirements.new requirements.txt
 git diff requirements.txt
 ```
 
-`pip` installs the newest versions `requirements.in` allows. To change only one package, edit its line in `requirements.txt` instead and check the result builds. Either way, run the Strands unit tests and the gate's `pip-audit`, test the image locally (Step 1), and deploy the Orchestration stack: the changed files give the image a new tag, so it's rebuilt and rolled out.
+`pip` installs the newest versions `requirements.in` allows. To change only one package, edit its line in `requirements.txt` instead and check the result builds. Either way, run `pip install -r requirements-dev.txt` from the repository root to bring the development environment to the new versions, run the Strands unit tests, the type check (`python src/scripts/type_check.py strands`) and the gate's `pip-audit`, test the image locally (Step 1), and deploy the Orchestration stack: the changed files give the image a new tag, so it's rebuilt and rolled out.
 
 ---
 

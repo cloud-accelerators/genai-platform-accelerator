@@ -9,20 +9,17 @@ import type_check  # noqa: E402
 
 
 def _names() -> set[str]:
-    return {f.relative_to(type_check.SERVICES).as_posix() for f in type_check.source_folders()}
+    return {f.relative_to(type_check.REPO).as_posix() for f in type_check.source_folders()}
 
 
-def test_checks_every_lambda_and_the_shared_utils():
+def test_checks_every_lambda_the_shared_utils_and_the_scripts():
     names = _names()
-    assert {"shared/src", "runtime-router/src", "runtimes/simple-rag/src",
-            "use-cases/research-assistant/src"} <= names
-    assert all(name.endswith("/src") for name in names)
+    assert {"src/services/shared/src", "src/services/runtime-router/src", "src/services/runtimes/strands/src",
+            "src/services/use-cases/research-assistant/src", "src/scripts"} <= names
 
 
-def test_leaves_out_tests_and_the_folders_not_checked_yet():
-    names = _names()
-    assert not any("tests" in name for name in names)
-    assert not names & set(type_check.NOT_CHECKED)
+def test_leaves_out_the_lambdas_tests():
+    assert not any("tests" in name for name in _names())
 
 
 def test_fails_when_any_folder_has_errors(monkeypatch, capsys):
@@ -31,7 +28,7 @@ def test_fails_when_any_folder_has_errors(monkeypatch, capsys):
     assert "src/services/sessions/src" in capsys.readouterr().out
 
 
-def test_passes_and_names_the_folders_not_checked(monkeypatch, capsys):
+def test_passes_when_every_folder_does(monkeypatch, capsys):
     monkeypatch.setattr(type_check, "check", lambda folder: True)
     assert type_check.main(["sessions"]) == 0
     assert "No type errors in 1 folders" in capsys.readouterr().out

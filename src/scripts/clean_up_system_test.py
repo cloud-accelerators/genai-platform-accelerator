@@ -39,11 +39,13 @@ cases with it.
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import boto3
 from accelerator_config import ConfigError, load_config
-from boto3.dynamodb.conditions import Attr, Key
+from boto3.dynamodb.conditions import Attr, ConditionBase, Key
 from botocore.exceptions import ClientError
 from resource_names import MEMORY_NAMESPACE_ROOT, ResourceNames
 
@@ -71,7 +73,7 @@ class SystemTestCleanUp:
     """Finds and deletes test use cases' leftovers in one account and Region."""
 
     def __init__(self, region: str, account: str, config: dict, dry_run: bool, use_cases: list[str],
-                 test_users: list[str] = ()):
+                 test_users: Sequence[str] = ()):
         """Set up the clients; test_users are user IDs whose whole AgentCore Memory is test data."""
         self.dry_run = dry_run
         self.use_cases = use_cases
@@ -111,7 +113,7 @@ class SystemTestCleanUp:
             item = self.registry.get_item(Key={"useCaseId": uc}).get("Item")
             if item:
                 found.append(item)
-        condition = Attr("useCaseId").begins_with(f"deletion#{self.use_cases[0]}#")
+        condition: ConditionBase = Attr("useCaseId").begins_with(f"deletion#{self.use_cases[0]}#")
         for uc in self.use_cases[1:]:
             condition = condition | Attr("useCaseId").begins_with(f"deletion#{uc}#")
         found += scan_all(self.registry, FilterExpression=condition)
@@ -162,7 +164,7 @@ class SystemTestCleanUp:
 
     def find_ingestion_records(self) -> list[str]:
         """Document IDs of ingestion records for files under the use cases' prefixes."""
-        condition = Attr("s3Key").begins_with(f"documents/{self.use_cases[0]}/")
+        condition: ConditionBase = Attr("s3Key").begins_with(f"documents/{self.use_cases[0]}/")
         for uc in self.use_cases[1:]:
             condition = condition | Attr("s3Key").begins_with(f"documents/{uc}/")
         return [i["documentId"] for i in scan_all(self.ingestion, FilterExpression=condition,
@@ -212,7 +214,7 @@ class SystemTestCleanUp:
         """Every item of those sessions: their records and turns."""
         items = []
         for session_id in sorted({s for _, s in sessions}):
-            kwargs = {"KeyConditionExpression": Key("sessionId").eq(session_id),
+            kwargs: dict[str, Any] = {"KeyConditionExpression": Key("sessionId").eq(session_id),
                       "ProjectionExpression": "sessionId, turnIndex"}
             while True:
                 page = self.conversations.query(**kwargs)
@@ -226,7 +228,8 @@ class SystemTestCleanUp:
         """The deployment's AgentCore Memory, if it has one."""
         token = None
         while True:
-            page = self.agentcore_control.list_memories(**({"nextToken": token} if token else {}))
+            kwargs: dict[str, Any] = {"nextToken": token} if token else {}
+            page = self.agentcore_control.list_memories(**kwargs)
             for memory in page.get("memories", []):
                 if memory["id"].startswith(f"{self.names.agentcore_memory}-"):
                     return memory["id"]
@@ -326,11 +329,12 @@ class SystemTestCleanUp:
         with self.conversations.batch_writer() as batch:
             for turn in turns:
                 batch.delete_item(Key={"sessionId": turn["sessionId"], "turnIndex": turn["turnIndex"]})
-        for user, session, event_id in memory["events"]:
-            self.agentcore.delete_event(memoryId=memory_id, actorId=user, sessionId=session, eventId=event_id)
-        for start in range(0, len(memory["records"]), 100):
-            self.agentcore.batch_delete_memory_records(
-                memoryId=memory_id, records=[{"memoryRecordId": r} for r in memory["records"][start:start + 100]])
+        if memory_id:   # without a memory, find_memory finds no events or records
+            for user, session, event_id in memory["events"]:
+                self.agentcore.delete_event(memoryId=memory_id, actorId=user, sessionId=session, eventId=event_id)
+            for start in range(0, len(memory["records"]), 100):
+                self.agentcore.batch_delete_memory_records(
+                    memoryId=memory_id, records=[{"memoryRecordId": r} for r in memory["records"][start:start + 100]])
         with self.metrics.batch_writer() as batch:
             for record in audit:
                 batch.delete_item(Key={"pk": record["pk"], "sk": record["sk"]})
@@ -363,7 +367,7 @@ class SystemTestCleanUp:
 def find_test_user_id(region: str, names: ResourceNames) -> str | None:
     """The system test user's ID (its Cognito sub), if the user pool has it."""
     cognito = boto3.client("cognito-idp", region_name=region)
-    for page in cognito.get_paginator("list_user_pools").paginate(MaxResults=60):
+    for page in cognito.get_paginator("list_user_pools").paginate(PaginationConfig={"PageSize": 60}):
         pool = next((p for p in page["UserPools"] if p["Name"] == names.user_pool), None)
         if pool:
             try:
