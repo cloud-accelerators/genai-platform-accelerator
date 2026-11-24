@@ -39,6 +39,8 @@ def teardown() -> Teardown:
     t.left_behind = []
     t.status = "CREATE_COMPLETE"   # the stack's status, as describe_stacks reports it
     t.cfn.describe_stacks.side_effect = lambda **_: {"Stacks": [{"StackStatus": t.status}]}
+    # The security groups Foundation manages: none, unless a test says so
+    t.cfn.list_stack_resources.return_value = {"StackResourceSummaries": []}
     # The Lambdas' group exists, found by its name; no AgentCore group, found by its tag
     t.ec2.describe_security_groups.side_effect = lambda Filters: {
         "SecurityGroups": [{"GroupId": SG}] if Filters[0]["Name"] == "group-name" else []}
@@ -192,9 +194,57 @@ class TestLeftoverSecurityGroup:
         assert "8 hours" in teardown.left_behind[0]
 
     def test_leaves_a_live_deployments_group_alone(self, teardown):
+        # A deployment on "vpc": Foundation still manages the group
         teardown.status = "UPDATE_COMPLETE"
+        teardown.cfn.list_stack_resources.return_value = {"StackResourceSummaries": [
+            {"ResourceType": "AWS::EC2::SecurityGroup", "PhysicalResourceId": SG}]}
         teardown.delete_leftover_security_groups()
-        teardown.ec2.describe_security_groups.assert_not_called()
+        teardown.ec2.delete_network_interface.assert_not_called()
+        teardown.ec2.delete_security_group.assert_not_called()
+
+    def test_deletes_the_group_a_switch_to_public_left_behind(self, teardown):
+        # Foundation is deployed on "public", so it no longer manages the group, though
+        # its clean-up couldn't delete it while Lambda's detached interfaces were there
+        teardown.status = "UPDATE_COMPLETE"
+        teardown.ec2.describe_network_interfaces.side_effect = [
+            {"NetworkInterfaces": [lambda_eni("eni-1", "available"), lambda_eni("eni-2", "available")]},
+            {"NetworkInterfaces": []}]
+        teardown.delete_leftover_security_groups()
+        assert teardown.ec2.delete_network_interface.call_args_list == [
+            call(NetworkInterfaceId="eni-1"), call(NetworkInterfaceId="eni-2")]
+        teardown.ec2.delete_security_group.assert_called_once_with(GroupId=SG)
+
+
+class TestCleanUpNetwork:
+    """clean_up_network.py: only the left-behind security groups, with a dry run first."""
+
+    def test_a_dry_run_lists_the_group_and_deletes_nothing(self, teardown, capsys):
+        teardown.status, teardown.dry_run = "UPDATE_COMPLETE", True
+        teardown.ec2.describe_network_interfaces.return_value = {
+            "NetworkInterfaces": [lambda_eni("eni-1", "available")]}
+        teardown.clean_up_network()
+        out = capsys.readouterr().out
+        assert f"Lambdas' security group: {SG}, held by 1 Lambda (available)" in out
+        assert "Dry run: nothing deleted" in out
+        teardown.ec2.delete_network_interface.assert_not_called()
+        teardown.ec2.delete_security_group.assert_not_called()
+
+    def test_deletes_with_delete(self, teardown):
+        teardown.status = "UPDATE_COMPLETE"
+        teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": []}
+        teardown.clean_up_network()
+        teardown.ec2.delete_security_group.assert_called_once_with(GroupId=SG)
+
+    def test_says_when_nothing_was_left_behind(self, teardown, capsys):
+        teardown.status = "UPDATE_COMPLETE"
+        teardown.ec2.describe_security_groups.side_effect = lambda Filters: {"SecurityGroups": []}
+        teardown.clean_up_network()
+        assert "no security groups left behind" in capsys.readouterr().out
+
+    def test_waits_while_foundation_is_being_updated(self, teardown):
+        teardown.status = "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS"
+        with pytest.raises(SystemExit, match="wait for it to finish"):
+            teardown.clean_up_network()
         teardown.ec2.delete_security_group.assert_not_called()
 
 

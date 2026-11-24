@@ -89,7 +89,7 @@ src/
   frontend/hitl-review/            Admin console (React/Vite) — human reviews for reviewers, use cases for administrators
   frontend/use-case-chat/          Example chat UI (React/Vite) — sign in and chat with any registered use case
   tests/                           Tests against a deployed environment: system/ (api, runtimes, knowledge, checks, operations, network, use_cases) and optional load/
-  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_system_test.py, websocket_check.py, frontend_config.py, teardown_environment.py, type_check.py)
+  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_system_test.py, clean_up_network.py, websocket_check.py, frontend_config.py, teardown_environment.py, type_check.py)
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here

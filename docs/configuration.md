@@ -238,7 +238,14 @@ npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Obs
 npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 ```
 
-Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for a while, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group until AWS releases Lambda's network interfaces in it, usually within 40 minutes, and detached ones can be deleted by hand. The deployment already works on `"public"` meanwhile. Foundation keeps the AgentCore Runtime's security group instead of deleting it, because AgentCore can hold its interfaces for up to 8 hours; delete it once they're gone. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds a group and clear it.
+Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for up to about an hour, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group while AWS still holds Lambda's network interfaces in it. The deployment already works on `"public"` meanwhile. If AWS hasn't deleted them by then, CloudFormation gives up, the stack still ends `UPDATE_COMPLETE`, and the group is left behind. Foundation also keeps the AgentCore Runtime's security group on purpose, because AgentCore can hold its interfaces for up to 8 hours. So once Foundation's update has finished, run the network clean-up, which deletes detached Lambda interfaces and then each group nothing holds:
+
+```bash
+python src/scripts/clean_up_network.py ${ENV}            # lists what was left behind
+python src/scripts/clean_up_network.py ${ENV} --delete
+```
+
+Run it again later for the AgentCore Runtime's group. Don't skip it: until the Lambdas' group is gone, switching back to `vpc` fails, because the group's name is taken. The network system tests flag both groups. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds a group.
 
 **From `public` to `vpc`:** set the VPC fields and deploy the stacks as usual ([updating a deployment](guides/deployment.md#updating-a-deployment)). Foundation deploys first and creates what the other stacks need.
 

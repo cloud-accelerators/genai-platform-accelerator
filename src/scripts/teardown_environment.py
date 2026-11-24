@@ -19,6 +19,7 @@ This script, in order:
   5. deletes the Cognito user pool, only if the stack created it
   6. deletes leftover accelerator log groups
   7. deletes the security groups a stack deletion left behind, once nothing holds them
+     (clean_up_network.py does only this, for example after a switch to "public")
 
 With serviceNetwork "vpc", a security group can't be deleted while AWS still
 holds network interfaces in it. The script deletes detached Lambda interfaces
@@ -203,6 +204,25 @@ class Teardown:
             Filters=[{"Name": "tag:Name", "Values": [self.names.agentcore_security_group]}])["SecurityGroups"]
         return [g["GroupId"] for g in groups]
 
+    def managed_security_groups(self) -> set[str]:
+        """The security groups the Foundation stack still manages: none once it's gone, or on "public".
+
+        A group Foundation stopped managing, such as the Lambdas' after a switch to
+        "public", isn't in its resources any more, even when CloudFormation's
+        clean-up failed to delete it.
+        """
+        name = self.stack_name("Foundation")
+        if not self.stack_exists(name):
+            return set()
+        managed, token = set(), None
+        while True:
+            page = self.cfn.list_stack_resources(StackName=name, **({"NextToken": token} if token else {}))
+            managed |= {r["PhysicalResourceId"] for r in page.get("StackResourceSummaries", [])
+                        if r.get("ResourceType") == "AWS::EC2::SecurityGroup"}
+            token = page.get("NextToken")
+            if not token:
+                return managed
+
     def interfaces_in(self, group_id: str) -> list[Any]:
         """The network interfaces that use a security group."""
         return self.ec2.describe_network_interfaces(
@@ -333,33 +353,65 @@ class Teardown:
         print(f"  deleted {name}")
 
     def delete_leftover_security_groups(self) -> None:
-        """Delete the security groups a stack deletion left behind, once nothing holds them."""
-        if self.stack_exists(self.stack_name("Foundation")):
-            return
-        for group_id in self.lambda_security_groups():
+        """Delete the security groups a stack deletion or a switch to "public" left behind, once nothing holds them.
+
+        Groups the Foundation stack still manages are never touched.
+        """
+        managed = self.managed_security_groups()
+        for group_id in [g for g in self.lambda_security_groups() if g not in managed]:
             self.delete_detached_lambda_interfaces(group_id)
             holders = self.holders(group_id)
             if holders:
                 self.left_behind.append(
                     f"security group {group_id} ({self.names.lambda_security_group}), still held by {holders} "
-                    "network interfaces. AWS releases AgentCore Runtime's within about 8 hours of the runtime "
-                    "being deleted; then run this script again to delete the group. Until then, a deploy with "
+                    "network interfaces. AWS deletes detached ones in its own time, and releases AgentCore Runtime's "
+                    "within about 8 hours of the runtime being deleted; then delete the group with python "
+                    f"src/scripts/clean_up_network.py {self.env} --delete. Until then, a deploy with "
                     'serviceNetwork "vpc" fails because the name is taken; "public" is unaffected')
                 continue
             self.ec2.delete_security_group(GroupId=group_id)
             print(f"  deleted security group {group_id}")
-        for group_id in self.agentcore_security_groups():
+        for group_id in [g for g in self.agentcore_security_groups() if g not in managed]:
             holders = self.holders(group_id)
             if holders:
                 self.left_behind.append(
                     f"AgentCore Runtime security group {group_id}, still held by {holders} network interfaces. "
                     "AWS releases them within about 8 hours of the runtime being deleted. Its name is generated, "
                     "so it doesn't block a new deploy. Delete it then with: aws ec2 delete-security-group "
-                    f"--region {self.region} --group-id {group_id} (running this script again would also delete "
-                    "any deployment made since)")
+                    f"--region {self.region} --group-id {group_id}, or python src/scripts/clean_up_network.py "
+                    f"{self.env} --delete (running the teardown again would also delete any deployment made since)")
                 continue
             self.ec2.delete_security_group(GroupId=group_id)
             print(f"  deleted AgentCore Runtime security group {group_id}")
+
+    def clean_up_network(self) -> None:
+        """List, then delete unless a dry run, only the security groups left behind (clean_up_network.py)."""
+        foundation = self.stack_name("Foundation")
+        if self.stack_exists(foundation):
+            status = self.cfn.describe_stacks(StackName=foundation)["Stacks"][0]["StackStatus"]
+            if status.endswith("_IN_PROGRESS"):
+                sys.exit(f"{foundation} is {status}: wait for it to finish, then run this again.")
+        managed = self.managed_security_groups()
+        groups = [g for g in self.lambda_security_groups() if g not in managed]
+        agentcore_groups = [g for g in self.agentcore_security_groups() if g not in managed]
+        print(f"\nAccount {self.account}, Region {self.region}, environment '{self.env}':")
+        if not groups and not agentcore_groups:
+            print("  no security groups left behind")
+            return
+        for group_id in groups:
+            held = self.holders(group_id)
+            print(f"  Lambdas' security group: {group_id}" + (f", held by {held} network interfaces" if held else ""))
+        for group_id in agentcore_groups:
+            held = self.holders(group_id)
+            print(f"  AgentCore Runtime security group: {group_id}"
+                  + (f", held by {held} network interfaces" if held else ""))
+        if self.dry_run:
+            print("\nDry run: nothing deleted. Run again with --delete to delete detached Lambda network "
+                  "interfaces, then each group nothing holds.")
+            return
+        self.delete_leftover_security_groups()
+        for item in self.left_behind:
+            print(f"\nLeft behind: {item}. See docs/runbooks/teardown-failures.md.")
 
     def delete_vector_indexes(self) -> None:
         """Delete every index in the S3 Vectors bucket so the stack can delete the bucket."""

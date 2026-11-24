@@ -71,8 +71,9 @@ def test_no_leftover_lambda_security_group(deployment):
     leftover = [g["GroupId"] for g in _leftover(
         deployment, [{"Name": "group-name", "Values": [deployment.names.lambda_security_group]}])]
     assert leftover == [], (
-        f"left behind by an earlier teardown or switch: {leftover}. Once nothing holds it, run the teardown "
-        "script again or delete it (docs/runbooks/teardown-failures.md)")
+        f"left behind by an earlier teardown or switch: {leftover}. Run python src/scripts/clean_up_network.py "
+        "<env> --delete, which deletes Lambda's detached network interfaces and then the group "
+        "(docs/runbooks/teardown-failures.md)")
 
 
 def test_no_leftover_agentcore_security_group(deployment):
@@ -84,8 +85,9 @@ def test_no_leftover_agentcore_security_group(deployment):
         Filters=[{"Name": "group-id", "Values": [g]}])["NetworkInterfaces"]]
     free = sorted(set(leftover) - set(held))
     assert free == [], (
-        f"AgentCore Runtime security groups left behind and no longer held: {free}. Run the teardown script "
-        "again or delete them (docs/runbooks/teardown-failures.md)")
+        f"AgentCore Runtime security groups left behind and no longer held: {free}. Run python "
+        "src/scripts/clean_up_network.py <env> --delete (docs/runbooks/teardown-failures.md)")
     if held:
         pytest.skip(f"AgentCore Runtime security groups left behind, still held by network interfaces: {held}. "
-                    "AgentCore releases them within about 8 hours; delete them then")
+                    "AgentCore releases them within about 8 hours; then run python src/scripts/clean_up_network.py "
+                    "<env> --delete")

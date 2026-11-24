@@ -30,6 +30,8 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 - If an **earlier run already failed** on the group and it's still held, it skips straight to deleting the stack without it.
 - At the end, it **deletes left-behind groups** that nothing holds any more. The AgentCore Runtime's is usually still held then, so the script lists it under "Left behind" with the command that deletes it. That's expected.
 
+`src/scripts/clean_up_network.py` does only that last step, with the same detached-interface handling, so it's safe on a live deployment: it never touches a group the Foundation stack still manages, and waits while Foundation is being updated. Use it after a switch to `public`, and later for the AgentCore group. It's a dry run unless you add `--delete`.
+
 ---
 
 ## Symptoms
@@ -79,7 +81,14 @@ An AgentCore group still in use by the live deployment's runtime isn't left behi
 
 ### A switch from `vpc` to `public`
 
-Follow [Switching an existing deployment](../configuration.md#switching-an-existing-deployment). Foundation's update only cleans up the old resources, so the deployment already works on `"public"` while it waits. Delete any detached Lambda interfaces from Step 1, and CloudFormation's next retry deletes the Lambdas' group. The AgentCore Runtime's group stays behind; [delete it](#left-behind-security-groups) once AgentCore releases it.
+Follow [Switching an existing deployment](../configuration.md#switching-an-existing-deployment). Foundation's update only cleans up the old resources, so the deployment already works on `"public"` while it waits. CloudFormation tries to delete the Lambdas' group a few times over about an hour, then gives up without failing the stack, which still ends `UPDATE_COMPLETE`, and leaves the group behind: AWS deletes Lambda's detached interfaces in its own time, sometimes hours later. Once Foundation's update has finished, run the network clean-up, which deletes the detached interfaces and then the group:
+
+```bash
+python src/scripts/clean_up_network.py ${ENV}            # lists what was left behind
+python src/scripts/clean_up_network.py ${ENV} --delete
+```
+
+The AgentCore Runtime's group stays behind on purpose; run it again once AgentCore releases that group, up to about 8 hours later.
 
 ### A teardown
 
@@ -107,7 +116,7 @@ Once Step 1 shows no interfaces in a group, delete it:
 aws ec2 delete-security-group --group-id ${SG}
 ```
 
-Running the teardown script again deletes left-behind groups too, but only use it if you haven't redeployed since.
+Or run `python src/scripts/clean_up_network.py ${ENV} --delete`, which deletes detached Lambda interfaces first and is safe on a live deployment. Running the teardown script again deletes left-behind groups too, but only use it if you haven't redeployed since: it deletes the whole deployment.
 
 Until the Lambdas' group is deleted, a deploy with `serviceNetwork: "vpc"` and the same `appName` fails because its name is taken. A deploy with `"public"` doesn't create the group, so it isn't affected. AgentCore Runtime groups never block a deploy, and cost nothing, but delete them so they don't pile up in the VPC. They must be gone before the VPC itself can be deleted.
 
@@ -128,6 +137,6 @@ A stopped review workflow is lost, so on a deployment with real users, resolve p
 
 ## Planning ahead
 
-- **You can redeploy straight after a teardown**, with either `serviceNetwork` value. The AgentCore Runtime's group from the old deployment stays until AgentCore releases it, up to about 8 hours later; delete it then (Step 1 finds it, and the network system tests flag it).
+- **You can redeploy straight after a teardown**, with either `serviceNetwork` value. The AgentCore Runtime's group from the old deployment stays until AgentCore releases it, up to about 8 hours later; delete it then with `python src/scripts/clean_up_network.py ${ENV} --delete` (Step 1 finds it, and the network system tests flag it).
 - **Resolve test reviews** before a teardown. The system tests resolve their own; queries you send by hand can leave reviews waiting.
 - Dev deployments on `"public"` have no network interfaces, so none of this applies to them.
