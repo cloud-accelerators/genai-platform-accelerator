@@ -670,6 +670,21 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // A use case's gateway:<target> tools, which the harness calls itself
       grantGatewayInvoke(harnessRole);
       const inVpc = fo.vpc && fo.agentcoreSg && (config.agentcoreInVpc ?? true);
+      if (inVpc) {
+        // In the VPC the harness pulls its AWS managed image from a private ECR
+        // repository in the Region, owned by an AWS service account, with this
+        // role (on the public network it uses ECR Public and needs none of this)
+        harnessRole.addToPolicy(new iam.PolicyStatement({
+          sid: "ManagedImagePull",
+          actions: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"],
+          resources: [`arn:${partitionOf(this)}:ecr:${this.region}:*:repository/harness-*`],
+        }));
+        harnessRole.addToPolicy(new iam.PolicyStatement({
+          sid: "EcrToken",
+          actions: ["ecr:GetAuthorizationToken"],
+          resources: ["*"],
+        }));
+      }
       managedAgentHarness = new agentcore.CfnHarness(this, "ManagedAgentHarness", {
         harnessName: names.underscored("managed_agent"),
         executionRoleArn: harnessRole.roleArn,

@@ -140,6 +140,19 @@ describe('serviceNetwork vpc (ADR-021)', () => {
     expect(groups).toContain('AgentCoreSecurityGroup');
     expect(groups).not.toContain('LambdaSecurityGroup');
   });
+
+  it('lets the harness pull its managed image from private ECR when it runs in the VPC', () => {
+    const pulls = (cfg: typeof mockConfig) => {
+      const stacks = addAcceleratorStacks(createTestApp(), cfg, 'test', TEST_ENV);
+      return JSON.stringify(Object.values(Template.fromStack(stacks.orchestration).findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('ManagedAgentHarnessRole')));
+    };
+    const inVpc = pulls(mockConfig);
+    expect(inVpc).toContain('ecr:BatchGetImage');
+    expect(inVpc).toContain('ecr:GetAuthorizationToken');
+    expect(inVpc).toContain(':*:repository/harness-*');
+    expect(pulls({ ...mockConfig, agentcoreInVpc: false })).not.toContain('ecr:');
+  });
 });
 
 describe('metrics service name', () => {

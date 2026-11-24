@@ -23,3 +23,16 @@ def test_agentcore_runtime_network_matches_agentcore_in_vpc(deployment):
                            if r["LogicalResourceId"].startswith("AgentCoreSecurityGroup")
                            and r["ResourceType"] == "AWS::EC2::SecurityGroup"]
         assert network["networkModeConfig"]["securityGroups"] == agentcore_group
+
+
+def test_managed_agent_harness_network_matches_agentcore_in_vpc(deployment):
+    if not deployment.config.get("managedAgentRuntime", True):
+        pytest.skip("managedAgentRuntime is false, so the deployment has no harness")
+    control = deployment.session.client("bedrock-agentcore-control")
+    name = f"{deployment.names.prefix.replace('-', '_')}_managed_agent"
+    harnesses = [h for h in control.list_harnesses()["harnesses"] if h["harnessName"] == name]
+    assert harnesses, f"no AgentCore Harness named {name}"
+    harness = control.get_harness(harnessId=harnesses[0]["harnessId"])["harness"]
+    network = harness["environment"]["agentCoreRuntimeEnvironment"]["networkConfiguration"]
+    in_vpc = deployment.service_network == "vpc" and deployment.config.get("agentcoreInVpc", True)
+    assert network["networkMode"] == ("VPC" if in_vpc else "PUBLIC")
