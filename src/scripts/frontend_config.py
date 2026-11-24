@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 import boto3
+from accelerator_config import ConfigError, load_config
 from resource_names import stack_name
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
@@ -45,12 +46,12 @@ def main() -> None:
     parser.add_argument("--chat-use-case", help="use case the chat UI opens on (default: the first registered)")
     args = parser.parse_args()
 
-    config_path = Path(__file__).resolve().parents[1] / "infra" / "config" / f"env.{args.env}.json"
-    if not config_path.exists():
-        sys.exit(f"No config at {config_path}")
-    config = json.loads(config_path.read_text())
+    try:
+        config = load_config(args.env)
+    except ConfigError as exc:
+        sys.exit(str(exc))
     if not config.get("frontendUrls"):
-        sys.exit(f"Set frontendUrls in {config_path.name} and deploy the Security stack first (see docs/guides/example-frontends.md)")
+        sys.exit(f"Set frontendUrls in env.{args.env}.json and deploy the Security stack first (see docs/guides/example-frontends.md)")
 
     cloudformation = boto3.client("cloudformation", region_name=config["region"])
     security = stack_outputs(cloudformation, stack_name(config, "Security", args.env))

@@ -65,7 +65,7 @@ A private subnet's route table is the one whose `nat` route is listed; a subnet 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `region` | string | Yes | AWS region to deploy into (e.g. `eu-west-1`) |
+| `region` | string | No (default: your AWS setup's Region) | The AWS Region to deploy into. Left out, it's the Region from your AWS setup: `AWS_REGION`, then `AWS_DEFAULT_REGION`, then your profile's `region` (`aws configure`). Set it to pin the config to one Region, whatever your setup says. The scripts and system tests use the same Region; `aws` commands in these docs without `--region` use your AWS setup's, so add `--region` to them if you set a different one here. Check the Bedrock models you'll use are available there |
 | `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Project` names the deployment for cost reports and defaults to `appName`, so set it here only to use a different value; add `Application` too only if your tagging policy needs the workload's ID from an application inventory as well, and remove keys your organisation doesn't use. `Environment` is always added from the environment you deploy (`--context env=`), overriding any value here. Other keys have no defaults. See the Tags section below for `Backup` setup requirements. |
 | `vpcId` | string | With `serviceNetwork: "vpc"` | VPC ID from your Landing Zone |
 | `vpcCidrBlock` | string | With `serviceNetwork: "vpc"` | The VPC's IPv4 CIDR block (e.g. `10.0.0.0/16`). The VPC endpoints, and the ALB in `private-alb-waf`, accept HTTPS from it |
@@ -652,7 +652,7 @@ Use cases registered with `runtime: "managed-agent"` run their agent on one Agen
 **When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses:
 
 ```bash
-aws bedrock-agentcore-control list-harnesses --region eu-west-1 --max-results 1
+aws bedrock-agentcore-control list-harnesses --region REGION --max-results 1
 ```
 
 In a Region with the service, this returns a list, empty or not. Where the service isn't available, it fails with `Could not connect to the endpoint URL`.

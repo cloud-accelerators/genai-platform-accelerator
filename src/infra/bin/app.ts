@@ -10,7 +10,8 @@ const config = loadConfig(env);
 
 const awsEnv: cdk.Environment = {
   account: process.env.CDK_DEFAULT_ACCOUNT,
-  region: config.region ?? process.env.CDK_DEFAULT_REGION ?? "eu-west-1",
+  // env.<env>.json's region, or your AWS setup's when the file leaves it out
+  region: config.region,
 };
 
 addAcceleratorStacks(app, config, env, awsEnv);

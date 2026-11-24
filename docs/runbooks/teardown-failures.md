@@ -45,23 +45,23 @@ Commands use `eu-west-2`, the default `appName` (`genai-accelerator`) and the `d
 Find the Lambdas' group by its name, or the AgentCore Runtime's by its tag. Each teardown or switch to `"public"` leaves one AgentCore group behind, so there can be several; check each.
 
 ```bash
-SG=$(aws ec2 describe-security-groups --region eu-west-2 \
+SG=$(aws ec2 describe-security-groups \
   --filters Name=group-name,Values=genai-accelerator-lambda-sg --query 'SecurityGroups[0].GroupId' --output text)
-aws ec2 describe-security-groups --region eu-west-2 \
+aws ec2 describe-security-groups \
   --filters Name=tag:Name,Values=genai-accelerator-agentcore-sg --query 'SecurityGroups[].GroupId' --output text
 ```
 
 To check an AgentCore group, set `SG=` to its ID. Then list the interfaces in the group:
 
 ```bash
-aws ec2 describe-network-interfaces --region eu-west-2 --filters Name=group-id,Values=${SG} \
+aws ec2 describe-network-interfaces --filters Name=group-id,Values=${SG} \
   --query 'NetworkInterfaces[].[NetworkInterfaceId,Status,InterfaceType,Description]' --output text
 ```
 
 | What you see | What it is | What to do |
 |---|---|---|
 | Nothing | Nothing holds the group | [Delete it](#left-behind-security-groups) |
-| `available`, described as `AWS Lambda VPC ENI-…` | A Lambda interface that Lambda has detached but not yet deleted | Delete it: `aws ec2 delete-network-interface --region eu-west-2 --network-interface-id ENI_ID` |
+| `available`, described as `AWS Lambda VPC ENI-…` | A Lambda interface that Lambda has detached but not yet deleted | Delete it: `aws ec2 delete-network-interface --network-interface-id ENI_ID` |
 | `in-use`, described as `AWS Lambda VPC ENI-…` | Lambda is still releasing it. Lambda shares one set of interfaces between all functions with the same subnets and security group, so the name may be a different function's | Wait. It becomes `available` once every VPC function using it is gone, usually within 40 minutes |
 | `in-use`, type `agentic_ai` | An AgentCore Runtime interface. AgentCore can keep it for **up to 8 hours** after the runtime is deleted or leaves the VPC | Wait. You can't detach or delete it yourself |
 | Described as `VPC Endpoint Interface …` | A VPC endpoint's interface | Nothing to do: it goes with its endpoint, in the same stack |
@@ -87,7 +87,7 @@ python src/scripts/teardown_environment.py dev --delete
 If you're deleting the stacks another way, such as `cdk destroy`, and Foundation is `DELETE_FAILED` on the Lambdas' group, delete the stack without it, then run the script to remove the kept buckets, tables and other resources:
 
 ```bash
-aws cloudformation delete-stack --region eu-west-2 --stack-name GenaiAcceleratorFoundation-dev \
+aws cloudformation delete-stack --stack-name GenaiAcceleratorFoundation-dev \
   --retain-resources LambdaSecurityGroup0BD9FC99
 python src/scripts/teardown_environment.py dev --delete
 ```
@@ -99,7 +99,7 @@ python src/scripts/teardown_environment.py dev --delete
 Once Step 1 shows no interfaces in a group, delete it:
 
 ```bash
-aws ec2 delete-security-group --region eu-west-2 --group-id ${SG}
+aws ec2 delete-security-group --group-id ${SG}
 ```
 
 Running the teardown script again deletes left-behind groups too, but only use it if you haven't redeployed since.
@@ -110,9 +110,9 @@ Until the Lambdas' group is deleted, a deploy with `serviceNetwork: "vpc"` and t
 
 ```bash
 for SM in genai-accelerator-hitl-workflow genai-accelerator-agent-execution; do
-  ARN=$(aws stepfunctions list-state-machines --region eu-west-2 --query "stateMachines[?name=='${SM}'].stateMachineArn" --output text)
-  for EX in $(aws stepfunctions list-executions --region eu-west-2 --state-machine-arn ${ARN} --status-filter RUNNING --query 'executions[].executionArn' --output text); do
-    aws stepfunctions stop-execution --region eu-west-2 --execution-arn ${EX} --cause "Teardown"
+  ARN=$(aws stepfunctions list-state-machines --query "stateMachines[?name=='${SM}'].stateMachineArn" --output text)
+  for EX in $(aws stepfunctions list-executions --state-machine-arn ${ARN} --status-filter RUNNING --query 'executions[].executionArn' --output text); do
+    aws stepfunctions stop-execution --execution-arn ${EX} --cause "Teardown"
   done
 done
 ```

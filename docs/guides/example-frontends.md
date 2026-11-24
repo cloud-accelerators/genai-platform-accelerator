@@ -37,11 +37,11 @@ The Security stack creates the sign-in domain (`<appName>-{account}`, or `cognit
 
 ## 2. Create your user (once)
 
-Sign-up is admin-only. Create a user for yourself with an address you can read: Cognito emails it a temporary password. Run from the repository root:
+Sign-up is admin-only. Create a user for yourself with an address you can read: Cognito emails it a temporary password. Run from the repository root, in the virtual environment:
 
 ```bash
 export AWS_PAGER=""
-REGION=$(node -p "require('./src/infra/config/env.dev.json').region")
+REGION=$(python src/scripts/accelerator_config.py dev)
 APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-accelerator'")
 STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
 POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev \

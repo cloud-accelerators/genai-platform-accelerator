@@ -302,7 +302,6 @@ cd src/infra && npx cdk diff --all --context env=dev
 python src/scripts/seed_knowledge_base.py \
   --source-dir ./my-docs \
   --endpoint {opensearch-endpoint} \
-  --region eu-west-1 \
   --index my-use-case
 ```
 

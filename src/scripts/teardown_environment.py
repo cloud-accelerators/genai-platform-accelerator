@@ -42,11 +42,10 @@ Usage:
 """
 
 import argparse
-import json
 import sys
-from pathlib import Path
 
 import boto3
+from accelerator_config import ConfigError, load_config
 from botocore.exceptions import ClientError, WaiterError
 from resource_names import KEPT_BUCKET_KINDS, KEPT_TABLE_KINDS, ResourceNames
 
@@ -464,10 +463,10 @@ def main() -> None:
     parser.add_argument("--delete", action="store_true", help="actually delete (default is a dry run)")
     args = parser.parse_args()
 
-    config_path = Path(__file__).resolve().parents[1] / "infra" / "config" / f"env.{args.env}.json"
-    if not config_path.exists():
-        sys.exit(f"No config at {config_path}")
-    config = json.loads(config_path.read_text())
+    try:
+        config = load_config(args.env)
+    except ConfigError as exc:
+        sys.exit(str(exc))
     region = config["region"]
     account = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
 

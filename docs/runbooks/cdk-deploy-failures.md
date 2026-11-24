@@ -11,7 +11,7 @@ What to do when `cdk deploy` fails: finding the real error, what the stack's sta
 A failed create lists many failed resources, but only the first one is the cause. The rest show `Resource creation cancelled` because CloudFormation stopped everything else once one failed.
 
 ```bash
-aws cloudformation describe-stack-events --region eu-west-2 \
+aws cloudformation describe-stack-events \
   --stack-name GenaiAcceleratorOrchestration-dev \
   --query "StackEvents[?contains(ResourceStatus,'FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason]" \
   --output text | sort | head -3
@@ -26,7 +26,7 @@ If `cdk deploy` failed before creating anything, with "Early validation failed f
 ## Step 2 — Check the stack's state
 
 ```bash
-aws cloudformation describe-stacks --region eu-west-2 \
+aws cloudformation describe-stacks \
   --stack-name GenaiAcceleratorOrchestration-dev --query "Stacks[0].StackStatus" --output text
 ```
 
@@ -41,10 +41,10 @@ aws cloudformation describe-stacks --region eu-west-2 \
 To delete an empty stack (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with no resources):
 
 ```bash
-aws cloudformation list-stack-resources --region eu-west-2 \
+aws cloudformation list-stack-resources \
   --stack-name GenaiAcceleratorOrchestration-dev --query "length(StackResourceSummaries)"   # expect 0
-aws cloudformation delete-stack --region eu-west-2 --stack-name GenaiAcceleratorOrchestration-dev
-aws cloudformation wait stack-delete-complete --region eu-west-2 --stack-name GenaiAcceleratorOrchestration-dev
+aws cloudformation delete-stack --stack-name GenaiAcceleratorOrchestration-dev
+aws cloudformation wait stack-delete-complete --stack-name GenaiAcceleratorOrchestration-dev
 ```
 
 ---
@@ -64,10 +64,10 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 Find accelerator log groups and check one is empty before deleting it:
 
 ```bash
-aws logs describe-log-groups --region eu-west-2 \
+aws logs describe-log-groups \
   --query "logGroups[?contains(logGroupName,'accelerator')].[logGroupName,storedBytes]" --output text
-aws logs describe-log-streams --region eu-west-2 --log-group-name <name> --query "length(logStreams)"   # 0 = never used
-aws logs delete-log-group --region eu-west-2 --log-group-name <name>
+aws logs describe-log-streams --log-group-name <name> --query "length(logStreams)"   # 0 = never used
+aws logs delete-log-group --log-group-name <name>
 ```
 
 ---

@@ -35,6 +35,7 @@ from botocore.exceptions import ClientError
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src" / "scripts"))
+from accelerator_config import ConfigError, load_config  # noqa: E402
 from clean_up_system_test import SYSTEM_TEST_USER, SystemTestCleanUp  # noqa: E402
 from get_test_token import get_id_token  # noqa: E402
 from resource_names import ResourceNames, stack_name  # noqa: E402
@@ -90,10 +91,10 @@ def deployment(request: pytest.FixtureRequest) -> Deployment:
         pytest.exit("Pass the environment to test, e.g. --env dev", returncode=4)
     if env == "prod" and not request.config.getoption("--allow-prod"):
         pytest.exit("Refusing to run against prod without --allow-prod", returncode=4)
-    config_path = REPO / "src" / "infra" / "config" / f"env.{env}.json"
-    if not config_path.exists():
-        pytest.exit(f"No config at {config_path}", returncode=4)
-    config = json.loads(config_path.read_text())
+    try:
+        config = load_config(env)
+    except ConfigError as exc:
+        pytest.exit(str(exc), returncode=4)
     session = boto3.Session(region_name=config["region"])
     account = session.client("sts").get_caller_identity()["Account"]
     cfn = session.client("cloudformation")

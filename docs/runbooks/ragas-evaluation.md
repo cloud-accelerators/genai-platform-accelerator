@@ -71,7 +71,7 @@ For one use case, the admin console's **Run evaluation now** (on the use case's 
 To wait for its scores instead:
 
 ```bash
-aws lambda invoke --region eu-west-2 --cli-read-timeout 900 \
+aws lambda invoke --cli-read-timeout 900 \
   --function-name genai-accelerator-model-eval \
   --cli-binary-format raw-in-base64-out \
   --payload '{"useCaseId": "hr-assistant"}' \

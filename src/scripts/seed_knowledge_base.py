@@ -6,8 +6,9 @@ Usage:
   python scripts/seed_knowledge_base.py \\
     --source-dir ./docs/knowledge \\
     --endpoint <opensearch-collection-endpoint> \\
-    --region eu-west-1 \\
     --index hr-assistant
+
+--region defaults to the Region from your AWS setup.
 
 --index is the use case's knowledgeIndexName (its useCaseId unless it set one);
 it defaults to the shared accelerator-knowledge index.
@@ -25,6 +26,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 import boto3
+from accelerator_config import aws_setup_region
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 
@@ -149,22 +151,25 @@ def main():
     parser = argparse.ArgumentParser(description="Seed the GenAI Platform Accelerator knowledge base")
     parser.add_argument("--source-dir", required=True, help="Directory containing documents to ingest")
     parser.add_argument("--endpoint", required=True, help="OpenSearch collection endpoint (without https://)")
-    parser.add_argument("--region", default="eu-west-1", help="AWS region")
+    parser.add_argument("--region", help="the collection's Region (default: the Region from your AWS setup)")
     parser.add_argument("--index", default=DEFAULT_KNOWLEDGE_INDEX,
                         help="The use case's knowledgeIndexName (default: the shared index)")
     args = parser.parse_args()
+    region = args.region or aws_setup_region()
+    if not region:
+        sys.exit("No Region set: pass --region, set AWS_REGION, or set one for your profile with aws configure")
 
     source_dir = Path(args.source_dir)
     if not source_dir.exists():
         print(f"Error: source directory {source_dir} does not exist")
         sys.exit(1)
 
-    ensure_index(args.endpoint, args.region, args.index)
+    ensure_index(args.endpoint, region, args.index)
 
     total = 0
     for filepath in source_dir.rglob("*"):
         if filepath.is_file() and filepath.suffix in (".txt", ".md", ".pdf", ".docx"):
-            total += ingest_file(filepath, args.endpoint, args.region, args.index)
+            total += ingest_file(filepath, args.endpoint, region, args.index)
 
     print(f"\nDone. Total chunks indexed: {total}")
 

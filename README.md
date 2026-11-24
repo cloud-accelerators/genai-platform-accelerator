@@ -146,7 +146,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 | Field | What to put |
 |---|---|
-| `region` | The AWS Region to deploy to. Check the Bedrock models you'll use are available there |
+| `region` | *(optional, default: the Region from your AWS setup — `AWS_REGION` or `aws configure`)* The AWS Region to deploy to; set it to pin this config to one Region. Check the Bedrock models you'll use are available there |
 | `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
 | `serviceNetwork` | `"public"` for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed, and also set `agentcoreInVpc` to `false`. `"vpc"` (the default) runs them in your VPC's private subnets ([service network](docs/configuration.md#service-network)) |
 | `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only: your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](docs/configuration.md#infrastructure)) |
