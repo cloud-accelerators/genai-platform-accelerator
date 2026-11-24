@@ -97,7 +97,7 @@ export interface AcceleratorConfig {
   /**
    * At least two private subnets, in different Availability Zones, for the Lambdas, the
    * AgentCore Runtime, the VPC endpoints and the ALB. Each needs a route to the internet
-   * through a NAT. Required when `serviceNetwork` is `vpc`.
+   * through a NAT or a transit gateway. Required when `serviceNetwork` is `vpc`.
    */
   privateSubnetIds?: string[];
   /** The Availability Zone of each subnet, in the same order, e.g. ["eu-west-1a", "eu-west-1b"]. Required when `serviceNetwork` is `vpc`. */
