@@ -192,7 +192,13 @@ With `public`, Lambda traffic to AWS services goes over the services' public end
 - AgentCore doesn't support the Availability Zone of one of your subnets, so the Orchestration deploy fails on the Runtime
 - the agent's tools are on the internet, such as public MCP servers or an AgentCore Gateway (an AWS endpoint reached over the internet), so its traffic would leave through the NAT anyway.
 
-Changing it on a live deployment updates the Runtime in place.
+The [managed-agent harness](#managed-agent-runtime) follows the same setting.
+
+Changing it on a live deployment updates the Runtime and the harness in place. From `false` to `true`, deploy Foundation with Orchestration, since Foundation only exports the AgentCore security group once a stack uses it:
+
+```bash
+npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+```
 
 ### Choosing a combination
 
@@ -687,4 +693,4 @@ In a Region with the service, this returns a list, empty or not. Where the servi
 
 Turning it off on a deployment that already has `managed-agent` use cases leaves them registered, but their requests then fail. Move each one to another runtime, or delete it, before you deploy with the setting off.
 
-The harness runs on the same network as the Strands agent: in the VPC with `serviceNetwork: "vpc"` and `agentcoreInVpc: true`, otherwise on AgentCore's public network. In the VPC it needs egress, such as a NAT.
+The harness runs on the same network as the Strands agent: in the VPC with `serviceNetwork: "vpc"` and `agentcoreInVpc: true`, otherwise on AgentCore's public network. In the VPC it pulls its AWS managed container image from a private Amazon ECR repository in the Region at the start of each session, so it needs egress, such as a NAT. The platform gives the harness's role permission to pull that image.
