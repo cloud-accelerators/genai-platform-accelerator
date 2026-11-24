@@ -21,9 +21,16 @@ aws apigateway delete-api-key --api-key {KEY_ID}
 ```
 
 **2. Check what the key was used for:**
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
+  --log-group-name /aws/lambda/${APP}-runtime-router \
   --filter-pattern "{$.apiKeyId = \"KEY_ID\"}" \
   --start-time $(( ($(date +%s) - 604800) * 1000 )) \
   | jq '.events[].message | fromjson | {time: .timestamp, query: .query, userId: .userId}'
@@ -62,7 +69,7 @@ aws cognito-idp admin-disable-user \
 **3. Check audit log for requests made under the compromised session:**
 ```bash
 aws dynamodb query \
-  --table-name genai-accelerator-metrics \
+  --table-name ${APP}-metrics \
   --index-name userId-index \
   --key-condition-expression "userId = :uid" \
   --expression-attribute-values '{":uid": {"S": "AFFECTED_USER_ID"}}' \
@@ -84,7 +91,7 @@ aws cognito-idp admin-enable-user \
 **1. Check for anomalous users in the audit log:**
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-cost-budgets \
+  --table-name ${APP}-cost-budgets \
   --filter-expression "begins_with(budgetKey, :prefix)" \
   --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
   | jq '.Items | sort_by(.tokensUsed.N | tonumber) | reverse | .[0:10]'
@@ -94,7 +101,7 @@ aws dynamodb scan \
 ```bash
 # Set token count to exceed per-user budget — blocks immediately
 aws dynamodb update-item \
-  --table-name genai-accelerator-cost-budgets \
+  --table-name ${APP}-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"user:ABUSER_ID:$(date -u +%Y-%m-%d)\"}}" \
   --update-expression "SET tokensUsed = :max" \
   --expression-attribute-values "{\":max\":{\"N\":\"999999999\"}}"
@@ -102,7 +109,7 @@ aws dynamodb update-item \
 
 **3. For sustained abuse, add a WAF rule to block the source IP:**
 
-Go to **AWS WAF → Web ACLs → genai-accelerator-waf → Rules → Add rule → IP set rule**.
+Go to **AWS WAF → Web ACLs → <appName>-waf → Rules → Add rule → IP set rule**.
 
 ---
 
@@ -130,7 +137,7 @@ If the blocked traffic is legitimate (e.g. a batch integration), temporarily rai
 **1. Check guardrail logs for prompt injection blocks:**
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
+  --log-group-name /aws/lambda/${APP}-runtime-router \
   --filter-pattern "prompt_attack" \
   --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
@@ -151,4 +158,4 @@ aws logs filter-log-events \
 1. Document what happened, when it was detected, and what actions were taken
 2. Review CloudTrail for the same period — check for IAM or config changes that coincide with the incident
 3. Rotate any credentials that were or may have been exposed (Jira tokens, Slack webhooks, API keys)
-4. Review the `genai-accelerator-metrics` audit log for the affected time window to understand the full scope
+4. Review the `<appName>-metrics` audit log for the affected time window to understand the full scope

@@ -5,18 +5,33 @@ AWS_REGION, then AWS_DEFAULT_REGION, then your profile's region from
 aws configure. resolveRegion() in src/infra/lib/config.ts follows the same
 order, so the scripts and system tests look where the stacks were deployed.
 
-Run it to print a deployment's Region, for shell commands in the docs:
+Run it to print a deployment's Region:
 
     python src/scripts/accelerator_config.py dev
+
+or, with --shell, the shell variables the commands in the docs use, so they
+name the stacks and resources of your deployment whatever its appName and
+environment:
+
+    eval "$(python src/scripts/accelerator_config.py dev --shell)"
+
+That sets ENV (the environment), REGION, APP (the appName, which starts every
+resource name, such as ${APP}-metrics), STACK (the start of every stack name,
+such as ${STACK}Orchestration-${ENV}) and ACCOUNT (the account your AWS
+credentials are for, which bucket names include). Without working credentials
+it leaves ACCOUNT out and says so.
 """
 
 import argparse
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+from resource_names import resource_prefix, stack_name
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "infra" / "config"
 
@@ -47,15 +62,46 @@ def load_config(env: str) -> dict:
     return config
 
 
+def caller_account(region: str) -> str | None:
+    """The account the current AWS credentials are for, or None without working credentials."""
+    try:
+        return boto3.client("sts", region_name=region).get_caller_identity()["Account"]
+    except (BotoCoreError, ClientError):
+        return None
+
+
+def shell_variables(config: dict, env: str, account: str | None = None) -> dict[str, str]:
+    """The variables the docs' commands use: ENV, REGION, APP, STACK, and ACCOUNT when known."""
+    variables = {
+        "ENV": env,
+        "REGION": config["region"],
+        "APP": resource_prefix(config),
+        "STACK": stack_name(config, "", env).removesuffix(f"-{env}"),
+    }
+    if account:
+        variables["ACCOUNT"] = account
+    return variables
+
+
 def main() -> None:
-    """Print the Region of the deployment named on the command line."""
-    parser = argparse.ArgumentParser(description="Print a deployment's Region.")
+    """Print the Region of the deployment named on the command line, or with --shell its variables."""
+    parser = argparse.ArgumentParser(description="Print a deployment's Region, or the docs' shell variables.")
     parser.add_argument("env", nargs="?", default="dev", help="environment name, as in env.<name>.json")
+    parser.add_argument("--shell", action="store_true",
+                        help="print ENV, REGION, APP, STACK and ACCOUNT as shell assignments, for eval")
     args = parser.parse_args()
     try:
-        print(load_config(args.env)["region"])
+        config = load_config(args.env)
     except ConfigError as exc:
         sys.exit(str(exc))
+    if args.shell:
+        account = caller_account(config["region"])
+        if not account:
+            print("ACCOUNT not set: no working AWS credentials (sign in, then run this again)", file=sys.stderr)
+        for name, value in shell_variables(config, args.env, account).items():
+            print(f"{name}={shlex.quote(value)}")
+    else:
+        print(config["region"])
 
 
 if __name__ == "__main__":

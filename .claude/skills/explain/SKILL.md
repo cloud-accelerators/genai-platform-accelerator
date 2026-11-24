@@ -22,11 +22,11 @@ Provide either:
 5. Use-case registry lookup — DynamoDB → runtime type + overrides
 6. Conversation history load — DynamoDB ConversationStore (skipped if no sessionId); long-term memories from AgentCore Memory when enabled
 7. Semantic cache lookup — embedding cosine similarity (skipped for multi-turn)
-8. Runtime dispatch (models chosen first: use case's or AppConfig's, fallback first if `choose_models` finds the model's circuit open) → simple-rag runs sync; strands | pipeline return 202 and run in the `genai-accelerator-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `genai-accelerator-async-results`
+8. Runtime dispatch (models chosen first: use case's or AppConfig's, fallback first if `choose_models` finds the model's circuit open) → simple-rag runs sync; strands | pipeline return 202 and run in the `<appName>-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `<appName>-async-results`
 9. Cost usage recording — atomic ADD to DynamoDB counters
 10. Conversation turn save — append user + assistant turn to DynamoDB
 11. LLM-as-Judge — Claude Haiku validates response against source chunks (scores 1–5)
-12. Quality exception — if score < threshold: `genai-accelerator-hitl-workflow` SFN → expert email → wait for task token (24h) → user email
+12. Quality exception — if score < threshold: `<appName>-hitl-workflow` SFN → expert email → wait for task token (24h) → user email
 13. Cache write + audit log → return response
 
 ### RuntimeResult contract
@@ -41,7 +41,7 @@ The router handles everything else — runtimes only retrieve + generate.
 - History injected as prior messages in Bedrock Converse API format
 
 ### CostEnforcer
-- Tracks: `user:{userId}` and `usecase:{useCaseId}` keys, date-scoped, in `genai-accelerator-cost-budgets`
+- Tracks: `user:{userId}` and `usecase:{useCaseId}` keys, date-scoped, in `<appName>-cost-budgets`
 - Uses atomic ADD — safe for concurrent Lambda invocations
 - Check happens BEFORE Bedrock is called — 429 if exceeded
 - Record happens AFTER successful inference

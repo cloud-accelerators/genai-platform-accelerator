@@ -14,13 +14,12 @@ Run from the repository root, in the virtual environment, once per terminal:
 
 ```bash
 export AWS_PAGER=""
-ENV=dev
-REGION=$(python src/scripts/accelerator_config.py ${ENV})
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
 out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
           --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
-POOL=$(out GenaiAcceleratorSecurity-${ENV} UserPoolId)
-USER_TOPIC=$(out GenaiAcceleratorOrchestration-${ENV} UserTopicArn)
-EXPERT_TOPIC=$(out GenaiAcceleratorOrchestration-${ENV} ExpertTopicArn)
+POOL=$(out ${STACK}Security-${ENV} UserPoolId)
+USER_TOPIC=$(out ${STACK}Orchestration-${ENV} UserTopicArn)
+EXPERT_TOPIC=$(out ${STACK}Orchestration-${ENV} ExpertTopicArn)
 ```
 
 Then set the address of the user you're working on:
@@ -119,7 +118,7 @@ aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL
 The pool requires MFA with an authenticator app and SRP sign-in, which the AWS CLI can't do on its own; `src/scripts/get_test_token.py` does both. On the first run it sets up MFA and saves the secret, and afterwards uses it. Run it in the project's virtual environment, which has its `pycognito` and `pyotp` packages:
 
 ```bash
-CLIENT=$(out GenaiAcceleratorSecurity-${ENV} UserPoolClientId)
+CLIENT=$(out ${STACK}Security-${ENV} UserPoolClientId)
 python src/scripts/get_test_token.py --region ${REGION} --user-pool-id ${POOL} --client-id ${CLIENT} \
   --username system-test@example.com --password-file ~/.accelerator/system-test-password \
   --totp-secret-file ~/.accelerator/system-test-totp > ~/.accelerator/id-token

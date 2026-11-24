@@ -8,7 +8,7 @@ Documents are uploaded to S3 and processed automatically — no manual trigger r
 
 ```mermaid
 flowchart LR
-    Upload(["S3 upload\ns3://genai-accelerator-knowledge-{acct}-{region}\n/documents/{useCaseId}/file.pdf"])
+    Upload(["S3 upload\ns3://{appName}-knowledge-{acct}-{region}\n/documents/{useCaseId}/file.pdf"])
 
     subgraph ingestion ["ingestion Lambda"]
         Extract["Extract text\n(pypdf / Textract)"]
@@ -27,7 +27,7 @@ flowchart LR
 
 **Chunking strategy:** sentence-boundary by default (ADR-003). Preserves semantic coherence compared to fixed word-count splits. Configurable per use case via `chunkStrategy` in the registry.
 
-**Re-ingestion:** uploading a new version of a file to the same S3 key triggers re-processing. The ingestion Lambda deletes the document's previous chunks, using the chunk keys recorded in `genai-accelerator-ingestion`, then indexes the new version.
+**Re-ingestion:** uploading a new version of a file to the same S3 key triggers re-processing. The ingestion Lambda deletes the document's previous chunks, using the chunk keys recorded in `<appName>-ingestion`, then indexes the new version.
 
 ---
 
@@ -59,7 +59,7 @@ flowchart TB
     subgraph postprocess ["Post-processing"]
         LJ["llm-judge\n(score 1–5)"]
         CStore["Store in\nsemantic cache"]
-        Audit["Audit record\n(genai-accelerator-metrics)"]
+        Audit["Audit record\n({appName}-metrics)"]
         HITL["HITL Workflow SFN\n(see request-flows.md)"]
     end
 
@@ -79,7 +79,7 @@ flowchart TB
 
 **Model failover:** `invoke_model` and `invoke_model_stream` both accept a `fallback_model_id`. On a retryable error (throttling, service unavailable) the call is retried with the fallback, and the failure is counted per model in DynamoDB. Wherever a request's models are chosen (the router, each pipeline step and the judge), `choose_models` reads the model's failures in the last 15 minutes; once they reach `modelFailoverThreshold`, the fallback is called first, until the failures stop ([ADR-010](adr/ADR-010-model-failover.md)).
 
-**Multi-turn sessions:** each conversation is its own session, started by a question without a `sessionId` and owned by the caller who started it; its history is retrieved from `genai-accelerator-conversations` (keyed by `sessionId`) and injected into the prompt. Sessions skip the semantic cache to avoid returning stale answers mid-conversation.
+**Multi-turn sessions:** each conversation is its own session, started by a question without a `sessionId` and owned by the caller who started it; its history is retrieved from `<appName>-conversations` (keyed by `sessionId`) and injected into the prompt. Sessions skip the semantic cache to avoid returning stale answers mid-conversation.
 
 ---
 

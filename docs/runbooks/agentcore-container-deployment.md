@@ -2,7 +2,7 @@
 
 ## What this is
 
-The Strands runtime runs a use case in one of two places. A use case registered with `strandsAgentFunctionName` runs in that agent Lambda, through the `genai-accelerator-runtime-strands` adapter. One registered without it runs in the shared AgentCore Runtime container (`genai_accelerator_strands_agent`), whose ARN the Orchestration stack passes to the router and dispatcher as `RUNTIME_STRANDS_RUNTIME_ARN`.
+The Strands runtime runs a use case in one of two places. A use case registered with `strandsAgentFunctionName` runs in that agent Lambda, through the `<appName>-runtime-strands` adapter. One registered without it runs in the shared AgentCore Runtime container (`<appName>_strands_agent`), whose ARN the Orchestration stack passes to the router and dispatcher as `RUNTIME_STRANDS_RUNTIME_ARN`.
 
 `cdk deploy` builds the container image from `src/services/runtimes/strands` as part of the Orchestration stack. It tags the image with a hash of its contents and pushes it to the CDK bootstrap repository, `cdk-hnb659fds-container-assets-ACCOUNT-REGION`. A change to any file in that folder, such as the agent's code, the `Dockerfile` or the pinned packages, gives a new tag, so the next Orchestration deploy rolls it out. There's no separate build or push. Deploying the platform as a whole, including the other stacks, is in the [deployment guide](../guides/deployment.md).
 
@@ -22,6 +22,13 @@ Run everything from the repository root.
 
 ## Step 1 — Test the image locally (optional)
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 Build the image and check it starts and its health check passes:
 
 ```bash
@@ -29,8 +36,8 @@ docker build -t strands-test ./src/services/runtimes/strands
 docker run --rm -d -p 8080:8080 \
   -e BEDROCK_MODEL_ID=eu.anthropic.claude-sonnet-4-6 \
   -e 'MCP_SERVERS=[]' \
-  -e INBOUND_RAG_FN=genai-accelerator-inbound-rag \
-  -e AWS_DEFAULT_REGION=eu-west-2 \
+  -e INBOUND_RAG_FN=${APP}-inbound-rag \
+  -e AWS_DEFAULT_REGION=${REGION} \
   --name strands-test strands-test
 sleep 5
 curl http://localhost:8080/ping
@@ -47,7 +54,7 @@ Deploy the Orchestration stack. CDK builds the image, pushes it if its tag is ne
 
 ```bash
 cd src/infra
-npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
+npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 ```
 
 If nothing in `src/services/runtimes/strands` changed, apart from its tests and Python caches, which aren't part of the image, the tag is the same and the Runtime isn't touched.
@@ -63,14 +70,14 @@ If nothing in `src/services/runtimes/strands` changed, apart from its tests and 
 The `agentcore` system tests ask the container a question end to end:
 
 ```bash
-pytest src/tests/system/runtimes/test_agents.py --env dev -v -rs
+pytest src/tests/system/runtimes/test_agents.py --env ${ENV} -v -rs
 ```
 
 To check by hand, send a request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one, such as the UseCases stack's `research-assistant`, runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands", "allowedGroups": ["*"], "allowedTools": []}`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
 
 ```bash
 aws lambda invoke \
-  --function-name genai-accelerator-runtime-router \
+  --function-name ${APP}-runtime-router \
   --cli-binary-format raw-in-base64-out \
   --payload '{
     "body": "{\"query\": \"test query\", \"useCaseId\": \"agentcore-check\"}",
@@ -79,10 +86,10 @@ aws lambda invoke \
   /tmp/router-response.json && cat /tmp/router-response.json
 ```
 
-Then check the result in `genai-accelerator-async-results` (or poll `GET /query/{requestId}`). Its `status` moves from `RUNNING` to `COMPLETED`, with `answer` and `sources`. `FAILED` includes an `error`:
+Then check the result in `<appName>-async-results` (or poll `GET /query/{requestId}`). Its `status` moves from `RUNNING` to `COMPLETED`, with `answer` and `sources`. `FAILED` includes an `error`:
 
 ```bash
-aws dynamodb get-item --table-name genai-accelerator-async-results \
+aws dynamodb get-item --table-name ${APP}-async-results \
   --key '{"requestId": {"S": "REQUEST_ID"}}' \
   --query 'Item.status.S' --output text
 ```
@@ -113,7 +120,7 @@ Every change to the agent's code leaves its previous image in the bootstrap repo
 
 ```bash
 cd src/infra
-npx cdk gc aws://ACCOUNT_ID/REGION --unstable=gc --type=ecr --rollback-buffer-days=30
+npx cdk gc aws://${ACCOUNT}/${REGION} --unstable=gc --type=ecr --rollback-buffer-days=30
 ```
 
 It lists what it will delete and asks before deleting. It never deletes anything a deployed stack uses, so other CDK apps' images are safe.
@@ -127,7 +134,7 @@ It lists what it will delete and asks before deleting. It never deletes anything
 
 ```bash
 cd src/infra
-npx cdk gc aws://ACCOUNT_ID/REGION --unstable=gc --type=all --created-buffer-days=0
+npx cdk gc aws://${ACCOUNT}/${REGION} --unstable=gc --type=all --created-buffer-days=0
 ```
 
 ---
@@ -152,7 +159,7 @@ Basic scanning is enough to catch known vulnerabilities in the base image at eac
 For every repository in the account and Region, including the bootstrap repository:
 
 ```bash
-aws ecr put-registry-scanning-configuration --region REGION --scan-type BASIC \
+aws ecr put-registry-scanning-configuration --region ${REGION} --scan-type BASIC \
   --rules '[{"scanFrequency":"SCAN_ON_PUSH","repositoryFilters":[{"filter":"*","filterType":"WILDCARD"}]}]'
 ```
 
@@ -163,14 +170,14 @@ Or in the console: Amazon ECR, then Private registry, then Settings, then Scanni
 Scanning on push only covers images pushed after it's turned on. To scan the image the Runtime runs now, find its tag, then start a scan (basic scanning allows one manual scan per image a day):
 
 ```bash
-REPO=cdk-hnb659fds-container-assets-ACCOUNT_ID-REGION
-RUNTIME_ID=$(aws bedrock-agentcore-control list-agent-runtimes --region REGION \
-  --query "agentRuntimes[?agentRuntimeName=='genai_accelerator_strands_agent'].agentRuntimeId" --output text)
-TAG=$(aws bedrock-agentcore-control get-agent-runtime --region REGION --agent-runtime-id ${RUNTIME_ID} \
+REPO=cdk-hnb659fds-container-assets-${ACCOUNT}-${REGION}
+RUNTIME_ID=$(aws bedrock-agentcore-control list-agent-runtimes --region ${REGION} \
+  --query "agentRuntimes[?agentRuntimeName=='${APP//-/_}_strands_agent'].agentRuntimeId" --output text)
+TAG=$(aws bedrock-agentcore-control get-agent-runtime --region ${REGION} --agent-runtime-id ${RUNTIME_ID} \
   --query 'agentRuntimeArtifact.containerConfiguration.containerUri' --output text | cut -d: -f2)
-aws ecr start-image-scan --region REGION --repository-name ${REPO} --image-id imageTag=${TAG}
-aws ecr wait image-scan-complete --region REGION --repository-name ${REPO} --image-id imageTag=${TAG}
-aws ecr describe-image-scan-findings --region REGION --repository-name ${REPO} --image-id imageTag=${TAG} \
+aws ecr start-image-scan --region ${REGION} --repository-name ${REPO} --image-id imageTag=${TAG}
+aws ecr wait image-scan-complete --region ${REGION} --repository-name ${REPO} --image-id imageTag=${TAG}
+aws ecr describe-image-scan-findings --region ${REGION} --repository-name ${REPO} --image-id imageTag=${TAG} \
   --query 'imageScanFindings.findingSeverityCounts'
 ```
 
@@ -220,10 +227,10 @@ git diff requirements.txt
 
 ## The old image repository
 
-Deployments created before CDK built the image have an ECR repository, `genai-accelerator-strands-runtime`, that held the image pushed by hand. The Foundation stack no longer manages it, but CloudFormation kept it, with its images, when the stack stopped creating it. Nothing uses it, so delete it:
+Deployments created before CDK built the image have an ECR repository, `<appName>-strands-runtime`, that held the image pushed by hand. The Foundation stack no longer manages it, but CloudFormation kept it, with its images, when the stack stopped creating it. Nothing uses it, so delete it:
 
 ```bash
-aws ecr delete-repository --region REGION --repository-name genai-accelerator-strands-runtime --force
+aws ecr delete-repository --region ${REGION} --repository-name ${APP}-strands-runtime --force
 ```
 
 The teardown script deletes it too, when it removes a deployment.

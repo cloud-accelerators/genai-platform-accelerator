@@ -4,7 +4,7 @@ How to deploy the platform for the first time, what the deploy does for you, wha
 
 If a stack fails or rolls back, see [CDK Deploy Failures](../runbooks/cdk-deploy-failures.md) before retrying. If you use Claude Code, the `/deploy` skill walks through a deploy with pre-flight checks.
 
-Commands run from the repository root unless they start with `cd`. Stack and resource names use the default `appName`, `genai-accelerator`, and the `dev` environment; replace them with yours.
+Commands run from the repository root unless they start with `cd`. They take your deployment's names from its config through the `ENV`, `REGION`, `APP` and `STACK` variables, set as in [Set up the variables](#set-up-the-variables); in the text, `<appName>` stands for your `appName`.
 
 ---
 
@@ -36,13 +36,24 @@ The repository is one npm workspace: `npm ci` at the root installs the CDK app, 
 
 Copy `src/infra/config/env.example.json` to `env.dev.json` and fill it in (README, Getting started step 2). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
 
+### Set up the variables
+
+Stack and resource names start with your `appName`, and stack names end with the environment, so the commands in this guide and the runbooks use shell variables for them. Set them once per terminal, from the repository root in the virtual environment (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
+It reads your config and sets `ENV`, `REGION` (the config's `region`, or your AWS setup's), `APP` (your `appName`, so `${APP}-metrics` is the metrics table) and `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack).
+
 ### Once per account and Region
 
 **CDK bootstrap.** CDK keeps what it uploads, the Lambda packages, the templates and the Strands image, in a bucket and an image repository it creates once per account and Region:
 
 ```bash
 cd src/infra
-npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
+npx cdk bootstrap aws://${ACCOUNT}/${REGION}
 ```
 
 #### API Gateway CloudWatch Logs role
@@ -50,7 +61,7 @@ npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION
 The REST API writes access and execution logs, which API Gateway only allows once the account has a CloudWatch Logs role registered for the Region. It's an account-wide setting, so the stacks don't set it themselves (that's why `cdk.json` sets `@aws-cdk/aws-apigateway:disableCloudWatchRole`). Landing Zones often set it already. Check it:
 
 ```bash
-aws apigateway get-account --region YOUR_REGION --query cloudwatchRoleArn
+aws apigateway get-account --region ${REGION} --query cloudwatchRoleArn
 ```
 
 If that prints `null`, set it once. Otherwise the Orchestration deploy fails with "CloudWatch Logs role ARN must be set in account settings to enable logging":
@@ -60,8 +71,8 @@ aws iam create-role --role-name APIGatewayCloudWatchLogsRole \
   --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"apigateway.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
 aws iam attach-role-policy --role-name APIGatewayCloudWatchLogsRole \
   --policy-arn arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs
-aws apigateway update-account --region YOUR_REGION \
-  --patch-operations op=replace,path=/cloudwatchRoleArn,value=arn:aws:iam::YOUR_ACCOUNT_ID:role/APIGatewayCloudWatchLogsRole
+aws apigateway update-account --region ${REGION} \
+  --patch-operations op=replace,path=/cloudwatchRoleArn,value=arn:aws:iam::${ACCOUNT}:role/APIGatewayCloudWatchLogsRole
 ```
 
 The role is global, but the setting is per Region, so run `update-account` for each Region you deploy to.
@@ -96,20 +107,20 @@ Each stack depends on the one before it: Foundation, Security, Knowledge, Orches
 
 Two example stacks are optional and not for production:
 
-- `GenaiAcceleratorUseCases-dev` registers the example use cases (README step 9). It deploys last.
-- `GenaiAcceleratorExampleTools-dev` creates an example AgentCore Gateway with one tool. It deploys after Foundation and before Orchestration, which takes its ID from `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)).
+- UseCases registers the example use cases (README step 9). It deploys last.
+- ExampleTools creates an example AgentCore Gateway with one tool. It deploys after Foundation and before Orchestration, which takes its ID from `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)).
 
 ### Deploy
 
 ```bash
 cd src/infra
-npx cdk diff --all --context env=dev
-npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev
+npx cdk diff --all --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
 ```
 
 `cdk diff` shows what will be created; on a first deploy, that's everything. The deploy asks you to approve security-related changes, such as new IAM roles and security group rules; `--require-approval never` skips the question. A first deploy takes about 20–30 minutes, most of it in Orchestration, which also builds the Strands image.
 
-To include the example use cases, add `GenaiAcceleratorUseCases-dev` to the list, or deploy it afterwards. For the example Gateway, deploy `GenaiAcceleratorExampleTools-dev` with Foundation first and set `agentcoreGatewayId` before deploying the rest.
+To include the example use cases, add `${STACK}UseCases-${ENV}` to the list, or deploy it afterwards. For the example Gateway, deploy `${STACK}ExampleTools-${ENV}` with Foundation first and set `agentcoreGatewayId` before deploying the rest.
 
 ### The Strands container image
 
@@ -140,7 +151,7 @@ SNS drops any message sent to a subscription before it's confirmed, without coun
 Review outcomes go back to the user who asked, through the `UserTopicArn` output. Each message carries the requester's Cognito user ID as a `userId` attribute, so subscribe each user with a filter policy:
 
 ```bash
-aws sns subscribe --region YOUR_REGION --protocol email --notification-endpoint user@example.com \
+aws sns subscribe --region ${REGION} --protocol email --notification-endpoint user@example.com \
   --topic-arn USER_TOPIC_ARN \
   --attributes '{"FilterPolicy":"{\"userId\":[\"COGNITO_USER_SUB\"]}"}'
 ```
@@ -160,7 +171,7 @@ Until someone is in an administrator group, no one can register or change use ca
 The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. The dataset belongs to the use case, not its index: use cases sharing an index each need their own, and a dataset stays put when its use case moves to another index, so check it still fits ([changing a use case's index](building-use-cases.md#knowledge-indexes)). A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters, from the admin console (the use case's Documents screen, Golden dataset) or as below; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for you, and a teardown deletes them with the knowledge bucket. To try it, the sample has questions for the example `hr-assistant` use case:
 
 ```bash
-aws s3 cp src/eval/hr-assistant/golden-dataset.jsonl s3://YOUR_KNOWLEDGE_BUCKET/eval/hr-assistant/golden-dataset.jsonl --region YOUR_REGION
+aws s3 cp src/eval/hr-assistant/golden-dataset.jsonl s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl --region ${REGION}
 ```
 
 The sample's questions are about the example HR policy. For your own use cases, write questions about their documents; the `/golden-dataset` skill in Claude Code walks through writing one. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds.
@@ -171,7 +182,7 @@ The system tests sign in as a test user they create, register their own test use
 
 ```bash
 source .venv/bin/activate
-pytest src/tests/system --env dev -v -rs
+pytest src/tests/system --env ${ENV} -v -rs
 ```
 
 With the UseCases stack deployed, they also upload the sample HR policy and golden dataset where none are present. The [testing guide](testing.md) says what each test checks and what a skip means.
@@ -184,8 +195,8 @@ With the UseCases stack deployed, they also upload the sample HR policy and gold
 
 ```bash
 cd src/infra
-npx cdk diff --all --context env=dev
-npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev
+npx cdk diff --all --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
 ```
 
 Stacks with nothing to change are skipped quickly. To deploy only the stacks the diff shows, name them and add `--exclusively`, which leaves out the stacks they depend on. A change to the Strands agent's code gives its image a new tag, so the Orchestration deploy rolls it out; users mid-conversation keep the old version for a while ([sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update)).
@@ -220,7 +231,7 @@ Deploying leaves files behind on your machine and in the account. None of it is 
 | CDK build output: synthesised templates and copies of every asset | `src/infra/cdk.out` (often several hundred MB; not committed) | Delete the folder: `rm -rf src/infra/cdk.out` from the repository root. The next synth or deploy recreates it |
 | Docker images and build cache from bundling the Lambdas and building the Strands image | Docker on your machine | `docker image prune` removes images no container uses, `docker builder prune` the build cache; `docker system df` shows how much each takes |
 | Old Strands container images, one per change to the agent's code, and old Lambda packages and templates | The CDK bootstrap repository and bucket in the account | `npx cdk gc --unstable=gc`, with a rollback buffer on a live deployment: see [Clearing old images](../runbooks/agentcore-container-deployment.md#clearing-old-images) |
-| The old Strands image repository, `genai-accelerator-strands-runtime`, from versions where the image was pushed by hand | ECR in the account, on deployments created before CDK built the image | Unused once the Orchestration stack has been deployed from a newer version: delete it as in [The old image repository](../runbooks/agentcore-container-deployment.md#the-old-image-repository). The teardown script deletes it too |
+| The old Strands image repository, `<appName>-strands-runtime`, from versions where the image was pushed by hand | ECR in the account, on deployments created before CDK built the image | Unused once the Orchestration stack has been deployed from a newer version: delete it as in [The old image repository](../runbooks/agentcore-container-deployment.md#the-old-image-repository). The teardown script deletes it too |
 
 ---
 
@@ -230,8 +241,8 @@ Deploying leaves files behind on your machine and in the account. None of it is 
 
 ```bash
 source .venv/bin/activate
-python src/scripts/teardown_environment.py dev
-python src/scripts/teardown_environment.py dev --delete
+python src/scripts/teardown_environment.py ${ENV}
+python src/scripts/teardown_environment.py ${ENV} --delete
 ```
 
 The first command is a dry run that lists what would go; the second deletes, after you type the account ID.

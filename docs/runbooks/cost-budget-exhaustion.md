@@ -14,11 +14,18 @@ When any budget is exhausted, the request is rejected with an HTTP 429 and the m
 
 ## How to tell which budget was exhausted
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 Check CloudWatch Logs on the runtime router:
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
+  --log-group-name /aws/lambda/${APP}-runtime-router \
   --filter-pattern "budget_exceeded" \
   --start-time $(( ($(date +%s) - 3600) * 1000 ))
 ```
@@ -36,12 +43,12 @@ To check current usage directly:
 ```bash
 # Per-user (replace USER_ID and DATE)
 aws dynamodb get-item \
-  --table-name genai-accelerator-cost-budgets \
+  --table-name ${APP}-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"user:USER_ID:$(date -u +%Y-%m-%d)\"}}"
 
 # Global
 aws dynamodb get-item \
-  --table-name genai-accelerator-cost-budgets \
+  --table-name ${APP}-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"global:$(date -u +%Y-%m-%d)\"}}"
 ```
 
@@ -51,28 +58,28 @@ aws dynamodb get-item \
 
 If the global or per-user budget is exhausted and legitimate users are being blocked, raise it in AppConfig. No CDK deploy is needed: the router checks the budgets in the circuit-breaker flags, and falls back to the deploy-time values only when the flags don't have them. A deploy that changes any of the AppConfig settings in `env.<env>.json` writes all of them back to AppConfig, undoing this change ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)), so if the higher budget should last, set it in `env.<env>.json` too.
 
-1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appName`) → Environments → dev → Configuration profiles → circuit-breakers**
+1. Go to **AWS AppConfig → Applications → your `appName` → Environments → your environment, such as dev → Configuration profiles → circuit-breakers**
 2. Create a new hosted configuration version with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget` (whole numbers of tokens), leaving the other flags as they are
-3. Start a deployment of that version to the environment with the `genai-accelerator-all-at-once` strategy. The circuit breaker picks it up within 15 seconds (its poll interval)
+3. Start a deployment of that version to the environment with the `<appName>-all-at-once` strategy. The circuit breaker picks it up within 15 seconds (its poll interval)
 
-Or from the CLI. First save the deployed flags to `flags.json` (use your `appName` if it isn't the default):
+Or from the CLI. First save the deployed flags to `flags.json`:
 
 ```bash
 PROFILE_NAME=circuit-breakers
-APP=$(aws appconfig list-applications --query "Items[?Name=='genai-accelerator'].Id" --output text)
-ENV_ID=$(aws appconfig list-environments --application-id $APP --query "Items[?Name=='dev'].Id" --output text)
-PROFILE=$(aws appconfig list-configuration-profiles --application-id $APP --query "Items[?Name=='$PROFILE_NAME'].Id" --output text)
-STRATEGY=$(aws appconfig list-deployment-strategies --query "Items[?Name=='genai-accelerator-all-at-once'].Id" --output text)
-DEPLOYED=$(aws appconfig list-deployments --application-id $APP --environment-id $ENV_ID \
+APP_ID=$(aws appconfig list-applications --query "Items[?Name=='${APP}'].Id" --output text)
+ENV_ID=$(aws appconfig list-environments --application-id $APP_ID --query "Items[?Name=='${ENV}'].Id" --output text)
+PROFILE=$(aws appconfig list-configuration-profiles --application-id $APP_ID --query "Items[?Name=='$PROFILE_NAME'].Id" --output text)
+STRATEGY=$(aws appconfig list-deployment-strategies --query "Items[?Name=='${APP}-all-at-once'].Id" --output text)
+DEPLOYED=$(aws appconfig list-deployments --application-id $APP_ID --environment-id $ENV_ID \
   --query "max_by(Items[?ConfigurationName=='$PROFILE_NAME'], &DeploymentNumber).ConfigurationVersion" --output text)
-aws appconfig get-hosted-configuration-version --application-id $APP --configuration-profile-id $PROFILE \
+aws appconfig get-hosted-configuration-version --application-id $APP_ID --configuration-profile-id $PROFILE \
   --version-number $DEPLOYED flags.json
 ```
 
 Edit the budgets in `flags.json`, then create a version from it and deploy it:
 
 ```bash
-VERSION=$(aws appconfig create-hosted-configuration-version --application-id $APP --configuration-profile-id $PROFILE \
+VERSION=$(aws appconfig create-hosted-configuration-version --application-id $APP_ID --configuration-profile-id $PROFILE \
   --content-type application/json --content fileb://flags.json new-version.json --query VersionNumber --output text)
 aws appconfig start-deployment --application-id $APP --environment-id $ENV_ID --configuration-profile-id $PROFILE \
   --configuration-version $VERSION --deployment-strategy-id $STRATEGY
@@ -85,7 +92,7 @@ Alternatively, directly update the DynamoDB counter to a lower value than the bu
 ```bash
 # Reduce global consumed tokens (use with caution — this is an audit record)
 aws dynamodb update-item \
-  --table-name genai-accelerator-cost-budgets \
+  --table-name ${APP}-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"global:$(date -u +%Y-%m-%d)\"}}" \
   --update-expression "SET tokensUsed = :new" \
   --expression-attribute-values "{\":new\":{\"N\":\"0\"}}"
@@ -105,7 +112,7 @@ Update `env.dev.json` and redeploy the Orchestration stack, which deploys the ne
 ```
 
 ```bash
-cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 ```
 
 For a specific use case hitting its per-use-case limit, update the registry:
@@ -125,7 +132,7 @@ To find which users are consuming the most tokens today:
 
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-cost-budgets \
+  --table-name ${APP}-cost-budgets \
   --filter-expression "begins_with(budgetKey, :prefix)" \
   --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
   --projection-expression "budgetKey, tokensUsed" \
@@ -136,13 +143,13 @@ aws dynamodb scan \
 
 ## CloudWatch alarm
 
-The `genai-accelerator-budget-blocked-high` alarm fires when the rate of budget-blocked requests is elevated. Subscribe to this alarm proactively — by the time users complain, many requests have already been rejected.
+The `<appName>-budget-blocked-high` alarm fires when the rate of budget-blocked requests is elevated. Subscribe to this alarm proactively — by the time users complain, many requests have already been rejected.
 
 To check alarm state:
 
 ```bash
 aws cloudwatch describe-alarms \
-  --alarm-names genai-accelerator-budget-blocked-high \
+  --alarm-names ${APP}-budget-blocked-high \
   --query 'MetricAlarms[0].StateValue'
 ```
 

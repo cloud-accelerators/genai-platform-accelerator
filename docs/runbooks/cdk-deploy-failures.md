@@ -2,7 +2,7 @@
 
 ## What this is
 
-What to do when `cdk deploy` fails: finding the real error, what the stack's state means, what a failed attempt can leave behind, and fixes for errors already seen on a first deploy. Commands use `eu-west-2` and `GenaiAcceleratorOrchestration-dev`; substitute your Region and stack.
+What to do when `cdk deploy` fails: finding the real error, what the stack's state means, what a failed attempt can leave behind, and fixes for errors already seen on a first deploy. Commands use the Orchestration stack as the example; use the stack that failed.
 
 ---
 
@@ -10,9 +10,16 @@ What to do when `cdk deploy` fails: finding the real error, what the stack's sta
 
 A failed create lists many failed resources, but only the first one is the cause. The rest show `Resource creation cancelled` because CloudFormation stopped everything else once one failed.
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 ```bash
 aws cloudformation describe-stack-events \
-  --stack-name GenaiAcceleratorOrchestration-dev \
+  --stack-name ${STACK}Orchestration-${ENV} \
   --query "StackEvents[?contains(ResourceStatus,'FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason]" \
   --output text | sort | head -3
 ```
@@ -27,7 +34,7 @@ If `cdk deploy` failed before creating anything, with "Early validation failed f
 
 ```bash
 aws cloudformation describe-stacks \
-  --stack-name GenaiAcceleratorOrchestration-dev --query "Stacks[0].StackStatus" --output text
+  --stack-name ${STACK}Orchestration-${ENV} --query "Stacks[0].StackStatus" --output text
 ```
 
 | State | Meaning | What to do |
@@ -42,9 +49,9 @@ To delete an empty stack (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with no re
 
 ```bash
 aws cloudformation list-stack-resources \
-  --stack-name GenaiAcceleratorOrchestration-dev --query "length(StackResourceSummaries)"   # expect 0
-aws cloudformation delete-stack --stack-name GenaiAcceleratorOrchestration-dev
-aws cloudformation wait stack-delete-complete --stack-name GenaiAcceleratorOrchestration-dev
+  --stack-name ${STACK}Orchestration-${ENV} --query "length(StackResourceSummaries)"   # expect 0
+aws cloudformation delete-stack --stack-name ${STACK}Orchestration-${ENV}
+aws cloudformation wait stack-delete-complete --stack-name ${STACK}Orchestration-${ENV}
 ```
 
 ---
@@ -57,8 +64,8 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 
 | Leftover | When | What to do |
 |---|---|---|
-| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/genai-accelerator/api-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
-| `/aws/bedrock-agentcore/runtimes/genai_accelerator_strands_agent-*` | Always; AgentCore creates it, not the stack | Leave it. The next Runtime gets a new ID, so there's no clash |
+| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/<appName>/api-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
+| `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-*` | Always; AgentCore creates it, not the stack | Leave it. The next Runtime gets a new ID, so there's no clash |
 | Foundation buckets and tables, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
 
 Find accelerator log groups and check one is empty before deleting it:
@@ -76,7 +83,7 @@ aws logs delete-log-group --log-group-name <name>
 
 | Error | Cause | Fix |
 |---|---|---|
-| `Function code combined with layers exceeds the maximum allowed size of 262144000 bytes` | A Lambda's package plus layers is over 250 MB unzipped, usually from bundling a `requirements.txt` the function doesn't need | Bundle only what the handler imports. The Strands fallback Lambda ships just `handler.py` (#21). `genai-accelerator-strands-research-assistant` is close to the limit; if it goes over, move it to a container image |
+| `Function code combined with layers exceeds the maximum allowed size of 262144000 bytes` | A Lambda's package plus layers is over 250 MB unzipped, usually from bundling a `requirements.txt` the function doesn't need | Bundle only what the handler imports. The Strands fallback Lambda ships just `handler.py` (#21). `<appName>-strands-research-assistant` is close to the limit; if it goes over, move it to a container image |
 | `Cannot connect to the Docker daemon`, or the Orchestration deploy fails while building the Strands image | Docker isn't running, or (on an x86 machine) it can't build ARM64 images | Start Docker and deploy again. On x86, check Docker's ARM64 emulation works: `docker run --rm --platform linux/arm64 alpine uname -m` should print `aarch64` ([AgentCore Container Deployment](agentcore-container-deployment.md)) |
 | `agentcoreInVpc is the text "false", not false` (or another setting, when running `cdk synth`, `diff` or `deploy`) | A true/false setting in `env.<env>.json` is written in quotes, which would count as on | Remove the quotes: `"agentcoreInVpc": false` |
 | `X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination` | `agentcoreTracingEnabled: true` in an account without CloudWatch Transaction Search | Enable Transaction Search ([Enabling AgentCore tracing](../configuration.md#enabling-agentcore-tracing)), or set the flag back to `false` |
@@ -115,7 +122,7 @@ A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A ba
 1. Check the access log. No entry for the request means WAF blocked it before API Gateway logged it:
 
    ```bash
-   aws logs filter-log-events --log-group-name /genai-accelerator/api-access \
+   aws logs filter-log-events --log-group-name /${APP}/api-access \
      --start-time $(date -v-10M +%s000) --query "events[].message"   # macOS date; on Linux: $(date -d '10 minutes ago' +%s000)
    ```
 

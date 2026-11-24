@@ -120,18 +120,18 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 These are the steps in order. Run every command from the repository root. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
 
-**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed. Deploy Foundation and the example Gateway first, and print the Gateway's ID:
+**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed; step 3 sets the variables these commands use. Deploy Foundation and the example Gateway first, and print the Gateway's ID:
 
 ```bash
-(cd src/infra && npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorExampleTools-dev --context env=dev)
-aws cloudformation describe-stacks --stack-name GenaiAcceleratorExampleTools-dev --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
+(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV})
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
 ```
 
 Set `agentcoreGatewayId` in `env.dev.json` to that ID. Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, human review and the network setup end to end:
 
 ```bash
-(cd src/infra && npx cdk deploy --all --context env=dev)
-pytest src/tests/system --env dev -v -rs
+(cd src/infra && npx cdk deploy --all --context env=${ENV})
+pytest src/tests/system --env ${ENV} -v -rs
 ```
 
 Steps 5–9 are the path to your own first use case. If you took the quickest path, the stacks are already deployed: start at step 6.
@@ -164,7 +164,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
 | `frontendUrls` | *(optional)* Addresses of browser UIs that sign in through Cognito, such as the [example frontends](docs/guides/example-frontends.md) run locally |
 
-`env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). Resource and stack names in the docs use the default `appName`, `genai-accelerator`; replace it with yours.
+`env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
 
 ### 3. Install dependencies
 
@@ -177,10 +177,19 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
 
+Then, signed in to AWS for the target account, set the variables the commands in these docs use for your deployment's names. Do this once per terminal, from the repository root in the virtual environment (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
+It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` is the metrics table) and `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack).
+
 ### 4. Bootstrap CDK (first time only)
 
 ```bash
-(cd src/infra && npx cdk bootstrap aws://YOUR_ACCOUNT_ID/YOUR_REGION)
+(cd src/infra && npx cdk bootstrap aws://${ACCOUNT}/${REGION})
 ```
 
 Then check the account has an API Gateway CloudWatch Logs role for the Region, or the Orchestration deploy fails, and that Bedrock model access is set up: see [Once per account and Region](docs/guides/deployment.md#once-per-account-and-region).
@@ -190,13 +199,13 @@ Then check the account has an API Gateway CloudWatch Logs role for the Region, o
 With Docker running, deploy the five stacks. `cdk deploy` packages the code, builds the Strands agent's container image, uploads them and has CloudFormation create each stack in order ([what it does for you](docs/guides/deployment.md#what-cdk-deploy-does-for-you)). A first deploy takes about 20–30 minutes.
 
 ```bash
-(cd src/infra && npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev --context env=dev)
+(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
 ```
 
 When it finishes, `cdk deploy` prints each stack's outputs. The Orchestration stack's `ApiEndpoint` is the API's address, used below as `{API_ENDPOINT}`. To look it up later:
 
 ```bash
-aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorOrchestration-dev \
+aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Orchestration-${ENV} \
   --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text
 ```
 
@@ -207,9 +216,9 @@ Then work through [After the first deploy](docs/guides/deployment.md#after-the-f
 Use cases are registered at runtime — no redeployment needed. If you deployed the example use cases (the quickest path above does), `hr-assistant` is already registered and this returns `409`: skip to step 7. `{TOKEN}` is an ID token for a Cognito user in the `admins` group; only administrators can register use cases. If you've run the system tests, they created a test user in that group, and this prints its token (valid for an hour):
 
 ```bash
-POOL=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
-CLIENT=$(aws cloudformation describe-stacks --region YOUR_REGION --stack-name GenaiAcceleratorSecurity-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolClientId'].OutputValue" --output text)
-python src/scripts/get_test_token.py --region YOUR_REGION --user-pool-id $POOL --client-id $CLIENT \
+POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+CLIENT=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} --query "Stacks[0].Outputs[?OutputKey=='UserPoolClientId'].OutputValue" --output text)
+python src/scripts/get_test_token.py --region ${REGION} --user-pool-id $POOL --client-id $CLIENT \
   --username system-test@example.com --password-file ~/.accelerator/system-test-password \
   --totp-secret-file ~/.accelerator/system-test-totp
 ```
@@ -237,7 +246,7 @@ Upload to S3 under `documents/{useCaseId}/`; ingestion runs automatically. With 
 
 ```bash
 aws s3 cp ./your-docs/ \
-  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/documents/hr-assistant/ \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/hr-assistant/ \
   --recursive
 ```
 
@@ -273,8 +282,8 @@ Small example use cases show each runtime working with the sample HR policy and 
 `cdk destroy` keeps the buckets, tables and user pool so no data is lost by accident. To remove everything, so you can redeploy from scratch or stop paying for an idle environment:
 
 ```bash
-python src/scripts/teardown_environment.py dev            # dry run: lists what would be deleted
-python src/scripts/teardown_environment.py dev --delete   # deletes, after you type the account ID
+python src/scripts/teardown_environment.py ${ENV}            # dry run: lists what would be deleted
+python src/scripts/teardown_environment.py ${ENV} --delete   # deletes, after you type the account ID
 ```
 
 What it deletes and keeps: [Removing a deployment](docs/guides/deployment.md#removing-a-deployment). If it stalls or leaves the security group behind: [Teardown and Network Clean-up Failures](docs/runbooks/teardown-failures.md).
@@ -386,7 +395,7 @@ genai-platform-accelerator/
         ├── use-case-deletion/       ← Deletes a deregistered use case and its data for good, in the background, for administrators
         ├── knowledge-index/         ← Moves a use case's documents when its index changes; reports indexes no use case uses, daily
         ├── use-case-registry/       ← CRUD API for registered use cases
-        ├── use-cases/research-assistant/ ← Deployed Strands agent example (genai-accelerator-strands-research-assistant Lambda)
+        ├── use-cases/research-assistant/ ← Deployed Strands agent example (<appName>-strands-research-assistant Lambda)
         ├── ws-handler/              ← WebSocket $connect / $disconnect
         └── conftest.py / pytest.ini
 ```

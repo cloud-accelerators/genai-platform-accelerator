@@ -99,10 +99,17 @@ A model counts as a problem when Bedrock has marked it Legacy or given it an end
 
 A Region the account hasn't opted in to, such as `eu-south-1` in an `eu.` profile, can't be checked and is skipped; the log records it as `model_lifecycle_unchecked`.
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 To see what the check finds now, without emailing:
 
 ```bash
-aws lambda invoke --function-name genai-accelerator-model-lifecycle \
+aws lambda invoke --function-name ${APP}-model-lifecycle \
   --payload '{"notify": false}' --cli-binary-format raw-in-base64-out lifecycle.json
 jq '.problems' lifecycle.json
 ```
@@ -156,7 +163,7 @@ If a Lambda is failing with `AccessDeniedException`:
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
+  --log-group-name /aws/lambda/${APP}-runtime-router \
   --filter-pattern "AccessDeniedException" \
   --start-time $(( ($(date +%s) - 3600) * 1000 )) \
   | jq '.events[].message | fromjson | {modelId: .modelId, error: .message}'
@@ -194,10 +201,10 @@ The Accelerator uses `amazon.titan-embed-text-v2:0` for semantic cache and inges
 Plan a window: from the deploy until each document is re-ingested, retrieval doesn't find it.
 
 1. Change `embeddingModelId` in `env.<env>.json` (it's granted in IAM whatever `allowedModelIds` says, so it needn't be listed there) and deploy the Knowledge, Orchestration and Observability stacks, and Foundation too if the stack created your Knowledge Base.
-2. **Delete each vector index**, so it's created again at the new model's vector size with its first document. An index's vector size is fixed, so this is needed when the size changes, and it also removes vectors stored before they were tagged, which would otherwise count as the new model's. For S3 Vectors (use your `appName` if it isn't the default; leave out `genai-accelerator-bedrock-kb`, the Knowledge Base's index):
+2. **Delete each vector index**, so it's created again at the new model's vector size with its first document. An index's vector size is fixed, so this is needed when the size changes, and it also removes vectors stored before they were tagged, which would otherwise count as the new model's. For S3 Vectors (use your `appName` if it isn't the default; leave out `<appName>-bedrock-kb`, the Knowledge Base's index):
 
    ```bash
-   B=$(aws s3vectors list-vector-buckets --query "vectorBuckets[?starts_with(vectorBucketName,'genai-accelerator-vectors')].vectorBucketName | [0]" --output text)
+   B=$(aws s3vectors list-vector-buckets --query "vectorBuckets[?starts_with(vectorBucketName,'${APP}-vectors')].vectorBucketName | [0]" --output text)
    aws s3vectors list-indexes --vector-bucket-name $B --query "indexes[].indexName" --output text
    aws s3vectors delete-index --vector-bucket-name $B --index-name hr-assistant
    ```
@@ -206,7 +213,7 @@ Plan a window: from the deploy until each document is re-ingested, retrieval doe
 3. **Re-ingest the documents** by copying them onto themselves, which starts ingestion for each:
 
    ```bash
-   aws s3 cp s3://genai-accelerator-knowledge-{account}-{region}/documents/ s3://genai-accelerator-knowledge-{account}-{region}/documents/ --recursive --metadata-directive REPLACE
+   aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/ s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/ --recursive --metadata-directive REPLACE
    ```
 
 4. **Re-index the reviewed answers** the same way ([feedback loop](feedback-loop-failures.md#verifying-a-correction-was-indexed)).

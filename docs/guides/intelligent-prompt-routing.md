@@ -84,10 +84,17 @@ Foundation reads the router's models when it deploys, so a router that doesn't e
 
 Up to three routers can be defined: for example the same pair twice, with different `responseQualityDifference`, for cost-sensitive and quality-sensitive use cases.
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 Then deploy the Foundation stack, and the stacks that read the routers (Orchestration and Observability):
 
 ```bash
-cd src/infra && npx cdk deploy --all --context env=dev
+cd src/infra && npx cdk deploy --all --context env=${ENV}
 ```
 
 ---
@@ -202,7 +209,8 @@ Removing a router from `promptRouters` doesn't stop its use cases answering: eac
 1. **Find the use cases on it.** In the admin console, open each `simple-rag` use case whose Model is the router; or list them:
 
    ```bash
-   aws dynamodb scan --table-name genai-accelerator-use-case-registry \
+   eval "$(python src/scripts/accelerator_config.py dev --shell)"
+   aws dynamodb scan --table-name ${APP}-use-case-registry \
      --filter-expression "modelId = :m" --expression-attribute-values '{":m": {"S": "prompt-router:nova-saver"}}' \
      --query 'Items[].useCaseId.S' --output text
    ```
@@ -211,7 +219,7 @@ Removing a router from `promptRouters` doesn't stop its use cases answering: eac
 3. **Take the router out of `promptRouters`** in `env.<env>.json` (remove the entry, or rename the whole setting to `_promptRouters` to remove them all), and deploy every stack but Security:
 
    ```bash
-   cd src/infra && npx cdk deploy --all --context env=dev
+   cd src/infra && npx cdk deploy --all --context env=${ENV}
    ```
 
    - **Foundation** deletes a router it created, and updates the routers the Lambdas read (or deletes that list when no router is left).
@@ -229,7 +237,7 @@ Removing a router from `promptRouters` doesn't stop its use cases answering: eac
 5. **Check nothing still names it:**
 
    ```bash
-   aws lambda invoke --function-name genai-accelerator-model-lifecycle \
+   aws lambda invoke --function-name ${APP}-model-lifecycle \
      --payload '{"notify": false}' --cli-binary-format raw-in-base64-out lifecycle.json
    jq '[.checked[].configuredId, .notAllowed[]]' lifecycle.json
    ```
@@ -251,7 +259,8 @@ Failures are counted against the router, not the model that answered. If the rou
 Failures are counted in 5-minute slots under the router's ARN. To find the ARN, read the routers parameter, then the router's failures in the last 15 minutes:
 
 ```bash
-aws ssm get-parameter --name /genai-accelerator-prompt-routers --query Parameter.Value --output text
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+aws ssm get-parameter --name /${APP}-prompt-routers --query Parameter.Value --output text
 ```
 
 ```bash
@@ -259,10 +268,10 @@ ROUTER_ARN="arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example"
 SLOT=$(( $(date +%s) / 300 ))
 for s in $SLOT $((SLOT - 1)) $((SLOT - 2)); do
   aws dynamodb get-item \
-    --table-name genai-accelerator-cost-budgets \
+    --table-name ${APP}-cost-budgets \
     --key "{\"budgetKey\": {\"S\": \"model-failure:${ROUTER_ARN}:$s\"}}" \
     --query "Item.failureCount.N" --output text
 done
 ```
 
-Replace `genai-accelerator` with your `appName` if you changed it. See [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md).
+See [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md).

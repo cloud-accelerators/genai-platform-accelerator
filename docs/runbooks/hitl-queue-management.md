@@ -2,7 +2,7 @@
 
 ## What this is
 
-When LLM-as-Judge scores a response below `judgeConfidenceThreshold`, the response is held and a human review is requested via the `genai-accelerator-hitl-workflow` Step Functions state machine. The workflow uses a `WAIT_FOR_TASK_TOKEN` pattern — it pauses (up to `hitlTimeoutHours`, 24 hours by default) waiting for a reviewer to approve or reject via the HITL Review API.
+When LLM-as-Judge scores a response below `judgeConfidenceThreshold`, the response is held and a human review is requested via the `<appName>-hitl-workflow` Step Functions state machine. The workflow uses a `WAIT_FOR_TASK_TOKEN` pattern — it pauses (up to `hitlTimeoutHours`, 24 hours by default) waiting for a reviewer to approve or reject via the HITL Review API.
 
 The user whose query triggered escalation does **not** receive the answer the judge scored below the confidence threshold. They receive a message indicating their query is under review.
 
@@ -12,9 +12,16 @@ Reviewers interact via the HITL Review API (authenticated with Cognito or the pl
 
 ## Viewing the pending review queue
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-hitl-queue \
+  --table-name ${APP}-hitl-queue \
   --filter-expression "#s = :pending" \
   --expression-attribute-names '{"#s": "status"}' \
   --expression-attribute-values '{":pending": {"S": "PENDING"}}' \
@@ -54,7 +61,7 @@ curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
   -d '{"action": "reject", "reviewerNotes": "optional"}'
 ```
 
-Both actions send the Step Functions task token, which resumes the workflow and emails the original user if they're subscribed. The decision also shows in the user's conversation: the answer that waited for review becomes the approved answer, or says it couldn't be confirmed, with your notes, so write notes the user can read. If the conversation can't be updated (it expired or was erased), the decision still stands; `genai-accelerator-hitl-review-api` logs `review_not_shown_in_conversation` only for an error.
+Both actions send the Step Functions task token, which resumes the workflow and emails the original user if they're subscribed. The decision also shows in the user's conversation: the answer that waited for review becomes the approved answer, or says it couldn't be confirmed, with your notes, so write notes the user can read. If the conversation can't be updated (it expired or was erased), the decision still stands; `<appName>-hitl-review-api` logs `review_not_shown_in_conversation` only for an error.
 
 ---
 
@@ -63,10 +70,10 @@ Both actions send the Step Functions task token, which resumes the workflow and 
 The review step waits up to `hitlTimeoutHours` (default 24). If no decision is submitted in that time:
 
 - The workflow ends in its `HitlReviewTimeout` state (error `ReviewTimeout`)
-- The review stays `PENDING` in `genai-accelerator-hitl-queue`, and can still be decided
+- The review stays `PENDING` in `<appName>-hitl-queue`, and can still be decided
 - The original user is **not emailed**; their conversation shows the answer as still in review
 
-A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED`, an approved correction feeds the knowledge base, and the user's conversation shows it. The API's response says `"userNotified": false`, and `genai-accelerator-hitl-review-api` logs `hitl_review_window_expired`.
+A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED`, an approved correction feeds the knowledge base, and the user's conversation shows it. The API's response says `"userNotified": false`, and `<appName>-hitl-review-api` logs `hitl_review_window_expired`.
 
 A decision made in the first seconds after an escalation, before the workflow has saved its task token, gets `409` ("isn't ready for a decision yet") and the review stays `PENDING`; try again.
 
@@ -74,7 +81,7 @@ Find reviews older than the window that are still pending (replace the date with
 
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-hitl-queue \
+  --table-name ${APP}-hitl-queue \
   --filter-expression "#s = :pending AND createdAt < :cutoff" \
   --expression-attribute-names '{"#s": "status"}' \
   --expression-attribute-values '{":pending": {"S": "PENDING"}, ":cutoff": {"S": "2026-11-02T22:00:00"}}'
@@ -86,7 +93,7 @@ For expired reviews where the user still needs an answer: decide the review so t
 
 ## High HITL rate
 
-If the `genai-accelerator-high-hitl-rate` CloudWatch alarm fires, the judge is escalating too many responses. Causes and fixes:
+If the `<appName>-high-hitl-rate` CloudWatch alarm fires, the judge is escalating too many responses. Causes and fixes:
 
 | Cause | Fix |
 |---|---|
@@ -99,7 +106,7 @@ To check which use cases are triggering most escalations, query the metrics tabl
 
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-hitl-queue \
+  --table-name ${APP}-hitl-queue \
   --projection-expression "useCaseId, judgeScore" \
   | jq '[.Items[] | {uc: .useCaseId.S, score: .judgeScore.N}] | group_by(.uc) | map({useCase: .[0].uc, count: length, avgScore: (map(.score | tonumber) | add / length)})'
 ```
@@ -108,11 +115,11 @@ aws dynamodb scan \
 
 ## Resending a missed notification
 
-Expert notifications are SNS email to the `genai-accelerator-hitl-expert` topic; there's no SES to set up. If the reviewer didn't get one, first check their subscription is confirmed:
+Expert notifications are SNS email to the `<appName>-hitl-expert` topic; there's no SES to set up. If the reviewer didn't get one, first check their subscription is confirmed:
 
 ```bash
 export AWS_PAGER=""
-EXPERT_TOPIC=$(aws cloudformation describe-stacks --stack-name GenaiAcceleratorOrchestration-dev \
+EXPERT_TOPIC=$(aws cloudformation describe-stacks --stack-name ${STACK}Orchestration-${ENV} \
   --query "Stacks[0].Outputs[?OutputKey=='ExpertTopicArn'].OutputValue" --output text)
 aws sns list-subscriptions-by-topic --topic-arn ${EXPERT_TOPIC} \
   --query 'Subscriptions[].[Endpoint,SubscriptionArn]' --output text
@@ -124,10 +131,10 @@ To send the notification for a review again, invoke the notifier as the workflow
 
 ```bash
 REVIEW_ID=REVIEW_ID_HERE
-aws dynamodb get-item --table-name genai-accelerator-hitl-queue \
+aws dynamodb get-item --table-name ${APP}-hitl-queue \
   --key "{\"reviewId\": {\"S\": \"${REVIEW_ID}\"}}" --output json > /tmp/review.json
 python3 -c 'import json; i=json.load(open("/tmp/review.json"))["Item"]; v=lambda k: str(list(i[k].values())[0]) if k in i else ""; print(json.dumps({"action": "notify_expert", **{k: v(k) for k in ("reviewId", "taskToken", "useCaseId", "query", "draftAnswer", "judgeScore", "judgeReasoning")}}))' > /tmp/notify.json
-aws lambda invoke --function-name genai-accelerator-hitl-notifier \
+aws lambda invoke --function-name ${APP}-hitl-notifier \
   --cli-binary-format raw-in-base64-out --payload file:///tmp/notify.json /tmp/notifier-response.json
 cat /tmp/notifier-response.json
 ```

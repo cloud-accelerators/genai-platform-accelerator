@@ -15,7 +15,7 @@ A use case without a dataset isn't evaluated. Strands and pipeline use cases are
 evaluated yet. See "What the scores measure" in `docs/runbooks/ragas-evaluation.md`
 before telling the user what a score means.
 
-Golden dataset location: `s3://genai-accelerator-knowledge-{account}-{region}/eval/{useCaseId}/golden-dataset.jsonl`,
+Golden dataset location: `s3://<appName>-knowledge-{account}-{region}/eval/{useCaseId}/golden-dataset.jsonl`,
 one file per use case. There's no setting for it (`goldenDatasetS3Key` was removed).
 The dataset belongs to the use case, not its knowledge index: use cases sharing an
 index each need their own (copy one to compare them on the same questions), and it
@@ -64,6 +64,13 @@ Bad questions:
 
 ### Step 3 — Check the answers are in the documents (optional contexts)
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 `contexts` isn't needed, but checking what the use case retrieves for each
 question catches questions its documents can't answer before they set off the
 alarms. To see the chunks, and copy them into `contexts` as a note:
@@ -71,7 +78,7 @@ alarms. To see the chunks, and copy them into `contexts` as a note:
 ```bash
 # Query your system and capture chunks (requires deployed stack)
 aws lambda invoke \
-  --function-name genai-accelerator-inbound-rag \
+  --function-name ${APP}-inbound-rag \
   --cli-binary-format raw-in-base64-out \
   --payload "{\"query\": \"YOUR QUESTION HERE\", \"topK\": 5, \"indexName\": \"YOUR_INDEX\"}" \
   rag_result.json && \
@@ -95,14 +102,14 @@ straight to S3, without the checks:
 
 ```bash
 aws s3 cp golden-dataset.jsonl \
-  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/eval/{USE_CASE_ID}/golden-dataset.jsonl
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/{USE_CASE_ID}/golden-dataset.jsonl
 ```
 
 ### Step 5 — Run evaluation immediately (don't wait for nightly)
 
 ```bash
 aws lambda invoke --cli-read-timeout 900 \
-  --function-name genai-accelerator-model-eval \
+  --function-name ${APP}-model-eval \
   --cli-binary-format raw-in-base64-out \
   --payload "{\"useCaseId\": \"{USE_CASE_ID}\"}" \
   eval_result.json && cat eval_result.json

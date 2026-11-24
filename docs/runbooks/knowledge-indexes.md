@@ -9,13 +9,13 @@ Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSe
 
 How indexes, sharing and moves work is in [Knowledge indexes](../guides/building-use-cases.md#knowledge-indexes). This runbook is for when something needs doing.
 
-Commands use the default `appName` (`genai-accelerator`); substitute yours. Set these first, from the repository root in the virtual environment (`dev` is the environment, as in `env.dev.json`):
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
 ```bash
-export AWS_PAGER="" AWS_REGION=$(python src/scripts/accelerator_config.py dev)
-ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-VECTORS=genai-accelerator-vectors-${ACCOUNT}-${AWS_REGION}
-BUCKET=genai-accelerator-knowledge-${ACCOUNT}-${AWS_REGION}
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+export AWS_PAGER="" AWS_REGION=${REGION}
+VECTORS=${APP}-vectors-${ACCOUNT}-${REGION}
+BUCKET=${APP}-knowledge-${ACCOUNT}-${REGION}
 ```
 
 `VECTORS` is the S3 Vectors bucket: check its name with `aws s3vectors list-vector-buckets`.
@@ -83,7 +83,7 @@ The daily check's listing of OpenSearch Serverless indexes hasn't yet been tried
 ### 4. Check, without emailing
 
 ```bash
-aws lambda invoke --function-name genai-accelerator-knowledge-index \
+aws lambda invoke --function-name ${APP}-knowledge-index \
   --payload '{"checkOrphans": true, "notify": false}' --cli-binary-format raw-in-base64-out orphans.json
 jq '.orphans' orphans.json
 ```
@@ -98,7 +98,7 @@ A move starts when a registered use case's index name or vector store is saved w
 
 ### 1. Find the error
 
-In CloudWatch Logs Insights, on the `/aws/lambda/genai-accelerator-knowledge-index` log group:
+In CloudWatch Logs Insights, on the `/aws/lambda/<appName>-knowledge-index` log group:
 
 ```
 fields @timestamp, level, message, use_case_id, error
@@ -116,7 +116,7 @@ A move logs `move_start` with the old and new index, then `move_queued` with wha
 
   ```bash
   USE_CASE=hr-quick-answers
-  aws dynamodb scan --table-name genai-accelerator-ingestion \
+  aws dynamodb scan --table-name ${APP}-ingestion \
     --filter-expression "begins_with(s3Key, :p)" --expression-attribute-values "{\":p\": {\"S\": \"documents/${USE_CASE}/\"}}" \
     --query 'Items[].{key: s3Key.S, index: indexName.S, status: status.S}' --output table
   ```
@@ -125,7 +125,7 @@ A move logs `move_start` with the old and new index, then `move_queued` with wha
 
 ### 3. Run it again
 
-Moving again is safe: an old index that's already gone is skipped, documents are indexed again in place of themselves, and reviewed answers are written over themselves. Take the move's details from the registry's log, on `/aws/lambda/genai-accelerator-use-case-registry`:
+Moving again is safe: an old index that's already gone is skipped, documents are indexed again in place of themselves, and reviewed answers are written over themselves. Take the move's details from the registry's log, on `/aws/lambda/<appName>-use-case-registry`:
 
 ```
 fields @timestamp, useCaseId, fromIndex, fromBackend, toIndex, toBackend
@@ -137,7 +137,7 @@ fields @timestamp, useCaseId, fromIndex, fromBackend, toIndex, toBackend
 Then start it, in the background as the registry does:
 
 ```bash
-aws lambda invoke --function-name genai-accelerator-knowledge-index --invocation-type Event \
+aws lambda invoke --function-name ${APP}-knowledge-index --invocation-type Event \
   --cli-binary-format raw-in-base64-out response.json --payload '{"move": {"useCaseId": "hr-quick-answers",
   "fromIndex": "hr-assistant", "fromBackend": "s3vectors", "toIndex": "hr-quick-answers", "toBackend": "s3vectors"}}'
 ```

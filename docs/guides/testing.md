@@ -77,12 +77,19 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 
 ### Running them
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 From the repository root, in the virtual environment, with AWS credentials for the deployment's account:
 
 ```bash
-pytest src/tests/system --env dev -v -rs
-pytest src/tests/system/runtimes --env dev -v -rs
-pytest src/tests/system/network --env dev -v -rs
+pytest src/tests/system --env ${ENV} -v -rs
+pytest src/tests/system/runtimes --env ${ENV} -v -rs
+pytest src/tests/system/network --env ${ENV} -v -rs
 ```
 
 `-v` lists each test and its result. `-rs` adds a short block at the end listing every skipped test and why, such as `this deployment has no WebSocket API`; the last line counts them (`16 passed, 2 skipped`).
@@ -128,14 +135,14 @@ Tests that ask questions register their own use cases, `system-test`, `system-te
 **To keep what a run created,** for example to look into a failure, add `--keep`:
 
 ```bash
-pytest src/tests/system/checks --env dev -v --keep
+pytest src/tests/system/checks --env ${ENV} -v --keep
 ```
 
 **To clean up by hand,** after `--keep` or when a run didn't finish (stopped with Ctrl-C, or the machine slept), run the clean-up script. It covers every test use case, including `system-test-kb`, and touches nothing else. It needs no sign-in token. The first command lists what's left; the second deletes it:
 
 ```bash
-python src/scripts/clean_up_system_test.py dev
-python src/scripts/clean_up_system_test.py dev --delete
+python src/scripts/clean_up_system_test.py ${ENV}
+python src/scripts/clean_up_system_test.py ${ENV} --delete
 ```
 
 If it deleted documents and the deployment has a Knowledge Base, it starts a sync so their chunks leave it; if a sync is already running it says so, and running it again a few minutes later starts one. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first (it ends as failed with `SystemTestCleanUp`), then deletes the review.
@@ -143,17 +150,15 @@ If it deleted documents and the deployment has a Knowledge Base, it starts a syn
 The same script cleans up any other test use case, such as one created to try the [example frontends](example-frontends.md): name it with `--use-case`, repeated for more than one. It deletes everything belonging to that use case, so only use it for test use cases:
 
 ```bash
-python src/scripts/clean_up_system_test.py dev --use-case hitl-demo
-python src/scripts/clean_up_system_test.py dev --use-case hitl-demo --delete
+python src/scripts/clean_up_system_test.py ${ENV} --use-case hitl-demo
+python src/scripts/clean_up_system_test.py ${ENV} --use-case hitl-demo --delete
 ```
 
 **To remove the test users as well,** delete them from the user pool and remove their local files. The next run creates them again and sets up MFA:
 
 ```bash
-REGION=$(python src/scripts/accelerator_config.py dev)
-APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-accelerator'")
-STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
-POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
 aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username system-test@example.com
 aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username system-test-reviewer@example.com
 aws cognito-idp admin-delete-user --region ${REGION} --user-pool-id ${POOL} --username system-test-member@example.com
@@ -176,27 +181,27 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 
 ### When one fails
 
-Each test is named for what it proves, and each file's docstring says what it checks, so the failure line says what broke. Add `--keep` and rerun to look at what the failing run created; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) traces one request through the logs, and the [runbooks](../runbooks/README.md) go further. Names below are for the default `appName`, `genai-accelerator`.
+Each test is named for what it proves, and each file's docstring says what it checks, so the failure line says what broke. Add `--keep` and rerun to look at what the failing run created; [Debugging a request](../../.claude/skills/debug-request/SKILL.md) traces one request through the logs, and the [runbooks](../runbooks/README.md) go further. Names below start with your `appName` (`<appName>`).
 
 | Symptom | Likely cause | Where to look |
 |---|---|---|
-| `403 {"message":"Forbidden"}`, and nothing in `/genai-accelerator/api-access` | WAF blocked the request | WAF sampled requests ([CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden)) |
+| `403 {"message":"Forbidden"}`, and nothing in `/<appName>/api-access` | WAF blocked the request | WAF sampled requests ([CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden)) |
 | `403` that is in the access log | API resource policy or a missing route | Same runbook section |
 | `401 Unauthorized` | The test user's token is for another user pool, for example after a teardown and redeploy | Delete the test user's local files ([above](#test-data-and-clean-up)) so the next run creates it again |
-| Ingestion `FAILED` | See the record's `errorMessage` | `genai-accelerator-ingestion` log; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
-| `500 "Simple RAG runtime failed"` | Usually a Bedrock permission or model access | `genai-accelerator-runtime-simple-rag` log; [Bedrock Model Access](../runbooks/bedrock-model-access.md) for Marketplace errors |
-| `500 "Runtime genai-accelerator-runtime-simple-rag failed"` | The runtime Lambda stopped with an unhandled error, such as a missing permission | `genai-accelerator-runtime-simple-rag` log, the error at the end of the request |
-| `500 "An internal error occurred."` | The router failed | `genai-accelerator-runtime-router` log, `router_unhandled_error` |
-| `escalated: true` on `system-test` | The judge scored below the threshold or failed | `genai-accelerator-llm-judge` log; the review's `judgeReasoning` says which |
-| Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `genai-accelerator-hitl-review-api` log, `hitl_review_not_applied` |
+| Ingestion `FAILED` | See the record's `errorMessage` | `<appName>-ingestion` log; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
+| `500 "Simple RAG runtime failed"` | Usually a Bedrock permission or model access | `<appName>-runtime-simple-rag` log; [Bedrock Model Access](../runbooks/bedrock-model-access.md) for Marketplace errors |
+| `500 "Runtime <appName>-runtime-simple-rag failed"` | The runtime Lambda stopped with an unhandled error, such as a missing permission | `<appName>-runtime-simple-rag` log, the error at the end of the request |
+| `500 "An internal error occurred."` | The router failed | `<appName>-runtime-router` log, `router_unhandled_error` |
+| `escalated: true` on `system-test` | The judge scored below the threshold or failed | `<appName>-llm-judge` log; the review's `judgeReasoning` says which |
+| Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `<appName>-hitl-review-api` log, `hitl_review_not_applied` |
 | A guardrail test gets an ordinary answer | The guardrail didn't block it | The guardrail's filters and denied topics in the Security stack ([Guardrails False Positives](../runbooks/guardrails-false-positives.md) covers the other direction) |
 | Knowledge Base ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
 | Knowledge Base document `COMPLETE` but never in `sources` | Its `.metadata.json` is missing or names another `indexName`, so retrieval's filter excludes it | The metadata file beside the document under `documents/system-test-kb/` |
-| No pushed result in a WebSocket test | The router didn't accept the connection as the caller's, or the push failed | `genai-accelerator-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
-| An agent test ends `FAILED` with `Agent execution failed` | The dispatcher or post-processor failed, often a missing permission, or the container returned an error | The `genai-accelerator-agent-execution` execution's failed step in the Step Functions console; the `/aws/bedrock-agentcore/runtimes/genai_accelerator_strands_agent-…` log group |
-| An agent test ends `FAILED` with `Runtime … failed` or `AgentCore Runtime returned no result` | The runtime stopped with an unhandled error | `genai-accelerator-agent-dispatcher` log, then the runtime's or container's log. If the image changed in the last few minutes, see [sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update) |
-| An agent test ends `ESCALATED` | The judge scored below the confidence threshold; with `judgeGroundingMode: "grounded"` an answer without retrieved chunks always does | The review's `judgeReasoning` in `genai-accelerator-hitl-queue`; the container log shows whether `search_knowledge_base` ran |
-| An agent or pipeline test times out while `RUNNING` | The agent is still running, or the workflow failed before writing a result | The `genai-accelerator-agent-execution` execution in the Step Functions console |
+| No pushed result in a WebSocket test | The router didn't accept the connection as the caller's, or the push failed | `<appName>-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
+| An agent test ends `FAILED` with `Agent execution failed` | The dispatcher or post-processor failed, often a missing permission, or the container returned an error | The `<appName>-agent-execution` execution's failed step in the Step Functions console; the `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-…` log group |
+| An agent test ends `FAILED` with `Runtime … failed` or `AgentCore Runtime returned no result` | The runtime stopped with an unhandled error | `<appName>-agent-dispatcher` log, then the runtime's or container's log. If the image changed in the last few minutes, see [sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update) |
+| An agent test ends `ESCALATED` | The judge scored below the confidence threshold; with `judgeGroundingMode: "grounded"` an answer without retrieved chunks always does | The review's `judgeReasoning` in `<appName>-hitl-queue`; the container log shows whether `search_knowledge_base` ran |
+| An agent or pipeline test times out while `RUNNING` | The agent is still running, or the workflow failed before writing a result | The `<appName>-agent-execution` execution in the Step Functions console |
 
 By folder:
 
@@ -211,7 +216,8 @@ By folder:
 `src/tests/load/` sends many requests at once and checks they all finish, with none left showing `RUNNING`; with a low Lambda concurrency quota it also exercises the [retries and back-off](../architecture/data-flows.md#retries-and-back-off) for real. It's **not part of the routine system tests**: it sits outside `src/tests/system/`, so running the system tests never includes it, and it's marked `costly`, so it only runs when you ask:
 
 ```bash
-pytest src/tests/load --env dev -v -rs -m costly
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+pytest src/tests/load --env ${ENV} -v -rs -m costly
 ```
 
 Run it occasionally: after changing the retry code or the account's Lambda quota, or before a release. One run sends eight pipelines, about 24 model calls, which uses a good share of the test user's [daily token budget](#the-token-budget). With the account's Lambda concurrency quota at 100 or more, every request must complete; with a new account's low quota, some can fail, but none may be left without a final status.

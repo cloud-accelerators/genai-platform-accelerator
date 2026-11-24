@@ -64,7 +64,7 @@ Only preferences are extracted. AgentCore can also summarise sessions and extrac
 ```mermaid
 flowchart TB
     Session["Session\nruntime router and async post-processor"]
-    Turns[("DynamoDB\ngenai-accelerator-conversations\nraw turn content · short-term")]
+    Turns[("DynamoDB\n{appName}-conversations\nraw turn content · short-term")]
     Events[("AgentCore Memory events\nper user and session")]
     Extract["Preference extraction\nin the background, minutes after each turn"]
     Prefs[("/accelerator/users/{userId}/{sessionId}/preferences\n90 days")]
@@ -174,6 +174,13 @@ curl -sS -X POST "${API}/registry" \
     "systemPrompt": "For questions about when a help desk is open, call the office hours tool and answer with the hours it returns."
   }'
 ask_async help-desk-hours "When is the HR helpdesk open?"
+```
+
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
 **Expect:** `"status": "COMPLETED"` and Monday to Thursday, 07:45 to 16:15. The judge is off because the answer comes from a tool, not from documents. If the agent says it has no such tool, look for `gateway_connected` in the AgentCore Runtime's log group:

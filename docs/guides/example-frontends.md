@@ -25,11 +25,13 @@ The Cognito app client only sends a signed-in user back to URLs on its list, and
 
 `hitl-review` runs on port 5173 and `use-case-chat` on 5174. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
 
-Deploy the Security and Orchestration stacks. Stack names start with your `appName` in PascalCase: `GenaiAccelerator…` for the default `genai-accelerator`.
+Deploy the Security and Orchestration stacks, from the repository root in the virtual environment. The first two lines give the commands in this guide your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
 ```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
 cd src/infra
-npx cdk deploy GenaiAcceleratorSecurity-dev GenaiAcceleratorOrchestration-dev --context env=dev
+npx cdk deploy ${STACK}Security-${ENV} ${STACK}Orchestration-${ENV} --context env=${ENV}
 cd ../..
 ```
 
@@ -41,10 +43,8 @@ Sign-up is admin-only. Create a user for yourself with an address you can read: 
 
 ```bash
 export AWS_PAGER=""
-REGION=$(python src/scripts/accelerator_config.py dev)
-APP=$(node -p "require('./src/infra/config/env.dev.json').appName || 'genai-accelerator'")
-STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
-POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-dev \
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} \
   --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
 aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} \
   --username you@example.com --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true
@@ -60,7 +60,7 @@ The apps read the API URL, the sign-in domain and the app client ID from `public
 
 ```bash
 source .venv/bin/activate
-python src/scripts/frontend_config.py dev
+python src/scripts/frontend_config.py ${ENV}
 ```
 
 To open the chat on a particular use case, add `--chat-use-case` and its ID; otherwise it opens on the first one registered.

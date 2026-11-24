@@ -7,20 +7,27 @@ Every model the platform calls has a fallback: an answer's model falls back to t
 - **Per call.** When Bedrock throttles a model or it's unavailable, the call is retried once on its fallback, and the failure is counted.
 - **Across requests (the circuit).** When a model has failed `modelFailoverThreshold` times (default 5) in the last 15 minutes, its circuit is open: requests call its fallback first, and the failing model becomes the retry. This happens wherever a request's models are chosen: the router for a use case's own model or the deployment's, each pipeline step for its own, and the judge for its own. A model failing for one use case is switched for every use case that uses it.
 
-Failures are counted per model ID in the cost-budgets table (`genai-accelerator-cost-budgets`), in 5-minute slots, with the key `model-failure:{modelId}:{slot}`. The slot is the Unix time divided by 300. The circuit reads the current slot and the two before it, so it closes by itself about 15 minutes after the failures stop. Each counter expires after an hour.
+Failures are counted per model ID in the cost-budgets table (`<appName>-cost-budgets`), in 5-minute slots, with the key `model-failure:{modelId}:{slot}`. The slot is the Unix time divided by 300. The circuit reads the current slot and the two before it, so it closes by itself about 15 minutes after the failures stop. Each counter expires after an hour.
 
-The circuit breaker Lambda (`genai-accelerator-circuit-breaker`) only reads the AppConfig flags; it doesn't switch models. Users get no error when a model is switched, and nothing tells them.
+The circuit breaker Lambda (`<appName>-circuit-breaker`) only reads the AppConfig flags; it doesn't switch models. Users get no error when a model is switched, and nothing tells them.
 
 ---
 
 ## How to tell if a model's circuit is open
+
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
 
 The `ModelCircuitBreakerActivated` metric counts requests that called a fallback first, and each one logs `model_circuit_open`, naming the model, its fallback and its failure count. Check the logs of the three places that choose models (use your `appName` if it isn't the default):
 
 ```bash
 for fn in runtime-router pipeline-executor llm-judge; do
   aws logs filter-log-events \
-    --log-group-name /aws/lambda/genai-accelerator-$fn \
+    --log-group-name /aws/lambda/${APP}-$fn \
     --filter-pattern model_circuit_open \
     --start-time $(( ($(date +%s) - 3600) * 1000 )) \
     --query "events[].message" --output text
@@ -31,7 +38,7 @@ Or list the failure counters directly:
 
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-cost-budgets \
+  --table-name ${APP}-cost-budgets \
   --filter-expression "begins_with(budgetKey, :p)" \
   --expression-attribute-values '{":p":{"S":"model-failure:"}}' \
   --query "Items[].[budgetKey.S, failureCount.N]" --output table
@@ -39,7 +46,7 @@ aws dynamodb scan \
 
 The current slot is `$(( $(date +%s) / 300 ))`. A model whose counts in that slot and the two before add up to `modelFailoverThreshold` or more has its circuit open.
 
-Each request's audit record names the model that answered: `modelId` in `genai-accelerator-metrics` (`pk = REQUEST#<requestId>`).
+Each request's audit record names the model that answered: `modelId` in `<appName>-metrics` (`pk = REQUEST#<requestId>`).
 
 ---
 
@@ -83,7 +90,7 @@ MODEL=eu.anthropic.claude-sonnet-4-6
 SLOT=$(( $(date +%s) / 300 ))
 for s in $SLOT $((SLOT - 1)) $((SLOT - 2)); do
   aws dynamodb delete-item \
-    --table-name genai-accelerator-cost-budgets \
+    --table-name ${APP}-cost-budgets \
     --key "{\"budgetKey\":{\"S\":\"model-failure:$MODEL:$s\"}}"
 done
 ```
@@ -111,7 +118,7 @@ Follow the steps in [emergency budget increase](cost-budget-exhaustion.md#immedi
 If circuits open on short spikes that the per-call retry would have absorbed, raise `modelFailoverThreshold` in `env.<env>.json` and redeploy the Orchestration and Knowledge stacks (the router and pipeline executor are in Orchestration, the judge in Knowledge):
 
 ```bash
-cd src/infra && npx cdk deploy GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --context env=${ENV}
 ```
 
 If users see errors before a circuit opens, lower it. The default is 5; 2–3 suits use cases that must stay available.
