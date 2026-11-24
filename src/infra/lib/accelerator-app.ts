@@ -2,6 +2,7 @@ import * as cdk from "aws-cdk-lib";
 import { AcceleratorConfig, stackTags } from "./config";
 import { LogGroupRemovalPolicy } from "./log-group-removal";
 import { resourceNames } from "./names";
+import { AcceleratorExampleToolsStack } from "./stacks/example-tools";
 import { AcceleratorFoundationStack } from "./stacks/foundation";
 import { AcceleratorKnowledgeStack } from "./stacks/knowledge";
 import { AcceleratorObservabilityStack } from "./stacks/observability";
@@ -9,10 +10,12 @@ import { AcceleratorOrchestrationStack } from "./stacks/orchestration";
 import { AcceleratorSecurityStack } from "./stacks/security";
 import { AcceleratorUseCasesStack } from "./stacks/use-cases";
 
-/** The six stacks of one deployment, in deploy order. */
+/** The seven stacks of one deployment, in deploy order. ExampleTools and UseCases are examples, for dev and test. */
 export interface AcceleratorStacks {
   /** Tables, buckets, queues, vector store, ECR and AgentCore Memory. */
   foundation: AcceleratorFoundationStack;
+  /** An example AgentCore Gateway with one tool, for `agentcoreGatewayId` in dev and test. */
+  exampleTools: AcceleratorExampleToolsStack;
   /** Cognito, WAF, Guardrails and AgentCore Identity. */
   security: AcceleratorSecurityStack;
   /** Retrieval, LLM-as-Judge, the HITL queue and the feedback loop. */
@@ -26,7 +29,7 @@ export interface AcceleratorStacks {
 }
 
 /**
- * Adds a deployment's six stacks to the app, wired together and tagged.
+ * Adds a deployment's seven stacks to the app, wired together and tagged.
  *
  * `env` is the deployment environment (`--context env=`); `awsEnv` the account and Region.
  */
@@ -47,6 +50,19 @@ export function addAcceleratorStacks(
     config,
     tags,
   });
+
+  // ── Example tools (dev and test) ─────────────────────────────────────────────
+  // An example AgentCore Gateway with one Lambda tool. Nothing references it:
+  // deploy it before Orchestration and set agentcoreGatewayId to its
+  // ExampleGatewayId output, as production sets it to its own Gateway. Skip it
+  // for production.
+  const exampleTools = new AcceleratorExampleToolsStack(app, names.stack("ExampleTools", env), {
+    env: awsEnv,
+    config,
+    tags,
+    foundationOutputs: foundation.outputs,
+  });
+  exampleTools.addStackDependency(foundation);
 
   // ── Stack 2: Security ────────────────────────────────────────────────────────
   const security = new AcceleratorSecurityStack(app, names.stack("Security", env), {
@@ -103,5 +119,5 @@ export function addAcceleratorStacks(
   });
   useCases.addStackDependency(orchestration);
 
-  return { foundation, security, knowledge, orchestration, observability, useCases };
+  return { foundation, exampleTools, security, knowledge, orchestration, observability, useCases };
 }

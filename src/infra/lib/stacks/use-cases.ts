@@ -329,8 +329,10 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // The kind of agent once built on Bedrock Agents (ADR-020), defined only by
     // settings on the AgentCore Harness: it searches the IT service desk guide
     // and calls a tool behind the deployment's AgentCore Gateway. With
-    // exampleGateway: true, it's given the example Gateway's get_office_hours
-    // tool (target office-hours); without, it answers from the guide alone.
+    // agentcoreGatewayId set to the ExampleTools stack's Gateway, it gets that
+    // Gateway's get_office_hours tool (target office-hours). A Gateway without
+    // that target offers it nothing, and with no Gateway it answers from the
+    // guide alone (a gateway: tool with no Gateway would fail every request).
     // Left out when the deployment has no harness (managedAgentRuntime: false).
     // ─────────────────────────────────────────────────────────────────────────
     if (managedAgentSettings(props.config).enabled) {
@@ -352,7 +354,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
           "get_office_hours tool (office it-service-desk) if you have it, and include them.",
           "If the answer is not there, say so and suggest raising a ticket through the IT portal.",
         ].join(" "),
-        allowedTools: props.config.exampleGateway ? ["gateway:office-hours"] : [],
+        allowedTools: props.config.agentcoreGatewayId ? ["gateway:office-hours"] : [],
         registryTable: fo.useCaseRegistryTable,
       });
     }

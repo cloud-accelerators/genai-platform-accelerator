@@ -76,7 +76,7 @@ flowchart TB
 
 ## CDK Stack Dependencies
 
-Six stacks deployed in dependency order. Each stack exposes typed outputs consumed by the stacks below it.
+Five platform stacks and two optional example stacks, deployed in dependency order. Each stack exposes typed outputs consumed by the stacks below it. The example tools stack is the exception: Orchestration takes its Gateway's ID from `agentcoreGatewayId` in the config, as it would a Gateway of your own, not from a stack output.
 
 ```mermaid
 graph TD
@@ -85,19 +85,22 @@ graph TD
     KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop · HITL queue"]
     ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion\nAppConfig circuit breakers"]
     OBS["Observability\nCloudWatch dashboard · Alarms\nNightly evaluation Lambda + schedule · Daily model lifecycle check · Bedrock invocation logging"]
-    UC["Use Cases\nUse case CDK constructs\n(seeded at deploy time)"]
+    UC["Use Cases (example)\nUse case CDK constructs\n(seeded at deploy time)"]
+    ET["Example Tools (example)\nAgentCore Gateway · get_office_hours Lambda"]
 
     FO --> SEC
     FO --> KN
     FO --> ORC
+    FO --> ET
     SEC --> KN
     SEC --> ORC
     KN --> ORC
     ORC --> OBS
     ORC --> UC
+    ET -.->|"agentcoreGatewayId (config)"| ORC
 ```
 
-Deploy order: `Foundation → Security → Knowledge → Orchestration → Observability → UseCases`
+Deploy order: `Foundation → ExampleTools → Security → Knowledge → Orchestration → Observability → UseCases`. ExampleTools only needs to come before Orchestration.
 
 ---
 

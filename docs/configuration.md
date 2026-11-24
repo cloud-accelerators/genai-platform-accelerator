@@ -218,10 +218,10 @@ Typical choices:
 
 ### Switching an existing deployment
 
-**From `vpc` to `public`:** Foundation stops creating the security groups that the Knowledge, Orchestration, Observability and UseCases stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those four stacks on their own first, which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the Lambdas' security group and the endpoints:
+**From `vpc` to `public`:** Foundation stops creating the security groups that the Knowledge, Orchestration, Observability, UseCases and ExampleTools stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those stacks on their own first (leave out the example stacks you don't have), which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the Lambdas' security group and the endpoints:
 
 ```bash
-npx cdk deploy GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev GenaiAcceleratorUseCases-dev --exclusively --context env=dev
+npx cdk deploy GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev GenaiAcceleratorUseCases-dev GenaiAcceleratorExampleTools-dev --exclusively --context env=dev
 npx cdk deploy GenaiAcceleratorFoundation-dev --context env=dev
 ```
 
@@ -585,8 +585,7 @@ Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers to connect at container startup. Used alongside a Gateway when `agentcoreGatewayId` is set. An agent gets a server's tools when its use case's `allowedTools` names it (`mcp:<name>`) or is `["*"]` |
-| `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | An [AgentCore Gateway](architecture/agentcore.md#agentcore-gateway)'s ID. The container connects to it, signing in with its runtime role, and gives each agent the tools of the targets its use case's `allowedTools` names (`gateway:<target name>`), alongside `mcpServers`, re-reading them every 5 minutes. The Gateway must use IAM inbound authorization |
-| `exampleGateway` | boolean | `false` | Global (Strands AgentCore Runtime) | Create an example Gateway with IAM inbound authorization and one Lambda tool, `get_office_hours`, and give it to the container. For dev and test deployments: it shows an agent using a Gateway tool, and the system tests use it. Can't be combined with `agentcoreGatewayId` |
+| `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | An [AgentCore Gateway](architecture/agentcore.md#agentcore-gateway)'s ID. The container connects to it, signing in with its runtime role, and gives each agent the tools of the targets its use case's `allowedTools` names (`gateway:<target name>`), alongside `mcpServers`, re-reading them every 5 minutes. The Gateway must use IAM inbound authorization. The platform never creates one: in dev and test, use the example Gateway the ExampleTools stack creates (below) |
 | `agentcoreTracingEnabled` | boolean | `false` | Global (Strands AgentCore Runtime) | Send the Runtime's traces to X-Ray, viewable in CloudWatch. Needs CloudWatch Transaction Search enabled once per account and Region first (see below); without it the Orchestration deploy fails with "X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination". The Lambdas' own X-Ray tracing doesn't depend on this. |
 
 Each `McpServerConfig` entry:
@@ -611,6 +610,22 @@ Example:
 Add `DATA_API_KEY` as an `environmentVariables` entry in the `strandsAgentcoreRuntime` CDK construct in `src/infra/lib/stacks/orchestration.ts`. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for rationale.
 
 For the Gateway switching guide, see [docs/architecture/agentcore.md](architecture/agentcore.md).
+
+### The example Gateway (dev and test)
+
+The optional ExampleTools stack (`GenaiAcceleratorExampleTools-dev`) creates an AgentCore Gateway with IAM inbound authorization and one Lambda tool, `get_office_hours`, as the target `office-hours`. Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use it. Don't deploy it to production.
+
+It needs Foundation, and Orchestration needs its ID, so deploy it in between. From the repository root:
+
+```bash
+(cd src/infra && npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorExampleTools-dev --context env=dev)
+aws cloudformation describe-stacks --stack-name GenaiAcceleratorExampleTools-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
+```
+
+Set `agentcoreGatewayId` in `env.dev.json` to the ID it prints, then deploy the other stacks. The ID only changes if the stack is deleted and deployed again.
+
+**From the `exampleGateway` setting, which this stack replaced:** synth refuses `exampleGateway`, so delete it. The old Gateway and tool Lambda belong to the Orchestration stack and have the same names as the new ones, so remove them first: deploy Orchestration, and UseCases if you have it, with neither `exampleGateway` nor `agentcoreGatewayId` set. Then deploy ExampleTools, set `agentcoreGatewayId`, and deploy Orchestration and UseCases again. With `retainLogsOnDelete: true`, also delete the kept `/aws/lambda/<appName>-example-gateway-tool` log group before deploying ExampleTools.
 
 ### Enabling AgentCore tracing
 
@@ -646,7 +661,7 @@ The other way round, the next Orchestration deploy fails on the trace delivery a
 
 ## Managed-agent runtime
 
-Use cases registered with `runtime: "managed-agent"` run their agent on one AgentCore Harness shared by the whole deployment ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). Each request sets the use case's model, instructions and guardrail, so registering one creates no AWS resources. Its agent searches the use case's documents, and can use the tools of the AgentCore Gateway targets its `allowedTools` names (`exampleGateway` or `agentcoreGatewayId`), which the harness calls with its own role. MCP servers aren't supported for it yet, so `allowedTools` can't name `mcp:` entries.
+Use cases registered with `runtime: "managed-agent"` run their agent on one AgentCore Harness shared by the whole deployment ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). Each request sets the use case's model, instructions and guardrail, so registering one creates no AWS resources. Its agent searches the use case's documents, and can use the tools of the AgentCore Gateway targets its `allowedTools` names (on the `agentcoreGatewayId` Gateway), which the harness calls with its own role. MCP servers aren't supported for it yet, so `allowedTools` can't name `mcp:` entries.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

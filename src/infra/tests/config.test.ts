@@ -61,6 +61,11 @@ describe('checkRemovedSettings', () => {
       .toThrow(/useCases was removed.*POST \/registry/);
   });
 
+  it('refuses exampleGateway, pointing to the ExampleTools stack and agentcoreGatewayId', () => {
+    expect(() => checkRemovedSettings({ exampleGateway: true }))
+      .toThrow(/exampleGateway was removed.*ExampleTools.*agentcoreGatewayId/);
+  });
+
   it('accepts a config without removed settings', () => {
     expect(() => checkRemovedSettings({ evaluationMode: 'ragas' })).not.toThrow();
   });
@@ -259,15 +264,8 @@ describe('evaluationThresholds', () => {
 });
 
 describe('checkGatewaySettings', () => {
-  it('accepts either Gateway setting, or neither', () => {
+  it('accepts no MCP servers', () => {
     expect(() => checkGatewaySettings({})).not.toThrow();
-    expect(() => checkGatewaySettings({ exampleGateway: true })).not.toThrow();
-    expect(() => checkGatewaySettings({ agentcoreGatewayId: 'tools-abc123' })).not.toThrow();
-  });
-
-  it('refuses both', () => {
-    expect(() => checkGatewaySettings({ exampleGateway: true, agentcoreGatewayId: 'tools-abc123' }))
-      .toThrow(/not both/);
   });
 
   // Use cases name MCP servers in allowedTools ("mcp:<name>"), so names must tell them apart

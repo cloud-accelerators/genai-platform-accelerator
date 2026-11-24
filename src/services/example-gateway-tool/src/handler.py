@@ -1,10 +1,10 @@
 """
 Example Gateway Tool Lambda — the get_office_hours tool behind the example AgentCore Gateway.
 
-Created only with exampleGateway: true, for dev and test deployments. The
-Orchestration stack registers it as a Lambda target of the example Gateway, and
-the shared Strands container gives the Gateway's tools to its agents, so this
-shows, and lets the system tests check, an agent using a Gateway tool.
+Created by the ExampleTools stack, for dev and test deployments, which registers
+it as a Lambda target of the example Gateway. With agentcoreGatewayId set to that
+Gateway, agents get its tools like those of any Gateway, so this shows, and lets
+the system tests check, an agent using a Gateway tool.
 
 The hours are fixed and deliberately unusual, so an answer that contains them
 can only have come from this tool, not from the model's own knowledge.

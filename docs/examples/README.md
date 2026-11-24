@@ -15,7 +15,7 @@ There are two ways to set them up. Use one or the other, since both register use
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` | The same |
 | `hr-quick-answers` | `simple-rag` | Not included | Answers from `hr-assistant`'s documents through the deployment's first prompt router, which picks the cheaper of its two models when it can; only when `promptRouters` is set ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
 | `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; registered in section 3 as the pipeline's second step | The same |
-| `it-service-desk` | `managed-agent` | Not included | The kind of agent once built on Bedrock Agents, defined only by settings: answers from the sample IT service desk guide and, with `exampleGateway: true`, gets the desk's opening hours from the example AgentCore Gateway's `get_office_hours` tool; left out when `managedAgentRuntime` is `false` |
+| `it-service-desk` | `managed-agent` | Not included | The kind of agent once built on Bedrock Agents, defined only by settings: answers from the sample IT service desk guide and, with the ExampleTools stack's Gateway as `agentcoreGatewayId`, gets the desk's opening hours from its `get_office_hours` tool; left out when `managedAgentRuntime` is `false` |
 | `research-assistant` | `strands` | An agent in the shared AgentCore container, searching its documents | An agent in its own Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), with its own code and tools |
 
 ## Before you start
@@ -308,7 +308,7 @@ ask_async it-service-desk "I've lost my laptop. What should I do, and when can I
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
 - `general-assistant`: a one-sentence explanation from the model's own knowledge, with no sources.
 - `hr-policy-agent`: a £1,500 learning budget a year, with line manager approval for requests over £500, with `documents/hr-assistant/hr-policy.txt` as the source. Every question starts a new harness session, so it takes a few seconds longer than the others.
-- `it-service-desk`: report it to the IT Service Desk within 1 hour as a priority 1 ticket, so it can be locked and wiped, with `documents/it-service-desk/it-service-desk.txt` as the source. With `exampleGateway: true`, the answer also says the desk is open every day, 06:10 to 22:50: hours that are in no document, so they came from the Gateway tool. Without it, the agent has no tool for the hours and says to raise a ticket.
+- `it-service-desk`: report it to the IT Service Desk within 1 hour as a priority 1 ticket, so it can be locked and wiped, with `documents/it-service-desk/it-service-desk.txt` as the source. With the ExampleTools stack's Gateway as `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)), the answer also says the desk is open every day, 06:10 to 22:50: hours that are in no document, so they came from the Gateway tool. Without it, the agent has no tool for the hours and says to raise a ticket.
 
 `ESCALATED` means the judge scored the answer below the use case's confidence threshold, so it went to human review; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
 

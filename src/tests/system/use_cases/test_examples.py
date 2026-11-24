@@ -10,6 +10,7 @@ import re
 import uuid
 
 import pytest
+from conftest import has_example_gateway
 
 pytestmark = pytest.mark.example_use_cases
 
@@ -65,7 +66,7 @@ def test_it_service_desk_answers_from_its_guide_and_the_gateway(api, deployment)
     assert _answered(result), result.get("answer")
     assert re.search(r"\b(1|one|an) hour", result["answer"], re.IGNORECASE), result["answer"]
     assert any(s.startswith("documents/it-service-desk/") for s in result.get("sources", [])), result
-    if deployment.config.get("exampleGateway"):
+    if has_example_gateway(deployment):
         assert "06:10" in result["answer"] and "22:50" in result["answer"], result["answer"]
 
 

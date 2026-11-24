@@ -120,7 +120,14 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 These are the steps in order. Run every command from the repository root. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
 
-**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed. Then deploy all six stacks, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, human review and the network setup end to end:
+**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed. Deploy Foundation and the example Gateway first, and print the Gateway's ID:
+
+```bash
+(cd src/infra && npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorExampleTools-dev --context env=dev)
+aws cloudformation describe-stacks --stack-name GenaiAcceleratorExampleTools-dev --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
+```
+
+Set `agentcoreGatewayId` in `env.dev.json` to that ID. Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, human review and the network setup end to end:
 
 ```bash
 (cd src/infra && npx cdk deploy --all --context env=dev)
@@ -257,7 +264,7 @@ Small example use cases show each runtime working with the sample HR policy and 
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request | ✓ | ✓ |
 | `general-assistant` | `strands` | An agent answering from the model's own knowledge, with the judge off | — | ✓ |
 | `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on AgentCore Harness, answering from the HR policy | — | ✓ |
-| `it-service-desk` | `managed-agent` | The kind of agent once built on Bedrock Agents: answers from the IT service desk guide, and with `exampleGateway: true` gets the desk's opening hours from an AgentCore Gateway tool | — | ✓ |
+| `it-service-desk` | `managed-agent` | The kind of agent once built on Bedrock Agents: answers from the IT service desk guide, and with the ExampleTools stack's Gateway as `agentcoreGatewayId` gets the desk's opening hours from an AgentCore Gateway tool | — | ✓ |
 
 [Example use cases](docs/examples/README.md) covers both routes. Use one or the other: they register use cases with the same IDs.
 
@@ -326,6 +333,7 @@ genai-platform-accelerator/
     │   │   ├── config.ts            ← TypeScript types for all config
     │   │   ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
     │   │   └── stacks/
+    │   │       ├── example-tools.ts ← Example AgentCore Gateway with one tool, for agentcoreGatewayId in dev and test (skip for prod)
     │   │       ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
     │   │       ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop
     │   │       ├── observability.ts ← CloudWatch dashboard, alarms, eval and model lifecycle schedules
@@ -354,7 +362,7 @@ genai-platform-accelerator/
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch
         ├── documents/               ← A use case's documents (list, upload URL, delete), reviewed answers and golden dataset, for administrators
         ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
-        ├── example-gateway-tool/    ← get_office_hours tool behind the example AgentCore Gateway (exampleGateway: true)
+        ├── example-gateway-tool/    ← get_office_hours tool behind the example AgentCore Gateway (ExampleTools stack)
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
         ├── hitl-notifier/           ← Expert + user email notifications
         ├── hitl-review-api/         ← Human reviewer REST API

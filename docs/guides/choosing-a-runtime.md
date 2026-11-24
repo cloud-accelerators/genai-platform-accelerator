@@ -172,7 +172,7 @@ runtime-router → SFN StartExecution → 202
 | **LLM judge** | Can be on, since it returns the passages it used; agents usually turn it off, as the example does | Can be on; agents usually turn it off |
 | **Deployment setting** | `managedAgentRuntime` (default `true`); set `false` in a Region without AgentCore Harness | Always deployed |
 
-**Examples:** the optional UseCases stack registers `hr-policy-agent`, which answers HR questions from the sample HR policy, and `it-service-desk`, which answers from a sample IT service desk guide and, with `exampleGateway: true`, gets the desk's opening hours from a Gateway tool: the kind of agent once built on Bedrock Agents.
+**Examples:** the optional UseCases stack registers `hr-policy-agent`, which answers HR questions from the sample HR policy, and `it-service-desk`, which answers from a sample IT service desk guide and, with the ExampleTools stack's Gateway as `agentcoreGatewayId`, gets the desk's opening hours from a Gateway tool: the kind of agent once built on Bedrock Agents.
 
 ---
 
