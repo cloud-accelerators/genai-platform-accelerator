@@ -6,6 +6,8 @@ export interface AcceleratorConfig extends BaseAcceleratorConfig {
   adminGroups: string[];
   /** The deployment's reviewerGroups: their members see the Reviews tab. */
   reviewerGroups: string[];
+  /** The deployment's hitlTimeoutHours: how long a review's asker waits for the decision. */
+  hitlTimeoutHours: number;
 }
 
 declare global {
@@ -20,6 +22,7 @@ declare global {
 //   cognitoDomain    → AcceleratorSecurity: CognitoHostedUiDomain (needs frontendUrls)
 //   cognitoClientId  → AcceleratorSecurity: UserPoolClientId
 //   adminGroups, reviewerGroups → env.<name>.json (defaults ["admins"], ["reviewers"])
+//   hitlTimeoutHours → env.<name>.json (default 24)
 // redirectUri defaults to this page; it must be one of the deployment's frontendUrls.
 const defaults: AcceleratorConfig = {
   apiBase: 'https://REPLACE_API_ID.execute-api.REPLACE_REGION.amazonaws.com/v1',
@@ -28,6 +31,7 @@ const defaults: AcceleratorConfig = {
   redirectUri: window.location.origin + window.location.pathname,
   adminGroups: ['admins'],
   reviewerGroups: ['reviewers'],
+  hitlTimeoutHours: 24,
 };
 
 const config: AcceleratorConfig = { ...defaults, ...window.ACCELERATOR_CONFIG };

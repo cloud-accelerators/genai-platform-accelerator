@@ -5,7 +5,8 @@ The example UIs in src/frontend read their settings from window.ACCELERATOR_CONF
 set by public/config.js. This script reads the API URL, the Cognito sign-in domain
 and the app client ID from the deployed stacks and writes that file for both apps;
 the admin console (hitl-review) also gets adminGroups and reviewerGroups from the
-environment's config, to decide which tabs to show.
+environment's config, to decide which tabs to show, and hitlTimeoutHours, to mark
+reviews whose window has passed.
 
 The deployment needs frontendUrls in its env.<name>.json (which creates the Cognito
 sign-in domain) and authMode "cognito".
@@ -73,6 +74,7 @@ def main() -> None:
             # Which tabs to show; the API checks the groups on every request
             app_settings["adminGroups"] = config.get("adminGroups") or ["admins"]
             app_settings["reviewerGroups"] = config.get("reviewerGroups") or ["reviewers"]
+            app_settings["hitlTimeoutHours"] = config.get("hitlTimeoutHours") or 24
         target = FRONTEND / app / "public" / "config.js"
         target.parent.mkdir(exist_ok=True)
         target.write_text(
