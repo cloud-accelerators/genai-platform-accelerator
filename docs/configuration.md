@@ -57,11 +57,16 @@ To find the values for your VPC (replace `vpc-0123456789abcdef0` with its ID):
 ```bash
 export AWS_PAGER=""
 aws ec2 describe-vpcs --vpc-ids vpc-0123456789abcdef0 --query 'Vpcs[0].CidrBlock' --output text
-aws ec2 describe-route-tables --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'RouteTables[].{routeTable:RouteTableId,subnets:Associations[].SubnetId,nat:Routes[?NatGatewayId||InstanceId].DestinationCidrBlock}'
+aws ec2 describe-route-tables --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'RouteTables[].{routeTable:RouteTableId,subnets:Associations[].SubnetId,egress:Routes[?NatGatewayId||InstanceId||TransitGatewayId].DestinationCidrBlock}'
 aws ec2 describe-subnets --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'Subnets[].[SubnetId,AvailabilityZone]' --output text
 ```
 
-A private subnet's route table is the one whose `nat` route is listed; a subnet with no association of its own uses the VPC's main route table.
+A private subnet's route table is the one with an `egress` route listed, through a NAT or a transit gateway; a subnet with no association of its own uses the VPC's main route table.
+
+**Transit gateways.** The subnets only need a route out to the internet, so egress through a transit gateway to a central NAT or firewall works as well as a NAT in the VPC. A firewall must allow the AWS services the platform calls. Two Landing Zone patterns aren't supported yet:
+
+- **Shared interface endpoints.** The Foundation stack creates its own interface endpoints with private DNS on: `bedrock-runtime` and `textract` always, and others for the features in use, such as `execute-api` with a private network mode. If the VPC already resolves those services' names through private hosted zones shared from a central endpoints VPC, the Foundation deploy fails with a conflicting DNS domain error.
+- **Private API callers outside the VPC.** With `networkMode` `private` or `private-alb-waf`, the execute-api endpoint and the ALB accept HTTPS only from `vpcCidrBlock`. Clients in other VPCs or on-premises, coming in over the transit gateway, are refused.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -69,7 +74,7 @@ A private subnet's route table is the one whose `nat` route is listed; a subnet 
 | `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Project` names the deployment for cost reports and defaults to `appName`, so set it here only to use a different value; add `Application` too only if your tagging policy needs the workload's ID from an application inventory as well, and remove keys your organisation doesn't use. `Environment` is always added from the environment you deploy (`--context env=`), overriding any value here. Other keys have no defaults. See the Tags section below for `Backup` setup requirements. |
 | `vpcId` | string | With `serviceNetwork: "vpc"` | VPC ID from your Landing Zone |
 | `vpcCidrBlock` | string | With `serviceNetwork: "vpc"` | The VPC's IPv4 CIDR block (e.g. `10.0.0.0/16`). The VPC endpoints, and the ALB in `private-alb-waf`, accept HTTPS from it |
-| `privateSubnetIds` | string[] | With `serviceNetwork: "vpc"` | At least two private subnets, in different Availability Zones, each with a route to the internet through a NAT. The Lambdas, the AgentCore Runtime, the interface VPC endpoints and the ALB go in these subnets only |
+| `privateSubnetIds` | string[] | With `serviceNetwork: "vpc"` | At least two private subnets, in different Availability Zones, each with a route to the internet through a NAT or a transit gateway ([Transit gateways](#infrastructure)). The Lambdas, the AgentCore Runtime, the interface VPC endpoints and the ALB go in these subnets only |
 | `availabilityZones` | string[] | With `serviceNetwork: "vpc"` | The Availability Zone of each subnet, in the same order (e.g. `["eu-west-1a","eu-west-1b"]`) |
 | `privateSubnetRouteTableIds` | string[] | With `serviceNetwork: "vpc"` | The route table of each subnet, in the same order. The S3 and DynamoDB gateway endpoints are added to them |
 | `retainLogsOnDelete` | boolean | No (default `false`) | Keep CloudWatch log groups when their stack is deleted. With `false`, every log group the stacks create (Lambda, Step Functions, API access, Bedrock invocation logs) is deleted with its stack, so a failed first deploy or a destroy and redeploy doesn't fail on a log group that already exists. Set `true` in production to keep logs after a stack is deleted; a retried first deploy then needs any leftover log groups deleted first. Log groups that AgentCore creates itself aren't managed by the stacks and are always kept. |
@@ -175,7 +180,7 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 
 | `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
 |---|---|---|---|---|
-| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `privateSubnetIds`, `availabilityZones` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
+| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
 | `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
 
 With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
