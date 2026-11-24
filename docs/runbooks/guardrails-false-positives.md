@@ -14,11 +14,18 @@ Four guardrail mechanisms are configured in `AcceleratorConfig.guardrail`:
 
 ## Identifying which guardrail triggered
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 Guardrail block events are logged by `invoke_model` in `utils.py`. Check runtime logs:
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
+  --log-group-name /aws/lambda/${APP}-runtime-router \
   --filter-pattern "guardrail" \
   --start-time $(( ($(date +%s) - 7200) * 1000 )) \
   | jq '.events[].message | fromjson | select(.level == "WARNING")'
@@ -48,7 +55,7 @@ A legitimate query is being matched to a denied topic.
      "deniedTopics": ["medical diagnosis", "financial advice"]
    }
    ```
-   Then redeploy: `cd src/infra && npx cdk deploy GenaiAcceleratorSecurity-dev --context env=dev`
+   Then redeploy: `cd src/infra && npx cdk deploy ${STACK}Security-${ENV} --context env=${ENV}`
 
 3. **Use a per-use-case guardrail override** — register a different guardrail ID for the affected use case, with the topic removed:
    ```bash

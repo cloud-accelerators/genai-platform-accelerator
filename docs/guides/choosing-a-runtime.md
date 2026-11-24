@@ -24,7 +24,7 @@ The table compares `simple-rag`, `strands` and `pipeline`. [`managed-agent`](#ma
 | **Tool / function calling** | None — single retrieval + generate cycle | Knowledge base search, plus: in the shared AgentCore container, the tools of the deployment's MCP servers and AgentCore Gateway targets that the use case's `allowedTools` names; in its own agent Lambda, the Python tools in its code (Strands `@tool`) | Depends on each step's runtime |
 | **MCP support** | No — no agent loop; the pipeline is deterministic so the model never decides to call external tools | Yes, in the shared AgentCore container: MCP servers (`mcpServers`, connected at startup) and an AgentCore Gateway (`agentcoreGatewayId`, tools re-read every 5 minutes), each agent getting those its `allowedTools` names. An agent in its own Lambda connects to MCP servers only if its code does | Depends on each step's runtime — a step using `strands` has full MCP support |
 | **Long-term memory** | Doesn't use it — RAG context provides grounding; no agent loop to act on recalled memories mid-reasoning. Its turns are still saved to AgentCore Memory like every runtime's, so erasing a session covers them | Yes — AgentCore Memory: the user's preferences (90-day TTL), retrieved from all their sessions; `longTermMemories` added to the system prompt as context about the user, not as facts | Depends on each step's runtime — a step using `strands` has AgentCore Memory |
-| **Conversation history** | Prior turns read from `genai-accelerator-conversations` DynamoDB via `ConversationStore`, formatted as Bedrock Converse message objects, and prepended to the current query; new turns written back after the response; each conversation is its own session, owned by the caller who started it | Prior turns read from `genai-accelerator-conversations` DynamoDB (same as `simple-rag`) and sent as `conversationHistory`. The standard agent starts from them as its earlier messages ([the standard agent](../architecture/agentcore.md#the-standard-agent)); a dedicated agent Lambda receives them and decides how to use them, as the `research-assistant` example does with `history_messages()` from the shared utils | Each step receives the original query, the earlier steps' answers and the conversation's earlier turns, which `simple-rag` steps and steps in the standard agent use as `simple-rag` and `strands` do; the question and final answer are saved to the conversation like any other |
+| **Conversation history** | Prior turns read from `<appName>-conversations` DynamoDB via `ConversationStore`, formatted as Bedrock Converse message objects, and prepended to the current query; new turns written back after the response; each conversation is its own session, owned by the caller who started it | Prior turns read from `<appName>-conversations` DynamoDB (same as `simple-rag`) and sent as `conversationHistory`. The standard agent starts from them as its earlier messages ([the standard agent](../architecture/agentcore.md#the-standard-agent)); a dedicated agent Lambda receives them and decides how to use them, as the `research-assistant` example does with `history_messages()` from the shared utils | Each step receives the original query, the earlier steps' answers and the conversation's earlier turns, which `simple-rag` steps and steps in the standard agent use as `simple-rag` and `strands` do; the question and final answer are saved to the conversation like any other |
 | **Streaming** | Yes — `converse_stream` pushes token chunks to the client WebSocket connection as they arrive; enable per-request via `connectionId` in the POST body or per-use-case via `enableStreaming: true` in the registry; requires `WS_CALLBACK_URL` in the Lambda environment | No — multi-step reasoning loop with multiple Bedrock calls makes it impossible to define a clean token boundary between intermediate reasoning and the final answer | No — async by design; result delivered as a single payload when all steps complete (see ADR-013) |
 | **Identity / auth** | The caller signed in through the deployment's `authMode` (Cognito, your identity provider, IAM or an API key); their ID keys their budgets, conversation and audit records | The same, plus AgentCore WorkloadIdentity per user in the shared container, so AgentCore Memory is kept per user, not shared across the use case | The same caller ID is passed to every step, which applies its own runtime's identity model |
 | **Prompt Management** | Yes — `promptId` + `promptVersion` in registry; adapter fetches the versioned template from Bedrock Prompt Management, substitutes `{{useCaseId}}`, `{{userName}}`, `{{date}}`; falls back to inline `systemPrompt` on error | Yes — adapter resolves `promptId` before invoking; Strands Lambda receives `resolvedSystemPrompt` in payload and applies it as the agent system prompt | Depends on each step's runtime |
@@ -95,7 +95,7 @@ runtime-router → SFN StartExecution → 202
     → result
   SFN: async-postprocessor
     → llm-judge
-    → genai-accelerator-async-results DDB (TTL 24 h)
+    → <appName>-async-results DDB (TTL 24 h)
     → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
 ```
 
@@ -125,7 +125,7 @@ runtime-router → SFN StartExecution → 202
     → ... → final step result
   SFN: async-postprocessor
     → llm-judge (final step's answer, every step's chunks, the pipeline's settings)
-    → genai-accelerator-async-results DDB (TTL 24 h)
+    → <appName>-async-results DDB (TTL 24 h)
     → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
 ```
 
@@ -151,7 +151,7 @@ runtime-router → SFN StartExecution → 202
     ↔ search_documents tool, run by agent-dispatcher through inbound-rag
     → result with the passages it used
   SFN: async-postprocessor
-    → genai-accelerator-async-results DDB (TTL 24 h)
+    → <appName>-async-results DDB (TTL 24 h)
     → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
 ```
 

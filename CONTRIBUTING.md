@@ -387,6 +387,8 @@ These must happen in the **same commit** as the code change, never after:
 
 **Dates.** Write dates in the documentation in UK format, `dd-mm-yyyy` (for example 07-11-2026). Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the hyphens as `&#8209;` (a non-breaking hyphen).
 
+**Names.** Stack and resource names start with the deployment's `appName`, and stack names end with its environment, so the documentation never writes the default names as if they were everyone's. Commands use the shell variables `eval "$(python src/scripts/accelerator_config.py dev --shell)"` sets from the config: `${STACK}Orchestration-${ENV}` for a stack, `${APP}-metrics` for a resource, and `${REGION}` and `${ACCOUNT}`. Put that setup before the first command of each doc, and of each section people read on its own. In the text, write the stack's short name ("the Orchestration stack") and `<appName>-metrics` for a resource; in Mermaid diagrams, `{appName}-metrics`. Code samples that only mock a name, such as a test's function name, can keep the literal default.
+
 ---
 
 ## What not to do

@@ -2,7 +2,7 @@
 
 ## What this is
 
-Before any AI model sees a question, the runtime router sends it to the `genai-accelerator-pre-validation` Lambda for quick checks. A question that fails one is refused with `400` and a short message, before it costs anything. The checks, in order:
+Before any AI model sees a question, the runtime router sends it to the `<appName>-pre-validation` Lambda for quick checks. A question that fails one is refused with `400` and a short message, before it costs anything. The checks, in order:
 
 | Check | Refused when | Message the user gets |
 |---|---|---|
@@ -18,11 +18,18 @@ The same Lambda has an image check (Amazon Rekognition), but no request can carr
 
 ## Identifying a pre-validation block
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 The user sees `400` with one of the messages above. The router counts each refusal in the `PreValidationRejected` metric. The Lambda logs the language and personal data refusals (replace the prefix if your `appName` isn't the default):
 
 ```bash
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-pre-validation \
+  --log-group-name /aws/lambda/${APP}-pre-validation \
   --filter-pattern '?language_rejected ?pii_detected' \
   --start-time $(( ($(date +%s) - 7200) * 1000 )) \
   --query "events[].message" --output text
@@ -69,7 +76,7 @@ Invoke the Lambda directly with the question that was refused:
 
 ```bash
 aws lambda invoke \
-  --function-name genai-accelerator-pre-validation \
+  --function-name ${APP}-pre-validation \
   --cli-binary-format raw-in-base64-out \
   --payload '{"query": "What is our EBITDA target for Q4?"}' \
   pre-val-result.json && cat pre-val-result.json

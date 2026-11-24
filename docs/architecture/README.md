@@ -111,8 +111,8 @@ Deploy order: `Foundation → ExampleTools → Security → Knowledge → Orches
 | **Security** | WAF, Cognito, API Gateway REST, API Gateway WebSocket, Bedrock Guardrails |
 | **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, documents, semantic-cache |
 | **Runtimes** | simple-rag *(sync)*, strands *(async via SFN)*, pipeline *(async via SFN)* |
-| **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `genai-accelerator-agent-execution` SFN |
-| **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `genai-accelerator-hitl-workflow` SFN |
+| **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `<appName>-agent-execution` SFN |
+| **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `<appName>-hitl-workflow` SFN |
 | **Knowledge** | ingestion, inbound-rag, S3 Vectors or OpenSearch Serverless, or Bedrock Knowledge Bases, S3 |
 | **Evaluation** | `model-eval` Lambda (Observability stack), asking each use case through the simple-rag runtime, judge model, a golden dataset per use case at `eval/{useCaseId}/golden-dataset.jsonl` |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
@@ -125,15 +125,15 @@ Deploy order: `Foundation → ExampleTools → Security → Knowledge → Orches
 
 | Table | Purpose | Key Schema |
 |---|---|---|
-| `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` |
-| `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}` · `sk=timestamp` |
-| `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
-| `genai-accelerator-use-case-registry` | Use case configuration + runtime routing; also a record of each use case deleted for good, under `deletion#{useCaseId}#{startedAt}` | `useCaseId` |
-| `genai-accelerator-conversations` | Conversations: each session's owner record and turns; index `byUser` lists a caller's | `sessionId` · `turnIndex` |
-| `genai-accelerator-cost-budgets` | Daily token counters: overall, per user and per use case; also each model's failures in 5-minute slots, for the circuit | `budgetKey` (date- or slot-scoped) |
-| `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
-| `genai-accelerator-async-results` | Async agent execution results (TTL 24 h) | `requestId` |
-| `genai-accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24 h) | `connectionId` |
+| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` |
+| `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}` · `sk=timestamp` |
+| `<appName>-hitl-queue` | Pending human reviews | `reviewId` |
+| `<appName>-use-case-registry` | Use case configuration + runtime routing; also a record of each use case deleted for good, under `deletion#{useCaseId}#{startedAt}` | `useCaseId` |
+| `<appName>-conversations` | Conversations: each session's owner record and turns; index `byUser` lists a caller's | `sessionId` · `turnIndex` |
+| `<appName>-cost-budgets` | Daily token counters: overall, per user and per use case; also each model's failures in 5-minute slots, for the circuit | `budgetKey` (date- or slot-scoped) |
+| `<appName>-ingestion` | Document ingestion status | `documentId` |
+| `<appName>-async-results` | Async agent execution results (TTL 24 h) | `requestId` |
+| `<appName>-ws-connections` | Active WebSocket connections for async result push (TTL 24 h) | `connectionId` |
 
 ---
 

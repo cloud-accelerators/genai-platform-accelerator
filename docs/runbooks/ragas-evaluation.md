@@ -15,7 +15,7 @@ Run every night against the same questions, falling scores show quality drifting
 
 ## What this is
 
-The evaluation Lambda (`genai-accelerator-model-eval`) runs nightly at 02:00 UTC (`evaluationSchedule`). It evaluates every active simple-rag use case that has a golden dataset at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket: it asks the use case each question, scores the passages it retrieved and the answer it gave on four metrics, and fires CloudWatch alarms if any score drops below its threshold.
+The evaluation Lambda (`<appName>-model-eval`) runs nightly at 02:00 UTC (`evaluationSchedule`). It evaluates every active simple-rag use case that has a golden dataset at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket: it asks the use case each question, scores the passages it retrieved and the answer it gave on four metrics, and fires CloudWatch alarms if any score drops below its threshold.
 
 This is **not** the same as LLM-as-Judge, which gates individual live responses.
 
@@ -68,11 +68,18 @@ When a threshold is breached you will receive two emails: one from the Lambda di
 
 For one use case, the admin console's **Run evaluation now** (on the use case's Documents screen, under Golden dataset), or `POST /registry/{useCaseId}/golden-dataset/run`, starts a run in the background; its scores show there as the last evaluation a few minutes later. Each run's result is kept at `eval/{useCaseId}/last-result.json` in the knowledge bucket.
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 To wait for its scores instead:
 
 ```bash
 aws lambda invoke --cli-read-timeout 900 \
-  --function-name genai-accelerator-model-eval \
+  --function-name ${APP}-model-eval \
   --cli-binary-format raw-in-base64-out \
   --payload '{"useCaseId": "hr-assistant"}' \
   eval-result.json && cat eval-result.json
@@ -92,9 +99,9 @@ The Lambda's email names the use case. In CloudWatch, view the metric with the `
 
 ### A run failed
 
-The `<appName>-eval-errors` alarm means a use case's run failed, so it has no scores today. Search the `/aws/lambda/genai-accelerator-model-eval` log for `ERROR`:
+The `<appName>-eval-errors` alarm means a use case's run failed, so it has no scores today. Search the `/aws/lambda/<appName>-model-eval` log for `ERROR`:
 
-- `answered none of its ... golden questions`: every question failed in the simple-rag runtime. Look for `evaluation_question_failed` and the runtime's own log (`genai-accelerator-runtime-simple-rag`) at the same time: a model the use case can't call, a missing index, throttling.
+- `answered none of its ... golden questions`: every question failed in the simple-rag runtime. Look for `evaluation_question_failed` and the runtime's own log (`<appName>-runtime-simple-rag`) at the same time: a model the use case can't call, a missing index, throttling.
 - `no metric could be scored`: every judge call failed. The `faithfulness_unscored` and similar warnings carry the error, such as a judge model the role can't call or throttling.
 - `Task timed out after 900` seconds: the dataset is too big or answers are slow. A run uses the first 50 questions; trim the dataset, or check for Bedrock throttling.
 
@@ -115,7 +122,7 @@ A metric listed under `unscored` (logged as `evaluation_metrics_unscored`) means
 Every score depends on the dataset. If someone edited or replaced it, compare the old and new versions:
 
 ```bash
-aws s3 cp s3://genai-accelerator-knowledge-{account}-{region}/eval/hr-assistant/golden-dataset.jsonl - | head -20
+aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl - | head -20
 ```
 
 ### Then: did a model or prompt change?
@@ -162,7 +169,7 @@ The easiest way is the admin console: open the use case's **Documents**, then **
 
 ```bash
 aws s3 cp ./golden-dataset.jsonl \
-  s3://genai-accelerator-knowledge-{account}-{region}/eval/hr-assistant/golden-dataset.jsonl
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl
 ```
 
 The next nightly run uses it; run the evaluation by hand to see its scores at once.

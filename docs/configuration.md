@@ -78,11 +78,11 @@ A private subnet's route table is the one with an `egress` route listed, through
 | `availabilityZones` | string[] | With `serviceNetwork: "vpc"` | The Availability Zone of each subnet, in the same order (e.g. `["eu-west-1a","eu-west-1b"]`) |
 | `privateSubnetRouteTableIds` | string[] | With `serviceNetwork: "vpc"` | The route table of each subnet, in the same order. The S3 and DynamoDB gateway endpoints are added to them |
 | `retainLogsOnDelete` | boolean | No (default `false`) | Keep CloudWatch log groups when their stack is deleted. With `false`, every log group the stacks create (Lambda, Step Functions, API access, Bedrock invocation logs) is deleted with its stack, so a failed first deploy or a destroy and redeploy doesn't fail on a log group that already exists. Set `true` in production to keep logs after a stack is deleted; a retried first deploy then needs any leftover log groups deleted first. Log groups that AgentCore creates itself aren't managed by the stacks and are always kept. |
-| `appName` | string | No (default `genai-accelerator`) | The name of this deployment. Every resource name starts with it (`genai-accelerator-metrics`, `genai-accelerator-runtime-router`, `genai-accelerator-knowledge-<account>-<region>`; `genai_accelerator_…` where AWS allows no hyphens, such as AgentCore), it is the default `Project` tag (a `Project` in `tags` wins), and it names the AWS AppConfig application that holds the circuit-breaker flags. 2–20 characters: lowercase letters, numbers and hyphens, starting with a letter and not ending in a hyphen; the limit keeps bucket and load balancer names within AWS limits. Two deployments in the same account and Region need different values. **Choose it before the first deploy:** changing it later makes CloudFormation replace every named resource, and the kept tables and buckets stay behind under the old name with their data. To change it, run `teardown_environment.py` with the old value, then deploy with the new one. It also starts the default Cognito domain prefix (`<appName>-<account>`), which must not contain `aws`, `amazon` or `cognito`. |
+| `appName` | string | No (default `genai-accelerator`) | The name of this deployment. Every resource name starts with it (`<appName>-metrics`, `<appName>-runtime-router`, `<appName>-knowledge-<account>-<region>`; `<appName>_…` where AWS allows no hyphens, such as AgentCore), it is the default `Project` tag (a `Project` in `tags` wins), and it names the AWS AppConfig application that holds the circuit-breaker flags. 2–20 characters: lowercase letters, numbers and hyphens, starting with a letter and not ending in a hyphen; the limit keeps bucket and load balancer names within AWS limits. Two deployments in the same account and Region need different values. **Choose it before the first deploy:** changing it later makes CloudFormation replace every named resource, and the kept tables and buckets stay behind under the old name with their data. To change it, run `teardown_environment.py` with the old value, then deploy with the new one. It also starts the default Cognito domain prefix (`<appName>-<account>`), which must not contain `aws`, `amazon` or `cognito`. |
 
 ### One account per environment
 
-Deploy each environment (dev, test, prod) to its own AWS account, as a Landing Zone sets up. The environment you deploy (`--context env=dev`) picks the config file and goes into the stack names (`GenaiAcceleratorFoundation-dev`), but not into resource names: `genai-accelerator-metrics` and `genai-accelerator-knowledge-<account>-<region>` are the same for every environment. Separate accounts keep each environment's data, IAM, quotas and costs apart, and keep a dev change from touching prod.
+Deploy each environment (dev, test, prod) to its own AWS account, as a Landing Zone sets up. The environment you deploy (`--context env=dev`) picks the config file and goes into the stack names (`<Stack>Foundation-dev`, where `<Stack>` is the `appName` in PascalCase: `GenaiAcceleratorFoundation-dev` by default), but not into resource names: `<appName>-metrics` and `<appName>-knowledge-<account>-<region>` are the same for every environment. Separate accounts keep each environment's data, IAM, quotas and costs apart, and keep a dev change from touching prod.
 
 If two environments must share an account and Region, give each its own `appName` (for example `genai-dev` and `genai-prod`); otherwise the second deploy fails on the first resource name the first one already has. The teardown script works the same way: it removes every deployment with the config's `appName` from the account and Region.
 
@@ -104,12 +104,12 @@ The `Backup=enabled` tag is a **convention, not a trigger**. CDK applies the tag
 To wire up backup protection after deploying:
 
 1. Open **AWS Backup → Backup plans → Create backup plan**
-2. Choose **Build a new plan**, name it (e.g. `genai-accelerator-daily`)
+2. Choose **Build a new plan**, name it (e.g. `<appName>-daily`)
 3. Add a rule: daily schedule, 35-day retention (adjust to your RPO/RTO requirements)
 4. Under **Resource assignment**, choose **Tag-based** and add: key `Backup`, value `enabled`
 5. Save — AWS Backup will discover and protect all matching DynamoDB tables, S3 buckets, and other supported resources automatically
 
-AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (replayed from the table). The DynamoDB tables (`genai-accelerator-conversations`, `genai-accelerator-semantic-cache`, `genai-accelerator-use-case-registry`, etc.) and the knowledge S3 bucket are the resources worth protecting.
+AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (replayed from the table). The DynamoDB tables (`<appName>-conversations`, `<appName>-semantic-cache`, `<appName>-use-case-registry`, etc.) and the knowledge S3 bucket are the resources worth protecting.
 
 ---
 
@@ -218,11 +218,18 @@ Typical choices:
 
 ### Switching an existing deployment
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 **From `vpc` to `public`:** Foundation stops creating the security groups that the Knowledge, Orchestration, Observability, UseCases and ExampleTools stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those stacks on their own first (leave out the example stacks you don't have), which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the Lambdas' security group and the endpoints:
 
 ```bash
-npx cdk deploy GenaiAcceleratorKnowledge-dev GenaiAcceleratorOrchestration-dev GenaiAcceleratorObservability-dev GenaiAcceleratorUseCases-dev GenaiAcceleratorExampleTools-dev --exclusively --context env=dev
-npx cdk deploy GenaiAcceleratorFoundation-dev --context env=dev
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} ${STACK}UseCases-${ENV} ${STACK}ExampleTools-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 ```
 
 Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for a while, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group until AWS releases Lambda's network interfaces in it, usually within 40 minutes, and detached ones can be deleted by hand. The deployment already works on `"public"` meanwhile. Foundation keeps the AgentCore Runtime's security group instead of deleting it, because AgentCore can hold its interfaces for up to 8 hours; delete it once they're gone. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds a group and clear it.
@@ -349,13 +356,13 @@ No group name may be `*`, which is kept for use cases open to every signed-in ca
 | `bedrockKnowledgeBaseId` | string | — | Global | Optional. An existing Knowledge Base to use, with `bedrock-kb` or `enableBedrockKnowledgeBase`, instead of creating one. |
 | `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
 
-**The Knowledge Base the stack creates** (`genai-accelerator-knowledge-base`) stores its vectors in an `genai-accelerator-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `config.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
+**The Knowledge Base the stack creates** (`<appName>-knowledge-base`) stores its vectors in an `<appName>-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `config.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
 
-**Using an existing Knowledge Base** instead: create it with an S3 data source on `genai-accelerator-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Set both IDs in the config, then deploy.
+**Using an existing Knowledge Base** instead: create it with an S3 data source on `<appName>-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Set both IDs in the config, then deploy.
 
 **How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
 
-**Ingestion status** in `genai-accelerator-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console. Deleting a document deletes its metadata file and syncs again, which removes it from the Knowledge Base: `DELETING`, then `DELETED`.
+**Ingestion status** in `<appName>-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console. Deleting a document deletes its metadata file and syncs again, which removes it from the Knowledge Base: `DELETING`, then `DELETED`.
 
 **Human corrections.** The feedback loop saves an approved correction as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
 
@@ -453,7 +460,7 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 | A `pipeline` use case, with `judgeKnowledgeBaseId` a separate Knowledge Base | That Knowledge Base, unfiltered, searched with the user's question: not what the steps retrieved |
 | A `pipeline` use case, with `judgeKnowledgeBaseId` the deployment's own | Usually the chunks every step retrieved, combined: the search is filtered to the pipeline's own `knowledgeIndexName`, which holds no documents unless some were uploaded for the pipeline itself |
 
-Each fallback is logged by `genai-accelerator-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
+Each fallback is logged by `<appName>-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
 
 Independent grounding helps most with a separate Knowledge Base holding only authoritative content. Pointed at the deployment's own, it gives the use cases on it a second, independent search of their own documents.
 
@@ -556,7 +563,7 @@ Nightly quality evaluation schedule, which strategy to run — custom RAGAS metr
 | **Requires** | Nothing extra — uses existing Judge model | `EVALUATION_ROLE_ARN` (IAM role Bedrock assumes for S3 access, provisioned by CDK) |
 | **Input dataset** | Each use case's golden dataset, read from `eval/{useCaseId}/golden-dataset.jsonl` | Transformed from the same golden dataset; uploaded to `s3://{bucket}/bedrock-eval-input/{useCaseId}/{timestamp}/dataset.jsonl` each run |
 | **Results location** | CloudWatch namespace `GenAIAccelerator/Evaluation` + SNS alert on threshold breach | `s3://{bucket}/bedrock-eval-results/{useCaseId}/{timestamp}/` |
-| **Job name** | N/A | `genai-accelerator-eval-{useCaseId}-{timestamp}` (timestamp format: `YYYYMMDDHHmm`) |
+| **Job name** | N/A | `<appName>-eval-{useCaseId}-{timestamp}` (timestamp format: `YYYYMMDDHHmm`) |
 | **CloudWatch metrics** | Four score metrics, per use case and for the whole environment, + alarms | `BedrockEvalJobsSubmitted` (count only) — Bedrock writes scores to S3, not CloudWatch; no alarms fire on Bedrock eval results |
 
 Use `"ragas"` when you want answer quality scores and alarms in CloudWatch. Use `"bedrock"` when you need managed evaluation for compliance or model comparison. Use `"both"` to get both.
@@ -574,7 +581,7 @@ Email addresses for CloudWatch alarm notifications and HITL review requests — 
 | Field | Type | Required | Scope | Description |
 |---|---|---|---|---|
 | `alarmEmailAddress` | string | Yes | Global | Email address subscribed to CloudWatch alarm notifications when the Observability stack deploys. Confirm the subscription email afterwards |
-| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `genai-accelerator-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
+| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `<appName>-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
 
 ---
 
@@ -613,13 +620,14 @@ For the Gateway switching guide, see [docs/architecture/agentcore.md](architectu
 
 ### The example Gateway (dev and test)
 
-The optional ExampleTools stack (`GenaiAcceleratorExampleTools-dev`) creates an AgentCore Gateway with IAM inbound authorization and one Lambda tool, `get_office_hours`, as the target `office-hours`. Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use it. Don't deploy it to production.
+The optional ExampleTools stack creates an AgentCore Gateway with IAM inbound authorization and one Lambda tool, `get_office_hours`, as the target `office-hours`. Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use it. Don't deploy it to production.
 
-It needs Foundation, and Orchestration needs its ID, so deploy it in between. From the repository root:
+It needs Foundation, and Orchestration needs its ID, so deploy it in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
 
 ```bash
-(cd src/infra && npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorExampleTools-dev --context env=dev)
-aws cloudformation describe-stacks --stack-name GenaiAcceleratorExampleTools-dev \
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV})
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
   --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
 ```
 
@@ -648,7 +656,7 @@ To switch it on:
    ```
 
 3. Set `"agentcoreTracingEnabled": true` in `src/infra/config/env.<env>.json`.
-4. Redeploy the Orchestration stack: `npx cdk deploy GenaiAcceleratorOrchestration-<env> --context env=<env>` (from `src/infra`; the stack name starts with your `appName`).
+4. Redeploy the Orchestration stack: `npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}` (from `src/infra`).
 
 Traces then appear in the CloudWatch console under **Application Signals → Transaction Search** and the trace map, alongside the Lambda and API Gateway traces.
 

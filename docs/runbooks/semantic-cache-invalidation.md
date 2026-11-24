@@ -2,7 +2,7 @@
 
 ## What this is
 
-The semantic cache (`genai-accelerator-semantic-cache` DynamoDB table) stores validated answers keyed by a hash of `{namespace}:{query}` with an embedding similarity check on retrieval. Answers are scoped per use case namespace — the HR assistant cache doesn't affect contract review.
+The semantic cache (`<appName>-semantic-cache` DynamoDB table) stores validated answers keyed by a hash of `{namespace}:{query}` with an embedding similarity check on retrieval. Answers are scoped per use case namespace — the HR assistant cache doesn't affect contract review.
 
 The cache is permanent — there is no TTL. A cached answer remains until explicitly removed. This means stale answers can be served to users after a knowledge base update.
 
@@ -19,11 +19,18 @@ The cache is permanent — there is no TTL. A cached answer remains until explic
 
 ## Checking what's cached
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 Count cached entries per use case namespace:
 
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-semantic-cache \
+  --table-name ${APP}-semantic-cache \
   --projection-expression "cacheKey, useCaseId, #q, cachedAt" \
   --expression-attribute-names '{"#q": "query"}' \
   | jq '.Items | group_by(.useCaseId.S) | map({namespace: .[0].useCaseId.S, count: length})'
@@ -33,7 +40,7 @@ View specific cached entries for a use case:
 
 ```bash
 aws dynamodb scan \
-  --table-name genai-accelerator-semantic-cache \
+  --table-name ${APP}-semantic-cache \
   --filter-expression "useCaseId = :uid" \
   --expression-attribute-values '{":uid": {"S": "hr-assistant"}}' \
   --projection-expression "cacheKey, #q, cachedAt" \
@@ -48,7 +55,7 @@ There is no single-command namespace clear — DynamoDB requires deleting items 
 
 ```bash
 USE_CASE_ID="hr-assistant"
-TABLE="genai-accelerator-semantic-cache"
+TABLE="${APP}-semantic-cache"
 
 # Get all cache keys for the use case
 KEYS=$(aws dynamodb scan \
@@ -72,7 +79,7 @@ done
 ## Invalidating the entire cache
 
 ```bash
-TABLE="genai-accelerator-semantic-cache"
+TABLE="${APP}-semantic-cache"
 
 KEYS=$(aws dynamodb scan \
   --table-name ${TABLE} \
@@ -96,7 +103,7 @@ For very large caches (> 1,000 items), use AWS CLI's batch-write-item with 25-it
 
 To prevent the cache from serving stale answers during a knowledge base update, disable it via AppConfig without a CDK deploy:
 
-1. Go to **AWS AppConfig → Applications → genai-accelerator (or your `appName`) → Configuration profiles → circuit-breakers**
+1. Go to **AWS AppConfig → Applications → your `appName` → Configuration profiles → circuit-breakers**
 2. Set `enableSemanticCache: false`
 3. Deploy the new configuration
 

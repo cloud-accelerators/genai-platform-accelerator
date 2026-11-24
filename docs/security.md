@@ -12,7 +12,7 @@ What the GenAI Platform Accelerator secures itself, how it authenticates and aut
 | Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The managed rules' 8 KB body limit is counted, not blocked, so long questions and system prompts get through; each route limits its own fields instead, and API Gateway caps bodies at 10 MB. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and the stage has no throttling of its own |
 | Input validation | Comprehend (PII detection + language check). Rekognition image moderation is built but not yet used: requests can't carry an image yet |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
-| Audit | Per-request audit record in DynamoDB (`genai-accelerator-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |
+| Audit | Per-request audit record in DynamoDB (`<appName>-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |
 | Roles and use case access | Administrators manage use cases, reviewers decide human reviews, and each use case is open only to the groups in its `allowedGroups`, with no bypass for administrators ([below](#how-a-request-is-authenticated-and-authorised)) |
 | Conversations | Each conversation is a session owned by the caller who started it. Only they can list, read, continue or erase it; anyone else gets `404`, as if it didn't exist, so a session ID says nothing about other people's |
 | Erasure | `DELETE /sessions/{sessionId}` lets a user erase one of their sessions: its conversation turns and their AgentCore Memory for it, and nobody else's. The example chat app does this with each conversation's delete button. Audit records and reviews of its answers stay ([what an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes)) |
@@ -109,7 +109,7 @@ The platform has **no pattern for external credentials** — credentials needed 
 
 ## Audit records
 
-Every request writes an audit record (user, use case, question, answer, sources, tokens, judge score, guardrail and cache outcome) to the `genai-accelerator-metrics` DynamoDB table, which has point-in-time recovery. Records expire after 90 days. They are not tamper-proof: the platform's Lambdas have read and write access to the table, and nothing stops an update or delete. Tamper-proof records and longer retention are planned (see the [requirements](requirements.md)); until then, treat the table as an operational record, not evidence.
+Every request writes an audit record (user, use case, question, answer, sources, tokens, judge score, guardrail and cache outcome) to the `<appName>-metrics` DynamoDB table, which has point-in-time recovery. Records expire after 90 days. They are not tamper-proof: the platform's Lambdas have read and write access to the table, and nothing stops an update or delete. Tamper-proof records and longer retention are planned (see the [requirements](requirements.md)); until then, treat the table as an operational record, not evidence.
 
 ## Explicitly not provided
 

@@ -22,14 +22,11 @@ There are two ways to set them up. Use one or the other, since both register use
 
 You need the five core stacks deployed (README, Getting Started step 5).
 
-Set these from the repository root, in the virtual environment. `APP` is your `appName`, and `STACK` the start of every stack name (`genai-accelerator` and `GenaiAccelerator` by default):
+Set these from the repository root, in the virtual environment (`dev` is the environment; use yours). The `eval` line sets `ENV`, `REGION`, `APP` (your `appName`, which starts every resource name) and `STACK` (the start of every stack name) from your config:
 
 ```bash
 export AWS_PAGER=""
-ENV=dev
-REGION=$(python src/scripts/accelerator_config.py ${ENV})
-APP=$(node -p "require('./src/infra/config/env.${ENV}.json').appName || 'genai-accelerator'")
-STACK=$(node -p "'${APP}'.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')")
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
 out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
           --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
 API=$(out ${STACK}Orchestration-${ENV} ApiEndpoint); API=${API%/}
@@ -238,7 +235,7 @@ The `answer` is the last step's (`hr-summarizer`). `sources` combines every step
 agent-dispatcher → pipeline-executor
   → step 1: hr-assistant (simple-rag) — retrieves chunks, drafts an answer
   → step 2: hr-summarizer (simple-rag) — gets the draft as context, rewrites it
-async-postprocessor → llm-judge (final answer, every step's chunks, the pipeline's settings) → genai-accelerator-async-results
+async-postprocessor → llm-judge (final answer, every step's chunks, the pipeline's settings) → <appName>-async-results
 ```
 
 ---

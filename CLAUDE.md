@@ -74,10 +74,10 @@ src/
   services/example-gateway-tool/   get_office_hours tool behind the example AgentCore Gateway (ExampleTools stack; dev and test)
   services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution; managed_agent.py runs managed-agent requests on the AgentCore Harness
-  services/async-postprocessor/    SFN PostProcess task — writes result to genai-accelerator-async-results
-  services/query-status/           GET /query/{requestId} — polls genai-accelerator-async-results for async responses
-  services/agent-failure-handler/  SFN catch state — writes FAILED to genai-accelerator-async-results, pushes to WebSocket
-  services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in genai-accelerator-ws-connections
+  services/async-postprocessor/    SFN PostProcess task — writes result to <appName>-async-results
+  services/query-status/           GET /query/{requestId} — polls <appName>-async-results for async responses
+  services/agent-failure-handler/  SFN catch state — writes FAILED to <appName>-async-results, pushes to WebSocket
+  services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in <appName>-ws-connections
   services/documents/              /registry/{useCaseId}/documents, /corrections and /golden-dataset — administrators manage a use case's documents, reviewed answers and golden dataset, and start its evaluation
   services/use-case-deletion/      POST and GET /registry/{useCaseId}/deletion — deletes a deregistered use case and its data for good, in the background; keeps a deletion record per deletion in the registry table
   services/knowledge-index/        Moves a use case's documents and reviewed answers when its knowledgeIndexName or vectorStoreBackend changes (started by the registry); daily orphaned-index check emailing the alert topic
@@ -111,16 +111,16 @@ POST /query?useCaseId=hr-assistant
           → inbound-rag (vector store kNN)
           → Bedrock invoke_model (sync or streaming, fallback_model_id supported)
           → llm-judge (Claude Haiku validates response)
-          → quality-exception → genai-accelerator-hitl-workflow SFN (if judge score < threshold)
+          → quality-exception → <appName>-hitl-workflow SFN (if judge score < threshold)
           → semantic-cache store
           → audit log (DynamoDB metrics table)
           → return {requestId, answer, sources, judgeScore, sessionId}
       → strands / pipeline / managed-agent runtime (ASYNC — returns 202 immediately)
-          → genai-accelerator-agent-execution SFN: agent-dispatcher → async-postprocessor
-          → result written to genai-accelerator-async-results (TTL 24h)
+          → <appName>-agent-execution SFN: agent-dispatcher → async-postprocessor
+          → result written to <appName>-async-results (TTL 24h)
           → WebSocket push (if connectionId in request) OR client polls GET /query/{requestId} until result ready
 
-genai-accelerator-hitl-workflow SFN:
+<appName>-hitl-workflow SFN:
   WriteHitlRecord → NotifyExpertAndWait (WAIT_FOR_TASK_TOKEN, 24h timeout)
     → ReviewOutcome choice → NotifyUser → Done
   hitl-review-api sends task token to SFN when reviewer submits decision
@@ -202,6 +202,7 @@ genai-accelerator-hitl-workflow SFN:
 - If you add an ADR, add its row (status, date, summary) to the ADR index `docs/architecture/adr/README.md`, and update the ADR range in the README's project structure and in this file's directory map
 - Never leave a config field undocumented — `docs/configuration.md` is the single source of truth for deployers
 - Write dates in docs as `dd-mm-yyyy` (UK format); leave dates in code, config and API examples, and in the generated `CHANGELOG.md`, as they are (see "Dates" in `CONTRIBUTING.md`)
+- Never hard-code a stack, resource, environment, account or Region name in docs: commands use `${STACK}<Kind>-${ENV}`, `${APP}-<kind>`, `${REGION}` and `${ACCOUNT}`, set by `accelerator_config.py --shell`, with that setup before a doc's or section's first command; prose writes `<appName>-<kind>` or "the <Kind> stack" (see "Names" in `CONTRIBUTING.md`)
 
 ## Environment config (src/infra/config/env.dev.json)
 
@@ -225,15 +226,15 @@ Key values:
 
 | Table | Purpose | Key |
 |---|---|---|
-| `genai-accelerator-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
-| `genai-accelerator-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
-| `genai-accelerator-hitl-queue` | Pending human reviews | `reviewId` |
-| `genai-accelerator-use-case-registry` | Registered use cases + runtime config; also a deletion record per use case deleted for good (`deletion#{useCaseId}#{startedAt}`) | `useCaseId` |
-| `genai-accelerator-conversations` | Conversations: one session each, its owner's record at `turnIndex` -1, then its turns; `byUser` index lists a caller's | `sessionId` + `turnIndex` |
-| `genai-accelerator-cost-budgets` | Daily token usage counters; also model failure counters in 5-minute slots (`model-failure:{modelId}:{slot}`) for the circuit | `budgetKey` (date- or slot-scoped) |
-| `genai-accelerator-ingestion` | Document ingestion status | `documentId` |
-| `genai-accelerator-async-results` | Async agent execution results (TTL 24h) | `requestId` |
-| `genai-accelerator-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |
+| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
+| `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
+| `<appName>-hitl-queue` | Pending human reviews | `reviewId` |
+| `<appName>-use-case-registry` | Registered use cases + runtime config; also a deletion record per use case deleted for good (`deletion#{useCaseId}#{startedAt}`) | `useCaseId` |
+| `<appName>-conversations` | Conversations: one session each, its owner's record at `turnIndex` -1, then its turns; `byUser` index lists a caller's | `sessionId` + `turnIndex` |
+| `<appName>-cost-budgets` | Daily token usage counters; also model failure counters in 5-minute slots (`model-failure:{modelId}:{slot}`) for the circuit | `budgetKey` (date- or slot-scoped) |
+| `<appName>-ingestion` | Document ingestion status | `documentId` |
+| `<appName>-async-results` | Async agent execution results (TTL 24h) | `requestId` |
+| `<appName>-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |
 
 ## Adding a new Lambda
 
@@ -275,12 +276,21 @@ curl -X POST https://{api}/registry \
   }'
 ```
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 Upload documents — ingestion is automatic:
 ```bash
-aws s3 cp ./docs/ s3://genai-accelerator-knowledge-{account}-{region}/documents/my-use-case/ --recursive
+aws s3 cp ./docs/ s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/my-use-case/ --recursive
 ```
 
 ## Common tasks
+
+Commands that name stacks or resources use the variables `eval "$(python src/scripts/accelerator_config.py dev --shell)"` sets (README step 3): `ENV`, `REGION`, `ACCOUNT`, `APP` and `STACK`.
 
 **Run tests:**
 ```bash
@@ -290,12 +300,12 @@ cd src/services && pytest .
 
 **Deploy a single stack:**
 ```bash
-cd src/infra && npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev
+cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 ```
 
 **Check what CDK will change:**
 ```bash
-cd src/infra && npx cdk diff --all --context env=dev
+cd src/infra && npx cdk diff --all --context env=${ENV}
 ```
 
 **Seed knowledge base manually:**
@@ -309,7 +319,7 @@ python src/scripts/seed_knowledge_base.py \
 **Test a query locally (with real AWS credentials):**
 ```bash
 aws lambda invoke \
-  --function-name genai-accelerator-runtime-router \
+  --function-name ${APP}-runtime-router \
   --payload '{"body":"{\"query\":\"test\",\"useCaseId\":\"hr-assistant\"}","requestContext":{"authorizer":{"claims":{"sub":"test-user"}}}}' \
   response.json && cat response.json
 ```

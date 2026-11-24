@@ -37,7 +37,7 @@ fields @timestamp, @message
 | filter @message like /"{REQUEST_ID}"/
 | filter @message like /hitl/
 ```
-Escalations start the `genai-accelerator-hitl-workflow` Step Functions state machine — check its executions in the console for the review state.
+Escalations start the `<appName>-hitl-workflow` Step Functions state machine — check its executions in the console for the review state.
 
 ### Find cost recorded
 ```
@@ -55,30 +55,37 @@ https://{region}.console.aws.amazon.com/xray/home#/traces?filter=annotation.requ
 
 ## DynamoDB audit lookup
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 ```bash
 aws dynamodb get-item \
-  --table-name genai-accelerator-metrics \
+  --table-name ${APP}-metrics \
   --key '{"pk":{"S":"REQUEST#{REQUEST_ID}"},"sk":{"S":"{TIMESTAMP}"}}' \
-  --region {region}
+  --region ${REGION}
 ```
 
 Or query by requestId:
 ```bash
 aws dynamodb query \
-  --table-name genai-accelerator-metrics \
+  --table-name ${APP}-metrics \
   --key-condition-expression "pk = :pk" \
   --expression-attribute-values '{":pk":{"S":"REQUEST#{REQUEST_ID}"}}' \
-  --region {region}
+  --region ${REGION}
 ```
 
 ## Async runtimes (strands / pipeline)
 
-These return 202 and run in the `genai-accelerator-agent-execution` state machine. Check the result record:
+These return 202 and run in the `<appName>-agent-execution` state machine. Check the result record:
 ```bash
 aws dynamodb get-item \
-  --table-name genai-accelerator-async-results \
+  --table-name ${APP}-async-results \
   --key '{"requestId":{"S":"{REQUEST_ID}"}}' \
-  --region {region}
+  --region ${REGION}
 ```
 If its status is stuck at `RUNNING`, find the SFN execution for the requestId and check which task failed (agent-dispatcher or async-postprocessor). Records expire after 24 hours.
 
@@ -87,10 +94,10 @@ If its status is stuck at `RUNNING`, find the SFN execution for the requestId an
 | Symptom | Likely cause | Where to look |
 |---|---|---|
 | 503 | Circuit breaker open | AppConfig console → accelerator app |
-| 429 | Token budget exceeded | `genai-accelerator-cost-budgets` DynamoDB table |
+| 429 | Token budget exceeded | `<appName>-cost-budgets` DynamoDB table |
 | 400 with pii_detected | Comprehend flagged PII | pre-validation Lambda logs |
 | judgeScore=1 | Judge model error or hallucination | llm-judge Lambda logs |
-| `escalated: true` in the response | Judge score below threshold | quality-exception logs, `genai-accelerator-hitl-queue`, `genai-accelerator-hitl-workflow` executions |
+| `escalated: true` in the response | Judge score below threshold | quality-exception logs, `<appName>-hitl-queue`, `<appName>-hitl-workflow` executions |
 | cached=true but wrong answer | Cache namespace collision | Check useCaseId in request |
 | Empty sources | No docs in the use case's index | Check ingestion table status — use the `troubleshoot-ingestion` skill |
-| 202 but polling never completes | Async SFN execution failed | `genai-accelerator-agent-execution` executions, agent-dispatcher logs |
+| 202 but polling never completes | Async SFN execution failed | `<appName>-agent-execution` executions, agent-dispatcher logs |

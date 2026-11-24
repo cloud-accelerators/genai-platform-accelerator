@@ -98,10 +98,17 @@ Only the use case's **own** documents move: the files in its own folder, listed 
 
 Until ingestion finishes, the use case finds fewer documents than before. Moving to or from the Bedrock Knowledge Base works the same way: within the Knowledge Base, re-ingestion relabels each document; out of it, its metadata files are deleted and the Knowledge Base synced. A move that fails trips the `<appName>-knowledge-index-errors` alarm. Saving the same setting again doesn't start another, since nothing changed: [Knowledge Indexes](../runbooks/knowledge-indexes.md#a-move-failed-or-didnt-finish) has how to find the error and run the move again.
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 **Indexes no use case uses.** Every day the `<appName>-knowledge-index` Lambda lists the indexes in the deployment's S3 Vectors bucket and OpenSearch Serverless collection and emails the alert topic about any that no registered use case uses, with the command to delete each (the `<appName>-orphaned-indexes` alarm fires too). They come from documents uploaded to a folder no use case is registered for, a deletion that failed, or an index changed before moves existed. Their passages stay searchable by any use case set to that index name, so register the use case, point a use case at it, or delete it: [Knowledge Indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) has the steps. The default index and the Knowledge Base's own index are never reported. To check now, without emailing:
 
 ```bash
-aws lambda invoke --function-name genai-accelerator-knowledge-index \
+aws lambda invoke --function-name ${APP}-knowledge-index \
   --payload '{"checkOrphans": true, "notify": false}' --cli-binary-format raw-in-base64-out orphans.json
 ```
 
@@ -114,8 +121,9 @@ aws lambda invoke --function-name genai-accelerator-knowledge-index \
 **1. Prepare your documents**
 
 ```bash
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
 aws s3 cp ./hr-docs/ \
-  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/documents/hr-assistant/ \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/hr-assistant/ \
   --recursive
 ```
 
@@ -131,7 +139,7 @@ With OpenSearch Serverless or S3 Vectors, the ingestion Lambda reads these file 
 | CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas |
 | Text and Markdown (`.txt`, `.md`) | As UTF-8 text |
 
-Any other file fails to ingest. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `genai-accelerator-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
+Any other file fails to ingest. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `<appName>-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
 
 **2. Write your system prompt**
 
@@ -511,7 +519,7 @@ The WebSocket API only exists where it can be secured. API Gateway can't make a 
 
 ### How to use it
 
-**Step 1 — Connect** to the WebSocket URL (exported as `GenaiAcceleratorOrchestration-{env}.WsApiUrl`), signed in the same way as the REST API:
+**Step 1 — Connect** to the WebSocket URL (the Orchestration stack's `WsApiUrl` output), signed in the same way as the REST API:
 
 - `cognito` and `oidc` auth modes: pass the same token you send to the REST API, the Cognito ID token or your IdP's token, as the `token` query parameter. Browsers can't set headers on a WebSocket connection.
 - `iam` auth mode: sign the connection request with SigV4, as for the REST API.
@@ -804,7 +812,7 @@ Configure in `infra/config/env.dev.json` before deploying:
 }
 ```
 
-Changes require a redeploy of the Orchestration stack (`npx cdk deploy GenaiAcceleratorOrchestration-dev --context env=dev`). For an emergency increase without a redeploy, deploy a new version of the circuit-breaker flags in AppConfig with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget`; it takes effect within about 15 seconds. See [Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase).
+Changes require a redeploy of the Orchestration stack (`npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}` from `src/infra`, with the variables [set up](deployment.md#set-up-the-variables)). For an emergency increase without a redeploy, deploy a new version of the circuit-breaker flags in AppConfig with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget`; it takes effect within about 15 seconds. See [Cost Budget Exhaustion](../runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase).
 
 ### Setting a per-use-case budget
 
@@ -820,7 +828,7 @@ Omit `dailyTokenBudget` (or set it to `0`) to remove the cap.
 
 ### Monitoring usage
 
-Budget counters live in the `genai-accelerator-cost-budgets` DynamoDB table, keyed by scope and UTC date:
+Budget counters live in the `<appName>-cost-budgets` DynamoDB table, keyed by scope and UTC date:
 
 | Budget key | Scope |
 |---|---|

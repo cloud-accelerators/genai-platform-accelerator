@@ -7,7 +7,7 @@ Scaffold a new runtime adapter for the Accelerator runtime router.
 
 ## Context
 
-The runtime router dispatches to one of four runtimes: `simple-rag` (sync), and `strands`, `managed-agent` and `pipeline` (async, via the `genai-accelerator-agent-execution` Step Functions state machine — ADR-011). First decide which path the new runtime takes:
+The runtime router dispatches to one of four runtimes: `simple-rag` (sync), and `strands`, `managed-agent` and `pipeline` (async, via the `<appName>-agent-execution` Step Functions state machine — ADR-011). First decide which path the new runtime takes:
 
 - **Sync** — can always answer well inside the 29-second API Gateway timeout. The router invokes it directly and runs judge / cache / audit itself
 - **Async** — may take longer. The router returns 202, the SFN runs `agent-dispatcher` → your runtime → `async-postprocessor`, and the client polls `GET /query/{requestId}` (or gets a WebSocket push)

@@ -22,27 +22,34 @@ Before generating any deploy commands, verify:
 
 ## Stack deploy order (mandatory — stacks have explicit dependencies)
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 ```bash
 cd src/infra
 
 # 1. Foundation first — tables, buckets, queues, vector store
-npx cdk deploy GenaiAcceleratorFoundation-{env} --context env={env}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env={env}
 
 # 2. Security — WAF, Cognito, Guardrails, AgentCore Identity
-npx cdk deploy GenaiAcceleratorSecurity-{env} --context env={env}
+npx cdk deploy ${STACK}Security-${ENV} --context env={env}
 
 # 3. Knowledge — RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
-npx cdk deploy GenaiAcceleratorKnowledge-{env} --context env={env}
+npx cdk deploy ${STACK}Knowledge-${ENV} --context env={env}
 
 # 4. Orchestration — API, router, runtimes, registry, ingestion, Step Functions;
 #    builds and pushes the Strands container image (Docker must be running)
-npx cdk deploy GenaiAcceleratorOrchestration-{env} --context env={env}
+npx cdk deploy ${STACK}Orchestration-${ENV} --context env={env}
 
 # 5. Observability — dashboards, alarms, eval schedule
-npx cdk deploy GenaiAcceleratorObservability-{env} --context env={env}
+npx cdk deploy ${STACK}Observability-${ENV} --context env={env}
 
 # 6. Optional, never in prod — example use cases, one per runtime
-npx cdk deploy GenaiAcceleratorUseCases-{env} --context env={env}
+npx cdk deploy ${STACK}UseCases-${ENV} --context env={env}
 ```
 
 For a change that only touches one stack, deploy only that stack and its dependents. A first deploy into an account also needs the one-off steps in "Getting started" in `README.md` (bootstrap, model access).
@@ -54,12 +61,12 @@ The checks below only prove the Lambdas run. After a first deploy, or changes to
 ```bash
 # Confirm router Lambda is updated
 aws lambda get-function-configuration \
-  --function-name genai-accelerator-runtime-router \
+  --function-name ${APP}-runtime-router \
   --query 'LastModified'
 
 # Quick check — should get a 400 (no query) not a 500
 aws lambda invoke \
-  --function-name genai-accelerator-runtime-router \
+  --function-name ${APP}-runtime-router \
   --payload '{"body":"{}","requestContext":{"authorizer":{"claims":{"sub":"deploy-check"}}}}' \
   --cli-binary-format raw-in-base64-out \
   deploy-check.json && cat deploy-check.json && rm deploy-check.json
@@ -67,7 +74,7 @@ aws lambda invoke \
 
 # Check CloudWatch for errors in the last 5 minutes (macOS date syntax; on Linux use: date -d '5 minutes ago' +%s000)
 aws logs filter-log-events \
-  --log-group-name /aws/lambda/genai-accelerator-runtime-router \
+  --log-group-name /aws/lambda/${APP}-runtime-router \
   --start-time $(date -v-5M +%s000) \
   --filter-pattern "ERROR"
 ```

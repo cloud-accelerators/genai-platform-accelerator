@@ -60,14 +60,21 @@ curl -X DELETE https://{API_ENDPOINT}/registry/hr-assistant-staging \
   -H "Authorization: Bearer {TOKEN}"
 ```
 
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
 **Option C — Golden dataset scoring of the new version:**
 The evaluation asks a use case its golden questions with that use case's own prompt, so score the staging use case from Option B against the live one's dataset and compare:
 ```bash
-aws s3 cp s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/eval/hr-assistant/golden-dataset.jsonl \
-  s3://genai-accelerator-knowledge-{ACCOUNT}-{REGION}/eval/hr-assistant-staging/golden-dataset.jsonl
-aws lambda invoke --cli-read-timeout 900 --function-name genai-accelerator-model-eval \
+aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant-staging/golden-dataset.jsonl
+aws lambda invoke --cli-read-timeout 900 --function-name ${APP}-model-eval \
   --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "hr-assistant-staging"}' staging.json
-aws lambda invoke --cli-read-timeout 900 --function-name genai-accelerator-model-eval \
+aws lambda invoke --cli-read-timeout 900 --function-name ${APP}-model-eval \
   --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "hr-assistant"}' live.json
 ```
 Compare `ragasScores` in the two files (see the `golden-dataset` skill). Delete `eval/hr-assistant-staging/` with the staging entry, or the nightly run keeps evaluating it.
