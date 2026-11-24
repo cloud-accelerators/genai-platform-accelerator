@@ -89,6 +89,7 @@ import os
 import re
 import sys
 import time
+import urllib.request
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -97,6 +98,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 import boto3
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
 from utils import (
     ADMIN,
     DELETION_PREFIX,
@@ -615,20 +618,85 @@ def _agent_functions() -> list[dict]:
     return [{"id": n, "name": n} for n in names if n.startswith(prefix)]
 
 
-def _tool_sources() -> list[dict]:
-    """The Gateway targets and MCP servers an agent in the shared container can be given.
+# How the console names each kind of Gateway target
+_TARGET_KINDS = {"MCP_SERVER": "MCP server", "LAMBDA": "Lambda function", "OPEN_API_SCHEMA": "OpenAPI",
+                 "SMITHY_MODEL": "Smithy model", "API_GATEWAY": "API Gateway"}
+# The Gateway names each target's tools "<target>___<tool>"
+_TARGET_SEPARATOR = "___"
+_GATEWAY_TOOLS_TIMEOUT_SECONDS = 10
 
-    Every source is listed, ready or not, so a target still being created can be chosen.
+
+def _gateway_tools(gateway_id: str) -> dict[str, list[dict]]:
+    """Each Gateway target's tools (name and description), by target name, or {} if they can't be read.
+
+    The Gateway's own MCP tools/list, signed with the registry's role, is the only
+    place an MCP server target's tools can be read: the control API lists only
+    Lambda targets' schemas. A failure leaves the console without the tools, not
+    without the targets.
+    """
+    region = os.environ.get("AWS_REGION", "eu-west-1")
+    url = f"https://{gateway_id}.gateway.bedrock-agentcore.{region}.amazonaws.com/mcp"
+    tools: list[dict] = []
+    try:
+        found = boto3.Session().get_credentials()
+        if found is None:
+            raise RuntimeError("no AWS credentials to sign the Gateway request with")
+        credentials, cursor = found.get_frozen_credentials(), None
+        while True:
+            message: dict[str, Any] = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            if cursor:
+                message["params"] = {"cursor": cursor}
+            body = json.dumps(message).encode()
+            signed = AWSRequest(method="POST", url=url, data=body, headers={
+                "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+            SigV4Auth(credentials, "bedrock-agentcore", region).add_auth(signed)
+            request = urllib.request.Request(url, data=body, headers=dict(signed.headers), method="POST")
+            with urllib.request.urlopen(request, timeout=_GATEWAY_TOOLS_TIMEOUT_SECONDS) as response:  # nosec B310
+                result = json.loads(response.read())["result"]
+            tools += result.get("tools", [])
+            cursor = result.get("nextCursor")
+            if not cursor:
+                break
+    except Exception:
+        logger.warning("registry_gateway_tools_unread", extra=dict(gateway_id=gateway_id), exc_info=True)
+        return {}
+    by_target: dict[str, list[dict]] = {}
+    for tool in tools:
+        target, separator, name = str(tool.get("name", "")).partition(_TARGET_SEPARATOR)
+        if separator:   # leaves out the Gateway's own search tool
+            by_target.setdefault(target, []).append({"name": name, "description": tool.get("description", "")})
+    return {target: sorted(listed, key=lambda t: t["name"]) for target, listed in by_target.items()}
+
+
+def _tool_sources(details: bool = True) -> list[dict]:
+    """The Gateway targets and MCP servers an agent can be given.
+
+    Every source is listed, ready or not, so a target still being created can be
+    chosen. With details, each says what kind it is, and a Gateway target its
+    status and the tools it offers, for the admin console; without, only what
+    checking a name needs.
     """
     sources = []
     gateway_id = os.environ.get("AGENTCORE_GATEWAY_ID", "")
     if gateway_id:
         targets = _pages(_client("bedrock-agentcore-control").list_gateway_targets, "items",
                          gatewayIdentifier=gateway_id)
-        sources += [{"id": f"gateway:{t['name']}", "name": f"Gateway: {t['name']}",
-                     "description": t.get("description", "")} for t in targets]
+        tools = _gateway_tools(gateway_id) if details else {}
+        for target in targets:
+            source = {"id": f"gateway:{target['name']}", "name": f"Gateway: {target['name']}",
+                      "description": target.get("description", "")}
+            if details:
+                source["kind"] = _TARGET_KINDS.get(target.get("targetType", ""), "Gateway target")
+                source["status"] = target.get("status", "")
+                if target["name"] in tools:
+                    source["tools"] = tools[target["name"]]
+            sources.append(source)
     for server in json.loads(os.environ.get("MCP_SERVER_NAMES") or "[]"):
-        sources.append({"id": f"mcp:{server}", "name": f"MCP: {server}", "description": ""})
+        source = {"id": f"mcp:{server}", "name": f"MCP: {server}", "description": ""}
+        if details:
+            # Only the agents' container connects to it, so its tools can't be listed here
+            source["kind"] = "MCP server, connected directly"
+        sources.append(source)
     return sorted(sources, key=lambda s: s["name"].lower())
 
 
@@ -674,7 +742,7 @@ def _check_tool_sources(allowed: list[str]) -> str | None:
     known = {c["id"] for c in _current_choices().get("toolSources", [])}
     if not set(named) <= known:
         try:
-            known = {c["id"] for c in _tool_sources()}
+            known = {c["id"] for c in _tool_sources(details=False)}
         except Exception:
             logger.warning("registry_tool_sources_unchecked", extra=dict(allowed=named), exc_info=True)
             return None

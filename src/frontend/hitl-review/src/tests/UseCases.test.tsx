@@ -651,6 +651,56 @@ describe('Who can ask a use case', () => {
   });
 });
 
+describe('What each tool source offers', () => {
+  const CHOICES = {
+    toolSources: [
+      { id: 'gateway:expenses-rates', name: 'Gateway: expenses-rates', description: 'Travel and expenses rates',
+        kind: 'MCP server', status: 'READY',
+        tools: [{ name: 'convert_currency', description: 'Convert an amount' },
+                { name: 'get_mileage_rate', description: 'Pence per mile' }] },
+      { id: 'gateway:hr-records', name: 'Gateway: hr-records', description: '', kind: 'Lambda function',
+        status: 'FAILED' },
+      { id: 'mcp:jira', name: 'MCP: jira', description: '', kind: 'MCP server, connected directly' },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue(
+      { useCases: [HR, PIPELINE, AGENT], defaults: DEFAULTS, choices: CHOICES });
+  });
+
+  async function newUseCase(runtime: string) {
+    render(<UseCaseForm useCaseId={null} onDone={vi.fn()} onCancel={vi.fn()} showToast={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'new-agent' } });
+    fireEvent.click(screen.getByLabelText(/all signed-in users/i));
+    fireEvent.change(screen.getByLabelText(/^runtime/i), { target: { value: runtime } });
+    return screen.findByLabelText(/Gateway: expenses-rates/);
+  }
+
+  it('shows each source\'s description, kind and tools, with each tool\'s description on hover', async () => {
+    const rates = await newUseCase('strands');
+    const label = rates.closest('label')!;
+    expect(label).toHaveTextContent('Travel and expenses rates');
+    expect(label).toHaveTextContent('MCP server · convert_currency, get_mileage_rate');
+    expect(screen.getByText('get_mileage_rate')).toHaveAttribute('title', 'Pence per mile');
+    expect(screen.getByLabelText(/MCP: jira/).closest('label')).toHaveTextContent('MCP server, connected directly');
+  });
+
+  it('says when a Gateway target isn\'t ready', async () => {
+    await newUseCase('strands');
+    expect(screen.getByLabelText(/Gateway: hr-records/).closest('label'))
+      .toHaveTextContent('Lambda function · not ready (failed)');
+  });
+
+  it('offers a managed agent the Gateway\'s targets only, and says how it reaches MCP servers', async () => {
+    await newUseCase('managed-agent');
+    expect(screen.queryByLabelText(/MCP: jira/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Managed agents reach MCP servers through the Gateway/)).toBeInTheDocument();
+    expect(screen.getByText(/The agent always searches its documents/)).toBeInTheDocument();
+  });
+});
+
 describe('Tools an agent may use', () => {
   const showToast = vi.fn();
   const onDone = vi.fn();

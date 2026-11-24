@@ -1250,8 +1250,15 @@ describe('AcceleratorOrchestrationStack: tool sources for allowedTools', () => {
     expect(JSON.stringify(list.Resource)).toContain('gateway/tools-abc123');
   });
 
+  it('lets the registry read the Gateway\'s tools, to show them in the admin console', () => {
+    const tools = statements(build({ agentcoreGatewayId: 'tools-abc123' })).find((st) => st.Sid === 'ListGatewayTools');
+    expect(tools.Action).toBe('bedrock-agentcore:InvokeGateway');
+    expect(JSON.stringify(tools.Resource)).toContain('gateway/tools-abc123');
+  });
+
   it('grants no Gateway listing without a Gateway', () => {
     expect(statements(build()).find((st) => st.Sid === 'ListGatewayTargets')).toBeUndefined();
+    expect(statements(build()).find((st) => st.Sid === 'ListGatewayTools')).toBeUndefined();
   });
 });
 

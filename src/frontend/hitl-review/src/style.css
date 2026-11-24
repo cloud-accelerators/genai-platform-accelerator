@@ -495,6 +495,11 @@ fieldset.form-group legend { font-size: 13px; font-weight: 600; margin-bottom: 6
 .label-hint.warning { color: var(--red); }
 .col-sub.warning { display: block; color: var(--red); }
 .section-note { color: var(--text-secondary); font-size: 13px; margin: -4px 0 12px; }
+/* A tool source: its name, then its description and what it offers, in smaller muted lines */
+.tool-source { align-items: flex-start; }
+.tool-source input { margin-top: 3px; }
+.tool-detail { display: block; color: var(--text-secondary); font-size: 13px; }
+.tool-name { font-family: monospace; font-size: 12px; cursor: help; }
 
 /* ── Use case list: search, filters, sorting ──────────────────────────────── */
 .list-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }

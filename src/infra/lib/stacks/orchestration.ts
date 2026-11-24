@@ -579,6 +579,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         actions: ["bedrock-agentcore:ListGatewayTargets"],
         resources: [`arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${gatewayId}`],
       }));
+      // To show each target's tools in the admin console, from the Gateway's own tool list
+      useCaseRegistryFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "ListGatewayTools",
+        actions: ["bedrock-agentcore:InvokeGateway"],
+        resources: [gatewayArn],
+      }));
     }
 
     // ── AgentCore Runtime: Strands agent (preferred path) ────────────────────

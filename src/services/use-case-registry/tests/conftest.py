@@ -83,7 +83,8 @@ def _aws_clients() -> dict:
         {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:other-app-agent"}]}
     gateway = MagicMock()
     gateway.list_gateway_targets.return_value = {"items": [
-        {"targetId": "T1", "name": "office-hours", "description": "Opening hours", "status": "READY"}]}
+        {"targetId": "T1", "name": "office-hours", "description": "Opening hours", "status": "READY",
+         "targetType": "LAMBDA"}]}
     return {"bedrock": bedrock, "bedrock-agent": prompts, "resourcegroupstaggingapi": tagging,
             "bedrock-agentcore-control": gateway}
 
@@ -94,5 +95,11 @@ def aws_lists(monkeypatch):
     clients = _aws_clients()
     import handler
     monkeypatch.setattr(handler, "_client", lambda service: clients[service])
+    # The Gateway's own tool list, read over HTTPS, answered without a network call;
+    # the real function is kept for the tests of it
+    clients["real-gateway-tools"] = handler._gateway_tools
+    clients["gateway-tools"] = MagicMock(return_value={"office-hours": [
+        {"name": "get_office_hours", "description": "Get the opening hours"}]})
+    monkeypatch.setattr(handler, "_gateway_tools", clients["gateway-tools"])
     handler._choices_cache.update(at=0.0, value=None)
     yield clients

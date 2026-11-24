@@ -35,6 +35,22 @@ export interface Choice {
   kind?: 'profile' | 'model' | 'router';
 }
 
+/** One tool a tool source offers. */
+export interface Tool {
+  name: string;
+  description: string;
+}
+
+/** A Gateway target or MCP server an agent can be given, and what it offers. */
+export interface ToolSource extends Omit<Choice, 'kind'> {
+  /** What it is, such as "MCP server" or "Lambda function" for a Gateway target. */
+  kind?: string;
+  /** A Gateway target's status, such as READY or FAILED. */
+  status?: string;
+  /** Its tools, when the registry could read them: a Gateway target's, never a directly connected MCP server's. */
+  tools?: Tool[];
+}
+
 /**
  * What the settings that name an AWS resource can be set to, from the registry.
  * A list is missing when the registry couldn't read it.
@@ -45,7 +61,7 @@ export interface Choices {
   prompts?: Choice[];
   agentFunctions?: Choice[];
   /** allowedTools entries: the Gateway's targets (gateway:<name>) and MCP servers (mcp:<name>) */
-  toolSources?: Choice[];
+  toolSources?: ToolSource[];
   /**
    * The deployment's prompt routers a simple-rag use case can choose as its model now, as
    * prompt-router:<name>; missing when the deployment has none. Never a fallback model.

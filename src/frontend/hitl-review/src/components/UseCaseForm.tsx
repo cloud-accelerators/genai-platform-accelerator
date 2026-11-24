@@ -2,7 +2,7 @@ import { useState, useEffect, type ReactNode } from 'react';
 import {
   getUseCase, createUseCase, updateUseCase, listUseCasesAndDefaults, listDocuments, getGoldenDataset,
 } from '../api';
-import { RUNTIMES, type Choice, type Choices, type PipelineStep, type UseCase } from '../types';
+import { RUNTIMES, type Choice, type Choices, type PipelineStep, type ToolSource, type UseCase } from '../types';
 import Lookup from './Lookup';
 import {
   FIELDS, SECTIONS, STANDARD_MODELS, apiValue, defaultText, fieldValue, inheritedText, isSetHere, isShown, numberProblem, sectionNote,
@@ -508,7 +508,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   // A managed agent can use Gateway targets only, including MCP servers added to the Gateway as targets
   const sources = (choices.toolSources ?? []).filter(c => !managed || c.id.startsWith('gateway:'));
   // The deployment's tool sources, and any saved one it no longer has, so it can be unticked
-  const toolOptions: Choice[] = [
+  const toolOptions: ToolSource[] = [
     ...sources,
     ...chosenTools.filter(t => !sources.some(c => c.id === t))
       .map(t => ({ id: t, name: `${t} (not found in this deployment)` })),
@@ -537,10 +537,14 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
       {form.tools === 'chosen' && (choices.toolSources ? (
         <>
           {toolOptions.map(option => (
-            <label className="choice" key={option.id}>
+            <label className="choice tool-source" key={option.id}>
               <input type="checkbox" checked={chosenTools.includes(option.id)} disabled={saving}
                 onChange={() => toggleTool(option.id)} />
-              {option.name}{option.description ? ` — ${option.description}` : ''}
+              <span>
+                {option.name}
+                {option.description && <span className="tool-detail">{option.description}</span>}
+                <ToolSourceDetail source={option} />
+              </span>
             </label>
           ))}
           {toolOptions.length === 0 && (
@@ -560,8 +564,8 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
       ))}
       <FieldError issue={issue} id="uc-tools" />
       <p className="section-note">
-        Knowledge Base search is always available. Select none for an agent that answers only from
-        documents or the model's own knowledge.{managed ? ' A managed agent uses an MCP server through the Gateway: add the server to the Gateway as a target, then choose the target here.' : ''}
+        The agent always searches its documents.
+        {managed && ' Managed agents reach MCP servers through the Gateway, as its targets.'}
       </p>
     </fieldset>
   );
@@ -622,7 +626,8 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   };
   const resourcesFor = (spec: FieldSpec): Choice[] | undefined => {
     if (spec.key === 'knowledgeIndexName') return indexChoices();
-    const listed = spec.choices && choices[spec.choices];
+    // Settings name guardrails, models, prompts and functions; tool sources have their own section
+    const listed = spec.choices && (choices[spec.choices] as Choice[] | undefined);
     if (spec.key !== 'modelId' || !listed || runtime !== 'simple-rag') return listed;
     return [...(choices.promptRouters ?? []), ...listed];
   };
@@ -983,5 +988,29 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
         </div>
       </div>
     </div>
+  );
+}
+
+
+/** What a tool source is and offers, in one muted line: its kind, its status if not ready, and its tools. */
+function ToolSourceDetail({ source }: { source: ToolSource }) {
+  const notReady = source.status && source.status !== 'READY' ? `not ready (${source.status.toLowerCase()})` : '';
+  if (!source.kind && !notReady && !source.tools) return null;
+  return (
+    <span className="tool-detail">
+      {[source.kind, notReady].filter(Boolean).join(' · ')}
+      {source.tools && source.tools.length > 0 && (
+        <>
+          {source.kind || notReady ? ' · ' : ''}
+          {source.tools.map((tool, i) => (
+            <span key={tool.name}>
+              {i > 0 && ', '}
+              <span className="tool-name" title={tool.description}>{tool.name}</span>
+            </span>
+          ))}
+        </>
+      )}
+      {source.tools && source.tools.length === 0 && ' · no tools'}
+    </span>
   );
 }
