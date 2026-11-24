@@ -146,3 +146,9 @@ def test_the_official_mcp_client_can_initialise_list_and_call(mod):
     assert names == ["get_daily_allowance", "convert_currency", "get_mileage_rate"]
     assert called.is_error is False
     assert json.loads(called.content[0].text)["converted"] == 125.0
+
+
+def test_convert_currency_refuses_a_missing_or_true_amount(mod):
+    for amount in (None, True):
+        assert _call(mod, "convert_currency", {"amount": amount, "from_currency": "EUR",
+                                               "to_currency": "GBP"})["isError"]

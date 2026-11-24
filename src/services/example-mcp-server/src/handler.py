@@ -111,10 +111,13 @@ def _convert(args: dict) -> dict:
     target = str(args.get("to_currency") or "").upper()
     if source not in RATES_PER_GBP or target not in RATES_PER_GBP:
         raise _ToolError(f"Only these currencies are supported: {', '.join(RATES_PER_GBP)}")
+    raw = args.get("amount")
     try:
-        amount = float(args.get("amount"))
-    except (TypeError, ValueError) as exc:
-        raise _ToolError("amount must be a number") from exc
+        amount = float(raw) if isinstance(raw, (int, float, str)) and not isinstance(raw, bool) else None
+    except ValueError:
+        amount = None
+    if amount is None:
+        raise _ToolError("amount must be a number")
     converted = round(amount / RATES_PER_GBP[source] * RATES_PER_GBP[target], 2)
     rate = round(RATES_PER_GBP[target] / RATES_PER_GBP[source], 4)
     return {"amount": amount, "from": source, "to": target, "rate": rate, "converted": converted}
@@ -160,7 +163,7 @@ def _rpc_error(msg_id, code: int, message: str, status: int = 200) -> dict:
 
 def _call_tool(params: dict) -> dict:
     """The result of a tools/call; a tool that can't answer returns isError, as MCP asks."""
-    name = params.get("name")
+    name = str(params.get("name") or "")
     function = _TOOL_FUNCTIONS.get(name)
     if function is None:
         raise KeyError(name)
