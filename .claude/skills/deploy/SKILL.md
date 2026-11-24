@@ -35,6 +35,11 @@ cd src/infra
 # 1. Foundation first — tables, buckets, queues, vector store
 npx cdk deploy ${STACK}Foundation-${ENV} --context env={env}
 
+# 1b. Dev and test only, never in prod — example Gateway and mock MCP server.
+#     Before Orchestration: put its ExampleGatewayId output in agentcoreGatewayId
+#     and its ExampleMcpServerConfig output in mcpServers (env.{env}.json)
+npx cdk deploy ${STACK}ExampleTools-${ENV} --context env={env}
+
 # 2. Security — WAF, Cognito, Guardrails, AgentCore Identity
 npx cdk deploy ${STACK}Security-${ENV} --context env={env}
 
@@ -48,9 +53,11 @@ npx cdk deploy ${STACK}Orchestration-${ENV} --context env={env}
 # 5. Observability — dashboards, alarms, eval schedule
 npx cdk deploy ${STACK}Observability-${ENV} --context env={env}
 
-# 6. Optional, never in prod — example use cases, one per runtime
+# 6. Dev and test only, never in prod — example use cases, one per runtime
 npx cdk deploy ${STACK}UseCases-${ENV} --context env={env}
 ```
+
+Never use `cdk deploy --all` for prod: it deploys every stack the app defines, ExampleTools and UseCases included.
 
 For a change that only touches one stack, deploy only that stack and its dependents. A first deploy into an account also needs the one-off steps in "Getting started" in `README.md` (bootstrap, model access).
 
