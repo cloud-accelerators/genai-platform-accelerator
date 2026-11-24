@@ -70,7 +70,7 @@ Both actions send the Step Functions task token, which resumes the workflow and 
 The review step waits up to `hitlTimeoutHours` (default 24). If no decision is submitted in that time:
 
 - The workflow ends in its `HitlReviewTimeout` state (error `ReviewTimeout`)
-- The review stays `PENDING` in `<appName>-hitl-queue`, and can still be decided
+- The review stays `PENDING` in `<appName>-hitl-queue`, and can still be decided. The admin console marks it **Window passed** in the queue, and says so above the decision
 - The original user is **not emailed**; their conversation shows the answer as still in review
 
 A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED`, an approved correction feeds the knowledge base, and the user's conversation shows it. The API's response says `"userNotified": false`, and `<appName>-hitl-review-api` logs `hitl_review_window_expired`.

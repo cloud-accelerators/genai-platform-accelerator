@@ -3,6 +3,8 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import ReviewDetail from '../components/ReviewDetail';
 import type { Review } from '../types';
 
+vi.mock('../auth', () => ({ getUserId: vi.fn(() => 'user-me') }));
+
 vi.mock('../api', () => ({
   submitReview: vi.fn(),
 }));
@@ -143,5 +145,44 @@ describe('ReviewDetail', () => {
         'error',
       );
     });
+  });
+
+  it('offers no decision on the user’s own question', () => {
+    render(
+      <ReviewDetail
+        review={{ ...REVIEW, userId: 'user-me' }}
+        onBack={onBack}
+        onSubmitted={onSubmitted}
+        showToast={showToast}
+      />,
+    );
+    expect(screen.getByText(/another reviewer must decide it/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+  });
+
+  it('says when the review window has passed, and still offers the decision', () => {
+    render(
+      <ReviewDetail
+        review={{ ...REVIEW, userId: 'user-other' }}
+        onBack={onBack}
+        onSubmitted={onSubmitted}
+        showToast={showToast}
+      />,
+    );
+    expect(screen.getByText(/won.t be told the decision/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+
+  it('says nothing about the window for a recent review', () => {
+    render(
+      <ReviewDetail
+        review={{ ...REVIEW, createdAt: new Date().toISOString() }}
+        onBack={onBack}
+        onSubmitted={onSubmitted}
+        showToast={showToast}
+      />,
+    );
+    expect(screen.queryByText(/won.t be told the decision/i)).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { listReviews, getReview } from '../api';
 import type { Review } from '../types';
+import config from '../config';
+import { isOwnReview, windowPassed } from '../reviewStatus';
 
 interface Props {
   onOpenReview: (review: Review) => void;
@@ -123,6 +125,14 @@ export default function ReviewList({ onOpenReview, showToast }: Props) {
                 <tr key={r.reviewId}>
                   <td className="col-query" title={r.query}>
                     {truncate(r.query ?? '', 80)}
+                    {isOwnReview(r) && (
+                      <span
+                        className="review-tag"
+                        title="Your own question: another reviewer must decide it"
+                      >
+                        Your question
+                      </span>
+                    )}
                   </td>
                   <td>
                     <span className="use-case-chip">{r.useCaseId ?? '—'}</span>
@@ -132,14 +142,24 @@ export default function ReviewList({ onOpenReview, showToast }: Props) {
                       {r.judgeScore ?? '—'}/5
                     </span>
                   </td>
-                  <td className="col-date">{formatDate(r.createdAt)}</td>
+                  <td className="col-date">
+                    {formatDate(r.createdAt)}
+                    {windowPassed(r) && (
+                      <span
+                        className="review-tag review-tag--muted"
+                        title={`Waiting more than ${config.hitlTimeoutHours} hours: the user is no longer waiting and won't be told the decision`}
+                      >
+                        Window passed
+                      </span>
+                    )}
+                  </td>
                   <td>
                     <button
                       className="btn-review"
                       onClick={() => handleOpen(r)}
                       disabled={openingId === r.reviewId}
                     >
-                      {openingId === r.reviewId ? 'Loading…' : 'Review →'}
+                      {openingId === r.reviewId ? 'Loading…' : isOwnReview(r) ? 'View →' : 'Review →'}
                     </button>
                   </td>
                 </tr>

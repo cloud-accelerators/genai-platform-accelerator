@@ -9,7 +9,7 @@ The repository has two small React apps in `src/frontend/` that show how a brows
 
 Both sign in through the Cognito hosted sign-in page, so they need `authMode: "cognito"`. Neither uses the WebSocket API, so answers aren't streamed.
 
-The admin console shows tabs by the user's Cognito groups, compared with the deployment's `adminGroups` and `reviewerGroups`, which `frontend_config.py` copies into its `config.js`. That only decides what's shown: the API checks the groups on every request, and the console shows its refusal, such as a reviewer trying to decide a review of their own question. To use it, add yourself to the groups ([Roles: administrators and reviewers](../runbooks/managing-users.md#roles-administrators-and-reviewers)).
+The admin console shows tabs by the user's Cognito groups, compared with the deployment's `adminGroups` and `reviewerGroups`, which `frontend_config.py` copies into its `config.js`. That only decides what's shown: the API checks the groups on every request, and the console shows its refusal when it refuses. It also copies `hitlTimeoutHours`, so the console can mark reviews whose window has passed. To use it, add yourself to the groups ([Roles: administrators and reviewers](../runbooks/managing-users.md#roles-administrators-and-reviewers)).
 
 The hosted copies aren't part of the stacks. To host one, build it (`npm run build`), put `dist/` and a `config.js` beside its `index.html` on any static host, and add that URL to `frontendUrls`.
 
@@ -83,7 +83,7 @@ To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "ht
 
 ## Things to know
 
-- **Only reviewers and administrators get in.** The admin console shows reviews to members of a reviewer or administrator group and use cases to administrators; anyone else sees a message asking them to get access. Group changes reach the console when the user signs in again. No one can decide a review of their own question: the console shows the API's refusal.
+- **Only reviewers and administrators get in.** The admin console shows reviews to members of a reviewer or administrator group and use cases to administrators; anyone else sees a message asking them to get access. Group changes reach the console when the user signs in again. No one can decide a review of their own question: the queue marks it **Your question**, and it opens without the decision buttons. A review waiting longer than `hitlTimeoutHours` is marked **Window passed**: it can still be decided, but the user won't be told.
 - **Sessions last an hour.** The apps keep the ID token, not a refresh token, so you sign in again when it expires.
 - **Errors show the API's message**, for example `409: This review isn't ready for a decision yet` when a review is opened within seconds of being escalated, and stay on screen until you dismiss them. In the chat app, a use case list that can't be loaded, such as when the deployment's `userGroups` doesn't include you, says so instead of showing an empty list.
 - **Editing a use case sends only what you changed.** Clearing a field clears it; clearing the display name puts it back to the use case ID.

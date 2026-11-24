@@ -3,6 +3,8 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import ReviewList from '../components/ReviewList';
 import type { Review } from '../types';
 
+vi.mock('../auth', () => ({ getUserId: vi.fn(() => 'user-me') }));
+
 vi.mock('../api', () => ({
   listReviews: vi.fn(),
   getReview: vi.fn(),
@@ -105,5 +107,19 @@ describe('ReviewList', () => {
     render(<ReviewList onOpenReview={onOpenReview} showToast={showToast} />);
     await screen.findByText(/parental leave policy/i);
     expect(screen.queryByText(/showing the newest/i)).not.toBeInTheDocument();
+  });
+
+  it('marks the user’s own questions and reviews whose window has passed', async () => {
+    const fresh = new Date().toISOString();
+    vi.mocked(listReviews).mockResolvedValue([
+      { ...PENDING_REVIEW, reviewId: 'rev-own', userId: 'user-me', createdAt: fresh },
+      { ...PENDING_REVIEW, reviewId: 'rev-old', query: 'An old question', userId: 'user-other' },
+    ]);
+    render(<ReviewList onOpenReview={onOpenReview} showToast={showToast} />);
+    await screen.findByText(/an old question/i);
+    expect(screen.getAllByText('Your question')).toHaveLength(1);
+    expect(screen.getAllByText('Window passed')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'View →' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review →' })).toBeInTheDocument();
   });
 });

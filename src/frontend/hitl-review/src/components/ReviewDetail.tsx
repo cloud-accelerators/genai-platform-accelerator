@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { submitReview } from '../api';
 import type { Review } from '../types';
+import config from '../config';
+import { isOwnReview, windowPassed } from '../reviewStatus';
 
 interface Props {
   review: Review;
@@ -86,59 +88,77 @@ export default function ReviewDetail({ review, onBack, onSubmitted, showToast }:
           </div>
 
           <aside className="detail-sidebar">
-            <div className="review-panel">
-              <h2>Your Decision</h2>
-
-              <div className="form-group">
-                <label>
-                  Corrected Answer
-                  <span className="label-hint">
-                    Optional. Leave blank to approve the draft as it is. On approve, this answer
-                    (or the draft) goes to the user and into the knowledge base; on reject it isn&apos;t used.
-                  </span>
-                </label>
-                <textarea
-                  rows={8}
-                  value={correctedAnswer}
-                  onChange={e => setCorrectedAnswer(e.target.value)}
-                  placeholder="The full answer the user should get, only if the draft is wrong…"
-                  disabled={submitting}
-                />
+            {isOwnReview(review) ? (
+              <div className="review-panel">
+                <h2>Your Question</h2>
+                <p className="review-notice">
+                  This review is of your own question, so another reviewer must decide it. No one
+                  decides their own, administrators included.
+                </p>
               </div>
+            ) : (
+              <div className="review-panel">
+                <h2>Your Decision</h2>
 
-              <div className="form-group">
-                <label>
-                  Reviewer Notes
-                  <span className="label-hint">Optional — surfaced in the feedback loop</span>
-                </label>
-                <textarea
-                  rows={3}
-                  value={reviewerNotes}
-                  onChange={e => setReviewerNotes(e.target.value)}
-                  placeholder="Add context or reasoning for this decision…"
-                  disabled={submitting}
-                />
+                {windowPassed(review) && (
+                  <p className="review-notice">
+                    This review has waited more than {config.hitlTimeoutHours} hours, so the user is no
+                    longer waiting and won&apos;t be told the decision. It still counts: the user&apos;s
+                    conversation shows it, and an approved answer still goes into the knowledge base.
+                  </p>
+                )}
+
+                <div className="form-group">
+                  <label>
+                    Corrected Answer
+                    <span className="label-hint">
+                      Optional. Leave blank to approve the draft as it is. On approve, this answer
+                      (or the draft) goes to the user and into the knowledge base; on reject it isn&apos;t used.
+                    </span>
+                  </label>
+                  <textarea
+                    rows={8}
+                    value={correctedAnswer}
+                    onChange={e => setCorrectedAnswer(e.target.value)}
+                    placeholder="The full answer the user should get, only if the draft is wrong…"
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>
+                    Reviewer Notes
+                    <span className="label-hint">Optional — surfaced in the feedback loop</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={reviewerNotes}
+                    onChange={e => setReviewerNotes(e.target.value)}
+                    placeholder="Add context or reasoning for this decision…"
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div className="review-actions">
+                  <button
+                    className="btn-approve"
+                    disabled={submitting}
+                    onClick={() => handleSubmit('approve')}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    className="btn-reject"
+                    disabled={submitting}
+                    onClick={() => handleSubmit('reject')}
+                  >
+                    Reject
+                  </button>
+                </div>
+
+                {submitting && <div className="submitting-state">Submitting…</div>}
               </div>
-
-              <div className="review-actions">
-                <button
-                  className="btn-approve"
-                  disabled={submitting}
-                  onClick={() => handleSubmit('approve')}
-                >
-                  Approve
-                </button>
-                <button
-                  className="btn-reject"
-                  disabled={submitting}
-                  onClick={() => handleSubmit('reject')}
-                >
-                  Reject
-                </button>
-              </div>
-
-              {submitting && <div className="submitting-state">Submitting…</div>}
-            </div>
+            )}
           </aside>
         </div>
       </div>

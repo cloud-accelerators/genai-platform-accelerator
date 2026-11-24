@@ -9,6 +9,7 @@ vi.mock('../auth', () => ({
   getToken: vi.fn(() => 'token'),
   getEmail: vi.fn(),
   getGroups: vi.fn(() => ['reviewers']),
+  getUserId: vi.fn(() => 'user-me'),
   signOut: vi.fn(),
 }));
 

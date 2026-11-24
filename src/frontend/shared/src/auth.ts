@@ -105,6 +105,21 @@ export function createAuth(config: BaseAcceleratorConfig) {
     }
   }
 
+  /**
+   * The signed-in user's ID (the ID token's `sub`), which the API records as the
+   * asker of each question. For showing the right screens only, like getGroups.
+   */
+  function getUserId(): string | null {
+    const token = getToken();
+    if (!token) return null;
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1])) as { sub?: string };
+      return payload.sub ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   function signOut(): void {
     localStorage.removeItem(TOKEN_KEY);
     const url = new URL(`${config.cognitoDomain}/logout`);
@@ -113,5 +128,5 @@ export function createAuth(config: BaseAcceleratorConfig) {
     window.location.href = url.toString();
   }
 
-  return { startLogin, handleCallback, getToken, getEmail, getGroups, signOut };
+  return { startLogin, handleCallback, getToken, getEmail, getGroups, getUserId, signOut };
 }
