@@ -89,7 +89,7 @@ src/
   frontend/hitl-review/            Admin console (React/Vite) — human reviews for reviewers, use cases for administrators
   frontend/use-case-chat/          Example chat UI (React/Vite) — sign in and chat with any registered use case
   tests/                           Tests against a deployed environment: system/ (api, runtimes, knowledge, checks, operations, network, use_cases) and optional load/
-  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_system_test.py, websocket_check.py, frontend_config.py, teardown_environment.py)
+  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_system_test.py, websocket_check.py, frontend_config.py, teardown_environment.py, type_check.py)
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
@@ -178,6 +178,7 @@ POST /query?useCaseId=hr-assistant
 - Every exported TypeScript item gets a `/** */`; every `AcceleratorConfig` field too, worded to match `docs/configuration.md`
 - Function docstrings only where the name and type hints don't say enough; no version history in comments
 - `ruff check` enforces the Python rules; ESLint (`jsdoc/require-jsdoc`) enforces the TypeScript ones in `src/infra`
+- `python src/scripts/type_check.py` runs mypy (`mypy.ini`) on every Lambda and the shared utils, one folder at a time; fix a type error rather than silencing it, and give `# type: ignore[code]` a comment saying why when it's the stubs that are wrong
 
 ### Tests
 - Lambda tests are **co-located** — each Lambda has a `tests/test_handler.py` alongside its `src/`

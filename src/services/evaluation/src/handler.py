@@ -41,10 +41,15 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import boto3
 from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
+
+if TYPE_CHECKING:
+    # Type stubs only, installed from requirements-dev.txt, not in the Lambda
+    from mypy_boto3_cloudwatch.type_defs import DimensionTypeDef, MetricDatumTypeDef
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
@@ -420,9 +425,9 @@ def publish_scores(use_case_id: str, scores: dict[str, float], timestamp: str) -
     environment series with Minimum: the lowest use case that night counts.
     """
     cw = boto3.client("cloudwatch")
-    environment = {"Name": "Environment", "Value": os.environ.get("ENVIRONMENT", "dev")}
+    environment: DimensionTypeDef = {"Name": "Environment", "Value": os.environ.get("ENVIRONMENT", "dev")}
     for metric_name, value in scores.items():
-        datum = {
+        datum: MetricDatumTypeDef = {
             "MetricName": metric_name.replace("_", " ").title().replace(" ", ""),
             "Value":      value,
             "Unit":       "None",

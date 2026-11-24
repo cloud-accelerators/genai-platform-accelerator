@@ -143,3 +143,12 @@ def test_a_search_compares_only_with_the_same_models_chunks_or_untagged_ones(sto
         {"term": {"embeddingModel": "amazon.titan-embed-text-v2:0"}},
         {"bool": {"must_not": {"exists": {"field": "embeddingModel"}}}},
     ]}}
+
+
+def test_a_request_without_aws_credentials_says_so(monkeypatch):
+    import utils
+    session = MagicMock()
+    session.get_credentials.return_value = None
+    monkeypatch.setattr(utils.boto3, "Session", lambda: session)
+    with pytest.raises(RuntimeError, match="No AWS credentials"):
+        utils.OpenSearchVectorStore()._request("GET", "/hr-assistant")

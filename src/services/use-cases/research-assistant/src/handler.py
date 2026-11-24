@@ -17,6 +17,7 @@ and adapt the system prompt and tools for your domain.
 import json
 import os
 import sys
+from typing import cast
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
@@ -25,6 +26,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from strands import Agent, tool
 from strands.models import BedrockModel
+from strands.types.content import Message
 from utils import get_lambda_client, history_messages, knowledge_index, logger, metrics, tracer, with_privacy_note
 
 INBOUND_RAG_FN  = os.environ["INBOUND_RAG_FN"]
@@ -119,7 +121,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             system_prompt=with_privacy_note(SYSTEM_PROMPT),
             tools=[search_knowledge_base],
             # The conversation so far, so a follow-up question keeps its context
-            messages=history_messages(event.get("conversationHistory")),
+            messages=cast("list[Message]", history_messages(event.get("conversationHistory"))),
         )
 
         response = agent(query)

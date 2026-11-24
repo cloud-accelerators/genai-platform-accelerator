@@ -69,13 +69,13 @@ class _ProfileReader:
 
         try:
             if not self.session_token:
-                resp = _appconfig.start_configuration_session(
+                session = _appconfig.start_configuration_session(
                     ApplicationIdentifier=app_id,
                     EnvironmentIdentifier=env_id,
                     ConfigurationProfileIdentifier=profile_id,
                     RequiredMinimumPollIntervalInSeconds=_POLL_INTERVAL_SECS,
                 )
-                self.session_token = resp["InitialConfigurationToken"]
+                self.session_token = session["InitialConfigurationToken"]
 
             resp = _appconfig.get_latest_configuration(ConfigurationToken=self.session_token)
             self.session_token = resp["NextPollConfigurationToken"]

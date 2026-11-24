@@ -329,7 +329,8 @@ def chunk_semantic(text: str, max_chunk_words: int = CHUNK_SIZE) -> list[str]:
     are force-split at word boundaries as a fallback.
     """
     sentences = re.split(r'(?<=[.!?])\s+', text.strip())
-    chunks, current, current_words = [], [], 0
+    chunks, current_words = [], 0
+    current: list[str] = []
 
     for sent in sentences:
         sent_words = len(sent.split())

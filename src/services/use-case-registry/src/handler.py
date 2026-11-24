@@ -90,6 +90,7 @@ import sys
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 import boto3
@@ -543,7 +544,8 @@ _choices_cache: dict = {"at": 0.0, "value": None}
 
 
 def _client(service: str):
-    return boto3.client(service, region_name=os.environ.get("AWS_REGION", "eu-west-1"))
+    # service is a variable, so the boto3 type stubs can't tell which client this is
+    return boto3.client(service, region_name=os.environ.get("AWS_REGION", "eu-west-1"))  # type: ignore[call-overload]
 
 
 def _pages(call, items_key: str, token_key: str = "nextToken", **kwargs) -> list:
@@ -967,7 +969,7 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
     logger.info("use_case_updated", extra=dict(use_case_id=use_case_id, caller=caller,
                                                fields=[f for f in updatable if f in body],
                                                removed=[f for f in updatable if f in removed]))
-    result = {"useCaseId": use_case_id, "updatedAt": now, "updatedBy": caller}
+    result: dict[str, Any] = {"useCaseId": use_case_id, "updatedAt": now, "updatedBy": caller}
     move = _start_index_move(use_case_id, before, body)
     if move:
         result["indexMove"] = move
@@ -976,7 +978,8 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
 
 def _all_use_cases() -> list[dict]:
     """Every registered use case, active or deregistered, without the deletion records beside them."""
-    table, kwargs, found = _table(), {}, []
+    table, found = _table(), []
+    kwargs: dict[str, Any] = {}
     while True:
         page = table.scan(**kwargs)
         found += [i for i in page.get("Items", []) if not str(i.get("useCaseId", "")).startswith(DELETION_PREFIX)]

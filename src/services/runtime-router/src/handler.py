@@ -443,7 +443,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             session_id = ConversationStore.new_session_id()
             ConversationStore(session_id).claim(user_id, use_case_id, query)
 
-        if flags["enableConversationMemory"]:
+        # session_id is always set here: the client's, or a new one from just above
+        if flags["enableConversationMemory"] and session_id:
             conv_store = ConversationStore(
                 session_id=session_id,
                 max_turns=flags["maxConversationTurns"],

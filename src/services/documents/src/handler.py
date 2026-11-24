@@ -149,7 +149,7 @@ def _status(record: dict | None, obj: dict) -> str:
     it did is matched by time instead.
     """
     # Otherwise the record is for an earlier upload
-    return record.get("status", "QUEUED") if _is_current(record, obj) else "QUEUED"
+    return record.get("status", "QUEUED") if record and _is_current(record, obj) else "QUEUED"
 
 
 def _is_current(record: dict | None, obj: dict) -> bool:
@@ -171,7 +171,7 @@ def _ingestion_records(keys: list[str]) -> dict[str, dict]:
     records: dict[str, dict] = {}
     ids = list(by_id)
     for i in range(0, len(ids), 100):   # BatchGetItem's limit
-        request = {table: {"Keys": [{"documentId": d} for d in ids[i:i + 100]]}}
+        request: dict | None = {table: {"Keys": [{"documentId": d} for d in ids[i:i + 100]]}}
         while request:
             resp = dynamodb.batch_get_item(RequestItems=request)
             for item in resp.get("Responses", {}).get(table, []):
@@ -206,7 +206,7 @@ def list_documents(use_case_id: str, use_case: dict, token: str | None) -> dict:
             "errorMessage":  (record or {}).get("errorMessage"),
             # Who asked for the upload URL, which ingestion copies from the
             # object's metadata; None for a file copied into the bucket directly
-            "uploadedBy":    record.get("uploadedBy") if _is_current(record, obj) else None,
+            "uploadedBy":    record.get("uploadedBy") if record and _is_current(record, obj) else None,
         })
     return {"documents": documents,
             "nextToken": _encode_token(resp.get("NextContinuationToken")),
@@ -248,8 +248,8 @@ def upload_url(use_case_id: str, use_case: dict, body: dict, event: dict) -> dic
     name, size = body.get("fileName"), body.get("size")
     content_type = body.get("contentType") or "application/octet-stream"
     problem = _name_problem(name, vector_store_backend(use_case))
-    if problem:
-        return error(problem, 400)
+    if problem or not isinstance(name, str):
+        return error(problem or "fileName is required", 400)
     if isinstance(size, bool) or not isinstance(size, int) or not 0 < size <= MAX_UPLOAD_BYTES:
         return error(f"size must be the file's size in bytes, from 1 to {MAX_UPLOAD_BYTES} (50 MB)", 400)
     if not isinstance(content_type, str) or len(content_type) > 200:

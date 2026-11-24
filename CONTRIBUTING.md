@@ -11,7 +11,7 @@ Thank you for your interest in contributing. This document covers branching, com
 # so always from the repository root (npm ci in a sub-folder removes the others)
 npm ci
 
-# Install Python dev dependencies (pytest, ruff, bandit, pip-audit)
+# Install Python dev dependencies (pytest, ruff, mypy, bandit, pip-audit)
 pip install -r requirements-dev.txt
 
 # Install the pre-push hook (once per clone)
@@ -132,8 +132,9 @@ cd src/infra && npx tsc --noEmit
 # 2. TypeScript lint (ESLint)
 cd src/infra && npm run lint
 
-# 3. Python lint
+# 3. Python lint and type check (mypy, settings in mypy.ini)
 ruff check src/
+python src/scripts/type_check.py
 
 # 4. Python unit tests (Lambdas, then the scripts)
 cd src/services && pytest . -v --tb=short
@@ -214,6 +215,7 @@ fi
 (cd src/infra && npm run lint --silent)
 ruff check src/
 pip install -q -r requirements-dev.txt
+python src/scripts/type_check.py
 (cd src/services && pytest . -q --tb=short)
 pytest src/scripts/tests -q --tb=short -p no:cacheprovider
 (cd src/infra && npm test --silent)
@@ -275,7 +277,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 
 | Job | What it does |
 |---|---|
-| `lint` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` |
+| `lint` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` + `python src/scripts/type_check.py` (mypy) |
 | `test` | `pytest src/services/` and `pytest src/scripts/tests/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
 | `security` | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit`, plus [Semgrep](https://semgrep.dev) (static analysis of the TypeScript and Python) and [gitleaks](https://github.com/gitleaks/gitleaks) (secrets committed by mistake) |
 | `synth` | `cdk synth --context env=ci` against the example config, with [cdk-nag](https://github.com/cdklabs/cdk-nag) `AwsSolutionsChecks` applied — any unsuppressed finding fails the job |

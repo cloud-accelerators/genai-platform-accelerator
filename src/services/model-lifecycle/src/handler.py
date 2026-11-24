@@ -39,6 +39,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -142,7 +143,7 @@ def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None
     flags = flags or {}
     used: dict[str, list[str]] = {}
 
-    def add(model_id: str, setting: str) -> None:
+    def add(model_id: str | None, setting: str) -> None:
         if isinstance(model_id, str) and model_id and setting not in used.get(model_id, []):
             used.setdefault(model_id, []).append(setting)
 
@@ -390,7 +391,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         if found:
             days = [c["daysLeft"] for c in found if "daysLeft" in c]
             router = is_prompt_router(configured_id)
-            problem = {**entry, "checks": found,
+            problem: dict[str, Any] = {**entry, "checks": found,
                        "status": "NOT_FOUND" if any(c["status"] == "NOT_FOUND" for c in found) else "LEGACY",
                        "due": any(is_due(c, router) for c in found)}
             if days:
@@ -398,9 +399,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             problems.append(problem)
 
     metrics.add_metric("ModelsRetiring", MetricUnit.Count, len(problems))
-    days = [p["daysLeft"] for p in problems if "daysLeft" in p]
-    if days:
-        metrics.add_metric("ModelDaysToEndOfLife", MetricUnit.Count, min(days))
+    days_left = [int(p["daysLeft"]) for p in problems if "daysLeft" in p]
+    if days_left:
+        metrics.add_metric("ModelDaysToEndOfLife", MetricUnit.Count, min(days_left))
 
     due = [p for p in problems if p["due"]]
     emailed = False

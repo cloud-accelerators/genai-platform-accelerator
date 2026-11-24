@@ -42,6 +42,7 @@ fi
 (cd src/infra && npm run lint --silent)
 ruff check src/
 pip install -q -r requirements-dev.txt
+python src/scripts/type_check.py
 (cd src/services && pytest . -q --tb=short)
 pytest src/scripts/tests -q --tb=short -p no:cacheprovider
 (cd src/infra && npm test --silent)
