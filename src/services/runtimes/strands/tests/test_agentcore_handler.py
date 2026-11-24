@@ -2,7 +2,7 @@
 Tests for services/runtimes/strands/src/agentcore_handler.py
 
 Covers: MCP helper functions, /ping, /invocations happy path and error handling.
-External dependencies (boto3, strands.Agent, MCPClient, sse_client) are patched
+External dependencies (boto3, strands.Agent, MCPClient and its transports) are patched
 so no real AWS or MCP calls are made.
 """
 import ast
@@ -57,28 +57,34 @@ def test_client(handler_mod):
         with TestClient(handler_mod.app) as client:
             yield client
 
+def _static_source(handler_mod, tools: list):
+    """A tool source that already has its tools and won't read them again during the test."""
+    source = handler_mod._ToolSource("mcp_server", "server=test", MagicMock())
+    source.tools, source.listed_at = tools, float("inf")
+    return source
+
+
 # ── _resolve_headers ─────────────────────────────────────────────────────────
 
 class TestResolveHeaders:
+    @pytest.fixture(autouse=True)
+    def _secrets(self, handler_mod, monkeypatch):
+        self.secrets = MagicMock()
+        self.secrets.get_secret_value.return_value = {"SecretString": "super-secret"}
+        monkeypatch.setattr(handler_mod, "_secrets_client", self.secrets)
+
     def test_literal_values_pass_through(self, handler_mod):
-        result = handler_mod._resolve_headers({"X-Custom": "literal-value"})
-        assert result == {"X-Custom": "literal-value"}
+        assert handler_mod._resolve_headers({"X-Custom": "literal-value"}) == {"X-Custom": "literal-value"}
 
-    def test_env_var_reference_is_expanded(self, handler_mod, monkeypatch):
-        monkeypatch.setenv("MY_SECRET", "super-secret")
-        result = handler_mod._resolve_headers({"Authorization": "${MY_SECRET}"})
-        assert result == {"Authorization": "super-secret"}
+    def test_a_secret_reference_is_read_from_secrets_manager(self, handler_mod):
+        result = handler_mod._resolve_headers({"x-api-key": {"secret": "my-mcp-key"}})
+        assert result == {"x-api-key": "super-secret"}
+        self.secrets.get_secret_value.assert_called_once_with(SecretId="my-mcp-key")
 
-    def test_missing_env_var_gives_empty_string(self, handler_mod):
-        os.environ.pop("DEFINITELY_NOT_SET", None)
-        result = handler_mod._resolve_headers({"X-Key": "${DEFINITELY_NOT_SET}"})
-        assert result == {"X-Key": ""}
-
-    def test_partial_substitution_is_not_expanded(self, handler_mod, monkeypatch):
-        monkeypatch.setenv("VAR", "value")
-        # Not a full-string ${VAR} match — should pass through unchanged
-        result = handler_mod._resolve_headers({"X-Key": "prefix-${VAR}"})
-        assert result == {"X-Key": "prefix-${VAR}"}
+    def test_an_env_var_reference_is_sent_as_it_is(self, handler_mod, monkeypatch):
+        # ${VAR} expansion is gone: the container's environment can't be set from config
+        monkeypatch.setenv("MY_SECRET", "value")
+        assert handler_mod._resolve_headers({"X-Key": "${MY_SECRET}"}) == {"X-Key": "${MY_SECRET}"}
 
 # ── _parse_mcp_servers ───────────────────────────────────────────────────────
 
@@ -88,7 +94,7 @@ class TestParseMcpServers:
         assert handler_mod._parse_mcp_servers() == []
 
     def test_valid_json(self, handler_mod, monkeypatch):
-        cfg = [{"name": "s1", "url": "http://s1/sse"}]
+        cfg = [{"name": "s1", "url": "http://s1/mcp"}]
         monkeypatch.setenv("MCP_SERVERS", json.dumps(cfg))
         assert handler_mod._parse_mcp_servers() == cfg
 
@@ -96,51 +102,105 @@ class TestParseMcpServers:
         monkeypatch.setenv("MCP_SERVERS", "not-json{")
         assert handler_mod._parse_mcp_servers() == []
 
-# ── _connect_mcp_servers ─────────────────────────────────────────────────────
+# ── MCP servers ──────────────────────────────────────────────────────────────
 
-class TestConnectMcpServers:
+class TestMcpServers:
+    @pytest.fixture(autouse=True)
+    def _clean(self, handler_mod, monkeypatch):
+        handler_mod._mcp_servers.clear()
+        self.now = [1000.0]
+        monkeypatch.setattr(handler_mod.time, "monotonic", lambda: self.now[0])
+        yield
+        handler_mod._mcp_servers.clear()
+
+    def _connect(self, handler_mod, monkeypatch, servers, client):
+        monkeypatch.setenv("MCP_SERVERS", json.dumps(servers))
+        with patch("src.agentcore_handler.MCPClient", return_value=client) as mcp_client, \
+             patch("src.agentcore_handler.sse_client") as sse, \
+             patch("src.agentcore_handler.streamable_http_client") as http, \
+             patch("src.agentcore_handler.create_mcp_http_client") as http_client:
+            handler_mod._connect_mcp_servers()
+            # Open the transport the way MCPClient would, to see which one was chosen
+            for call in mcp_client.call_args_list:
+                call.args[0]()
+        return sse, http, http_client
+
     def test_no_servers_is_noop(self, handler_mod, monkeypatch):
         monkeypatch.setenv("MCP_SERVERS", "[]")
-        handler_mod._mcp_tools.clear()
-        handler_mod._active_mcp_clients.clear()
         handler_mod._connect_mcp_servers()
-        assert handler_mod._mcp_tools == {}
-        assert handler_mod._active_mcp_clients == []
+        assert handler_mod._mcp_servers == {}
 
-    def test_successful_connection_populates_tools(self, handler_mod, monkeypatch):
-        cfg = [{"name": "test-srv", "url": "http://mcp-test/sse"}]
-        monkeypatch.setenv("MCP_SERVERS", json.dumps(cfg))
+    def test_connects_over_streamable_http_by_default(self, handler_mod, monkeypatch):
+        tool = MagicMock()
+        client = MagicMock()
+        client.list_tools_sync.return_value = _Page([tool])
+        sse, http, http_client = self._connect(handler_mod, monkeypatch,
+                                               [{"name": "rates", "url": "https://rates/mcp",
+                                                 "headers": {"x-api-key": "k"}}], client)
+        assert handler_mod._mcp_tools("rates") == [tool]
+        assert client.__enter__.called
+        http.assert_called_once()
+        assert http.call_args.args[0] == "https://rates/mcp"
+        http_client.assert_called_once_with(headers={"x-api-key": "k"})
+        sse.assert_not_called()
 
-        mock_tool = MagicMock()
-        mock_client = MagicMock()
-        mock_client.list_tools_sync.return_value = [mock_tool]
+    def test_connects_over_sse_when_asked(self, handler_mod, monkeypatch):
+        client = MagicMock()
+        client.list_tools_sync.return_value = _Page([])
+        sse, http, _ = self._connect(handler_mod, monkeypatch,
+                                     [{"name": "old", "url": "https://old/sse", "transport": "sse"}], client)
+        sse.assert_called_once_with("https://old/sse", headers={})
+        http.assert_not_called()
 
-        handler_mod._mcp_tools.clear()
-        handler_mod._active_mcp_clients.clear()
+    def test_a_server_with_no_url_is_skipped(self, handler_mod, monkeypatch):
+        self._connect(handler_mod, monkeypatch, [{"name": "broken"}], MagicMock())
+        assert handler_mod._mcp_servers == {}
 
-        with patch("src.agentcore_handler.MCPClient", return_value=mock_client), \
-             patch("src.agentcore_handler.sse_client"):
+    def test_failed_connection_does_not_abort_startup_and_is_retried(self, handler_mod, monkeypatch):
+        tool = MagicMock()
+        bad, good = MagicMock(), MagicMock()
+        bad.__enter__.side_effect = ConnectionRefusedError("unreachable")
+        good.list_tools_sync.return_value = _Page([tool])
+        monkeypatch.setenv("MCP_SERVERS", json.dumps([{"name": "rates", "url": "https://rates/mcp"}]))
+        with patch("src.agentcore_handler.MCPClient", side_effect=[bad, good]):
+            handler_mod._connect_mcp_servers()                  # doesn't raise
+            assert handler_mod._mcp_tools("rates") == []        # too soon to try again
+            self.now[0] += handler_mod._TOOLS_RETRY_SECONDS
+            assert handler_mod._mcp_tools("rates") == [tool]
+
+    def test_tools_are_read_again_every_five_minutes(self, handler_mod, monkeypatch):
+        old, new = MagicMock(), MagicMock()
+        client = MagicMock()
+        client.list_tools_sync.side_effect = [_Page([old]), _Page([new])]
+        monkeypatch.setenv("MCP_SERVERS", json.dumps([{"name": "rates", "url": "https://rates/mcp"}]))
+        with patch("src.agentcore_handler.MCPClient", return_value=client):
             handler_mod._connect_mcp_servers()
+            self.now[0] += handler_mod._TOOLS_REFRESH_SECONDS - 1
+            assert handler_mod._mcp_tools("rates") == [old]
+            self.now[0] += 1
+            assert handler_mod._mcp_tools("rates") == [new]
+        assert client.__enter__.call_count == 1
 
-        assert handler_mod._mcp_tools == {"test-srv": [mock_tool]}
-        assert mock_client.__enter__.called
-
-    def test_failed_connection_does_not_abort_startup(self, handler_mod, monkeypatch):
-        cfg = [{"name": "bad-srv", "url": "http://bad/sse"}]
-        monkeypatch.setenv("MCP_SERVERS", json.dumps(cfg))
-
-        bad_client = MagicMock()
-        bad_client.__enter__.side_effect = ConnectionRefusedError("unreachable")
-
-        handler_mod._mcp_tools.clear()
-        handler_mod._active_mcp_clients.clear()
-
-        with patch("src.agentcore_handler.MCPClient", return_value=bad_client), \
-             patch("src.agentcore_handler.sse_client"):
-            # Should not raise
+    def test_secret_headers_are_read_again_on_reconnecting(self, handler_mod, monkeypatch):
+        secrets = MagicMock()
+        secrets.get_secret_value.side_effect = [{"SecretString": "old"}, {"SecretString": "rotated"}]
+        monkeypatch.setattr(handler_mod, "_secrets_client", secrets)
+        broken, working = MagicMock(), MagicMock()
+        broken.list_tools_sync.side_effect = ConnectionError("401")
+        working.list_tools_sync.return_value = _Page([MagicMock()])
+        monkeypatch.setenv("MCP_SERVERS", json.dumps(
+            [{"name": "rates", "url": "https://rates/mcp", "headers": {"x-api-key": {"secret": "k"}}}]))
+        with patch("src.agentcore_handler.MCPClient", side_effect=[broken, working]), \
+             patch("src.agentcore_handler.create_mcp_http_client"), \
+             patch("src.agentcore_handler.streamable_http_client"):
             handler_mod._connect_mcp_servers()
+            self.now[0] += handler_mod._TOOLS_RETRY_SECONDS
+            handler_mod._mcp_tools("rates")
+        assert secrets.get_secret_value.call_count == 2
+        broken.__exit__.assert_called_once()
 
-        assert handler_mod._mcp_tools == {}
+    def test_an_unknown_server_has_no_tools(self, handler_mod):
+        assert handler_mod._mcp_tools("nope") == []
 
 # ── AgentCore Gateway ────────────────────────────────────────────────────────
 
@@ -158,7 +218,7 @@ class TestGatewayTools:
     def _clean(self, handler_mod, monkeypatch):
         monkeypatch.setenv("AGENTCORE_GATEWAY_ID", "tools-abc123")
         monkeypatch.setenv("AWS_REGION", "eu-west-2")
-        handler_mod._gateway.update(client=None, tools=[], listed_at=None)
+        handler_mod._gateway_source = None
         self.now = [1000.0]
         monkeypatch.setattr(handler_mod.time, "monotonic", lambda: self.now[0])
 
@@ -175,7 +235,7 @@ class TestGatewayTools:
         client.list_tools_sync.side_effect = [_Page([one, two], "next"), _Page([three])]
         with patch("src.agentcore_handler.MCPClient", return_value=client):
             handler_mod._connect_gateway()
-        assert handler_mod._gateway["tools"] == [one, two, three]
+        assert handler_mod._gateway_source.tools == [one, two, three]
         assert client.list_tools_sync.call_args_list[1].kwargs["pagination_token"] == "next"
 
     def test_connection_log_names_the_tools(self, handler_mod, caplog):
@@ -185,7 +245,8 @@ class TestGatewayTools:
         client.list_tools_sync.return_value = _Page([hours, search])
         with patch("src.agentcore_handler.MCPClient", return_value=client), caplog.at_level("INFO"):
             handler_mod._connect_gateway()
-        assert "tool_count=2 tools=hr___get_office_hours,x_search" in caplog.text
+        assert "gateway_connected gateway_id=tools-abc123 tool_count=2 tools=hr___get_office_hours,x_search" \
+            in caplog.text
 
     def test_tools_missing_at_startup_are_read_again_soon(self, handler_mod):
         # The Gateway's targets can still be starting when the container starts
@@ -195,7 +256,7 @@ class TestGatewayTools:
         with patch("src.agentcore_handler.MCPClient", return_value=client):
             handler_mod._connect_gateway()
             assert handler_mod._gateway_tools() == []          # too soon to try again
-            self.now[0] += handler_mod._GATEWAY_RETRY_SECONDS
+            self.now[0] += handler_mod._TOOLS_RETRY_SECONDS
             assert handler_mod._gateway_tools() == [tool]
 
     def test_tools_are_read_again_every_five_minutes(self, handler_mod):
@@ -204,7 +265,7 @@ class TestGatewayTools:
         client.list_tools_sync.side_effect = [_Page([old]), _Page([new])]
         with patch("src.agentcore_handler.MCPClient", return_value=client):
             handler_mod._connect_gateway()
-            self.now[0] += handler_mod._GATEWAY_REFRESH_SECONDS - 1
+            self.now[0] += handler_mod._TOOLS_REFRESH_SECONDS - 1
             assert handler_mod._gateway_tools() == [old]
             self.now[0] += 1
             assert handler_mod._gateway_tools() == [new]
@@ -217,9 +278,9 @@ class TestGatewayTools:
         working.list_tools_sync.return_value = _Page([tool])
         with patch("src.agentcore_handler.MCPClient", side_effect=[broken, working]):
             handler_mod._connect_gateway()                       # doesn't raise
-            assert handler_mod._gateway["client"] is None
+            assert handler_mod._gateway_source.client is None
             broken.__exit__.assert_called_once()
-            self.now[0] += handler_mod._GATEWAY_RETRY_SECONDS
+            self.now[0] += handler_mod._TOOLS_RETRY_SECONDS
             assert handler_mod._gateway_tools() == [tool]
 
     def test_gateway_url(self, handler_mod):
@@ -229,22 +290,23 @@ class TestGatewayTools:
     def test_agent_gets_the_gateway_tools_alongside_the_mcp_servers(self, handler_mod):
         from fastapi.testclient import TestClient
         server_tool, gateway_tool = MagicMock(), MagicMock()
-        handler_mod._mcp_tools["srv"] = [server_tool]
         result = MagicMock()
         result.__str__ = lambda self: "ok"
         result.metrics.accumulated_usage = {"inputTokens": 1, "outputTokens": 1}
 
-        def refresh():   # stands in for reading the Gateway, with no network call
-            handler_mod._gateway.update(tools=[gateway_tool], listed_at=self.now[0])
+        def connect():   # stands in for reading the Gateway, with no network call
+            handler_mod._gateway_source = _static_source(handler_mod, [gateway_tool])
 
-        with patch("src.agentcore_handler._refresh_gateway_tools", side_effect=refresh), \
+        with patch("src.agentcore_handler._connect_gateway", side_effect=connect), \
+             patch("src.agentcore_handler._connect_mcp_servers"), \
              patch("src.agentcore_handler.Agent") as MockAgent, \
              patch("src.agentcore_handler.BedrockModel"), \
              TestClient(handler_mod.app) as client:
+            handler_mod._mcp_servers["srv"] = _static_source(handler_mod, [server_tool])
             MockAgent.return_value.return_value = result
             client.post("/invocations", json={"query": "test"})
             tools = MockAgent.call_args.kwargs["tools"]
-        handler_mod._mcp_tools.clear()
+        handler_mod._mcp_servers.clear()
         assert tools[1:] == [server_tool, gateway_tool]
 
 
@@ -312,8 +374,8 @@ class TestInvocations:
 
     def test_mcp_tools_injected_into_agent(self, handler_mod, test_client):
         mock_mcp_tool = MagicMock()
-        handler_mod._mcp_tools.clear()
-        handler_mod._mcp_tools["srv"] = [mock_mcp_tool]
+        handler_mod._mcp_servers.clear()
+        handler_mod._mcp_servers["srv"] = _static_source(handler_mod, [mock_mcp_tool])
 
         mock_result = self._make_result()
         with patch("src.agentcore_handler.Agent") as MockAgent, \
@@ -325,7 +387,7 @@ class TestInvocations:
             # search_knowledge_base + the MCP tool must both be present
             assert len(kwargs.get("tools", [])) == 2
 
-        handler_mod._mcp_tools.clear()
+        handler_mod._mcp_servers.clear()
 
     def test_guardrail_forwarded_with_the_strands_parameter_names(self, handler_mod, test_client):
         mock_result = self._make_result()
@@ -547,11 +609,12 @@ class TestAllowedTools:
 
     @pytest.fixture(autouse=True)
     def _sources(self, handler_mod, monkeypatch):
-        handler_mod._mcp_tools.clear()
-        handler_mod._mcp_tools.update({"jira": [self.JIRA], "wiki": [self.WIKI]})
+        handler_mod._mcp_servers.clear()
+        handler_mod._mcp_servers.update({"jira": _static_source(handler_mod, [self.JIRA]),
+                                         "wiki": _static_source(handler_mod, [self.WIKI])})
         monkeypatch.setattr(handler_mod, "_gateway_tools", lambda: [self.HOURS, self.HR])
         yield
-        handler_mod._mcp_tools.clear()
+        handler_mod._mcp_servers.clear()
 
     def _names(self, handler_mod, allowed) -> list[str]:
         cfg = {} if allowed is None else {"allowedTools": allowed}

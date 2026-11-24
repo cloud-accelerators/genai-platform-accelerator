@@ -5,6 +5,7 @@ import { AcceleratorConfig, managedAgentSettings, PROMPT_ROUTER_PREFIX } from ".
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { FoundationOutputs } from "./foundation";
+import { EXAMPLE_MCP_SERVER_NAME } from "./example-tools";
 import { OrchestrationOutputs } from "./orchestration";
 import {
   AcceleratorPrompt,
@@ -356,6 +357,45 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         ].join(" "),
         allowedTools: props.config.agentcoreGatewayId ? ["gateway:office-hours"] : [],
         registryTable: fo.useCaseRegistryTable,
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Example 9 — Travel and Expenses Assistant (strands with an MCP server)
+    //
+    // An agent in the shared AgentCore container that combines the sample travel
+    // and expenses policy with the rates from an MCP server: the daily allowance
+    // for a city, conversion to pounds and mileage rates. It uses the ExampleTools
+    // stack's mock MCP server, so it's left out unless mcpServers has an entry
+    // named "expenses-rates" (that stack's ExampleMcpServerConfig output). The
+    // judge is off, since the figures come from tools rather than the documents,
+    // and so is the cache, since rates change.
+    // ─────────────────────────────────────────────────────────────────────────
+    if ((props.config.mcpServers ?? []).some((server) => server.name === EXAMPLE_MCP_SERVER_NAME)) {
+      new StrandsUseCase(this, "ExpensesAssistant", {
+        useCaseId:   "expenses-assistant",
+        displayName: "Travel and Expenses Assistant",
+        description: "Answers travel and expenses questions from the policy, with current allowances and rates",
+        allowedGroups: ["*"],
+        suggestedQuestions: [
+          "I'm going to Lisbon for 3 days. What daily allowance can I claim, in pounds?",
+          "How much can I claim for a 120-mile round trip in my own car?",
+          "Can I fly business class to New York?",
+        ],
+        category:    "Finance",
+        systemPrompt: [
+          "You are the travel and expenses assistant.",
+          "Search the knowledge base for the travel and expenses policy before answering, and follow it, citing it.",
+          "Get allowances, currency conversions and mileage rates only from your tools, never from memory,",
+          "and show how you worked out any amount. Give amounts to claim in pounds, as the policy requires.",
+          "If the policy doesn't cover a question, say so and suggest asking the finance team.",
+        ].join(" "),
+        allowedTools: [`mcp:${EXAMPLE_MCP_SERVER_NAME}`],
+        enableLlmJudge:      false,
+        enableSemanticCache: false,
+
+        registryTable: fo.useCaseRegistryTable,
+        sharedEnv:     oo.sharedEnv,
       });
     }
   }

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -274,6 +274,38 @@ describe('checkGatewaySettings', () => {
     expect(() => checkGatewaySettings({ mcpServers: [server('jira'), server('wiki')] })).not.toThrow();
     expect(() => checkGatewaySettings({ mcpServers: [server('jira'), server('jira')] })).toThrow(/named "jira"/);
     expect(() => checkGatewaySettings({ mcpServers: [server('')] })).toThrow(/needs a name/);
+  });
+
+  const one = (extra: object) => ({ mcpServers: [{ name: 'rates', url: 'https://rates.example.com/mcp', ...extra }] as any });
+
+  it('accepts either transport, and refuses another', () => {
+    expect(() => checkGatewaySettings(one({ transport: 'streamable-http' }))).not.toThrow();
+    expect(() => checkGatewaySettings(one({ transport: 'sse' }))).not.toThrow();
+    expect(() => checkGatewaySettings(one({ transport: 'websocket' }))).toThrow(/use one of streamable-http, sse/);
+  });
+
+  it('refuses a server without an http(s) url', () => {
+    expect(() => checkGatewaySettings(one({ url: '' }))).toThrow(/needs a url/);
+    expect(() => checkGatewaySettings(one({ url: 'rates.example.com' }))).toThrow(/needs a url/);
+  });
+
+  it('accepts text and secret headers, and refuses ${ENV_VAR}, which the container could never expand', () => {
+    expect(() => checkGatewaySettings(one({ headers: { 'x-team': 'finance', 'x-api-key': { secret: 'k' } } })))
+      .not.toThrow();
+    expect(() => checkGatewaySettings(one({ headers: { Authorization: '${API_KEY}' } })))
+      .toThrow(/Secrets Manager secret/);
+    expect(() => checkGatewaySettings(one({ headers: { 'x-api-key': { secret: '' } } }))).toThrow(/must be text or/);
+    expect(() => checkGatewaySettings(one({ headers: { 'x-api-key': { name: 'k' } } }))).toThrow(/must be text or/);
+  });
+});
+
+describe('mcpHeaderSecrets', () => {
+  it('lists each secret named in any server\'s headers once', () => {
+    expect(mcpHeaderSecrets({})).toEqual([]);
+    expect(mcpHeaderSecrets({ mcpServers: [
+      { name: 'a', url: 'https://a/mcp', headers: { 'x-api-key': { secret: 'k1' }, 'x-team': 'x' } },
+      { name: 'b', url: 'https://b/mcp', headers: { 'x-api-key': { secret: 'k1' }, 'x-other': { secret: 'k2' } } },
+    ] })).toEqual(['k1', 'k2']);
   });
 });
 

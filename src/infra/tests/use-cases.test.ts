@@ -207,6 +207,28 @@ describe('AcceleratorUseCasesStack', () => {
     });
   });
 
+  describe('Travel and expenses assistant (strands with an MCP server)', () => {
+    const withServer = () => build({ ...mockConfig, mcpServers: [{ name: 'expenses-rates',
+      url: 'https://abc.lambda-url.eu-west-1.on.aws/', headers: { 'x-api-key': { secret: 'k' } } }] });
+    const create = (t: Template) => JSON.stringify(Object.entries(
+      t.findResources('Custom::AcceleratorUseCaseRegistry'),
+    ).find(([id]) => id.startsWith('ExpensesAssistant'))![1].Properties.Create);
+
+    it('is left out unless mcpServers has the example server', () => {
+      expect(Object.keys(template.findResources('Custom::AcceleratorUseCaseRegistry'))
+        .some((id) => id.startsWith('ExpensesAssistant'))).toBe(false);
+    });
+
+    it('runs in the shared container on its own documents, with only the example server\'s tools', () => {
+      const record = create(withServer());
+      expect(record).toMatch(/runtime\\?":\{\\?"S\\?":\\?"strands/);
+      expect(record).toMatch(/knowledgeIndexName\\?":\{\\?"S\\?":\\?"expenses-assistant/);
+      expect(record).toContain('mcp:expenses-rates');
+      expect(record).toMatch(/enableLlmJudge\\?":\{\\?"BOOL\\?":false/);
+      expect(record).not.toContain('strandsAgentFunctionName');
+    });
+  });
+
   describe('General assistant (shared AgentCore container, judge off)', () => {
     const create = (prefix: string) => JSON.stringify(Object.entries(
       template.findResources('Custom::AcceleratorUseCaseRegistry'),

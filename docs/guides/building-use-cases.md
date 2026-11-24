@@ -228,7 +228,7 @@ Otherwise, turn the judge off or use `coherence` ([which settings to use](#which
 
 Two sources of tools, set in `env.<env>.json`:
 
-- **`mcpServers[]`** — direct MCP connections; a CDK redeploy is needed to add or change tools
+- **`mcpServers[]`** — direct connections to MCP servers, with keys from Secrets Manager; adding or changing a server needs a CDK redeploy, while tools a server adds reach agents within 5 minutes ([connecting an MCP server](connecting-an-mcp-server.md))
 - **AgentCore Gateway** (`agentcoreGatewayId`) — your APIs and MCP servers as tools at one endpoint, signed in with the runtime's role; tools change in the Gateway with no CDK deploy. The two are used together ([using a Gateway](../architecture/agentcore.md#using-a-gateway)).
 
 Each agent gets only the tools its `allowedTools` names, and it's required for an agent in the shared container: `"gateway:<target name>"` for all of a Gateway target's tools, `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]` for none. The knowledge base search is always available. The admin console lists the deployment's targets and servers to choose from ([tools per use case](../security.md#tools-per-use-case)).

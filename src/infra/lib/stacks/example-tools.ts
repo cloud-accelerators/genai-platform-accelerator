@@ -2,6 +2,7 @@ import * as cdk from "aws-cdk-lib";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
@@ -19,15 +20,24 @@ interface Props extends cdk.StackProps {
   foundationOutputs: FoundationOutputs;
 }
 
+/** The name the example MCP server is given in `mcpServers`, which the `expenses-assistant` example looks for. */
+export const EXAMPLE_MCP_SERVER_NAME = "expenses-rates";
+
 /**
- * An example AgentCore Gateway with one Lambda tool, `get_office_hours`, for dev
- * and test deployments. Skip it in production.
+ * Example tools for dev and test deployments; skip this stack in production:
  *
- * The platform never creates a Gateway itself: every deployment uses one through
- * `agentcoreGatewayId`. Deploy this stack before Orchestration and set
- * `agentcoreGatewayId` to its `ExampleGatewayId` output, and agents get the tool
- * exactly as they'd get one from your own Gateway. The `it-service-desk` example
- * use case and the system tests use it.
+ * - An AgentCore Gateway with one Lambda tool, `get_office_hours`. The platform
+ *   never creates a Gateway itself: every deployment uses one through
+ *   `agentcoreGatewayId`. Set it to the `ExampleGatewayId` output and agents get
+ *   the tool exactly as they'd get one from your own Gateway. The
+ *   `it-service-desk` example use case and the system tests use it.
+ * - A mock MCP server with travel and expenses rates, on a Lambda function URL
+ *   with an API key from Secrets Manager, standing in for a server another team or
+ *   a supplier runs. Add the `ExampleMcpServerConfig` output to `mcpServers` and
+ *   agents get its tools exactly as they'd get another server's. The
+ *   `expenses-assistant` example use case and the system tests use it.
+ *
+ * Deploy it before Orchestration, which reads both through config.
  */
 export class AcceleratorExampleToolsStack extends cdk.Stack {
   /** The example Gateway's ID, for `agentcoreGatewayId`. */
@@ -90,6 +100,57 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
     });
 
     this.gatewayId = gateway.gatewayId;
+
+    // ── Mock MCP server ──────────────────────────────────────────────────────
+    // A public function URL, as an MCP server outside your AWS account would be,
+    // so it's checked with an API key rather than IAM. The key is generated here
+    // and never leaves Secrets Manager: the container reads it by name.
+    const mcpApiKeyName = names.name("example-mcp-server-api-key");
+    const mcpApiKey = new secretsmanager.Secret(this, "ExampleMcpServerApiKey", {
+      secretName: mcpApiKeyName,
+      description: "API key for the example MCP server (x-api-key header)",
+      generateSecretString: { passwordLength: 40, excludePunctuation: true },
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const mcpServerFn = new AcceleratorFunction(this, "ExampleMcpServerFn", {
+      functionName: names.name("example-mcp-server"),
+      runtime: lambda.Runtime.PYTHON_3_12,
+      architecture: lambda.Architecture.ARM_64,
+      timeout: cdk.Duration.seconds(15),
+      memorySize: 256,
+      logGroupRetention: logs.RetentionDays.ONE_YEAR,
+      ...lambdaNetwork(fo.vpc, fo.lambdaSg),
+      code: serviceCode("../services/example-mcp-server"),
+      handler: "src/handler.handler",
+      layers: [
+        lambda.LayerVersion.fromLayerVersionArn(this, "PowertoolsLayerMcp", POWERTOOLS_LAYER_ARN(this)),
+        sharedUtilsLayer(this),
+      ],
+      environment: {
+        POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
+        POWERTOOLS_METRICS_NAMESPACE: METRICS_NAMESPACE,
+        POWERTOOLS_LOG_LEVEL: "INFO",
+        LOG_LEVEL: "INFO",
+        API_KEY_SECRET_ARN: mcpApiKey.secretArn,
+      },
+      description: "Mock travel and expenses rates MCP server (streamable HTTP), for dev and test",
+    });
+    mcpApiKey.grantRead(mcpServerFn);
+    const mcpServerUrl = mcpServerFn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE });
+
+    new cdk.CfnOutput(this, "ExampleMcpServerUrl", {
+      value: mcpServerUrl.url,
+      description: "The example MCP server's endpoint (streamable HTTP)",
+    });
+    new cdk.CfnOutput(this, "ExampleMcpServerConfig", {
+      value: this.toJsonString({
+        name: EXAMPLE_MCP_SERVER_NAME,
+        url: mcpServerUrl.url,
+        headers: { "x-api-key": { secret: mcpApiKeyName } },
+      }),
+      description: "Add this entry to mcpServers in env.<env>.json, then deploy Orchestration and UseCases",
+    });
     new cdk.CfnOutput(this, "ExampleGatewayId", {
       value: gateway.gatewayId,
       description: "Set agentcoreGatewayId in env.<env>.json to this, then deploy Orchestration",

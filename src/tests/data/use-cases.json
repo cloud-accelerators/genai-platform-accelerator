@@ -106,6 +106,20 @@
     "systemPrompt": "For questions about when a help desk is open, call the get_office_hours tool and answer with the hours it returns, exactly as given."
   },
   {
+    "useCaseId": "system-test-mcp",
+    "displayName": "System test (MCP server tool)",
+    "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
+    "allowedTools": [
+      "mcp:expenses-rates"
+    ],
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about mileage rates, call the get_mileage_rate tool and answer with the rate it returns, exactly as given."
+  },
+  {
     "useCaseId": "system-test-no-tools",
     "displayName": "System test (agent without the Gateway tool)",
     "runtime": "strands",

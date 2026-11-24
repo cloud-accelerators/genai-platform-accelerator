@@ -597,7 +597,7 @@ Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers to connect at container startup. Used alongside a Gateway when `agentcoreGatewayId` is set. An agent gets a server's tools when its use case's `allowedTools` names it (`mcp:<name>`) or is `["*"]` |
+| `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers the container connects to. It reads each server's tools at startup and again every 5 minutes (every 30 seconds while it has none, such as when the server couldn't be reached), so tools a server adds reach agents without a restart. Used alongside a Gateway when `agentcoreGatewayId` is set. An agent gets a server's tools when its use case's `allowedTools` names it (`mcp:<name>`) or is `["*"]`. To build one, see [connecting an MCP server](guides/connecting-an-mcp-server.md) |
 | `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | An [AgentCore Gateway](architecture/agentcore.md#agentcore-gateway)'s ID. The container connects to it, signing in with its runtime role, and gives each agent the tools of the targets its use case's `allowedTools` names (`gateway:<target name>`), alongside `mcpServers`, re-reading them every 5 minutes. The Gateway must use IAM inbound authorization. The platform never creates one: in dev and test, use the example Gateway the ExampleTools stack creates (below) |
 | `agentcoreTracingEnabled` | boolean | `false` | Global (Strands AgentCore Runtime) | Send the Runtime's traces to X-Ray, viewable in CloudWatch. Needs CloudWatch Transaction Search enabled once per account and Region first (see below); without it the Orchestration deploy fails with "X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination". The Lambdas' own X-Ray tracing doesn't depend on this. |
 
@@ -606,21 +606,24 @@ Each `McpServerConfig` entry:
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | Yes | The server's name, unique among `mcpServers`: shown in logs, and how a use case's `allowedTools` names it (`mcp:<name>`). Renaming a server takes it away from the use cases that name it until they're changed |
-| `url` | string | Yes | SSE endpoint URL. It must be reachable from where the AgentCore Runtime runs: through the VPC's egress, such as a NAT, with `agentcoreInVpc: true`, or over the internet with `false` |
-| `headers` | object | No | HTTP headers sent on every request. Values of the form `${ENV_VAR}` are expanded from the container environment at startup — use this to keep secrets out of config files |
+| `url` | string | Yes | The server's MCP endpoint, starting `https://`, such as `https://mcp.example.com/mcp` (its SSE endpoint with `transport: "sse"`). It must be reachable from where the AgentCore Runtime runs: through the VPC's egress, such as a NAT, with `agentcoreInVpc: true`, or over the internet with `false` |
+| `transport` | `"streamable-http"` \| `"sse"` | No | How the container connects. Default `"streamable-http"`, MCP's current transport. Use `"sse"` only for a server that offers just the older HTTP+SSE transport, which MCP replaced in 2025 |
+| `headers` | object | No | HTTP headers sent on every request. A value is either the text to send, or `{ "secret": "<name or ARN>" }` to send a Secrets Manager secret's value. The container reads secrets each time it connects, so a rotated key is used from its next connection, and Orchestration lets the runtime role read only the secrets named here. Synth refuses the old `${ENV_VAR}` form, which the container's environment could never supply |
 
-Example:
+Example, with an API key kept in Secrets Manager:
 ```json
 "mcpServers": [
   {
     "name": "internal-data-api",
-    "url": "https://data-api.internal.example.com/sse",
-    "headers": { "Authorization": "${DATA_API_KEY}" }
+    "url": "https://data-api.internal.example.com/mcp",
+    "headers": { "x-api-key": { "secret": "internal-data-api-key" } }
   }
 ]
 ```
 
-Add `DATA_API_KEY` as an `environmentVariables` entry in the `strandsAgentcoreRuntime` CDK construct in `src/infra/lib/stacks/orchestration.ts`. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for rationale.
+Create the secret in the deployment's account and Region, holding the whole header value: for an `Authorization` header, that's `Bearer <token>`, not just the token. A secret encrypted with your own KMS key also needs `kms:Decrypt` for the AgentCore runtime role, `<appName>-agentcore-execution`; the default `aws/secretsmanager` key needs nothing more. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for the design.
+
+**Upgrading an `mcpServers` entry from before transports and secret headers:** an entry with no `transport` now connects over streamable HTTP, so add `"transport": "sse"` to one whose server only offers SSE (its URL usually ends `/sse`). Move any `${ENV_VAR}` header value into a Secrets Manager secret, use `{ "secret": "<name>" }`, and remove the matching `environmentVariables` entry you added to `orchestration.ts`.
 
 For the Gateway switching guide, see [docs/architecture/agentcore.md](architecture/agentcore.md).
 
@@ -640,6 +643,19 @@ aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
 Set `agentcoreGatewayId` in `env.dev.json` to the ID it prints, then deploy the other stacks. The ID only changes if the stack is deleted and deployed again.
 
 **From the `exampleGateway` setting, which this stack replaced:** synth refuses `exampleGateway`, so delete it. The old Gateway and tool Lambda belong to the Orchestration stack and have the same names as the new ones, so remove them first: deploy Orchestration, and UseCases if you have it, with neither `exampleGateway` nor `agentcoreGatewayId` set. Then deploy ExampleTools, set `agentcoreGatewayId`, and deploy Orchestration and UseCases again. With `retainLogsOnDelete: true`, also delete the kept `/aws/lambda/<appName>-example-gateway-tool` log group before deploying ExampleTools.
+
+### The example MCP server (dev and test)
+
+The same ExampleTools stack also runs a mock MCP server: a Lambda behind a public function URL that speaks streamable HTTP, with three travel and expenses tools from fixed tables, `get_daily_allowance`, `convert_currency` and `get_mileage_rate`. Callers send an API key, which the stack generates in the Secrets Manager secret `<appName>-example-mcp-server-api-key`. It stands in for an MCP server that another team or a supplier runs, so agents reach it exactly as they'd reach yours. The `expenses-assistant` example use case and the system tests' MCP checks use it. Don't deploy it to production.
+
+Its `ExampleMcpServerConfig` output is a ready-made `mcpServers` entry, named `expenses-rates`, with the key as a secret header. Once ExampleTools is deployed:
+
+```bash
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
+  --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
+```
+
+Add the entry it prints to `mcpServers` in `env.dev.json`, then deploy Orchestration, and UseCases if you have it, which registers `expenses-assistant` only when that entry is there. The URL only changes if the stack is deleted and deployed again.
 
 ### Enabling AgentCore tracing
 

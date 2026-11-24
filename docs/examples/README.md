@@ -1,14 +1,15 @@
 # Example use cases
 
-Seven small example use cases, covering all four runtimes, that answer from a sample HR policy or a sample IT service desk guide. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
+Eight small example use cases, covering all four runtimes, that answer from a sample HR policy, a sample IT service desk guide or a sample travel and expenses policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
 
 There are two ways to set them up. Use one or the other, since both register use cases with the same IDs:
 
-- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the seven: all except `general-assistant`, `hr-policy-agent` and `it-service-desk`.
-- **With the optional UseCases stack** (section 4): registers all seven from CDK code, with two of them set up differently, and an eighth, `hr-quick-answers`, when the deployment defines prompt routers. It's for demos only; don't deploy it in production.
+- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the eight: all except `general-assistant`, `hr-policy-agent`, `it-service-desk` and `expenses-assistant`.
+- **With the optional UseCases stack** (section 4): registers seven from CDK code, with two of them set up differently; `expenses-assistant` when the deployment has the ExampleTools stack's mock MCP server in `mcpServers`; and `hr-quick-answers` when it defines prompt routers. It's for demos only; don't deploy it in production.
 
 | Use case | Runtime | By hand (sections 1–3) | UseCases stack (section 4) |
 |---|---|---|---|
+| `expenses-assistant` | `strands` | Not included | An agent in the shared AgentCore container that follows the sample travel and expenses policy and takes the daily allowance, currency conversion and mileage rates from an MCP server; only with the ExampleTools stack's mock MCP server in `mcpServers` ([the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)) |
 | `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
 | `hr-assistant` | `simple-rag` | Answers from the HR policy, with its system prompt written inline | The same, with its system prompt kept in Bedrock Prompt Management |
 | `hr-policy-agent` | `managed-agent` | Not included | An agent defined only by settings, run on the deployment's AgentCore Harness, searching `hr-assistant`'s documents; left out when `managedAgentRuntime` is `false` |
@@ -242,7 +243,7 @@ async-postprocessor → llm-judge (final answer, every step's chunks, the pipeli
 
 ## 4. Try the examples with the UseCases stack
 
-**What it shows:** the CDK constructs at work. The optional UseCases stack registers the five use cases in the [table above](#example-use-cases) from code instead of API calls, and deploys the agent Lambda `research-assistant` runs in. It registers all five itself, so don't also register any of them by hand from sections 1–3. Set the shell variables and `ask_async` in [Before you start](#before-you-start) first.
+**What it shows:** the CDK constructs at work. The optional UseCases stack registers the use cases in the [table above](#example-use-cases) from code instead of API calls, and deploys the agent Lambda `research-assistant` runs in. It registers them all itself, so don't also register any of them by hand from sections 1–3. Set the shell variables and `ask_async` in [Before you start](#before-you-start) first.
 
 ### Deploy
 
@@ -254,18 +255,19 @@ cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV} && c
 
 ### Upload the sample documents
 
-The stack registers the use cases but adds no documents. `hr-assistant`, `research-assistant` and `it-service-desk` each search their own index, filled from their own folder; `hr-policy-agent` and `hr-quick-answers` share `hr-assistant`'s index, so they answer from the documents uploaded for `hr-assistant` (each one's Documents page in the admin console says so), and `hr-summarizer` needs none.
+The stack registers the use cases but adds no documents. `hr-assistant`, `research-assistant`, `it-service-desk` and `expenses-assistant` each search their own index, filled from their own folder; `hr-policy-agent` and `hr-quick-answers` share `hr-assistant`'s index, so they answer from the documents uploaded for `hr-assistant` (each one's Documents page in the admin console says so), and `hr-summarizer` needs none.
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/hr-assistant/hr-policy.txt --region ${REGION}
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/research-assistant/hr-policy.txt --region ${REGION}
 aws s3 cp docs/examples/sample-documents/it-service-desk.txt s3://${BUCKET}/documents/it-service-desk/it-service-desk.txt --region ${REGION}
+aws s3 cp docs/examples/sample-documents/expenses-policy.txt s3://${BUCKET}/documents/expenses-assistant/expenses-policy.txt --region ${REGION}
 sleep 60
 aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
-  --query "Items[?starts_with(s3Key.S,'documents/hr-assistant/') || starts_with(s3Key.S,'documents/research-assistant/') || starts_with(s3Key.S,'documents/it-service-desk/')].[s3Key.S,status.S]" --output text
+  --query "Items[?starts_with(s3Key.S,'documents/hr-assistant/') || starts_with(s3Key.S,'documents/research-assistant/') || starts_with(s3Key.S,'documents/it-service-desk/') || starts_with(s3Key.S,'documents/expenses-assistant/')].[s3Key.S,status.S]" --output text
 ```
 
-**Expect:** all three `COMPLETE`. Skip the IT guide when `managedAgentRuntime` is `false`, since `it-service-desk` isn't registered then.
+**Expect:** all four `COMPLETE`. Skip the IT guide when `managedAgentRuntime` is `false`, since `it-service-desk` isn't registered then, and the expenses policy without the example MCP server, since `expenses-assistant` isn't either.
 
 To try the nightly evaluation as well, upload the sample golden dataset, which has questions about the same HR policy ([the golden dataset](../guides/deployment.md#the-golden-dataset)):
 
@@ -297,15 +299,17 @@ ask_async hr-policy-with-summary "Can I carry over unused annual leave, and how 
 ask_async general-assistant "In one sentence, what is the difference between gross and net pay?"
 ask_async hr-policy-agent "What is my annual learning budget, and when do I need approval?"
 ask_async it-service-desk "I've lost my laptop. What should I do, and when can I call the service desk?"
+ask_async expenses-assistant "I'm going to Lisbon for 3 days. What daily allowance can I claim in total, in pounds?"
 ```
 
-**Expect:** `"status": "COMPLETED"` for all five. The first two have `"judged": true` and a `judgeScore` of 3 or more; `general-assistant`, `hr-policy-agent` and `it-service-desk` have `"judged": false` and no score. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
+**Expect:** `"status": "COMPLETED"` for all six. The first two have `"judged": true` and a `judgeScore` of 3 or more; `general-assistant`, `hr-policy-agent`, `it-service-desk` and `expenses-assistant` have `"judged": false` and no score. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
 
 - `research-assistant`: 10 days of paid sick leave, self-certification for 1–3 days and a doctor's certificate from 4, with `documents/research-assistant/hr-policy.txt` as the source. The first request after deploying can take half a minute while the agent Lambda starts.
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
 - `general-assistant`: a one-sentence explanation from the model's own knowledge, with no sources.
 - `hr-policy-agent`: a £1,500 learning budget a year, with line manager approval for requests over £500, with `documents/hr-assistant/hr-policy.txt` as the source. Every question starts a new harness session, so it takes a few seconds longer than the others.
 - `it-service-desk`: report it to the IT Service Desk within 1 hour as a priority 1 ticket, so it can be locked and wiped, with `documents/it-service-desk/it-service-desk.txt` as the source. With the ExampleTools stack's Gateway as `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)), the answer also says the desk is open every day, 06:10 to 22:50: hours that are in no document, so they came from the Gateway tool. Without it, the agent has no tool for the hours and says to raise a ticket.
+- `expenses-assistant`: 3 days at Lisbon's allowance of €87 a day, €261, converted at the expenses rate of €1.25 to the pound: £208.80, with the working shown and `documents/expenses-assistant/expenses-policy.txt` as the source. The policy says to claim each day and in pounds, but only the mock MCP server has the allowance and the rate, so the answer needs both. If it says it can't get the rates, check the Strands container logged `mcp_server_connected server=expenses-rates` ([connecting an MCP server](../guides/connecting-an-mcp-server.md#connecting-it)).
 
 `ESCALATED` means the judge scored the answer below the use case's confidence threshold, so it went to human review; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
 
@@ -315,8 +319,8 @@ Deleting the stack removes the agent Lambda, the prompt and the use cases' regis
 
 ```bash
 cd src/infra && npx cdk destroy ${STACK}UseCases-${ENV} --context env=${ENV} && cd ../..
-python src/scripts/clean_up_system_test.py ${ENV} --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant --use-case hr-policy-agent --use-case it-service-desk
-python src/scripts/clean_up_system_test.py ${ENV} --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant --use-case hr-policy-agent --use-case it-service-desk --delete
+python src/scripts/clean_up_system_test.py ${ENV} --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant --use-case hr-policy-agent --use-case it-service-desk --use-case expenses-assistant
+python src/scripts/clean_up_system_test.py ${ENV} --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant --use-case hr-policy-agent --use-case it-service-desk --use-case expenses-assistant --delete
 ```
 
 The same script removes the use cases registered by hand in sections 1–3: list `hr-assistant`, `research-assistant`, `hr-summarizer` and `hr-policy-with-summary`.

@@ -51,4 +51,31 @@ describe('AcceleratorExampleToolsStack', () => {
       VpcConfig: Match.absent(),
     });
   });
+
+  describe('mock MCP server', () => {
+    it('runs on a public function URL, checking an API key from its own secret', () => {
+      t.hasResourceProperties('AWS::Lambda::Url', { AuthType: 'NONE' });
+      t.hasResourceProperties('AWS::SecretsManager::Secret', {
+        Name: 'accelerator-example-mcp-server-api-key',
+        GenerateSecretString: Match.objectLike({ ExcludePunctuation: true }),
+      });
+      t.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-example-mcp-server',
+        Environment: { Variables: Match.objectLike({
+          API_KEY_SECRET_ARN: Match.anyValue(), POWERTOOLS_SERVICE_NAME: 'accelerator' }) },
+      });
+      const reads = Object.values(t.findResources('AWS::IAM::Policy'))
+        .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+        .filter((st: any) => JSON.stringify(st.Action).includes('secretsmanager:GetSecretValue'));
+      expect(reads).toHaveLength(1);
+    });
+
+    it('outputs a ready-made mcpServers entry named expenses-rates, with the key as a secret header', () => {
+      const output = JSON.stringify(t.findOutputs('ExampleMcpServerConfig'));
+      expect(output).toContain('expenses-rates');
+      expect(output).toContain('x-api-key');
+      expect(output).toContain('secret');
+      t.hasOutput('ExampleMcpServerUrl', {});
+    });
+  });
 });
