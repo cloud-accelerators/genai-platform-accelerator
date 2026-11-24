@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 from clean_up_system_test import SystemTestCleanUp
+from conftest import has_example_gateway
 
 AGENT = "system-test-managed-agent"
 CHAT = "system-test-managed-agent-chat"
@@ -36,8 +37,8 @@ def managed_agent_use_cases(request, deployment, api, test_use_cases, test_docum
     """Register the managed-agent test use cases; delete them and their data afterwards unless --keep."""
     if deployment.config.get("managedAgentRuntime") is False:
         pytest.skip("this deployment has no managed-agent runtime (managedAgentRuntime: false)")
-    # The Gateway use case names a target only the example Gateway has
-    use_cases = [u for u in USE_CASES if u["useCaseId"] != GATEWAY or deployment.config.get("exampleGateway")]
+    # The Gateway use case names a target only the ExampleTools stack's Gateway has
+    use_cases = [u for u in USE_CASES if u["useCaseId"] != GATEWAY or has_example_gateway(deployment)]
     for use_case in use_cases:
         status, body = api.call("POST", "/registry", use_case)
         if status == 409:   # already registered: bring it up to this definition

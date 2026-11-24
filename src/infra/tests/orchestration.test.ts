@@ -1185,39 +1185,17 @@ describe('example AgentCore Gateway', () => {
   const runtimePolicies = (t: Template) => JSON.stringify(Object.values(t.findResources('AWS::IAM::Policy'))
     .filter(p => JSON.stringify(p.Properties.Roles).includes('AgentCoreExecutionRole')));
 
-  it('is not created by default, and the container gets no Gateway', () => {
+  it('is never created here, and with no agentcoreGatewayId the container gets no Gateway', () => {
     const t = build();
     expect(Object.keys(t.findResources('AWS::BedrockAgentCore::Gateway'))).toHaveLength(0);
     expect(runtimeEnv(t).AGENTCORE_GATEWAY_ID).toBe('');
+    expect(runtimePolicies(t)).not.toContain('bedrock-agentcore:InvokeGateway');
   });
 
-  describe('with exampleGateway: true', () => {
-    let t: Template;
-    beforeAll(() => { t = build({ exampleGateway: true }); });
-
-    it('creates a Gateway that signs callers in with IAM', () => {
-      t.hasResourceProperties('AWS::BedrockAgentCore::Gateway', {
-        Name: 'accelerator-example-gateway',
-        AuthorizerType: 'AWS_IAM',
-        ProtocolType: 'MCP',
-      });
-    });
-
-    it('registers the office hours Lambda as its tool', () => {
-      t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', { Name: 'office-hours' });
-      t.hasResourceProperties('AWS::Lambda::Function', { FunctionName: 'accelerator-example-gateway-tool' });
-      expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).toContain('get_office_hours');
-    });
-
-    it('gives the Strands container its ID and lets the runtime role invoke it', () => {
-      expect(JSON.stringify(runtimeEnv(t).AGENTCORE_GATEWAY_ID)).toContain('ExampleGateway');
-      expect(runtimePolicies(t)).toContain('bedrock-agentcore:InvokeGateway');
-    });
-  });
-
-  it('a Gateway of your own still gets the runtime role its invoke permission', () => {
+  it('gives the container the configured Gateway and lets the runtime role invoke it', () => {
     const t = build({ agentcoreGatewayId: 'tools-abc123' });
     expect(runtimeEnv(t).AGENTCORE_GATEWAY_ID).toBe('tools-abc123');
+    expect(runtimePolicies(t)).toContain('bedrock-agentcore:InvokeGateway');
     expect(runtimePolicies(t)).toContain('gateway/tools-abc123');
     expect(Object.keys(t.findResources('AWS::BedrockAgentCore::Gateway'))).toHaveLength(0);
   });
@@ -1310,15 +1288,9 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
   const harnessPolicies = (t: Template) => JSON.stringify(Object.values(t.findResources('AWS::IAM::Policy'))
     .filter(p => JSON.stringify(p.Properties.Roles).includes('ManagedAgentHarnessRole')));
 
-  it('lets the harness call the example Gateway, and tells agent-dispatcher which it is', () => {
-    const t = build({ exampleGateway: true });
-    expect(harnessPolicies(t)).toContain('bedrock-agentcore:InvokeGateway');
-    expect(JSON.stringify(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_GATEWAY_ARN))
-      .toContain('ExampleGateway');
-  });
-
-  it('lets the harness call a Gateway of your own', () => {
+  it('lets the harness call the configured Gateway, and tells agent-dispatcher which it is', () => {
     const t = build({ agentcoreGatewayId: 'tools-abc123' });
+    expect(harnessPolicies(t)).toContain('bedrock-agentcore:InvokeGateway');
     expect(harnessPolicies(t)).toContain('gateway/tools-abc123');
     expect(JSON.stringify(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_GATEWAY_ARN))
       .toContain('gateway/tools-abc123');

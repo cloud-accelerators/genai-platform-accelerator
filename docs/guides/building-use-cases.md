@@ -472,7 +472,7 @@ The agent Lambda's handler contract, and an example to start from, are in [build
 
 ### `ManagedAgentUseCase`
 
-Registers a `managed-agent` use case. It creates no AWS resources of its own, and turns the judge and human review off, as agents usually do. Its props are the listing and access props every use case construct takes, plus `systemPrompt` or `promptId` and `promptVersion`, `knowledgeIndexName` (default: the use case's ID), `allowedTools` (Gateway targets only; default `[]`), `guardrailId`, `dailyTokenBudget` and `enableSemanticCache` (default `false`). The UseCases stack's `hr-policy-agent` and `it-service-desk` are examples; `it-service-desk` gets `["gateway:office-hours"]` when the deployment has `exampleGateway: true`.
+Registers a `managed-agent` use case. It creates no AWS resources of its own, and turns the judge and human review off, as agents usually do. Its props are the listing and access props every use case construct takes, plus `systemPrompt` or `promptId` and `promptVersion`, `knowledgeIndexName` (default: the use case's ID), `allowedTools` (Gateway targets only; default `[]`), `guardrailId`, `dailyTokenBudget` and `enableSemanticCache` (default `false`). The UseCases stack's `hr-policy-agent` and `it-service-desk` are examples; `it-service-desk` gets `["gateway:office-hours"]` when the deployment has `agentcoreGatewayId` set, a tool only the ExampleTools stack's Gateway has.
 
 ### `MultiAgentPipeline`
 

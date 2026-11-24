@@ -49,7 +49,7 @@ from accelerator_config import ConfigError, load_config
 from botocore.exceptions import ClientError, WaiterError
 from resource_names import KEPT_BUCKET_KINDS, KEPT_TABLE_KINDS, ResourceNames
 
-STACKS = ["UseCases", "Observability", "Orchestration", "Knowledge", "Security", "Foundation"]
+STACKS = ["UseCases", "Observability", "Orchestration", "Knowledge", "Security", "ExampleTools", "Foundation"]
 
 # How much of the stack name CloudFormation keeps in a Lambda function name it generates
 GENERATED_NAME_STACK_CHARS = 25

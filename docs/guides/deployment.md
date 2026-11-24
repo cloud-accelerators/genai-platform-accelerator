@@ -94,7 +94,10 @@ You still do by hand: the "Before you start" steps, and the steps in [After the 
 
 Each stack depends on the one before it: Foundation, Security, Knowledge, Orchestration, Observability. Deploying a stack also deploys any it depends on that have changed. `npx cdk ls --context env=dev` lists the stack names for your `appName`.
 
-The `GenaiAcceleratorUseCases-dev` stack is optional and not for production: it registers the example use cases (README step 9).
+Two example stacks are optional and not for production:
+
+- `GenaiAcceleratorUseCases-dev` registers the example use cases (README step 9). It deploys last.
+- `GenaiAcceleratorExampleTools-dev` creates an example AgentCore Gateway with one tool. It deploys after Foundation and before Orchestration, which takes its ID from `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)).
 
 ### Deploy
 
@@ -106,7 +109,7 @@ npx cdk deploy GenaiAcceleratorFoundation-dev GenaiAcceleratorSecurity-dev Genai
 
 `cdk diff` shows what will be created; on a first deploy, that's everything. The deploy asks you to approve security-related changes, such as new IAM roles and security group rules; `--require-approval never` skips the question. A first deploy takes about 20–30 minutes, most of it in Orchestration, which also builds the Strands image.
 
-To include the example use cases, add `GenaiAcceleratorUseCases-dev` to the list, or deploy it afterwards.
+To include the example use cases, add `GenaiAcceleratorUseCases-dev` to the list, or deploy it afterwards. For the example Gateway, deploy `GenaiAcceleratorExampleTools-dev` with Foundation first and set `agentcoreGatewayId` before deploying the rest.
 
 ### The Strands container image
 

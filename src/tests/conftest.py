@@ -321,11 +321,11 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
     conversation turns, cached answers, reviews, and the test user's AgentCore
     Memory), unless --keep is passed. The test user is kept.
 
-    Without the example Gateway, the agents' gateway: tools are left out, since
-    the registry refuses a target the deployment doesn't have.
+    Without the ExampleTools stack's Gateway, the agents' gateway: tools are left
+    out, since the registry refuses a target the deployment's Gateway doesn't have.
     """
     ids = []
-    has_gateway = bool(deployment.config.get("exampleGateway"))
+    has_gateway = has_example_gateway(deployment)
     for use_case in json.loads((DATA / "use-cases.json").read_text()):
         if not has_gateway and "allowedTools" in use_case:
             use_case["allowedTools"] = [t for t in use_case["allowedTools"] if not t.startswith("gateway:")]
@@ -452,6 +452,29 @@ def has_knowledge_base(config: dict) -> bool:
             or bool(config.get("bedrockKnowledgeBaseId")))
 
 
+# The ExampleTools stack's Gateway target, whose get_office_hours tool the Gateway tests use
+EXAMPLE_GATEWAY_TARGET = "office-hours"
+_gateway_targets: dict[str, list[str]] = {}
+
+
+def has_example_gateway(deployment: Deployment) -> bool:
+    """Whether the deployment's Gateway (agentcoreGatewayId) has the ExampleTools stack's office-hours target."""
+    gateway_id = deployment.config.get("agentcoreGatewayId")
+    if not gateway_id:
+        return False
+    if gateway_id not in _gateway_targets:
+        client = deployment.session.client("bedrock-agentcore-control")
+        names, token = [], None
+        while True:
+            page = client.list_gateway_targets(gatewayIdentifier=gateway_id, **({"nextToken": token} if token else {}))
+            names += [target["name"] for target in page.get("items", [])]
+            token = page.get("nextToken")
+            if not token:
+                break
+        _gateway_targets[gateway_id] = names
+    return EXAMPLE_GATEWAY_TARGET in _gateway_targets[gateway_id]
+
+
 @pytest.fixture(autouse=True)
 def _skip_unsupported(request: pytest.FixtureRequest) -> None:
     """Skip a test whose marker names a feature this deployment doesn't have."""
@@ -464,8 +487,8 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
         if not has_knowledge_base(config):
             pytest.skip("this deployment has no Bedrock Knowledge Base")
     if "example_gateway" in request.keywords:
-        if not request.getfixturevalue("deployment").config.get("exampleGateway"):
-            pytest.skip("this deployment has no example Gateway (exampleGateway: true)")
+        if not has_example_gateway(request.getfixturevalue("deployment")):
+            pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's office-hours target")
     if "example_use_cases" in request.keywords:
         deployment = request.getfixturevalue("deployment")
         if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):

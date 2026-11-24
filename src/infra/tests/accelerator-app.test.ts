@@ -53,7 +53,7 @@ describe('stack names follow appName', () => {
   ])('%s gives %sFoundation-test and the rest', (appName, pascal) => {
     const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, appName }, 'test', TEST_ENV);
     expect(Object.values(stacks).map(s => s.stackName)).toEqual(
-      ['Foundation', 'Security', 'Knowledge', 'Orchestration', 'Observability', 'UseCases']
+      ['Foundation', 'ExampleTools', 'Security', 'Knowledge', 'Orchestration', 'Observability', 'UseCases']
         .map(kind => `${pascal}${kind}-test`));
   });
 });

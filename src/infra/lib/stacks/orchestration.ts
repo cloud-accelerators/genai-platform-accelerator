@@ -546,54 +546,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
     }));
 
-    // ── Example AgentCore Gateway (exampleGateway: true; dev and test) ───────
-    // One Lambda tool behind a Gateway with IAM inbound authorization, given to
-    // the shared Strands container like a Gateway of your own (agentcoreGatewayId)
-    let exampleGateway: agentcore.Gateway | undefined;
-    if (config.exampleGateway) {
-      const officeHoursFn = new AcceleratorFunction(this, "ExampleGatewayToolFn", {
-        ...vpcLambdaDefaults,
-        functionName: names.name("example-gateway-tool"),
-        code: serviceCode("../services/example-gateway-tool"),
-        handler: "src/handler.handler",
-        layers: [powertoolsLayer, sharedUtilsLayer(this)],
-        environment: sharedEnv,
-        description: "get_office_hours tool behind the example AgentCore Gateway",
-      });
-      exampleGateway = new agentcore.Gateway(this, "ExampleGateway", {
-        gatewayName: names.name("example-gateway"),
-        description: "Example Gateway with one Lambda tool, for dev and test",
-        authorizerConfiguration: agentcore.GatewayAuthorizer.usingAwsIam(),
-      });
-      exampleGateway.addLambdaTarget("OfficeHoursTarget", {
-        gatewayTargetName: "office-hours",
-        description: "Opening hours of the HR helpdesk and the IT service desk",
-        lambdaFunction: officeHoursFn,
-        toolSchema: agentcore.ToolSchema.fromInline([{
-          name: "get_office_hours",
-          description: "Get the opening hours of a staff help desk: hr-helpdesk (the default) or it-service-desk",
-          inputSchema: {
-            type: agentcore.SchemaDefinitionType.OBJECT,
-            properties: {
-              office: {
-                type: agentcore.SchemaDefinitionType.STRING,
-                description: "hr-helpdesk or it-service-desk",
-              },
-            },
-          },
-        }]),
-      });
-      new cdk.CfnOutput(this, "ExampleGatewayId", { value: exampleGateway.gatewayId });
-    }
-    const gatewayId = config.agentcoreGatewayId ?? exampleGateway?.gatewayId ?? "";
-    const gatewayArn = config.agentcoreGatewayId
-      ? `arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${config.agentcoreGatewayId}`
-      : exampleGateway?.gatewayArn ?? "";
+    // ── AgentCore Gateway (agentcoreGatewayId) ───────────────────────────────
+    // Every deployment uses a Gateway made outside this stack: your own, or in
+    // dev and test the ExampleTools stack's (src/infra/lib/stacks/example-tools.ts)
+    const gatewayId = config.agentcoreGatewayId ?? "";
+    const gatewayArn = gatewayId
+      ? `arn:${partitionOf(this)}:bedrock-agentcore:${this.region}:${this.account}:gateway/${gatewayId}`
+      : "";
     // Agents call the Gateway signed in with their own role (IAM inbound authorization)
     const grantGatewayInvoke = (role: iam.IRole) => {
-      if (exampleGateway) {
-        exampleGateway.grantInvoke(role);
-      } else if (config.agentcoreGatewayId) {
+      if (gatewayId) {
         role.addToPrincipalPolicy(new iam.PolicyStatement({
           sid: "AgentCoreGatewayInvoke",
           effect: iam.Effect.ALLOW,

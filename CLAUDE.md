@@ -24,7 +24,7 @@ Bedrock models and enterprise users.
 
 | Layer | Technology |
 |---|---|
-| Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks, plus an optional example use-cases stack |
+| Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks, plus two optional example stacks (use cases, and an example AgentCore Gateway) |
 | Lambda runtime | Python 3.12 + AWS Lambda Powertools |
 | Agent runtime | Amazon Bedrock AgentCore Runtime (Strands agents) |
 | Long-term memory | Amazon Bedrock AgentCore Memory |
@@ -48,6 +48,7 @@ src/
     orchestration.ts      REST API + routes, runtime router, 4 runtimes (incl. the managed-agent AgentCore Harness), registry, ingestion, eval
     observability.ts      CloudWatch dashboard (platform-health), alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
     use-cases.ts          Example use cases — at least one per runtime; skip or customise for prod
+    example-tools.ts      Example AgentCore Gateway with one Lambda tool; dev and test set agentcoreGatewayId to it; skip for prod
 
   services/shared/src/utils.py     THE most important file — read this first
                                   Contains: Logger/Tracer/Metrics, invoke_model,
@@ -70,7 +71,7 @@ src/
   services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
   services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
   services/evaluation/             RAGAS-style nightly quality scoring
-  services/example-gateway-tool/   get_office_hours tool behind the example AgentCore Gateway (exampleGateway: true; dev and test)
+  services/example-gateway-tool/   get_office_hours tool behind the example AgentCore Gateway (ExampleTools stack; dev and test)
   services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution; managed_agent.py runs managed-agent requests on the AgentCore Harness
   services/async-postprocessor/    SFN PostProcess task — writes result to genai-accelerator-async-results

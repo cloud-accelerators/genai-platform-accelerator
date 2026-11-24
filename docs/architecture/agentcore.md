@@ -112,7 +112,7 @@ The shared Strands container takes tools from two places, used together:
 
 The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `office-hours___get_office_hours`.
 
-**To try it without a Gateway of your own,** set `exampleGateway: true` instead, on a dev or test deployment ([try it](#trying-it-with-the-example-gateway)).
+**To try it without building a Gateway,** deploy the ExampleTools stack on a dev or test deployment and use its Gateway's ID in step 2 ([try it](#trying-it-with-the-example-gateway)).
 
 ### How a tool call works
 
@@ -159,7 +159,7 @@ With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's
 
 ### Trying it with the example Gateway
 
-On a dev or test deployment, `exampleGateway: true` has the Orchestration stack create a Gateway with one Lambda tool, `get_office_hours`, which returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway. The system tests use it (`runtimes/test_gateway.py`). To try it by hand, set the shell variables and `ask_async` from the [example use cases](../examples/README.md#before-you-start), then register an agent told to use the tool:
+On a dev or test deployment, the optional ExampleTools stack creates a Gateway with one Lambda tool, `get_office_hours`, which returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway. Deploy it before Orchestration and set `agentcoreGatewayId` to its `ExampleGatewayId` output ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)): the platform then uses it exactly as it would a Gateway of your own. The system tests use it (`runtimes/test_gateway.py`). To try it by hand, set the shell variables and `ask_async` from the [example use cases](../examples/README.md#before-you-start), then register an agent told to use the tool:
 
 ```bash
 curl -sS -X POST "${API}/registry" \

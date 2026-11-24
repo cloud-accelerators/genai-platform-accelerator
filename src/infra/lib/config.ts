@@ -418,16 +418,10 @@ export interface AcceleratorConfig {
    * The container re-reads the tool list every 5 minutes (every 30 seconds while it
    * has none), so tools added to the Gateway reach agents with no CDK change or
    * restart. Create the Gateway in the console or with the API, then paste its ID here.
+   * In dev and test, the ExampleTools stack creates one with an example tool: set this
+   * to its `ExampleGatewayId` output.
    */
   agentcoreGatewayId?: string;
-
-  /**
-   * Create an example AgentCore Gateway, with IAM inbound authorization and one Lambda
-   * tool (get_office_hours), and give it to the shared Strands container. For dev and
-   * test deployments: it shows an agent using a Gateway tool, and the system tests use
-   * it. Default false. Can't be combined with agentcoreGatewayId.
-   */
-  exampleGateway?: boolean;
 
   /**
    * Send the Strands AgentCore Runtime's traces to X-Ray. Default `false`.
@@ -501,6 +495,9 @@ const REMOVED_SETTINGS: Record<string, string> = {
     "in the knowledge bucket. Move your dataset there (see docs/runbooks/ragas-evaluation.md) and delete the setting",
   useCases: "use cases are registered at runtime with POST /registry or the admin console, or defined with the " +
     "UseCases stack's constructs (src/infra/lib/stacks/use-cases.ts). Register yours and delete the setting",
+  exampleGateway: "the example Gateway is now the ExampleTools stack. Delete the setting, deploy " +
+    "<Stack>ExampleTools-<env>, set agentcoreGatewayId to its ExampleGatewayId output, then deploy the rest " +
+    "(docs/configuration.md#mcp-servers)",
 };
 
 /** Throws if the config still has a removed setting, which would otherwise be silently ignored. */
@@ -545,15 +542,9 @@ export function managedAgentSettings(
 }
 
 /**
- * Throws if the deployment asks for both its own Gateway and the example one, or if
- * two MCP servers share a name, which use cases' `allowedTools` couldn't tell apart.
+ * Throws if two MCP servers share a name, which use cases' `allowedTools` couldn't tell apart.
  */
-export function checkGatewaySettings(
-  config: Pick<AcceleratorConfig, "agentcoreGatewayId" | "exampleGateway" | "mcpServers">,
-): void {
-  if (config.exampleGateway && config.agentcoreGatewayId) {
-    throw new Error("Set either agentcoreGatewayId (your own Gateway) or exampleGateway: true, not both");
-  }
+export function checkGatewaySettings(config: Pick<AcceleratorConfig, "mcpServers">): void {
   const names = (config.mcpServers ?? []).map((s) => s.name);
   const repeated = names.find((name, i) => names.indexOf(name) !== i);
   if (names.some((name) => !name || !name.trim())) {

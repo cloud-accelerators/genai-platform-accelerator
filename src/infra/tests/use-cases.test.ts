@@ -201,9 +201,9 @@ describe('AcceleratorUseCasesStack', () => {
       expect(create(template)).toMatch(/knowledgeIndexName\\?":\{\\?"S\\?":\\?"it-service-desk/);
     });
 
-    it('gets the example Gateway\'s office hours tool with exampleGateway: true, and no tools without', () => {
+    it('gets the office hours tool when the deployment has a Gateway, and no tools without', () => {
       expect(create(template)).toMatch(/allowedTools\\?":\{\\?"L\\?":\[\]/);
-      expect(create(build({ ...mockConfig, exampleGateway: true }))).toContain('gateway:office-hours');
+      expect(create(build({ ...mockConfig, agentcoreGatewayId: 'tools-abc123' }))).toContain('gateway:office-hours');
     });
   });
 
