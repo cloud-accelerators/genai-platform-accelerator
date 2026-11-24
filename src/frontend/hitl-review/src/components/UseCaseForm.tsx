@@ -519,6 +519,10 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   const toolsFieldset = (
     <fieldset className="form-group" aria-label="Tools">
       <legend>Tools</legend>
+      <p className="section-note">
+        Document search is always included. Choose any other tools below.
+        {managed && ' Managed agents reach MCP servers through the Gateway, as its targets.'}
+      </p>
       {!isNew && !form.toolsSaved && !managed && (
         <p className="section-note">
           Registered before tools were recorded, so all tools are available. Saving records the choice.
@@ -563,10 +567,6 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
         </>
       ))}
       <FieldError issue={issue} id="uc-tools" />
-      <p className="section-note">
-        The agent always searches its documents.
-        {managed && ' Managed agents reach MCP servers through the Gateway, as its targets.'}
-      </p>
     </fieldset>
   );
 
