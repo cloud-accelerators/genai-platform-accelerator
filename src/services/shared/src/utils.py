@@ -721,7 +721,8 @@ def _converse_messages(messages: list[dict], guarded: bool = True) -> list[dict]
 
     out = []
     for m in messages:
-        content = m.get("content")
+        # A message without content (None) is sent with none rather than failing here
+        content = m.get("content") or []
         if isinstance(content, str):
             out.append({**m, "content": [{"text": content}]})
         else:
@@ -1520,7 +1521,10 @@ class OpenSearchVectorStore(VectorStore):
 
     def _request(self, method: str, path: str, body: dict | None = None) -> dict:
         session     = boto3.Session()
-        credentials = session.get_credentials().get_frozen_credentials()
+        found       = session.get_credentials()
+        if found is None:
+            raise RuntimeError("No AWS credentials to sign the OpenSearch Serverless request with")
+        credentials = found.get_frozen_credentials()
         url         = urljoin(f"https://{self._endpoint}", path)
         payload     = json.dumps(body).encode() if body else b""
         aws_req = AWSRequest(method=method, url=url, data=payload,

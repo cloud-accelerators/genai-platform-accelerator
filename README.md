@@ -360,6 +360,7 @@ genai-platform-accelerator/
     │   ├── seed_knowledge_base.py   ← Manual KB seeding CLI
     │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
     │   ├── tests/                   ← Unit tests for the scripts (pytest, mocked AWS clients)
+    │   ├── type_check.py            ← Runs mypy on every Lambda and the shared utils, one folder at a time (part of the gate)
     │   └── websocket_check.py       ← Signs in on the WebSocket API and checks a result is pushed (used by the WebSocket system test)
     │
     ├── tests/                       ← Tests against a deployed environment (pytest): system/ (api, runtimes, knowledge, checks, operations, network, use_cases) and optional load/

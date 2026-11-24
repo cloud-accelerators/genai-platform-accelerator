@@ -118,3 +118,9 @@ def test_with_privacy_note_adds_the_note_once():
     assert once == f"You are an HR assistant.\n\n{PRIVACY_MASK_NOTE}"
     assert with_privacy_note(once) == once
     assert "{NAME}" in PRIVACY_MASK_NOTE
+
+
+def test_a_message_without_content_has_no_blocks_instead_of_failing():
+    from utils import _converse_messages
+    assert _converse_messages([{"role": "user", "content": None}, {"role": "assistant"}]) == [
+        {"role": "user", "content": []}, {"role": "assistant", "content": []}]

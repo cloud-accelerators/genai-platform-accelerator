@@ -86,7 +86,8 @@ def _discover() -> tuple[str, PyJWKClient]:
         _jwks_client = PyJWKClient(jwks_uri, cache_keys=True, lifespan=KEYS_CACHE_SECONDS,
                                    timeout=_FETCH_TIMEOUT_SECONDS)
         _issuer = issuer
-    return _issuer, _jwks_client
+    # Both are set together above, so neither is None here
+    return _issuer or "", _jwks_client
 
 
 @tracer.capture_lambda_handler
