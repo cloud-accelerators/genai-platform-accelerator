@@ -164,7 +164,7 @@ runtime-router → SFN StartExecution → 202
 | | `managed-agent` | `strands` |
 |---|---|---|
 | **What you write** | Settings only | Settings, or your own agent code in a Lambda |
-| **Tools** | Document search, plus the deployment's AgentCore Gateway targets that `allowedTools` names, which the harness calls itself. MCP servers aren't supported yet | Document search, plus the deployment's Gateway targets and MCP servers that `allowedTools` names, or your own Python tools |
+| **Tools** | Document search, plus the deployment's AgentCore Gateway targets that `allowedTools` names, which the harness calls itself. An MCP server is used through the Gateway, as one of its MCP server targets; `mcpServers` can't be named directly | Document search, plus the deployment's Gateway targets and MCP servers that `allowedTools` names, or your own Python tools |
 | **Where it runs** | AgentCore Harness, managed by AWS. Each request gets a new session, stopped when it ends | The shared Strands container on AgentCore Runtime, or your own Lambda |
 | **Typical latency** | About 6 s of start-up, plus the agent's turns | 10–120 s |
 | **History and memory** | The conversation's earlier turns and the user's long-term memories, sent by the platform; the harness keeps neither | The same, read by the container |

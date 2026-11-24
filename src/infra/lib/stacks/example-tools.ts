@@ -35,7 +35,9 @@ export const EXAMPLE_MCP_SERVER_NAME = "expenses-rates";
  *   with an API key from Secrets Manager, standing in for a server another team or
  *   a supplier runs. Add the `ExampleMcpServerConfig` output to `mcpServers` and
  *   agents get its tools exactly as they'd get another server's. The
- *   `expenses-assistant` example use case and the system tests use it.
+ *   `expenses-assistant` example use case and the system tests use it. The
+ *   example Gateway also has it as its MCP server target `expenses-rates`, which
+ *   is how managed-agent use cases get an MCP server's tools.
  *
  * Deploy it before Orchestration, which reads both through config.
  */
@@ -138,6 +140,23 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
     });
     mcpApiKey.grantRead(mcpServerFn);
     const mcpServerUrl = mcpServerFn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE });
+
+    // The same server behind the example Gateway, as the MCP server target
+    // expenses-rates: the way to give its tools to managed-agent use cases, and to
+    // keep its key out of the agents' container. The Gateway holds the key in an
+    // AgentCore Identity credential provider, filled from the same secret (a
+    // dynamic reference, so the key isn't in the template), and sends it as a
+    // Bearer token. Creating the target makes the Gateway list the server's tools.
+    const mcpKeyProvider = new agentcore.ApiKeyCredentialProvider(this, "ExampleMcpServerKeyProvider", {
+      apiKeyCredentialProviderName: names.name("example-mcp-server-key"),
+      apiKey: mcpApiKey.secretValue,
+    });
+    gateway.addMcpServerTarget("ExpensesRatesTarget", {
+      gatewayTargetName: EXAMPLE_MCP_SERVER_NAME,
+      description: "The example MCP server's travel and expenses rates",
+      endpoint: mcpServerUrl.url,
+      credentialProviderConfigurations: [agentcore.GatewayCredentialProvider.fromApiKeyIdentity(mcpKeyProvider)],
+    });
 
     new cdk.CfnOutput(this, "ExampleMcpServerUrl", {
       value: mcpServerUrl.url,

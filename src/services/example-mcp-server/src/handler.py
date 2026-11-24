@@ -9,7 +9,9 @@ the shared AgentCore container connects to it like any other, which is how the
 It speaks MCP's streamable HTTP transport in its stateless form: every message
 is a POST of one JSON-RPC message, answered with a single JSON response, so it
 needs no session and no response streaming, and runs on a plain Lambda. Callers
-send the API key from the stack's secret in the `x-api-key` header.
+send the API key from the stack's secret, either in an `x-api-key` header (the
+shared AgentCore container) or as `Authorization: Bearer <key>` (the example
+AgentCore Gateway, which can't send a key without a prefix).
 
 Three tools, all from fixed tables, deliberately unlike real rates so an answer
 that contains them can only have come from this server:
@@ -146,6 +148,14 @@ def _expected_api_key() -> str:
     return _api_key
 
 
+def _sent_api_key(headers: dict) -> str:
+    """The API key the caller sent: x-api-key, else a Bearer token."""
+    if headers.get("x-api-key"):
+        return headers["x-api-key"]
+    scheme, _, token = headers.get("authorization", "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
 def _http(status: int, body: dict | None = None) -> dict:
     response = {"statusCode": status, "headers": {"Content-Type": "application/json"}}
     if body is not None:
@@ -210,9 +220,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
     method = event.get("requestContext", {}).get("http", {}).get("method", "")
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
 
-    if not hmac.compare_digest(headers.get("x-api-key", ""), _expected_api_key()):
+    if not hmac.compare_digest(_sent_api_key(headers), _expected_api_key()):
         logger.warning("example_mcp_unauthorised")
-        return _http(401, {"error": "Missing or wrong x-api-key"})
+        return _http(401, {"error": "Missing or wrong API key (x-api-key, or Authorization: Bearer)"})
     if method != "POST":
         # Stateless: no server-sent event stream to open (GET) and no session to end (DELETE)
         return _http(405, {"error": "Only POST is supported"})

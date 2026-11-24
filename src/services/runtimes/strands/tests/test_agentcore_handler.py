@@ -109,7 +109,7 @@ class TestMcpServers:
     def _clean(self, handler_mod, monkeypatch):
         handler_mod._mcp_servers.clear()
         self.now = [1000.0]
-        monkeypatch.setattr(handler_mod.time, "monotonic", lambda: self.now[0])
+        monkeypatch.setattr(handler_mod.time, "time", lambda: self.now[0])
         yield
         handler_mod._mcp_servers.clear()
 
@@ -220,7 +220,7 @@ class TestGatewayTools:
         monkeypatch.setenv("AWS_REGION", "eu-west-2")
         handler_mod._gateway_source = None
         self.now = [1000.0]
-        monkeypatch.setattr(handler_mod.time, "monotonic", lambda: self.now[0])
+        monkeypatch.setattr(handler_mod.time, "time", lambda: self.now[0])
 
     def test_no_gateway_means_no_tools_and_no_connection(self, handler_mod, monkeypatch):
         monkeypatch.delenv("AGENTCORE_GATEWAY_ID")
@@ -270,6 +270,18 @@ class TestGatewayTools:
             self.now[0] += 1
             assert handler_mod._gateway_tools() == [new]
         assert client.__enter__.call_count == 1                # one session throughout
+
+    def test_a_session_restored_from_the_deploy_reads_the_tools_again(self, handler_mod, monkeypatch):
+        # AgentCore restores each session from the container as it was at deploy
+        # time, where the monotonic clock hasn't moved on but the wall clock has
+        monkeypatch.setattr(handler_mod.time, "monotonic", lambda: 5.0)
+        old, new = MagicMock(), MagicMock()
+        client = MagicMock()
+        client.list_tools_sync.side_effect = [_Page([old]), _Page([new])]
+        with patch("src.agentcore_handler.MCPClient", return_value=client):
+            handler_mod._connect_gateway()
+            self.now[0] += 19 * 60                               # restored 19 minutes after the deploy
+            assert handler_mod._gateway_tools() == [new]
 
     def test_a_failure_drops_the_session_and_the_next_try_reconnects(self, handler_mod):
         tool = MagicMock()

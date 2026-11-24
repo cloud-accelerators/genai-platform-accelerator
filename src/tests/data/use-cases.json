@@ -120,6 +120,20 @@
     "systemPrompt": "For questions about mileage rates, call the get_mileage_rate tool and answer with the rate it returns, exactly as given."
   },
   {
+    "useCaseId": "system-test-mcp-gateway",
+    "displayName": "System test (MCP server through the Gateway)",
+    "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
+    "allowedTools": [
+      "gateway:expenses-rates"
+    ],
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about mileage rates, call the get_mileage_rate tool and answer with the rate it returns, exactly as given."
+  },
+  {
     "useCaseId": "system-test-no-tools",
     "displayName": "System test (agent without the Gateway tool)",
     "runtime": "strands",

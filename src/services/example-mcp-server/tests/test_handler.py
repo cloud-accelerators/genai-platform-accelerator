@@ -45,6 +45,17 @@ class TestAuth:
     def test_a_wrong_key_is_refused(self, mod):
         assert mod.handler(_event({}, key="nope"), MagicMock())["statusCode"] == 401
 
+    def test_a_bearer_token_is_accepted_as_the_key(self, mod):
+        event = _event({"jsonrpc": "2.0", "id": 1, "method": "ping"}, key=None)
+        event["headers"]["Authorization"] = f"Bearer {API_KEY}"
+        assert mod.handler(event, MagicMock())["statusCode"] == 200
+
+    def test_a_wrong_bearer_token_or_another_scheme_is_refused(self, mod):
+        for value in ("Bearer nope", f"Basic {API_KEY}", API_KEY):
+            event = _event({}, key=None)
+            event["headers"]["Authorization"] = value
+            assert mod.handler(event, MagicMock())["statusCode"] == 401, value
+
     def test_the_key_is_read_once(self, mod):
         _rpc(mod, "ping")
         _rpc(mod, "ping")

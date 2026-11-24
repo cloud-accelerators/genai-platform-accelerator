@@ -321,17 +321,17 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
     conversation turns, cached answers, reviews, and the test user's AgentCore
     Memory), unless --keep is passed. The test user is kept.
 
-    Without the ExampleTools stack's Gateway, the agents' gateway: tools are left
-    out, and without its mock MCP server their mcp: tools, since the registry
-    refuses a tool source the deployment doesn't have.
+    The agents' gateway: tools are left out where the deployment's Gateway lacks
+    the target, and their mcp: tools without the ExampleTools stack's mock MCP
+    server, since the registry refuses a tool source the deployment doesn't have.
     """
     ids = []
-    has_gateway = has_example_gateway(deployment)
+    targets = set(gateway_targets(deployment))
     has_mcp_server = example_mcp_server(deployment.config) is not None
     for use_case in json.loads((DATA / "use-cases.json").read_text()):
         if "allowedTools" in use_case:
             use_case["allowedTools"] = [t for t in use_case["allowedTools"]
-                                        if (has_gateway or not t.startswith("gateway:"))
+                                        if (not t.startswith("gateway:") or t[len("gateway:"):] in targets)
                                         and (has_mcp_server or not t.startswith("mcp:"))]
         status, body = api.call("POST", "/registry", use_case)
         if status == 409:   # already registered: bring it up to this definition
@@ -475,14 +475,16 @@ def has_knowledge_base(config: dict) -> bool:
 
 # The ExampleTools stack's Gateway target, whose get_office_hours tool the Gateway tests use
 EXAMPLE_GATEWAY_TARGET = "office-hours"
+# The ExampleTools stack's MCP server, as a target of its Gateway (named as in mcpServers)
+EXAMPLE_GATEWAY_MCP_TARGET = "expenses-rates"
 _gateway_targets: dict[str, list[str]] = {}
 
 
-def has_example_gateway(deployment: Deployment) -> bool:
-    """Whether the deployment's Gateway (agentcoreGatewayId) has the ExampleTools stack's office-hours target."""
+def gateway_targets(deployment: Deployment) -> list[str]:
+    """The names of the targets of the deployment's Gateway (agentcoreGatewayId), or [] without one."""
     gateway_id = deployment.config.get("agentcoreGatewayId")
     if not gateway_id:
-        return False
+        return []
     if gateway_id not in _gateway_targets:
         client = deployment.session.client("bedrock-agentcore-control")
         names, token = [], None
@@ -493,7 +495,17 @@ def has_example_gateway(deployment: Deployment) -> bool:
             if not token:
                 break
         _gateway_targets[gateway_id] = names
-    return EXAMPLE_GATEWAY_TARGET in _gateway_targets[gateway_id]
+    return _gateway_targets[gateway_id]
+
+
+def has_example_gateway(deployment: Deployment) -> bool:
+    """Whether the deployment's Gateway (agentcoreGatewayId) has the ExampleTools stack's office-hours target."""
+    return EXAMPLE_GATEWAY_TARGET in gateway_targets(deployment)
+
+
+def has_example_gateway_mcp_target(deployment: Deployment) -> bool:
+    """Whether the deployment's Gateway has the ExampleTools stack's MCP server as its expenses-rates target."""
+    return EXAMPLE_GATEWAY_MCP_TARGET in gateway_targets(deployment)
 
 
 @pytest.fixture(autouse=True)
@@ -510,6 +522,9 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
     if "example_gateway" in request.keywords:
         if not has_example_gateway(request.getfixturevalue("deployment")):
             pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's office-hours target")
+    if "example_gateway_mcp" in request.keywords:
+        if not has_example_gateway_mcp_target(request.getfixturevalue("deployment")):
+            pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's expenses-rates MCP server target")
     if "example_mcp_server" in request.keywords:
         if not example_mcp_server(request.getfixturevalue("deployment").config):
             pytest.skip("mcpServers has no expenses-rates entry (the ExampleTools stack's ExampleMcpServerConfig output)")

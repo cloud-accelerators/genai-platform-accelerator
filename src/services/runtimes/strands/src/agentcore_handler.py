@@ -131,11 +131,15 @@ class _ToolSource:
             self.tools = []
             self.close()
         finally:
-            self.listed_at = time.monotonic()
+            # The wall clock, not time.monotonic(): AgentCore starts the container once
+            # per deploy and restores each session from that state, where the
+            # monotonic clock carries on from the saved value, so a list read at
+            # deploy time would never look due again
+            self.listed_at = time.time()
 
     def current(self) -> list:
         wait = _TOOLS_REFRESH_SECONDS if self.tools else _TOOLS_RETRY_SECONDS
-        if self.listed_at is None or time.monotonic() - self.listed_at >= wait:
+        if self.listed_at is None or time.time() - self.listed_at >= wait:
             self.refresh()
         return self.tools
 

@@ -505,7 +505,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
 
   const chosenTools = tagList(form.toolText);
   const managed = form.basics.runtime === 'managed-agent';
-  // A managed agent can use Gateway targets only, not MCP servers
+  // A managed agent can use Gateway targets only, including MCP servers added to the Gateway as targets
   const sources = (choices.toolSources ?? []).filter(c => !managed || c.id.startsWith('gateway:'));
   // The deployment's tool sources, and any saved one it no longer has, so it can be unticked
   const toolOptions: Choice[] = [
@@ -561,7 +561,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
       <FieldError issue={issue} id="uc-tools" />
       <p className="section-note">
         Knowledge Base search is always available. Select none for an agent that answers only from
-        documents or the model's own knowledge.{managed ? ' A managed agent can\'t use MCP servers yet.' : ''}
+        documents or the model's own knowledge.{managed ? ' A managed agent uses an MCP server through the Gateway: add the server to the Gateway as a target, then choose the target here.' : ''}
       </p>
     </fieldset>
   );
