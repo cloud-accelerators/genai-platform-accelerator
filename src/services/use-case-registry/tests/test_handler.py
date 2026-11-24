@@ -1077,10 +1077,70 @@ def test_a_container_agent_registered_before_allowed_tools_can_still_be_changed(
     assert _put({"runtime": "strands", "systemPrompt": "Be brief"})["status"] == 200
 
 
-def test_administrators_get_the_tool_sources_by_name(monkeypatch):
+def test_administrators_get_the_tool_sources_with_what_each_offers(monkeypatch):
     assert _admin_list(monkeypatch)["choices"]["toolSources"] == [
-        {"id": "gateway:office-hours", "name": "Gateway: office-hours", "description": "Opening hours"},
-        {"id": "mcp:jira", "name": "MCP: jira", "description": ""}]
+        {"id": "gateway:office-hours", "name": "Gateway: office-hours", "description": "Opening hours",
+         "kind": "Lambda function", "status": "READY",
+         "tools": [{"name": "get_office_hours", "description": "Get the opening hours"}]},
+        {"id": "mcp:jira", "name": "MCP: jira", "description": "", "kind": "MCP server, connected directly"}]
+
+
+def test_a_target_whose_tools_cant_be_read_is_still_offered(monkeypatch, aws_lists):
+    aws_lists["gateway-tools"].return_value = {}
+    office_hours = _admin_list(monkeypatch)["choices"]["toolSources"][0]
+    assert office_hours["id"] == "gateway:office-hours" and "tools" not in office_hours
+
+
+def test_rechecking_a_new_target_name_doesnt_read_the_gateways_tools_again(monkeypatch, aws_lists):
+    # A name missing from the cached choices is checked against the targets alone
+    _registry(monkeypatch)
+    _admin_list(monkeypatch)   # caches the choices, reading the Gateway's tools once
+    aws_lists["bedrock-agentcore-control"].list_gateway_targets.return_value = {"items": [
+        {"name": "office-hours"}, {"name": "hr-records"}]}
+    assert _post({**AGENT, "allowedTools": ["gateway:hr-records"]})["status"] == 201
+    assert aws_lists["gateway-tools"].call_count == 1
+
+
+class TestGatewayTools:
+    """The Gateway's own tools/list, read to show each target's tools in the console."""
+
+    def _respond(self, monkeypatch, *pages):
+        import io
+
+        import handler
+        sent = []
+
+        def urlopen(request, timeout):
+            sent.append(json.loads(request.data))
+            return io.BytesIO(json.dumps({"jsonrpc": "2.0", "id": 1, "result": pages[len(sent) - 1]}).encode())
+        monkeypatch.setattr(handler.urllib.request, "urlopen", urlopen)
+        session = MagicMock()
+        session.get_credentials.return_value.get_frozen_credentials.return_value = MagicMock(
+            access_key="AKID", secret_key="secret", token=None)
+        monkeypatch.setattr(handler.boto3, "Session", lambda: session)
+        monkeypatch.setattr(handler, "SigV4Auth", MagicMock())
+        return sent
+
+    def test_groups_the_tools_by_target_across_pages_without_the_search_tool(self, monkeypatch, aws_lists):
+        sent = self._respond(monkeypatch,
+            {"tools": [{"name": "x_amz_bedrock_agentcore_search", "description": "search"},
+                       {"name": "rates___get_mileage_rate", "description": "Mileage"}], "nextCursor": "c2"},
+            {"tools": [{"name": "rates___convert_currency", "description": "Convert"},
+                       {"name": "office-hours___get_office_hours", "description": "Hours"}]})
+        assert aws_lists["real-gateway-tools"]("gw-1") == {
+            "rates": [{"name": "convert_currency", "description": "Convert"},
+                      {"name": "get_mileage_rate", "description": "Mileage"}],
+            "office-hours": [{"name": "get_office_hours", "description": "Hours"}]}
+        assert sent[0]["method"] == "tools/list" and "params" not in sent[0]
+        assert sent[1]["params"] == {"cursor": "c2"}
+
+    def test_a_failure_gives_no_tools(self, monkeypatch, aws_lists):
+        import handler
+
+        def refuse(request, timeout):
+            raise OSError("timed out")
+        monkeypatch.setattr(handler.urllib.request, "urlopen", refuse)
+        assert aws_lists["real-gateway-tools"]("gw-1") == {}
 
 
 def test_other_callers_dont_see_allowed_tools(monkeypatch):
