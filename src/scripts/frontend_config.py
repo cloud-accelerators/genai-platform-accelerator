@@ -21,6 +21,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import boto3
 from accelerator_config import ConfigError, load_config
@@ -65,7 +66,7 @@ def main() -> None:
         "cognitoClientId": security["UserPoolClientId"],
     }
     for app in APPS:
-        app_settings = dict(settings)
+        app_settings: dict[str, Any] = dict(settings)
         if app == "use-case-chat" and args.chat_use_case:
             app_settings["defaultUseCaseId"] = args.chat_use_case
         if app == "hitl-review":

@@ -1,9 +1,12 @@
-"""Type check the Python Lambdas and the shared utils with mypy, one source folder at a time.
+"""Type check the Python Lambdas, the shared utils and the developer scripts with mypy, one folder at a time.
 
 Every Lambda's code is a ``handler.py`` in its own ``src/`` folder, so a single
 mypy run would see many modules named ``handler``. This runs mypy on each folder
 in turn, with the settings in ``mypy.ini`` at the repository root, and fails if
-any folder has type errors.
+any folder has type errors. Unit tests aren't checked.
+
+The Strands container is checked against its own pinned packages, which
+``requirements-dev.txt`` installs as constraints.
 
 Usage, from the repository root in the virtual environment::
 
@@ -17,19 +20,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SERVICES = REPO / "src" / "services"
-
-# Folders not checked yet, and why; each should come off this list
-NOT_CHECKED = {
-    "runtimes/strands/src": "the AgentCore container: its pinned packages differ from requirements-dev.txt's, "
-                            "so it needs its own environment to check against",
-}
+SCRIPTS = REPO / "src" / "scripts"
 
 
 def source_folders() -> list[Path]:
-    """Every Lambda's src/ folder, and the shared utils', in path order."""
+    """Every Lambda's src/ folder, the shared utils' and the scripts', in path order."""
     folders = {p.parent for p in SERVICES.glob("**/src/*.py")
                if "tests" not in p.parts and "cdk.out" not in p.parts}
-    return sorted(f for f in folders if f.relative_to(SERVICES).as_posix() not in NOT_CHECKED)
+    return sorted(folders) + [SCRIPTS]
 
 
 def check(folder: Path) -> bool:
@@ -47,8 +45,7 @@ def main(argv: list[str]) -> int:
     if failed:
         print(f"Type errors in {len(failed)} of {len(folders)} folders: " + ", ".join(map(str, failed)))
         return 1
-    print(f"No type errors in {len(folders)} folders ({len(NOT_CHECKED)} not checked yet: "
-          + ", ".join(NOT_CHECKED) + ")")
+    print(f"No type errors in {len(folders)} folders")
     return 0
 
 

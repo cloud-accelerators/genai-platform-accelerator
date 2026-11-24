@@ -334,6 +334,16 @@ class TestGatewaySigV4:
         signed = self._sign(handler_mod, token="session-token")
         assert signed.headers["X-Amz-Security-Token"] == "session-token"
 
+    def test_says_so_when_there_are_no_credentials(self, handler_mod):
+        import httpx2
+        session = MagicMock()
+        session.get_credentials.return_value = None
+        with patch("src.agentcore_handler.boto3.Session", return_value=session):
+            auth = handler_mod._GatewaySigV4("eu-west-2")
+        request = httpx2.Request("POST", "https://tools-abc123.gateway.bedrock-agentcore.eu-west-2.amazonaws.com/mcp")
+        with pytest.raises(RuntimeError, match="No AWS credentials"):
+            next(auth.auth_flow(request))
+
 # ── /ping ────────────────────────────────────────────────────────────────────
 
 class TestPing:

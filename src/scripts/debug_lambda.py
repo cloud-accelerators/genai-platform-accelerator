@@ -30,7 +30,7 @@ EVENT = {
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "services", SERVICE, "src"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "services", "shared", "src"))
 
-import handler  # noqa: E402  — set breakpoints inside handler.py
+import handler  # type: ignore[import-not-found]  # noqa: E402 — the Lambda chosen above; set breakpoints in its handler.py
 
 result = handler.handler(EVENT, None)
 print(json.dumps(result, indent=2))

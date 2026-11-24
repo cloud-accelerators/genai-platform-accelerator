@@ -53,8 +53,10 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any, cast
 
 import boto3
 import httpx2
@@ -69,6 +71,7 @@ from mcp.client.streamable_http import create_mcp_http_client, streamable_http_c
 from strands import Agent, tool
 from strands.models.bedrock import BedrockModel
 from strands.tools.mcp import MCPClient
+from strands.types.content import Message
 from strands.types.exceptions import ModelThrottledException
 
 # Uvicorn configures only its own loggers; without this, this module's info
@@ -145,9 +148,19 @@ class _ToolSource:
                 pass
 
 
+def _mcp_client(open_transport: Callable[[], Any]) -> MCPClient:
+    """An MCP client session over a transport, such as streamable_http_client.
+
+    Strands types the transport with MCP 1.x's stream classes, while MCP 2's
+    transports return their own; they work the same, so the type is widened here.
+    """
+    return MCPClient(open_transport)
+
+
 def _list_all_tools(client: MCPClient) -> list:
     """Every tool the server offers, following pagination (a Gateway can have many)."""
-    tools, token = [], None
+    tools: list = []
+    token = None
     while True:
         page = client.list_tools_sync(pagination_token=token)
         tools.extend(page)
@@ -196,8 +209,8 @@ def _mcp_connector(srv: dict):
     def connect() -> MCPClient:
         headers = _resolve_headers(srv.get("headers") or {})
         if sse:
-            return MCPClient(lambda: sse_client(url, headers=headers))
-        return MCPClient(lambda: streamable_http_client(url, http_client=create_mcp_http_client(headers=headers)))
+            return _mcp_client(lambda: sse_client(url, headers=headers))
+        return _mcp_client(lambda: streamable_http_client(url, http_client=create_mcp_http_client(headers=headers)))
     return connect
 
 
@@ -234,7 +247,10 @@ class _GatewaySigV4(httpx2.Auth):
         self._session = boto3.Session()
 
     def auth_flow(self, request):
-        credentials = self._session.get_credentials().get_frozen_credentials()
+        found = self._session.get_credentials()
+        if found is None:
+            raise RuntimeError("No AWS credentials to sign the AgentCore Gateway request with")
+        credentials = found.get_frozen_credentials()
         signed = AWSRequest(method=request.method, url=str(request.url), data=request.content,
                             headers={"Content-Type": request.headers.get("Content-Type", "")})
         SigV4Auth(credentials, _GATEWAY_SIGNING_SERVICE, self._region).add_auth(signed)
@@ -257,7 +273,7 @@ def _connect_gateway() -> None:
         return
     region = os.environ.get("AWS_REGION", "eu-west-1")
     url = _gateway_url(gateway_id, region)
-    _gateway_source = _ToolSource("gateway", f"gateway_id={gateway_id}", lambda: MCPClient(
+    _gateway_source = _ToolSource("gateway", f"gateway_id={gateway_id}", lambda: _mcp_client(
         lambda: streamable_http_client(url, http_client=create_mcp_http_client(auth=_GatewaySigV4(region)))))
     _gateway_source.refresh()
 
@@ -353,8 +369,9 @@ def _managed_prompt(prompt_id: str, version: str, variables: dict) -> str | None
     if not template or time.time() >= expiry:
         try:
             response = _prompt_client.get_prompt(promptIdentifier=prompt_id, promptVersion=version)
-            variant  = (response.get("variants") or [{}])[0]
-            template = variant.get("templateConfiguration", {}).get("text", {}).get("text") or ""
+            variants = response.get("variants") or []
+            text     = variants[0].get("templateConfiguration", {}).get("text", {}) if variants else {}
+            template = text.get("text") or ""
         except Exception:
             logger.exception("strands_prompt_resolve_failed prompt_id=%s version=%s", prompt_id, version)
             return None
@@ -511,7 +528,8 @@ async def invocations(request: Request) -> JSONResponse:
                 tools=[_search_tool(use_case_cfg, retrieved, rag_top_k), *tools],
                 system_prompt=system_prompt,
                 # A fresh copy each run: the agent adds to its messages as it works
-                messages=[{"role": m["role"], "content": [dict(c) for c in m["content"]]} for m in history],
+                messages=cast("list[Message]",
+                              [{"role": m["role"], "content": [dict(c) for c in m["content"]]} for m in history]),
             )
             return agent(query)
 

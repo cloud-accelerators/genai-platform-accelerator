@@ -1,3 +1,5 @@
+# The Strands container's exact versions, so its tests and type check run against what it deploys
+-c src/services/runtimes/strands/requirements.txt
 pytest>=8.0.0
 pytest-mock>=3.12.0
 moto[dynamodb,s3,sqs,bedrock]>=5.0.0
@@ -5,9 +7,10 @@ boto3>=1.34.0
 aws-lambda-powertools[all]>=3.38.0
 PyJWT[crypto]>=2.8.0
 ruff>=0.9.0
-# Type checking (src/scripts/type_check.py, settings in mypy.ini); the stubs give boto3 clients their types
+# Type checking (src/scripts/type_check.py, settings in mypy.ini); the stubs give boto3 clients their types,
+# one extra for each AWS service the Lambdas and scripts call
 mypy>=1.13.0
-boto3-stubs[apigatewaymanagementapi,appconfigdata,bedrock,bedrock-agent,bedrock-agent-runtime,bedrock-agentcore,bedrock-agentcore-control,bedrock-runtime,cloudwatch,comprehend,dynamodb,lambda,rekognition,resourcegroupstaggingapi,s3,s3vectors,secretsmanager,sns,sqs,ssm,stepfunctions,textract]>=1.34.0
+boto3-stubs[apigateway,apigatewaymanagementapi,appconfigdata,bedrock,bedrock-agent,bedrock-agent-runtime,bedrock-agentcore,bedrock-agentcore-control,bedrock-runtime,cloudformation,cloudwatch,cognito-idp,comprehend,dynamodb,ec2,ecr,lambda,logs,rekognition,resourcegroupstaggingapi,s3,s3vectors,secretsmanager,sns,sqs,ssm,stepfunctions,sts,textract]>=1.34.0
 bandit>=1.7.0
 pip-audit>=2.0.0
 # Test user sign-in for the system tests (src/scripts/get_test_token.py)
