@@ -129,7 +129,7 @@ aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --qu
 aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
 ```
 
-Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
+This quick path is for a dev account only: it deploys the two example stacks, ExampleTools and UseCases, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
 
 ```bash
 (cd src/infra && npx cdk deploy --all --context env=${ENV})
@@ -198,7 +198,7 @@ Then check the account has an API Gateway CloudWatch Logs role for the Region, o
 
 ### 5. Deploy
 
-With Docker running, deploy the five stacks. `cdk deploy` packages the code, builds the Strands agent's container image, uploads them and has CloudFormation create each stack in order ([what it does for you](docs/guides/deployment.md#what-cdk-deploy-does-for-you)). A first deploy takes about 20–30 minutes.
+With Docker running, deploy the five platform stacks, by name: never `--all` outside dev, since it also deploys the example stacks ([stack order](docs/guides/deployment.md#stack-order)). `cdk deploy` packages the code, builds the Strands agent's container image, uploads them and has CloudFormation create each stack in order ([what it does for you](docs/guides/deployment.md#what-cdk-deploy-does-for-you)). A first deploy takes about 20–30 minutes.
 
 ```bash
 (cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})

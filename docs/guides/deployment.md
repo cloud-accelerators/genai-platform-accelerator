@@ -103,12 +103,24 @@ You still do by hand: the "Before you start" steps, and the steps in [After the 
 
 ### Stack order
 
-Each stack depends on the one before it: Foundation, Security, Knowledge, Orchestration, Observability. Deploying a stack also deploys any it depends on that have changed. `npx cdk ls --context env=dev` lists the stack names for your `appName`.
+The platform is five stacks, each depending on the one before it: Foundation, Security, Knowledge, Orchestration, Observability. Deploying a stack also deploys any it depends on that have changed. `npx cdk ls --context env=dev` lists the stack names for your `appName`.
 
-Two example stacks are optional and not for production:
+Two more stacks are examples, for dev and test only:
 
-- UseCases registers the example use cases (README step 9). It deploys last.
-- ExampleTools creates an example AgentCore Gateway with one tool, and a mock MCP server. It deploys after Foundation and before Orchestration, which takes the Gateway's ID from `agentcoreGatewayId` and the server from `mcpServers` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test), [the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)).
+- **ExampleTools** creates an example AgentCore Gateway with one tool, and a mock MCP server ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test), [the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)).
+- **UseCases** registers the example use cases ([example use cases](../examples/README.md)).
+
+> **Production: deploy only the five platform stacks, by name.** Never deploy ExampleTools or UseCases there, and never use `cdk deploy --all`, which deploys every stack the app defines, both examples included. ExampleTools would put a public mock MCP server and an example Gateway in your account, and UseCases would register demo assistants that every signed-in user can ask. Production uses your own Gateway and MCP servers through `agentcoreGatewayId` and `mcpServers`, and your own use cases.
+
+| | Production | Dev and test, with the examples |
+|---|---|---|
+| 1 | Foundation | Foundation and ExampleTools |
+| 2 | Security | Put ExampleTools' outputs in `env.<env>.json`: `ExampleGatewayId` as `agentcoreGatewayId`, `ExampleMcpServerConfig` as an `mcpServers` entry |
+| 3 | Knowledge | Security, Knowledge, Orchestration, Observability |
+| 4 | Orchestration | UseCases, last |
+| 5 | Observability | |
+
+**Why ExampleTools comes first in dev:** Orchestration and UseCases read the Gateway's ID and the MCP server's address from `env.<env>.json`, not from the ExampleTools stack, the same way production reads its own. Those values only exist once ExampleTools is deployed. Deploying the rest without them doesn't fail: agents simply have no example tools, `it-service-desk` answers without the desk's opening hours, `expenses-assistant` isn't registered, and the system tests that need them are skipped. Add the values later and deploy Orchestration and UseCases again.
 
 ### Deploy
 
@@ -120,7 +132,15 @@ npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowled
 
 `cdk diff` shows what will be created; on a first deploy, that's everything. The deploy asks you to approve security-related changes, such as new IAM roles and security group rules; `--require-approval never` skips the question. A first deploy takes about 20–30 minutes, most of it in Orchestration, which also builds the Strands image.
 
-To include the example use cases, add `${STACK}UseCases-${ENV}` to the list, or deploy it afterwards. For the example tools, deploy `${STACK}ExampleTools-${ENV}` with Foundation first, and set `agentcoreGatewayId` and add its MCP server to `mcpServers` before deploying the rest.
+That's the production list. In dev and test, deploy Foundation with ExampleTools first and fill in the config, as in the table above:
+
+```bash
+npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV}
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
+```
+
+Then set `agentcoreGatewayId` and `mcpServers` in `env.<env>.json`, run the deploy above, and deploy `${STACK}UseCases-${ENV}` after it.
 
 ### The Strands container image
 
@@ -199,7 +219,7 @@ npx cdk diff --all --context env=${ENV}
 npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
 ```
 
-Stacks with nothing to change are skipped quickly. To deploy only the stacks the diff shows, name them and add `--exclusively`, which leaves out the stacks they depend on. A change to the Strands agent's code gives its image a new tag, so the Orchestration deploy rolls it out; users mid-conversation keep the old version for a while ([sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update)).
+In dev and test, add `${STACK}ExampleTools-${ENV}` and `${STACK}UseCases-${ENV}` to the list if their code changed; never in production. Stacks with nothing to change are skipped quickly. To deploy only the stacks the diff shows, name them and add `--exclusively`, which leaves out the stacks they depend on. A change to the Strands agent's code gives its image a new tag, so the Orchestration deploy rolls it out; users mid-conversation keep the old version for a while ([sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update)).
 
 **After a configuration change** in `env.dev.json`, deploy the same way. Most settings take effect in place, but a few need care:
 
