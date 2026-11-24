@@ -73,7 +73,8 @@ export class ManagedAgentUseCase extends Construct {
     Object.assign(item, accessAttributes(props.useCaseId, props));
     const allowedTools = props.allowedTools ?? [];
     if (allowedTools.some((t) => t.startsWith("mcp:"))) {
-      throw new Error(`${props.useCaseId}: a managed-agent use case can't use MCP servers yet`);
+      throw new Error(`${props.useCaseId}: a managed-agent use case can't name MCP servers (mcp:) directly: ` +
+        "add the server to the Gateway as an MCP server target and name it as gateway:<target name>");
     }
     Object.assign(item, toolAttributes(props.useCaseId, allowedTools));
     registerUseCase(this, props.registryTable, props.useCaseId, item);

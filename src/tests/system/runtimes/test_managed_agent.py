@@ -5,11 +5,12 @@ import uuid
 
 import pytest
 from clean_up_system_test import SystemTestCleanUp
-from conftest import has_example_gateway
+from conftest import has_example_gateway, has_example_gateway_mcp_target
 
 AGENT = "system-test-managed-agent"
 CHAT = "system-test-managed-agent-chat"
 GATEWAY = "system-test-managed-agent-gateway"
+GATEWAY_MCP = "system-test-managed-agent-mcp"
 
 USE_CASES = [
     {"useCaseId": AGENT, "displayName": "System test (managed agent)", "runtime": "managed-agent",
@@ -24,6 +25,11 @@ USE_CASES = [
      "runtime": "managed-agent", "allowedGroups": ["*"], "enableLlmJudge": False, "enableSemanticCache": False,
      "allowedTools": ["gateway:office-hours"],
      "systemPrompt": "Answer questions about opening hours with the get_office_hours tool. Answer briefly."},
+    {"useCaseId": GATEWAY_MCP, "displayName": "System test (managed agent with an MCP server through the Gateway)",
+     "runtime": "managed-agent", "allowedGroups": ["*"], "enableLlmJudge": False, "enableSemanticCache": False,
+     "allowedTools": ["gateway:expenses-rates"],
+     "systemPrompt": "For questions about mileage rates, call the get_mileage_rate tool and answer with the rate "
+                     "it returns, exactly as given."},
 ]
 
 
@@ -37,8 +43,10 @@ def managed_agent_use_cases(request, deployment, api, test_use_cases, test_docum
     """Register the managed-agent test use cases; delete them and their data afterwards unless --keep."""
     if deployment.config.get("managedAgentRuntime") is False:
         pytest.skip("this deployment has no managed-agent runtime (managedAgentRuntime: false)")
-    # The Gateway use case names a target only the ExampleTools stack's Gateway has
-    use_cases = [u for u in USE_CASES if u["useCaseId"] != GATEWAY or has_example_gateway(deployment)]
+    # The Gateway use cases name targets only the ExampleTools stack's Gateway has
+    use_cases = [u for u in USE_CASES
+                 if (u["useCaseId"] != GATEWAY or has_example_gateway(deployment))
+                 and (u["useCaseId"] != GATEWAY_MCP or has_example_gateway_mcp_target(deployment))]
     for use_case in use_cases:
         status, body = api.call("POST", "/registry", use_case)
         if status == 409:   # already registered: bring it up to this definition
@@ -74,7 +82,9 @@ def test_managed_agent_follows_up_from_the_conversation(api, managed_agent_use_c
 def test_managed_agent_refuses_mcp_servers(api, managed_agent_use_cases):
     status, body = api.call("PUT", f"/registry/{AGENT}", {"allowedTools": ["mcp:anything"]})
     assert status == 400, body
-    assert "can't use MCP servers yet" in body.get("error", ""), body
+    # It says how to use one instead: as a target of the Gateway
+    assert "can't name MCP servers (mcp:) directly" in body.get("error", ""), body
+    assert "MCP server target" in body.get("error", ""), body
 
 
 @pytest.mark.example_gateway
@@ -95,3 +105,15 @@ def test_managed_agent_not_allowed_the_tool_cant_use_it(api, managed_agent_use_c
     assert result["status"] == "COMPLETED", result
     assert not _has_gateway_hours(result["answer"]), (
         f"a managed agent without allowedTools answered with the Gateway tool's hours: {result['answer']}")
+
+
+@pytest.mark.example_gateway_mcp
+def test_managed_agent_uses_an_mcp_server_through_the_gateway(api, managed_agent_use_cases):
+    # A managed agent can't name an MCP server (mcp:), but can name the Gateway
+    # target that puts the server behind the Gateway; the harness calls the Gateway
+    result = api.ask(GATEWAY_MCP, "What is the mileage rate for a motorcycle?")
+    assert result["status"] == "COMPLETED", result
+    assert re.search(r"\b26\s*(p|pence)", result["answer"], re.IGNORECASE), (
+        f"the answer doesn't have the rate the Gateway's expenses-rates target returns (26 pence a mile): "
+        f"{result['answer']}")
+

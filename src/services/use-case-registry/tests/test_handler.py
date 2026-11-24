@@ -1250,7 +1250,8 @@ def test_managed_agent_refuses_mcp_servers(monkeypatch):
     _registry(monkeypatch)
     result = _post({**MANAGED, "allowedTools": ["gateway:office-hours", "mcp:jira"]})
     assert result["status"] == 400
-    assert "can't use MCP servers yet" in result["error"]
+    assert "can't name MCP servers (mcp:) directly" in result["error"]
+    assert "MCP server target" in result["error"]
 
 
 @pytest.mark.parametrize("allowed", [[], ["*"], ["gateway:office-hours"]])
@@ -1278,7 +1279,7 @@ def test_managed_agent_refuses_a_target_name_too_long_for_the_harness(monkeypatc
 def test_switching_to_managed_agent_checks_the_stored_tools(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_RUNTIME", "true")
     _registry(monkeypatch, {**AGENT, "allowedTools": ["mcp:jira"]})
-    assert "can't use MCP servers yet" in _put({"runtime": "managed-agent"})["error"]
+    assert "can't name MCP servers (mcp:) directly" in _put({"runtime": "managed-agent"})["error"]
     assert _put({"runtime": "managed-agent", "allowedTools": ["gateway:office-hours"]})["status"] == 200
 
 

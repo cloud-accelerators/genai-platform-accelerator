@@ -657,6 +657,8 @@ aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
 
 Add the entry it prints to `mcpServers` in `env.dev.json`, then deploy Orchestration, and UseCases if you have it, which registers `expenses-assistant` only when that entry is there. The URL only changes if the stack is deleted and deployed again.
 
+The example Gateway also has the mock as its MCP server target `expenses-rates`, with the key held by the Gateway (an AgentCore Identity credential provider filled from the same secret). That's how a `managed-agent` use case gets its tools, as `gateway:expenses-rates`, since managed agents can't name servers in `mcpServers` ([managed agents and the Gateway](guides/connecting-an-mcp-server.md#managed-agents-and-the-gateway)). It needs only `agentcoreGatewayId`, not the `mcpServers` entry.
+
 ### Enabling AgentCore tracing
 
 **AgentCore tracing is off by default** (`agentcoreTracingEnabled: false`). The Strands agent's step-by-step traces aren't recorded, but its Runtime logs still go to CloudWatch, and the audit table and async results are unaffected. It's off because AWS only accepts the Runtime's trace delivery once CloudWatch Transaction Search is enabled in the account. Without that, the Orchestration deploy fails.

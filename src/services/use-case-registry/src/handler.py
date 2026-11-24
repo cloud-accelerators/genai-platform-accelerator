@@ -28,7 +28,8 @@ ask: the others aren't listed, and fetching one is 404, as if it didn't exist.
 An agent in the shared Strands container also says which tools it may use in
 allowedTools, in the same way: "gateway:<target>" and "mcp:<server>" entries,
 ["*"] for every tool or [] for none. Names must exist when they're saved. A
-managed-agent use case takes the same entries apart from "mcp:" ones.
+managed-agent use case takes the same entries apart from "mcp:" ones: it uses an
+MCP server through the Gateway, as a target.
 
 Use-case schema stored in DynamoDB:
   {
@@ -135,8 +136,10 @@ VALID_RUNTIMES = {"simple-rag", "strands", "pipeline", "managed-agent"}
 MANAGED_AGENT = "managed-agent"
 _MANAGED_AGENT_OFF = ("runtime managed-agent isn't available in this deployment: "
                       "managedAgentRuntime is off")
-_MANAGED_AGENT_MCP = ("a managed-agent use case can't use MCP servers yet: allowedTools may name "
-                      "Gateway targets (gateway:<target name>), [\"*\"] for every Gateway tool, or [] for none")
+_MANAGED_AGENT_MCP = ("a managed-agent use case can't name MCP servers (mcp:) directly: add the server to the "
+                      "deployment's AgentCore Gateway as an MCP server target and name the target as "
+                      "gateway:<target name>. allowedTools may name Gateway targets, [\"*\"] for every "
+                      "Gateway tool, or [] for none")
 # The harness allows a target's tools as "@gateway/<target>___*", at most 64 characters
 _MAX_MANAGED_AGENT_TARGET = 64 - len("@gateway/___*")
 

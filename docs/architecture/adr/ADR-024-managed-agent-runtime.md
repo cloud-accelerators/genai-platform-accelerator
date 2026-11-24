@@ -71,7 +71,7 @@ Every call sets `allowedTools` explicitly: `@search_documents` plus the use case
 A use case names its other tools in `allowedTools`, as for the shared Strands container:
 
 - `gateway:<target>`: a target of the deployment's AgentCore Gateway. The Gateway is passed as one `agentcore_gateway` tool named `gateway`, with IAM outbound auth, and each target becomes `@gateway/<target>___*` in `allowedTools`. `["*"]` becomes `@gateway`, every tool on the Gateway
-- `mcp:<server>`: not supported at first. The Strands container's MCP servers are container settings with secrets in headers, and passing those on every call isn't designed yet.
+- `mcp:<server>`: not supported at first. The Strands container's MCP servers are container settings with secrets in headers, and passing those on every call isn't designed yet. **Update (24&#8209;11&#8209;2026):** decided, see [MCP servers through the Gateway](#mcp-servers-through-the-gateway).
 
 The AgentCore browser and code interpreter aren't offered. They can be added later as tools a use case opts into.
 
@@ -107,6 +107,21 @@ The runtime is built and checked on dev in eu-west-2 with the public network (20
 
 Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU-hours, 0.054 GB-hours) per request, all cold starts.
 
+### MCP servers through the Gateway
+
+**Decision (24&#8209;11&#8209;2026):** a managed agent uses an MCP server through the deployment's AgentCore Gateway, with the server added as one of its MCP server targets and named as `gateway:<target>`. It doesn't name servers in `mcpServers` directly (`mcp:<server>`): the registry, the admin console and the `ManagedAgentUseCase` construct refuse that, with a message saying to add the server to the Gateway instead.
+
+**Checked on dev** (eu-west-1, in a VPC): the ExampleTools stack's mock MCP server, added to the example Gateway as the target `expenses-rates` with an API key the Gateway holds, answered a managed agent's tool call through the Gateway, as it did a Strands agent's. Creating the target makes the Gateway list the server's tools, which checks the server works with it. No platform code was needed: managed agents already used Gateway targets, and an MCP server target is one.
+
+**Why not the direct route as well.** agent-dispatcher could pass each named server to the harness's own remote MCP tool on every request, with its headers read from Secrets Manager. That was weighed and not built for now:
+
+- the server's key would leave Secrets Manager and travel in every harness request, where behind the Gateway the platform never handles it
+- it would be a second way to do what the Gateway already does, with code in agent-dispatcher, the registry and the console to build and keep working as the harness changes
+- it sends fixed headers only, while the Gateway also offers OAuth, including a user's own sign-in, and SigV4, which many remote MCP servers need
+- the harness's remote MCP tool hasn't been tried with headers
+
+It would save a deployment that wants managed agents with MCP servers from setting up a Gateway. That's recorded as FR-125, to build when a deployment needs it.
+
 ## Consequences
 
 **Positive:**
@@ -127,7 +142,7 @@ Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU
 
 **Not decided here:**
 
-- `mcp:<server>` tools, the AgentCore browser and code interpreter.
+- The AgentCore browser and code interpreter. (`mcp:<server>` tools were decided on 24&#8209;11&#8209;2026, below.)
 - Streaming the answer over the WebSocket.
 - A use case's own iteration limit.
 

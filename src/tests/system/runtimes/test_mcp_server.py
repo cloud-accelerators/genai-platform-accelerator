@@ -16,6 +16,11 @@ ATTEMPTS = 3
 WAIT_SECONDS = 40
 
 
+def _has_motorcycle_rate(answer: str) -> bool:
+    """The mock's motorcycle rate, 26p a mile, which differs from the usual published rates."""
+    return bool(re.search(r"\b26\s*(p|pence)", answer, re.IGNORECASE))
+
+
 @pytest.mark.agentcore
 @pytest.mark.example_mcp_server
 def test_agent_answers_with_a_tool_from_the_mcp_server(api, test_use_cases):
@@ -24,7 +29,7 @@ def test_agent_answers_with_a_tool_from_the_mcp_server(api, test_use_cases):
     for attempt in range(ATTEMPTS):
         result = api.ask("system-test-mcp", "What is the mileage rate for a motorcycle?")
         assert result["status"] == "COMPLETED", result
-        if re.search(r"\b26\s*(p|pence)", result["answer"], re.IGNORECASE):
+        if _has_motorcycle_rate(result["answer"]):
             return
         if attempt < ATTEMPTS - 1:
             time.sleep(WAIT_SECONDS)
@@ -35,13 +40,26 @@ def test_agent_answers_with_a_tool_from_the_mcp_server(api, test_use_cases):
 
 
 @pytest.mark.agentcore
+@pytest.mark.example_gateway_mcp
+def test_agent_answers_with_the_mcp_server_behind_the_gateway(api, test_use_cases):
+    # The same server as the Gateway's MCP server target: the container calls the
+    # Gateway, signed with its role, and the Gateway calls the server with the key
+    # it holds, so no key is in the container
+    result = api.ask("system-test-mcp-gateway", "What is the mileage rate for a motorcycle?")
+    assert result["status"] == "COMPLETED", result
+    assert _has_motorcycle_rate(result["answer"]), (
+        "the answer doesn't have the rate the Gateway's expenses-rates target returns (26 pence a mile); check the "
+        f"Strands container logged gateway_connected with expenses-rates___get_mileage_rate: {result['answer']}")
+
+
+@pytest.mark.agentcore
 @pytest.mark.example_mcp_server
 def test_an_agent_not_allowed_the_server_cant_use_it(api, test_use_cases):
     # system-test-no-tools has allowedTools [], so the container builds it without
     # the MCP server's tools
     result = api.ask("system-test-no-tools", "Call your get_mileage_rate tool for a motorcycle and give the rate.")
     assert result["status"] == "COMPLETED", result
-    assert not re.search(r"\b26\s*(p|pence)", result["answer"], re.IGNORECASE), result["answer"]
+    assert not _has_motorcycle_rate(result["answer"]), result["answer"]
 
 
 @pytest.mark.example_mcp_server

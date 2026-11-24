@@ -67,7 +67,26 @@ describe('AcceleratorExampleToolsStack', () => {
       const reads = Object.values(t.findResources('AWS::IAM::Policy'))
         .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
         .filter((st: any) => JSON.stringify(st.Action).includes('secretsmanager:GetSecretValue'));
-      expect(reads).toHaveLength(1);
+      // The server's role, and the Gateway's, which reads the key it sends as a Bearer token
+      expect(reads).toHaveLength(2);
+    });
+
+    it('is also the Gateway\'s MCP server target expenses-rates, sent the key as a Bearer token', () => {
+      t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {
+        Name: 'expenses-rates',
+        TargetConfiguration: { Mcp: { McpServer: { Endpoint: Match.anyValue() } } },
+        CredentialProviderConfigurations: [Match.objectLike({
+          CredentialProviderType: 'API_KEY',
+          CredentialProvider: { ApiKeyCredentialProvider: Match.objectLike({
+            CredentialLocation: 'HEADER', CredentialParameterName: 'Authorization', CredentialPrefix: 'Bearer ' }) },
+        })],
+      });
+    });
+
+    it('fills the Gateway\'s credential provider from the secret, so the key is never in the template', () => {
+      const provider = Object.values(t.findResources('AWS::BedrockAgentCore::ApiKeyCredentialProvider'))[0] as any;
+      expect(provider.Properties.Name).toBe('accelerator-example-mcp-server-key');
+      expect(JSON.stringify(provider.Properties.ApiKey)).toContain('{{resolve:secretsmanager:');
     });
 
     it('outputs a ready-made mcpServers entry named expenses-rates, with the key as a secret header', () => {

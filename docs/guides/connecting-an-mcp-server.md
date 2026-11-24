@@ -17,7 +17,7 @@ The container also takes tools from an AgentCore Gateway (`agentcoreGatewayId`),
 | An MCP server that already exists, run by another team or a supplier | `mcpServers`, as this guide describes, or put it behind your Gateway if you have one |
 | A few tools you're building, and only this platform's agents call them | Either. An MCP server keeps them usable by other MCP clients too; a Lambda behind a Gateway is less code |
 | Many tools, tools shared with other agents, or tools that need their own credentials held centrally | A Gateway |
-| Tools for `managed-agent` use cases | A Gateway: those use cases can't use `mcpServers` yet |
+| Tools for `managed-agent` use cases | The server behind your Gateway, as an MCP server target ([below](#managed-agents-and-the-gateway)): those use cases can't name servers in `mcpServers` |
 
 ---
 
@@ -83,6 +83,20 @@ Tools you add to the server later reach agents within 5 minutes, with no deploy.
 
 ---
 
+## Managed agents and the Gateway
+
+A `managed-agent` use case can't name a server in `mcpServers` (`mcp:<server>`); the registry and the admin console refuse it. It uses an MCP server through the deployment's AgentCore Gateway instead, which works for agents in the shared container too:
+
+1. **Add the server to the Gateway as an MCP server target**, in the console, with the `bedrock-agentcore-control` API, or in CDK with `gateway.addMcpServerTarget(...)`, as the ExampleTools stack does ([example-tools.ts](../../src/infra/lib/stacks/example-tools.ts)). Give it a short target name, such as `expenses-rates`.
+2. **Choose how the Gateway signs in to the server:** an API key it holds in an AgentCore Identity credential provider (the example fills one from the server's Secrets Manager secret, and the Gateway sends it as `Authorization: Bearer <key>`); OAuth, including a user's own sign-in; SigV4 with the Gateway's role, for a server on a Lambda function URL, API Gateway or AgentCore Runtime; or none. The server's key stays in the Gateway: neither the platform nor the agent ever sees it.
+3. **Name the target in `allowedTools`:** `"gateway:expenses-rates"`. The agent sees the tools as `<target>___<tool>`, such as `expenses-rates___get_mileage_rate`, so instructions that name a tool by its own name still work.
+
+Creating the target makes the Gateway list the server's tools, which checks it can reach the server and talk to it. The server must support at least one of the MCP protocol versions the Gateway speaks, and be reachable from the Gateway: a public HTTPS endpoint, as the example's is, is the tested case.
+
+**Why managed agents can't name `mcpServers` directly.** The servers in `mcpServers` are connected by the shared Strands container; a managed agent runs on the AgentCore Harness instead, which only has the tools the platform passes it on each request. Passing a server directly would send its key with every request, where behind the Gateway the platform never handles it; it would only support fixed headers, where many remote MCP servers need OAuth; and it would be a second way to do what the Gateway already does. It would save setting up a Gateway, so it's planned for when a deployment needs that ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md#mcp-servers-through-the-gateway)).
+
+---
+
 ## Trying it with the example server
 
 On a dev or test deployment, the ExampleTools stack runs the mock and outputs a ready-made `mcpServers` entry ([the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)). With that entry added and Orchestration and UseCases deployed, the UseCases stack registers `expenses-assistant`, which answers from a sample travel and expenses policy and takes the rates from the mock:
@@ -91,6 +105,6 @@ On a dev or test deployment, the ExampleTools stack runs the mock and outputs a 
 ask_async expenses-assistant "I'm going to Lisbon for 3 days. What daily allowance can I claim in total, in pounds?"
 ```
 
-(`ask_async` and the shell variables it needs are set up in the [example use cases](../examples/README.md#before-you-start).) The policy says to claim each day and to claim in pounds; only the mock knows Lisbon's allowance, €87 a day, and the expenses rate, €1.25 to the pound, so the answer, £208.80, can only have come from both. The system tests ask it too (`use_cases/test_examples.py`), and check the server directly (`runtimes/test_mcp_server.py`).
+(`ask_async` and the shell variables it needs are set up in the [example use cases](../examples/README.md#before-you-start).) The policy says to claim each day and to claim in pounds; only the mock knows Lisbon's allowance, €87 a day, and the expenses rate, €1.25 to the pound, so the answer, £208.80, can only have come from both. The system tests ask it too (`use_cases/test_examples.py`), check the server directly and through the example Gateway (`runtimes/test_mcp_server.py`), and check a managed agent using it through the Gateway (`runtimes/test_managed_agent.py`).
 
 The mock's rates are made up: don't use them for real claims.

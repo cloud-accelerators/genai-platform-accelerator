@@ -258,7 +258,7 @@ describe('ManagedAgentUseCase', () => {
   });
 
   it.each([
-    [['mcp:jira'], /can't use MCP servers yet/],
+    [['mcp:jira'], /can't name MCP servers \(mcp:\) directly/],
     [['shell'], /allowedTools must be a list/],
   ])('refuses allowedTools %j', (allowedTools, message) => {
     expect(() => managed(allowedTools)).toThrow(message);
