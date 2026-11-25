@@ -44,26 +44,32 @@ The run is signed by whatever starts it: agent-dispatcher for `strands` and `man
 
 An asymmetric key means only the platform can sign, and every tool can check with the public key. Tools read the public key once per cold start with `kms:GetPublicKey`. KMS keeps the private key, so it never sits in a Lambda's environment or memory.
 
-### 3. The assertion travels as a header on Gateway calls
+### 3. The assertion travels in W3C baggage on Gateway calls
 
-Every Gateway call made for a request carries the assertion in an `X-Accelerator-Caller` header. A target sees it only if it lists the header in its `allowedRequestHeaders` (the Gateway's header propagation). Targets that don't need the user therefore never get it. A Lambda target reads it from `context.client_context.custom["bedrockAgentCorePropagatedHeaders"]`.
+Every Gateway call made for a request carries the assertion as one entry in the W3C `baggage` header: `x-accelerator-caller=<assertion>`. A JWT uses only characters baggage allows, so the entry needs no encoding. The header can hold other entries too (the harness adds its own), so a tool picks out this one by its key.
 
-- **`strands`:** the container's Gateway client adds the header for the request being run, alongside the SigV4 signature, from a per-request context variable. The shared connection and its tool list stay as they are. An agent in its own Lambda gets the assertion in its event (`callerAssertion`) and passes it on itself.
-- **`managed-agent`:** a spike on dev first checks whether the harness's `agentcore_gateway` tool can carry a header set per request. If it can, the dispatcher sets the header on every call. If it can't, the dispatcher runs the use case's Gateway tools itself, as it already runs `search_documents`. It lists the allowed targets' tools for the harness as inline tools, calls the Gateway (`tools/call`) with the header when the harness asks for one, and sends the result back. The harness then no longer calls the Gateway, so both runtimes reach tools the same way.
+A target sees the header only if it lists `baggage` in its `allowedRequestHeaders` (the Gateway's header propagation), so targets that don't need the user never get it. A Lambda target finds it under `context.client_context.custom["bedrockAgentCorePropagatedHeaders"]["baggage"]`, with the name in lower case, and an MCP server target gets it as an ordinary HTTP header. In CDK, `addLambdaTarget` and `addMcpServerTarget` have no setting for `metadataConfiguration`, so it's set on the target's `CfnGatewayTarget`.
 
-MCP servers named directly in `mcpServers` don't get the header. A server outside the account can't read the KMS public key, so the key would have to be published as JWKS. Sending the caller's ID and groups to a third party would also have to be switched on per server. No use case needs this yet. A server that needs the user sits behind the Gateway as an MCP server target, as it already must for `managed-agent`, and gets the header there, if the check below confirms that MCP server targets receive propagated headers.
+Baggage is the one thing both runtimes can send. The harness's `agentcore_gateway` tool takes no headers, but it passes on the baggage it's called with (see [checked on dev](#checked-on-dev)). Using baggage for `strands` too means a tool checks one place, whichever runtime called it.
+
+- **`strands`:** the container's Gateway client adds the entry to the `baggage` header for the request being run, alongside the SigV4 signature, from a per-request context variable. The shared connection and its tool list stay as they are. Nothing in the container writes `baggage` today. If OpenTelemetry instrumentation that propagates baggage (such as ADOT) is added, the entry must go in through OpenTelemetry's baggage API instead, or the propagator will replace the header. An agent in its own Lambda gets the assertion in its event (`callerAssertion`) and passes it on itself.
+- **`managed-agent`:** the dispatcher passes the entry in `InvokeHarness`'s `baggage` on every call of the run. The harness adds its own entries and passes the header on with every Gateway call it makes. AWS doesn't document this, so a system test checks it.
+
+The Gateway passes on header values up to 4 KB, and the harness's own entries take about 190 characters of that. The assertion holds the caller's groups, so a caller in an unusually long list of groups could push it over. The build decides how to handle that.
+
+MCP servers named directly in `mcpServers` don't get the assertion. A server outside the account can't read the KMS public key, so the key would have to be published as JWKS. Sending the caller's ID and groups to a third party would also have to be switched on per server. No use case needs this yet. A server that needs the user sits behind the Gateway as an MCP server target, as it already must for `managed-agent`, and gets the assertion there.
 
 ### 4. A tool checks the assertion and refuses without one
 
-A helper in `utils.py`, `verified_caller(context)`, does the check for the platform's own Lambda tools. It reads the header and checks the signature, `iss`, `aud` and `exp`. It returns the caller ID, groups, use case and request ID, or `None`. A tool that acts for the user and gets `None` refuses with an error result the model can pass on ("I can't tell who you are, so I can't show bookings"). It never falls back to an argument. A tool may also refuse use cases it isn't meant for by checking `useCaseId`.
+A helper in `utils.py`, `verified_caller(context)`, does the check for the platform's own Lambda tools. It reads the `x-accelerator-caller` entry from the `baggage` header and checks the signature, `iss`, `aud` and `exp`. It returns the caller ID, groups, use case and request ID, or `None`. A tool that acts for the user and gets `None` refuses with an error result the model can pass on ("I can't tell who you are, so I can't show bookings"). It never falls back to an argument. A tool may also refuse use cases it isn't meant for by checking `useCaseId`.
 
-Checking in each tool rather than once at the Gateway keeps one path that works for any target, and means a tool never trusts a plain header that something else could set.
+Checking in each tool rather than once at the Gateway keeps one path that works for any target, and means a tool never trusts a plain header that something else could set. That matters: the Gateway passes on an allowed header whether or not the SigV4 signature covers it, so anyone allowed to call the Gateway can send any baggage. Only the assertion's signature makes it trustworthy.
 
 ### 5. Answers that used a tool aren't cached
 
 The semantic cache is shared by everyone who asks a use case, and a cache hit skips the agent, so its tools never run. If "what are my bookings?" were cached from one user, the next user to ask would get the first user's bookings. Answers built from live data, such as seat availability, would also go stale.
 
-So an agent's answer isn't stored in the cache if any tool other than `search_documents` ran while it was being produced. Each runtime reports the names of the tools that ran with its result. The container sees each call through Strands, and the dispatcher sees them in the harness stream. The async postprocessor skips the cache write when that list holds any other tool, and counts it under a `CacheSkippedToolUsed` metric. Answers shaped by long-term memories are already kept out (`CacheSkippedPersonalised`).
+So an agent's answer isn't stored in the cache if any tool other than `search_documents` ran while it was being produced. Each runtime reports the names of the tools that ran with its result. The container sees each call through Strands. The dispatcher sees them in the harness stream, which shows each Gateway tool call the harness makes itself, and its result, before the answer. The async postprocessor skips the cache write when that list holds any other tool, and counts it under a `CacheSkippedToolUsed` metric. Answers shaped by long-term memories are already kept out (`CacheSkippedPersonalised`).
 
 This is decided per answer, not per use case. An agent with tools still caches answers that came from its documents alone. Any tool call blocks caching, so a tool that acts for the user can't be cached by mistake, even if nothing marks it as user-specific.
 
@@ -73,13 +79,15 @@ This is decided per answer, not per use case. An agent with tools still caches a
 
 - A tool can serve a user's own records safely, whatever the question says. This holds for both agent runtimes and every `authMode`.
 - One small, checkable statement, with no user token passed through the model's tools. A leaked assertion names one caller for one use case, for the length of one run.
-- Tools that don't need the user are unchanged: they don't list the header, so they never see it.
+- Tools that don't need the user are unchanged: they don't list `baggage`, so they never see it.
+- One header carries it from both runtimes, so a tool has one place to check.
 - Later work fits in without changing the design. Backend and channel callers (FR-111) appear as the end user they vouch for, and minimum assurance (FR-112) can add a claim.
 
 **Negative**
 
 - One more KMS key (about $1 a month) and a KMS `Sign` call per agent run. The dispatcher and pipeline executor need `kms:Sign`, and each tool that checks needs `kms:GetPublicKey`.
-- If the harness can't carry the header, the dispatcher takes over running Gateway tools for `managed-agent`. That adds a round trip per tool call, as `search_documents` already has, and moves the Gateway call into the dispatcher's time limit.
+- `managed-agent` relies on the harness passing baggage on, which AWS doesn't document. A system test catches a change. If it stops, the dispatcher can run the use case's Gateway tools itself instead (see the alternatives).
+- Baggage is meant for tracing. Tracing that copies baggage into spans would store the caller's ID and groups in the trace store, beyond the platform's erasure of a user's data. Nothing on dev does: the entry wasn't in any log or X-Ray trace. Dev has CloudWatch Transaction Search off, though, and so `agentcoreTracingEnabled` off too, and that wasn't tested. A deployment that turns them on should check the `aws/spans` log group for `x-accelerator-caller`.
 - Each tool that acts for the user must call the check and look up ownership itself. The platform can't enforce that a tool does.
 - Answers that used any tool other than document search aren't cached, even when the tool gives the same answer to everyone (such as office hours). Both runtimes must report which tools ran.
 
@@ -90,12 +98,14 @@ This is decided per answer, not per use case. An agent with tools still caches a
 - A Gateway request interceptor, which could check the assertion once and strip it from targets. It could be added later without changing tools.
 - AgentCore Gateway policies (Cedar) on the caller, which need the Gateway to see the user as its own inbound identity.
 
-## To check on dev before building
+## Checked on dev
 
-1. With a SigV4-signed MCP call, does a Lambda target receive an allowlisted custom header in `bedrockAgentCorePropagatedHeaders`? Must the header be signed? What header names does the Gateway accept? Can CDK set `allowedRequestHeaders` on `addLambdaTarget`?
-2. Can the harness's `agentcore_gateway` tool carry a header set per request, or does anything else set per request reach the Gateway, such as `runtimeUserId` or W3C baggage? The answer decides the `managed-agent` route in section 3.
-3. Does an MCP server target behind the Gateway also receive an allowlisted header?
-4. Does the harness stream show the Gateway tools the harness ran itself, so the dispatcher can report them (section 5)?
+Four questions were checked on dev on 25-11-2026, with the example Gateway's targets allowing extra headers for the test:
+
+1. **Does a Lambda target receive an allowed header from a SigV4-signed call?** Yes, in `bedrockAgentCorePropagatedHeaders`, with the name in lower case. The header doesn't need to be signed: one added after signing arrived too. The Gateway refuses names starting `X-Amzn-` and a fixed list such as `Authorization` and `Host`; `baggage`, `traceparent` and `tracestate` are allowed. CDK's `addLambdaTarget` can't set the list (see section 3).
+2. **Does anything set per request reach a target through the harness?** The harness's `agentcore_gateway` tool takes only the Gateway's ARN and its credentials (IAM or OAuth), no headers. Of what `InvokeHarness` takes per request, `baggage` reaches the target with our entry intact, with about 190 characters the harness adds, and `traceparent` and `tracestate` reach it too. A custom AgentCore Runtime header (`X-Amzn-Bedrock-AgentCore-Runtime-Custom-*`) on the `InvokeHarness` call doesn't.
+3. **Does an MCP server target receive an allowed header?** Yes, as an HTTP header on each MCP message the Gateway sends for a tool call. The Gateway's own reads of the server's tool list carry none.
+4. **Does the harness stream show the Gateway tools the harness ran?** Yes: each call, with its name and input, then its result and status, before the answer.
 
 ## Alternatives considered
 
@@ -105,6 +115,9 @@ This is decided per answer, not per use case. An agent with tools still caches a
 | Forward the caller's own sign-in token to tools | `iam` and `api-key` callers have no token. A Cognito or OIDC token can call the platform's API as the user for up to an hour, which is far more than a tool needs. Its audience is the app, not the tools. |
 | The Gateway checks the user's token itself (JWT inbound auth) | A Gateway has one inbound authorizer, and the runtimes reach it with IAM. The runtimes would need the user's token, which has the same problems as forwarding it. |
 | A shared secret (HMAC) for the assertion | Every tool that can check it could also forge one. |
+| An `X-Accelerator-Caller` header for `strands`, and baggage only for `managed-agent` | It keeps the assertion out of trace context for `strands`, but every tool would have to check two places, and `managed-agent` has to use baggage anyway. |
+| For `managed-agent`, the dispatcher runs the use case's Gateway tools itself, offering them to the harness as inline tools and calling the Gateway with the assertion | Not needed while the harness passes baggage on. It adds a round trip per tool call and puts the Gateway calls inside the dispatcher's time limit. It remains the fallback if the harness stops passing baggage. |
+| A custom AgentCore Runtime header on the `InvokeHarness` call | It doesn't reach Gateway targets. |
 | Keep answers from every agent with Gateway or MCP tools out of the cache | Also loses the cache for answers from documents alone. Deciding per answer is just as safe. |
 | Mark user-specific Gateway targets, and skip the cache only for them | A target someone forgot to mark would leak one user's answers to another. |
 | A per-request Gateway connection in the container | A new MCP session and tool list for every request costs time for no gain over a per-request header on the shared connection. |
