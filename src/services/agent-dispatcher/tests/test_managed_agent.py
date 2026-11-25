@@ -14,7 +14,6 @@ os.environ.update({
 })
 
 HARNESS = "arn:aws:bedrock-agentcore:eu-west-2:123456789012:harness/managed_agent"
-RUNTIME = "arn:aws:bedrock-agentcore:eu-west-2:123456789012:runtime/managed_agent-abc"
 
 
 # ── Stream builders ───────────────────────────────────────────────────────────
@@ -54,6 +53,7 @@ class FakeHarness:
         self.streams = list(streams)
         self.invokes = []
         self.stopped = []
+        self.stopped_on = []
 
     def invoke_harness(self, **kwargs):
         self.invokes.append(kwargs)
@@ -61,12 +61,12 @@ class FakeHarness:
 
     def stop_runtime_session(self, **kwargs):
         self.stopped.append(kwargs["runtimeSessionId"])
+        self.stopped_on.append(kwargs["agentRuntimeArn"])
 
 
 @pytest.fixture
 def ma(monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_HARNESS_ARN", HARNESS)
-    monkeypatch.setenv("MANAGED_AGENT_RUNTIME_ARN", RUNTIME)
     import managed_agent
     failures = []
     searches = []
@@ -159,6 +159,8 @@ def test_session_per_request_and_stopped(ma, monkeypatch):
     session = fake.invokes[0]["runtimeSessionId"]
     assert "req-0001" in session and len(session) >= 33
     assert fake.stopped == [session]
+    # Through the harness: its runtime refuses a stop sent to it directly
+    assert fake.stopped_on == [HARNESS]
 
 
 def test_stop_session_failure_does_not_fail_request(ma, monkeypatch):
