@@ -27,7 +27,16 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from strands import Agent, tool
 from strands.models import BedrockModel
 from strands.types.content import Message
-from utils import get_lambda_client, history_messages, knowledge_index, logger, metrics, tracer, with_privacy_note
+from utils import (
+    get_lambda_client,
+    history_messages,
+    knowledge_index,
+    logger,
+    metrics,
+    tool_steps,
+    tracer,
+    with_privacy_note,
+)
 
 INBOUND_RAG_FN  = os.environ["INBOUND_RAG_FN"]
 BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
@@ -116,12 +125,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
         model_kwargs = ({"guardrail_id": guardrail_id, "guardrail_version": "DRAFT"}
                         if guardrail_id else {})
         model = BedrockModel(model_id=event.get("activeModel") or BEDROCK_MODEL, **model_kwargs)
+        history = history_messages(event.get("conversationHistory"))
         agent = Agent(
             model=model,
             system_prompt=with_privacy_note(SYSTEM_PROMPT),
             tools=[search_knowledge_base],
             # The conversation so far, so a follow-up question keeps its context
-            messages=cast("list[Message]", history_messages(event.get("conversationHistory"))),
+            messages=cast("list[Message]", history),
         )
 
         response = agent(query)
@@ -140,6 +150,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "answer":       answer,
             "sources":      sources,
             "chunks":       _retrieved_chunks,  # required for LLM-as-Judge grounding
+            # The tools it called; without them the platform doesn't cache its answer
+            "steps":        tool_steps(agent.messages[len(history):]),
             "inputTokens":  int(usage.get("inputTokens", 0)),
             "outputTokens": int(usage.get("outputTokens", 0)),
             "guardrailIntervened": getattr(response, "stop_reason", None) == "guardrail_intervened",

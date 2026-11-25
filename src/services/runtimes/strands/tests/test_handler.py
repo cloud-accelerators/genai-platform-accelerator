@@ -73,6 +73,17 @@ def test_delegates_to_strands_lambda_and_maps_response(monkeypatch):
     assert len(result["steps"]) == 1
 
 
+def test_an_agent_lambda_that_doesnt_report_steps_passes_them_on_as_unknown(monkeypatch):
+    # The postprocessor doesn't cache an answer whose tools it can't know
+    import handler
+    payload = json.dumps({"answer": "Agent answer", "sources": [], "chunks": [],
+                          "inputTokens": 1, "outputTokens": 1}).encode()
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = {"Payload": MagicMock(read=lambda: payload), "FunctionError": None}
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+    assert handler.handler(_event(), _ctx())["steps"] is None
+
+
 def test_strands_function_name_forwarded_to_invoke(monkeypatch):
     import handler
     mock_client = MagicMock()

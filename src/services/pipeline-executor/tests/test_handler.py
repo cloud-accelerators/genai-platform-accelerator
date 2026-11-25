@@ -369,6 +369,30 @@ def test_strands_step_with_its_own_lambda_still_uses_it():
     assert invoked == ["accelerator-runtime-simple-rag", "accelerator-runtime-strands"]
 
 
+# The tools the steps used, so the postprocessor can keep tool answers out of the cache
+
+_STRANDS_IT = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}
+
+
+def test_simple_rag_steps_alone_report_no_tools():
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk")}
+    result, _, _ = _run_with_container(uc_items)
+    assert result["steps"] == []
+
+
+def test_an_agent_steps_tool_calls_are_reported():
+    tool_call = {"tool": "office-hours___get_office_hours", "input": {"office": "it-service-desk"}}
+    container = {**_step_result("container answer"), "steps": [tool_call]}
+    result, _, _ = _run_with_container(_STRANDS_IT, container_result=container)
+    assert result["steps"] == [tool_call]
+
+
+def test_an_agent_step_that_doesnt_report_its_tools_makes_them_unknown():
+    # Without its steps, the pipeline can't say which tools ran, so its answer isn't cached
+    result, _, _ = _run_with_container(_STRANDS_IT, container_result=_step_result("container answer"))
+    assert result["steps"] is None
+
+
 def test_container_step_error_aborts_the_pipeline():
     uc_items = {"hr-assistant": _uc_item("hr-assistant"),
                 "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}

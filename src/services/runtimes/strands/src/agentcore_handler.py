@@ -450,6 +450,18 @@ def _history_messages(history: list) -> list[dict]:
     return messages
 
 
+def _tool_steps(messages: list) -> list[dict]:
+    """The tool calls in the agent's messages, as the runtime contract's steps.
+
+    The same as tool_steps() in the shared utils. The platform doesn't cache an
+    answer whose steps include any tool other than document search.
+    """
+    return [{"tool": block["toolUse"].get("name", ""), "input": block["toolUse"].get("input", {})}
+            for message in messages if isinstance(message, dict) and message.get("role") == "assistant"
+            for block in message.get("content") or []
+            if isinstance(block, dict) and isinstance(block.get("toolUse"), dict)]
+
+
 def _fails_over(exc: BaseException) -> bool:
     """Whether the model call failed in a way another model might not: overloaded or unavailable."""
     seen: set[int] = set()
@@ -535,10 +547,12 @@ async def invocations(request: Request) -> JSONResponse:
                 messages=cast("list[Message]",
                               [{"role": m["role"], "content": [dict(c) for c in m["content"]]} for m in history]),
             )
-            return agent(query)
+            answer = agent(query)
+            # Only the messages added while answering: the history has no tool calls to report
+            return answer, _tool_steps(agent.messages[len(history):])
 
         try:
-            result = run(model_id)
+            result, steps = run(model_id)
         except Exception as exc:
             # Overloaded or unavailable: try the fallback model once, as simple-rag does
             if not _fails_over(exc):
@@ -548,7 +562,7 @@ async def invocations(request: Request) -> JSONResponse:
                 raise
             logger.warning("strands_model_failover from=%s to=%s error=%s", model_id, fallback_model, exc)
             try:
-                result = run(fallback_model)
+                result, steps = run(fallback_model)
             except Exception as fallback_exc:
                 if _fails_over(fallback_exc):
                     _record_model_failure(fallback_model)
@@ -560,7 +574,7 @@ async def invocations(request: Request) -> JSONResponse:
             "answer":       str(result),
             "sources":      sources,
             "chunks":       retrieved,  # for LLM-as-Judge grounding
-            "steps":        [],
+            "steps":        steps,
             "inputTokens":  int(usage.get("inputTokens", 0)),
             "outputTokens": int(usage.get("outputTokens", 0)),
             "guardrailIntervened": result.stop_reason == "guardrail_intervened",

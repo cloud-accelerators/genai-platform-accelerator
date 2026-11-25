@@ -9,7 +9,7 @@ synchronous post-processing path (steps 8–13):
   2. Save conversation turn
   3. LLM-as-Judge validation
   4. HITL escalation (start HITL SFN if judge score < threshold)
-  5. Semantic cache write (on pass)
+  5. Semantic cache write (on pass, and only if no tool other than document search ran)
   6. Audit log
   7. Write final result to accelerator-async-results DynamoDB table
 
@@ -44,6 +44,7 @@ from utils import (
     metrics,
     save_turn,
     tracer,
+    used_tools_beyond_search,
     write_audit_record,
 )
 
@@ -250,8 +251,16 @@ def handler(event: dict, context: LambdaContext) -> dict:
     # ── 5. Cache write ───────────────────────────────────────────────────────
     if not answers_question:
         metrics.add_metric("CacheSkippedNoAnswer", MetricUnit.Count, 1)
+    # A tool other than document search may have acted for this user or read
+    # live data, so its answer mustn't be given to the next person who asks
+    used_tools = used_tools_beyond_search(runtime_result.get("steps"))
+    if used_tools and flags["useCache"]:
+        metrics.add_metric("CacheSkippedToolUsed", MetricUnit.Count, 1)
+        logger.info("cache_store_skipped_tool_used",
+                    extra=dict(tools=sorted({str(s.get("tool", "")) for s in runtime_result.get("steps") or []
+                                             if isinstance(s, dict)})))
     if (flags["useCache"] and not guardrail_intervened and (not judged or judge_score >= threshold)
-            and answers_question):
+            and answers_question and not used_tools):
         _invoke(os.environ["SEMANTIC_CACHE_FN"], {
             "action": "store", "query": query, "answer": answer,
             "sources": sources, "judgeScore": judge_score,

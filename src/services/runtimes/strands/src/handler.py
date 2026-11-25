@@ -129,7 +129,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "answer":       result.get("answer", ""),
             "sources":      result.get("sources", []),
             "chunks":       result.get("chunks", []),
-            "steps":        result.get("steps", []),
+            # None when the agent Lambda doesn't say what it did, so its answer isn't cached
+            "steps":        result.get("steps"),
             "inputTokens":  result.get("inputTokens", 0),
             "outputTokens": result.get("outputTokens", 0),
             "guardrailIntervened": bool(result.get("guardrailIntervened")),
