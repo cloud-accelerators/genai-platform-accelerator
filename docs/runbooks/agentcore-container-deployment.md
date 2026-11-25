@@ -73,7 +73,7 @@ The `agentcore` system tests ask the container a question end to end:
 pytest src/tests/system/runtimes/test_agents.py --env ${ENV} -v -rs
 ```
 
-To check by hand, send a request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one, such as the UseCases stack's `research-assistant`, runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands", "allowedGroups": ["*"], "allowedTools": []}`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
+To check by hand, send a request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands", "allowedGroups": ["*"], "allowedTools": []}`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
 
 ```bash
 aws lambda invoke \

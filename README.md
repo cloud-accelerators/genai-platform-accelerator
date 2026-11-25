@@ -214,7 +214,7 @@ Then work through [After the first deploy](docs/guides/deployment.md#after-the-f
 
 ### 6. Register your first use case
 
-Use cases are registered at runtime — no redeployment needed. If you deployed the example use cases (the quickest path above does), `hr-assistant` is already registered and this returns `409`: skip to step 7. `{TOKEN}` is an ID token for a Cognito user in the `admins` group; only administrators can register use cases. If you've run the system tests, they created a test user in that group, and this prints its token (valid for an hour):
+Use cases are registered at runtime — no redeployment needed. `{TOKEN}` is an ID token for a Cognito user in the `admins` group; only administrators can register use cases. If you've run the system tests, they created a test user in that group, and this prints its token (valid for an hour):
 
 ```bash
 POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
@@ -231,11 +231,11 @@ curl -X POST https://{API_ENDPOINT}/registry \
   -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
-    "useCaseId": "hr-assistant",
-    "displayName": "HR Assistant",
+    "useCaseId": "policy-assistant",
+    "displayName": "Policy Assistant",
     "runtime": "simple-rag",
     "allowedGroups": ["*"],
-    "knowledgeIndexName": "hr-knowledge",
+    "knowledgeIndexName": "policy-knowledge",
     "systemPrompt": "You are a helpful HR assistant. Answer only from the provided HR policy documents.",
     "judgeConfidenceThreshold": 4
   }'
@@ -247,14 +247,14 @@ Upload to S3 under `documents/{useCaseId}/`; ingestion runs automatically. With 
 
 ```bash
 aws s3 cp ./your-docs/ \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/hr-assistant/ \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/ \
   --recursive
 ```
 
 ### 8. Send your first query
 
 ```bash
-curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
+curl -X POST "https://{API_ENDPOINT}/query?useCaseId=policy-assistant" \
   -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"query": "What is the annual leave policy?"}'

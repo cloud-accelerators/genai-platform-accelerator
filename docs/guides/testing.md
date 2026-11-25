@@ -177,10 +177,10 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 | `knowledge_base` | Needs a Bedrock Knowledge Base: `vectorStoreBackend: "bedrock-kb"`, `enableBedrockKnowledgeBase: true` or `bedrockKnowledgeBaseId` |
 | `example_frontends` | Needs the ExampleFrontends stack (`authMode: "cognito"`): a test user signs in through its app client ([example frontends](example-frontends.md)) |
 | `example_use_cases` | Needs the UseCases stack. Uploads the sample documents to its empty document folders |
-| `example_gateway` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`: the tests check the configured Gateway has its `office-hours` target ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)) |
-| `example_mcp_server` | Needs the ExampleTools stack's mock MCP server as an `mcpServers` entry named `expenses-rates` ([the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)) |
-| `example_gateway_mcp` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `expenses-rates` MCP server target ([the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)) |
-| `example_gateway_staff` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `staff-records` target, which checks the caller assertion ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)) |
+| `example_gateway` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`: the tests check the configured Gateway has its `office-hours` target ([the example Gateway](../examples/README.md#the-example-gateway)) |
+| `example_mcp_server` | Needs the ExampleTools stack's mock MCP server as an `mcpServers` entry named `expenses-rates` ([the example MCP server](../examples/README.md#the-example-mcp-server)) |
+| `example_gateway_mcp` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `expenses-rates` MCP server target ([the example MCP server](../examples/README.md#the-example-mcp-server)) |
+| `example_gateway_staff` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `staff-records` target, which checks the caller assertion ([the example Gateway](../examples/README.md#the-example-gateway)) |
 | `costly` | Sends many requests; runs only with `-m costly` |
 | `disruptive` | Changes the live deployment for a moment; runs only with `-m disruptive` |
 

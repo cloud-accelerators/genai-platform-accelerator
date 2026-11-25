@@ -91,11 +91,13 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-Then deploy the Foundation stack, and the stacks that read the routers (Orchestration and Observability):
+Then deploy the Foundation stack, and the stacks that read the routers or allow their models (Knowledge, Orchestration and Observability), by name:
 
 ```bash
-cd src/infra && npx cdk deploy --all --context env=${ENV}
+cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
 ```
+
+In dev and test, add `${STACK}UseCases-${ENV}` if you deploy the example use cases.
 
 ---
 
@@ -127,8 +129,6 @@ The registry refuses a router name that isn't configured or is switched off, a r
 **Fallback model:** a use case on a router falls back to its own `fallbackModelId`, else its router's, else the deployment's. It doesn't have to be one of the router's models.
 
 To stop routing, set `modelId` back to `null` (or tick **Use the default models**), and the use case returns to the deployment's models.
-
-**Example:** with at least one router defined, the optional UseCases stack registers `hr-quick-answers`, a `simple-rag` use case on the HR Assistant's documents that uses the first router.
 
 ---
 
@@ -216,17 +216,15 @@ Removing a router from `promptRouters` doesn't stop its use cases answering: eac
    ```
 
 2. **Move them** to another router or model, or tick **Use the default models**. Leaving one on the router is fine if answering with its fallback is what you want, but it's then reported every day until it's changed.
-3. **Take the router out of `promptRouters`** in `env.<env>.json` (remove the entry, or rename the whole setting to `_promptRouters` to remove them all), and deploy every stack but Security:
+3. **Take the router out of `promptRouters`** in `env.<env>.json` (remove the entry, or rename the whole setting to `_promptRouters` to remove them all), and deploy every platform stack but Security, by name:
 
    ```bash
-   cd src/infra && npx cdk deploy --all --context env=${ENV}
+   cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
    ```
 
    - **Foundation** deletes a router it created, and updates the routers the Lambdas read (or deletes that list when no router is left).
    - **Knowledge, Orchestration and Observability** drop the router from the allowed models and IAM, and, when no router is left, stop the Lambdas reading the list.
-   - **UseCases**, if deployed: when the router was the first one, its example use case `hr-quick-answers` moves to the new first router, or, when no router is left, its registry record is deleted.
-
-   Security doesn't change. Run `npx cdk diff --all --context env=dev` first to see the same list for your deployment.
+   Security doesn't change. Run `npx cdk diff` with the same stacks first to see the changes for your deployment. In dev and test, add `${STACK}UseCases-${ENV}` if you deploy the example use cases.
 4. **A router the stack created** is deleted by that Foundation deploy. **A router given by `arn`** isn't, because the deployment doesn't own it: delete it yourself now, if nothing else uses it:
 
    ```bash

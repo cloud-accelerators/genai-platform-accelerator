@@ -2,6 +2,8 @@
 
 Ten small example use cases, covering all four runtimes, that answer from a sample HR policy, a sample IT service desk guide, a sample travel and expenses policy or a sample airline policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
 
+**They're examples, not production systems.** Their documents, tools and data are made up: the sample policies aren't real policies, the tools return fixed or made-up data from tables of their own, and nothing is paid, booked or sent anywhere real. They show how to use the platform; the platform itself is the five core stacks. Don't deploy the example stacks (UseCases, ExampleTools, ExampleFrontends) to production, and build your own use cases and tools on your own documents and systems.
+
 There are two ways to set them up. Use one or the other, since both register use cases with the same IDs:
 
 - **By hand, through the API** (sections 1–3, one section per runtime): registers four of the ten: all except `general-assistant`, `hr-policy-agent`, `it-service-desk`, `expenses-assistant` and the two airline assistants.
@@ -11,12 +13,12 @@ There are two ways to set them up. Use one or the other, since both register use
 |---|---|---|---|
 | `airline-assistant` | `strands` | Not included | A customer assistant for a made-up airline, Example Air, in the shared AgentCore container: answers from the sample airline policy, gets flight status, and shows and changes the signed-in user's own bookings with tools that act for that user alone ([ADR-025](../architecture/adr/ADR-025-caller-identity-for-tools.md)); only with `agentcoreGatewayId` |
 | `airline-assistant-managed` | `managed-agent` | Not included | The same assistant, with the same tools and documents, on the AgentCore Harness; also left out when `managedAgentRuntime` is `false` |
-| `expenses-assistant` | `strands` | Not included | An agent in the shared AgentCore container that follows the sample travel and expenses policy and takes the daily allowance, currency conversion and mileage rates from an MCP server; only with the ExampleTools stack's mock MCP server in `mcpServers` ([the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)) |
+| `expenses-assistant` | `strands` | Not included | An agent in the shared AgentCore container that follows the sample travel and expenses policy and takes the daily allowance, currency conversion and mileage rates from an MCP server; only with the ExampleTools stack's mock MCP server in `mcpServers` ([the example MCP server](#the-example-mcp-server)) |
 | `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
 | `hr-assistant` | `simple-rag` | Answers from the HR policy, with its system prompt written inline | The same, with its system prompt kept in Bedrock Prompt Management |
 | `hr-policy-agent` | `managed-agent` | Not included | An agent defined only by settings, run on the deployment's AgentCore Harness, searching `hr-assistant`'s documents; left out when `managedAgentRuntime` is `false` |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer` | The same |
-| `hr-quick-answers` | `simple-rag` | Not included | Answers from `hr-assistant`'s documents through the deployment's first prompt router, which picks the cheaper of its two models when it can; only when `promptRouters` is set ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
+| `hr-quick-answers` | `simple-rag` | Not included | Answers from `hr-assistant`'s documents through the deployment's first prompt router, which picks the cheaper of its two models when it can; only when `promptRouters` is set ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)). When the first router is removed, deploying the UseCases stack moves it to the next, or deletes it when none is left |
 | `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee; registered in section 3 as the pipeline's second step | The same |
 | `it-service-desk` | `managed-agent` | Not included | The kind of agent once built on Bedrock Agents, defined only by settings: answers from the sample IT service desk guide and, with the ExampleTools stack's Gateway as `agentcoreGatewayId`, gets the desk's opening hours from its `get_office_hours` tool; left out when `managedAgentRuntime` is `false` |
 | `research-assistant` | `strands` | An agent in the shared AgentCore container, searching its documents | An agent in its own Lambda ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), with its own code and tools |
@@ -313,7 +315,7 @@ ask_async airline-assistant-managed "How heavy can my checked bag be on a Standa
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
 - `general-assistant`: a one-sentence explanation from the model's own knowledge, with no sources.
 - `hr-policy-agent`: a £1,500 learning budget a year, with line manager approval for requests over £500, with `documents/hr-assistant/hr-policy.txt` as the source. Every question starts a new harness session, so it takes a few seconds longer than the others.
-- `it-service-desk`: report it to the IT Service Desk within 1 hour as a priority 1 ticket, so it can be locked and wiped, with `documents/it-service-desk/it-service-desk.txt` as the source. With the ExampleTools stack's Gateway as `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)), the answer also says the desk is open every day, 06:10 to 22:50: hours that are in no document, so they came from the Gateway tool. Without it, the agent has no tool for the hours and says to raise a ticket.
+- `it-service-desk`: report it to the IT Service Desk within 1 hour as a priority 1 ticket, so it can be locked and wiped, with `documents/it-service-desk/it-service-desk.txt` as the source. With the ExampleTools stack's Gateway as `agentcoreGatewayId` ([the example Gateway](#the-example-gateway)), the answer also says the desk is open every day, 06:10 to 22:50: hours that are in no document, so they came from the Gateway tool. Without it, the agent has no tool for the hours and says to raise a ticket.
 - `expenses-assistant`: 3 days at Lisbon's allowance of €87 a day, €261, converted at the expenses rate of €1.25 to the pound: £208.80, with the working shown and `documents/expenses-assistant/expenses-policy.txt` as the source. The policy says to claim each day and in pounds, but only the mock MCP server has the allowance and the rate, so the answer needs both. If it says it can't get the rates, check the Strands container logged `mcp_server_connected server=expenses-rates` ([connecting an MCP server](../guides/connecting-an-mcp-server.md#connecting-it)).
 
 - `airline-assistant`: your two bookings, references starting `EX`, on EX101 from London Heathrow to Lisbon and EX202 back, each with a seat, and that EX101 is delayed, now leaving at 09:15 from gate B32. The bookings are made from your own user ID, so each person sees different references, and the tools know who you are only from the platform's signed caller assertion ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)). Ask it to change your seat on one of them, such as "Change my seat on booking EX… to 14C", then, in a new conversation, which seat you're in: the change is kept for 30 days in the example's `<appName>-example-airline-bookings` table. Ask for someone else's booking, or claim to be another customer, and it has nothing to show you.
@@ -328,6 +330,8 @@ ask_async airline-assistant-managed "How heavy can my checked bag be on a Standa
   - **Deleting your details.** Ask "Delete all the details you hold about me": it confirms, then deletes your bookings, seat changes, the travellers you've added and the name you gave, bringing back the made-up one. The platform has no way yet to erase everything about a person across use cases ([what an erasure request deletes](../runbooks/managing-users.md#what-an-erasure-request-deletes)), so tools that hold personal data need their own way to delete it, as these do. Deleting a conversation doesn't touch what the tools hold.
 
   A real airline would hold more: payment, contact details, and passport details collected through its own check-in. Each would need a stated purpose and retention period, and erasure that reaches it.
+
+  **What a real airline would do differently.** The tools here stand in for an airline's own systems: two DynamoDB tables and made-up starting data, so the agent has something to act on. A real assistant's tools would be thin adapters in front of those systems, such as the passenger service system for bookings, seats and fares, a customer profile system for travellers, online check-in for passport details, and a payment service, put behind the Gateway as Lambda, OpenAPI or MCP server targets. What carries over is the part the platform provides: the tools learn who the caller is only from the signed caller assertion, and pass that to the real system, which applies its own rules, holds the data and decides how long to keep it.
 
   It's a demo, set up like the other examples: staff sign in to it, it's open to every signed-in user, and it has no rate limits. A real customer assistant like it would be what [ADR-022](../architecture/adr/ADR-022-use-case-audience.md) calls `external` (for customers) and `personal` (answering about the signed-in user). Once those labels are built, they'll make the platform require what such a use case needs: customer sign-in, a guardrail with prompt-attack filtering (which these already have), per-user and per-use-case rate limits, its own reviewers, an AI disclosure, and a cache kept per user or off. The example will then declare them. Two things already keep each customer's answers their own: the tools know who the user is only from the signed caller assertion, and no answer that used a tool is cached.
 - `airline-assistant-managed`: 21 kg on a Standard fare, and £47 for an extra bag before check-in closes (£66 at the airport), with `documents/airline-assistant/airline-policy.txt` as the source. It answers about bookings, seats, travellers, booking and cancelling the same way as `airline-assistant`, with the same tools, called by the AgentCore Harness.
@@ -345,6 +349,112 @@ python src/scripts/clean_up_system_test.py ${ENV} --use-case hr-assistant --use-
 ```
 
 The same script removes the use cases registered by hand in sections 1–3: list `hr-assistant`, `research-assistant`, `hr-summarizer` and `hr-policy-with-summary`.
+
+---
+
+## 5. The example tools: a Gateway and an MCP server
+
+The optional ExampleTools stack gives a dev or test deployment tools to try agents with, without building your own: an AgentCore Gateway and a mock MCP server. The platform uses them exactly as it would yours, through `agentcoreGatewayId` and `mcpServers`, so what works with them works with your own tools. They return made-up data. Don't deploy the stack to production.
+
+### The example Gateway
+
+The optional ExampleTools stack creates an AgentCore Gateway with IAM inbound authorization and three targets: a Lambda tool, `get_office_hours`, as the target `office-hours`; a tool for the signed-in user, `get_my_staff_number`, as the target `staff-records`, which checks the platform's caller assertion ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)); and the stack's mock MCP server as the target `expenses-rates` ([below](#the-example-mcp-server)). Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use `office-hours`; the caller identity checks use `staff-records`; the managed-agent and MCP checks use `expenses-rates`. Don't deploy it to production.
+
+Other stacks can add example targets to it too: the UseCases stack adds its examples' tools, such as `flight-status`, to the Gateway in `agentcoreGatewayId`, as Lambdas named `<appName>-example-tool-<target>`, which this Gateway's role may invoke ([below](#adding-example-tools-to-the-gateway)). Point `agentcoreGatewayId` only at this Gateway on a deployment with the UseCases stack.
+
+It needs Foundation, and Orchestration needs its ID, so deploy it in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
+
+```bash
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV})
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
+  --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
+```
+
+Set `agentcoreGatewayId` in `env.dev.json` to the ID it prints, then deploy the other stacks. The ID only changes if the stack is deleted and deployed again.
+
+Two of its tools act for the signed-in user, checking the platform's caller assertion ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)). The smallest is `get_my_staff_number` ([`example-gateway-tool`](../../src/services/example-gateway-tool/src/handler.py)), which gives each user their own made-up staff number; `runtimes/test_caller_identity.py` in the system tests checks it does, even when the question claims to be someone else, and that it refuses an assertion that's missing, changed or expired. The airline's `my-bookings` tools ([`airline-tools`](../../src/services/use-cases/airline-tools/src/handler.py)) are a fuller one: they list the user's bookings, act on a booking only if it's theirs, answering about anyone else's as if it didn't exist, save changes against the user, and delete it all on request.
+
+### Adding example tools to the Gateway
+
+The `ExampleGatewayTool` construct adds a tool Lambda as a target of the example Gateway (the ExampleTools stack's, set as `agentcoreGatewayId`) from any stack, so an example keeps its tools with its use case. It creates the Lambda, named `<appName>-example-tool-<targetName>`, which the example Gateway's role may invoke by that name, and the target, with each tool's name, description and arguments. Set `forSignedInUser: true` for tools that act for the user: the target then allows the `baggage` header, and the Lambda gets what `verified_caller()` needs to check the caller assertion ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)). The UseCases stack adds the airline example's `flight-status` target this way:
+
+```typescript
+if (config.agentcoreGatewayId) {
+  new ExampleGatewayTool(this, "FlightStatusTool", {
+    gatewayId:   config.agentcoreGatewayId,
+    targetName:  "flight-status",
+    description: "The status of a flight of the example airline",
+    tools: [{
+      name:        "get_flight_status",
+      description: "Get a flight's status, times and gate, by flight number, such as EX101",
+      arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
+      required:    ["flightNumber"],
+    }],
+    codePath: "../services/use-cases/airline-tools",
+    names, powertoolsLayer, sharedUtilsLayer: sharedUtilsLayer(this), vpc: fo.vpc, securityGroup: fo.lambdaSg,
+  });
+}
+```
+
+In production, add tools to your own Gateway, in the console, with the API or in your own CDK, and give the Gateway's role permission to invoke them.
+
+### The example MCP server
+
+The same ExampleTools stack also runs a mock MCP server: a Lambda behind a public function URL that speaks streamable HTTP, with three travel and expenses tools from fixed tables, `get_daily_allowance`, `convert_currency` and `get_mileage_rate`. Callers send an API key, which the stack generates in the Secrets Manager secret `<appName>-example-mcp-server-api-key`. It stands in for an MCP server that another team or a supplier runs, so agents reach it exactly as they'd reach yours. The `expenses-assistant` example use case and the system tests' MCP checks use it. Don't deploy it to production.
+
+Its `ExampleMcpServerConfig` output is a ready-made `mcpServers` entry, named `expenses-rates`, with the key as a secret header. Once ExampleTools is deployed:
+
+```bash
+aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
+  --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
+```
+
+Add the entry it prints to `mcpServers` in `env.dev.json`, then deploy Orchestration, and UseCases if you have it, which registers `expenses-assistant` only when that entry is there. The URL only changes if the stack is deleted and deployed again.
+
+The example Gateway also has the mock as its MCP server target `expenses-rates`, with the key held by the Gateway (an AgentCore Identity credential provider filled from the same secret). That's how a `managed-agent` use case gets its tools, as `gateway:expenses-rates`, since managed agents can't name servers in `mcpServers` ([managed agents and the Gateway](../guides/connecting-an-mcp-server.md#managed-agents-and-the-gateway)). It needs only `agentcoreGatewayId`, not the `mcpServers` entry.
+
+### Trying the example Gateway by hand
+
+This uses `get_office_hours`, which returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway. The system tests use it (`runtimes/test_gateway.py`). To try it by hand, set the shell variables and `ask_async` from the [example use cases](#before-you-start), then register an agent told to use the tool:
+
+```bash
+curl -sS -X POST "${API}/registry" \
+  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d '{
+    "useCaseId": "help-desk-hours",
+    "runtime": "strands",
+    "allowedGroups": ["*"],
+    "allowedTools": ["gateway:office-hours"],
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about when a help desk is open, call the office hours tool and answer with the hours it returns."
+  }'
+ask_async help-desk-hours "When is the HR helpdesk open?"
+```
+
+**Expect:** `"status": "COMPLETED"` and Monday to Thursday, 07:45 to 16:15. The judge is off because the answer comes from a tool, not from documents. If the agent says it has no such tool, look for `gateway_connected` in the AgentCore Runtime's log group:
+
+```bash
+LOG_GROUP=$(aws logs describe-log-groups --region ${REGION} --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ --query "logGroups[0].logGroupName" --output text)
+aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --filter-pattern gateway_connected --query "events[-1].message" --output text
+```
+
+Its `tools=` list should include a name ending `get_office_hours`. If it doesn't straight after a deploy, ask again in a new conversation a few minutes later. Remove the use case afterwards with `python src/scripts/clean_up_system_test.py ${ENV} --use-case help-desk-hours --delete`.
+
+The UseCases stack's `it-service-desk` example is a `managed-agent` use case given the same tool ([example use cases](#4-try-the-examples-with-the-usecases-stack)); `runtimes/test_managed_agent.py` checks a managed agent using it.
+
+### Trying the example MCP server
+
+With that entry added and Orchestration and UseCases deployed, the UseCases stack registers `expenses-assistant`, which answers from a sample travel and expenses policy and takes the rates from the mock:
+
+```bash
+ask_async expenses-assistant "I'm going to Lisbon for 3 days. What daily allowance can I claim in total, in pounds?"
+```
+
+(`ask_async` and the shell variables it needs are set up in the [example use cases](#before-you-start).) The policy says to claim each day and to claim in pounds; only the mock knows Lisbon's allowance, €87 a day, and the expenses rate, €1.25 to the pound, so the answer, £208.80, can only have come from both. The system tests ask it too (`use_cases/test_examples.py`), check the server directly and through the example Gateway (`runtimes/test_mcp_server.py`), and check a managed agent using it through the Gateway (`runtimes/test_managed_agent.py`).
+
+The mock's rates are made up: don't use them for real claims.
 
 ---
 

@@ -26,11 +26,11 @@ See [Choosing a runtime](choosing-a-runtime.md) for the full comparison table, d
 
 ## Use case naming and identity
 
-Every use case has a `useCaseId`: a short ID such as `hr-assistant`, made of 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. It's used in requests (`/query?useCaseId=hr-assistant`), as its documents' folder in S3 and, unless you set `knowledgeIndexName`, as its knowledge index. It can't be changed, and the registry and the CDK constructs reject an ID that doesn't follow the rule:
+Every use case has a `useCaseId`: a short ID such as `policy-assistant`, made of 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. It's used in requests (`/query?useCaseId=policy-assistant`), as its documents' folder in S3 and, unless you set `knowledgeIndexName`, as its knowledge index. It can't be changed, and the registry and the CDK constructs reject an ID that doesn't follow the rule:
 
 ```json
 {
-  "useCaseId": "hr-assistant",
+  "useCaseId": "policy-assistant",
   "displayName": "HR Policy Assistant",
   "description": "Answers questions about HR policies, annual leave, and employee benefits",
   "category": "HR",
@@ -79,7 +79,7 @@ What an index is depends on the use case's [vector store backend](../configurati
 
 Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. Every valid `useCaseId` is also a valid index name.
 
-**Sharing an index.** Give two use cases the same `knowledgeIndexName` (and the same backend) and they search the same documents, including each other's reviewed answers. That's what you want for a staging copy of a use case ([testing a prompt version](#testing-a-prompt-version-before-promoting)), or two ways of answering from the same documents, as the example use cases HR Quick Answers and HR Policy Agent do with HR Assistant's; otherwise keep them separate. What sharing means:
+**Sharing an index.** Give two use cases the same `knowledgeIndexName` (and the same backend) and they search the same documents, including each other's reviewed answers. That's what you want for a staging copy of a use case ([testing a prompt version](#testing-a-prompt-version-before-promoting)), or two ways of answering from the same documents; otherwise keep them separate. What sharing means:
 
 - **Documents belong to the folder they're uploaded to,** not to the index. A file uploaded to either use case's `documents/<useCaseId>/` (its Documents page) goes into the shared index, where every use case on it can find it, but stays that use case's: it moves with that use case to another index and is deleted with it. Each use case's Documents page in the admin console lists only its own folder, with a **Shared index** tag by its name and a note naming the other use cases on its index.
 - **Every use case on the index can find every document in it.** One use case's `allowedGroups` doesn't protect documents uploaded through another, so sharing also widens who can see what.
@@ -123,7 +123,7 @@ aws lambda invoke --function-name ${APP}-knowledge-index \
 ```bash
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 aws s3 cp ./hr-docs/ \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/hr-assistant/ \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/ \
   --recursive
 ```
 
@@ -167,13 +167,13 @@ curl -X POST https://{API_ENDPOINT}/registry \
   -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
-    "useCaseId": "hr-assistant",
+    "useCaseId": "policy-assistant",
     "displayName": "HR Policy Assistant",
     "description": "Answers questions about HR policies and annual leave",
     "category": "HR",
     "runtime": "simple-rag",
     "allowedGroups": ["hr-staff"],
-    "knowledgeIndexName": "hr-assistant",
+    "knowledgeIndexName": "policy-assistant",
     "promptId": "ABCD1234EFGH",
     "promptVersion": "1",
     "judgeConfidenceThreshold": 4,
@@ -202,7 +202,7 @@ To change the shared container's code, edit `src/services/runtimes/strands` and 
 
 **2. For an agent Lambda, write it**
 
-Start from the example agent, [src/services/use-cases/research-assistant/src/handler.py](../../src/services/use-cases/research-assistant/src/handler.py): it searches its use case's index through `inbound-rag`, applies the guardrail and reports token usage. Copy it to `src/services/use-cases/<your-use-case>/` and change its instructions and tools. Deploy it with the [`StrandsUseCase`](#strandsusecase) construct, which creates the Lambda and registers the use case.
+Write a Lambda that takes the request and returns the result below, in a folder of its own such as `src/services/use-cases/<your-use-case>/`. A typical agent searches its use case's index through the `inbound-rag` Lambda, applies the guardrail it's given and reports its token usage. Deploy it with the [`StrandsUseCase`](#strandsusecase) construct, which creates the Lambda and registers the use case.
 
 **Handler contract:** the Lambda receives the query, `userId`, `useCaseId`, `useCaseConfig` (the registry record, including `knowledgeIndexName`), `activeModel`, `resolvedSystemPrompt`, `conversationHistory` (the session's earlier turns; pass `history_messages(event["conversationHistory"])` from the shared utils as the agent's `messages` so follow-up questions keep their context), `context.guardrailId` and `callerAssertion` (who the caller is, signed by the platform; if the agent calls a Gateway, send it on each call as the baggage entry `caller_baggage(event["callerAssertion"])` from the shared utils, so tools that act for the user know who they are: [tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)), and must return:
 ```python
@@ -217,7 +217,7 @@ Start from the example agent, [src/services/use-cases/research-assistant/src/han
 }
 ```
 
-Build `steps` from the messages the agent added while answering, `tool_steps(agent.messages[len(history):])`, as the example does. The platform caches an answer only when nothing but document search ran (`search_knowledge_base` or `search_documents`), and an answer without `steps` isn't cached, because any tool could have run.
+Build `steps` from the messages the agent added while answering, `tool_steps(agent.messages[len(history):])`. The platform caches an answer only when nothing but document search ran (`search_knowledge_base` or `search_documents`), and an answer without `steps` isn't cached, because any tool could have run.
 
 **3. Keep answers to the knowledge base, if they must be**
 
@@ -243,7 +243,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
   -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
-    "useCaseId": "research-assistant",
+    "useCaseId": "research-agent",
     "displayName": "Research Assistant",
     "category": "Research",
     "runtime": "strands",
@@ -268,13 +268,13 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "useCaseId": "policy-agent",
     "runtime": "managed-agent",
     "allowedGroups": ["*"],
-    "knowledgeIndexName": "hr-assistant",
+    "knowledgeIndexName": "policy-assistant",
     "enableLlmJudge": false,
     "systemPrompt": "Search the documents before answering, answer only from what they return, and cite them."
   }'
 ```
 
-The harness calls a Gateway tool itself, signed in with its own role, so the Gateway must use IAM inbound authorization, as for the shared Strands container. The model sees a target's tools as `<target>___<tool>`, so instructions can name a tool by its own name, such as `get_office_hours`.
+The harness calls a Gateway tool itself, signed in with its own role, so the Gateway must use IAM inbound authorization, as for the shared Strands container. The model sees a target's tools as `<target>___<tool>`, so instructions can name a tool by its own name, such as `get_order_status`.
 
 Upload its documents to `documents/{useCaseId}/` as for any use case, or point `knowledgeIndexName` at another use case's index, as above. Answers come back asynchronously (`202`, then WebSocket push or polling), with the passages its search returned as `sources`. In the admin console, choose **managed-agent** as the runtime in the Use cases tab.
 
@@ -289,7 +289,7 @@ A pipeline chains multiple use cases sequentially. Each step receives the origin
 **How context flows between steps:**
 
 ```
-Step 1 (research-assistant)
+Step 1 (research-agent)
   Input:  original query
   Output: factual background
 
@@ -340,9 +340,9 @@ new MultiAgentPipeline(this, "ResearchPipeline", {
   category:    "Research",
 
   pipeline: [
-    { stepId: "research",     useCaseId: "research-assistant", description: "Find relevant information in the knowledge base" },
+    { stepId: "research",     useCaseId: "research-agent", description: "Find relevant information in the knowledge base" },
     { stepId: "policy-check", useCaseId: "policy-checker",     description: "Identify any policy constraints relevant to the findings" },
-    { stepId: "summarise",    useCaseId: "hr-assistant",        description: "Write a concise executive summary for the user" },
+    { stepId: "summarise",    useCaseId: "policy-assistant",        description: "Write a concise executive summary for the user" },
   ],
 
   judgeGroundingMode:       "grounded",
@@ -373,9 +373,9 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "runtime": "pipeline",
     "allowedGroups": ["*"],
     "pipeline": [
-      { "stepId": "research",     "useCaseId": "research-assistant", "description": "Find relevant background information" },
+      { "stepId": "research",     "useCaseId": "research-agent", "description": "Find relevant background information" },
       { "stepId": "policy-check", "useCaseId": "policy-checker",     "description": "Identify policy constraints" },
-      { "stepId": "summarise",    "useCaseId": "hr-assistant",        "description": "Write an executive summary" }
+      { "stepId": "summarise",    "useCaseId": "policy-assistant",        "description": "Write an executive summary" }
     ],
     "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3
@@ -393,28 +393,26 @@ Four constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap
 import { SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline } from "../constructs";
 ```
 
-See [infra/lib/stacks/use-cases.ts](../../src/infra/lib/stacks/use-cases.ts) for a working example of all three.
-
 ### `SimpleRagUseCase`
 
 Creates a registry entry for a document Q&A use case backed by Accelerator's own vector store. Upload documents to S3 — ingestion is automatic.
 
 ```typescript
-new SimpleRagUseCase(this, "HrAssistant", {
-  useCaseId:   "hr-assistant",
-  displayName: "HR Policy Assistant",
-  description: "Answers questions about HR policies and benefits",
-  allowedGroups: ["hr-staff"],
-  category:    "HR",
+new SimpleRagUseCase(this, "PolicyAssistant", {
+  useCaseId:   "policy-assistant",
+  displayName: "Policy Assistant",
+  description: "Answers questions about company policies",
+  allowedGroups: ["staff"],
+  category:    "Policies",
 
-  systemPrompt: `You are an HR assistant. Answer ONLY from the provided documents.
+  systemPrompt: `You are a policy assistant. Answer ONLY from the provided documents.
 If the answer is not in the documents, say so clearly. Cite sources for every claim.`,
 
   judgeGroundingMode:       "grounded",
   judgeConfidenceThreshold: 4,
   enableSemanticCache:      true,
 
-  // seedDocumentsPath: "../seed-docs/hr-assistant",  // uploads docs to S3 on deploy
+  // seedDocumentsPath: "../seed-docs/policy-assistant",  // uploads docs to S3 on deploy
 
   registryTable:   fo.useCaseRegistryTable,
   knowledgeBucket: fo.knowledgeBucket,
@@ -425,7 +423,7 @@ Key props:
 
 | Prop | Type | Description |
 |---|---|---|
-| `useCaseId` | string | The use case's ID, such as `hr-assistant`: lowercase letters, numbers and hyphens ([naming](#use-case-naming-and-identity)). Can't be changed |
+| `useCaseId` | string | The use case's ID, such as `policy-assistant`: lowercase letters, numbers and hyphens ([naming](#use-case-naming-and-identity)). Can't be changed |
 | `knowledgeIndexName` | string | The use case's [knowledge index](#knowledge-indexes). Defaults to `useCaseId` |
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
@@ -441,15 +439,15 @@ The judge, human review and cache props are the same on all three constructs: se
 Registers a Strands agent. With `handlerPath`, it creates a Lambda function from a local source directory, bundles it with Docker, and registers it with `strandsAgentFunctionName` set, so the use case runs in that Lambda: use this when the agent's tools and logic belong in their own code. Without `handlerPath`, no Lambda is created and the agent runs in the platform's shared AgentCore container, with `systemPrompt` as its instructions and knowledge base search as its tool; the layers, `vpc` and `securityGroup` aren't needed then. The Lambda's role can call the model (including streaming), apply the guardrail and invoke `inbound-rag`; add anything else with `additionalPolicies`. The construct tags the Lambda `AcceleratorRole: agent`, so the admin console offers it by name; give an agent Lambda you deploy yourself the same tag, and a name starting with the deployment's `appName`, for the same. Deleting the stack removes the use case from the registry.
 
 ```typescript
-new StrandsUseCase(this, "ResearchAssistant", {
-  useCaseId:   "research-assistant",
-  displayName: "Research Assistant",
+new StrandsUseCase(this, "ResearchAgent", {
+  useCaseId:   "research-agent",
+  displayName: "Research Agent",
   description: "Synthesises answers from multiple knowledge base sources",
   allowedGroups: ["*"],
   category:    "Research",
 
-  handlerPath:        "../services/use-cases/research-assistant",
-  knowledgeIndexName: "research-assistant",   // optional; defaults to the useCaseId
+  handlerPath:        "../services/use-cases/research-agent",
+  knowledgeIndexName: "research-agent",   // optional; defaults to the useCaseId
 
   judgeGroundingMode:       "grounded",
   judgeConfidenceThreshold: 3,
@@ -464,9 +462,9 @@ new StrandsUseCase(this, "ResearchAssistant", {
 });
 
 // In the shared AgentCore container, with the judge off: answers from the model's own knowledge
-new StrandsUseCase(this, "GeneralAssistant", {
-  useCaseId:      "general-assistant",
-  displayName:    "General Assistant",
+new StrandsUseCase(this, "GeneralChat", {
+  useCaseId:      "general-chat",
+  displayName:    "General Chat",
   description:    "Answers general workplace questions from the model's own knowledge",
   allowedGroups: ["*"],
   allowedTools:   [],   // no Gateway or MCP tools
@@ -477,41 +475,17 @@ new StrandsUseCase(this, "GeneralAssistant", {
 });
 ```
 
-The agent Lambda's handler contract, and an example to start from, are in [building a `strands` use case](#building-a-strands-use-case).
+The agent Lambda's handler contract is in [building a `strands` use case](#building-a-strands-use-case).
 
 ---
 
 ### `ManagedAgentUseCase`
 
-Registers a `managed-agent` use case. It creates no AWS resources of its own, and turns the judge and human review off, as agents usually do. Its props are the listing and access props every use case construct takes, plus `systemPrompt` or `promptId` and `promptVersion`, `knowledgeIndexName` (default: the use case's ID), `allowedTools` (Gateway targets only; default `[]`), `guardrailId`, `dailyTokenBudget` and `enableSemanticCache` (default `false`). The UseCases stack's `hr-policy-agent` and `it-service-desk` are examples; `it-service-desk` gets `["gateway:office-hours"]` when the deployment has `agentcoreGatewayId` set, a tool only the ExampleTools stack's Gateway has.
+Registers a `managed-agent` use case. It creates no AWS resources of its own, and turns the judge and human review off, as agents usually do. Its props are the listing and access props every use case construct takes, plus `systemPrompt` or `promptId` and `promptVersion`, `knowledgeIndexName` (default: the use case's ID), `allowedTools` (Gateway targets only; default `[]`), `guardrailId`, `dailyTokenBudget` and `enableSemanticCache` (default `false`).
 
 ### `MultiAgentPipeline`
 
 Registers a pipeline: a list of use cases that run one after another, each step's answer feeding the next. It creates no AWS resources of its own. Its props and an example are in [building a `pipeline` use case](#cdk-construct-multiagentpipeline), above.
-
-### `ExampleGatewayTool`
-
-For dev and test examples only. Adds a tool Lambda as a target of the example Gateway (the ExampleTools stack's, set as `agentcoreGatewayId`) from any stack, so an example keeps its tools with its use case. It creates the Lambda, named `<appName>-example-tool-<targetName>`, which the example Gateway's role may invoke by that name, and the target, with each tool's name, description and arguments. Set `forSignedInUser: true` for tools that act for the user: the target then allows the `baggage` header, and the Lambda gets what `verified_caller()` needs to check the caller assertion ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)). The UseCases stack adds the airline example's `flight-status` target this way:
-
-```typescript
-if (config.agentcoreGatewayId) {
-  new ExampleGatewayTool(this, "FlightStatusTool", {
-    gatewayId:   config.agentcoreGatewayId,
-    targetName:  "flight-status",
-    description: "The status of a flight of the example airline",
-    tools: [{
-      name:        "get_flight_status",
-      description: "Get a flight's status, times and gate, by flight number, such as EX101",
-      arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
-      required:    ["flightNumber"],
-    }],
-    codePath: "../services/use-cases/airline-tools",
-    names, powertoolsLayer, sharedUtilsLayer: sharedUtilsLayer(this), vpc: fo.vpc, securityGroup: fo.lambdaSg,
-  });
-}
-```
-
-In production, add tools to your own Gateway, in the console, with the API or in your own CDK, and give the Gateway's role permission to invoke them.
 
 ---
 
@@ -572,7 +546,7 @@ ws.onmessage = (event) => {
 **Step 2 — Include `connectionId` in your REST query:**
 
 ```bash
-curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-assistant" \
+curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-agent" \
   -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -588,10 +562,10 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-assistant" \
 {
   "requestId":  "uuid",
   "status":     "COMPLETED",
-  "useCaseId":  "research-assistant",
+  "useCaseId":  "research-agent",
   "sessionId":  "uuid",
   "answer":     "The 2024 annual report highlights...",
-  "sources":    ["documents/research-assistant/annual-report-2024.pdf"],
+  "sources":    ["documents/research-agent/annual-report-2024.pdf"],
   "judged":     true,
   "judgeScore": 4,
   "guardrailIntervened": false
@@ -621,14 +595,14 @@ These are the same results `GET /query/{requestId}` returns ([API reference](../
 
 **Per-request** — include `connectionId` in the POST body (streaming activates automatically when a connection is present):
 ```bash
-curl -X POST "https://{API_ENDPOINT}/query?useCaseId=hr-assistant" \
+curl -X POST "https://{API_ENDPOINT}/query?useCaseId=policy-assistant" \
   -d '{ "query": "...", "connectionId": "abc123def456" }'
 ```
 
 **Per-use-case** — set `enableStreaming: true` in the registry record so all requests to that use case stream by default when a `connectionId` is provided:
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
-  -d '{ "useCaseId": "hr-assistant", "runtime": "simple-rag", "allowedGroups": ["*"], "enableStreaming": true, ... }'
+  -d '{ "useCaseId": "policy-assistant", "runtime": "simple-rag", "allowedGroups": ["*"], "enableStreaming": true, ... }'
 ```
 
 Token chunks arrive on the WebSocket connection as the model generates them, followed by the final result:
@@ -764,7 +738,7 @@ A custom judge prompt must return the same JSON as the default ones: `reasoning`
 import { AcceleratorPrompt, SimpleRagUseCase } from "../constructs";
 
 const hrPrompt = new AcceleratorPrompt(this, "HrSystemPrompt", {
-  name: "genai-accelerator-hr-assistant",
+  name: "genai-accelerator-policy-assistant",
   templateText: [
     "You are a trusted HR assistant for {{useCaseId}}.",
     "Answer ONLY from the provided HR policy documents.",
@@ -775,7 +749,7 @@ const hrPrompt = new AcceleratorPrompt(this, "HrSystemPrompt", {
 });
 
 new SimpleRagUseCase(this, "HrAssistant", {
-  useCaseId:     "hr-assistant",
+  useCaseId:     "policy-assistant",
   promptId:      hrPrompt.promptId,
   promptVersion: hrPrompt.promptVersion,
   ...
@@ -790,7 +764,7 @@ const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
   allowedGroups: ["hr-staff"],
 });
 // Then update the live registry (no infrastructure redeploy needed):
-// PUT /registry/hr-assistant  { "promptVersion": v2.promptVersion }
+// PUT /registry/policy-assistant  { "promptVersion": v2.promptVersion }
 ```
 
 ### Standard prompt variables
@@ -799,7 +773,7 @@ const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
 |---|---|
 | `{{date}}` | Today's date (YYYY-MM-DD UTC) |
 | `{{userName}}` | Authenticated user's sub / IAM principal ID |
-| `{{useCaseId}}` | Use case ID (e.g. `hr-assistant`) |
+| `{{useCaseId}}` | Use case ID (e.g. `policy-assistant`) |
 | `{{sessionId}}` | Conversation session ID |
 | `{{language}}` | BCP-47 language code detected by Comprehend |
 
@@ -807,9 +781,9 @@ const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
 
 1. Edit the prompt in the Bedrock console (or update `templateText` in CDK and redeploy)
 2. Publish the new version
-3. Register a staging clone: `useCaseId: "hr-assistant-staging"`, same `knowledgeIndexName`, new `promptVersion`
+3. Register a staging clone: `useCaseId: "policy-assistant-staging"`, same `knowledgeIndexName`, new `promptVersion`
 4. Run test queries against staging; compare judge scores and sources
-5. When satisfied: `PUT /registry/hr-assistant { "promptVersion": "2" }`
+5. When satisfied: `PUT /registry/policy-assistant { "promptVersion": "2" }`
 6. Delete the staging entry
 
 The 5-minute `resolve_prompt()` cache means the live use case picks up the new version within 5 minutes — no Lambda or CDK redeployment needed. Use `/test-prompt` in Claude Code to generate these commands automatically.
@@ -846,7 +820,7 @@ Changes require a redeploy of the Orchestration stack (`npx cdk deploy ${STACK}O
 A per-use-case budget caps total spend for one use case regardless of which user is making the request. Set or update via the registry API — no redeployment needed:
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/hr-assistant \
+curl -X PUT https://{API_ENDPOINT}/registry/policy-assistant \
   -H "Authorization: Bearer {TOKEN}" \
   -d '{"dailyTokenBudget": 500000}'
 ```

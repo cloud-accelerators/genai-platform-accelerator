@@ -49,7 +49,7 @@ It returns the answer, its sources, the passages it retrieved (which the judge c
 | Need | Use |
 |---|---|
 | Answers from documents, plus tools you connect | The standard agent |
-| Tools or logic written in code, short-running (under 15 minutes) | A dedicated agent Lambda (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`; it receives the same request, including `conversationHistory` ([building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)) |
+| Tools or logic written in code, short-running (under 15 minutes) | A dedicated agent Lambda (`strandsAgentFunctionName`); it receives the same request, including `conversationHistory` ([building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)) |
 | An agent loop AWS runs, with no container to maintain | AgentCore Harness, planned as the `managed-agent` runtime ([ADR-024](adr/ADR-024-managed-agent-runtime.md)) |
 | Your own agent image | Bring your own agent container, planned ([requirements](../requirements.md)) |
 
@@ -110,9 +110,9 @@ The shared Strands container takes tools from two places, used together:
    The deploy gives the Runtime's role `bedrock-agentcore:InvokeGateway` on that Gateway.
 3. **Check the agent has the tools.** The container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number and names of the tools, in the AgentCore Runtime's log group (`/aws/bedrock-agentcore/runtimes/…`). It reads the tools when it starts and again when an agent runs, once the list is due: every 30 seconds while it has none, then every 5 minutes. AgentCore starts the container once per deploy and starts each conversation's session from that saved state, tools list included, so a session's first request reads the list again once it's more than 5 minutes old. A tool that wasn't ready at the deploy, or a target you add or change later, reaches agents within about 5 minutes, without a deploy or restart. If it can't connect, it logs `gateway_connection_failed` and the agent runs without the Gateway's tools until the next try.
 
-The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `office-hours___get_office_hours`.
+The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `orders___get_order_status`.
 
-**To try it without building a Gateway,** deploy the ExampleTools stack on a dev or test deployment and use its Gateway's ID in step 2 ([try it](#trying-it-with-the-example-gateway)).
+In dev and test, the example tools include a Gateway to try this with ([the example tools](../examples/README.md#5-the-example-tools-a-gateway-and-an-mcp-server)).
 
 #### New tools on an MCP server target
 
@@ -136,9 +136,9 @@ The target shows `SYNCHRONIZING` until it's done, then `READY` with a new `lastS
 
 ### How a tool call works
 
-The platform itself runs no MCP server (the ExampleTools stack's mock is an example, not part of it). **The Gateway is the MCP server**, hosted by AWS, and **the shared Strands container is its MCP client**. Behind the Gateway, a target such as a Lambda function doesn't speak MCP at all: the Gateway turns each MCP tool call into an ordinary invocation. The agent's knowledge base search isn't MCP either: it's a Python tool in the container that invokes the `inbound-rag` Lambda directly.
+The platform itself runs no MCP server. **The Gateway is the MCP server**, hosted by AWS, and **the shared Strands container is its MCP client**. Behind the Gateway, a target such as a Lambda function doesn't speak MCP at all: the Gateway turns each MCP tool call into an ordinary invocation. The agent's knowledge base search isn't MCP either: it's a Python tool in the container that invokes the `inbound-rag` Lambda directly.
 
-Taking the example Gateway's tool, here's what happens when a `strands` use case is asked "When is the HR helpdesk open?":
+Taking a Gateway with a Lambda target `orders` and its tool `get_order_status`, here's what happens when a `strands` use case is asked "Where's order 1234?":
 
 ```mermaid
 sequenceDiagram
@@ -151,15 +151,15 @@ sequenceDiagram
     participant L as Tool Lambda
     Note over A,G: At startup, then every 5 minutes (every 30 seconds while it has none)
     A->>G: MCP tools/list, signed with the runtime role (SigV4)
-    G-->>A: office-hours___get_office_hours, x_amz_bedrock_agentcore_search
+    G-->>A: orders___get_order_status, x_amz_bedrock_agentcore_search
     C->>R: POST /query
     R->>A: Invoke the agent
     A->>M: The question, the instructions and every tool
-    M-->>A: Call office-hours___get_office_hours, office = hr-helpdesk
+    M-->>A: Call orders___get_order_status, order = 1234
     A->>G: MCP tools/call, signed with the runtime role
     G->>G: Check the caller may invoke it (bedrock-agentcore:InvokeGateway)
     G->>L: Invoke with the arguments, using the Gateway's own role
-    L-->>G: Hours: Monday to Thursday, 07:45 to 16:15
+    L-->>G: Dispatched on 12 March
     G-->>A: The MCP tool result
     A->>M: The tool result
     M-->>A: The answer
@@ -171,9 +171,9 @@ The model decides which tools to call, and may call several, or the same one mor
 
 ### Which agents get the tools
 
-An agent in the **shared container** gets the tools its use case's `allowedTools` names, alongside its knowledge base search: `"gateway:<target name>"` for all the tools of a Gateway target, `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]` for none ([tools per use case](../security.md#tools-per-use-case)). The Gateway names each tool `<target name>___<tool name>`, which is how the container tells which target a tool belongs to. An agent that runs in **its own Lambda** (`strandsAgentFunctionName`), such as the UseCases stack's `research-assistant`, gets only the tools in its code. To give it a Gateway's tools, connect to the Gateway from that code.
+An agent in the **shared container** gets the tools its use case's `allowedTools` names, alongside its knowledge base search: `"gateway:<target name>"` for all the tools of a Gateway target, `"mcp:<server name>"` for a server in `mcpServers`, `["*"]` for every tool, or `[]` for none ([tools per use case](../security.md#tools-per-use-case)). The Gateway names each tool `<target name>___<tool name>`, which is how the container tells which target a tool belongs to. An agent that runs in **its own Lambda** (`strandsAgentFunctionName`) gets only the tools in its code. To give it a Gateway's tools, connect to the Gateway from that code.
 
-A **`managed-agent`** use case gets Gateway tools the same way, `"gateway:<target name>"` or `["*"]` for every Gateway tool. It can't name a server in `mcpServers` (`mcp:`): to give it an MCP server, add the server to the Gateway as an MCP server target, as the example Gateway does with `expenses-rates` ([connecting an MCP server](../guides/connecting-an-mcp-server.md#managed-agents-and-the-gateway)). The platform passes the Gateway to the AgentCore Harness on each request, and the harness lists the tools and calls them itself, signed in with its own role ([ADR-024](adr/ADR-024-managed-agent-runtime.md)). Without `allowedTools` it has none.
+A **`managed-agent`** use case gets Gateway tools the same way, `"gateway:<target name>"` or `["*"]` for every Gateway tool. It can't name a server in `mcpServers` (`mcp:`): to give it an MCP server, add the server to the Gateway as an MCP server target ([connecting an MCP server](../guides/connecting-an-mcp-server.md#managed-agents-and-the-gateway)). The platform passes the Gateway to the AgentCore Harness on each request, and the harness lists the tools and calls them itself, signed in with its own role ([ADR-024](adr/ADR-024-managed-agent-runtime.md)). Without `allowedTools` it has none.
 
 With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
 
@@ -183,7 +183,7 @@ A tool that shows or changes the user's own records, such as their bookings or l
 
 A target sees the header only if it allows it, so tools that don't need the user never get it. To write a tool that acts for the user, as a Lambda target:
 
-1. **Allow the header on the target:** `baggage` in its `metadataConfiguration.allowedRequestHeaders`. In CDK, `addLambdaTarget` has no setting for it, so override it on the target's `CfnGatewayTarget`, as the ExampleTools stack does for `staff-records`:
+1. **Allow the header on the target:** `baggage` in its `metadataConfiguration.allowedRequestHeaders`. In CDK, `addLambdaTarget` has no setting for it, so override it on the target's `CfnGatewayTarget`:
    ```typescript
    (target.node.defaultChild as agentcore.CfnGatewayTarget).addPropertyOverride(
      "MetadataConfiguration", { AllowedRequestHeaders: ["baggage"] });
@@ -197,46 +197,9 @@ A target sees the header only if it allows it, so tools that don't need the user
    bookings = bookings_of(caller["callerId"])   # then check any booking the model names belongs to them
    ```
 
-The airline example's `my-bookings` tools ([`airline-tools`](../../src/services/use-cases/airline-tools/src/handler.py)) show the whole pattern: they list the user's bookings, act on a booking only if it's theirs, answering about anyone else's as if it didn't exist, and save seat changes, new bookings, cancellations and travellers against the user, with a tool that deletes it all ([example use cases](../examples/README.md)). The example Gateway's `get_my_staff_number` tool ([`example-gateway-tool`](../../src/services/example-gateway-tool/src/handler.py)) is the smallest, and `runtimes/test_caller_identity.py` in the system tests checks that it gives each user their own number, even when the question claims to be someone else, and refuses an assertion that's missing, changed or expired.
+In dev and test, the example tools include tools that act for the signed-in user, to try this with ([the example tools](../examples/README.md#5-the-example-tools-a-gateway-and-an-mcp-server)).
 
 Anyone allowed to call the Gateway can send any header, so a tool must always check the signature, never just read the header. An MCP server behind the Gateway as a target gets the header the same way, if its target allows it. It can check the assertion with the public key from `kms:GetPublicKey` and a JWT library (ES256, issuer `<appName>`, audience `<appName>-tools`) instead of calling `Verify`. Servers named directly in `mcpServers` never get it, and an agent in its own Lambda gets it in its event as `callerAssertion` and must send it on itself. An answer that used any tool other than document search is never cached, so one user's answer is never given to another.
-
-### Trying it with the example Gateway
-
-On a dev or test deployment, the optional ExampleTools stack creates a Gateway with three targets: `office-hours`, with one Lambda tool, `get_office_hours`; `staff-records`, with `get_my_staff_number`, a tool for the signed-in user ([tools that act for the signed-in user](#tools-that-act-for-the-signed-in-user)); and `expenses-rates`, the stack's mock MCP server. The UseCases stack adds its examples' own targets, such as `flight-status`, with the `ExampleGatewayTool` construct. The examples here use `get_office_hours`, which returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway. Deploy it before Orchestration and set `agentcoreGatewayId` to its `ExampleGatewayId` output ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)): the platform then uses it exactly as it would a Gateway of your own. The system tests use it (`runtimes/test_gateway.py`). To try it by hand, set the shell variables and `ask_async` from the [example use cases](../examples/README.md#before-you-start), then register an agent told to use the tool:
-
-```bash
-curl -sS -X POST "${API}/registry" \
-  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
-  -d '{
-    "useCaseId": "help-desk-hours",
-    "runtime": "strands",
-    "allowedGroups": ["*"],
-    "allowedTools": ["gateway:office-hours"],
-    "enableLlmJudge": false,
-    "enableSemanticCache": false,
-    "systemPrompt": "For questions about when a help desk is open, call the office hours tool and answer with the hours it returns."
-  }'
-ask_async help-desk-hours "When is the HR helpdesk open?"
-```
-
-Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
-
-```bash
-export AWS_PAGER=""
-eval "$(python src/scripts/accelerator_config.py dev --shell)"
-```
-
-**Expect:** `"status": "COMPLETED"` and Monday to Thursday, 07:45 to 16:15. The judge is off because the answer comes from a tool, not from documents. If the agent says it has no such tool, look for `gateway_connected` in the AgentCore Runtime's log group:
-
-```bash
-LOG_GROUP=$(aws logs describe-log-groups --region ${REGION} --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ --query "logGroups[0].logGroupName" --output text)
-aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --filter-pattern gateway_connected --query "events[-1].message" --output text
-```
-
-Its `tools=` list should include a name ending `get_office_hours`. If it doesn't straight after a deploy, ask again in a new conversation a few minutes later. Remove the use case afterwards with `python src/scripts/clean_up_system_test.py ${ENV} --use-case help-desk-hours --delete`.
-
-The UseCases stack's `it-service-desk` example is a `managed-agent` use case given the same tool ([example use cases](../examples/README.md)); `runtimes/test_managed_agent.py` checks a managed agent using it.
 
 ---
 

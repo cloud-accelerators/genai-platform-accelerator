@@ -10,7 +10,7 @@ Test a Bedrock Prompt Management prompt version before promoting it to a live us
 Provide any of:
 - A prompt ID: `/test-prompt ABCDEF1234`
 - A prompt ID and version: `/test-prompt ABCDEF1234 version=2`
-- A use case ID to test its current prompt: `/test-prompt useCaseId=hr-assistant`
+- A use case ID to test its current prompt: `/test-prompt useCaseId=policy-assistant`
 - Test queries to run: `/test-prompt ABCDEF1234 queries="What is the leave policy? | What are working hours?"`
 
 ## What this command does
@@ -38,25 +38,25 @@ Register a staging variant of the use case pointing to the new prompt version:
 curl -X POST https://{API_ENDPOINT}/registry \
   -H "Authorization: Bearer {TOKEN}" \
   -d '{
-    "useCaseId": "hr-assistant-staging",
+    "useCaseId": "policy-assistant-staging",
     "runtime": "simple-rag",
     "allowedGroups": ["*"],
     "promptId": "{PROMPT_ID}",
     "promptVersion": "2",
-    "knowledgeIndexName": "hr-assistant",
+    "knowledgeIndexName": "policy-assistant",
     "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 4
   }'
 ```
-Then run your test queries against `hr-assistant-staging`. When satisfied, update the live use case:
+Then run your test queries against `policy-assistant-staging`. When satisfied, update the live use case:
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/hr-assistant \
+curl -X PUT https://{API_ENDPOINT}/registry/policy-assistant \
   -H "Authorization: Bearer {TOKEN}" \
   -d '{"promptId": "{PROMPT_ID}", "promptVersion": "2"}'
 ```
 Delete the staging entry when done:
 ```bash
-curl -X DELETE https://{API_ENDPOINT}/registry/hr-assistant-staging \
+curl -X DELETE https://{API_ENDPOINT}/registry/policy-assistant-staging \
   -H "Authorization: Bearer {TOKEN}"
 ```
 
@@ -70,14 +70,14 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 **Option C — Golden dataset scoring of the new version:**
 The evaluation asks a use case its golden questions with that use case's own prompt, so score the staging use case from Option B against the live one's dataset and compare:
 ```bash
-aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant-staging/golden-dataset.jsonl
+aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant-staging/golden-dataset.jsonl
 aws lambda invoke --cli-read-timeout 900 --function-name ${APP}-model-eval \
-  --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "hr-assistant-staging"}' staging.json
+  --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "policy-assistant-staging"}' staging.json
 aws lambda invoke --cli-read-timeout 900 --function-name ${APP}-model-eval \
-  --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "hr-assistant"}' live.json
+  --cli-binary-format raw-in-base64-out --payload '{"useCaseId": "policy-assistant"}' live.json
 ```
-Compare `ragasScores` in the two files (see the `golden-dataset` skill). Delete `eval/hr-assistant-staging/` with the staging entry, or the nightly run keeps evaluating it.
+Compare `ragasScores` in the two files (see the `golden-dataset` skill). Delete `eval/policy-assistant-staging/` with the staging entry, or the nightly run keeps evaluating it.
 
 ## Interpreting results
 

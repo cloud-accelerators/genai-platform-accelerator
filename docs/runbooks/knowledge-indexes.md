@@ -115,7 +115,7 @@ A move logs `move_start` with the old and new index, then `move_queued` with wha
 - **The documents**: the use case's Documents page in the admin console shows each one Indexing, then Indexed. Or check the ingestion records, which name the index each document is in:
 
   ```bash
-  USE_CASE=hr-quick-answers
+  USE_CASE=quick-answers
   aws dynamodb scan --table-name ${APP}-ingestion \
     --filter-expression "begins_with(s3Key, :p)" --expression-attribute-values "{\":p\": {\"S\": \"documents/${USE_CASE}/\"}}" \
     --query 'Items[].{key: s3Key.S, index: indexName.S, status: status.S}' --output table
@@ -138,8 +138,8 @@ Then start it, in the background as the registry does:
 
 ```bash
 aws lambda invoke --function-name ${APP}-knowledge-index --invocation-type Event \
-  --cli-binary-format raw-in-base64-out response.json --payload '{"move": {"useCaseId": "hr-quick-answers",
-  "fromIndex": "hr-assistant", "fromBackend": "s3vectors", "toIndex": "hr-quick-answers", "toBackend": "s3vectors"}}'
+  --cli-binary-format raw-in-base64-out response.json --payload '{"move": {"useCaseId": "quick-answers",
+  "fromIndex": "policy-assistant", "fromBackend": "s3vectors", "toIndex": "quick-answers", "toBackend": "s3vectors"}}'
 ```
 
 Then check again as in step 2.

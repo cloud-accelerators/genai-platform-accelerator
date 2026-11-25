@@ -81,7 +81,7 @@ To wait for its scores instead:
 aws lambda invoke --cli-read-timeout 900 \
   --function-name ${APP}-model-eval \
   --cli-binary-format raw-in-base64-out \
-  --payload '{"useCaseId": "hr-assistant"}' \
+  --payload '{"useCaseId": "policy-assistant"}' \
   eval-result.json && cat eval-result.json
 ```
 
@@ -122,7 +122,7 @@ A metric listed under `unscored` (logged as `evaluation_metrics_unscored`) means
 Every score depends on the dataset. If someone edited or replaced it, compare the old and new versions:
 
 ```bash
-aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl - | head -20
+aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl - | head -20
 ```
 
 ### Then: did a model or prompt change?
@@ -141,7 +141,7 @@ Re-run the evaluation by hand after any fix, and watch the next nightly run.
 
 ## Maintaining the golden dataset
 
-Each use case has its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket. A use case without one isn't evaluated, and its scores are simply missing, which the score alarms treat as OK. So the nightly run counts the active simple-rag use cases without one: the dashboard's **Use cases evaluated vs without a golden dataset** graph (`UseCasesWithoutGoldenDataset`), and an `evaluation_use_cases_without_dataset` warning in the Lambda's log naming them. Nothing uploads a dataset for you, not even after a teardown and redeploy (the `use_cases/` system tests put back the sample for `hr-assistant` only). A use case that only reformats earlier pipeline steps' output, such as the example `hr-summarizer`, has no documents to evaluate: leave it without a dataset, and expect it in the count. The datasets don't update themselves. Review and update one when:
+Each use case has its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket. A use case without one isn't evaluated, and its scores are simply missing, which the score alarms treat as OK. So the nightly run counts the active simple-rag use cases without one: the dashboard's **Use cases evaluated vs without a golden dataset** graph (`UseCasesWithoutGoldenDataset`), and an `evaluation_use_cases_without_dataset` warning in the Lambda's log naming them. Nothing uploads a dataset for you, not even after a teardown and redeploy (the `use_cases/` system tests put back the example use cases' sample only). A use case that only reformats earlier pipeline steps' output, such as a pipeline step that rewrites an earlier step's answer, has no documents to evaluate: leave it without a dataset, and expect it in the count. The datasets don't update themselves. Review and update one when:
 
 - The use case's documents are updated or replaced (policy changes, product updates, etc.), so the correct answers stay true
 - A score drop turns out to come from stale questions rather than a real problem
@@ -169,7 +169,7 @@ The easiest way is the admin console: open the use case's **Documents**, then **
 
 ```bash
 aws s3 cp ./golden-dataset.jsonl \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl
 ```
 
 The next nightly run uses it; run the evaluation by hand to see its scores at once.
@@ -197,7 +197,7 @@ CloudWatch metrics are retained for 15 months. To view score trends:
 
 ```
 Namespace:  GenAIAccelerator/Evaluation
-Dimensions: UseCaseId = hr-assistant, Environment = dev   (one use case)
+Dimensions: UseCaseId = policy-assistant, Environment = dev   (one use case)
             Environment = dev                               (every use case; the alarms' series)
 Metrics:    Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall
 ```
