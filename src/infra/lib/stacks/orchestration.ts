@@ -43,6 +43,7 @@ import { lambdaNetwork } from "../lambda-network";
 import { hasPromptRouters, promptRoutersEnv, promptRoutersReadStatement } from "../prompt-routers";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 import { MEMORY_NAMESPACE_ROOT } from "../agentcore-memory";
+import { callerAssertionKeyAlias } from "../caller-assertion";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -921,9 +922,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         ...sharedEnv,
         RUNTIME_STRANDS_FN:         runtimeStrandsFn.functionName,
         RUNTIME_STRANDS_RUNTIME_ARN: strandsAgentcoreRuntime.agentRuntimeArn,
+        CALLER_ASSERTION_KEY:       callerAssertionKeyAlias(names),
       },
       description: "SFN task: dispatches async agent executions to strands, managed-agent and pipeline runtimes",
     });
+    // Signs the caller assertion for each strands and managed-agent run (ADR-025)
+    so.callerAssertionKey.grant(agentDispatcherFn, "kms:Sign");
     if (managedAgentHarness) {
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_HARNESS_ARN", managedAgentHarness.attrArn);
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_MAX_ITERATIONS", String(managedAgent.maxIterations));
@@ -1017,9 +1021,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         STRANDS_FN:    runtimeStrandsFn.functionName,
         // strands steps without their own agent Lambda run in the shared container
         RUNTIME_STRANDS_RUNTIME_ARN: strandsAgentcoreRuntime.agentRuntimeArn,
+        CALLER_ASSERTION_KEY:        callerAssertionKeyAlias(names),
       },
       description: "Executes multi-agent pipelines - sequential use case chaining",
     });
+    // Signs the caller assertion for each strands step (ADR-025)
+    so.callerAssertionKey.grant(pipelineExecutorFn, "kms:Sign");
     fo.metricsTable.grantReadWriteData(pipelineExecutorFn);
     // Each step's model failures are read to check its circuit
     fo.costBudgetTable.grantReadData(pipelineExecutorFn);

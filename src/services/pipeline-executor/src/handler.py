@@ -48,6 +48,7 @@ from utils import (
     metrics,
     resolve_models,
     tracer,
+    with_caller_assertion,
 )
 
 _lambda_client = get_runtime_lambda_client()
@@ -233,6 +234,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "runtime":       step_runtime,
             "sessionId":     session_id,
         }
+        # A strands step's tools get a caller assertion for the step's own use
+        # case; a managed-agent step gets one from agent-dispatcher (ADR-025)
+        if step_runtime == "strands":
+            step_payload = with_caller_assertion(step_payload, context.get_remaining_time_in_millis() // 1000)
 
         with tracer.provider.in_subsegment(f"pipeline-step-{step_id}"):
             if _runs_in_container(step_use_case):

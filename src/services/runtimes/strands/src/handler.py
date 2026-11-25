@@ -95,7 +95,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "conversationHistory": event.get("conversationHistory", []),
         "context": {
             "guardrailId": event.get("guardrailId", ""),
-        }
+        },
+        # Who the caller is, signed for the agent's Gateway tools (ADR-025): an
+        # agent Lambda that calls the Gateway sends it as a baggage entry
+        "callerAssertion": event.get("callerAssertion"),
     }
 
     try:

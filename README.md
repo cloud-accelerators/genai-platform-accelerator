@@ -96,7 +96,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 ## 💰 Running costs
 
-A rough guide, not a quote: about $16–100/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$60–145 with `vpc`, plus a NAT or other egress), and ~$1,400–2,800/month for small production at ~5,000 questions a day. Most of it is the AI models, at about $0.015–0.03 for each question they answer. OpenSearch Serverless adds at least ~$350/month, and the nightly evaluation roughly $8–100/month for each use case with a golden dataset, depending on how many questions it has. Token budgets cap spend before any model is called. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
+A rough guide, not a quote: about $17–101/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$61–146 with `vpc`, plus a NAT or other egress), and ~$1,400–2,800/month for small production at ~5,000 questions a day. Most of it is the AI models, at about $0.015–0.03 for each question they answer. OpenSearch Serverless adds at least ~$350/month, and the nightly evaluation roughly $8–100/month for each use case with a golden dataset, depending on how many questions it has. Token budgets cap spend before any model is called. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
 
 ---
 
@@ -377,7 +377,7 @@ genai-platform-accelerator/
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch
         ├── documents/               ← A use case's documents (list, upload URL, delete), reviewed answers and golden dataset, for administrators
         ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
-        ├── example-gateway-tool/    ← get_office_hours tool behind the example AgentCore Gateway (ExampleTools stack)
+        ├── example-gateway-tool/    ← get_office_hours and get_my_staff_number tools behind the example AgentCore Gateway (ExampleTools stack)
         ├── example-mcp-server/      ← Mock travel and expenses rates MCP server on a function URL (ExampleTools stack)
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)
         ├── hitl-notifier/           ← Expert + user email notifications

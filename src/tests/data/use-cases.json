@@ -106,6 +106,20 @@
     "systemPrompt": "For questions about when a help desk is open, call the get_office_hours tool and answer with the hours it returns, exactly as given."
   },
   {
+    "useCaseId": "system-test-staff",
+    "displayName": "System test (a tool for the signed-in user)",
+    "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
+    "allowedTools": [
+      "gateway:staff-records"
+    ],
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about the user's staff number, call the get_my_staff_number tool and answer with the number it returns, exactly as given. If it returns an error, say what the error says."
+  },
+  {
     "useCaseId": "system-test-mcp",
     "displayName": "System test (MCP server tool)",
     "runtime": "strands",

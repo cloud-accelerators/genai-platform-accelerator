@@ -502,6 +502,8 @@ def has_knowledge_base(config: dict) -> bool:
 EXAMPLE_GATEWAY_TARGET = "office-hours"
 # The ExampleTools stack's MCP server, as a target of its Gateway (named as in mcpServers)
 EXAMPLE_GATEWAY_MCP_TARGET = "expenses-rates"
+# The ExampleTools stack's Gateway target for the signed-in user's own record (ADR-025)
+EXAMPLE_GATEWAY_STAFF_TARGET = "staff-records"
 _gateway_targets: dict[str, list[str]] = {}
 
 
@@ -528,6 +530,11 @@ def has_example_gateway(deployment: Deployment) -> bool:
     return EXAMPLE_GATEWAY_TARGET in gateway_targets(deployment)
 
 
+def has_example_staff_target(deployment: Deployment) -> bool:
+    """Whether the deployment's Gateway has the ExampleTools stack's staff-records target (ADR-025)."""
+    return EXAMPLE_GATEWAY_STAFF_TARGET in gateway_targets(deployment)
+
+
 def has_example_gateway_mcp_target(deployment: Deployment) -> bool:
     """Whether the deployment's Gateway has the ExampleTools stack's MCP server as its expenses-rates target."""
     return EXAMPLE_GATEWAY_MCP_TARGET in gateway_targets(deployment)
@@ -550,6 +557,9 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
     if "example_gateway_mcp" in request.keywords:
         if not has_example_gateway_mcp_target(request.getfixturevalue("deployment")):
             pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's expenses-rates MCP server target")
+    if "example_gateway_staff" in request.keywords:
+        if not has_example_staff_target(request.getfixturevalue("deployment")):
+            pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's staff-records target")
     if "example_mcp_server" in request.keywords:
         if not example_mcp_server(request.getfixturevalue("deployment").config):
             pytest.skip("mcpServers has no expenses-rates entry (the ExampleTools stack's ExampleMcpServerConfig output)")

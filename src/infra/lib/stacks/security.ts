@@ -2,10 +2,12 @@ import * as cdk from "aws-cdk-lib";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
+import * as kms from "aws-cdk-lib/aws-kms";
 import { Construct } from "constructs";
 import { AcceleratorConfig, accessSettings } from "../config";
 import { FoundationOutputs } from "./foundation";
 import { resourceNames } from "../names";
+import { callerAssertionKeyAlias } from "../caller-assertion";
 
 /** Resources the Security stack shares with the stacks deployed after it. */
 export interface SecurityOutputs {
@@ -15,6 +17,8 @@ export interface SecurityOutputs {
   bedrockGuardrailId: string;
   agentWorkloadIdentityArn: string;
   cognitoDomain?: cognito.IUserPoolDomain;
+  /** The key that signs the caller assertion agents' tools receive (ADR-025). */
+  callerAssertionKey: kms.IKey;
 }
 
 interface Props extends cdk.StackProps {
@@ -23,7 +27,7 @@ interface Props extends cdk.StackProps {
   foundationOutputs: FoundationOutputs;
 }
 
-/** Edge and identity controls: WAF, Cognito, Bedrock Guardrails and AgentCore Identity. */
+/** Edge and identity controls: WAF, Cognito, Bedrock Guardrails, AgentCore Identity and the caller assertion key. */
 export class AcceleratorSecurityStack extends cdk.Stack {
   public readonly outputs: SecurityOutputs;
 
@@ -262,6 +266,21 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       workloadIdentityName: names.name("agent-identity"),
     });
 
+    // ── Caller assertion key (ADR-025) ───────────────────────────────────────
+    // Signs, for each agent run, a short statement of who the caller is, which
+    // the agent's Gateway tools check instead of trusting a user ID from the
+    // model. Asymmetric, so only the platform can sign and any tool can check.
+    // It protects no stored data (an assertion lasts minutes), so a teardown
+    // schedules it for deletion rather than leaving it behind.
+    const callerAssertionKey = new kms.Key(this, "CallerAssertionKey", {
+      description: "Signs the caller assertion that agents' tools check (ES256)",
+      keySpec: kms.KeySpec.ECC_NIST_P256,
+      keyUsage: kms.KeyUsage.SIGN_VERIFY,
+      alias: callerAssertionKeyAlias(names),
+      pendingWindow: cdk.Duration.days(7),
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
     this.outputs = {
       userPool,
       userPoolClient,
@@ -269,10 +288,15 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       bedrockGuardrailId: guardrail.getAtt("GuardrailId").toString(),
       agentWorkloadIdentityArn: agentWorkloadIdentity.workloadIdentityArn,
       cognitoDomain,
+      callerAssertionKey,
     };
 
     new cdk.CfnOutput(this, "UserPoolId", { value: userPool.userPoolId, exportName: names.name("userpool-id") });
     new cdk.CfnOutput(this, "UserPoolClientId", { value: userPoolClient.userPoolClientId, exportName: names.name("userpool-client-id") });
+    new cdk.CfnOutput(this, "CallerAssertionKeyAlias", {
+      value: callerAssertionKeyAlias(names),
+      description: "The KMS key alias tools use to check the caller assertion (kms:Verify or kms:GetPublicKey)",
+    });
     new cdk.CfnOutput(this, "AgentWorkloadIdentityArn", { value: agentWorkloadIdentity.workloadIdentityArn, exportName: names.name("agent-workload-identity") });
   }
 }

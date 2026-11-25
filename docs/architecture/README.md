@@ -86,7 +86,7 @@ graph TD
     ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion\nAppConfig circuit breakers"]
     OBS["Observability\nCloudWatch dashboard · Alarms\nNightly evaluation Lambda + schedule · Daily model lifecycle check · Bedrock invocation logging"]
     UC["Use Cases (example)\nUse case CDK constructs\n(seeded at deploy time)"]
-    ET["Example Tools (example)\nAgentCore Gateway · get_office_hours Lambda"]
+    ET["Example Tools (example)\nAgentCore Gateway · Lambda tools · mock MCP server"]
 
     FO --> SEC
     FO --> KN

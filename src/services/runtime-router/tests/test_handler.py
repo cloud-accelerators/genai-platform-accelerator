@@ -262,6 +262,17 @@ def test_async_runtime_starts_agent_sfn_and_returns_202(monkeypatch, runtime):
     assert sfn_input["runtime"] == runtime
     assert sfn_input["useCaseConfig"]["runtime"] == runtime
 
+def test_an_agent_run_is_told_the_callers_groups(monkeypatch):
+    # agent-dispatcher signs them into the caller assertion for the agent's tools (ADR-025)
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, "strands")
+    event = _api_event("q", "strands-case")
+    event["requestContext"]["authorizer"]["claims"]["cognito:groups"] = "staff,admins"
+    handler.handler(event, _ctx())
+    assert calls["start_sfn"][0][1]["callerGroups"] == ["admins", "staff"]
+
+
 def test_pipeline_without_agent_sfn_returns_500_not_unknown_runtime(monkeypatch):
     # pipeline has no sync fallback — without the SFN it must fail clearly,
     # not be reported as an unknown runtime.

@@ -14,7 +14,8 @@ passage it returns comes back in `sources` and `chunks`.
 
 A use case's "gateway:<target>" allowedTools entries give it that target's tools
 on the deployment's AgentCore Gateway, which the harness calls itself with its
-own role. The model sees them as "<target>___<tool>".
+own role. The model sees them as "<target>___<tool>". The caller assertion goes
+in each call's baggage, which the harness passes on to the Gateway.
 
 Result (the runtime contract of every agent runtime):
   { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened, error? }
@@ -29,6 +30,7 @@ from botocore.exceptions import ClientError
 from utils import (
     _RETRYABLE_BEDROCK_ERRORS,
     _record_model_failure,
+    caller_baggage,
     get_lambda_client,
     get_runtime_agentcore_client,
     history_messages,
@@ -299,6 +301,10 @@ def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> di
     tokens = {"inputTokens": 0, "outputTokens": 0}
     messages = history_messages(event.get("conversationHistory") or []) + [
         {"role": "user", "content": [{"text": event.get("query", "")}]}]
+    # The harness passes the baggage it's called with on to every Gateway call,
+    # so the caller assertion reaches the tools that allow it (ADR-025)
+    if event.get("callerAssertion"):
+        overrides["baggage"] = caller_baggage(event["callerAssertion"])
     deadline = time.monotonic() + settings["timeout"]
 
     def run_search(query: str) -> list[dict]:

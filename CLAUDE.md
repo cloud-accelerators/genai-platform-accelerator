@@ -71,7 +71,7 @@ src/
   services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
   services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
   services/evaluation/             RAGAS-style nightly quality scoring
-  services/example-gateway-tool/   get_office_hours tool behind the example AgentCore Gateway (ExampleTools stack; dev and test)
+  services/example-gateway-tool/   get_office_hours and get_my_staff_number (checks the caller assertion, ADR-025) behind the example AgentCore Gateway (ExampleTools stack; dev and test)
   services/example-mcp-server/     Mock travel and expenses rates MCP server on a function URL, API key in Secrets Manager (ExampleTools stack; dev and test)
   services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
   services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution; managed_agent.py runs managed-agent requests on the AgentCore Harness

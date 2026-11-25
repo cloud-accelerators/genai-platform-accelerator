@@ -41,7 +41,8 @@ An answer from the semantic cache skips the model, the judge and Guardrails, so 
 | Bedrock Guardrails + Comprehend pre-validation | $1–10 | |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
-| **Total** | **~$16–100/month with `public`, ~$60–145 with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
+| KMS (caller assertion key) | ~$1 | One key. Signing for each agent run, and checking in each tool that acts for the user, cost $0.03 per 10,000 |
+| **Total** | **~$17–101/month with `public`, ~$61–146 with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
 
 ## Small production (S3 Vectors, ~5,000 questions/day, `vpc`)
 
@@ -58,6 +59,7 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 | VPC interface endpoints | ~$44 | Fixed. None with `public` |
 | Bedrock Guardrails + Comprehend pre-validation | $270–360 | |
 | CloudWatch | $5–15 | |
+| KMS (caller assertion key) | ~$1–2 | The key, and a signature for each agent run |
 | **Total** | **~$1,400–2,800/month** | Most of it is the answering model: a cheaper model, a higher cache hit rate or shorter answers lower it most |
 
 Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.

@@ -356,6 +356,53 @@ class TestGatewaySigV4:
         with pytest.raises(RuntimeError, match="No AWS credentials"):
             next(auth.auth_flow(request))
 
+    # The caller assertion (ADR-025)
+
+    def test_adds_the_requests_caller_assertion_as_baggage(self, handler_mod):
+        handler_mod._set_caller_assertion("aaa.bbb.ccc")
+        try:
+            assert self._sign(handler_mod).headers["baggage"] == "x-accelerator-caller=aaa.bbb.ccc"
+        finally:
+            handler_mod._set_caller_assertion(None)
+
+    def test_adds_no_baggage_without_one(self, handler_mod):
+        handler_mod._set_caller_assertion(None)
+        assert "baggage" not in self._sign(handler_mod).headers
+
+    def test_keeps_baggage_already_on_the_request(self, handler_mod):
+        headers = {"baggage": "other=1"}
+        handler_mod._set_caller_assertion("aaa.bbb.ccc")
+        try:
+            handler_mod._with_caller_baggage(headers)
+        finally:
+            handler_mod._set_caller_assertion(None)
+        assert headers["baggage"] == "other=1,x-accelerator-caller=aaa.bbb.ccc"
+
+    def test_a_request_holds_its_assertion_only_while_it_runs(self, handler_mod, test_client):
+        seen = []
+
+        def build(**kwargs):
+            agent = MagicMock()
+            agent.messages = []
+
+            def answer(question):
+                seen.append(handler_mod._caller_assertion)
+                result = MagicMock()
+                result.__str__ = lambda self: "ok"
+                result.metrics.accumulated_usage = {}
+                result.stop_reason = "end_turn"
+                return result
+            agent.side_effect = answer
+            return agent
+
+        with patch("src.agentcore_handler.Agent", side_effect=build), \
+             patch("src.agentcore_handler.BedrockModel"):
+            test_client.post("/invocations", json={"query": "q", "callerAssertion": "aaa.bbb.ccc"})
+            test_client.post("/invocations", json={"query": "q"})
+        # Set while the first agent ran, gone by the next request, which brought none
+        assert seen == ["aaa.bbb.ccc", None]
+        assert handler_mod._caller_assertion is None
+
 # ── /ping ────────────────────────────────────────────────────────────────────
 
 class TestPing:

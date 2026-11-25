@@ -240,6 +240,32 @@ def _mcp_tools(name: str) -> list:
 # The service name AgentCore Gateway expects in a SigV4 signature
 _GATEWAY_SIGNING_SERVICE = "bedrock-agentcore"
 
+# The baggage key the caller assertion travels under (CALLER_BAGGAGE_KEY in the shared utils)
+_CALLER_BAGGAGE_KEY = "x-accelerator-caller"
+
+# The caller assertion of the request being answered (ADR-025), added to every
+# Gateway call while its agent runs. The Gateway connection is shared, and its
+# MCP client calls from its own thread, so this is module state rather than a
+# context variable. A container answers one request at a time (the agent runs
+# inside the async handler without awaiting), and AgentCore gives each
+# conversation's runtime session its own container, so this is never another
+# user's.
+_caller_assertion: str | None = None
+
+
+def _set_caller_assertion(assertion: str | None) -> None:
+    global _caller_assertion
+    _caller_assertion = assertion if isinstance(assertion, str) and assertion else None
+
+
+def _with_caller_baggage(headers) -> None:
+    """Add the current request's caller assertion to a Gateway call's baggage header, if there is one."""
+    if not _caller_assertion:
+        return
+    entry = f"{_CALLER_BAGGAGE_KEY}={_caller_assertion}"
+    existing = headers.get("baggage")
+    headers["baggage"] = f"{existing},{entry}" if existing else entry
+
 
 class _GatewaySigV4(httpx2.Auth):
     """Signs each request to an AgentCore Gateway with the runtime role's credentials."""
@@ -261,6 +287,9 @@ class _GatewaySigV4(httpx2.Auth):
         for name in ("Authorization", "X-Amz-Date", "X-Amz-Security-Token"):
             if name in signed.headers:
                 request.headers[name] = signed.headers[name]
+        # The Gateway passes an allowed header on whether or not the signature
+        # covers it; tools trust the assertion's own signature, not this one
+        _with_caller_baggage(request.headers)
         yield request
 
 
@@ -511,6 +540,7 @@ app = FastAPI(lifespan=lifespan)
 async def invocations(request: Request) -> JSONResponse:
     try:
         event = await request.json()
+        _set_caller_assertion(event.get("callerAssertion"))
 
         query              = event.get("query", "")
         model_id           = event.get("activeModel") or os.environ["BEDROCK_MODEL_ID"]
@@ -586,6 +616,9 @@ async def invocations(request: Request) -> JSONResponse:
             status_code=500,
             content={"error": str(exc), "answer": "", "sources": [], "chunks": []},
         )
+    finally:
+        # The next request brings its own, or none
+        _set_caller_assertion(None)
 
 
 @app.get("/ping")

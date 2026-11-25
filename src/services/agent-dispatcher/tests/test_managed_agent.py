@@ -375,3 +375,18 @@ def test_dispatcher_refuses_managed_agent_when_not_deployed(monkeypatch):
     ctx = MagicMock(function_name="d", function_memory_size=256, aws_request_id="r",
                     invoked_function_arn="arn:aws:lambda:eu-west-2:123456789012:function:d")
     assert "not deployed" in handler.handler(_event(), ctx)["error"]
+
+
+# ── Caller assertion (ADR-025) ────────────────────────────────────────────────
+
+def test_the_caller_assertion_goes_in_every_harness_calls_baggage(ma, monkeypatch):
+    # The harness passes the baggage on to the Gateway tools it calls
+    fake = _use(ma, monkeypatch, [tool_stream(), answer_stream()])
+    ma.run(_event(callerAssertion="aaa.bbb.ccc"))
+    assert [i["baggage"] for i in fake.invokes] == ["x-accelerator-caller=aaa.bbb.ccc"] * 2
+
+
+def test_without_an_assertion_there_is_no_baggage(ma, monkeypatch):
+    fake = _use(ma, monkeypatch, [answer_stream()])
+    ma.run(_event())
+    assert "baggage" not in fake.invokes[0]
