@@ -50,8 +50,11 @@ TEST_USER = SYSTEM_TEST_USER
 # ordinary users are refused (ADR-023)
 TEST_REVIEWER = "system-test-reviewer@example.com"
 TEST_MEMBER = "system-test-member@example.com"
+# Signs in through the ExampleFrontends stack's app client, not the platform's; a user of its
+# own, so its one sign-in per run never reuses another user's MFA code
+TEST_FRONTENDS_USER = "system-test-frontends@example.com"
 CORE_STACKS = ["Foundation", "Security", "Knowledge", "Orchestration"]
-ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases"]
+ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases", "ExampleFrontends"]
 POLL_SECONDS = 3
 # Tokens the test user must have left today before a run starts
 MIN_TOKENS_TO_START = 20_000
@@ -123,14 +126,17 @@ def deployment(request: pytest.FixtureRequest) -> Deployment:
 
 # ── Signing in ────────────────────────────────────────────────────────────────
 
-def _sign_in(deployment: Deployment, username: str, totp_file: str, group: str | None) -> str:
+def _sign_in(deployment: Deployment, username: str, totp_file: str, group: str | None,
+             client_output: str = "UserPoolClientId") -> str:
     """An ID token for a test user, created with MFA set up on first use, and in `group` if given.
+
+    Signs in through the app client in the stack output `client_output`: the platform's own by default.
 
     The users share one password, kept in ~/.accelerator; each has its own MFA secret.
     """
     if deployment.config.get("authMode", "cognito") != "cognito":
         pytest.skip("the test user sign-in supports authMode cognito only")
-    pool, client = deployment.outputs["UserPoolId"], deployment.outputs["UserPoolClientId"]
+    pool, client = deployment.outputs["UserPoolId"], deployment.outputs[client_output]
     region = deployment.config["region"]
     idp = deployment.session.client("cognito-idp")
     SECRETS.mkdir(mode=0o700, exist_ok=True)
@@ -172,6 +178,13 @@ def reviewer_token(deployment: Deployment) -> str:
 def member_token(deployment: Deployment) -> str:
     """An ID token for a test user in no group: an ordinary signed-in user."""
     return _sign_in(deployment, TEST_MEMBER, "system-test-member-totp", None)
+
+
+@pytest.fixture(scope="session")
+def example_frontends_token(deployment: Deployment) -> str:
+    """An ID token issued to the ExampleFrontends stack's app client, for a user in no group."""
+    return _sign_in(deployment, TEST_FRONTENDS_USER, "system-test-frontends-totp", None,
+                    client_output="ExampleFrontendsClientId")
 
 
 # ── The test user's token budget ──────────────────────────────────────────────
@@ -578,6 +591,9 @@ def _skip_unsupported(request: pytest.FixtureRequest) -> None:
     if "example_mcp_server" in request.keywords:
         if not example_mcp_server(request.getfixturevalue("deployment").config):
             pytest.skip("mcpServers has no expenses-rates entry (the ExampleTools stack's ExampleMcpServerConfig output)")
+    if "example_frontends" in request.keywords:
+        if "ExampleFrontendsClientId" not in request.getfixturevalue("deployment").outputs:
+            pytest.skip("the ExampleFrontends stack isn't deployed")
     if "example_use_cases" in request.keywords:
         deployment = request.getfixturevalue("deployment")
         if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
