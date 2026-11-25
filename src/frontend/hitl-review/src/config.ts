@@ -19,11 +19,11 @@ declare global {
 // Set at run time by public/config.js (window.ACCELERATOR_CONFIG), which
 // src/scripts/frontend_config.py writes from the deployed stacks' outputs:
 //   apiBase          → AcceleratorOrchestration: ApiEndpoint
-//   cognitoDomain    → AcceleratorSecurity: CognitoHostedUiDomain (needs frontendUrls)
-//   cognitoClientId  → AcceleratorSecurity: UserPoolClientId
+//   cognitoDomain    → AcceleratorSecurity: CognitoHostedUiDomain (cognito auth mode)
+//   cognitoClientId  → AcceleratorExampleFrontends: ExampleFrontendsClientId
 //   adminGroups, reviewerGroups → env.<name>.json (defaults ["admins"], ["reviewers"])
 //   hitlTimeoutHours → env.<name>.json (default 24)
-// redirectUri defaults to this page; it must be one of the deployment's frontendUrls.
+// redirectUri defaults to this page; it must be one of EXAMPLE_FRONTEND_URLS in the ExampleFrontends stack.
 const defaults: AcceleratorConfig = {
   apiBase: 'https://REPLACE_API_ID.execute-api.REPLACE_REGION.amazonaws.com/v1',
   cognitoDomain: 'https://REPLACE_DOMAIN.auth.REPLACE_REGION.amazoncognito.com',

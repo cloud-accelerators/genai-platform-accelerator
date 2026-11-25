@@ -107,7 +107,6 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Accelerat
     ),
     wafAclArn:               'arn:aws:wafv2:eu-west-1:123456789012:regional/webacl/accelerator-waf/0123abcd-4567-89ab-cdef-0123456789ab',
     cognitoDomain:           undefined,
-    userPoolClient:          { userPoolClientId: 'mock-client-id' } as any,
     agentWorkloadIdentityArn: `arn:aws:iam::${ACCOUNT}:role/mock-workload-identity`,
     callerAssertionKey: kms.Key.fromKeyArn(
       foundationHelper, 'CallerAssertionKey', `arn:aws:kms:${REGION}:${ACCOUNT}:key/0123abcd-mock-caller-assertion`,
@@ -875,7 +874,9 @@ describe('AcceleratorOrchestrationStack', () => {
       const env = authorizerFn.Properties.Environment.Variables;
       expect(JSON.stringify(env.OIDC_ISSUER_URL)).toContain('cognito-idp');
       expect(JSON.stringify(env.OIDC_ISSUER_URL)).toContain('eu-west-1_mockpool');
-      expect(env.OIDC_AUDIENCE).toBe('mock-client-id');
+      // An ID token from any of the pool's app clients: each browser UI has its own
+      expect(env.OIDC_AUDIENCE).toBe('');
+      expect(env.ANY_COGNITO_APP_CLIENT).toBe('true');
     });
 
     it('makes the default route two-way so clients can ask for their connection ID', () => {
@@ -913,6 +914,7 @@ describe('AcceleratorOrchestrationStack WebSocket API per mode', () => {
       FunctionName: 'accelerator-ws-authorizer',
       Environment: { Variables: Match.objectLike({
         OIDC_ISSUER_URL: 'https://login.example.com/tenant/v2.0', OIDC_AUDIENCE: 'api-client',
+        ANY_COGNITO_APP_CLIENT: 'false',
       }) },
     });
   });

@@ -24,7 +24,7 @@ Bedrock models and enterprise users.
 
 | Layer | Technology |
 |---|---|
-| Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks, plus two optional example stacks (use cases, and an example AgentCore Gateway) |
+| Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks, plus three optional example stacks (use cases, an example AgentCore Gateway, and the example frontends' Cognito app client) |
 | Lambda runtime | Python 3.12 + AWS Lambda Powertools |
 | Agent runtime | Amazon Bedrock AgentCore Runtime (Strands agents) |
 | Long-term memory | Amazon Bedrock AgentCore Memory |
@@ -48,6 +48,7 @@ src/
     orchestration.ts      REST API + routes, runtime router, 4 runtimes (incl. the managed-agent AgentCore Harness), registry, ingestion, eval
     observability.ts      CloudWatch dashboard (platform-health), alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
     use-cases.ts          Example use cases — at least one per runtime; skip or customise for prod
+    example-frontends.ts  The example frontends' own Cognito app client on the platform's user pool (cognito mode only); frontend_config.py reads its client ID; skip for prod
     example-tools.ts      Example AgentCore Gateway (a Lambda tool, and the mock MCP server as a target) and the mock MCP server; dev and test set agentcoreGatewayId and an mcpServers entry from its outputs; skip for prod
 
   services/shared/src/utils.py     THE most important file — read this first

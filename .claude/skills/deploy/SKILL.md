@@ -43,6 +43,10 @@ npx cdk deploy ${STACK}ExampleTools-${ENV} --context env={env}
 # 2. Security — WAF, Cognito, Guardrails, AgentCore Identity
 npx cdk deploy ${STACK}Security-${ENV} --context env={env}
 
+# 2b. Dev and test only, never in prod (cognito auth mode) — the example
+#     frontends' Cognito app client, for src/scripts/frontend_config.py
+npx cdk deploy ${STACK}ExampleFrontends-${ENV} --context env={env}
+
 # 3. Knowledge — RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
 npx cdk deploy ${STACK}Knowledge-${ENV} --context env={env}
 
@@ -57,7 +61,7 @@ npx cdk deploy ${STACK}Observability-${ENV} --context env={env}
 npx cdk deploy ${STACK}UseCases-${ENV} --context env={env}
 ```
 
-Never use `cdk deploy --all` for prod: it deploys every stack the app defines, ExampleTools and UseCases included.
+Never use `cdk deploy --all` for prod: it deploys every stack the app defines, ExampleTools, ExampleFrontends and UseCases included.
 
 For a change that only touches one stack, deploy only that stack and its dependents. A first deploy into an account also needs the one-off steps in "Getting started" in `README.md` (bootstrap, model access).
 

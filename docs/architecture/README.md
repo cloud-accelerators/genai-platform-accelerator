@@ -76,7 +76,7 @@ flowchart TB
 
 ## CDK Stack Dependencies
 
-Five platform stacks and two optional example stacks, deployed in dependency order. Each stack exposes typed outputs consumed by the stacks below it. The example tools stack is the exception: Orchestration takes its Gateway's ID from `agentcoreGatewayId` in the config, as it would a Gateway of your own, not from a stack output.
+Five platform stacks and three optional example stacks, deployed in dependency order. Each stack exposes typed outputs consumed by the stacks below it. No platform stack depends on an example: Orchestration takes the example Gateway's ID from `agentcoreGatewayId` in the config, as it would a Gateway of your own, and the example frontends' app client is one of the user pool's clients like any UI's, which the APIs accept without knowing it.
 
 ```mermaid
 graph TD
@@ -87,12 +87,14 @@ graph TD
     OBS["Observability\nCloudWatch dashboard · Alarms\nNightly evaluation Lambda + schedule · Daily model lifecycle check · Bedrock invocation logging"]
     UC["Use Cases (example)\nUse case CDK constructs\n(seeded at deploy time)"]
     ET["Example Tools (example)\nAgentCore Gateway · Lambda tools · mock MCP server"]
+    EF["Example Frontends (example)\nCognito app client for the example UIs"]
 
     FO --> SEC
     FO --> KN
     FO --> ORC
     FO --> ET
     SEC --> KN
+    SEC --> EF
     SEC --> ORC
     KN --> ORC
     ORC --> OBS
@@ -100,7 +102,7 @@ graph TD
     ET -.->|"agentcoreGatewayId, mcpServers (config)"| ORC
 ```
 
-Deploy order in production: `Foundation → Security → Knowledge → Orchestration → Observability`, by name. ExampleTools and UseCases are dev and test examples, never deployed to production: there the order is `Foundation → ExampleTools → Security → Knowledge → Orchestration → Observability → UseCases`, with ExampleTools' outputs put in the configuration before Orchestration ([stack order](../guides/deployment.md#stack-order)).
+Deploy order in production: `Foundation → Security → Knowledge → Orchestration → Observability`, by name. ExampleTools, ExampleFrontends and UseCases are dev and test examples, never deployed to production: there the order is `Foundation → ExampleTools → Security → ExampleFrontends → Knowledge → Orchestration → Observability → UseCases`, with ExampleTools' outputs put in the configuration before Orchestration ([stack order](../guides/deployment.md#stack-order)).
 
 ---
 

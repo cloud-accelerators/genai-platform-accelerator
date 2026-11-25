@@ -153,7 +153,7 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 | `networkMode` | enum | `regional-waf` | Global only (infra) | API Gateway topology |
 | `enableBotControl` | boolean | `false` | Global only (infra) | Add AWS WAF Bot Control (common level) to the WAF ACL. A paid add-on (about $10/month plus per-request charges) aimed at browser traffic. When on, its `CategoryHttpLibrary` rule counts instead of blocking, so programmatic clients such as `curl`, SDKs and backend services still get through. Without it, the WAF still applies the common rule set and a per-IP rate limit |
 | `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
-| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Cognito hosted domain prefix (default `<appName>-{account}`). Required for `private-alb-waf` or `frontendUrls` when `cognitoUserPoolId` is set |
+| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Prefix of the Cognito hosted sign-in domain, which browser UIs use in `cognito` mode and the ALB in `private-alb-waf` (default `<appName>-{account}`). With `cognitoUserPoolId`, the existing pool's own domain prefix: required for `private-alb-waf`, and for browser UIs to sign in |
 
 | `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
 |---|---|---|---|---|
@@ -266,7 +266,6 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 | `oidcIssuerUrl` | string | — | Global only (infra) | OIDC issuer URL, exactly as the provider states it: the `issuer` in its discovery document, `{oidcIssuerUrl}/.well-known/openid-configuration`, which the authorizer reads to find the signing keys. A trailing slash may be left off. Must be `https`. For Entra ID, use the tenant-specific `https://login.microsoftonline.com/{tenant-id}/v2.0`; the `common` and `organizations` endpoints publish a placeholder issuer that no token carries, so every token would be refused. Required when `authMode=oidc` |
 | `oidcAudience` | string | — | Global only (infra) | Expected `aud` claim. Required when `authMode=oidc` |
 | `oidcJwksCacheTtlSeconds` | number | `300` | Global only (infra) | Seconds to cache JWKS keys and the API GW authorizer result. Also applies to the WebSocket `$connect` authorizer in `cognito` and `oidc` modes |
-| `frontendUrls` | string[] | — | Global only (infra) | Addresses of browser UIs that sign in through the Cognito hosted sign-in page, such as the [example frontends](guides/example-frontends.md) run locally (`http://localhost:5173/`). When set, the Security stack creates a Cognito domain and lists these as the app client's callback and sign-out URLs. Needs `authMode: "cognito"` |
 
 | `authMode` value | Mechanism | WebSocket `$connect` | When to use |
 |---|---|---|---|
@@ -274,6 +273,8 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 | `oidc` | Lambda Authorizer validating any OIDC JWT via JWKS | The same token, in the `token` query parameter | Existing IdP: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
 | `iam` | SigV4-signed requests | SigV4-signed connection request | AWS-native M2M — other Lambdas, ECS, CI pipelines |
 | `api-key` | API Gateway usage plans + API keys | No WebSocket API: an API key identifies no individual user, so clients poll | Partner integrations, simple M2M without AWS credentials |
+
+**Browser UIs in `cognito` mode** sign users in on the Cognito hosted sign-in page, at the Security stack's `CognitoHostedUiDomain`. Each UI has its own app client on the user pool, holding the addresses Cognito may send a signed-in user back to. The platform doesn't list them: whoever builds a UI creates its app client, in their own stack or the console, and the REST API and WebSocket `$connect` accept an ID token from any app client of the pool. Adding a UI needs no platform setting or redeploy. The example frontends' app client is in the optional ExampleFrontends stack ([Example frontends](guides/example-frontends.md)). The platform's own app client, the `UserPoolClientId` output, is for programs that sign in with a password (SRP), such as the system tests, and has no sign-in page.
 
 ### What each mode supports
 
@@ -284,7 +285,7 @@ The Lambdas use the caller's identity for per-user token budgets, conversation s
 | Each caller identified (own budget, own sessions) | Yes, per user | Yes, per user | Yes, per IAM user or role session: callers on one role with different session names are different callers | No: everyone holding the key is one caller |
 | Where the caller's groups come from | Cognito user pool groups | The token claim named by `oidcGroupsClaim` | `principalGroups` in the config | `principalGroups` in the config, one set for everyone holding the key |
 | WebSocket push (with `regional-waf`) | Yes | Yes | Yes | No: clients poll `GET /query/{requestId}` |
-| Example frontends and `frontendUrls` | Yes | No | No | No |
+| Browser UIs on the Cognito hosted sign-in page, such as the example frontends | Yes | No | No | No |
 
 **With `networkMode: "private-alb-waf"`**, browser users sign in with Cognito at the internal ALB, whatever `authMode` is, and the ALB calls the Lambdas directly. They aren't yet identified individually: every user who comes through the ALB counts as one caller, sharing sessions and budgets. `authMode` still applies to callers that reach the private API Gateway through its VPC endpoint.
 

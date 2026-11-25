@@ -11,31 +11,27 @@ Both sign in through the Cognito hosted sign-in page, so they need `authMode: "c
 
 The admin console shows tabs by the user's Cognito groups, compared with the deployment's `adminGroups` and `reviewerGroups`, which `frontend_config.py` copies into its `config.js`. That only decides what's shown: the API checks the groups on every request, and the console shows its refusal when it refuses. It also copies `hitlTimeoutHours`, so the console can mark reviews whose window has passed. To use it, add yourself to the groups ([Roles: administrators and reviewers](../runbooks/managing-users.md#roles-administrators-and-reviewers)).
 
-The hosted copies aren't part of the stacks. To host one, build it (`npm run build`), put `dist/` and a `config.js` beside its `index.html` on any static host, and add that URL to `frontendUrls`.
+**How they sign in.** Each browser UI has its own app client on the platform's user pool, holding the addresses Cognito may send a signed-in user back to. The platform owns the pool and the sign-in domain but has no app client for browser UIs: whoever builds one creates its client, and the REST API and WebSocket API accept an ID token from any of the pool's app clients ([browser UIs in `cognito` mode](../configuration.md#auth-mode)). The example UIs' app client is in the optional ExampleFrontends stack, for dev and test, which allows their local addresses. Your own UIs need no platform setting or redeploy: create an app client for each, in your own stack or the console, like the one in `src/infra/lib/stacks/example-frontends.ts`.
+
+The hosted copies aren't part of the stacks. To host one, build it (`npm run build`), put `dist/` and a `config.js` beside its `index.html` on any static host, add that address to `EXAMPLE_FRONTEND_URLS` in `src/infra/lib/stacks/example-frontends.ts` and deploy the ExampleFrontends stack.
 
 ---
 
 ## 1. Allow the UIs to sign in
 
-The Cognito app client only sends a signed-in user back to URLs on its list, and a deployment has no hosted sign-in page until a UI asks for one. Add the local addresses to `src/infra/config/env.dev.json`:
+The deployment needs `authMode: "cognito"`, which gives the Security stack its sign-in domain (`<appName>-{account}`, or `cognitoUserPoolDomainPrefix`) and the `CognitoHostedUiDomain` output. Deploy the ExampleFrontends stack, which creates the UIs' app client with their local addresses, `http://localhost:5173/` for `hitl-review` and `http://localhost:5174/` for `use-case-chat`, as callback and sign-out URLs. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
 
-```json
-"frontendUrls": ["http://localhost:5173/", "http://localhost:5174/"]
-```
-
-`hitl-review` runs on port 5173 and `use-case-chat` on 5174. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
-
-Deploy the Security and Orchestration stacks, from the repository root in the virtual environment. The first two lines give the commands in this guide your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+Run from the repository root in the virtual environment. The first two lines give the commands in this guide your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
 ```bash
 export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 cd src/infra
-npx cdk deploy ${STACK}Security-${ENV} ${STACK}Orchestration-${ENV} --context env=${ENV}
+npx cdk deploy ${STACK}ExampleFrontends-${ENV} --context env=${ENV}
 cd ../..
 ```
 
-The Security stack creates the sign-in domain (`<appName>-{account}`, or `cognitoUserPoolDomainPrefix`) and adds the URLs to the app client. Its outputs then include `CognitoHostedUiDomain`.
+Its output `ExampleFrontendsClientId` is the UIs' app client. Never deploy this stack in production.
 
 ## 2. Create your user (once)
 
@@ -56,7 +52,7 @@ Replace both `you@example.com` with your address. On the first sign-in, the host
 
 ## 3. Write the apps' settings
 
-The apps read the API URL, the sign-in domain and the app client ID from `public/config.js`, which isn't committed. Write it for both apps from the stack outputs, in the project's virtual environment:
+The apps read the API URL, the sign-in domain and their app client ID from `public/config.js`, which isn't committed. Write it for both apps from the stack outputs, in the project's virtual environment:
 
 ```bash
 source .venv/bin/activate
@@ -93,9 +89,9 @@ To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "ht
 
 | Symptom | Cause and fix |
 |---|---|
-| The sign-in page says `redirect_mismatch` | The app's address isn't in `frontendUrls`, or differs from it (port, trailing `/`). Match them exactly and redeploy Security. |
+| The sign-in page says `redirect_mismatch` | The app's address isn't in `EXAMPLE_FRONTEND_URLS` in the ExampleFrontends stack, or differs from it (port, trailing `/`). Match them exactly and deploy ExampleFrontends. |
 | The page shows `REPLACE_…` addresses, or sign-in goes nowhere | `public/config.js` is missing. Run step 3. |
 | `cdk` fails with `Cannot find module 'aws-cdk-lib'` | `npm ci` was run inside an app's folder, which reinstalled only that app's packages. Run `npm ci` at the repository root. |
-| `npm run dev` says the port is in use | Another copy is running. The ports are fixed so they match `frontendUrls`; stop the other one. |
+| `npm run dev` says the port is in use | Another copy is running. The ports are fixed so they match the app client's callback URLs; stop the other one. |
 | Requests fail with a CORS error in the browser console | The Orchestration stack predates the CORS settings for `PUT` and gateway errors. Deploy it. |
 | The chat's use case list is empty | No use cases are registered yet, or none is open to you: the chat lists only use cases whose `allowedGroups` include one of your groups, or `["*"]`. Register one (README, Getting Started step 6), or add yourself to one of its groups and sign in again. |

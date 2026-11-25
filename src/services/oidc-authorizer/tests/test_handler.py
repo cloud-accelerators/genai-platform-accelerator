@@ -11,6 +11,7 @@ import pytest
 os.environ.update({
     "OIDC_ISSUER_URL":              "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_Test",
     "OIDC_AUDIENCE":                "test-client-id",
+    "ANY_COGNITO_APP_CLIENT":       "false",
     "JWKS_CACHE_TTL_SECONDS":       "300",
     "OIDC_GROUPS_CLAIM":            "groups",
     "POWERTOOLS_SERVICE_NAME":      "accelerator-test",
@@ -364,3 +365,69 @@ def test_groups_come_from_the_configured_claim(monkeypatch):
 def test_issue_time_is_passed_on():
     assert _context_for({"sub": "u-1", "iat": 1_700_000_000})["iat"] == 1_700_000_000
     assert _context_for({"sub": "u-1"})["iat"] == 0
+
+
+# ── Any of a Cognito pool's app clients (cognito mode) ───────────────────────
+
+@pytest.fixture(scope="module")
+def _rsa_key():
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def _signed(key, **claims):
+    import time
+    now = int(time.time())
+    body = {"sub": "user-001", "iss": _COGNITO_ISSUER, "iat": now, "exp": now + 300, **claims}
+    return pyjwt.encode(body, key, algorithm="RS256")
+
+
+def _real_keys(key):
+    mock_key = MagicMock()
+    mock_key.key = key.public_key()
+    mock_client = MagicMock()
+    mock_client.get_signing_key_from_jwt.return_value = mock_key
+    return MagicMock(return_value=mock_client)
+
+
+@pytest.mark.parametrize("app_client", ["example-frontends-client", "another-teams-ui-client"])
+def test_any_app_client_accepts_an_id_token_from_each_of_the_pools_clients(monkeypatch, _rsa_key, app_client):
+    import handler
+    monkeypatch.setattr(handler, "ANY_COGNITO_APP_CLIENT", True)
+    monkeypatch.setattr(handler, "AUDIENCE", "")
+    token = _signed(_rsa_key, aud=app_client, token_use="id")
+    with patch("handler.PyJWKClient", _real_keys(_rsa_key)):
+        result = handler.handler(_event(token=f"Bearer {token}"), _ctx())
+    assert result["policyDocument"]["Statement"][0]["Effect"] == "Allow"
+
+
+@pytest.mark.parametrize("claims", [
+    {"client_id": "some-client", "token_use": "access"},   # an access token
+    {"aud": "some-client"},                                # no token_use
+    {"aud": "some-client", "token_use": "id", "iss": "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_Other"},
+])
+def test_any_app_client_refuses_other_tokens(monkeypatch, _rsa_key, claims):
+    import handler
+    monkeypatch.setattr(handler, "ANY_COGNITO_APP_CLIENT", True)
+    monkeypatch.setattr(handler, "AUDIENCE", "")
+    token = _signed(_rsa_key, **claims)
+    with patch("handler.PyJWKClient", _real_keys(_rsa_key)):
+        with pytest.raises(Exception, match="^Unauthorized$"):
+            handler.handler(_event(token=f"Bearer {token}"), _ctx())
+
+
+def test_a_set_audience_still_refuses_another_client(_rsa_key):
+    import handler
+    token = _signed(_rsa_key, aud="another-client", token_use="id")
+    with patch("handler.PyJWKClient", _real_keys(_rsa_key)):
+        with pytest.raises(Exception, match="^Unauthorized$"):
+            handler.handler(_event(token=f"Bearer {token}"), _ctx())
+
+
+def test_an_empty_audience_without_any_app_client_refuses_every_token(monkeypatch, _rsa_key):
+    import handler
+    monkeypatch.setattr(handler, "AUDIENCE", "")
+    token = _signed(_rsa_key, aud="", token_use="id")
+    with patch("handler.PyJWKClient", _real_keys(_rsa_key)):
+        with pytest.raises(Exception, match="^Unauthorized$"):
+            handler.handler(_event(token=f"Bearer {token}"), _ctx())

@@ -16,8 +16,12 @@ export interface JwtAuthorizerProps {
    * `${issuerUrl}/.well-known/openid-configuration` to find the signing keys.
    */
   issuerUrl: string;
-  /** Expected `aud` claim: the app client or registration ID. */
-  audience: string;
+  /**
+   * Expected `aud` claim: the app client or registration ID. Omitted for a Cognito
+   * user pool, whose ID tokens are accepted from any of its app clients, as the
+   * REST API's Cognito authorizer accepts them: each browser UI has its own client.
+   */
+  audience?: string;
   /** How long API Gateway caches an authorizer result, and the Lambda its signing keys, in seconds. */
   cacheTtlSeconds: number;
   /** The token claim holding the caller's groups, passed on to the Lambdas: `cognito:groups` for Cognito. */
@@ -61,7 +65,8 @@ export function jwtAuthorizerFunction(scope: Construct, id: string, props: JwtAu
       POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
       POWERTOOLS_LOG_LEVEL:    "INFO",
       OIDC_ISSUER_URL:         props.issuerUrl,
-      OIDC_AUDIENCE:           props.audience,
+      OIDC_AUDIENCE:           props.audience ?? "",
+      ANY_COGNITO_APP_CLIENT:  props.audience === undefined ? "true" : "false",
       JWKS_CACHE_TTL_SECONDS:  String(props.cacheTtlSeconds),
       OIDC_GROUPS_CLAIM:       props.groupsClaim,
     },

@@ -77,36 +77,30 @@ describe('AcceleratorSecurityStack', () => {
     });
   });
 
-  describe('Hosted sign-in for browser UIs (frontendUrls)', () => {
-    const urls = ['http://localhost:5173/', 'http://localhost:5174/'];
-
-    it("has no Cognito domain by default, and keeps CDK's placeholder callback", () => {
-      template.resourceCountIs('AWS::Cognito::UserPoolDomain', 0);
-      template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
-        CallbackURLs: ['https://example.com'],
-      });
+  describe('Hosted sign-in for browser UIs', () => {
+    it('creates the Cognito domain in cognito mode, for any browser UI', () => {
+      template.resourceCountIs('AWS::Cognito::UserPoolDomain', 1);
+      template.hasOutput('CognitoHostedUiDomain', {});
     });
 
-    it('creates the domain and lists the URLs as callback and sign-out URLs', () => {
-      const t = buildStack({ frontendUrls: urls });
-      t.resourceCountIs('AWS::Cognito::UserPoolDomain', 1);
-      t.hasResourceProperties('AWS::Cognito::UserPoolClient', {
-        AllowedOAuthFlows: ['code'],
-        AllowedOAuthScopes: ['openid', 'email'],
-        CallbackURLs: urls,
-        LogoutURLs: urls,
-        SupportedIdentityProviders: ['COGNITO'],
-      });
-      t.hasOutput('CognitoHostedUiDomain', {});
+    it('gives its own app client no sign-in page or callback URLs: each UI brings its own client', () => {
+      const clients = Object.values(template.findResources('AWS::Cognito::UserPoolClient'));
+      expect(clients).toHaveLength(1);
+      const props = (clients[0] as any).Properties;
+      expect(props.CallbackURLs).toBeUndefined();
+      expect(props.AllowedOAuthFlows).toBeUndefined();
+      expect(props.AllowedOAuthFlowsUserPoolClient).toBe(false);
     });
 
-    it('refuses frontendUrls without cognito auth', () => {
-      expect(() => buildStack({ frontendUrls: urls, authMode: 'iam' })).toThrow(/authMode 'cognito'/);
+    it('has no domain in another auth mode', () => {
+      buildStack({ authMode: 'iam' }).resourceCountIs('AWS::Cognito::UserPoolDomain', 0);
     });
 
-    it('needs the domain prefix with an existing user pool', () => {
-      expect(() => buildStack({ frontendUrls: urls, cognitoUserPoolId: 'eu-west-2_abc' }))
-        .toThrow(/cognitoUserPoolDomainPrefix/);
+    it("uses an existing pool's domain when its prefix is set, and has none without it", () => {
+      const withPrefix = buildStack({ cognitoUserPoolId: 'eu-west-2_abc', cognitoUserPoolDomainPrefix: 'theirs' });
+      withPrefix.resourceCountIs('AWS::Cognito::UserPoolDomain', 0);
+      withPrefix.hasOutput('CognitoHostedUiDomain', { Value: { 'Fn::Join': ['', ['https://theirs.auth.', { Ref: 'AWS::Region' }, '.amazoncognito.com']] } });
+      expect(Object.keys(buildStack({ cognitoUserPoolId: 'eu-west-2_abc' }).findOutputs('CognitoHostedUiDomain'))).toEqual([]);
     });
   });
 
