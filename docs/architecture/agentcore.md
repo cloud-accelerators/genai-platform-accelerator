@@ -93,7 +93,7 @@ The shared Strands container takes tools from two places, used together:
 | | `mcpServers` | AgentCore Gateway (`agentcoreGatewayId`) |
 |---|---|---|
 | Where tools are defined | MCP server URLs in `env.<env>.json` | Registered in the Gateway, in the console or with the API |
-| Add or change a server | Edit `env.<env>.json` and deploy the Orchestration stack; a tool the server adds reaches agents within 5 minutes | Change it in the Gateway; agents get it within 5 minutes, with no deploy or restart |
+| Add or change a server | Edit `env.<env>.json` and deploy the Orchestration stack; a tool the server adds reaches agents within 5 minutes | Change it in the Gateway; agents get it within 5 minutes, with no deploy or restart. A tool an MCP server target adds needs a [sync](#new-tools-on-an-mcp-server-target) first |
 | Backend credentials | Secrets Manager secrets named in the headers, read by the container | Held by the Gateway |
 | Tool audit log | The container's logs | The Gateway logs every tool call |
 | Best for | A few tools, development | Production, many tools, tools shared with other agents |
@@ -108,11 +108,15 @@ The shared Strands container takes tools from two places, used together:
    "agentcoreGatewayId": "tools-abc123"
    ```
    The deploy gives the Runtime's role `bedrock-agentcore:InvokeGateway` on that Gateway.
-3. **Check the agent has the tools.** The container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number and names of the tools, in the AgentCore Runtime's log group (`/aws/bedrock-agentcore/runtimes/…`). It reads the tools when it starts and again when an agent runs, once the list is due: every 30 seconds while it has none, then every 5 minutes. AgentCore starts the container once per deploy and starts each conversation's session from that saved state, tools list included, so a session's first request reads the list again once it's more than 5 minutes old. A tool that wasn't ready at the deploy, or that you add later, reaches agents within about 5 minutes, without a deploy or restart. If it can't connect, it logs `gateway_connection_failed` and the agent runs without the Gateway's tools until the next try.
+3. **Check the agent has the tools.** The container connects to `https://<gatewayId>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp`, signing each request with its role (SigV4), and logs `gateway_connected` with the number and names of the tools, in the AgentCore Runtime's log group (`/aws/bedrock-agentcore/runtimes/…`). It reads the tools when it starts and again when an agent runs, once the list is due: every 30 seconds while it has none, then every 5 minutes. AgentCore starts the container once per deploy and starts each conversation's session from that saved state, tools list included, so a session's first request reads the list again once it's more than 5 minutes old. A tool that wasn't ready at the deploy, or a target you add or change later, reaches agents within about 5 minutes, without a deploy or restart. If it can't connect, it logs `gateway_connection_failed` and the agent runs without the Gateway's tools until the next try.
 
 The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `office-hours___get_office_hours`.
 
 **To try it without building a Gateway,** deploy the ExampleTools stack on a dev or test deployment and use its Gateway's ID in step 2 ([try it](#trying-it-with-the-example-gateway)).
+
+#### New tools on an MCP server target
+
+The Gateway keeps its own copy of an MCP server target's tools, read when the target is created or updated. With the target's default listing mode it doesn't notice tools the server adds, changes or removes later: call `SynchronizeGatewayTargets` on the Gateway after each such change (the CLI's `aws bedrock-agentcore-control synchronize-gateway-targets`), and the container picks the new list up within 5 minutes after that. A target in `DYNAMIC` listing mode asks the server each time instead, so needs no sync, but it can't be used with the Gateway's tool search or with OAuth sign-in on a user's behalf (authorization code). Other targets, such as Lambda functions and OpenAPI or Smithy descriptions, offer the tools you registered, so need no sync.
 
 ### How a tool call works
 
