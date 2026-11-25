@@ -405,17 +405,25 @@ def wait_for_status(deployment: Deployment, key: str, statuses: tuple[str, ...],
 
 
 @contextmanager
-def semantic_cache_on(api: "Api", use_case_id: str) -> Iterator[None]:
-    """Turn a test use case's semantic cache on for the block, and off again after it.
+def semantic_cache_on(api: "Api", use_case_id: str, **settings) -> Iterator[None]:
+    """Turn a test use case's semantic cache on for the block, with any other `settings`, and put them back after it.
 
-    The test use cases keep it off so every run exercises the runtimes.
+    The test use cases keep the cache off so every run exercises the runtimes.
+    A test about caching that isn't about the judge passes `enableLlmJudge=False`,
+    since an answer the judge sends to review is never cached.
     """
-    status, body = api.call("PUT", f"/registry/{use_case_id}", {"enableSemanticCache": True})
-    assert status == 200, f"turning the cache on for {use_case_id}: HTTP {status} {body}"
+    changes = {"enableSemanticCache": True, **settings}
+    status, before = api.call("GET", f"/registry/{use_case_id}")
+    assert status == 200, f"reading {use_case_id}: HTTP {status} {before}"
+    missing = [name for name in settings if name not in before]
+    assert not missing, f"{use_case_id} doesn't say its {missing}, so they couldn't be put back"
+    restore = {name: before[name] for name in settings}
+    status, body = api.call("PUT", f"/registry/{use_case_id}", changes)
+    assert status == 200, f"changing {use_case_id}: HTTP {status} {body}"
     try:
         yield
     finally:
-        api.call("PUT", f"/registry/{use_case_id}", {"enableSemanticCache": False})
+        api.call("PUT", f"/registry/{use_case_id}", {"enableSemanticCache": False, **restore})
 
 
 def asked_twice(api: "Api", use_case_id: str, question: str) -> tuple[dict, dict]:

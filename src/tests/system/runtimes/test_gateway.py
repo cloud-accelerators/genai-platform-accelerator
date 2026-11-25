@@ -62,7 +62,8 @@ def test_an_answer_that_used_a_gateway_tool_is_not_cached(api, test_use_cases):
 
 @pytest.mark.agentcore
 def test_an_agent_answer_from_document_search_alone_is_still_cached(api, test_use_cases):
-    with semantic_cache_on(api, "system-test-agent"):
+    # Judge off: an answer it sent to review would never be cached, whatever tools ran
+    with semantic_cache_on(api, "system-test-agent", enableLlmJudge=False):
         _, second = asked_twice(api, "system-test-agent", "How much is the home office allowance?")
     assert second.get("cached") is True, (
         "a Strands answer that only searched the documents wasn't cached; check the container's steps "
