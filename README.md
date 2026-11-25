@@ -129,7 +129,7 @@ aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --qu
 aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
 ```
 
-This quick path is for a dev account only: it deploys the two example stacks, ExampleTools and UseCases, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
+This quick path is for a dev account only: it deploys the example stacks, ExampleTools, ExampleFrontends (in `cognito` mode) and UseCases, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
 
 ```bash
 (cd src/infra && npx cdk deploy --all --context env=${ENV})
