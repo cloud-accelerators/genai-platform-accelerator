@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 from clean_up_system_test import SystemTestCleanUp
-from conftest import has_example_gateway, has_example_gateway_mcp_target
+from conftest import asked_twice, has_example_gateway, has_example_gateway_mcp_target, semantic_cache_on
 
 AGENT = "system-test-managed-agent"
 CHAT = "system-test-managed-agent-chat"
@@ -141,3 +141,12 @@ def test_managed_agent_uses_an_mcp_server_through_the_gateway(api, managed_agent
         f"the answer doesn't have the rate the Gateway's expenses-rates target returns (26 pence a mile): "
         f"{result['answer']}")
 
+
+
+@pytest.mark.example_gateway
+def test_managed_agent_answer_that_used_a_gateway_tool_is_not_cached(api, managed_agent_use_cases):
+    # The harness runs the Gateway tool itself; the dispatcher still reports it
+    with semantic_cache_on(api, GATEWAY):
+        first, second = asked_twice(api, GATEWAY, "When is the HR helpdesk open?")
+    assert _has_gateway_hours(first["answer"]), first["answer"]
+    assert not second.get("cached"), f"an answer that used the Gateway tool came from the cache: {second}"

@@ -4,6 +4,7 @@ import re
 import time
 
 import pytest
+from conftest import asked_twice, semantic_cache_on
 
 # Straight after a deploy, the Gateway can take a few minutes to list a new
 # target's tool. AgentCore starts every conversation from the container as it was
@@ -44,6 +45,28 @@ def test_an_agent_not_allowed_the_tool_cant_use_it(api, test_use_cases):
     assert result["status"] == "COMPLETED", result
     assert not _has_gateway_hours(result["answer"]), (
         f"an agent with allowedTools [] answered with the Gateway tool's hours: {result['answer']}")
+
+
+@pytest.mark.agentcore
+@pytest.mark.example_gateway
+def test_an_answer_that_used_a_gateway_tool_is_not_cached(api, test_use_cases):
+    # A tool may act for one user or read live data, so the next person to ask
+    # must get a fresh answer, never this one from the cache
+    with semantic_cache_on(api, "system-test-gateway"):
+        first, second = asked_twice(api, "system-test-gateway", "When is the HR helpdesk open?")
+    assert _has_gateway_hours(first["answer"]), first["answer"]
+    assert not second.get("cached"), (
+        "an answer that used the Gateway tool came from the cache; check that the async postprocessor "
+        f"logged cache_store_skipped_tool_used: {second}")
+
+
+@pytest.mark.agentcore
+def test_an_agent_answer_from_document_search_alone_is_still_cached(api, test_use_cases):
+    with semantic_cache_on(api, "system-test-agent"):
+        _, second = asked_twice(api, "system-test-agent", "How much is the home office allowance?")
+    assert second.get("cached") is True, (
+        "a Strands answer that only searched the documents wasn't cached; check the container's steps "
+        f"and the postprocessor's cache_store_skipped_tool_used log: {second}")
 
 
 def test_registry_refuses_a_tool_source_the_deployment_doesnt_have(api, test_use_cases):

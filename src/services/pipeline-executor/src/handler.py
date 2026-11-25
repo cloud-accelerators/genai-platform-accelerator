@@ -187,6 +187,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     final_answer = ""
     total_input_tokens = 0
     total_output_tokens = 0
+    # Every step's tool calls; None once an agent step doesn't say what it did
+    all_tool_steps: list | None = []
 
     for step in pipeline_steps:
         step_id      = step.get("stepId", "")
@@ -260,6 +262,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "outputTokens":        total_output_tokens + step_result.get("outputTokens", 0),
                 "guardrailIntervened": True,
             }
+        # simple-rag uses no tools; an agent step reports its own in "steps"
+        if step_runtime != "simple-rag":
+            reported = step_result.get("steps")
+            if all_tool_steps is not None and isinstance(reported, list):
+                all_tool_steps.extend(reported)
+            else:
+                all_tool_steps = None
         all_chunks.extend(step_result.get("chunks", []))
         all_sources.extend(step_result.get("sources", []))
         total_input_tokens  += step_result.get("inputTokens", 0)
@@ -283,6 +292,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "answer":        final_answer,
         "sources":       all_sources,
         "chunks":        all_chunks,
+        "steps":         all_tool_steps,
         "inputTokens":   total_input_tokens,
         "outputTokens":  total_output_tokens,
     }

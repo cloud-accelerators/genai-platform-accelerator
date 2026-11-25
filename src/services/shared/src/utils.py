@@ -1045,6 +1045,35 @@ def history_messages(history: list | None) -> list[dict]:
     return messages
 
 
+# The platform's document search tools, by the names the agent runtimes give
+# them: Strands agents' search_knowledge_base and managed agents' search_documents
+DOCUMENT_SEARCH_TOOLS = frozenset({"search_knowledge_base", "search_documents"})
+
+
+def tool_steps(messages: list) -> list[dict]:
+    """The tool calls in a Strands agent's messages, as the runtime contract's ``steps``.
+
+    Pass only the messages the agent added while answering, not the
+    conversation's earlier turns it started with.
+    """
+    return [{"tool": block["toolUse"].get("name", ""), "input": block["toolUse"].get("input", {})}
+            for message in messages if isinstance(message, dict) and message.get("role") == "assistant"
+            for block in message.get("content") or []
+            if isinstance(block, dict) and isinstance(block.get("toolUse"), dict)]
+
+
+def used_tools_beyond_search(steps: list | None) -> bool:
+    """Whether an agent's answer used any tool other than document search.
+
+    ``steps`` of None means the agent didn't say what it did, which counts as
+    using one: a tool that acts for the user must never be cached by mistake.
+    """
+    if not isinstance(steps, list):
+        return True
+    return any(not isinstance(step, dict) or str(step.get("tool", "")).lstrip("@") not in DOCUMENT_SEARCH_TOOLS
+               for step in steps)
+
+
 class ConversationStore:
     """
     Manages multi-turn conversation history in DynamoDB.

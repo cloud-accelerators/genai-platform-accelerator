@@ -753,6 +753,36 @@ class TestFollowUpQuestions:
         assert resp.status_code == 200
         assert seen[1] == history
 
+    def test_it_reports_the_tools_it_called_in_this_answer_only(self, handler_mod, test_client):
+        # The platform caches an answer only when nothing but document search ran
+        history = [_turn("user", "Q1"), _turn("assistant", "A1")]
+
+        def build(**kwargs):
+            agent = MagicMock()
+            agent.messages = kwargs["messages"]
+
+            def answer(question):
+                agent.messages += [
+                    _turn("user", question),
+                    {"role": "assistant", "content": [
+                        {"text": "Let me check."},
+                        {"toolUse": {"toolUseId": "t1", "name": "search_knowledge_base", "input": {"query": "hours"}}},
+                        {"toolUse": {"toolUseId": "t2", "name": "office-hours___get_office_hours",
+                                     "input": {"office": "hr-helpdesk"}}}]},
+                    {"role": "user", "content": [{"toolResult": {"toolUseId": "t1", "content": []}}]},
+                    _turn("assistant", "07:45 to 16:15")]
+                return self._result()
+            agent.side_effect = answer
+            return agent
+
+        with patch("src.agentcore_handler.Agent", side_effect=build), \
+             patch("src.agentcore_handler.BedrockModel"):
+            resp = test_client.post("/invocations", json={"query": "When is HR open?", "conversationHistory": history})
+        assert resp.status_code == 200
+        assert resp.json()["steps"] == [
+            {"tool": "search_knowledge_base", "input": {"query": "hours"}},
+            {"tool": "office-hours___get_office_hours", "input": {"office": "hr-helpdesk"}}]
+
 
 # ── Privacy masks ─────────────────────────────────────────────────────────────
 

@@ -51,6 +51,7 @@ def _base_event(**overrides):
             "answer":       "You get 26 weeks.",
             "sources":      ["s3://bucket/policy.pdf"],
             "chunks":       [{"text": "26 weeks paid leave", "source": "s3://bucket/policy.pdf"}],
+            "steps":        [{"tool": "search_knowledge_base", "input": {"query": "parental leave"}}],
             "inputTokens":  100,
             "outputTokens": 50,
         },
@@ -338,7 +339,7 @@ def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
     assert item["guardrailIntervened"] is True
 
 
-def _stores_for(monkeypatch, judge: dict) -> list:
+def _stores_for(monkeypatch, judge: dict, steps="unchanged", added_metrics=None) -> list:
     import handler
     stores = []
     def invoke(fn, p):
@@ -351,9 +352,15 @@ def _stores_for(monkeypatch, judge: dict) -> list:
     with patch("handler.get_dynamodb_resource"), \
          patch("handler.write_audit_record"), \
          patch("handler.ConversationStore"), \
-         patch("handler.AgentCoreMemoryStore") as mock_mem:
+         patch("handler.AgentCoreMemoryStore") as mock_mem, \
+         patch.object(handler.metrics, "add_metric") as add_metric:
         mock_mem.return_value.is_enabled.return_value = False
-        handler.handler(_base_event(useCache=True), _ctx())
+        event = _base_event(useCache=True)
+        if steps != "unchanged":
+            event["runtimeResult"] = {**event["runtimeResult"], "steps": steps}
+        handler.handler(event, _ctx())
+    if added_metrics is not None:
+        added_metrics.extend(c.kwargs.get("name") or c.args[0] for c in add_metric.call_args_list)
     return stores
 
 
@@ -384,3 +391,50 @@ def test_an_escalated_answer_is_kept_as_waiting_for_review_not_as_the_draft(monk
     assert appended[1] == ("assistant", ESCALATED_ANSWER, {"requestId": "req-001", "review": "PENDING"})
     # Nothing is learned from a draft nobody has checked
     mock_mem.return_value.store_event.assert_not_called()
+
+
+# ── No caching after a tool other than document search ───────────────────────
+
+_PASS = {"score": 5, "reasoning": "ok", "answersQuestion": True}
+
+
+def test_answer_from_document_search_alone_is_cached(monkeypatch):
+    # Both runtimes' search tools; the managed agent's can come back with an "@"
+    steps = [{"tool": "search_knowledge_base", "input": {}}, {"tool": "@search_documents", "input": {}}]
+    assert len(_stores_for(monkeypatch, _PASS, steps=steps)) == 1
+
+
+def test_answer_with_no_tool_calls_is_cached(monkeypatch):
+    assert len(_stores_for(monkeypatch, _PASS, steps=[])) == 1
+
+
+def test_answer_that_used_another_tool_is_not_cached(monkeypatch):
+    # It may have acted for this user (their bookings) or read live data
+    added: list = []
+    steps = [{"tool": "search_knowledge_base", "input": {}},
+             {"tool": "office-hours___get_office_hours", "input": {"office": "hr-helpdesk"}}]
+    assert _stores_for(monkeypatch, _PASS, steps=steps, added_metrics=added) == []
+    assert "CacheSkippedToolUsed" in added
+
+
+def test_answer_from_an_agent_that_doesnt_report_its_steps_is_not_cached(monkeypatch):
+    # An agent Lambda that leaves steps out could have used any tool
+    added: list = []
+    assert _stores_for(monkeypatch, _PASS, steps=None, added_metrics=added) == []
+    assert "CacheSkippedToolUsed" in added
+
+
+def test_tool_use_is_not_counted_when_the_cache_is_off(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: _PASS)
+    event = _base_event(useCache=False)
+    event["runtimeResult"] = {**event["runtimeResult"], "steps": [{"tool": "get_office_hours"}]}
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem, \
+         patch.object(handler.metrics, "add_metric") as add_metric:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(event, _ctx())
+    assert "CacheSkippedToolUsed" not in [c.kwargs.get("name") or c.args[0] for c in add_metric.call_args_list]

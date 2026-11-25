@@ -25,6 +25,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -400,6 +402,29 @@ def wait_for_status(deployment: Deployment, key: str, statuses: tuple[str, ...],
             return record
         time.sleep(5)
     return record
+
+
+@contextmanager
+def semantic_cache_on(api: "Api", use_case_id: str) -> Iterator[None]:
+    """Turn a test use case's semantic cache on for the block, and off again after it.
+
+    The test use cases keep it off so every run exercises the runtimes.
+    """
+    status, body = api.call("PUT", f"/registry/{use_case_id}", {"enableSemanticCache": True})
+    assert status == 200, f"turning the cache on for {use_case_id}: HTTP {status} {body}"
+    try:
+        yield
+    finally:
+        api.call("PUT", f"/registry/{use_case_id}", {"enableSemanticCache": False})
+
+
+def asked_twice(api: "Api", use_case_id: str, question: str) -> tuple[dict, dict]:
+    """Ask the same question in two new conversations; the second can come from the cache."""
+    first = api.ask(use_case_id, question)
+    assert first["status"] in ("COMPLETED", "sync"), first
+    second = api.ask(use_case_id, question)
+    assert second["status"] in ("COMPLETED", "sync"), second
+    return first, second
 
 
 def delete_document(deployment: Deployment, key: str) -> None:
