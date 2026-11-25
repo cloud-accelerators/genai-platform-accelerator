@@ -314,7 +314,7 @@ Access works at two levels. The platform has three roles, given by the groups be
 | Reviewer | Members of `reviewerGroups` | List, read and decide human reviews, but never a review of their own question; administrators can't either |
 | User | Any caller, person, service or backend, that asks use cases: every signed-in caller, or only members of `userGroups` when it's set | Ask the use cases open to them, list those use cases (without their prompts, models or index names), fetch their own async answers, and list, reopen and erase their own conversations |
 
-Each use case then says who may ask it, in its `allowedGroups`: `["*"]` for every user, or the groups whose members may ask it, such as `["hr-staff"]`. It's set when the use case is registered, and required, so a use case is open only when an administrator says so ([use case fields](api-reference.md#use-case-registry)). A user outside those groups doesn't see the use case listed, gets `404` fetching it and `403` asking it, before any work is done on the question, so not even a cached answer reaches them. A pipeline also needs the caller to be allowed on every step. Use cases registered before `allowedGroups` existed have none and stay open to every user until an administrator sets it.
+Each use case then says who may ask it, in its `allowedGroups`: `["*"]` for every user, or the groups whose members may ask it, such as `["hr-staff"]`. It's set when the use case is registered, and required, so a use case is open only when an administrator says so ([use case fields](api-reference.md#use-case-registry)). A user outside those groups doesn't see the use case listed, gets `404` fetching it and `403` asking it, before any work is done on the question, so not even a cached answer reaches them. A pipeline also needs the caller to be allowed on every step.
 
 Roles don't stack, except that an administrator can do everything a reviewer can. In particular, **an administrator isn't let into every use case**: to ask one limited to `hr-staff`, they add themselves to `hr-staff`, which leaves a record, or change its `allowedGroups`. Groups for use cases are made like the role groups: in Cognito by hand ([managing users](runbooks/managing-users.md#groups-for-use-case-access)), or in your identity provider.
 
@@ -630,8 +630,6 @@ Example, with an API key kept in Secrets Manager:
 ```
 
 Create the secret in the deployment's account and Region, holding the whole header value: for an `Authorization` header, that's `Bearer <token>`, not just the token. A secret encrypted with your own KMS key also needs `kms:Decrypt` for the AgentCore runtime role, `<appName>-agentcore-execution`; the default `aws/secretsmanager` key needs nothing more. See [ADR-012](architecture/adr/ADR-012-mcp-support.md) for the design.
-
-**Upgrading an `mcpServers` entry from before transports and secret headers:** an entry with no `transport` now connects over streamable HTTP, so add `"transport": "sse"` to one whose server only offers SSE (its URL usually ends `/sse`). Move any `${ENV_VAR}` header value into a Secrets Manager secret, use `{ "secret": "<name>" }`, and remove the matching `environmentVariables` entry you added to `orchestration.ts`.
 
 For the Gateway switching guide, see [docs/architecture/agentcore.md](architecture/agentcore.md).
 
