@@ -11,21 +11,35 @@ are deliberately unusual, so an answer that has them can only have come from her
   - `list_flights()`, with each flight's fares
 - my-bookings, for the signed-in user alone (ADR-025). Who the user is comes
   only from the caller assertion, checked by verified_caller(), never from the
-  arguments; a booking reference in the arguments is acted on only if it's
-  that user's, and one that isn't gets the same answer as one that doesn't exist:
-  - `get_my_bookings()`
-  - `get_booking(bookingReference)`
-  - `change_seat(bookingReference, seat)`
-  - `book_flight(flightNumber, fare?, seat?)`
+  arguments; a booking reference or traveller ID in the arguments is acted on
+  only if it's that user's, and one that isn't gets the same answer as one that
+  doesn't exist:
+  - `get_my_bookings()`, `get_booking(bookingReference)`
+  - `book_flight(flightNumber, travellerIds?, fare?, seat?)`
+  - `change_seat(bookingReference, seat, travellerId?)`
   - `cancel_booking(bookingReference)`
+  - `get_my_travellers()`, `add_traveller(firstName, lastName, dateOfBirth)`,
+    `remove_traveller(travellerId)`
+  - `delete_my_details()`
 
-Each user starts with two bookings, made from their ID, so there's nothing to
-set up and a test can work out anyone's. Everything a user changes is kept in
-the example's bookings table (BOOKINGS_TABLE) for 30 days: a seat change, a
-booking they make, a cancellation. The tools enforce the booking rules
-themselves rather than leaving them to the prompt: no booking a cancelled
-flight, one booking per flight, and at most MAX_BOOKINGS at a time. Nothing is
-paid or refunded: fares are only shown.
+Each user starts with two travellers on their account (them and a child) and
+two bookings, made up from their ID, so there's nothing to set up and a test
+can work out anyone's. Everything a user changes is kept for 30 days: seat
+changes, bookings and cancellations in the bookings table (BOOKINGS_TABLE),
+travellers they add in the travellers table (TRAVELLERS_TABLE).
+
+Personal data is kept to what a booking needs. A traveller is a name and a date
+of birth, which sets their age group on each flight. Passport details are never
+taken here: they're added at online check-in, outside the assistant, and the
+tools have nowhere to put them. The tools show only whether a traveller's
+passport is on file and its last three characters, and never return a date of
+birth once it's saved. delete_my_details() deletes everything the tools hold
+about the user.
+
+The tools enforce the airline's rules themselves rather than leaving them to the
+prompt: no booking a cancelled flight, one booking per flight, at most
+MAX_BOOKINGS at a time, at least one adult on a booking and no more infants than
+adults. Nothing is paid or refunded: fares are only shown.
 """
 
 import hashlib
@@ -34,6 +48,7 @@ import re
 import secrets
 import sys
 import time
+from datetime import date
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
@@ -57,71 +72,258 @@ FLIGHTS = {
     "EX505": {"from": "Paris Charles de Gaulle", "to": "London Heathrow", "date": "2027-03-19",
               "scheduled": "16:50", "status": "On time", "expected": "16:50", "gate": "2E"},
 }
-# Each flight's fares in pounds, (Standard, Flex). Shown only: nothing is paid
+# Each flight's adult fares in pounds, (Standard, Flex). A child pays
+# CHILD_SHARE of it, an infant INFANT_FARE. Shown only: nothing is paid
 FARES = {"EX101": (94, 158), "EX202": (88, 151), "EX303": (61, 117), "EX313": (67, 123),
          "EX404": (73, 139), "EX505": (79, 142)}
 FARE_TYPES = ("Standard", "Flex")
+CHILD_SHARE = 0.75
+INFANT_FARE = 25
 NO_PAYMENT = "Payment isn't part of this example: nothing is charged or refunded."
+PASSPORT_AT_CHECK_IN = ("Passport details are added at online check-in on the Example Air website. "
+                        "They're never taken in this conversation.")
 
-# Each user's starting bookings: an outbound flight and its return
+# Age groups on the day of a flight: an infant is under 2 and has no seat of
+# their own, a child is 2 to 15
+INFANT, CHILD, ADULT = "infant", "child", "adult"
+
+# Each user's starting bookings, for the account holder: an outbound flight and its return
 BOOKED_FLIGHTS = ("EX101", "EX202")
 # Rows 1 to 39, seats A to F
 SEAT = re.compile(r"^([1-9]|[1-3][0-9])[A-F]$")
+# Letters (accented too), spaces, hyphens and apostrophes. Braces never match, so
+# a name the platform hid for privacy, such as {NAME}, is refused
+NAME = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' -]{0,39}$")
 KEEP_DAYS = 30
 MAX_BOOKINGS = 4
+MAX_TRAVELLERS = 6
 CANCELLED = "Cancelled"
 NOT_YOURS = "You have no booking {reference}. Your bookings are {references}."
 
-_table = None
+# Made-up names for each user's starting travellers
+FIRST_NAMES = ("Alex", "Sam", "Jordan", "Robin", "Casey", "Morgan", "Jamie", "Taylor")
+CHILD_NAMES = ("Lily", "Tom", "Ava", "Noah", "Isla", "Leo")
+SURNAMES = ("Ellis", "Carter", "Hughes", "Patel", "Okafor", "Novak", "Lindqvist", "Moreau")
+
+_tables: dict = {}
+
+
+def _table(variable: str):
+    if variable not in _tables:
+        _tables[variable] = get_dynamodb_resource().Table(os.environ[variable])
+    return _tables[variable]
 
 
 def _bookings_table():
-    global _table
-    if _table is None:
-        _table = get_dynamodb_resource().Table(os.environ["BOOKINGS_TABLE"])
-    return _table
+    return _table("BOOKINGS_TABLE")
+
+
+def _travellers_table():
+    return _table("TRAVELLERS_TABLE")
 
 
 def _digest(*parts: str) -> str:
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()
 
 
+def _expiry() -> dict:
+    now = int(time.time())
+    return {"changedAt": now, "ttl": now + KEEP_DAYS * 86400}
+
+
+def _caller_items(table, caller_id: str) -> list[dict]:
+    items, kwargs = [], {"KeyConditionExpression": Key("callerId").eq(caller_id)}
+    while True:
+        page = table.query(**kwargs)
+        items += page.get("Items", [])
+        if "LastEvaluatedKey" not in page:
+            return items
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+# ── Travellers ────────────────────────────────────────────────────────────────
+
+def starting_travellers(caller_id: str) -> list[dict]:
+    """A caller's two starting travellers, made up from their ID: them, then a child."""
+    def number(*parts: str) -> int:
+        return int(_digest(caller_id, *parts)[:8], 16)
+
+    surname = SURNAMES[number("surname") % len(SURNAMES)]
+    holder, child = number("holder"), number("child")
+    return [
+        {"travellerId": "TR" + _digest(caller_id, "holder")[:4].upper(), "accountHolder": True,
+         "firstName": FIRST_NAMES[holder % len(FIRST_NAMES)], "lastName": surname,
+         "dateOfBirth": f"{1975 + holder % 20}-{1 + holder // 20 % 12:02d}-{1 + holder // 240 % 28:02d}",
+         "passportEndsWith": f"{holder % 1000:03d}"},
+        {"travellerId": "TR" + _digest(caller_id, "child")[:4].upper(), "accountHolder": False,
+         "firstName": CHILD_NAMES[child % len(CHILD_NAMES)], "lastName": surname,
+         "dateOfBirth": f"{2014 + child % 5}-{1 + child // 5 % 12:02d}-{1 + child // 60 % 28:02d}",
+         "passportEndsWith": f"{child % 1000:03d}"},
+    ]
+
+
+def _travellers(caller_id: str) -> list[dict]:
+    """A caller's travellers: the starting two, then any they've added, oldest first."""
+    added = sorted(_caller_items(_travellers_table(), caller_id), key=lambda t: int(t.get("addedAt", 0)))
+    return starting_travellers(caller_id) + [
+        {"travellerId": t["travellerId"], "accountHolder": False, "firstName": t["firstName"],
+         "lastName": t["lastName"], "dateOfBirth": t["dateOfBirth"]} for t in added]
+
+
+def age_group(date_of_birth: str, on: str) -> str:
+    """A traveller's age group on a day, both as YYYY-MM-DD."""
+    born, day = date.fromisoformat(date_of_birth), date.fromisoformat(on)
+    age = day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+    return INFANT if age < 2 else CHILD if age < 16 else ADULT
+
+
+def _shown(traveller: dict, on: str) -> dict:
+    """A traveller as the tools show them: no date of birth, and no more of a passport than its last three."""
+    shown = {"travellerId": traveller["travellerId"],
+             "name": f"{traveller['firstName']} {traveller['lastName']}",
+             "ageGroup": age_group(traveller["dateOfBirth"], on),
+             "accountHolder": traveller["accountHolder"],
+             "passportOnFile": bool(traveller.get("passportEndsWith"))}
+    if traveller.get("passportEndsWith"):
+        shown["passportEndsWith"] = traveller["passportEndsWith"]
+    return shown
+
+
+def _traveller_ids(value) -> list[str]:
+    """Traveller IDs from a list or a comma-separated string."""
+    values = value if isinstance(value, list) else str(value or "").split(",")
+    return [str(v).replace(" ", "").upper() for v in values if str(v).strip()]
+
+
+def _get_my_travellers(caller_id: str) -> dict:
+    today = date.today().isoformat()
+    return {"travellers": [_shown(t, today) for t in _travellers(caller_id)], "note": PASSPORT_AT_CHECK_IN}
+
+
+def _add_traveller(caller_id: str, event: dict) -> dict:
+    first = " ".join(str((event or {}).get("firstName") or "").split())
+    last = " ".join(str((event or {}).get("lastName") or "").split())
+    for name in (first, last):
+        if not NAME.match(name):
+            return {"error": f"{name or '(none given)'} isn't a name I can add: use the traveller's first and "
+                             "last names as on their passport, in letters."}
+    born = str((event or {}).get("dateOfBirth") or "").strip()
+    try:
+        born_on = date.fromisoformat(born)
+    except ValueError:
+        return {"error": f"{born or '(none given)'} isn't a date of birth: give it as YYYY-MM-DD."}
+    if born_on > date.today() or born_on.year < date.today().year - 120:
+        return {"error": f"{born} can't be a date of birth."}
+    travellers = _travellers(caller_id)
+    for traveller in travellers:
+        if (traveller["firstName"].lower(), traveller["lastName"].lower(), traveller["dateOfBirth"]) == \
+                (first.lower(), last.lower(), born):
+            return {"error": f"{first} {last} is already on your account, as {traveller['travellerId']}."}
+    if len(travellers) >= MAX_TRAVELLERS:
+        return {"error": f"Your account already has {MAX_TRAVELLERS} travellers, the most it can hold. "
+                         "Remove one first."}
+    taken = {t["travellerId"] for t in travellers}
+    traveller_id = next(i for i in iter(lambda: "TR" + secrets.token_hex(2).upper(), None) if i not in taken)
+    _travellers_table().put_item(Item={
+        "callerId": caller_id, "travellerId": traveller_id, "firstName": first, "lastName": last,
+        "dateOfBirth": born, "addedAt": int(time.time()), **_expiry()})
+    metrics.add_metric("ExampleAirlineTravellerAdded", MetricUnit.Count, 1)
+    traveller = {"travellerId": traveller_id, "accountHolder": False, "firstName": first, "lastName": last,
+                 "dateOfBirth": born}
+    return {**_shown(traveller, date.today().isoformat()), "status": "Traveller added",
+            "note": PASSPORT_AT_CHECK_IN}
+
+
+def _remove_traveller(caller_id: str, event: dict) -> dict:
+    traveller_id = str((event or {}).get("travellerId") or "").replace(" ", "").upper()
+    travellers = _travellers(caller_id)
+    traveller = next((t for t in travellers if t["travellerId"] == traveller_id), None)
+    if not traveller:
+        return {"error": f"There's no traveller {traveller_id or '(none given)'} on your account. Your "
+                         f"travellers are {', '.join(t['travellerId'] for t in travellers)}."}
+    if traveller_id in {t["travellerId"] for t in starting_travellers(caller_id)}:
+        return {"error": f"{traveller['firstName']} {traveller['lastName']} came with your account in this "
+                         "example, so they can't be removed. Only travellers you've added can."}
+    for booking in bookings_of(caller_id):
+        if traveller_id in {p["travellerId"] for p in booking["passengers"]}:
+            return {"error": f"{traveller['firstName']} {traveller['lastName']} is on booking "
+                             f"{booking['bookingReference']}. Cancel it first."}
+    _travellers_table().delete_item(Key={"callerId": caller_id, "travellerId": traveller_id})
+    return {"travellerId": traveller_id, "status": "Traveller removed"}
+
+
+def _delete_my_details(caller_id: str) -> dict:
+    """Deletes everything the tools hold about the caller, in both tables."""
+    deleted = {}
+    for name, table, key in (("bookingsAndChanges", _bookings_table(), "bookingReference"),
+                             ("travellers", _travellers_table(), "travellerId")):
+        items = _caller_items(table, caller_id)
+        with table.batch_writer() as batch:
+            for item in items:
+                batch.delete_item(Key={"callerId": caller_id, key: item[key]})
+        deleted[name] = len(items)
+    metrics.add_metric("ExampleAirlineDetailsDeleted", MetricUnit.Count, 1)
+    return {"status": "Details deleted", "deleted": deleted,
+            "note": "Everything you added or changed is gone. The two travellers and two bookings this example "
+                    "starts every account with are made up from your account, so they show again."}
+
+
+# ── Bookings ──────────────────────────────────────────────────────────────────
+
 def booking_reference(caller_id: str, flight: str) -> str:
     """The reference of a caller's starting booking on a flight: made from their ID, so it's always the same."""
     return "EX" + _digest(caller_id, flight)[:6].upper()
 
 
-def booked_seat(caller_id: str, flight: str) -> str:
-    """The seat a caller is given on a flight, unless they choose one."""
-    digest = int(_digest(caller_id, flight, "seat")[:8], 16)
+def booked_seat(caller_id: str, flight: str, traveller_id: str = "") -> str:
+    """The seat a traveller is given on a flight, unless they choose one. The account holder's by default."""
+    digest = int(_digest(caller_id, flight, "seat", *([traveller_id] if traveller_id else []))[:8], 16)
     return f"{10 + digest % 25}{'ABCDEF'[digest // 25 % 6]}"
 
 
-def _fare_price(flight: str, fare: str) -> str:
-    return f"£{FARES[flight][FARE_TYPES.index(fare)]}"
+def _price(flight: str, fare: str, group: str) -> int:
+    adult = FARES[flight][FARE_TYPES.index(fare)]
+    return INFANT_FARE if group == INFANT else round(adult * CHILD_SHARE) if group == CHILD else adult
 
 
-def _booking(reference: str, flight: str, seat: str, fare: str, booking_status: str) -> dict:
-    return {"bookingReference": reference, "flightNumber": flight, **FLIGHTS[flight],
-            "seat": seat, "fare": fare, "farePrice": _fare_price(flight, fare), "bookingStatus": booking_status}
+def _booking(reference: str, flight: str, passengers: list[dict], fare: str, booking_status: str,
+             travellers: dict[str, dict]) -> dict:
+    shown = []
+    for passenger in passengers:
+        traveller = travellers.get(passenger["travellerId"])
+        group = age_group(traveller["dateOfBirth"], FLIGHTS[flight]["date"]) if traveller else ADULT
+        shown.append({"travellerId": passenger["travellerId"],
+                      "name": f"{traveller['firstName']} {traveller['lastName']}" if traveller else "(removed)",
+                      "ageGroup": group, "seat": passenger.get("seat") or "None: on an adult's lap",
+                      "price": f"£{_price(flight, fare, group)}"})
+    booking = {"bookingReference": reference, "flightNumber": flight, **FLIGHTS[flight], "fare": fare,
+               "farePrice": f"£{FARES[flight][FARE_TYPES.index(fare)]}", "passengers": shown,
+               "totalPrice": f"£{sum(int(p['price'][1:]) for p in shown)}", "bookingStatus": booking_status}
+    if len(shown) == 1:
+        booking["seat"] = shown[0]["seat"]
+    return booking
 
 
 def _all_bookings(caller_id: str) -> list[dict]:
     """A caller's bookings, cancelled ones too: the starting two, then any they've made, with their changes."""
-    saved = {item["bookingReference"]: item for item in _bookings_table().query(
-        KeyConditionExpression=Key("callerId").eq(caller_id)).get("Items", [])}
+    saved = {item["bookingReference"]: item for item in _caller_items(_bookings_table(), caller_id)}
+    travellers = {t["travellerId"]: t for t in _travellers(caller_id)}
+    holder = starting_travellers(caller_id)[0]["travellerId"]
     bookings = []
     for flight in BOOKED_FLIGHTS:
         reference = booking_reference(caller_id, flight)
         item = saved.pop(reference, {})
-        bookings.append(_booking(reference, flight, item.get("seat") or booked_seat(caller_id, flight),
-                                 "Standard", item.get("bookingStatus") or "Confirmed"))
+        seat = item.get("seat") or booked_seat(caller_id, flight)
+        bookings.append(_booking(reference, flight, [{"travellerId": holder, "seat": seat}], "Standard",
+                                 item.get("bookingStatus") or "Confirmed", travellers))
     # Bookings the caller made, oldest first. An item with no flight is a
     # change to a starting booking, so it's already used above
     for item in sorted((i for i in saved.values() if i.get("flightNumber") in FLIGHTS),
                        key=lambda i: int(i.get("bookedAt", 0))):
-        bookings.append(_booking(item["bookingReference"], item["flightNumber"], item["seat"],
-                                 item.get("fare") or "Standard", item.get("bookingStatus") or "Confirmed"))
+        passengers = item.get("passengers") or [{"travellerId": holder, "seat": item.get("seat", "")}]
+        bookings.append(_booking(item["bookingReference"], item["flightNumber"], passengers,
+                                 item.get("fare") or "Standard", item.get("bookingStatus") or "Confirmed",
+                                 travellers))
     return bookings
 
 
@@ -145,8 +347,11 @@ def _flight_status(event: dict) -> dict:
 
 def _list_flights() -> dict:
     return {"flights": [
-        {"flightNumber": number, **flight, "fares": {fare: _fare_price(number, fare) for fare in FARE_TYPES}}
-        for number, flight in FLIGHTS.items()], "note": NO_PAYMENT}
+        {"flightNumber": number, **flight,
+         "adultFares": {fare: f"£{FARES[number][FARE_TYPES.index(fare)]}" for fare in FARE_TYPES}}
+        for number, flight in FLIGHTS.items()],
+        "note": f"A child (2 to 15) pays {round(CHILD_SHARE * 100)}% of the adult fare, an infant (under 2, "
+                f"on an adult's lap) £{INFANT_FARE}. {NO_PAYMENT}"}
 
 
 def _own_booking(caller_id: str, event: dict) -> tuple[dict | None, dict | None]:
@@ -173,8 +378,7 @@ def _seat(event: dict) -> tuple[str, dict | None]:
 
 def _keep(caller_id: str, reference: str, **values) -> None:
     """Saves values on a caller's booking, starting its 30 days again."""
-    now = int(time.time())
-    values = {**values, "changedAt": now, "ttl": now + KEEP_DAYS * 86400}
+    values = {**values, **_expiry()}
     _bookings_table().update_item(
         Key={"callerId": caller_id, "bookingReference": reference},
         UpdateExpression="SET " + ", ".join(f"#{k} = :{k}" for k in values),
@@ -189,10 +393,33 @@ def _change_seat(caller_id: str, event: dict) -> dict:
     seat, problem = _seat(event)
     if problem:
         return problem
-    _keep(caller_id, booking["bookingReference"], seat=seat)
+    seated = [p for p in booking["passengers"] if p["ageGroup"] != INFANT]
+    wanted = str((event or {}).get("travellerId") or "").replace(" ", "").upper()
+    if wanted:
+        passenger = next((p for p in booking["passengers"] if p["travellerId"] == wanted), None)
+        if not passenger:
+            return {"error": f"{wanted} isn't on booking {booking['bookingReference']}. Its passengers are "
+                             + ", ".join(f"{p['name']} ({p['travellerId']})" for p in booking["passengers"]) + "."}
+        if passenger["ageGroup"] == INFANT:
+            return {"error": f"{passenger['name']} is an infant, on an adult's lap, so has no seat to change."}
+    elif len(seated) == 1:
+        passenger = seated[0]
+    else:
+        return {"error": "This booking has more than one passenger: say whose seat to change. Its passengers are "
+                         + ", ".join(f"{p['name']} ({p['travellerId']})" for p in seated) + "."}
+    if seat in {p["seat"] for p in seated if p is not passenger}:
+        return {"error": f"{seat} is already another passenger's seat on this booking."}
+    reference = booking["bookingReference"]
+    if booking["flightNumber"] in BOOKED_FLIGHTS and reference == booking_reference(caller_id, booking["flightNumber"]):
+        _keep(caller_id, reference, seat=seat)
+    else:
+        passengers = [{"travellerId": p["travellerId"],
+                       "seat": seat if p is passenger else ("" if p["ageGroup"] == INFANT else p["seat"])}
+                      for p in booking["passengers"]]
+        _keep(caller_id, reference, passengers=passengers)
     metrics.add_metric("ExampleAirlineSeatChanged", MetricUnit.Count, 1)
-    return {"bookingReference": booking["bookingReference"], "flightNumber": booking["flightNumber"],
-            "previousSeat": booking["seat"], "seat": seat, "status": "Seat changed"}
+    return {"bookingReference": reference, "flightNumber": booking["flightNumber"], "name": passenger["name"],
+            "previousSeat": passenger["seat"], "seat": seat, "status": "Seat changed"}
 
 
 def _book_flight(caller_id: str, event: dict) -> dict:
@@ -205,6 +432,24 @@ def _book_flight(caller_id: str, event: dict) -> dict:
     fare = str((event or {}).get("fare") or "Standard").strip().capitalize()
     if fare not in FARE_TYPES:
         return {"error": f"{fare} isn't a fare: choose Standard or Flex."}
+
+    travellers = {t["travellerId"]: t for t in _travellers(caller_id)}
+    holder = starting_travellers(caller_id)[0]["travellerId"]
+    wanted = _traveller_ids((event or {}).get("travellerIds")) or [holder]
+    unknown = [i for i in wanted if i not in travellers]
+    if unknown:
+        return {"error": f"There's no traveller {', '.join(unknown)} on your account. Your travellers are "
+                         + ", ".join(f"{t['firstName']} {t['lastName']} ({i})" for i, t in travellers.items())
+                         + ". Add a traveller first."}
+    if len(set(wanted)) != len(wanted):
+        return {"error": "The same traveller is named twice."}
+    groups = {i: age_group(travellers[i]["dateOfBirth"], flight["date"]) for i in wanted}
+    adults = sum(1 for g in groups.values() if g == ADULT)
+    if not adults:
+        return {"error": "Every booking needs an adult (16 or over) travelling."}
+    if sum(1 for g in groups.values() if g == INFANT) > adults:
+        return {"error": "Each infant travels on an adult's lap, so a booking can't have more infants than adults."}
+
     bookings = bookings_of(caller_id)
     for booking in bookings:
         if booking["flightNumber"] == number:
@@ -212,20 +457,32 @@ def _book_flight(caller_id: str, event: dict) -> dict:
     if len(bookings) >= MAX_BOOKINGS:
         return {"error": f"You already have {MAX_BOOKINGS} bookings, the most you can hold at a time. "
                          "Cancel one first."}
-    seat = booked_seat(caller_id, number)
+    seated = [i for i in wanted if groups[i] != INFANT]
+    seats = {i: booked_seat(caller_id, number, i) for i in seated}
     if (event or {}).get("seat"):
+        if len(seated) != 1:
+            return {"error": "A seat can be chosen when booking for one traveller. Book first, then change "
+                             "each traveller's seat."}
         seat, problem = _seat(event)
         if problem:
             return problem
+        seats[seated[0]] = seat
+    passengers = [{"travellerId": i, "seat": seats.get(i, "")} for i in wanted]
+
     reference = "EX" + secrets.token_hex(3).upper()
     now = int(time.time())
     _bookings_table().put_item(Item={
-        "callerId": caller_id, "bookingReference": reference, "flightNumber": number, "seat": seat,
-        "fare": fare, "bookingStatus": "Confirmed", "bookedAt": now, "changedAt": now,
-        "ttl": now + KEEP_DAYS * 86400,
+        "callerId": caller_id, "bookingReference": reference, "flightNumber": number, "fare": fare,
+        "passengers": passengers, "bookingStatus": "Confirmed", "bookedAt": now, **_expiry(),
     }, ConditionExpression="attribute_not_exists(bookingReference)")
     metrics.add_metric("ExampleAirlineBooked", MetricUnit.Count, 1)
-    return {**_booking(reference, number, seat, fare, "Confirmed"), "status": "Booked", "note": NO_PAYMENT}
+    result = {**_booking(reference, number, passengers, fare, "Confirmed", travellers), "status": "Booked",
+              "note": NO_PAYMENT}
+    needed = [f"{travellers[i]['firstName']} {travellers[i]['lastName']}" for i in wanted
+              if not travellers[i].get("passportEndsWith")]
+    if needed:
+        result["passportDetailsNeeded"] = {"travellers": needed, "how": PASSPORT_AT_CHECK_IN}
+    return result
 
 
 def _cancel_booking(caller_id: str, event: dict) -> dict:
@@ -238,13 +495,16 @@ def _cancel_booking(caller_id: str, event: dict) -> dict:
             "status": "Booking cancelled", "note": NO_PAYMENT}
 
 
+# ── Handler ───────────────────────────────────────────────────────────────────
+
 def _tool_name(context: LambdaContext) -> str:
     """The tool the Gateway called, without its target prefix ("<target>___<tool>")."""
     custom = getattr(getattr(context, "client_context", None), "custom", None) or {}
     return str(custom.get("bedrockAgentCoreToolName", "")).split("___")[-1]
 
 
-USER_TOOLS = ("get_my_bookings", "get_booking", "change_seat", "book_flight", "cancel_booking")
+USER_TOOLS = ("get_my_bookings", "get_booking", "change_seat", "book_flight", "cancel_booking",
+              "get_my_travellers", "add_traveller", "remove_traveller", "delete_my_details")
 
 
 def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
@@ -254,23 +514,27 @@ def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
     if not caller:
         metrics.add_metric("ExampleAirlineToolRefused", MetricUnit.Count, 1)
         return {"error": "I can't tell who you are, so I can't look at your bookings."}
+    caller_id = caller["callerId"]
     if tool == "get_my_bookings":
-        return {"bookings": bookings_of(caller["callerId"])}
+        return {"bookings": bookings_of(caller_id)}
     if tool == "get_booking":
-        booking, problem = _own_booking(caller["callerId"], event)
+        booking, problem = _own_booking(caller_id, event)
         return problem or booking or {}
-    if tool == "book_flight":
-        return _book_flight(caller["callerId"], event)
-    if tool == "cancel_booking":
-        return _cancel_booking(caller["callerId"], event)
-    return _change_seat(caller["callerId"], event)
+    tools = {"change_seat": _change_seat, "book_flight": _book_flight, "cancel_booking": _cancel_booking,
+             "add_traveller": _add_traveller, "remove_traveller": _remove_traveller}
+    if tool in tools:
+        return tools[tool](caller_id, event)
+    if tool == "get_my_travellers":
+        return _get_my_travellers(caller_id)
+    return _delete_my_details(caller_id)
 
 
 @tracer.capture_lambda_handler
 @logger.inject_lambda_context
 @metrics.log_metrics
 def handler(event: dict, context: LambdaContext) -> dict:
-    # The Gateway passes the tool's arguments as the event, and its name in the context
+    # The Gateway passes the tool's arguments as the event, and its name in the
+    # context. The arguments are never logged: they can hold names and dates of birth
     tool = _tool_name(context)
     logger.append_keys(tool=tool)
     metrics.add_metric("ExampleAirlineToolCalled", MetricUnit.Count, 1)

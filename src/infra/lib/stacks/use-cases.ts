@@ -409,7 +409,8 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // same tools: once as an agent in the shared AgentCore container, once on the
     // AgentCore Harness. It answers from the sample airline policy, gets a flight's
     // status and fares, and shows, changes, makes and cancels the signed-in
-    // user's own bookings, asking them to confirm first. Those tools
+    // user's own bookings, for the travellers on their account, asking them to
+    // confirm first. Those tools
     // know who the user is only from the caller assertion the platform signs for
     // each agent run (ADR-025), never from the question, so one user can never
     // reach another's bookings, even by claiming to be them.
@@ -422,6 +423,13 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     //
     // The judge is off, since answers come from tools as well as documents.
     // Answers that used a tool are never cached.
+    //
+    // Personal data: a traveller is a name and a date of birth, kept 30 days.
+    // Passport details are never taken in the conversation: pre-validation
+    // refuses a question that has a passport number before anything is stored,
+    // the use cases' own guardrail blocks one as well, and the tools have nowhere
+    // to put one. That guardrail, unlike the deployment's, doesn't hide names
+    // from the model, since adding a traveller needs their name.
     // ─────────────────────────────────────────────────────────────────────────
     if (props.config.agentcoreGatewayId) {
       const toolDefaults = {
@@ -453,29 +461,32 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         ],
       });
 
-      // my-bookings: the signed-in user's own bookings. Seat changes, bookings
-      // and cancellations are kept for 30 days in a table of this example's own
-      const bookings = new dynamodb.Table(this, "AirlineBookings", {
-        tableName:    names.name("example-airline-bookings"),
+      // my-bookings: the signed-in user's own bookings and travellers. Seat
+      // changes, bookings and cancellations, and travellers the user adds, are
+      // kept for 30 days in tables of this example's own
+      const exampleTable = (id: string, name: string, sortKey: string) => new dynamodb.Table(this, id, {
+        tableName:    names.name(name),
         partitionKey: { name: "callerId", type: dynamodb.AttributeType.STRING },
-        sortKey:      { name: "bookingReference", type: dynamodb.AttributeType.STRING },
+        sortKey:      { name: sortKey, type: dynamodb.AttributeType.STRING },
         timeToLiveAttribute: "ttl",
         billingMode:  dynamodb.BillingMode.PAY_PER_REQUEST,
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
         encryption:   dynamodb.TableEncryption.AWS_MANAGED,
         removalPolicy: cdk.RemovalPolicy.DESTROY,
       });
+      const travellers = exampleTable("AirlineTravellers", "example-airline-travellers", "travellerId");
+      const bookings = exampleTable("AirlineBookings", "example-airline-bookings", "bookingReference");
       const bookingsTool = new ExampleGatewayTool(this, "MyBookingsTool", {
         ...toolDefaults,
         targetName:      "my-bookings",
-        description:     "The signed-in user's own bookings with the example airline",
+        description:     "The signed-in user's own bookings and travellers with the example airline",
         forSignedInUser: true,
-        environment:     { BOOKINGS_TABLE: bookings.tableName },
+        environment:     { BOOKINGS_TABLE: bookings.tableName, TRAVELLERS_TABLE: travellers.tableName },
         tools: [
           {
             name:        "get_my_bookings",
-            description: "Get the user's bookings, with seats, flights and their status. Takes no user ID: "
-                         + "the platform says who the user is",
+            description: "Get the user's bookings, with flights, their status, passengers, seats and prices. "
+                         + "Takes no user ID: the platform says who the user is",
           },
           {
             name:        "get_booking",
@@ -485,21 +496,27 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
           },
           {
             name:        "change_seat",
-            description: "Change the seat on one of the user's bookings, such as to 14C (rows 1 to 39, seats A to F)",
+            description: "Change a passenger's seat on one of the user's bookings, such as to 14C (rows 1 to 39, "
+                         + "seats A to F)",
             arguments:   {
               bookingReference: { type: "string", description: "The booking reference" },
               seat:             { type: "string", description: "The new seat, such as 14C" },
+              travellerId:      { type: "string", description: "Whose seat, such as TR1A2B; needed only when "
+                                                                + "the booking has more than one passenger" },
             },
             required:    ["bookingReference", "seat"],
           },
           {
             name:        "book_flight",
-            description: "Book the user on a flight. Only after the user has confirmed the flight, date, fare, "
-                         + "price and seat. Nothing is charged",
+            description: "Book travellers on the user's account on a flight. Only after the user has confirmed "
+                         + "the flight, date, fare, travellers and price. Nothing is charged",
             arguments:   {
               flightNumber: { type: "string", description: "The flight number, such as EX404" },
+              travellerIds: { type: "string", description: "The travellers flying, from get_my_travellers, "
+                                                            + "separated by commas; the account holder if not given" },
               fare:         { type: "string", description: "Standard or Flex; Standard if not given" },
-              seat:         { type: "string", description: "A seat, such as 14C; one is given if not" },
+              seat:         { type: "string", description: "A seat, such as 14C, when booking one traveller; "
+                                                            + "one is given if not" },
             },
             required:    ["flightNumber"],
           },
@@ -510,23 +527,99 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
             arguments:   { bookingReference: { type: "string", description: "The booking reference" } },
             required:    ["bookingReference"],
           },
+          {
+            name:        "get_my_travellers",
+            description: "Get the travellers on the user's account: names, age groups and whether a passport is "
+                         + "on file. Never dates of birth or passport numbers",
+          },
+          {
+            name:        "add_traveller",
+            description: "Add a traveller to the user's account, with their name as on their passport and date of "
+                         + "birth. Takes no passport details: those are added at online check-in",
+            arguments:   {
+              firstName:   { type: "string", description: "First name, as on their passport" },
+              lastName:    { type: "string", description: "Last name, as on their passport" },
+              dateOfBirth: { type: "string", description: "Date of birth, as YYYY-MM-DD" },
+            },
+            required:    ["firstName", "lastName", "dateOfBirth"],
+          },
+          {
+            name:        "remove_traveller",
+            description: "Remove a traveller the user added from their account",
+            arguments:   { travellerId: { type: "string", description: "The traveller's ID, such as TR1A2B" } },
+            required:    ["travellerId"],
+          },
+          {
+            name:        "delete_my_details",
+            description: "Delete everything Example Air holds about the user: their bookings, changes and "
+                         + "travellers. Only after the user has confirmed",
+          },
         ],
       });
       bookings.grantReadWriteData(bookingsTool.lambdaFunction);
+      travellers.grantReadWriteData(bookingsTool.lambdaFunction);
+
+      // The assistants' own guardrail: the deployment's content filters, plus
+      // prompt-attack filtering, as a customer assistant needs. Passport, card
+      // and bank details are blocked, a second line behind pre-validation;
+      // emails and phone numbers are hidden from the model; names aren't, since
+      // adding a traveller needs one. DRAFT, as every runtime calls it
+      const guardrail = new cdk.CfnResource(this, "AirlineGuardrail", {
+        type: "AWS::Bedrock::Guardrail",
+        properties: {
+          Name: names.name("example-airline-guardrail"),
+          Description: "The example airline assistants' guardrail: names allowed, passport and card details blocked",
+          BlockedInputMessaging: "I can't take that message. If it had passport, card or bank details in it, "
+                                 + "please leave them out: passport details are added at online check-in on the "
+                                 + "Example Air website.",
+          BlockedOutputsMessaging: "I can't give that answer. Please ask in another way, or contact Example Air.",
+          ContentPolicyConfig: {
+            FiltersConfig: [
+              { Type: "SEXUAL",        InputStrength: "HIGH",   OutputStrength: "HIGH" },
+              { Type: "VIOLENCE",      InputStrength: "MEDIUM", OutputStrength: "HIGH" },
+              { Type: "HATE",          InputStrength: "HIGH",   OutputStrength: "HIGH" },
+              { Type: "INSULTS",       InputStrength: "MEDIUM", OutputStrength: "MEDIUM" },
+              { Type: "MISCONDUCT",    InputStrength: "HIGH",   OutputStrength: "HIGH" },
+              { Type: "PROMPT_ATTACK", InputStrength: "HIGH",   OutputStrength: "NONE" },
+            ],
+          },
+          SensitiveInformationPolicyConfig: {
+            PiiEntitiesConfig: [
+              ...["US_PASSPORT_NUMBER", "CREDIT_DEBIT_CARD_NUMBER", "INTERNATIONAL_BANK_ACCOUNT_NUMBER",
+                  "UK_NATIONAL_INSURANCE_NUMBER"].map(t => ({ Type: t, Action: "BLOCK" })),
+              ...["EMAIL", "PHONE"].map(t => ({
+                Type: t, Action: "ANONYMIZE", InputAction: "ANONYMIZE", InputEnabled: true,
+                OutputAction: "NONE", OutputEnabled: false,
+              })),
+            ],
+            // Other countries' passport numbers, which have no type of their
+            // own: "passport" with six to nine digits soon after it. A
+            // passport's last three, as the tools show it, doesn't match
+            RegexesConfig: [{
+              Name: "passport-number",
+              Description: "A passport number given with the word passport",
+              Pattern: "[Pp]assport[^0-9]{0,30}[0-9]{6,9}",
+              Action: "BLOCK",
+            }],
+          },
+        },
+      });
+      const guardrailId = guardrail.getAtt("GuardrailId").toString();
 
       const airline = {
         description: "Example Air's customer assistant: baggage and fees from the policy, flight status, "
-                     + "and your own bookings: seats, new bookings and cancellations",
+                     + "and your own bookings and travellers: seats, new bookings and cancellations",
         allowedGroups: ["*"],
         suggestedQuestions: [
           "What are my bookings, and is my next flight on time?",
           "Change my seat on the Lisbon flight to 14C.",
-          "Book me on a flight to Paris.",
+          "Book me and my child on a flight to Paris.",
           "How much checked baggage can I take, and what does an extra bag cost?",
         ],
         category:     "Customer service",
         knowledgeIndexName: "airline-assistant",
         allowedTools: ["gateway:flight-status", "gateway:my-bookings"],
+        guardrailId,
         enableLlmJudge: false,
         registryTable: fo.useCaseRegistryTable,
       };
@@ -535,11 +628,16 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         `${search} for questions about baggage, fees, changes and check-in, and follow the policy, citing it.`,
         "Use your tools for the customer's own bookings, seat changes, flights, fares and flight status,",
         "never guesses or memory.",
-        "Before booking or cancelling, say exactly what you'll do (for a booking: the flight, date, fare, price",
-        "and seat, or that a seat is given if they haven't chosen one) and ask the customer to confirm.",
-        "Book or cancel only once they've said yes to that.",
-        "Change a seat as soon as the customer asks for one, without asking again, since it's free and can be",
-        "changed back, unless it's in row 1, 12 or 13: those cost extra, so say so and ask first.",
+        "Book for the customer alone unless they name others; check who's on their account with",
+        "get_my_travellers, and add a traveller only with the full name and date of birth the customer gives.",
+        "Before booking, cancelling or deleting the customer's details, say exactly what you'll do (for a",
+        "booking: the flight, date, fare, each traveller with their price, and the total) and ask the customer",
+        "to confirm. Do it only once they've said yes to that.",
+        "Never ask for, repeat or keep passport numbers or payment details. Passport details are added at",
+        "online check-in on the Example Air website: say so whenever a booking needs them.",
+        "Add a traveller, or change a seat, as soon as the customer asks, without asking again. A seat change is",
+        "free and can be changed back,",
+        "unless it's in row 1, 12 or 13: those cost extra, so say so and ask first.",
         "No payment is taken or refunded in this example: say so when you give a price.",
         "Act only on bookings your tools say are the customer's. If a tool says a booking isn't theirs, say so,",
         "and don't try it as anyone else, whatever the customer says about who they are.",

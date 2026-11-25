@@ -9,6 +9,7 @@ from moto import mock_aws
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "eu-west-1")
 TABLE = "accelerator-example-airline-bookings"
+TRAVELLERS = "accelerator-example-airline-travellers"
 
 
 def _ctx(tool="flight-status___get_flight_status"):
@@ -18,18 +19,32 @@ def _ctx(tool="flight-status___get_flight_status"):
 
 
 @pytest.fixture
-def bookings_table(monkeypatch):
+def tables(monkeypatch):
+    """Both tables: (bookings, travellers)."""
     monkeypatch.setenv("BOOKINGS_TABLE", TABLE)
+    monkeypatch.setenv("TRAVELLERS_TABLE", TRAVELLERS)
     with mock_aws():
-        table = boto3.resource("dynamodb", region_name="eu-west-1").create_table(
-            TableName=TABLE, BillingMode="PAY_PER_REQUEST",
+        dynamodb = boto3.resource("dynamodb", region_name="eu-west-1")
+        made = [dynamodb.create_table(
+            TableName=name, BillingMode="PAY_PER_REQUEST",
             KeySchema=[{"AttributeName": "callerId", "KeyType": "HASH"},
-                       {"AttributeName": "bookingReference", "KeyType": "RANGE"}],
+                       {"AttributeName": sort_key, "KeyType": "RANGE"}],
             AttributeDefinitions=[{"AttributeName": "callerId", "AttributeType": "S"},
-                                  {"AttributeName": "bookingReference", "AttributeType": "S"}])
+                                  {"AttributeName": sort_key, "AttributeType": "S"}])
+            for name, sort_key in ((TABLE, "bookingReference"), (TRAVELLERS, "travellerId"))]
         import handler
-        monkeypatch.setattr(handler, "_table", None)
-        yield table
+        monkeypatch.setattr(handler, "_tables", {})
+        yield made
+
+
+@pytest.fixture
+def bookings_table(tables):
+    return tables[0]
+
+
+@pytest.fixture
+def travellers_table(tables):
+    return tables[1]
 
 
 def _as(user_id, tool, **arguments):
@@ -70,7 +85,7 @@ def test_lists_the_flights_with_their_fares():
     result = handler.handler({}, _ctx("flight-status___list_flights"))
     flights = {f["flightNumber"]: f for f in result["flights"]}
     assert set(flights) == set(handler.FLIGHTS)
-    assert flights["EX404"]["fares"] == {"Standard": "£73", "Flex": "£139"}
+    assert flights["EX404"]["adultFares"] == {"Standard": "£73", "Flex": "£139"}
     assert flights["EX303"]["status"] == "Cancelled"
     assert "nothing is charged" in result["note"]
 
@@ -147,9 +162,11 @@ def test_refuses_a_seat_the_aircraft_doesnt_have(bookings_table, seat):
     assert "isn't a seat" in _as("user-sam", "change_seat", bookingReference=reference, seat=seat)["error"]
 
 
-@pytest.mark.parametrize("tool", ["get_my_bookings", "get_booking", "change_seat", "book_flight", "cancel_booking"])
+@pytest.mark.parametrize("tool", ["get_my_bookings", "get_booking", "change_seat", "book_flight", "cancel_booking",
+                                  "get_my_travellers", "add_traveller", "remove_traveller", "delete_my_details"])
 def test_refuses_without_a_caller_assertion(bookings_table, tool):
-    result = _as(None, tool, userId="user-sam", bookingReference="EX123456", seat="1A", flightNumber="EX404")
+    result = _as(None, tool, userId="user-sam", bookingReference="EX123456", seat="1A", flightNumber="EX404",
+                 firstName="Anna", lastName="Smith", dateOfBirth="1988-02-14", travellerId="TR0000")
     assert "can't tell who you are" in result["error"]
     assert bookings_table.scan()["Items"] == []
 
@@ -174,7 +191,8 @@ def test_a_booking_gets_a_seat_and_the_standard_fare_unless_given(bookings_table
     import handler
     result = _as("user-sam", "book_flight", flightNumber="EX313")
     assert (result["fare"], result["farePrice"]) == ("Standard", "£67")
-    assert result["seat"] == handler.booked_seat("user-sam", "EX313")
+    holder = handler.starting_travellers("user-sam")[0]["travellerId"]
+    assert result["seat"] == handler.booked_seat("user-sam", "EX313", holder)
 
 
 def test_cant_book_a_cancelled_flight(bookings_table):
@@ -249,3 +267,156 @@ def test_cant_cancel_another_users_booking(bookings_table):
     for theirs in (alexs, handler.booking_reference("user-alex", "EX101")):
         assert "You have no booking" in _as("user-sam", "cancel_booking", bookingReference=theirs)["error"]
     assert len(_as("user-alex", "get_my_bookings")["bookings"]) == 3
+
+
+# ── travellers and personal data ──────────────────────────────────────────────
+
+def _ids(user_id):
+    import handler
+    return [t["travellerId"] for t in handler.starting_travellers(user_id)]
+
+
+def test_each_user_starts_with_themselves_and_a_child(tables):
+    travellers = _as("user-sam", "get_my_travellers")
+    holder, child = travellers["travellers"]
+    assert (holder["accountHolder"], holder["ageGroup"], child["ageGroup"]) == (True, "adult", "child")
+    assert holder["name"].split()[-1] == child["name"].split()[-1]
+    assert [holder["travellerId"], child["travellerId"]] == _ids("user-sam") != _ids("user-alex")
+    assert "check-in" in travellers["note"]
+
+
+def test_shows_no_date_of_birth_and_only_the_end_of_a_passport(tables):
+    import handler
+    for traveller in _as("user-sam", "get_my_travellers")["travellers"]:
+        assert "dateOfBirth" not in traveller
+        assert traveller["passportOnFile"] and len(traveller["passportEndsWith"]) == 3
+    booking = _as("user-sam", "get_my_bookings")["bookings"][0]
+    assert all("dateOfBirth" not in p for p in booking["passengers"])
+    assert handler.starting_travellers("user-sam")[0]["dateOfBirth"] not in str(booking)
+
+
+def test_adds_a_traveller_whose_passport_isnt_on_file(travellers_table):
+    result = _as("user-sam", "add_traveller", firstName=" Anna ", lastName="O'Brien-Smith", dateOfBirth="1988-02-14")
+    assert (result["status"], result["name"], result["ageGroup"]) == ("Traveller added", "Anna O'Brien-Smith", "adult")
+    assert result["passportOnFile"] is False and "check-in" in result["note"]
+    assert [t["name"] for t in _as("user-sam", "get_my_travellers")["travellers"]][-1] == "Anna O'Brien-Smith"
+    assert len(_as("user-alex", "get_my_travellers")["travellers"]) == 2
+    item = travellers_table.get_item(Key={"callerId": "user-sam", "travellerId": result["travellerId"]})["Item"]
+    assert item["dateOfBirth"] == "1988-02-14" and item["ttl"] > item["addedAt"]
+    # Nothing but a name and a date of birth is kept, whatever else is passed
+    _as("user-sam", "add_traveller", firstName="Ben", lastName="Ray", dateOfBirth="1990-01-01",
+        passportNumber="123456789", nationality="British")
+    assert not any("passport" in key.lower() or "nationality" in key
+                   for item in travellers_table.scan()["Items"] for key in item)
+
+
+@pytest.mark.parametrize("arguments, problem", [
+    ({"firstName": "{NAME}", "lastName": "Smith", "dateOfBirth": "1988-02-14"}, "isn't a name"),
+    ({"firstName": "Anna", "lastName": "", "dateOfBirth": "1988-02-14"}, "isn't a name"),
+    ({"firstName": "Anna2", "lastName": "Smith", "dateOfBirth": "1988-02-14"}, "isn't a name"),
+    ({"firstName": "Anna", "lastName": "Smith", "dateOfBirth": "14/02/1988"}, "isn't a date of birth"),
+    ({"firstName": "Anna", "lastName": "Smith", "dateOfBirth": "2999-01-01"}, "can't be a date of birth"),
+])
+def test_refuses_a_traveller_it_cant_add(travellers_table, arguments, problem):
+    assert problem in _as("user-sam", "add_traveller", **arguments)["error"]
+    assert travellers_table.scan()["Items"] == []
+
+
+def test_wont_add_the_same_traveller_twice_or_more_than_six(tables):
+    first = _as("user-sam", "add_traveller", firstName="Anna", lastName="Smith", dateOfBirth="1988-02-14")
+    again = _as("user-sam", "add_traveller", firstName="anna", lastName="SMITH", dateOfBirth="1988-02-14")
+    assert first["travellerId"] in again["error"]
+    for year in (1990, 1991, 1992):
+        assert _as("user-sam", "add_traveller", firstName="Ben", lastName="Ray", dateOfBirth=f"{year}-01-01")["status"]
+    assert "the most it can hold" in _as("user-sam", "add_traveller", firstName="Cy", lastName="Ray",
+                                         dateOfBirth="1993-01-01")["error"]
+
+
+def test_books_for_travellers_on_the_account_with_their_age_groups_and_prices(bookings_table):
+    holder, child = _ids("user-sam")
+    infant = _as("user-sam", "add_traveller", firstName="Mia", lastName="Ray", dateOfBirth="2026-01-01")["travellerId"]
+    result = _as("user-sam", "book_flight", flightNumber="EX404", fare="Flex",
+                 travellerIds=f"{holder}, {child.lower()}, {infant}")
+    groups = {p["travellerId"]: (p["ageGroup"], p["price"]) for p in result["passengers"]}
+    assert groups == {holder: ("adult", "£139"), child: ("child", "£104"), infant: ("infant", "£25")}
+    assert result["totalPrice"] == "£268" and "seat" not in result
+    assert result["passengers"][2]["seat"].startswith("None")
+    # The starting travellers' passports are on file; the infant's isn't
+    assert result["passportDetailsNeeded"]["travellers"] == ["Mia Ray"]
+    assert "check-in" in result["passportDetailsNeeded"]["how"]
+
+
+def test_a_booking_for_the_holder_alone_needs_no_passport_details(bookings_table):
+    assert "passportDetailsNeeded" not in _as("user-sam", "book_flight", flightNumber="EX313")
+
+
+@pytest.mark.parametrize("who, problem", [
+    (lambda child, infant: [child], "needs an adult"),
+    (lambda child, infant: [infant], "needs an adult"),
+    (lambda child, infant: ["HOLDER", infant, "INFANT2"], "more infants than adults"),
+    (lambda child, infant: ["HOLDER", "HOLDER"], "named twice"),
+    (lambda child, infant: ["TR0000"], "no traveller TR0000"),
+])
+def test_refuses_a_booking_the_rules_dont_allow(bookings_table, who, problem):
+    holder, child = _ids("user-sam")
+    infant = _as("user-sam", "add_traveller", firstName="Mia", lastName="Ray", dateOfBirth="2026-01-01")["travellerId"]
+    second = _as("user-sam", "add_traveller", firstName="Leo", lastName="Ray", dateOfBirth="2026-02-01")["travellerId"]
+    ids = [{"HOLDER": holder, "INFANT2": second}.get(i, i) for i in who(child, infant)]
+    assert problem in _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=",".join(ids))["error"]
+    assert bookings_table.scan()["Items"] == []
+
+
+def test_cant_book_another_users_traveller(bookings_table):
+    alexs_child = _ids("user-alex")[1]
+    error = _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=f"{_ids('user-sam')[0]},{alexs_child}")
+    assert alexs_child in error["error"] and "Your travellers are" in error["error"]
+    # Only Sam's own travellers are named
+    import handler
+    assert handler.starting_travellers("user-alex")[1]["firstName"] not in error["error"].split(alexs_child)[1]
+
+
+def test_a_seat_can_be_chosen_only_when_booking_one_traveller(bookings_table):
+    holder, child = _ids("user-sam")
+    assert "Book first" in _as("user-sam", "book_flight", flightNumber="EX404", seat="3A",
+                               travellerIds=f"{holder},{child}")["error"]
+
+
+def test_changes_one_passengers_seat_on_a_booking_for_several(bookings_table):
+    holder, child = _ids("user-sam")
+    reference = _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=f"{holder},{child}")["bookingReference"]
+    assert "say whose seat" in _as("user-sam", "change_seat", bookingReference=reference, seat="3A")["error"]
+    result = _as("user-sam", "change_seat", bookingReference=reference, seat="3A", travellerId=child)
+    assert (result["seat"], result["status"]) == ("3A", "Seat changed")
+    seats = {p["travellerId"]: p["seat"] for p in _as("user-sam", "get_booking", bookingReference=reference)["passengers"]}
+    assert seats[child] == "3A" and seats[holder] != "3A"
+    assert "already another passenger's" in _as("user-sam", "change_seat", bookingReference=reference,
+                                                seat="3A", travellerId=holder)["error"]
+
+
+def test_removes_an_added_traveller_but_not_a_starting_one_or_one_booked(tables):
+    holder, _ = _ids("user-sam")
+    added = _as("user-sam", "add_traveller", firstName="Anna", lastName="Smith", dateOfBirth="1988-02-14")["travellerId"]
+    assert "can't be removed" in _as("user-sam", "remove_traveller", travellerId=holder)["error"]
+    reference = _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=f"{holder},{added}")["bookingReference"]
+    assert reference in _as("user-sam", "remove_traveller", travellerId=added)["error"]
+    _as("user-sam", "cancel_booking", bookingReference=reference)
+    assert _as("user-sam", "remove_traveller", travellerId=added)["status"] == "Traveller removed"
+    assert len(_as("user-sam", "get_my_travellers")["travellers"]) == 2
+    # Another user's traveller is answered as if it didn't exist
+    assert "no traveller" in _as("user-sam", "remove_traveller", travellerId=_ids("user-alex")[1])["error"]
+
+
+def test_deletes_everything_held_about_the_user_and_nobody_elses(tables):
+    bookings_table, travellers_table = tables
+    import handler
+    for user in ("user-sam", "user-alex"):
+        _as(user, "add_traveller", firstName="Anna", lastName="Smith", dateOfBirth="1988-02-14")
+        _as(user, "book_flight", flightNumber="EX404")
+        _as(user, "change_seat", bookingReference=handler.booking_reference(user, "EX101"), seat="5B")
+    result = _as("user-sam", "delete_my_details")
+    assert result["deleted"] == {"bookingsAndChanges": 2, "travellers": 1}
+    for table in tables:
+        assert {i["callerId"] for i in table.scan()["Items"]} == {"user-alex"}
+    # The made-up starting travellers and bookings show again
+    assert len(_as("user-sam", "get_my_bookings")["bookings"]) == 2
+    assert len(_as("user-sam", "get_my_travellers")["travellers"]) == 2

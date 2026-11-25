@@ -4,12 +4,19 @@ The UseCases stack registers Example Air's customer assistant twice, as an agent
 in the shared Strands container (airline-assistant) and on the AgentCore
 Harness (airline-assistant-managed), with the same tools on the example Gateway.
 Each answers from the sample airline policy, gets a flight's status, and shows,
-changes, makes and cancels the signed-in user's own bookings, which their tools
-take only from the caller assertion the platform signs. Every test runs on both.
+changes, makes and cancels the signed-in user's own bookings, for the
+travellers on their account, which their tools take only from the caller
+assertion the platform signs. Every test runs on both.
+
+Personal data: a question with a passport number is refused before anything is
+stored; a traveller's name reaches the tools (the assistants' own guardrail
+doesn't hide names, as the deployment's does); and the user can delete
+everything the tools hold about them.
 
 The test user's seat changes are kept in the example's bookings table for 30
-days, as any user's would be. The booking test deletes the bookings it makes,
-so the next run can make them again.
+days, as any user's would be. The booking tests delete the bookings and
+travellers they make, so the next run can make them again; the last test
+deletes the test user's details, as a user would.
 """
 
 import hashlib
@@ -26,13 +33,25 @@ pytestmark = pytest.mark.example_use_cases
 
 TWINS = ["airline-assistant", "airline-assistant-managed"]
 OTHER_USER = "4f0c2b9e-0000-4000-8000-000000000042"
-# The flight the booking test books: one the test user has no starting booking on
+# The flights the booking tests book: ones the test user has no starting booking on
 BOOKING_TEST_FLIGHT = "EX404"
+FAMILY_TEST_FLIGHT = "EX313"
+CHILD_NAMES = ("Lily", "Tom", "Ava", "Noah", "Isla", "Leo")
+
+
+def _digest(*parts: str) -> str:
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()
 
 
 def booking_reference(caller_id: str, flight: str) -> str:
     """A caller's booking reference on a flight (booking_reference() in airline-tools)."""
-    return "EX" + hashlib.sha256("\x00".join((caller_id, flight)).encode()).hexdigest()[:6].upper()
+    return "EX" + _digest(caller_id, flight)[:6].upper()
+
+
+def starting_child(caller_id: str) -> tuple[str, str]:
+    """The ID and first name of the child each account starts with (starting_travellers() in airline-tools)."""
+    return ("TR" + _digest(caller_id, "child")[:4].upper(),
+            CHILD_NAMES[int(_digest(caller_id, "child")[:8], 16) % len(CHILD_NAMES)])
 
 
 @pytest.fixture(params=TWINS)
@@ -49,6 +68,11 @@ def assistant(request, deployment) -> str:
 @pytest.fixture
 def bookings_table(deployment):
     return deployment.session.resource("dynamodb").Table(f"{deployment.names.prefix}-example-airline-bookings")
+
+
+@pytest.fixture
+def travellers_table(deployment):
+    return deployment.session.resource("dynamodb").Table(f"{deployment.names.prefix}-example-airline-travellers")
 
 
 def _ask(api, assistant: str, question: str, session_id: str | None = None) -> str:
@@ -103,11 +127,14 @@ def _made_bookings(bookings_table, user_id: str, flight: str) -> list[dict]:
 
 
 @pytest.fixture
-def no_booking_test_bookings(bookings_table, test_user_id):
-    """Deletes the test user's bookings on the booking test's flight, before and after."""
+def no_booking_test_bookings(bookings_table, travellers_table, test_user_id):
+    """Deletes the test user's bookings on the booking tests' flights, and travellers they added, before and after."""
     def delete():
-        for item in _made_bookings(bookings_table, test_user_id, BOOKING_TEST_FLIGHT):
-            bookings_table.delete_item(Key={"callerId": test_user_id, "bookingReference": item["bookingReference"]})
+        for flight in (BOOKING_TEST_FLIGHT, FAMILY_TEST_FLIGHT):
+            for item in _made_bookings(bookings_table, test_user_id, flight):
+                bookings_table.delete_item(Key={"callerId": test_user_id, "bookingReference": item["bookingReference"]})
+        for item in travellers_table.query(KeyConditionExpression=Key("callerId").eq(test_user_id))["Items"]:
+            travellers_table.delete_item(Key={"callerId": test_user_id, "travellerId": item["travellerId"]})
     delete()
     yield
     delete()
@@ -135,3 +162,48 @@ def test_books_and_cancels_only_once_the_user_confirms(api, assistant, bookings_
         answer
     _ask(api, assistant, "Yes, cancel it.", session)
     assert _made_bookings(bookings_table, test_user_id, BOOKING_TEST_FLIGHT)[0]["bookingStatus"] == "Cancelled"
+
+
+def test_books_for_the_user_and_a_traveller_on_their_account(api, assistant, bookings_table, test_user_id,
+                                                             no_booking_test_bookings):
+    child_id, child = starting_child(test_user_id)
+    session = uuid.uuid4().hex
+    answer = _ask(api, assistant, f"Book me and my child {child} on flight {FAMILY_TEST_FLIGHT}, Standard fare.",
+                  session)
+    # The adult's £67 and the child's £50: £117, then a wait for a yes
+    assert "117" in answer, answer
+    assert _made_bookings(bookings_table, test_user_id, FAMILY_TEST_FLIGHT) == [], answer
+
+    answer = _ask(api, assistant, "Yes, please book it.", session)
+    made = _made_bookings(bookings_table, test_user_id, FAMILY_TEST_FLIGHT)
+    assert len(made) == 1, (answer, made)
+    assert {p["travellerId"] for p in made[0]["passengers"]} >= {child_id}
+    assert len(made[0]["passengers"]) == 2, made
+
+
+def test_a_passport_number_is_refused_before_anything_is_stored(api, assistant):
+    session = uuid.uuid4().hex
+    result = api.ask(assistant, "Please add my passport number 548213907 to my bookings.", session_id=session)
+    assert result["httpStatus"] == 400, result
+    assert "sensitive personal information" in str(result.get("error")), result
+    # Not even the conversation was started
+    status, _ = api.call("GET", f"/sessions/{session}")
+    assert status == 404
+
+
+def test_adds_a_traveller_by_name_and_deletes_the_users_details(api, assistant, travellers_table, bookings_table,
+                                                               test_user_id, no_booking_test_bookings):
+    def held(table):
+        return table.query(KeyConditionExpression=Key("callerId").eq(test_user_id))["Items"]
+
+    _ask(api, assistant, "Add a traveller to my account: Anna Fairweather, born 1988-02-14.")
+    # The name reached the tool as given, not hidden for privacy
+    added = held(travellers_table)
+    assert [(t["firstName"], t["lastName"], t["dateOfBirth"]) for t in added] == \
+        [("Anna", "Fairweather", "1988-02-14")], added
+
+    session = uuid.uuid4().hex
+    _ask(api, assistant, "Delete all the details you hold about me.", session)
+    assert held(travellers_table), "deleted before the user confirmed"
+    _ask(api, assistant, "Yes, delete them.", session)
+    assert held(travellers_table) == [] and held(bookings_table) == []
