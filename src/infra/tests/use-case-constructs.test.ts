@@ -271,7 +271,7 @@ describe('ExampleGatewayTool', () => {
   const tool = (forSignedInUser?: boolean) => {
     const stack = new cdk.Stack(new cdk.App(), 'ToolTest', { env: TEST_ENV });
     new ExampleGatewayTool(stack, 'Tool', {
-      gatewayId: 'tools-abc123', targetName: 'my-bookings', description: 'Bookings',
+      gatewayId: 'accelerator-example-gateway-abcde12345', targetName: 'my-bookings', description: 'Bookings',
       tools: [{ name: 'get_my_bookings', description: 'The user\'s bookings',
         arguments: { status: { type: 'string', description: 'upcoming or past' } } }],
       codePath: '../services/use-cases/airline-tools', names: resourceNames({ appName: 'accelerator' }),
