@@ -326,7 +326,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "Incident switches, all off",
     });
     // AppConfig runs one deployment at a time in an environment
-    incidentSwitchesDeployment.addDependency(circuitBreakerDeployment);
+    incidentSwitchesDeployment.addResourceDependency(circuitBreakerDeployment);
 
     // ── Lambda: Circuit Breaker ──────────────────────────────────────────────
     const circuitBreakerFn = new AcceleratorFunction(this, "CircuitBreakerFn", {
