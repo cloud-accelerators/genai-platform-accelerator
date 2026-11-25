@@ -66,7 +66,7 @@ src/
   services/llm-judge/              LLM-as-Judge validation (Claude Haiku)
   services/semantic-cache/         Namespace-aware embedding cache
   services/circuit-breaker/        AppConfig feature flags
-  services/pre-validation/         Rekognition + Comprehend quality gates
+  services/pre-validation/         Comprehend language and PII checks (an image check is built but unused: requests can't carry an image yet)
   services/quality-exception/      HITL escalation writer (pure DDB write — first SFN state)
   services/hitl-review-api/        Human reviewer REST API (sends SFN task token on decision)
   services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
@@ -106,9 +106,10 @@ docs/architecture/                 Architecture overview, request and data flows
 POST /query?useCaseId=policy-assistant
   → runtime-router
       → circuit-breaker (AppConfig flags — standard + judge models, switches, budgets; never switches models itself)
-      → cost-enforcer (DynamoDB per-use-case daily token budgets)
-      → pre-validation (Rekognition + Comprehend)
-      → use-case registry lookup (DynamoDB)
+      → cost-enforcer (DynamoDB global and per-user daily token budgets)
+      → use-case registry lookup (DynamoDB) and access check (allowedGroups)
+      → pre-validation (Comprehend language and PII checks)
+      → cost-enforcer (the use case's daily token budget)
       → semantic-cache lookup (skip if multi-turn)
       → simple-rag runtime (SYNC)
           → inbound-rag (vector store kNN)

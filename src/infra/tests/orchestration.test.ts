@@ -241,6 +241,11 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(actions('accelerator-pre-validation').filter(a => a.startsWith('textract:'))).toEqual([]);
     });
 
+    test('pre-validation can make only the Comprehend calls it uses, and no image moderation until images can be sent', () => {
+      const calls = actions('accelerator-pre-validation').filter(a => /^(comprehend|rekognition):/.test(a));
+      expect(calls.sort()).toEqual(['comprehend:DetectDominantLanguage', 'comprehend:DetectPiiEntities']);
+    });
+
     test('the router can read and write AgentCore Memory', () => {
       expect(actions('accelerator-runtime-router')).toEqual(
         expect.arrayContaining(['bedrock-agentcore:RetrieveMemoryRecords', 'bedrock-agentcore:CreateEvent']));

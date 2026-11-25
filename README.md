@@ -389,7 +389,7 @@ genai-platform-accelerator/
         ├── model-lifecycle/         ← Daily check that no Bedrock model in use is being retired; emails the alert topic
         ├── oidc-authorizer/         ← JWT authorizer: REST API for OIDC, WebSocket $connect for Cognito and OIDC
         ├── pipeline-executor/       ← Sequential multi-agent chaining (pipeline runtime)
-        ├── pre-validation/          ← Rekognition + Comprehend quality gates
+        ├── pre-validation/          ← Comprehend language and PII checks before any model call
         ├── quality-exception/       ← HITL SFN first step — writes DDB review record
         ├── query-status/            ← GET /query/{requestId} polling endpoint
         ├── runtime-router/          ← Master controller — entry point for all queries
