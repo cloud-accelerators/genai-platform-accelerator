@@ -638,6 +638,8 @@ For the Gateway switching guide, see [docs/architecture/agentcore.md](architectu
 
 The optional ExampleTools stack creates an AgentCore Gateway with IAM inbound authorization and three targets: a Lambda tool, `get_office_hours`, as the target `office-hours`; a tool for the signed-in user, `get_my_staff_number`, as the target `staff-records`, which checks the platform's caller assertion ([tools that act for the signed-in user](architecture/agentcore.md#tools-that-act-for-the-signed-in-user)); and the stack's mock MCP server as the target `expenses-rates` ([below](#the-example-mcp-server-dev-and-test)). Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use `office-hours`; the caller identity checks use `staff-records`; the managed-agent and MCP checks use `expenses-rates`. Don't deploy it to production.
 
+Other stacks can add example targets to it too: the UseCases stack adds its examples' tools, such as `flight-status`, to the Gateway in `agentcoreGatewayId`, as Lambdas named `<appName>-example-tool-<target>`, which this Gateway's role may invoke (the `ExampleGatewayTool` construct, [building use cases](guides/building-use-cases.md#examplegatewaytool)). Point `agentcoreGatewayId` only at this Gateway on a deployment with the UseCases stack.
+
 It needs Foundation, and Orchestration needs its ID, so deploy it in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
 
 ```bash

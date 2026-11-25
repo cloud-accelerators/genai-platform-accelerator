@@ -489,6 +489,30 @@ Registers a `managed-agent` use case. It creates no AWS resources of its own, an
 
 Registers a pipeline: a list of use cases that run one after another, each step's answer feeding the next. It creates no AWS resources of its own. Its props and an example are in [building a `pipeline` use case](#cdk-construct-multiagentpipeline), above.
 
+### `ExampleGatewayTool`
+
+For dev and test examples only. Adds a tool Lambda as a target of the example Gateway (the ExampleTools stack's, set as `agentcoreGatewayId`) from any stack, so an example keeps its tools with its use case. It creates the Lambda, named `<appName>-example-tool-<targetName>`, which the example Gateway's role may invoke by that name, and the target, with each tool's name, description and arguments. Set `forSignedInUser: true` for tools that act for the user: the target then allows the `baggage` header, and the Lambda gets what `verified_caller()` needs to check the caller assertion ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)). The UseCases stack adds the airline example's `flight-status` target this way:
+
+```typescript
+if (config.agentcoreGatewayId) {
+  new ExampleGatewayTool(this, "FlightStatusTool", {
+    gatewayId:   config.agentcoreGatewayId,
+    targetName:  "flight-status",
+    description: "The status of a flight of the example airline",
+    tools: [{
+      name:        "get_flight_status",
+      description: "Get a flight's status, times and gate, by flight number, such as EX101",
+      arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
+      required:    ["flightNumber"],
+    }],
+    codePath: "../services/use-cases/airline-tools",
+    names, powertoolsLayer, sharedUtilsLayer: sharedUtilsLayer(this), vpc: fo.vpc, securityGroup: fo.lambdaSg,
+  });
+}
+```
+
+In production, add tools to your own Gateway, in the console, with the API or in your own CDK, and give the Gateway's role permission to invoke them.
+
 ---
 
 ### Judge, human review and cache props

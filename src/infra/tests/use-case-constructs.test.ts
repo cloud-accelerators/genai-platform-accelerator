@@ -3,7 +3,8 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Template } from 'aws-cdk-lib/assertions';
-import { ManagedAgentUseCase, MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
+import { ExampleGatewayTool, ManagedAgentUseCase, MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
+import { resourceNames } from '../lib/names';
 import { accessAttributes, listingAttributes } from '../lib/constructs/use-case-registry-entry';
 import { TEST_ENV } from './fixtures/stack-builder';
 
@@ -262,5 +263,48 @@ describe('ManagedAgentUseCase', () => {
     [['shell'], /allowedTools must be a list/],
   ])('refuses allowedTools %j', (allowedTools, message) => {
     expect(() => managed(allowedTools)).toThrow(message);
+  });
+});
+
+
+describe('ExampleGatewayTool', () => {
+  const tool = (forSignedInUser?: boolean) => {
+    const stack = new cdk.Stack(new cdk.App(), 'ToolTest', { env: TEST_ENV });
+    new ExampleGatewayTool(stack, 'Tool', {
+      gatewayId: 'tools-abc123', targetName: 'my-bookings', description: 'Bookings',
+      tools: [{ name: 'get_my_bookings', description: 'The user\'s bookings',
+        arguments: { status: { type: 'string', description: 'upcoming or past' } } }],
+      codePath: '../services/use-cases/airline-tools', names: resourceNames({ appName: 'accelerator' }),
+      powertoolsLayer: layer(stack, 'Powertools'), sharedUtilsLayer: layer(stack, 'SharedUtils'),
+      forSignedInUser,
+    });
+    return Template.fromStack(stack);
+  };
+
+  it('describes each tool\'s arguments to the Gateway', () => {
+    tool().hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {
+      TargetConfiguration: { Mcp: { Lambda: { ToolSchema: { InlinePayload: [{
+        Name: 'get_my_bookings',
+        Description: 'The user\'s bookings',
+        InputSchema: { Type: 'object', Properties: { status: { Type: 'string', Description: 'upcoming or past' } } },
+      }] } } } },
+    });
+  });
+
+  it('for the signed-in user, allows the baggage header and lets the Lambda check the caller assertion', () => {
+    const t = tool(true);
+    t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {
+      MetadataConfiguration: { AllowedRequestHeaders: ['baggage'] } });
+    t.hasResourceProperties('AWS::Lambda::Function', { FunctionName: 'accelerator-example-tool-my-bookings',
+      Environment: { Variables: { CALLER_ASSERTION_KEY: 'alias/accelerator-caller-assertion', RESOURCE_PREFIX: 'accelerator',
+        POWERTOOLS_SERVICE_NAME: 'accelerator', POWERTOOLS_METRICS_NAMESPACE: 'GenAIAccelerator',
+        POWERTOOLS_LOG_LEVEL: 'INFO', LOG_LEVEL: 'INFO' } } });
+    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).toContain('VerifyCallerAssertion');
+  });
+
+  it('otherwise, passes it nothing about the caller', () => {
+    const t = tool();
+    expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).not.toContain('MetadataConfiguration');
+    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain('VerifyCallerAssertion');
   });
 });

@@ -243,7 +243,7 @@ async-postprocessor → llm-judge (final answer, every step's chunks, the pipeli
 
 ## 4. Try the examples with the UseCases stack
 
-**What it shows:** the CDK constructs at work. The optional UseCases stack registers the use cases in the [table above](#example-use-cases) from code instead of API calls, and deploys the agent Lambda `research-assistant` runs in. It registers them all itself, so don't also register any of them by hand from sections 1–3. Set the shell variables and `ask_async` in [Before you start](#before-you-start) first.
+**What it shows:** the CDK constructs at work. The optional UseCases stack registers the use cases in the [table above](#example-use-cases) from code instead of API calls, and deploys the agent Lambda `research-assistant` runs in. It registers them all itself, so don't also register any of them by hand from sections 1–3. With `agentcoreGatewayId` set, it also adds the examples' own tools to that Gateway, as targets such as `flight-status`: set it only to the ExampleTools stack's Gateway, never to one other deployments share. Set the shell variables and `ask_async` in [Before you start](#before-you-start) first.
 
 ### Deploy
 

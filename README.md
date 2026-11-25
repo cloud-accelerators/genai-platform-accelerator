@@ -403,6 +403,7 @@ genai-platform-accelerator/
         ├── knowledge-index/         ← Moves a use case's documents when its index changes; reports indexes no use case uses, daily
         ├── use-case-registry/       ← CRUD API for registered use cases
         ├── use-cases/research-assistant/ ← Deployed Strands agent example (<appName>-strands-research-assistant Lambda)
+        ├── use-cases/airline-tools/  ← Example airline tools the UseCases stack adds to the example Gateway (<appName>-example-tool-* Lambdas)
         ├── ws-handler/              ← WebSocket $connect / $disconnect
         └── conftest.py / pytest.ini
 ```

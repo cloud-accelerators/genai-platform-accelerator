@@ -207,6 +207,30 @@ describe('AcceleratorUseCasesStack', () => {
     });
   });
 
+  describe('example tools on the example Gateway', () => {
+    const withGateway = () => build({ ...mockConfig, agentcoreGatewayId: 'tools-abc123' });
+
+    it('adds the flight-status target to the deployment\'s Gateway, with its tool Lambda named for it', () => {
+      const t = withGateway();
+      t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {
+        GatewayIdentifier: 'tools-abc123',
+        Name: 'flight-status',
+        CredentialProviderConfigurations: [{ CredentialProviderType: 'GATEWAY_IAM_ROLE' }],
+      });
+      t.hasResourceProperties('AWS::Lambda::Function', { FunctionName: 'accelerator-example-tool-flight-status' });
+      expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).toContain('get_flight_status');
+    });
+
+    it('doesn\'t pass the caller assertion to a tool that serves everyone', () => {
+      const targets = withGateway().findResources('AWS::BedrockAgentCore::GatewayTarget');
+      expect(Object.values(targets)[0].Properties.MetadataConfiguration).toBeUndefined();
+    });
+
+    it('adds no targets without a Gateway', () => {
+      template.resourceCountIs('AWS::BedrockAgentCore::GatewayTarget', 0);
+    });
+  });
+
   describe('Travel and expenses assistant (strands with an MCP server)', () => {
     const withServer = () => build({ ...mockConfig, mcpServers: [{ name: 'expenses-rates',
       url: 'https://abc.lambda-url.eu-west-1.on.aws/', headers: { 'x-api-key': { secret: 'k' } } }] });

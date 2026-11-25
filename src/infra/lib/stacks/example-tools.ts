@@ -1,5 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
+import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
@@ -7,6 +8,7 @@ import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { callerAssertionToolEnv, callerAssertionVerifyStatement } from "../caller-assertion";
+import { exampleToolFunctionArns } from "../example-gateway-tools";
 import { lambdaNetwork } from "../lambda-network";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 import { resourceNames } from "../names";
@@ -41,6 +43,10 @@ export const EXAMPLE_MCP_SERVER_NAME = "expenses-rates";
  *   `expenses-assistant` example use case and the system tests use it. The
  *   example Gateway also has it as its MCP server target `expenses-rates`, which
  *   is how managed-agent use cases get an MCP server's tools.
+ *
+ * Other stacks may add example targets to the Gateway with the
+ * `ExampleGatewayTool` construct, as the UseCases stack does: its role may
+ * invoke any Lambda named `<appName>-example-tool-*`.
  *
  * Deploy it before Orchestration, which reads both through config.
  */
@@ -124,6 +130,16 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
     });
     (staffRecordsTarget.node.defaultChild as agentcore.CfnGatewayTarget).addPropertyOverride(
       "MetadataConfiguration", { AllowedRequestHeaders: ["baggage"] });
+
+    // Other stacks add their own example tools to this Gateway, such as the
+    // UseCases stack's airline tools: Lambdas named <appName>-example-tool-<target>.
+    // Allowing the role to invoke those by name lets them add a target with no
+    // reference to this stack, whichever stack is deployed first.
+    gateway.role.addToPrincipalPolicy(new iam.PolicyStatement({
+      sid: "InvokeOtherStacksExampleTools",
+      actions: ["lambda:InvokeFunction"],
+      resources: exampleToolFunctionArns(this, names),
+    }));
 
     this.gatewayId = gateway.gatewayId;
 
