@@ -203,10 +203,24 @@ describe('AcceleratorOrchestrationStack', () => {
     };
     const actions = (functionName: string) => statementsFor(functionName).flatMap(s => ([] as string[]).concat(s.Action));
 
-    test.each(['accelerator-runtime-simple-rag'])(
-      '%s can apply the guardrail its Bedrock calls carry', (fn) => {
-        expect(actions(fn)).toContain('bedrock:ApplyGuardrail');
+    // Any of the account's guardrails, since a use case can name its own
+    const guardrailResources = (statements: { Action: string | string[]; Resource?: unknown }[]) =>
+      JSON.stringify(statements.filter(st => ([] as string[]).concat(st.Action).includes('bedrock:ApplyGuardrail'))
+        .map(st => st.Resource));
+
+    test.each(['accelerator-runtime-simple-rag', 'accelerator-runtime-strands'])(
+      "%s can apply the deployment's guardrail or a use case's own", (fn) => {
+        expect(guardrailResources(statementsFor(fn as string) as never)).toContain(':guardrail/*');
       });
+
+    test("the AgentCore container can apply the deployment's guardrail or a use case's own", () => {
+      const roles = template.findResources('AWS::IAM::Role', { Properties: { RoleName: 'accelerator-agentcore-execution' } });
+      const roleId = Object.keys(roles)[0];
+      const statements = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes(roleId))
+        .flatMap(p => p.Properties.PolicyDocument.Statement);
+      expect(guardrailResources(statements)).toContain(':guardrail/*');
+    });
 
     test('the review API can write corrections to the feedback bucket', () => {
       expect(actions('accelerator-hitl-review-api')).toEqual(expect.arrayContaining(['s3:PutObject']));

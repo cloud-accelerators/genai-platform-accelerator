@@ -25,9 +25,27 @@ Every passenger is given a seat at booking. Changing it through the Example Air 
 
 BOOKING AND CANCELLING
 
-Flights can be booked through the Example Air assistant or the website, on a Standard or Flex fare. The assistant tells you the flight, date, fare, price and seat, and books only once you've confirmed. Each passenger can hold at most 4 bookings at a time, and one booking per flight.
+Flights can be booked through the Example Air assistant or the website, on a Standard or Flex fare, for you and the other travellers on your account. The assistant tells you the flight, date, fare, each traveller with their price and the total, and books only once you've confirmed. An account can hold at most 4 bookings at a time, and one booking per flight.
 A booking can be cancelled through the assistant up to 3 hours before departure, once you've confirmed which one. A Flex fare is refunded in full; a Standard fare is refunded less a fee of £38 per flight.
 In this example no payment is taken and nothing is refunded: fares are only shown.
+
+TRAVELLERS AND AGES
+
+Each traveller is booked by their name as it appears on their passport, and their date of birth, which sets their age group on the day they fly.
+Adults are 16 or over. Every booking needs at least one adult.
+Children are 2 to 15, have a seat of their own and pay 75% of the adult fare.
+Infants are under 2, travel on an adult's lap with no seat of their own, and pay £25 per flight. Each adult can take one infant.
+An account can hold up to 6 travellers. Add one through the assistant with their name and date of birth.
+
+PASSPORTS AND ADVANCE PASSENGER INFORMATION
+
+Every passenger needs a valid passport to fly. Border authorities require each passenger's passport details, nationality and date of birth before departure (advance passenger information). Add them at online check-in on the Example Air website, at least 75 minutes before departure.
+For your security, Example Air never asks for passport numbers, or card or bank details, in the assistant. Don't share them there: a message that has one is refused before it's stored.
+
+YOUR PERSONAL DATA
+
+Example Air keeps only what a booking needs: each traveller's name and date of birth, yours included once you give them to the assistant, and your bookings. In this example they're kept for 30 days after your last change.
+Ask the assistant to delete your details at any time. It confirms first, then deletes your bookings and the travellers you've added.
 
 CHANGING A FLIGHT
 

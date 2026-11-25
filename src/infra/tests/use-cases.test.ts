@@ -237,24 +237,57 @@ describe('AcceleratorUseCasesStack', () => {
       });
       const schema = JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget', {
         Properties: { Name: 'my-bookings' } }));
-      for (const tool of ['get_my_bookings', 'get_booking', 'change_seat', 'book_flight', 'cancel_booking']) expect(schema).toContain(tool);
+      for (const tool of ['get_my_bookings', 'get_booking', 'change_seat', 'book_flight', 'cancel_booking',
+        'get_my_travellers', 'add_traveller', 'remove_traveller', 'update_my_details', 'delete_my_details',
+      ]) expect(schema).toContain(tool);
+      // No tool takes passport details
+      expect(schema.toLowerCase()).not.toMatch(/passportnumber|passport_number|nationality/);
       t.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-example-tool-my-bookings',
         Environment: { Variables: Match.objectLike({
           CALLER_ASSERTION_KEY: 'alias/accelerator-caller-assertion',
-          BOOKINGS_TABLE: Match.anyValue() }) },
+          BOOKINGS_TABLE: Match.anyValue(), TRAVELLERS_TABLE: Match.anyValue() }) },
       });
     });
 
-    it('keeps seat changes, bookings and cancellations for 30 days in a table of the example\'s own, deleted with the stack', () => {
+    it('keeps bookings and travellers for 30 days in tables of the example\'s own, deleted with the stack', () => {
       const t = withGateway();
-      t.hasResourceProperties('AWS::DynamoDB::Table', {
-        TableName: 'accelerator-example-airline-bookings',
-        KeySchema: [{ AttributeName: 'callerId', KeyType: 'HASH' }, { AttributeName: 'bookingReference', KeyType: 'RANGE' }],
-        TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
-      });
-      const tables = t.findResources('AWS::DynamoDB::Table');
-      expect(Object.values(tables)[0].DeletionPolicy).toBe('Delete');
+      for (const [name, sortKey] of [['bookings', 'bookingReference'], ['travellers', 'travellerId']]) {
+        t.hasResourceProperties('AWS::DynamoDB::Table', {
+          TableName: `accelerator-example-airline-${name}`,
+          KeySchema: [{ AttributeName: 'callerId', KeyType: 'HASH' }, { AttributeName: sortKey, KeyType: 'RANGE' }],
+          TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+        });
+      }
+      const tables = Object.values(t.findResources('AWS::DynamoDB::Table'));
+      expect(tables).toHaveLength(2);
+      for (const table of tables) expect(table.DeletionPolicy).toBe('Delete');
+    });
+
+    it('gives the airline assistants a guardrail that lets names through and blocks passport and card details', () => {
+      const t = withGateway();
+      const guardrails = t.findResources('AWS::Bedrock::Guardrail');
+      expect(Object.values(guardrails)).toHaveLength(1);
+      const [id, guardrail] = Object.entries(guardrails)[0];
+      const policy = guardrail.Properties.SensitiveInformationPolicyConfig;
+      const actions = Object.fromEntries(policy.PiiEntitiesConfig.map((e: { Type: string; Action: string }) => [e.Type, e.Action]));
+      expect(actions).toMatchObject({ US_PASSPORT_NUMBER: 'BLOCK', CREDIT_DEBIT_CARD_NUMBER: 'BLOCK',
+        EMAIL: 'ANONYMIZE', PHONE: 'ANONYMIZE' });
+      expect(actions.NAME).toBeUndefined();
+      const pattern = new RegExp(policy.RegexesConfig[0].Pattern);
+      expect(pattern.test('My passport number is 548213907')).toBe(true);
+      expect(pattern.test('Passport: GBR 548213907')).toBe(true);
+      expect(pattern.test('"passportOnFile": true, "passportEndsWith": "907"')).toBe(false);
+      expect(pattern.test('Passport details are added at online check-in')).toBe(false);
+      expect(JSON.stringify(guardrail.Properties.ContentPolicyConfig)).toContain('PROMPT_ATTACK');
+      // Both assistants use it
+      const creates = Object.entries(t.findResources('Custom::AcceleratorUseCaseRegistry'))
+        .filter(([rid]) => rid.startsWith('AirlineAssistant')).map(([, r]) => JSON.stringify(r.Properties.Create));
+      expect(creates).toHaveLength(2);
+      for (const create of creates) {
+        expect(create).toMatch(/guardrailId/);
+        expect(create).toContain(JSON.stringify({ 'Fn::GetAtt': [id, 'GuardrailId'] }));
+      }
     });
 
     it('registers the airline assistant twice, as a strands agent and a managed agent, with both tools', () => {
@@ -274,6 +307,7 @@ describe('AcceleratorUseCasesStack', () => {
     it('adds no targets, table or airline use cases without a Gateway', () => {
       template.resourceCountIs('AWS::BedrockAgentCore::GatewayTarget', 0);
       template.resourceCountIs('AWS::DynamoDB::Table', 0);
+      template.resourceCountIs('AWS::Bedrock::Guardrail', 0);
       expect(Object.keys(template.findResources('Custom::AcceleratorUseCaseRegistry'))
         .filter(id => id.startsWith('AirlineAssistant'))).toEqual([]);
     });
