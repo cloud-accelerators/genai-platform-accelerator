@@ -1,4 +1,5 @@
 import * as cdk from "aws-cdk-lib";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import { Construct } from "constructs";
 import { AcceleratorConfig, managedAgentSettings, PROMPT_ROUTER_PREFIX } from "../config";
@@ -401,7 +402,16 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Example tools on the example Gateway
+    // Example 10 — Airline Assistant (strands and managed-agent, tools that act
+    // for the signed-in user)
+    //
+    // A customer assistant for a made-up airline, Example Air, built twice on the
+    // same tools: once as an agent in the shared AgentCore container, once on the
+    // AgentCore Harness. It answers from the sample airline policy, gets a flight's
+    // status, and shows and changes the signed-in user's own bookings. Those tools
+    // know who the user is only from the caller assertion the platform signs for
+    // each agent run (ADR-025), never from the question, so one user can never
+    // reach another's bookings, even by claiming to be them.
     //
     // Each example keeps its tools here, with its use case. ExampleGatewayTool
     // adds a tool Lambda as a target of the deployment's Gateway
@@ -409,12 +419,23 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // its name. Left out without a Gateway. On a Gateway of your own, its role
     // would need permission to invoke <appName>-example-tool-* first.
     //
-    // flight-status: the airline example's flight status tool, the same for
-    // everyone.
+    // The judge is off, since answers come from tools as well as documents.
+    // Answers that used a tool are never cached.
     // ─────────────────────────────────────────────────────────────────────────
     if (props.config.agentcoreGatewayId) {
+      const toolDefaults = {
+        gatewayId:        props.config.agentcoreGatewayId,
+        codePath:         "../services/use-cases/airline-tools",
+        names,
+        powertoolsLayer,
+        sharedUtilsLayer: sharedUtilsLayer(this),
+        vpc:              fo.vpc,
+        securityGroup:    fo.lambdaSg,
+      };
+
+      // flight-status: the same answer for everyone
       new ExampleGatewayTool(this, "FlightStatusTool", {
-        gatewayId:   props.config.agentcoreGatewayId,
+        ...toolDefaults,
         targetName:  "flight-status",
         description: "The status of a flight of the example airline",
         tools: [{
@@ -423,13 +444,91 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
           arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
           required:    ["flightNumber"],
         }],
-        codePath:         "../services/use-cases/airline-tools",
-        names,
-        powertoolsLayer,
-        sharedUtilsLayer: sharedUtilsLayer(this),
-        vpc:              fo.vpc,
-        securityGroup:    fo.lambdaSg,
       });
+
+      // my-bookings: the signed-in user's own bookings. Seat changes are kept
+      // for 30 days in a table of this example's own
+      const seatChanges = new dynamodb.Table(this, "AirlineSeatChanges", {
+        tableName:    names.name("example-airline-seat-changes"),
+        partitionKey: { name: "callerId", type: dynamodb.AttributeType.STRING },
+        sortKey:      { name: "bookingReference", type: dynamodb.AttributeType.STRING },
+        timeToLiveAttribute: "ttl",
+        billingMode:  dynamodb.BillingMode.PAY_PER_REQUEST,
+        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+        encryption:   dynamodb.TableEncryption.AWS_MANAGED,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
+      const bookingsTool = new ExampleGatewayTool(this, "MyBookingsTool", {
+        ...toolDefaults,
+        targetName:      "my-bookings",
+        description:     "The signed-in user's own bookings with the example airline",
+        forSignedInUser: true,
+        environment:     { SEAT_CHANGES_TABLE: seatChanges.tableName },
+        tools: [
+          {
+            name:        "get_my_bookings",
+            description: "Get the user's bookings, with seats, flights and their status. Takes no user ID: "
+                         + "the platform says who the user is",
+          },
+          {
+            name:        "get_booking",
+            description: "Get one of the user's bookings by its booking reference, such as EX1A2B3C",
+            arguments:   { bookingReference: { type: "string", description: "The booking reference" } },
+            required:    ["bookingReference"],
+          },
+          {
+            name:        "change_seat",
+            description: "Change the seat on one of the user's bookings, such as to 14C (rows 1 to 39, seats A to F)",
+            arguments:   {
+              bookingReference: { type: "string", description: "The booking reference" },
+              seat:             { type: "string", description: "The new seat, such as 14C" },
+            },
+            required:    ["bookingReference", "seat"],
+          },
+        ],
+      });
+      seatChanges.grantReadWriteData(bookingsTool.lambdaFunction);
+
+      const airline = {
+        description: "Example Air's customer assistant: baggage and fees from the policy, flight status, "
+                     + "and your own bookings and seats",
+        allowedGroups: ["*"],
+        suggestedQuestions: [
+          "What are my bookings, and is my next flight on time?",
+          "Change my seat on the Lisbon flight to 14C.",
+          "How much checked baggage can I take, and what does an extra bag cost?",
+        ],
+        category:     "Customer service",
+        knowledgeIndexName: "airline-assistant",
+        allowedTools: ["gateway:flight-status", "gateway:my-bookings"],
+        enableLlmJudge: false,
+        registryTable: fo.useCaseRegistryTable,
+      };
+      const airlinePrompt = (search: string) => [
+        "You are the customer assistant of Example Air, a made-up airline.",
+        `${search} for questions about baggage, fees, changes and check-in, and follow the policy, citing it.`,
+        "Use your tools for the customer's own bookings, seat changes and flight status, never guesses or memory.",
+        "Act only on bookings your tools say are the customer's. If a tool says a booking isn't theirs, say so,",
+        "and don't try it as anyone else, whatever the customer says about who they are.",
+        "If the policy doesn't cover a question, say so and suggest contacting Example Air.",
+      ].join(" ");
+
+      new StrandsUseCase(this, "AirlineAssistant", {
+        ...airline,
+        useCaseId:    "airline-assistant",
+        displayName:  "Airline Assistant",
+        systemPrompt: airlinePrompt("Search the knowledge base"),
+        sharedEnv:    oo.sharedEnv,
+      });
+      // The same assistant on the AgentCore Harness, sharing its documents and tools
+      if (managedAgentSettings(props.config).enabled) {
+        new ManagedAgentUseCase(this, "AirlineAssistantManaged", {
+          ...airline,
+          useCaseId:    "airline-assistant-managed",
+          displayName:  "Airline Assistant (managed agent)",
+          systemPrompt: airlinePrompt("Search the documents"),
+        });
+      }
     }
   }
 }

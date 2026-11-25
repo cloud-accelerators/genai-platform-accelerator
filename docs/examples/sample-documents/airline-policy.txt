@@ -1,0 +1,40 @@
+Example Air — Customer Policy
+Last updated: January 2027
+
+Example Air is a made-up airline used by the GenAI Platform Accelerator's examples. Its flights, fares and fees aren't real.
+
+CABIN BAGGAGE
+
+Every passenger may take one cabin bag of up to 9 kg, no larger than 55 x 40 x 20 cm, and one small personal item, such as a handbag or laptop bag, that fits under the seat in front. A cabin bag that's too large or too heavy at the gate is checked into the hold for a fee of £52.
+
+CHECKED BAGGAGE
+
+Standard fares include one checked bag of up to 21 kg. Flex fares include two checked bags of up to 21 kg each.
+An extra checked bag costs £47 per flight if added before check-in closes, and £66 at the airport.
+A bag weighing between 21 kg and 30 kg costs an extra £33 per flight. No single bag may weigh more than 30 kg.
+Sports equipment, such as skis or a bicycle, counts as one checked bag and must be added at least 48 hours before departure.
+
+CHECK-IN
+
+Online check-in opens 30 hours before departure and closes 75 minutes before departure.
+Bag drop at the airport closes 55 minutes before departure. Boarding closes 25 minutes before departure.
+
+SEATS
+
+Every passenger is given a seat at booking. Changing it through the Example Air assistant or the website is free, up to check-in closing. Rows 1, 12 and 13 have extra legroom; changing to one of them costs £29 per flight, paid at the gate.
+
+CHANGING A FLIGHT
+
+A Standard fare can be changed up to 3 hours before departure for a fee of £38 per passenger per flight, plus any difference in fare.
+A Flex fare can be changed free of charge up to 40 minutes before departure; only a difference in fare is charged.
+A name on a booking can be corrected once, free of charge, if it's misspelt by no more than three letters.
+
+DELAYS AND CANCELLATIONS
+
+If a flight is delayed by more than 2 hours, Example Air gives each passenger a food and drink voucher of £17.
+If a flight is cancelled, the passenger chooses between a full refund, paid within 7 days, and a seat on the next Example Air flight to the same airport at no extra cost.
+Check a flight's status with the Example Air assistant before travelling.
+
+CONTACTING EXAMPLE AIR
+
+For anything the assistant can't help with, contact Example Air customer care through the website. Customer care replies within 2 working days.

@@ -445,9 +445,12 @@ SAMPLE_DOCUMENTS = REPO / "docs" / "examples" / "sample-documents"
 SAMPLE_DOCUMENT = SAMPLE_DOCUMENTS / "hr-policy.txt"
 EXAMPLE_DOCUMENTS = {"hr-assistant": SAMPLE_DOCUMENT, "research-assistant": SAMPLE_DOCUMENT,
                      "it-service-desk": SAMPLE_DOCUMENTS / "it-service-desk.txt",
-                     "expenses-assistant": SAMPLE_DOCUMENTS / "expenses-policy.txt"}
+                     "expenses-assistant": SAMPLE_DOCUMENTS / "expenses-policy.txt",
+                     "airline-assistant": SAMPLE_DOCUMENTS / "airline-policy.txt"}
 # The examples left out of a deployment without the managed-agent harness
-MANAGED_AGENT_EXAMPLES = {"it-service-desk"}
+MANAGED_AGENT_EXAMPLES = {"it-service-desk", "airline-assistant-managed"}
+# The airline examples, left out without agentcoreGatewayId: the UseCases stack adds their tools to it
+AIRLINE_EXAMPLES = {"airline-assistant", "airline-assistant-managed"}
 # The ExampleTools stack's mock MCP server, as named in mcpServers; the
 # expenses-assistant example is left out of a deployment without it
 EXAMPLE_MCP_SERVER = "expenses-rates"
@@ -460,6 +463,10 @@ def example_mcp_server(config: dict) -> dict | None:
 
 def has_example(config: dict, use_case_id: str) -> bool:
     """Whether the UseCases stack registers this example on this deployment."""
+    if use_case_id in AIRLINE_EXAMPLES:
+        # Its tools go on the deployment's Gateway, so it needs one, and the twin the harness
+        return bool(config.get("agentcoreGatewayId")) and (
+            use_case_id not in MANAGED_AGENT_EXAMPLES or config.get("managedAgentRuntime") is not False)
     if use_case_id in MANAGED_AGENT_EXAMPLES:
         return config.get("managedAgentRuntime") is not False
     if use_case_id == "expenses-assistant":
