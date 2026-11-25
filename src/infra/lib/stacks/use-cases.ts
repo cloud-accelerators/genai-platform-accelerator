@@ -550,6 +550,17 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
             required:    ["travellerId"],
           },
           {
+            name:        "update_my_details",
+            description: "Set the user's own name, as on their passport, and date of birth, in place of the "
+                         + "made-up ones the account starts with. Takes no passport details",
+            arguments:   {
+              firstName:   { type: "string", description: "The user's first name, as on their passport" },
+              lastName:    { type: "string", description: "The user's last name, as on their passport" },
+              dateOfBirth: { type: "string", description: "The user's date of birth, as YYYY-MM-DD" },
+            },
+            required:    ["firstName", "lastName", "dateOfBirth"],
+          },
+          {
             name:        "delete_my_details",
             description: "Delete everything Example Air holds about the user: their bookings, changes and "
                          + "travellers. Only after the user has confirmed",
@@ -635,7 +646,10 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         "to confirm. Do it only once they've said yes to that.",
         "Never ask for, repeat or keep passport numbers or payment details. Passport details are added at",
         "online check-in on the Example Air website: say so whenever a booking needs them.",
-        "Add a traveller, or change a seat, as soon as the customer asks, without asking again. A seat change is",
+        "The account starts with a made-up name for the customer; if they give their own name and date of",
+        "birth, save them with update_my_details.",
+        "Add a traveller, update the customer's details, or change a seat, as soon as the customer asks,",
+        "without asking again. A seat change is",
         "free and can be changed back,",
         "unless it's in row 1, 12 or 13: those cost extra, so say so and ask first.",
         "No payment is taken or refunded in this example: say so when you give a price.",

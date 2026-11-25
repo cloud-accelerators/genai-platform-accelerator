@@ -20,11 +20,14 @@ are deliberately unusual, so an answer that has them can only have come from her
   - `cancel_booking(bookingReference)`
   - `get_my_travellers()`, `add_traveller(firstName, lastName, dateOfBirth)`,
     `remove_traveller(travellerId)`
+  - `update_my_details(firstName, lastName, dateOfBirth)`
   - `delete_my_details()`
 
 Each user starts with two travellers on their account (them and a child) and
 two bookings, made up from their ID, so there's nothing to set up and a test
-can work out anyone's. Everything a user changes is kept for 30 days: seat
+can work out anyone's. The platform doesn't tell the tools the user's real
+name, so the user can give their own with update_my_details(), which replaces
+the made-up one until they delete their details. Everything a user changes is kept for 30 days: seat
 changes, bookings and cancellations in the bookings table (BOOKINGS_TABLE),
 travellers they add in the travellers table (TRAVELLERS_TABLE).
 
@@ -163,9 +166,20 @@ def starting_travellers(caller_id: str) -> list[dict]:
 
 
 def _travellers(caller_id: str) -> list[dict]:
-    """A caller's travellers: the starting two, then any they've added, oldest first."""
-    added = sorted(_caller_items(_travellers_table(), caller_id), key=lambda t: int(t.get("addedAt", 0)))
-    return starting_travellers(caller_id) + [
+    """A caller's travellers: the starting two, then any they've added, oldest first.
+
+    The account holder has the details they gave with update_my_details, if they did.
+    """
+    starting = starting_travellers(caller_id)
+    holder = starting[0]
+    saved = _caller_items(_travellers_table(), caller_id)
+    own = next((t for t in saved if t["travellerId"] == holder["travellerId"]), None)
+    if own:
+        # Their real details: the made-up passport on file was for the made-up name
+        holder = {"travellerId": holder["travellerId"], "accountHolder": True, "firstName": own["firstName"],
+                  "lastName": own["lastName"], "dateOfBirth": own["dateOfBirth"]}
+    added = sorted((t for t in saved if t is not own), key=lambda t: int(t.get("addedAt", 0)))
+    return [holder, starting[1]] + [
         {"travellerId": t["travellerId"], "accountHolder": False, "firstName": t["firstName"],
          "lastName": t["lastName"], "dateOfBirth": t["dateOfBirth"]} for t in added]
 
@@ -200,20 +214,46 @@ def _get_my_travellers(caller_id: str) -> dict:
     return {"travellers": [_shown(t, today) for t in _travellers(caller_id)], "note": PASSPORT_AT_CHECK_IN}
 
 
-def _add_traveller(caller_id: str, event: dict) -> dict:
+def _name_and_birth(event: dict) -> tuple[str, str, str, dict | None]:
+    """First name, last name and date of birth from the arguments, or an error."""
     first = " ".join(str((event or {}).get("firstName") or "").split())
     last = " ".join(str((event or {}).get("lastName") or "").split())
     for name in (first, last):
         if not NAME.match(name):
-            return {"error": f"{name or '(none given)'} isn't a name I can add: use the traveller's first and "
-                             "last names as on their passport, in letters."}
+            return first, last, "", {"error": f"{name or '(none given)'} isn't a name I can use: give the "
+                                              "first and last names as on the passport, in letters."}
     born = str((event or {}).get("dateOfBirth") or "").strip()
     try:
         born_on = date.fromisoformat(born)
     except ValueError:
-        return {"error": f"{born or '(none given)'} isn't a date of birth: give it as YYYY-MM-DD."}
+        return first, last, born, {"error": f"{born or '(none given)'} isn't a date of birth: give it as YYYY-MM-DD."}
     if born_on > date.today() or born_on.year < date.today().year - 120:
-        return {"error": f"{born} can't be a date of birth."}
+        return first, last, born, {"error": f"{born} can't be a date of birth."}
+    return first, last, born, None
+
+
+def _update_my_details(caller_id: str, event: dict) -> dict:
+    """Replaces the account holder's made-up name and date of birth with the ones the user gives."""
+    first, last, born, problem = _name_and_birth(event)
+    if problem:
+        return problem
+    if age_group(born, date.today().isoformat()) != ADULT:
+        return {"error": "The account holder must be 16 or over."}
+    holder_id = starting_travellers(caller_id)[0]["travellerId"]
+    _travellers_table().put_item(Item={
+        "callerId": caller_id, "travellerId": holder_id, "firstName": first, "lastName": last,
+        "dateOfBirth": born, "addedAt": 0, **_expiry()})
+    metrics.add_metric("ExampleAirlineDetailsUpdated", MetricUnit.Count, 1)
+    holder = {"travellerId": holder_id, "accountHolder": True, "firstName": first, "lastName": last,
+              "dateOfBirth": born}
+    return {**_shown(holder, date.today().isoformat()), "status": "Your details updated",
+            "note": f"Your bookings now show this name. {PASSPORT_AT_CHECK_IN}"}
+
+
+def _add_traveller(caller_id: str, event: dict) -> dict:
+    first, last, born, problem = _name_and_birth(event)
+    if problem:
+        return problem
     travellers = _travellers(caller_id)
     for traveller in travellers:
         if (traveller["firstName"].lower(), traveller["lastName"].lower(), traveller["dateOfBirth"]) == \
@@ -264,8 +304,9 @@ def _delete_my_details(caller_id: str) -> dict:
         deleted[name] = len(items)
     metrics.add_metric("ExampleAirlineDetailsDeleted", MetricUnit.Count, 1)
     return {"status": "Details deleted", "deleted": deleted,
-            "note": "Everything you added or changed is gone. The two travellers and two bookings this example "
-                    "starts every account with are made up from your account, so they show again."}
+            "note": "Everything you added or changed is gone, your own name and date of birth too. The two "
+                    "travellers and two bookings this example starts every account with are made up from your "
+                    "account, so they show again."}
 
 
 # ── Bookings ──────────────────────────────────────────────────────────────────
@@ -504,7 +545,7 @@ def _tool_name(context: LambdaContext) -> str:
 
 
 USER_TOOLS = ("get_my_bookings", "get_booking", "change_seat", "book_flight", "cancel_booking",
-              "get_my_travellers", "add_traveller", "remove_traveller", "delete_my_details")
+              "get_my_travellers", "add_traveller", "remove_traveller", "update_my_details", "delete_my_details")
 
 
 def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
@@ -521,7 +562,8 @@ def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
         booking, problem = _own_booking(caller_id, event)
         return problem or booking or {}
     tools = {"change_seat": _change_seat, "book_flight": _book_flight, "cancel_booking": _cancel_booking,
-             "add_traveller": _add_traveller, "remove_traveller": _remove_traveller}
+             "add_traveller": _add_traveller, "remove_traveller": _remove_traveller,
+             "update_my_details": _update_my_details}
     if tool in tools:
         return tools[tool](caller_id, event)
     if tool == "get_my_travellers":

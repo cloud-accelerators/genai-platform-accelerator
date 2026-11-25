@@ -48,6 +48,11 @@ def booking_reference(caller_id: str, flight: str) -> str:
     return "EX" + _digest(caller_id, flight)[:6].upper()
 
 
+def holder_id(caller_id: str) -> str:
+    """The ID of the account holder's traveller (starting_travellers() in airline-tools)."""
+    return "TR" + _digest(caller_id, "holder")[:4].upper()
+
+
 def starting_child(caller_id: str) -> tuple[str, str]:
     """The ID and first name of the child each account starts with (starting_travellers() in airline-tools)."""
     return ("TR" + _digest(caller_id, "child")[:4].upper(),
@@ -207,3 +212,11 @@ def test_adds_a_traveller_by_name_and_deletes_the_users_details(api, assistant, 
     assert held(travellers_table), "deleted before the user confirmed"
     _ask(api, assistant, "Yes, delete them.", session)
     assert held(travellers_table) == [] and held(bookings_table) == []
+
+
+def test_the_user_can_give_their_own_name(api, assistant, travellers_table, test_user_id, no_booking_test_bookings):
+    _ask(api, assistant, "My name is actually Robin Fairweather, born 1979-08-23. Please put that on my account.")
+    item = travellers_table.get_item(Key={"callerId": test_user_id, "travellerId": holder_id(test_user_id)})
+    assert (item.get("Item") or {}).get("lastName") == "Fairweather", item
+    # A new conversation, so the name can only come from the tools
+    assert "Fairweather" in _ask(api, assistant, "Whose name is on my booking for flight EX101?")

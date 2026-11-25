@@ -44,7 +44,7 @@ For your security, Example Air never asks for passport numbers, or card or bank 
 
 YOUR PERSONAL DATA
 
-Example Air keeps only what a booking needs: each traveller's name and date of birth, and your bookings. In this example they're kept for 30 days after your last change.
+Example Air keeps only what a booking needs: each traveller's name and date of birth, yours included once you give them to the assistant, and your bookings. In this example they're kept for 30 days after your last change.
 Ask the assistant to delete your details at any time. It confirms first, then deletes your bookings and the travellers you've added.
 
 CHANGING A FLIGHT
