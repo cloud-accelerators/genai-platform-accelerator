@@ -103,7 +103,7 @@ docs/architecture/                 Architecture overview, request and data flows
 ## How a request flows
 
 ```
-POST /query?useCaseId=hr-assistant
+POST /query?useCaseId=policy-assistant
   → runtime-router
       → circuit-breaker (AppConfig flags — standard + judge models, switches, budgets; never switches models itself)
       → cost-enforcer (DynamoDB per-use-case daily token budgets)
@@ -324,6 +324,6 @@ python src/scripts/seed_knowledge_base.py \
 ```bash
 aws lambda invoke \
   --function-name ${APP}-runtime-router \
-  --payload '{"body":"{\"query\":\"test\",\"useCaseId\":\"hr-assistant\"}","requestContext":{"authorizer":{"claims":{"sub":"test-user"}}}}' \
+  --payload '{"body":"{\"query\":\"test\",\"useCaseId\":\"policy-assistant\"}","requestContext":{"authorizer":{"claims":{"sub":"test-user"}}}}' \
   response.json && cat response.json
 ```

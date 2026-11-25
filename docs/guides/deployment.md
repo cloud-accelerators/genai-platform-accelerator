@@ -91,7 +91,7 @@ Each `npx cdk deploy` runs these steps itself:
 2. **Builds the stacks' templates**, one per stack, describing every resource.
 3. **Packages the code.** Each Lambda's code becomes a zip; those with extra Python packages are built in Docker, so the packages match Lambda's environment. The Strands agent becomes a container image, built in Docker for ARM64 and tagged with a hash of its contents.
 4. **Uploads the packages** to the CDK bootstrap bucket and image repository, skipping any that are already there.
-5. **Asks CloudFormation to create or update each stack**, in dependency order, and waits for it. Resources that need code to set up, such as the example use cases' registry entries, run during this step.
+5. **Asks CloudFormation to create or update each stack**, in dependency order, and waits for it. Resources that need code to set up, such as registry entries a stack writes, run during this step.
 
 Things you change through the deploy: infrastructure, Lambda and agent code, and the settings in `env.dev.json`. Things you change without a deploy: use cases (registered through the `/registry` API), their documents (uploaded to S3), and the daily budgets and feature flags in AppConfig. A deploy that changes any of those AppConfig settings in `env.dev.json` writes them all back to AppConfig, undoing changes made there ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)).
 
@@ -107,7 +107,7 @@ The platform is five stacks, each depending on the one before it: Foundation, Se
 
 Three more stacks are examples, for dev and test only:
 
-- **ExampleTools** creates an example AgentCore Gateway and a mock MCP server, which is also one of the Gateway's targets ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test), [the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)).
+- **ExampleTools** creates an example AgentCore Gateway and a mock MCP server, which is also one of the Gateway's targets ([the example Gateway](../examples/README.md#the-example-gateway), [the example MCP server](../examples/README.md#the-example-mcp-server)).
 - **ExampleFrontends** gives the [example frontends](example-frontends.md) their own Cognito app client on the platform's user pool, with their local addresses as its callback URLs. It's only part of the app in the `cognito` auth mode.
 - **UseCases** registers the example use cases ([example use cases](../examples/README.md)).
 
@@ -189,13 +189,13 @@ Until someone is in an administrator group, no one can register or change use ca
 
 ### The golden dataset
 
-The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. The dataset belongs to the use case, not its index: use cases sharing an index each need their own, and a dataset stays put when its use case moves to another index, so check it still fits ([changing a use case's index](building-use-cases.md#knowledge-indexes)). A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters, from the admin console (the use case's Documents screen, Golden dataset) or as below; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for you, and a teardown deletes them with the knowledge bucket. To try it, the sample has questions for the example `hr-assistant` use case:
+The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. The dataset belongs to the use case, not its index: use cases sharing an index each need their own, and a dataset stays put when its use case moves to another index, so check it still fits ([changing a use case's index](building-use-cases.md#knowledge-indexes)). A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters, from the admin console (the use case's Documents screen, Golden dataset) or as below; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for you, and a teardown deletes them with the knowledge bucket. For a use case `policy-assistant`:
 
 ```bash
-aws s3 cp src/eval/hr-assistant/golden-dataset.jsonl s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/hr-assistant/golden-dataset.jsonl --region ${REGION}
+aws s3 cp ./golden-dataset.jsonl s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl --region ${REGION}
 ```
 
-The sample's questions are about the example HR policy. For your own use cases, write questions about their documents; the `/golden-dataset` skill in Claude Code walks through writing one. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds.
+Write its questions about the use case's documents; the `/golden-dataset` skill in Claude Code walks through writing one, and the [example use cases](../examples/README.md) include a sample to try. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds.
 
 ### Check the deployment
 

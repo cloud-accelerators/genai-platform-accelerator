@@ -119,7 +119,7 @@ Expected output (with `evaluationMode` = `ragas`):
 ```json
 {
   "status": "completed",
-  "useCaseId": "hr-assistant",
+  "useCaseId": "policy-assistant",
   "evalMode": "ragas",
   "datasetSize": 20,
   "model": "eu.anthropic.claude-sonnet-4-6",

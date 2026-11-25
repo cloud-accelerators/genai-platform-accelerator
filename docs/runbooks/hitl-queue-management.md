@@ -150,7 +150,7 @@ Turning human review off doesn't hold answers back: answers the judge scores bel
 **For maintenance on one use case's documents** (judge scores will be low until it's finished), turn it off for that use case only, so every other use case keeps its review:
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/hr-assistant \
+curl -X PUT https://{API_ENDPOINT}/registry/policy-assistant \
   -H "Authorization: Bearer {TOKEN}" -H "Content-Type: application/json" \
   -d '{"enableHitlEscalation": false}'
 ```

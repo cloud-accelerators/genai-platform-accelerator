@@ -42,7 +42,7 @@ View specific cached entries for a use case:
 aws dynamodb scan \
   --table-name ${APP}-semantic-cache \
   --filter-expression "useCaseId = :uid" \
-  --expression-attribute-values '{":uid": {"S": "hr-assistant"}}' \
+  --expression-attribute-values '{":uid": {"S": "policy-assistant"}}' \
   --projection-expression "cacheKey, #q, cachedAt" \
   --expression-attribute-names '{"#q": "query"}'
 ```
@@ -54,7 +54,7 @@ aws dynamodb scan \
 There is no single-command namespace clear — DynamoDB requires deleting items individually. Use this script:
 
 ```bash
-USE_CASE_ID="hr-assistant"
+USE_CASE_ID="policy-assistant"
 TABLE="${APP}-semantic-cache"
 
 # Get all cache keys for the use case
@@ -112,7 +112,7 @@ The circuit breaker Lambda picks this up within 15 seconds. Re-enable once the k
 Alternatively, disable for a specific use case via the registry (no AppConfig change needed):
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/hr-assistant \
+curl -X PUT https://{API_ENDPOINT}/registry/policy-assistant \
   -H "Authorization: Bearer {TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"enableSemanticCache": false}'

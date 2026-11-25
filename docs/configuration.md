@@ -285,7 +285,7 @@ The Lambdas use the caller's identity for per-user token budgets, conversation s
 | Each caller identified (own budget, own sessions) | Yes, per user | Yes, per user | Yes, per IAM user or role session: callers on one role with different session names are different callers | No: everyone holding the key is one caller |
 | Where the caller's groups come from | Cognito user pool groups | The token claim named by `oidcGroupsClaim` | `principalGroups` in the config | `principalGroups` in the config, one set for everyone holding the key |
 | WebSocket push (with `regional-waf`) | Yes | Yes | Yes | No: clients poll `GET /query/{requestId}` |
-| Browser UIs on the Cognito hosted sign-in page, such as the example frontends | Yes | No | No | No |
+| Browser UIs on the Cognito hosted sign-in page | Yes | No | No | No |
 
 **With `networkMode: "private-alb-waf"`**, browser users sign in with Cognito at the internal ALB, whatever `authMode` is, and the ALB calls the Lambdas directly. They aren't yet identified individually: every user who comes through the ALB counts as one caller, sharing sessions and budgets. `authMode` still applies to callers that reach the private API Gateway through its VPC endpoint.
 
@@ -551,7 +551,7 @@ Topic restrictions, competitor blocking, and PII handling applied to every Bedro
 | `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types anonymised in user questions before they reach the model (e.g. `EMAIL`, `NAME`). `simple-rag` sends the question as guarded content and the retrieved documents as plain text, so only the question is checked. Answers aren't changed: they're drawn from your own documents, and masking names or places there corrupts them. `ADDRESS` isn't in the default list because it also matches place names: "What is the hotel cap in London?" reaches the model as "…in {ADDRESS}?". Add it only for use cases where users would type real postal addresses |
 | *(use case field)* `guardrailId` | string | — | Per-use-case | Override the global Bedrock guardrail for this use case, in every runtime. Any guardrail in the deployment's account and Region; its `DRAFT` version is used |
 
-**Names in questions.** With `NAME` anonymised, as in the default list, a user's "My name is Sam" reaches the model as "My name is {NAME}", in every runtime and in the earlier turns of a conversation too. Every runtime's instructions say what these masks are, so the model doesn't mistake one for an unfilled template: asked "What's my name?", it says it can't see personal details such as names. The original text is still kept in the conversation and the audit record. A use case that needs to use people's names, such as one that greets users, can have its own guardrail without `NAME` anonymised, through its `guardrailId`; removing `NAME` from this list sends names to the model for every use case. The example airline assistants do this, so they can add travellers by name ([example use cases](examples/README.md)).
+**Names in questions.** With `NAME` anonymised, as in the default list, a user's "My name is Sam" reaches the model as "My name is {NAME}", in every runtime and in the earlier turns of a conversation too. Every runtime's instructions say what these masks are, so the model doesn't mistake one for an unfilled template: asked "What's my name?", it says it can't see personal details such as names. The original text is still kept in the conversation and the audit record. A use case that needs to use people's names, such as one that greets users, can have its own guardrail without `NAME` anonymised, through its `guardrailId`; removing `NAME` from this list sends names to the model for every use case.
 
 ---
 
@@ -605,8 +605,8 @@ Applies **only to the AgentCore Runtime container** — `simple-rag` has no tool
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers the container connects to. It reads each server's tools at startup and again every 5 minutes (every 30 seconds while it has none, such as when the server couldn't be reached), so tools a server adds reach agents without a restart. Used alongside a Gateway when `agentcoreGatewayId` is set. An agent gets a server's tools when its use case's `allowedTools` names it (`mcp:<name>`) or is `["*"]`. To build one, see [connecting an MCP server](guides/connecting-an-mcp-server.md) |
-| `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | An [AgentCore Gateway](architecture/agentcore.md#agentcore-gateway)'s ID. The container connects to it, signing in with its runtime role, and gives each agent the tools of the targets its use case's `allowedTools` names (`gateway:<target name>`), alongside `mcpServers`, re-reading them every 5 minutes. The Gateway must use IAM inbound authorization. The platform never creates one: in dev and test, use the example Gateway the ExampleTools stack creates (below) |
+| `mcpServers` | `McpServerConfig[]` | `[]` | Global (Strands AgentCore Runtime) | MCP servers the container connects to. It reads each server's tools at startup and again every 5 minutes (every 30 seconds while it has none, such as when the server couldn't be reached), so tools a server adds reach agents without a restart. Used alongside a Gateway when `agentcoreGatewayId` is set. An agent gets a server's tools when its use case's `allowedTools` names it (`mcp:<name>`) or is `["*"]`. To build one, see [connecting an MCP server](guides/connecting-an-mcp-server.md); in dev and test, the example tools include a mock ([the example MCP server](examples/README.md#the-example-mcp-server)) |
+| `agentcoreGatewayId` | string | — | Global (Strands AgentCore Runtime) | An [AgentCore Gateway](architecture/agentcore.md#agentcore-gateway)'s ID. The container connects to it, signing in with its runtime role, and gives each agent the tools of the targets its use case's `allowedTools` names (`gateway:<target name>`), alongside `mcpServers`, re-reading them every 5 minutes. The Gateway must use IAM inbound authorization. The platform never creates one: in dev and test, the example tools include one ([the example Gateway](examples/README.md#the-example-gateway)) |
 | `agentcoreTracingEnabled` | boolean | `false` | Global (Strands AgentCore Runtime) | Send the Runtime's traces to X-Ray, viewable in CloudWatch. Needs CloudWatch Transaction Search enabled once per account and Region first (see below); without it the Orchestration deploy fails with "X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination". The Lambdas' own X-Ray tracing doesn't depend on this. |
 
 Each `McpServerConfig` entry:
@@ -634,40 +634,6 @@ Create the secret in the deployment's account and Region, holding the whole head
 **Upgrading an `mcpServers` entry from before transports and secret headers:** an entry with no `transport` now connects over streamable HTTP, so add `"transport": "sse"` to one whose server only offers SSE (its URL usually ends `/sse`). Move any `${ENV_VAR}` header value into a Secrets Manager secret, use `{ "secret": "<name>" }`, and remove the matching `environmentVariables` entry you added to `orchestration.ts`.
 
 For the Gateway switching guide, see [docs/architecture/agentcore.md](architecture/agentcore.md).
-
-### The example Gateway (dev and test)
-
-The optional ExampleTools stack creates an AgentCore Gateway with IAM inbound authorization and three targets: a Lambda tool, `get_office_hours`, as the target `office-hours`; a tool for the signed-in user, `get_my_staff_number`, as the target `staff-records`, which checks the platform's caller assertion ([tools that act for the signed-in user](architecture/agentcore.md#tools-that-act-for-the-signed-in-user)); and the stack's mock MCP server as the target `expenses-rates` ([below](#the-example-mcp-server-dev-and-test)). Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The `it-service-desk` example use case and the system tests' Gateway checks use `office-hours`; the caller identity checks use `staff-records`; the managed-agent and MCP checks use `expenses-rates`. Don't deploy it to production.
-
-Other stacks can add example targets to it too: the UseCases stack adds its examples' tools, such as `flight-status`, to the Gateway in `agentcoreGatewayId`, as Lambdas named `<appName>-example-tool-<target>`, which this Gateway's role may invoke (the `ExampleGatewayTool` construct, [building use cases](guides/building-use-cases.md#examplegatewaytool)). Point `agentcoreGatewayId` only at this Gateway on a deployment with the UseCases stack.
-
-It needs Foundation, and Orchestration needs its ID, so deploy it in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
-
-```bash
-eval "$(python src/scripts/accelerator_config.py dev --shell)"
-(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV})
-aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
-  --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
-```
-
-Set `agentcoreGatewayId` in `env.dev.json` to the ID it prints, then deploy the other stacks. The ID only changes if the stack is deleted and deployed again.
-
-**From the `exampleGateway` setting, which this stack replaced:** synth refuses `exampleGateway`, so delete it. The old Gateway and tool Lambda belong to the Orchestration stack and have the same names as the new ones, so remove them first: deploy Orchestration, and UseCases if you have it, with neither `exampleGateway` nor `agentcoreGatewayId` set. Then deploy ExampleTools, set `agentcoreGatewayId`, and deploy Orchestration and UseCases again. With `retainLogsOnDelete: true`, also delete the kept `/aws/lambda/<appName>-example-gateway-tool` log group before deploying ExampleTools.
-
-### The example MCP server (dev and test)
-
-The same ExampleTools stack also runs a mock MCP server: a Lambda behind a public function URL that speaks streamable HTTP, with three travel and expenses tools from fixed tables, `get_daily_allowance`, `convert_currency` and `get_mileage_rate`. Callers send an API key, which the stack generates in the Secrets Manager secret `<appName>-example-mcp-server-api-key`. It stands in for an MCP server that another team or a supplier runs, so agents reach it exactly as they'd reach yours. The `expenses-assistant` example use case and the system tests' MCP checks use it. Don't deploy it to production.
-
-Its `ExampleMcpServerConfig` output is a ready-made `mcpServers` entry, named `expenses-rates`, with the key as a secret header. Once ExampleTools is deployed:
-
-```bash
-aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
-  --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
-```
-
-Add the entry it prints to `mcpServers` in `env.dev.json`, then deploy Orchestration, and UseCases if you have it, which registers `expenses-assistant` only when that entry is there. The URL only changes if the stack is deleted and deployed again.
-
-The example Gateway also has the mock as its MCP server target `expenses-rates`, with the key held by the Gateway (an AgentCore Identity credential provider filled from the same secret). That's how a `managed-agent` use case gets its tools, as `gateway:expenses-rates`, since managed agents can't name servers in `mcpServers` ([managed agents and the Gateway](guides/connecting-an-mcp-server.md#managed-agents-and-the-gateway)). It needs only `agentcoreGatewayId`, not the `mcpServers` entry.
 
 ### Enabling AgentCore tracing
 

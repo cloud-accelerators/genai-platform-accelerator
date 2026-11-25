@@ -83,11 +83,11 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 ```json
 {
   "requestId": "uuid",
-  "useCaseId": "hr-assistant",
+  "useCaseId": "policy-assistant",
   "sessionId": "uuid",
   "runtime": "simple-rag",
   "answer": "Full-time employees receive 25 days...",
-  "sources": ["documents/hr-assistant/hr-policy.txt"],
+  "sources": ["documents/policy-assistant/leave-policy.pdf"],
   "judged": true,
   "judgeScore": 4,
   "cached": false,
@@ -102,7 +102,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 
 ```json
 {
-  "requestId": "uuid", "useCaseId": "hr-assistant", "sessionId": "uuid",
+  "requestId": "uuid", "useCaseId": "policy-assistant", "sessionId": "uuid",
   "answer": "Your question has been escalated for expert review. You will receive a verified answer shortly.",
   "escalated": true,
   "estimatedResponseTime": "15 minutes"
@@ -113,7 +113,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 
 ```json
 {
-  "requestId": "uuid", "useCaseId": "research-assistant", "sessionId": "uuid",
+  "requestId": "uuid", "useCaseId": "research-agent", "sessionId": "uuid",
   "status": "running",
   "message": "Your request is being processed. Poll GET /query/{requestId} for the result."
 }
@@ -168,7 +168,7 @@ Only administrators may register, change or deregister a use case. Administrator
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `useCaseId` | string | — | The use case's ID, such as `hr-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
+| `useCaseId` | string | — | The use case's ID, such as `policy-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
 | `runtime` | `simple-rag` \| `strands` \| `pipeline` \| `managed-agent` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)). `managed-agent` is refused when the deployment has `managedAgentRuntime: false` |
 | `allowedGroups` | list of group names, or `["*"]` | — | Who may ask it: members of at least one of these groups, or every signed-in caller with `["*"]`, which can't be mixed with groups. Required, so a use case is open only on purpose, and can't be removed. Administrators need one of the groups too. A caller outside them doesn't see it listed, gets `404` fetching it and `403` asking it, and for a pipeline must be allowed on every step as well. Shown only to administrators. Use cases registered before it existed have none and are open to every caller ([roles and access](configuration.md#roles-and-access)) |
 | `allowedTools` | list of `gateway:<target name>` and `mcp:<server name>` entries, `["*"]` or `[]` | — | `strands` in the shared container and `managed-agent` only: the tools its agent may use. A `managed-agent` use case takes `gateway:` entries only (`["*"]` is every Gateway tool), and without `allowedTools` has none; it uses an MCP server as a Gateway target, so an `mcp:` entry is refused with `400` saying so. `gateway:<target name>` gives every tool of that target of the deployment's AgentCore Gateway, including tools added to it later; `mcp:<server name>` every tool of that server in `mcpServers`. `["*"]` gives every tool the deployment has, now and later, and can't be mixed with names; `[]` none. The knowledge base search is always available. Required for an agent in the shared container, including when a change moves one there, and can't be removed; each name must exist in the deployment. Shown only to administrators. An agent registered before it existed has none and gets every tool until it's set. Pipeline steps use their own ([tools per use case](security.md#tools-per-use-case)) |
@@ -299,7 +299,7 @@ Each conversation is a session: one caller's questions to one use case, and the 
 ```json
 {
   "sessions": [
-    { "sessionId": "3f2a…", "useCaseId": "hr-assistant", "title": "How many days of annual leave do I get?",
+    { "sessionId": "3f2a…", "useCaseId": "policy-assistant", "title": "How many days of annual leave do I get?",
       "createdAt": "2026-11-16T09:12:03+00:00", "updatedAt": "2026-11-16T09:14:40+00:00" }
   ],
   "count": 1
@@ -316,7 +316,7 @@ An answer sent for human review is kept in the conversation as what the caller w
 | `APPROVED` | The approved answer: the reviewer's correction, or the draft if they approved it as it was | `reviewerNotes`, `reviewedAt` |
 | `REJECTED` | "An expert reviewed this question and couldn't confirm an answer." | `reviewerNotes`, `reviewedAt` |
 
-Later questions in the conversation see the new content. To show a decision, a client reads the conversation again, for example every 30 seconds while an answer in it is `PENDING`, as the example chat app does. A review can take up to `hitlTimeoutHours` (24 by default), longer than a WebSocket connection usually lasts, so decisions aren't pushed. A question asked without a conversation (`enableConversationMemory` off) has nowhere to show its decision; the asker hears only by email, if they're subscribed to the `UserTopicArn` topic ([deployment guide](guides/deployment.md#notification-emails)).
+Later questions in the conversation see the new content. To show a decision, a client reads the conversation again, for example every 30 seconds while an answer in it is `PENDING`. A review can take up to `hitlTimeoutHours` (24 by default), longer than a WebSocket connection usually lasts, so decisions aren't pushed. A question asked without a conversation (`enableConversationMemory` off) has nowhere to show its decision; the asker hears only by email, if they're subscribed to the `UserTopicArn` topic ([deployment guide](guides/deployment.md#notification-emails)).
 
 ## Erasing a session
 

@@ -44,7 +44,7 @@ aws cognito-idp admin-create-user --region ${REGION} --user-pool-id ${POOL} --us
   --user-attributes Name=email,Value=${USER_EMAIL} Name=email_verified,Value=true
 ```
 
-Cognito emails the user a temporary password, valid for 7 days. On their first sign-in, through your UI or the [example frontends](../guides/example-frontends.md), they choose a new password (at least 12 characters, with upper and lower case, a number and a symbol) and scan a QR code to set up MFA in an authenticator app.
+Cognito emails the user a temporary password, valid for 7 days. On their first sign-in, through your UI, they choose a new password (at least 12 characters, with upper and lower case, a number and a symbol) and scan a QR code to set up MFA in an authenticator app.
 
 For a scripted test user without an inbox, see [A test user for scripts](#a-test-user-for-scripts) instead.
 
@@ -172,7 +172,7 @@ aws sns list-subscriptions-by-topic --region ${REGION} --topic-arn ${EXPERT_TOPI
 
 and run `aws sns unsubscribe --region ${REGION} --subscription-arn` with each ARN they print. An unconfirmed subscription prints `PendingConfirmation` instead of an ARN; it can't be removed, and expires after 3 days.
 
-Deleting the user doesn't delete what they did. A user can erase one of their conversations, for example for a GDPR request, with `DELETE /sessions/{sessionId}` or the delete button beside it in the example chat app (see the [API reference](../api-reference.md#erasing-a-session)); the table below shows what it deletes and what stays.
+Deleting the user doesn't delete what they did. A user can erase one of their conversations, for example for a GDPR request, with `DELETE /sessions/{sessionId}` (see the [API reference](../api-reference.md#erasing-a-session)); the table below shows what it deletes and what stays.
 
 ## What an erasure request deletes
 

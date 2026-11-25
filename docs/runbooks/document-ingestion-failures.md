@@ -89,14 +89,14 @@ Re-uploading the file to S3 triggers the Lambda again via the S3 event notificat
 
 ```bash
 aws s3 cp ./my-document.pdf \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/hr-assistant/my-document.pdf
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/my-document.pdf
 ```
 
 Or an entire directory:
 
 ```bash
 aws s3 sync ./documents/ \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/hr-assistant/ \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/ \
   --exclude "*.DS_Store"
 ```
 
@@ -110,7 +110,7 @@ aws lambda invoke \
     "Records": [{
       "s3": {
         "bucket": {"name": "${APP}-knowledge-${ACCOUNT}-${REGION}"},
-        "object": {"key": "documents/hr-assistant/my-document.pdf"}
+        "object": {"key": "documents/policy-assistant/my-document.pdf"}
       }
     }]
   }' \
@@ -167,7 +167,7 @@ aws bedrock-agent get-ingestion-job --knowledge-base-id ${KB_ID} --data-source-i
 Check a document's metadata file holds the use case's `knowledgeIndexName`. Replace the bucket, use case and file name in the quoted path:
 
 ```bash
-aws s3 cp "s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/hr-assistant/my-document.pdf.metadata.json" -
+aws s3 cp "s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/my-document.pdf.metadata.json" -
 ```
 
 Every upload syncs the whole `documents/` prefix, so one job's statistics count other documents too. Documents in `documents/` without a metadata file, such as those of use cases on another backend, are indexed but never returned.
@@ -182,7 +182,7 @@ S3 sends a removal event for every delete under `documents/`, including the dele
 aws dynamodb scan \
   --table-name ${APP}-ingestion \
   --filter-expression "s3Key = :key" \
-  --expression-attribute-values '{":key": {"S": "documents/hr-assistant/my-document.pdf"}}' \
+  --expression-attribute-values '{":key": {"S": "documents/policy-assistant/my-document.pdf"}}' \
   --projection-expression "documentId, #s, vectorBackend, indexName, chunksDeleted, deletedAt, bkbJobId" \
   --expression-attribute-names '{"#s": "status"}'
 ```
