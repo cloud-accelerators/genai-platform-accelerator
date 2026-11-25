@@ -1,6 +1,7 @@
 """The managed-agent runtime on AgentCore Harness answers from the use case's documents, returns its passages, follows up from the conversation, and uses Gateway tools only when allowed them."""
 
 import re
+import time
 import uuid
 
 import pytest
@@ -66,6 +67,29 @@ def test_managed_agent_answers_from_the_documents(api, managed_agent_use_cases):
     assert "340" in result["answer"]
     # The passages its search tool retrieved come back with the answer
     assert result.get("sources"), result
+
+
+def test_managed_agent_stops_its_harness_session(deployment, api, managed_agent_use_cases):
+    # The session holds the conversation, so agent-dispatcher stops it when the
+    # request ends rather than leaving it until the idle timeout. Its log says
+    # so, under the session ID, which starts with the request ID.
+    result = api.ask(CHAT, "Reply OK.")
+    assert result["status"] == "COMPLETED", result
+    logs = deployment.session.client("logs")
+    log_group = f"/aws/lambda/{deployment.names.prefix}-agent-dispatcher"
+    since = int((time.time() - 600) * 1000)
+    deadline = time.monotonic() + 90   # CloudWatch Logs takes a few seconds to show a line
+    while True:
+        lines = [e["message"] for e in logs.filter_log_events(
+            logGroupName=log_group, startTime=since,
+            filterPattern=f'"managed-agent-{result["requestId"]}"').get("events", [])]
+        if any("managed_agent_session_stopped" in line for line in lines) or time.monotonic() > deadline:
+            break
+        time.sleep(5)
+    assert not any("managed_agent_stop_session_failed" in line for line in lines), (
+        f"agent-dispatcher couldn't stop the harness session; see its log for request {result['requestId']}")
+    assert any("managed_agent_session_stopped" in line for line in lines), (
+        f"agent-dispatcher's log doesn't show the harness session stopped for request {result['requestId']}")
 
 
 def test_managed_agent_follows_up_from_the_conversation(api, managed_agent_use_cases):

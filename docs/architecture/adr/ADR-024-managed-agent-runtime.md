@@ -55,7 +55,7 @@ A new setting, `managedAgentRuntime` (default `true`), lets a deployment in a Re
 1. builds the call from the use case: model and fallback from `choose_models()`, system prompt from Prompt Management or `systemPrompt` with the user's long-term memories added (as the Strands container does), `maxTokens`, the guardrail, and the tools
 2. calls `InvokeHarness` and folds the stream into text, tool calls, stop reason and token usage
 3. when the turn stops with `tool_use`, runs each inline tool and sends the results back on the same session, up to an iteration limit
-4. stops the session when the request ends (`StopRuntimeSession` on the harness's runtime), so a session's microVM isn't billed while idle
+4. stops the session when the request ends (`StopRuntimeSession` on the harness; its runtime refuses a stop sent to it directly), so a session's microVM isn't billed while idle
 5. returns the runtime contract every agent runtime returns: `answer`, `sources`, `chunks`, `steps`, `inputTokens`, `outputTokens`, `guardrailIntervened`, `error`.
 
 Unknown stop reasons are treated as a failed request, not an answer.
@@ -95,7 +95,7 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 - The LLM judge is off, as for other agents: it checks answers against retrieved documents, which is a RAG check.
 - A `pipeline` step can use a `managed-agent` use case.
 - The optional UseCases stack gains an example `managed-agent` use case that answers from the sample HR policy, so every runtime still has one.
-- The harness role gets `bedrockModelResources(this, config)`, `ApplyGuardrail` on the account's guardrails (a use case can name any of them), Gateway invoke when the Gateway exists, and the log and trace permissions AgentCore needs. agent-dispatcher gets `InvokeHarness` on the harness and `StopRuntimeSession` on its runtime.
+- The harness role gets `bedrockModelResources(this, config)`, `ApplyGuardrail` on the account's guardrails (a use case can name any of them), Gateway invoke when the Gateway exists, and the log and trace permissions AgentCore needs. agent-dispatcher gets `InvokeHarness` and `StopRuntimeSession` on the harness.
 
 ### Built so far
 
@@ -103,7 +103,7 @@ The runtime is built and checked on dev in eu-west-2 with the public network (20
 
 - **Gateway tools came after the first build.** The registry refused `gateway:` entries until their naming was tested on dev (23&#8209;11&#8209;2026, eu-west-1): the model sees a target's tools as `<target>___<tool>`, `@gateway/<target>___*` allows one target's tools, and a target the Gateway doesn't have leaves the agent without them rather than failing. The harness runs Gateway tools itself within the stream. When the model calls one together with `search_documents`, the harness stops with `tool_use` and returns both calls; the adapter answers only `search_documents`, and the harness runs the Gateway tool on the next call. A target name can be at most 51 characters, so its pattern fits the 64 that `allowedTools` allows.
 - **agent-dispatcher bundles its own boto3.** The Lambda runtime's is too old for `InvokeHarness`'s `runtimeUserId` and the model's `additionalParams`, which carry the guardrail.
-- **Permissions:** `InvokeHarness` is authorised as `bedrock-agentcore:InvokeAgentRuntime` on the harness, and `StopRuntimeSession` against the runtime's endpoint (`runtime-endpoint/DEFAULT`).
+- **Permissions:** `InvokeHarness` is authorised as `bedrock-agentcore:InvokeAgentRuntime` on the harness, and `StopRuntimeSession` is called with the harness ARN and authorised against the harness's endpoint (`runtime-endpoint/DEFAULT`). Called with the runtime's ARN, it fails: the runtime is managed by the harness and can't be called directly.
 
 Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU-hours, 0.054 GB-hours) per request, all cold starts.
 

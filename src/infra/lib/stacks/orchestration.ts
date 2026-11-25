@@ -926,8 +926,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
     if (managedAgentHarness) {
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_HARNESS_ARN", managedAgentHarness.attrArn);
-      agentDispatcherFn.addEnvironment("MANAGED_AGENT_RUNTIME_ARN",
-        managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn);
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_MAX_ITERATIONS", String(managedAgent.maxIterations));
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_TIMEOUT_SECONDS", String(managedAgent.timeoutSeconds));
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_GATEWAY_ARN", gatewayArn);
@@ -940,11 +938,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "ManagedAgentStopSession",
         actions: ["bedrock-agentcore:StopRuntimeSession"],
-        // Checked against the runtime's endpoint (.../runtime-endpoint/DEFAULT)
-        resources: [
-          managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn,
-          `${managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeArn}/runtime-endpoint/*`,
-        ],
+        // A harness's sessions are stopped through the harness (its runtime
+        // refuses a stop sent to it directly), checked against the harness's
+        // endpoint (.../runtime-endpoint/DEFAULT)
+        resources: [managedAgentHarness.attrArn, `${managedAgentHarness.attrArn}/runtime-endpoint/*`],
       }));
       // The adapter counts a model's failures there, for the circuit check
       fo.costBudgetTable.grantWriteData(agentDispatcherFn);

@@ -103,7 +103,6 @@ class HarnessCallError(Exception):
 def _settings() -> dict:
     return {
         "harness_arn":    os.environ["MANAGED_AGENT_HARNESS_ARN"],
-        "runtime_arn":    os.environ.get("MANAGED_AGENT_RUNTIME_ARN", ""),
         "max_iterations": int(os.environ.get("MANAGED_AGENT_MAX_ITERATIONS", "10")),
         "timeout":        int(os.environ.get("MANAGED_AGENT_TIMEOUT_SECONDS", "300")),
         "gateway_arn":    os.environ.get("MANAGED_AGENT_GATEWAY_ARN", ""),
@@ -270,11 +269,12 @@ def _session_id(request_id: str, attempt: int) -> str:
     return f"managed-agent-{request_id}-{attempt}-{uuid.uuid4().hex[:8]}".ljust(33, "0")
 
 
-def _stop_session(runtime_arn: str, session_id: str) -> None:
-    if not runtime_arn:
-        return
+def _stop_session(harness_arn: str, session_id: str) -> None:
+    # A harness's session is stopped through the harness: its runtime refuses
+    # calls made to it directly
     try:
-        _client().stop_runtime_session(runtimeSessionId=session_id, agentRuntimeArn=runtime_arn)
+        _client().stop_runtime_session(runtimeSessionId=session_id, agentRuntimeArn=harness_arn)
+        logger.info("managed_agent_session_stopped session=%s", session_id)
     except Exception:
         # The session would end at the idle timeout anyway; a request never fails on this
         logger.warning("managed_agent_stop_session_failed session=%s", session_id, exc_info=True)
@@ -332,7 +332,7 @@ def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> di
             raise HarnessCallError(f"unexpected stop reason '{stop}'")
         raise HarnessCallError(f"no answer after {settings['max_iterations']} tool rounds")
     finally:
-        _stop_session(settings["runtime_arn"], session_id)
+        _stop_session(settings["harness_arn"], session_id)
 
 
 def run(event: dict) -> dict:

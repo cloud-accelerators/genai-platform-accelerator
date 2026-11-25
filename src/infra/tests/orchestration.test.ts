@@ -1293,10 +1293,21 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
     }
   });
 
-  it('gives agent-dispatcher the harness, its runtime and the limits', () => {
+  it('lets agent-dispatcher stop sessions through the harness, not its runtime', () => {
+    const statements = Object.values(template.findResources('AWS::IAM::Policy'))
+      .flatMap(p => p.Properties.PolicyDocument.Statement as { Sid?: string; Resource: unknown }[]);
+    const stop = statements.find(s => s.Sid === 'ManagedAgentStopSession');
+    expect(stop).toBeDefined();
+    const resource = JSON.stringify(stop!.Resource);
+    expect(resource).toMatch(/ManagedAgentHarness[^"]*","Arn"/);
+    expect(resource).toContain('/runtime-endpoint/*');
+    expect(resource).not.toContain('AgentRuntimeArn');
+  });
+
+  it('gives agent-dispatcher the harness and the limits', () => {
     const env = fnEnv(template, 'accelerator-agent-dispatcher');
     expect(env.MANAGED_AGENT_HARNESS_ARN).toBeDefined();
-    expect(env.MANAGED_AGENT_RUNTIME_ARN).toBeDefined();
+    expect(env.MANAGED_AGENT_RUNTIME_ARN).toBeUndefined();
     expect(env.MANAGED_AGENT_MAX_ITERATIONS).toBe('10');
     expect(env.MANAGED_AGENT_TIMEOUT_SECONDS).toBe('300');
     expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).toContain('bedrock-agentcore:InvokeHarness');
