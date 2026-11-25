@@ -90,6 +90,7 @@ To have expert emails open reviews in your local copy, set `"hitlReviewUrl": "ht
 | Symptom | Cause and fix |
 |---|---|
 | The sign-in page says `redirect_mismatch` | The app's address isn't in `EXAMPLE_FRONTEND_URLS` in the ExampleFrontends stack, or differs from it (port, trailing `/`). Match them exactly and deploy ExampleFrontends. |
+| The sign-in page can't be reached ("This site can't be reached", `DNS_PROBE_FINISHED_NXDOMAIN`) just after the Security stack created the sign-in domain, or created it again | DNS resolvers, including your router's, remember a name that didn't exist for up to 15 minutes. The domain works once they forget: flush your Mac's cache (`sudo dscacheutil -flushcache` and `sudo killall -HUP mDNSResponder`) and the browser's (in Chrome, `chrome://net-internals/#dns`), and wait, or use a public resolver such as `1.1.1.1` meanwhile. |
 | The page shows `REPLACE_…` addresses, or sign-in goes nowhere | `public/config.js` is missing. Run step 3. |
 | `cdk` fails with `Cannot find module 'aws-cdk-lib'` | `npm ci` was run inside an app's folder, which reinstalled only that app's packages. Run `npm ci` at the repository root. |
 | `npm run dev` says the port is in use | Another copy is running. The ports are fixed so they match the app client's callback URLs; stop the other one. |
