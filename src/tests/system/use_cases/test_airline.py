@@ -17,6 +17,10 @@ import random
 import pytest
 from conftest import gateway_targets, has_example
 
+# Like every example test: skipped without the UseCases stack, and uploading the
+# sample documents (the airline policy) to any example folder that's empty first
+pytestmark = pytest.mark.example_use_cases
+
 TWINS = ["airline-assistant", "airline-assistant-managed"]
 OTHER_USER = "4f0c2b9e-0000-4000-8000-000000000042"
 
