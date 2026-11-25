@@ -120,6 +120,20 @@
     "systemPrompt": "For questions about the user's staff number, call the get_my_staff_number tool and answer with the number it returns, exactly as given. If it returns an error, say what the error says."
   },
   {
+    "useCaseId": "system-test-flight-status",
+    "displayName": "System test (a tool the UseCases stack adds to the Gateway)",
+    "runtime": "strands",
+    "allowedGroups": [
+      "*"
+    ],
+    "allowedTools": [
+      "gateway:flight-status"
+    ],
+    "enableLlmJudge": false,
+    "enableSemanticCache": false,
+    "systemPrompt": "For questions about a flight, call the get_flight_status tool and answer with what it returns, giving times and gates exactly as given."
+  },
+  {
     "useCaseId": "system-test-mcp",
     "displayName": "System test (MCP server tool)",
     "runtime": "strands",

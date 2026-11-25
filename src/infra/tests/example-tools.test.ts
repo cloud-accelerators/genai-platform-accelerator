@@ -56,6 +56,16 @@ describe('AcceleratorExampleToolsStack', () => {
     });
   });
 
+  it('lets its Gateway invoke example tool Lambdas other stacks add, by name', () => {
+    t.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({
+        Sid: 'InvokeOtherStacksExampleTools',
+        Action: 'lambda:InvokeFunction',
+        Resource: Match.arrayWith([`arn:aws:lambda:${'eu-west-1'}:123456789012:function:accelerator-example-tool-*`]),
+      })]) },
+    });
+  });
+
   it('registers the office hours Lambda as its office-hours target', () => {
     t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', { Name: 'office-hours' });
     expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).toContain('get_office_hours');

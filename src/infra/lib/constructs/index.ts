@@ -6,3 +6,4 @@ export { ManagedAgentUseCase, ManagedAgentUseCaseProps } from "./managed-agent-u
 export { AcceleratorApi, AcceleratorApiProps } from "./accelerator-api";
 export { AcceleratorFunction, AcceleratorFunctionProps } from "./accelerator-function";
 export { registerUseCase, JudgeGroundingMode, UseCaseAccessProps, UseCaseListingProps } from "./use-case-registry-entry";
+export { ExampleGatewayTool, ExampleGatewayToolProps, ExampleTool, ExampleToolArgument } from "./example-gateway-tool";

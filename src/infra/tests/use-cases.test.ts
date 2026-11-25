@@ -203,7 +203,31 @@ describe('AcceleratorUseCasesStack', () => {
 
     it('gets the office hours tool when the deployment has a Gateway, and no tools without', () => {
       expect(create(template)).toMatch(/allowedTools\\?":\{\\?"L\\?":\[\]/);
-      expect(create(build({ ...mockConfig, agentcoreGatewayId: 'tools-abc123' }))).toContain('gateway:office-hours');
+      expect(create(build({ ...mockConfig, agentcoreGatewayId: 'accelerator-example-gateway-abcde12345' }))).toContain('gateway:office-hours');
+    });
+  });
+
+  describe('example tools on the example Gateway', () => {
+    const withGateway = () => build({ ...mockConfig, agentcoreGatewayId: 'accelerator-example-gateway-abcde12345' });
+
+    it('adds the flight-status target to the deployment\'s Gateway, with its tool Lambda named for it', () => {
+      const t = withGateway();
+      t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {
+        GatewayIdentifier: 'accelerator-example-gateway-abcde12345',
+        Name: 'flight-status',
+        CredentialProviderConfigurations: [{ CredentialProviderType: 'GATEWAY_IAM_ROLE' }],
+      });
+      t.hasResourceProperties('AWS::Lambda::Function', { FunctionName: 'accelerator-example-tool-flight-status' });
+      expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).toContain('get_flight_status');
+    });
+
+    it('doesn\'t pass the caller assertion to a tool that serves everyone', () => {
+      const targets = withGateway().findResources('AWS::BedrockAgentCore::GatewayTarget');
+      expect(Object.values(targets)[0].Properties.MetadataConfiguration).toBeUndefined();
+    });
+
+    it('adds no targets without a Gateway', () => {
+      template.resourceCountIs('AWS::BedrockAgentCore::GatewayTarget', 0);
     });
   });
 

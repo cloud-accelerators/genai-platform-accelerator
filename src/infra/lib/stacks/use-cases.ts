@@ -13,6 +13,7 @@ import {
   StrandsUseCase,
   MultiAgentPipeline,
   ManagedAgentUseCase,
+  ExampleGatewayTool,
 } from "../constructs";
 import { resourceNames } from "../names";
 
@@ -396,6 +397,38 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
 
         registryTable: fo.useCaseRegistryTable,
         sharedEnv:     oo.sharedEnv,
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Example tools on the example Gateway
+    //
+    // Each example keeps its tools here, with its use case. ExampleGatewayTool
+    // adds a tool Lambda as a target of the deployment's Gateway
+    // (agentcoreGatewayId), which the ExampleTools stack's Gateway may invoke by
+    // its name. Left out without a Gateway. On a Gateway of your own, its role
+    // would need permission to invoke <appName>-example-tool-* first.
+    //
+    // flight-status: the airline example's flight status tool, the same for
+    // everyone.
+    // ─────────────────────────────────────────────────────────────────────────
+    if (props.config.agentcoreGatewayId) {
+      new ExampleGatewayTool(this, "FlightStatusTool", {
+        gatewayId:   props.config.agentcoreGatewayId,
+        targetName:  "flight-status",
+        description: "The status of a flight of the example airline",
+        tools: [{
+          name:        "get_flight_status",
+          description: "Get a flight's status, times and gate, by flight number, such as EX101",
+          arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
+          required:    ["flightNumber"],
+        }],
+        codePath:         "../services/use-cases/airline-tools",
+        names,
+        powertoolsLayer,
+        sharedUtilsLayer: sharedUtilsLayer(this),
+        vpc:              fo.vpc,
+        securityGroup:    fo.lambdaSg,
       });
     }
   }

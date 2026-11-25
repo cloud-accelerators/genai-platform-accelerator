@@ -85,6 +85,7 @@ src/
   services/sessions/               GET /sessions, GET and DELETE /sessions/{sessionId} — the caller's own conversations; DELETE is GDPR erasure of turns and AgentCore Memory
   services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc
   services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
+  services/use-cases/airline-tools/        Example airline tools the use-cases stack adds to the example Gateway (ExampleGatewayTool construct)
 
   frontend/hitl-review/            Admin console (React/Vite) — human reviews for reviewers, use cases for administrators
   frontend/use-case-chat/          Example chat UI (React/Vite) — sign in and chat with any registered use case
