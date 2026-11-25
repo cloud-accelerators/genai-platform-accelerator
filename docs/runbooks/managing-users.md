@@ -190,3 +190,15 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 | Async results of agent and pipeline answers | Kept | 24 hours |
 | Lambda logs and X-Ray traces | Kept | 1 year; traces 30 days |
 
+### Data a use case's tools hold
+
+The table covers only what the platform stores. An agent's tools can keep personal data of their own: a Gateway tool, an MCP server or an agent Lambda that saves something against the user, such as their details, orders or preferences, in its own table or system. The platform doesn't know that data exists, so none of its deletions reach it: not `DELETE /sessions/{sessionId}`, not deleting the user in Cognito, and not deleting the use case for good.
+
+Whoever builds a tool that keeps personal data is responsible for it:
+
+- **Key it by the caller from the signed caller assertion**, never by a user ID the model passes, so it's always the right person's data and can be found again ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)).
+- **Keep only what the tool needs, for a stated time.** Give the data an expiry, such as a DynamoDB time to live, and don't log tool arguments that hold personal data.
+- **Provide a way to erase it.** Either give users a tool that deletes everything the tool holds about them, acting only for the verified caller and confirming first, or give administrators a procedure that deletes a person's data by their user ID (the `sub` in their token).
+- **Add it to your erasure procedure.** A request to erase everything about a person needs the platform's steps above and each tool's own.
+- **Keep data that shouldn't be in a conversation out of it.** Anything a user types is stored as they typed it, in the conversation and the audit record. Collect high-risk data, such as passport or payment details, outside the assistant; pre-validation refuses a question with a passport, card or social security number before anything is stored, and a use case can have a guardrail of its own (`guardrailId`) that blocks more.
+
