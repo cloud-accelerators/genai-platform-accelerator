@@ -132,7 +132,7 @@ TARGET=the-target-id
 aws bedrock-agentcore-control synchronize-gateway-targets --region ${REGION} --gateway-identifier ${GW} --target-id-list ${TARGET}
 ```
 
-The target shows `SYNCHRONIZING` until it's done, then `READY` with a new `lastSynchronizedAt`. A target in `DYNAMIC` listing mode asks the server each time instead, so needs no sync, but it can't be used with the Gateway's tool search or with OAuth sign-in on a user's behalf (authorization code). Other targets, such as Lambda functions and OpenAPI or Smithy descriptions, offer the tools you registered, so need no sync.
+The target shows `SYNCHRONIZING` until it's done, then `READY` with a new `lastSynchronizedAt`. A target in `DYNAMIC` listing mode asks the server each time instead, so needs no sync, but it can't be used with the Gateway's tool search or with OAuth sign-in on a user's behalf (authorization code), and listing its tools fails while the server is down. Choose `DYNAMIC` for a server someone else runs, such as a supplier's, whose tools change without anyone telling you, unless you need either of those. Keep the default for a server you run, and synchronise as part of releasing it. Set the mode when you create or update the target; in CDK, `addMcpServerTarget` has no setting for it, so override `TargetConfiguration.Mcp.McpServer.ListingMode` on the target's `CfnGatewayTarget`. Other targets, such as Lambda functions and OpenAPI or Smithy descriptions, offer the tools you registered, so need no sync.
 
 ### How a tool call works
 
