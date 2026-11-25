@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
-  // A fixed port, so the address matches the Cognito callback URL in frontendUrls
+  // A fixed port, so the address matches a callback URL of the example UIs' app client (EXAMPLE_FRONTEND_URLS in the ExampleFrontends stack)
   server: { port: 5174, strictPort: true },
   resolve: {
     alias: {

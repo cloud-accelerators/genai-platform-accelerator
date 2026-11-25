@@ -164,7 +164,6 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `alarmEmailAddress` | Where platform alerts go |
 | `hitlNotificationEmail` | Where human review requests go |
 | `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
-| `frontendUrls` | *(optional)* Addresses of browser UIs that sign in through Cognito, such as the [example frontends](docs/guides/example-frontends.md) run locally |
 
 `env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
 
@@ -347,6 +346,7 @@ genai-platform-accelerator/
     │   │   ├── config.ts            ← TypeScript types for all config
     │   │   ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
     │   │   └── stacks/
+    │   │       ├── example-frontends.ts ← The example frontends' own Cognito app client, in cognito mode (skip for prod)
     │   │       ├── example-tools.ts ← Example AgentCore Gateway and mock MCP server, for agentcoreGatewayId and mcpServers in dev and test (skip for prod)
     │   │       ├── foundation.ts    ← S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
     │   │       ├── knowledge.ts     ← Retrieval, LLM-as-Judge, HITL escalation, feedback loop

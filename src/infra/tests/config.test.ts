@@ -66,6 +66,11 @@ describe('checkRemovedSettings', () => {
       .toThrow(/exampleGateway was removed.*ExampleTools.*agentcoreGatewayId/);
   });
 
+  it('refuses frontendUrls, pointing to the ExampleFrontends stack and an app client per UI', () => {
+    expect(() => checkRemovedSettings({ frontendUrls: ['http://localhost:5173/'] }))
+      .toThrow(/frontendUrls was removed.*app client.*ExampleFrontends/);
+  });
+
   it('accepts a config without removed settings', () => {
     expect(() => checkRemovedSettings({ evaluationMode: 'ragas' })).not.toThrow();
   });

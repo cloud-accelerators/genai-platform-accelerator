@@ -12,7 +12,6 @@ import { callerAssertionKeyAlias } from "../caller-assertion";
 /** Resources the Security stack shares with the stacks deployed after it. */
 export interface SecurityOutputs {
   userPool: cognito.IUserPool;
-  userPoolClient: cognito.UserPoolClient;
   wafAclArn: string;
   bedrockGuardrailId: string;
   agentWorkloadIdentityArn: string;
@@ -77,20 +76,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       });
     }
 
-    // Browser UIs (frontendUrls) sign in through the Cognito hosted login page, which
-    // only sends the user back to a callback URL listed on the app client.
-    const frontendUrls = props.config.frontendUrls ?? [];
-    if (frontendUrls.length > 0 && props.config.authMode !== "cognito") {
-      throw new Error(
-        "frontendUrls needs authMode 'cognito': the example UIs sign in through the Cognito hosted login page"
-      );
-    }
-    if (frontendUrls.length > 0 && props.config.cognitoUserPoolId && !props.config.cognitoUserPoolDomainPrefix) {
-      throw new Error(
-        "frontendUrls with an existing user pool (cognitoUserPoolId) needs cognitoUserPoolDomainPrefix: the pool's existing Cognito domain"
-      );
-    }
-
+    // The platform's own app client, for programs that sign in with a user's
+    // password (SRP), such as the system tests and get_test_token.py. Browser UIs
+    // get an app client of their own on the pool, with their own callback URLs,
+    // made outside the platform: the example UIs' is in the ExampleFrontends stack.
     const userPoolClient = new cognito.UserPoolClient(this, "UserPoolClient", {
       userPool,
       authFlows: {
@@ -100,15 +89,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       accessTokenValidity: cdk.Duration.hours(1),
       refreshTokenValidity: cdk.Duration.days(7),
       preventUserExistenceErrors: true,
-      ...(frontendUrls.length > 0 ? {
-        oAuth: {
-          flows: { authorizationCodeGrant: true },
-          scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
-          callbackUrls: frontendUrls,
-          logoutUrls: frontendUrls,
-        },
-        supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.COGNITO],
-      } : {}),
+      disableOAuth: true,
     });
 
     // ── WAF Web ACL ─────────────────────────────────────────────────────────
@@ -184,10 +165,16 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       ],
     });
 
-    // Cognito domain — hosts the sign-in page used by ALB OIDC authentication in
-    // private-alb-waf mode and by browser UIs listed in frontendUrls
+    // Cognito domain — hosts the sign-in page that browser UIs send users to in
+    // cognito mode, whoever builds them, and that ALB OIDC authentication uses in
+    // private-alb-waf mode. A pool has one domain, so the platform owns it. With
+    // an existing pool (cognitoUserPoolId), cognitoUserPoolDomainPrefix names the
+    // pool's own domain; without it there's none for browser UIs.
+    const isCognitoMode = props.config.authMode === "cognito";
+    const hasDomain = props.config.networkMode === "private-alb-waf"
+      || (isCognitoMode && (!props.config.cognitoUserPoolId || !!props.config.cognitoUserPoolDomainPrefix));
     let cognitoDomain: cognito.IUserPoolDomain | undefined;
-    if (props.config.networkMode === "private-alb-waf" || frontendUrls.length > 0) {
+    if (hasDomain) {
       const domainPrefix = props.config.cognitoUserPoolDomainPrefix
         ?? names.name(this.account);
       cognitoDomain = props.config.cognitoUserPoolId
@@ -197,7 +184,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
           });
       new cdk.CfnOutput(this, "CognitoHostedUiDomain", {
         value: `https://${domainPrefix}.auth.${this.region}.amazoncognito.com`,
-        description: "Cognito hosted sign-in domain (cognitoDomain in the example UIs' config.js)",
+        description: "Cognito hosted sign-in domain, where browser UIs send users to sign in",
       });
     }
 
@@ -283,7 +270,6 @@ export class AcceleratorSecurityStack extends cdk.Stack {
 
     this.outputs = {
       userPool,
-      userPoolClient,
       wafAclArn: wafAcl.attrArn,
       bedrockGuardrailId: guardrail.getAtt("GuardrailId").toString(),
       agentWorkloadIdentityArn: agentWorkloadIdentity.workloadIdentityArn,

@@ -2,6 +2,7 @@ import * as cdk from "aws-cdk-lib";
 import { AcceleratorConfig, stackTags } from "./config";
 import { LogGroupRemovalPolicy } from "./log-group-removal";
 import { resourceNames } from "./names";
+import { AcceleratorExampleFrontendsStack } from "./stacks/example-frontends";
 import { AcceleratorExampleToolsStack } from "./stacks/example-tools";
 import { AcceleratorFoundationStack } from "./stacks/foundation";
 import { AcceleratorKnowledgeStack } from "./stacks/knowledge";
@@ -10,7 +11,10 @@ import { AcceleratorOrchestrationStack } from "./stacks/orchestration";
 import { AcceleratorSecurityStack } from "./stacks/security";
 import { AcceleratorUseCasesStack } from "./stacks/use-cases";
 
-/** The seven stacks of one deployment, in deploy order. ExampleTools and UseCases are examples, for dev and test. */
+/**
+ * The stacks of one deployment, in deploy order: five platform stacks and up to
+ * three examples for dev and test (ExampleTools, ExampleFrontends and UseCases).
+ */
 export interface AcceleratorStacks {
   /** Tables, buckets, queues, vector store, ECR and AgentCore Memory. */
   foundation: AcceleratorFoundationStack;
@@ -18,6 +22,8 @@ export interface AcceleratorStacks {
   exampleTools: AcceleratorExampleToolsStack;
   /** Cognito, WAF, Guardrails and AgentCore Identity. */
   security: AcceleratorSecurityStack;
+  /** The example UIs' Cognito app client; only in the cognito auth mode, whose user pool it's on. */
+  exampleFrontends?: AcceleratorExampleFrontendsStack;
   /** Retrieval, LLM-as-Judge, the HITL queue and the feedback loop. */
   knowledge: AcceleratorKnowledgeStack;
   /** The API, router, runtimes, registry, ingestion and Step Functions. */
@@ -29,7 +35,7 @@ export interface AcceleratorStacks {
 }
 
 /**
- * Adds a deployment's seven stacks to the app, wired together and tagged.
+ * Adds a deployment's stacks to the app, wired together and tagged.
  *
  * `env` is the deployment environment (`--context env=`); `awsEnv` the account and Region.
  */
@@ -71,6 +77,20 @@ export function addAcceleratorStacks(
     foundationOutputs: foundation.outputs,
   });
   security.addStackDependency(foundation);
+
+  // ── Example frontends (dev and test) ──────────────────────────────────────────
+  // The example UIs' app client on the platform's user pool. Nothing references
+  // it: the platform accepts any of the pool's app clients, as it does your own
+  // UIs'. Skip it for production.
+  const exampleFrontends = config.authMode === "cognito"
+    ? new AcceleratorExampleFrontendsStack(app, names.stack("ExampleFrontends", env), {
+        env: awsEnv,
+        config,
+        tags,
+        securityOutputs: security.outputs,
+      })
+    : undefined;
+  exampleFrontends?.addStackDependency(security);
 
   // ── Stack 3: Knowledge (RAG pipeline) ───────────────────────────────────────
   const knowledge = new AcceleratorKnowledgeStack(app, names.stack("Knowledge", env), {
@@ -118,5 +138,8 @@ export function addAcceleratorStacks(
   });
   useCases.addStackDependency(orchestration);
 
-  return { foundation, exampleTools, security, knowledge, orchestration, observability, useCases };
+  return {
+    foundation, exampleTools, security, ...(exampleFrontends ? { exampleFrontends } : {}),
+    knowledge, orchestration, observability, useCases,
+  };
 }

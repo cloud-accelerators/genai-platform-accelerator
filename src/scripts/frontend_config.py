@@ -3,13 +3,14 @@
 
 The example UIs in src/frontend read their settings from window.ACCELERATOR_CONFIG,
 set by public/config.js. This script reads the API URL, the Cognito sign-in domain
-and the app client ID from the deployed stacks and writes that file for both apps;
+and the example UIs' app client ID from the deployed stacks and writes that file for both apps;
 the admin console (hitl-review) also gets adminGroups and reviewerGroups from the
 environment's config, to decide which tabs to show, and hitlTimeoutHours, to mark
 reviews whose window has passed.
 
-The deployment needs frontendUrls in its env.<name>.json (which creates the Cognito
-sign-in domain) and authMode "cognito".
+The deployment needs authMode "cognito", which gives the Security stack its Cognito
+sign-in domain, and the ExampleFrontends stack, which holds the example UIs' own
+app client on the user pool.
 
 Usage:
   python src/scripts/frontend_config.py dev
@@ -52,19 +53,23 @@ def main() -> None:
         config = load_config(args.env)
     except ConfigError as exc:
         sys.exit(str(exc))
-    if not config.get("frontendUrls"):
-        sys.exit(f"Set frontendUrls in env.{args.env}.json and deploy the Security stack first (see docs/guides/example-frontends.md)")
+    if (config.get("authMode") or "cognito") != "cognito":
+        sys.exit('The example UIs sign in through Cognito: they need authMode "cognito" (see docs/guides/example-frontends.md)')
 
     cloudformation = boto3.client("cloudformation", region_name=config["region"])
     security = stack_outputs(cloudformation, stack_name(config, "Security", args.env))
+    frontends = stack_outputs(cloudformation, stack_name(config, "ExampleFrontends", args.env))
     orchestration = stack_outputs(cloudformation, stack_name(config, "Orchestration", args.env))
     if "CognitoHostedUiDomain" not in security:
-        sys.exit("The Security stack has no CognitoHostedUiDomain output yet: deploy it after setting frontendUrls")
+        sys.exit("The Security stack has no CognitoHostedUiDomain output: deploy it, and with an existing "
+                 "user pool (cognitoUserPoolId) set cognitoUserPoolDomainPrefix to its domain")
+    if "ExampleFrontendsClientId" not in frontends:
+        sys.exit("The ExampleFrontends stack has no ExampleFrontendsClientId output: deploy it")
 
     settings = {
         "apiBase": orchestration["ApiEndpoint"].rstrip("/"),
         "cognitoDomain": security["CognitoHostedUiDomain"],
-        "cognitoClientId": security["UserPoolClientId"],
+        "cognitoClientId": frontends["ExampleFrontendsClientId"],
     }
     for app in APPS:
         app_settings: dict[str, Any] = dict(settings)

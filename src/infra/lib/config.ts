@@ -180,18 +180,12 @@ export interface AcceleratorConfig {
   /** Import an existing Cognito user pool instead of creating one. */
   cognitoUserPoolId?: string;
   /**
-   * Domain prefix for Cognito hosted UI — required for private-alb-waf with an existing user pool
-   * e.g. "accelerator-123456789012". Omit when creating a new pool (auto-generated).
+   * Domain prefix of the Cognito hosted sign-in page, which browser UIs use in the
+   * cognito auth mode and the ALB in private-alb-waf, e.g. "accelerator-123456789012".
+   * Omit when creating a new pool (`<appName>-<account>`). With an existing pool, its
+   * own domain's prefix: required for private-alb-waf, and for browser UIs.
    */
   cognitoUserPoolDomainPrefix?: string;
-
-  /**
-   * URLs of browser UIs that sign in through the Cognito hosted login page, such as
-   * the example UIs in src/frontend run locally (`http://localhost:5173/`). When set,
-   * the Security stack creates a Cognito domain and adds these as the app client's
-   * callback and sign-out URLs. Needs `authMode: "cognito"`.
-   */
-  frontendUrls?: string[];
 
   // Global defaults
   /** Minimum cosine similarity for a semantic cache hit, 0–1 (e.g. 0.92). */
@@ -512,6 +506,10 @@ const REMOVED_SETTINGS: Record<string, string> = {
   exampleGateway: "the example Gateway is now the ExampleTools stack. Delete the setting, deploy " +
     "<Stack>ExampleTools-<env>, set agentcoreGatewayId to its ExampleGatewayId output, then deploy the rest " +
     "(docs/configuration.md#mcp-servers)",
+  frontendUrls: "the platform no longer lists browser UIs: each UI has an app client of its own on the user pool, " +
+    "and the example UIs' is in the ExampleFrontends stack. Delete the setting, deploy <Stack>Orchestration-<env> " +
+    "with --exclusively, then <Stack>Security-<env> and <Stack>ExampleFrontends-<env>, and run " +
+    "src/scripts/frontend_config.py again (docs/guides/example-frontends.md)",
 };
 
 /** Throws if the config still has a removed setting, which would otherwise be silently ignored. */

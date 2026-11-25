@@ -105,19 +105,20 @@ You still do by hand: the "Before you start" steps, and the steps in [After the 
 
 The platform is five stacks, each depending on the one before it: Foundation, Security, Knowledge, Orchestration, Observability. Deploying a stack also deploys any it depends on that have changed. `npx cdk ls --context env=dev` lists the stack names for your `appName`.
 
-Two more stacks are examples, for dev and test only:
+Three more stacks are examples, for dev and test only:
 
 - **ExampleTools** creates an example AgentCore Gateway and a mock MCP server, which is also one of the Gateway's targets ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test), [the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)).
+- **ExampleFrontends** gives the [example frontends](example-frontends.md) their own Cognito app client on the platform's user pool, with their local addresses as its callback URLs. It's only part of the app in the `cognito` auth mode.
 - **UseCases** registers the example use cases ([example use cases](../examples/README.md)).
 
-> **Production: deploy only the five platform stacks, by name.** Never deploy ExampleTools or UseCases there, and never use `cdk deploy --all`, which deploys every stack the app defines, both examples included. ExampleTools would put a public mock MCP server and an example Gateway in your account, and UseCases would register demo assistants that every signed-in user can ask. Production uses your own Gateway and MCP servers through `agentcoreGatewayId` and `mcpServers`, and your own use cases.
+> **Production: deploy only the five platform stacks, by name.** Never deploy ExampleTools, ExampleFrontends or UseCases there, and never use `cdk deploy --all`, which deploys every stack the app defines, the examples included. ExampleTools would put a public mock MCP server and an example Gateway in your account, ExampleFrontends an app client that lets `localhost` pages sign users in, and UseCases would register demo assistants that every signed-in user can ask. Production uses your own Gateway and MCP servers through `agentcoreGatewayId` and `mcpServers`, your own UIs' app clients, and your own use cases.
 
 | | Production | Dev and test, with the examples |
 |---|---|---|
 | 1 | Foundation | Foundation and ExampleTools |
 | 2 | Security | Put ExampleTools' outputs in `env.<env>.json`: `ExampleGatewayId` as `agentcoreGatewayId`, `ExampleMcpServerConfig` as an `mcpServers` entry |
 | 3 | Knowledge | Security, Knowledge, Orchestration, Observability |
-| 4 | Orchestration | UseCases, last |
+| 4 | Orchestration | ExampleFrontends, if you run the example frontends; UseCases, last |
 | 5 | Observability | |
 
 **Why ExampleTools comes first in dev:** Orchestration and UseCases read the Gateway's ID and the MCP server's address from `env.<env>.json`, not from the ExampleTools stack, the same way production reads its own. Those values only exist once ExampleTools is deployed. Deploying the rest without them doesn't fail: agents simply have no example tools, `it-service-desk` answers without the desk's opening hours, `expenses-assistant` isn't registered, and the system tests that need them are skipped. Add the values later and deploy Orchestration and UseCases again.
@@ -219,7 +220,7 @@ npx cdk diff --all --context env=${ENV}
 npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
 ```
 
-In dev and test, add `${STACK}ExampleTools-${ENV}` and `${STACK}UseCases-${ENV}` to the list if their code changed; never in production. Stacks with nothing to change are skipped quickly. To deploy only the stacks the diff shows, name them and add `--exclusively`, which leaves out the stacks they depend on. A change to the Strands agent's code gives its image a new tag, so the Orchestration deploy rolls it out; users mid-conversation keep the old version for a while ([sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update)).
+In dev and test, add `${STACK}ExampleTools-${ENV}`, `${STACK}ExampleFrontends-${ENV}` and `${STACK}UseCases-${ENV}` to the list if their code changed; never in production. Stacks with nothing to change are skipped quickly. To deploy only the stacks the diff shows, name them and add `--exclusively`, which leaves out the stacks they depend on. A change to the Strands agent's code gives its image a new tag, so the Orchestration deploy rolls it out; users mid-conversation keep the old version for a while ([sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update)).
 
 **After a configuration change** in `env.dev.json`, deploy the same way. Most settings take effect in place, but a few need care:
 

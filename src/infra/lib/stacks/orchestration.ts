@@ -1561,9 +1561,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
               issuerUrl: config.authMode === "oidc"
                 ? config.oidcIssuerUrl!
                 : `https://cognito-idp.${this.region}.${this.urlSuffix}/${so.userPool.userPoolId}`,
-              audience: config.authMode === "oidc"
-                ? config.oidcAudience!
-                : so.userPoolClient.userPoolClientId,
+              // In cognito mode, an ID token from any of the pool's app clients
+              audience: config.authMode === "oidc" ? config.oidcAudience! : undefined,
               cacheTtlSeconds: config.oidcJwksCacheTtlSeconds ?? 300,
               groupsClaim: config.authMode === "oidc" ? access.oidcGroupsClaim : "cognito:groups",
             }),

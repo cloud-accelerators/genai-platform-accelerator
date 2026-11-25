@@ -7,8 +7,9 @@ Deployed twice from this code:
   - as the WebSocket API's $connect request authorizer in the cognito and oidc
     auth modes, reading the token from the "token" query parameter (browsers
     can't set headers on a WebSocket connection). In cognito mode the issuer is
-    the user pool and the audience its app client, so it accepts the same ID
-    token as the REST API.
+    the user pool and any of its app clients may be the audience
+    (ANY_COGNITO_APP_CLIENT), so it accepts the same ID tokens as the REST API's
+    Cognito authorizer, whichever browser UI's app client signed the user in.
 
 On a cold start it reads the issuer's OpenID Connect discovery document
 ({issuer}/.well-known/openid-configuration) to find where the signing keys are
@@ -17,7 +18,8 @@ different places (Entra ID at .../discovery/v2.0/keys, Okta at .../v1/keys,
 Cognito and Auth0 at .../.well-known/jwks.json), and some issuers end in a slash
 (Auth0), so neither can be derived from the configured URL.
 
-Validates the JWT's signature, audience and issuer, then returns an Allow policy
+Validates the JWT's signature, audience (or, for any of a Cognito pool's app
+clients, that it's an ID token) and issuer, then returns an Allow policy
 for every route on the API so API Gateway can cache it. The sub, email and name
 claims, the caller's groups (from the claim named by OIDC_GROUPS_CLAIM, as a
 JSON list, because an authorizer context holds only strings, numbers and
@@ -38,6 +40,9 @@ tracer = Tracer()
 
 ISSUER_URL = os.environ["OIDC_ISSUER_URL"]
 AUDIENCE   = os.environ["OIDC_AUDIENCE"]
+# "true" in cognito mode: an ID token from any of the user pool's app clients
+# is accepted, as the REST API's Cognito authorizer accepts it, and OIDC_AUDIENCE is empty
+ANY_COGNITO_APP_CLIENT = os.environ["ANY_COGNITO_APP_CLIENT"] == "true"
 # How long fetched signing keys are reused before they're fetched again (oidcJwksCacheTtlSeconds)
 KEYS_CACHE_SECONDS = int(os.environ["JWKS_CACHE_TTL_SECONDS"])
 # The claim holding the caller's groups (oidcGroupsClaim; "cognito:groups" for Cognito)
@@ -102,15 +107,23 @@ def handler(event, context):
     method_arn = event["methodArn"]
 
     try:
+        if not ANY_COGNITO_APP_CLIENT and not AUDIENCE:
+            raise DiscoveryError("OIDC_AUDIENCE is empty, so no token could be checked against it")
         issuer, client = _discover()
         signing_key = client.get_signing_key_from_jwt(token)
+        audience_check: dict = ({"options": {"verify_aud": False}} if ANY_COGNITO_APP_CLIENT
+                                else {"audience": AUDIENCE})
         claims = jwt.decode(
             token,
             signing_key.key,
             algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"],
-            audience=AUDIENCE,
             issuer=issuer,
+            **audience_check,
         )
+        # The pool's issuer means one of its app clients was the audience; an
+        # access token, which has no audience, isn't what the REST API accepts either
+        if ANY_COGNITO_APP_CLIENT and (claims.get("token_use") != "id" or not claims.get("aud")):
+            raise jwt.InvalidTokenError("not a Cognito ID token")
         principal = claims.get("sub", "unknown")
         logger.info("Token validated", extra={"principal": principal})
         return _build_policy(principal, "Allow", method_arn, claims)
