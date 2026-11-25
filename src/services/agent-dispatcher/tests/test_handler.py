@@ -171,3 +171,53 @@ def test_event_passed_through_to_runtime(monkeypatch):
     handler.handler(event, _ctx())
     assert payloads[0]["query"] == "Tell me about benefits"
     assert payloads[0]["useCaseId"] == "hr-assistant"
+
+
+# ── Caller assertion (ADR-025) ────────────────────────────────────────────────
+
+def _ctx_with_time(seconds_left=600):
+    ctx = _ctx()
+    ctx.get_remaining_time_in_millis.return_value = seconds_left * 1000
+    return ctx
+
+
+def _sent_assertion(monkeypatch, event):
+    """Run the dispatcher; returns the claims of the assertion the runtime got, or None."""
+    import base64
+    import json
+
+    import handler
+    sent = []
+    monkeypatch.setattr("handler._invoke", lambda fn, p: sent.append(p) or {"answer": "ok"})
+    monkeypatch.setattr("handler._invoke_agentcore_runtime", lambda arn, p, s: sent.append(p) or {"answer": "ok"})
+    handler.handler(event, _ctx_with_time())
+    assertion = sent[0].get("callerAssertion")
+    if not assertion:
+        return None
+    payload = assertion.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+def test_a_strands_run_in_the_container_gets_a_caller_assertion(monkeypatch):
+    monkeypatch.setenv("RUNTIME_STRANDS_RUNTIME_ARN", "arn:aws:bedrock-agentcore:eu-west-1:123456789012:runtime/s")
+    claims = _sent_assertion(monkeypatch, _base_event(runtime="strands", callerGroups=["admins"]))
+    assert (claims["sub"], claims["useCaseId"], claims["jti"]) == ("user-123", "hr-assistant", "req-001")
+    assert claims["groups"] == ["admins"]
+    # It lasts as long as the dispatcher may run, which the agent run can't outlast
+    assert claims["exp"] - claims["iat"] == 600
+
+
+def test_a_strands_agent_lambda_gets_one_too(monkeypatch):
+    event = _base_event(runtime="strands", useCaseConfig={"strandsAgentFunctionName": "my-agent"})
+    assert _sent_assertion(monkeypatch, event)["sub"] == "user-123"
+
+
+def test_a_pipeline_doesnt_get_one_here(monkeypatch):
+    # The pipeline executor signs one for each step's own use case
+    assert _sent_assertion(monkeypatch, _base_event(runtime="pipeline")) is None
+
+
+def test_a_run_goes_ahead_without_one_when_kms_fails(monkeypatch, fake_kms):
+    fake_kms.fail_signing = True
+    monkeypatch.setenv("RUNTIME_STRANDS_RUNTIME_ARN", "arn:aws:bedrock-agentcore:eu-west-1:123456789012:runtime/s")
+    assert _sent_assertion(monkeypatch, _base_event(runtime="strands")) is None

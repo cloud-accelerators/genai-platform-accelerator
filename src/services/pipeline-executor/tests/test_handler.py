@@ -531,3 +531,22 @@ def test_managed_agent_step_without_dispatcher_is_unsupported(monkeypatch):
     result, calls = _run_managed_agent_step(monkeypatch, None)
     assert calls == []
     assert "managed-agent" in result["error"]
+
+
+# ── Caller assertion (ADR-025) ────────────────────────────────────────────────
+
+def _claims(assertion):
+    import base64
+    payload = assertion.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+def test_a_strands_step_gets_an_assertion_for_its_own_use_case():
+    # A tool can then tell which use case's agent called it, not just the pipeline's
+    _, lambda_client, agentcore = _run_with_container(_STRANDS_IT)
+    container_payload = json.loads(agentcore.invoke_agent_runtime.call_args.kwargs["payload"])
+    claims = _claims(container_payload["callerAssertion"])
+    assert (claims["sub"], claims["useCaseId"]) == ("user-123", "it-helpdesk")
+    # The simple-rag step uses no tools, so gets none
+    rag_payload = json.loads(lambda_client.invoke.call_args_list[0].kwargs["Payload"])
+    assert "callerAssertion" not in rag_payload

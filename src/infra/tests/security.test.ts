@@ -22,6 +22,22 @@ describe('AcceleratorSecurityStack', () => {
     template = buildStack();
   });
 
+  describe('Caller assertion key (ADR-025)', () => {
+    it('creates an asymmetric signing key, named by its alias', () => {
+      template.hasResourceProperties('AWS::KMS::Key', {
+        KeySpec: 'ECC_NIST_P256',
+        KeyUsage: 'SIGN_VERIFY',
+        PendingWindowInDays: 7,
+      });
+      template.hasResourceProperties('AWS::KMS::Alias', { AliasName: 'alias/accelerator-caller-assertion' });
+    });
+
+    it('schedules the key for deletion with the stack, since it protects no stored data', () => {
+      const keys = template.findResources('AWS::KMS::Key', { Properties: { KeySpec: 'ECC_NIST_P256' } });
+      expect(Object.values(keys)[0].DeletionPolicy).toBe('Delete');
+    });
+  });
+
   describe('Cognito User Pool', () => {
     it('creates a user pool with MFA required', () => {
       template.hasResourceProperties('AWS::Cognito::UserPool', {

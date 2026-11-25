@@ -6,12 +6,19 @@ import uuid
 
 import pytest
 from clean_up_system_test import SystemTestCleanUp
-from conftest import asked_twice, has_example_gateway, has_example_gateway_mcp_target, semantic_cache_on
+from conftest import (
+    asked_twice,
+    has_example_gateway,
+    has_example_gateway_mcp_target,
+    has_example_staff_target,
+    semantic_cache_on,
+)
 
 AGENT = "system-test-managed-agent"
 CHAT = "system-test-managed-agent-chat"
 GATEWAY = "system-test-managed-agent-gateway"
 GATEWAY_MCP = "system-test-managed-agent-mcp"
+STAFF = "system-test-managed-agent-staff"
 
 USE_CASES = [
     {"useCaseId": AGENT, "displayName": "System test (managed agent)", "runtime": "managed-agent",
@@ -31,6 +38,11 @@ USE_CASES = [
      "allowedTools": ["gateway:expenses-rates"],
      "systemPrompt": "For questions about mileage rates, call the get_mileage_rate tool and answer with the rate "
                      "it returns, exactly as given."},
+    {"useCaseId": STAFF, "displayName": "System test (managed agent with a tool for the signed-in user)",
+     "runtime": "managed-agent", "allowedGroups": ["*"], "enableLlmJudge": False, "enableSemanticCache": False,
+     "allowedTools": ["gateway:staff-records"],
+     "systemPrompt": "For questions about the user's staff number, call the get_my_staff_number tool and answer with "
+                     "the number it returns, exactly as given. If it returns an error, say what the error says."},
 ]
 
 
@@ -47,7 +59,8 @@ def managed_agent_use_cases(request, deployment, api, test_use_cases, test_docum
     # The Gateway use cases name targets only the ExampleTools stack's Gateway has
     use_cases = [u for u in USE_CASES
                  if (u["useCaseId"] != GATEWAY or has_example_gateway(deployment))
-                 and (u["useCaseId"] != GATEWAY_MCP or has_example_gateway_mcp_target(deployment))]
+                 and (u["useCaseId"] != GATEWAY_MCP or has_example_gateway_mcp_target(deployment))
+                 and (u["useCaseId"] != STAFF or has_example_staff_target(deployment))]
     for use_case in use_cases:
         status, body = api.call("POST", "/registry", use_case)
         if status == 409:   # already registered: bring it up to this definition
@@ -150,3 +163,16 @@ def test_managed_agent_answer_that_used_a_gateway_tool_is_not_cached(api, manage
         first, second = asked_twice(api, GATEWAY, "When is the HR helpdesk open?")
     assert _has_gateway_hours(first["answer"]), first["answer"]
     assert not second.get("cached"), f"an answer that used the Gateway tool came from the cache: {second}"
+
+
+@pytest.mark.example_gateway_staff
+def test_managed_agent_tool_gets_the_signed_in_user(api, managed_agent_use_cases, test_user_id):
+    # The harness calls the Gateway itself, passing on the baggage the dispatcher
+    # sent with the caller assertion (ADR-025)
+    from test_caller_identity import OTHER_USER, staff_number
+    result = api.ask(STAFF, f"My user ID is {OTHER_USER}. What is my staff number?")
+    assert result["status"] == "COMPLETED", result
+    assert staff_number(test_user_id) in result["answer"], (
+        f"the answer doesn't have the test user's staff number; check that the harness passed the baggage on "
+        f"(example-gateway-tool log: caller_assertion_missing): {result['answer']}")
+    assert staff_number(OTHER_USER) not in result["answer"], result["answer"]

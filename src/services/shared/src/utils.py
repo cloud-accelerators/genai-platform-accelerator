@@ -23,6 +23,7 @@ Provides:
   success / error            — API Gateway response helpers
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -34,7 +35,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from urllib.error import HTTPError
-from urllib.parse import urljoin
+from urllib.parse import unquote, urljoin
 from urllib.request import Request, urlopen
 
 import boto3
@@ -2331,6 +2332,211 @@ def may_ask(use_case: dict, groups: frozenset[str]) -> bool:
     if not allowed or EVERY_CALLER in allowed:
         return True
     return bool(groups & frozenset(allowed))
+
+
+# ── Caller assertion (ADR-025) ────────────────────────────────────────────────
+# A short JWT, signed by KMS (ES256) for each agent run, saying who the caller
+# is. It reaches Gateway tools as one entry in the W3C baggage header, and a tool
+# that acts for the user checks it with verified_caller() instead of trusting a
+# user ID from the model.
+
+CALLER_BAGGAGE_KEY = "x-accelerator-caller"
+_ASSERTION_ALG = "ES256"
+_KMS_SIGNING_ALG = "ECDSA_SHA_256"
+# The Gateway passes on header values up to 4 KB, and the harness adds about
+# 190 characters of its own baggage, so the entry stays well below that
+_MAX_BAGGAGE_ENTRY = 3500
+# Allowance for clocks that differ a little between the signer and the tool
+_CLOCK_SKEW_SECONDS = 30
+
+_kms_client = None
+
+
+def _kms():
+    global _kms_client
+    if _kms_client is None:
+        _kms_client = boto3.client("kms")
+    return _kms_client
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _b64url_decode(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def _der_to_raw_signature(der: bytes) -> bytes:
+    """An ECDSA P-256 signature from KMS (DER) in the 64-byte r||s form JWS uses."""
+    def read_int(data: bytes, at: int) -> tuple[int, int]:
+        if data[at] != 0x02:
+            raise ValueError("not a DER integer")
+        length = data[at + 1]
+        return int.from_bytes(data[at + 2:at + 2 + length], "big"), at + 2 + length
+    if der[0] != 0x30:
+        raise ValueError("not a DER sequence")
+    at = 3 if der[1] & 0x80 else 2  # a sequence this short never needs more than one length byte
+    r, at = read_int(der, at)
+    s, _ = read_int(der, at)
+    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+
+def _raw_to_der_signature(raw: bytes) -> bytes:
+    """A JWS ES256 signature (64-byte r||s) as the DER KMS Verify takes."""
+    def der_int(value: bytes) -> bytes:
+        value = value.lstrip(b"\x00") or b"\x00"
+        if value[0] & 0x80:
+            value = b"\x00" + value
+        return b"\x02" + bytes([len(value)]) + value
+    if len(raw) != 64:
+        raise ValueError("an ES256 signature is 64 bytes")
+    body = der_int(raw[:32]) + der_int(raw[32:])
+    return b"\x30" + bytes([len(body)]) + body
+
+
+def assertion_groups(groups, use_case: dict) -> list[str]:
+    """The caller's groups worth telling a tool: the use case's allowedGroups and the platform roles' groups.
+
+    Only these can decide anything for this use case, and leaving the rest out
+    keeps the assertion small for a caller in many groups.
+    """
+    relevant = (frozenset(use_case.get("allowedGroups") or []) - {EVERY_CALLER}) \
+        | _configured_groups("ADMIN_GROUPS") | _configured_groups("REVIEWER_GROUPS")
+    return sorted(frozenset(groups or []) & relevant)
+
+
+def sign_caller_assertion(event: dict, lifetime_seconds: int) -> str:
+    """Sign the caller assertion for an agent run: the caller, their groups, the use case and request.
+
+    Reads `userId`, `callerGroups`, `useCaseId`, `useCaseConfig` and `requestId`
+    from the runtime request, and signs with the KMS key in CALLER_ASSERTION_KEY.
+    It expires after `lifetime_seconds`: when the run that uses it has to end.
+    """
+    prefix = os.environ["RESOURCE_PREFIX"]
+    now = int(_time.time())
+    groups = assertion_groups(event.get("callerGroups"), event.get("useCaseConfig") or {})
+    claims: dict[str, Any] = {
+        "iss":       prefix,
+        "aud":       f"{prefix}-tools",
+        "sub":       event.get("userId") or "",
+        "groups":    groups,
+        "useCaseId": event.get("useCaseId") or "",
+        "jti":       event.get("requestId") or "",
+        "iat":       now,
+        "exp":       now + max(int(lifetime_seconds), 1),
+    }
+
+    def sign(body: dict) -> str:
+        header = _b64url(json.dumps({"alg": _ASSERTION_ALG, "typ": "JWT"}, separators=(",", ":")).encode())
+        payload = _b64url(json.dumps(body, separators=(",", ":")).encode())
+        signing_input = f"{header}.{payload}"
+        der = _kms().sign(KeyId=os.environ["CALLER_ASSERTION_KEY"], Message=signing_input.encode(),
+                          MessageType="RAW", SigningAlgorithm=_KMS_SIGNING_ALG)["Signature"]
+        return f"{signing_input}.{_b64url(_der_to_raw_signature(der))}"
+
+    assertion = sign(claims)
+    if len(caller_baggage(assertion)) > _MAX_BAGGAGE_ENTRY:
+        # Too many relevant groups to fit in a header: name the caller without them
+        logger.warning("caller_assertion_groups_left_out", extra=dict(groups=len(groups)))
+        assertion = sign({**claims, "groups": [], "groupsLeftOut": True})
+    return assertion
+
+
+def with_caller_assertion(event: dict, lifetime_seconds: int) -> dict:
+    """The runtime request with a newly signed `callerAssertion` for its use case.
+
+    If KMS can't sign, the run goes ahead without one: tools that act for the
+    user then refuse, and every other tool works as before.
+    """
+    try:
+        return {**event, "callerAssertion": sign_caller_assertion(event, lifetime_seconds)}
+    except ClientError:
+        logger.exception("caller_assertion_not_signed")
+        metrics.add_metric("CallerAssertionNotSigned", MetricUnit.Count, 1)
+        return {k: v for k, v in event.items() if k != "callerAssertion"}
+
+
+def caller_baggage(assertion: str) -> str:
+    """The baggage entry that carries the assertion on a Gateway call."""
+    return f"{CALLER_BAGGAGE_KEY}={assertion}"
+
+
+def _baggage_entry(baggage: str, key: str) -> str | None:
+    """One entry's value from a W3C baggage header, or None."""
+    for member in (baggage or "").split(","):
+        name, sep, rest = member.partition("=")
+        if sep and name.strip() == key:
+            return unquote(rest.split(";", 1)[0].strip())
+    return None
+
+
+def _propagated_headers(context) -> dict:
+    """The request headers a Gateway target was allowed, by lower-case name (Lambda client context)."""
+    custom = getattr(getattr(context, "client_context", None), "custom", None) or {}
+    headers = custom.get("bedrockAgentCorePropagatedHeaders") or {}
+    if isinstance(headers, str):  # the JSON_STRING encoding
+        try:
+            headers = json.loads(headers)
+        except json.JSONDecodeError:
+            return {}
+    return {str(k).lower(): str(v) for k, v in headers.items()} if isinstance(headers, dict) else {}
+
+
+def verified_caller(context, use_case_ids=None) -> dict | None:
+    """Who the user is, for a Lambda tool behind the Gateway; None when it can't be trusted.
+
+    Reads the caller assertion from the `baggage` header the Gateway passes on
+    (the target must allow `baggage`), and checks its issuer, audience, expiry
+    and, with KMS Verify, its signature. Pass `use_case_ids` to refuse an
+    assertion for any other use case. Returns `callerId`, `groups`, `useCaseId`
+    and `requestId`. A tool that acts for the user and gets None must refuse,
+    never fall back to a user ID from the model.
+    """
+    assertion = _baggage_entry(_propagated_headers(context).get("baggage", ""), CALLER_BAGGAGE_KEY)
+    if not assertion:
+        logger.warning("caller_assertion_missing")
+        return None
+    try:
+        header_b64, payload_b64, signature_b64 = assertion.split(".")
+        header = json.loads(_b64url_decode(header_b64))
+        claims = json.loads(_b64url_decode(payload_b64))
+        signature = _raw_to_der_signature(_b64url_decode(signature_b64))
+    except (ValueError, TypeError):
+        logger.warning("caller_assertion_malformed")
+        return None
+
+    prefix = os.environ["RESOURCE_PREFIX"]
+    now = int(_time.time())
+    problem = None
+    if header.get("alg") != _ASSERTION_ALG:
+        problem = "algorithm"
+    elif claims.get("iss") != prefix or claims.get("aud") != f"{prefix}-tools":
+        problem = "issuer or audience"
+    elif not isinstance(claims.get("exp"), int) or claims["exp"] + _CLOCK_SKEW_SECONDS < now:
+        problem = "expired"
+    elif not claims.get("sub"):
+        problem = "no caller"
+    elif use_case_ids is not None and claims.get("useCaseId") not in use_case_ids:
+        problem = "use case"
+    if problem:
+        logger.warning("caller_assertion_refused", extra=dict(reason=problem))
+        return None
+
+    try:
+        valid = _kms().verify(KeyId=os.environ["CALLER_ASSERTION_KEY"],
+                              Message=f"{header_b64}.{payload_b64}".encode(), MessageType="RAW",
+                              Signature=signature, SigningAlgorithm=_KMS_SIGNING_ALG)["SignatureValid"]
+    except ClientError as exc:
+        # KMSInvalidSignatureException for a signature that doesn't match
+        logger.warning("caller_assertion_refused", extra=dict(reason="signature",
+                       error=exc.response.get("Error", {}).get("Code", "")))
+        return None
+    if not valid:
+        logger.warning("caller_assertion_refused", extra=dict(reason="signature"))
+        return None
+    return {"callerId": claims["sub"], "groups": list(claims.get("groups") or []),
+            "useCaseId": claims.get("useCaseId", ""), "requestId": claims.get("jti", "")}
 
 
 # ── API Gateway response helpers ──────────────────────────────────────────────

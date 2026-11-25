@@ -203,3 +203,14 @@ def test_the_conversation_so_far_is_forwarded_to_the_agent(monkeypatch):
 
     forwarded = json.loads(mock_client.invoke.call_args[1]["Payload"])
     assert forwarded["conversationHistory"] == history
+
+
+def test_the_caller_assertion_is_passed_on_to_the_agent_lambda(monkeypatch):
+    """An agent Lambda that calls the Gateway sends it on as baggage (ADR-025)."""
+    import handler
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+    handler.handler(_event(callerAssertion="aaa.bbb.ccc"), _ctx())
+    payload = json.loads(mock_client.invoke.call_args.kwargs["Payload"])
+    assert payload["callerAssertion"] == "aaa.bbb.ccc"

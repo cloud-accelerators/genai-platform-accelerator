@@ -524,6 +524,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "requestId":              request_id,
             "query":                  query,
             "userId":                 user_id,
+            # For the caller assertion signed for an agent's tools (ADR-025)
+            "callerGroups":           sorted(caller_groups(event)),
             "useCaseId":              use_case_id,
             "runtime":                runtime,
             "useCaseConfig":          use_case,

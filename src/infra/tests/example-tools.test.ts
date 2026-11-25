@@ -26,6 +26,36 @@ describe('AcceleratorExampleToolsStack', () => {
     });
   });
 
+  describe('the user-specific tool (ADR-025)', () => {
+    it('is a staff-records target that allows only the baggage header the caller assertion travels in', () => {
+      t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {
+        Name: 'staff-records',
+        MetadataConfiguration: { AllowedRequestHeaders: ['baggage'] },
+      });
+      expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).toContain('get_my_staff_number');
+    });
+
+    it('leaves office-hours, which serves everyone, without the header', () => {
+      const targets = t.findResources('AWS::BedrockAgentCore::GatewayTarget', { Properties: { Name: 'office-hours' } });
+      expect(Object.values(targets)[0].Properties.MetadataConfiguration).toBeUndefined();
+    });
+
+    it('lets the tool Lambda check assertions only through the key\'s alias', () => {
+      t.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({
+          Sid: 'VerifyCallerAssertion',
+          Action: 'kms:Verify',
+          Condition: { StringEquals: { 'kms:RequestAlias': 'alias/accelerator-caller-assertion' } },
+        })]) },
+      });
+      t.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-example-gateway-tool',
+        Environment: { Variables: Match.objectLike({
+          CALLER_ASSERTION_KEY: 'alias/accelerator-caller-assertion', RESOURCE_PREFIX: 'accelerator' }) },
+      });
+    });
+  });
+
   it('registers the office hours Lambda as its office-hours target', () => {
     t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', { Name: 'office-hours' });
     expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).toContain('get_office_hours');

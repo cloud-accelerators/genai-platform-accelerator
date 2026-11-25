@@ -177,9 +177,33 @@ A **`managed-agent`** use case gets Gateway tools the same way, `"gateway:<targe
 
 With `agentcoreInVpc: true`, the container reaches the Gateway through the VPC's internet egress, such as a NAT.
 
+### Tools that act for the signed-in user
+
+A tool that shows or changes the user's own records, such as their bookings or leave balance, must know who the user is, and must not take that from the model: anything in the conversation can steer the model, including a question that claims to be someone else. So for every `strands` and `managed-agent` run, the platform signs a short **caller assertion**: a JWT, signed with a KMS key (alias `<appName>-caller-assertion`, created by the Security stack), naming the caller, the groups of theirs that matter to the use case, the use case and the request. It sends it on every Gateway call of that run as one entry, `x-accelerator-caller=<assertion>`, in the W3C `baggage` header ([ADR-025](adr/ADR-025-caller-identity-for-tools.md)). It lasts only as long as the run.
+
+A target sees the header only if it allows it, so tools that don't need the user never get it. To write a tool that acts for the user, as a Lambda target:
+
+1. **Allow the header on the target:** `baggage` in its `metadataConfiguration.allowedRequestHeaders`. In CDK, `addLambdaTarget` has no setting for it, so override it on the target's `CfnGatewayTarget`, as the ExampleTools stack does for `staff-records`:
+   ```typescript
+   (target.node.defaultChild as agentcore.CfnGatewayTarget).addPropertyOverride(
+     "MetadataConfiguration", { AllowedRequestHeaders: ["baggage"] });
+   ```
+2. **Give the Lambda the environment and permission to check it:** spread `callerAssertionToolEnv(names)` into its environment, and add `callerAssertionVerifyStatement(this, names)` to its role (both in `lib/caller-assertion.ts`). The statement allows `kms:Verify` only through the key's alias.
+3. **Check it in the handler** with `verified_caller(context)` from the shared utils. It reads the assertion from the header, checks its issuer, audience, expiry and, with KMS `Verify`, its signature, and returns the caller's ID, groups, use case and request ID, or `None`. Pass `use_case_ids` to accept only some use cases. Take no user ID among the tool's arguments; when it returns `None`, refuse with an error the model can pass on, and never fall back to an argument:
+   ```python
+   caller = verified_caller(context)
+   if not caller:
+       return {"error": "I can't tell who you are, so I can't show your bookings."}
+   bookings = bookings_of(caller["callerId"])   # then check any booking the model names belongs to them
+   ```
+
+The example Gateway's `get_my_staff_number` tool ([`example-gateway-tool`](../../src/services/example-gateway-tool/src/handler.py)) is one, and `runtimes/test_caller_identity.py` in the system tests checks that it gives each user their own number, even when the question claims to be someone else, and refuses an assertion that's missing, changed or expired.
+
+Anyone allowed to call the Gateway can send any header, so a tool must always check the signature, never just read the header. An MCP server behind the Gateway as a target gets the header the same way, if its target allows it. It can check the assertion with the public key from `kms:GetPublicKey` and a JWT library (ES256, issuer `<appName>`, audience `<appName>-tools`) instead of calling `Verify`. Servers named directly in `mcpServers` never get it, and an agent in its own Lambda gets it in its event as `callerAssertion` and must send it on itself. An answer that used any tool other than document search is never cached, so one user's answer is never given to another.
+
 ### Trying it with the example Gateway
 
-On a dev or test deployment, the optional ExampleTools stack creates a Gateway with two targets: `office-hours`, with one Lambda tool, `get_office_hours`, and `expenses-rates`, the stack's mock MCP server. The examples here use `get_office_hours`, which returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway. Deploy it before Orchestration and set `agentcoreGatewayId` to its `ExampleGatewayId` output ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)): the platform then uses it exactly as it would a Gateway of your own. The system tests use it (`runtimes/test_gateway.py`). To try it by hand, set the shell variables and `ask_async` from the [example use cases](../examples/README.md#before-you-start), then register an agent told to use the tool:
+On a dev or test deployment, the optional ExampleTools stack creates a Gateway with three targets: `office-hours`, with one Lambda tool, `get_office_hours`; `staff-records`, with `get_my_staff_number`, a tool for the signed-in user ([tools that act for the signed-in user](#tools-that-act-for-the-signed-in-user)); and `expenses-rates`, the stack's mock MCP server. The examples here use `get_office_hours`, which returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway. Deploy it before Orchestration and set `agentcoreGatewayId` to its `ExampleGatewayId` output ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)): the platform then uses it exactly as it would a Gateway of your own. The system tests use it (`runtimes/test_gateway.py`). To try it by hand, set the shell variables and `ask_async` from the [example use cases](../examples/README.md#before-you-start), then register an agent told to use the tool:
 
 ```bash
 curl -sS -X POST "${API}/registry" \

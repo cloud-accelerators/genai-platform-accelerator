@@ -7,6 +7,9 @@ on AgentCore Runtime, the deployment's AgentCore Harness for managed-agent (see
 managed_agent.py), or the pipeline executor) and returns the raw runtime result. A runtime that crashes
 returns a runtime-contract error, so the request ends as FAILED.
 
+Before a strands or managed-agent run, it signs the caller assertion its
+Gateway tools receive (ADR-025), as `callerAssertion` in the request.
+
 This Lambda exists solely to decouple async dispatch from the runtime-router,
 which must return within the 29-second API Gateway integration timeout.
 """
@@ -30,7 +33,12 @@ from utils import (
     logger,
     metrics,
     tracer,
+    with_caller_assertion,
 )
+
+# Runtimes whose agents get a caller assertion here; a pipeline's executor signs
+# one for each of its strands steps, and its managed-agent steps come back here
+SIGNED_RUNTIMES = {"strands", "managed-agent"}
 
 _lambda_client = get_runtime_lambda_client()
 
@@ -62,6 +70,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
     # Strands container on AgentCore Runtime.
     use_case_cfg = event.get("useCaseConfig") or {}
     agentcore_arn = os.environ.get("RUNTIME_STRANDS_RUNTIME_ARN")
+
+    # Who the caller is, signed for the agent's tools (ADR-025). It lasts as long
+    # as this Lambda may run, since the agent run ends before it does.
+    if runtime in SIGNED_RUNTIMES:
+        event = with_caller_assertion(event, context.get_remaining_time_in_millis() // 1000)
 
     if runtime == "strands" and not use_case_cfg.get("strandsAgentFunctionName"):
         if not agentcore_arn:

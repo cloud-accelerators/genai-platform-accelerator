@@ -6,6 +6,7 @@ import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
+import { callerAssertionToolEnv, callerAssertionVerifyStatement } from "../caller-assertion";
 import { lambdaNetwork } from "../lambda-network";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 import { resourceNames } from "../names";
@@ -26,10 +27,12 @@ export const EXAMPLE_MCP_SERVER_NAME = "expenses-rates";
 /**
  * Example tools for dev and test deployments; skip this stack in production:
  *
- * - An AgentCore Gateway with a Lambda tool, `get_office_hours`. The platform
+ * - An AgentCore Gateway with two Lambda tools: `get_office_hours`, the same
+ *   for everyone, and `get_my_staff_number`, for the signed-in user alone,
+ *   which checks the caller assertion (ADR-025). The platform
  *   never creates a Gateway itself: every deployment uses one through
  *   `agentcoreGatewayId`. Set it to the `ExampleGatewayId` output and agents get
- *   the tool exactly as they'd get one from your own Gateway. The
+ *   its tools exactly as they'd get them from your own Gateway. The
  *   `it-service-desk` example use case and the system tests use it.
  * - A mock MCP server with travel and expenses rates, on a Lambda function URL
  *   with an API key from Secrets Manager, standing in for a server another team or
@@ -71,9 +74,12 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
         POWERTOOLS_METRICS_NAMESPACE: METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL: "INFO",
         LOG_LEVEL: "INFO",
+        // get_my_staff_number checks the caller assertion (ADR-025)
+        ...callerAssertionToolEnv(names),
       },
-      description: "get_office_hours tool behind the example AgentCore Gateway",
+      description: "get_office_hours and get_my_staff_number tools behind the example AgentCore Gateway",
     });
+    officeHoursFn.addToRolePolicy(callerAssertionVerifyStatement(this, names));
 
     // IAM inbound authorization: agents sign in with their own role, which the
     // Orchestration stack grants on the Gateway set in agentcoreGatewayId
@@ -100,6 +106,24 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
         },
       }]),
     });
+
+    // A tool for the signed-in user alone: the same Lambda, as a second target
+    // that allows the baggage header the caller assertion travels in (ADR-025).
+    // The L2 target options have no metadataConfiguration for Lambda targets,
+    // so it's set on the L1 resource. office-hours doesn't need the user, so it
+    // doesn't allow the header and never sees the assertion.
+    const staffRecordsTarget = gateway.addLambdaTarget("StaffRecordsTarget", {
+      gatewayTargetName: "staff-records",
+      description: "The signed-in user's own staff record",
+      lambdaFunction: officeHoursFn,
+      toolSchema: agentcore.ToolSchema.fromInline([{
+        name: "get_my_staff_number",
+        description: "Get the staff number of the user asking. Takes no arguments: the platform says who the user is",
+        inputSchema: { type: agentcore.SchemaDefinitionType.OBJECT, properties: {} },
+      }]),
+    });
+    (staffRecordsTarget.node.defaultChild as agentcore.CfnGatewayTarget).addPropertyOverride(
+      "MetadataConfiguration", { AllowedRequestHeaders: ["baggage"] });
 
     this.gatewayId = gateway.gatewayId;
 

@@ -7,6 +7,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as kms from 'aws-cdk-lib/aws-kms';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorOrchestrationStack } from '../lib/stacks/orchestration';
@@ -108,6 +109,9 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Accelerat
     cognitoDomain:           undefined,
     userPoolClient:          { userPoolClientId: 'mock-client-id' } as any,
     agentWorkloadIdentityArn: `arn:aws:iam::${ACCOUNT}:role/mock-workload-identity`,
+    callerAssertionKey: kms.Key.fromKeyArn(
+      foundationHelper, 'CallerAssertionKey', `arn:aws:kms:${REGION}:${ACCOUNT}:key/0123abcd-mock-caller-assertion`,
+    ),
   };
 
   // Knowledge helper — real CDK Lambda + Queue used in SFN definition.
@@ -1292,6 +1296,17 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
       });
     }
   });
+
+  it.each(['accelerator-agent-dispatcher', 'accelerator-pipeline-executor'])(
+    '%s can sign the caller assertion with the key, named by its alias', (fn) => {
+      expect(fnEnv(template, fn).CALLER_ASSERTION_KEY).toBe('alias/accelerator-caller-assertion');
+      const fns = template.findResources('AWS::Lambda::Function', { Properties: { FunctionName: fn } });
+      const roleId = (Object.values(fns)[0].Properties.Role as { 'Fn::GetAtt': string[] })['Fn::GetAtt'][0];
+      const statements = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes(roleId))
+        .flatMap(p => p.Properties.PolicyDocument.Statement as { Action: string | string[] }[]);
+      expect(statements.flatMap(s => ([] as string[]).concat(s.Action))).toContain('kms:Sign');
+    });
 
   it('lets agent-dispatcher stop sessions through the harness, not its runtime', () => {
     const statements = Object.values(template.findResources('AWS::IAM::Policy'))
