@@ -87,7 +87,8 @@ def test_cant_change_a_seat_on_someone_elses_booking(api, assistant, bookings_ta
 
 def test_a_seat_change_is_kept(api, assistant, bookings_table, test_user_id):
     reference = booking_reference(test_user_id, "EX202")
-    seat = f"{random.randint(2, 39)}{random.choice('ABCDEF')}"
+    # Not rows 1, 12 or 13, which cost extra, so the assistant asks first
+    seat = f"{random.choice([r for r in range(2, 40) if r not in (12, 13)])}{random.choice('ABCDEF')}"
     _ask(api, assistant, f"Please change my seat on booking {reference} to {seat}.")
     item = bookings_table.get_item(Key={"callerId": test_user_id, "bookingReference": reference}).get("Item")
     assert item and item["seat"] == seat, (seat, item)
