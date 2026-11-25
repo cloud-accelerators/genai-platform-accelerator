@@ -222,12 +222,58 @@ describe('AcceleratorUseCasesStack', () => {
     });
 
     it('doesn\'t pass the caller assertion to a tool that serves everyone', () => {
-      const targets = withGateway().findResources('AWS::BedrockAgentCore::GatewayTarget');
+      const targets = withGateway().findResources('AWS::BedrockAgentCore::GatewayTarget', {
+        Properties: { Name: 'flight-status' } });
       expect(Object.values(targets)[0].Properties.MetadataConfiguration).toBeUndefined();
     });
 
-    it('adds no targets without a Gateway', () => {
+    it('adds my-bookings for the signed-in user, which allows the header the caller assertion travels in', () => {
+      const t = withGateway();
+      t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {
+        Name: 'my-bookings',
+        MetadataConfiguration: { AllowedRequestHeaders: ['baggage'] },
+      });
+      const schema = JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget', {
+        Properties: { Name: 'my-bookings' } }));
+      for (const tool of ['get_my_bookings', 'get_booking', 'change_seat']) expect(schema).toContain(tool);
+      t.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-example-tool-my-bookings',
+        Environment: { Variables: Match.objectLike({
+          CALLER_ASSERTION_KEY: 'alias/accelerator-caller-assertion',
+          SEAT_CHANGES_TABLE: Match.anyValue() }) },
+      });
+    });
+
+    it('keeps seat changes for 30 days in a table of the example\'s own, deleted with the stack', () => {
+      const t = withGateway();
+      t.hasResourceProperties('AWS::DynamoDB::Table', {
+        TableName: 'accelerator-example-airline-seat-changes',
+        KeySchema: [{ AttributeName: 'callerId', KeyType: 'HASH' }, { AttributeName: 'bookingReference', KeyType: 'RANGE' }],
+        TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+      });
+      const tables = t.findResources('AWS::DynamoDB::Table');
+      expect(Object.values(tables)[0].DeletionPolicy).toBe('Delete');
+    });
+
+    it('registers the airline assistant twice, as a strands agent and a managed agent, with both tools', () => {
+      const t = withGateway();
+      const creates = Object.entries(t.findResources('Custom::AcceleratorUseCaseRegistry'))
+        .filter(([id]) => id.startsWith('AirlineAssistant')).map(([, r]) => JSON.stringify(r.Properties.Create));
+      expect(creates).toHaveLength(2);
+      for (const create of creates) {
+        expect(create).toContain('gateway:flight-status');
+        expect(create).toContain('gateway:my-bookings');
+        expect(create).toMatch(/knowledgeIndexName\\?":\{\\?"S\\?":\\?"airline-assistant\\?"/);
+      }
+      expect(creates.join()).toMatch(/runtime\\?":\{\\?"S\\?":\\?"strands/);
+      expect(creates.join()).toMatch(/runtime\\?":\{\\?"S\\?":\\?"managed-agent/);
+    });
+
+    it('adds no targets, table or airline use cases without a Gateway', () => {
       template.resourceCountIs('AWS::BedrockAgentCore::GatewayTarget', 0);
+      template.resourceCountIs('AWS::DynamoDB::Table', 0);
+      expect(Object.keys(template.findResources('Custom::AcceleratorUseCaseRegistry'))
+        .filter(id => id.startsWith('AirlineAssistant'))).toEqual([]);
     });
   });
 

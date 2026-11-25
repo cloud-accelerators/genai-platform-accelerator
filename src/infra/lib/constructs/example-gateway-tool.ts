@@ -52,6 +52,8 @@ export interface ExampleGatewayToolProps {
    * the caller assertion in it (ADR-025). @default false
    */
   readonly forSignedInUser?: boolean;
+  /** More environment variables for the tool Lambda, such as a table's name. */
+  readonly environment?: Record<string, string>;
   /** The deployment's resource names. */
   readonly names: ResourceNames;
   /** The Powertools layer. */
@@ -99,6 +101,7 @@ export class ExampleGatewayTool extends Construct {
         POWERTOOLS_LOG_LEVEL: "INFO",
         LOG_LEVEL: "INFO",
         ...(props.forSignedInUser ? callerAssertionToolEnv(props.names) : {}),
+        ...props.environment,
       },
       description: `${props.description} (example Gateway target ${props.targetName})`,
     });

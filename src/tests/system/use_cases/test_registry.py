@@ -8,7 +8,8 @@ pytestmark = pytest.mark.example_use_cases
 EXAMPLES = {"hr-assistant": "simple-rag", "research-assistant": "strands",
             "hr-summarizer": "simple-rag", "hr-policy-with-summary": "pipeline",
             "general-assistant": "strands", "hr-policy-agent": "managed-agent",
-            "it-service-desk": "managed-agent", "expenses-assistant": "strands"}
+            "it-service-desk": "managed-agent", "expenses-assistant": "strands",
+            "airline-assistant": "strands", "airline-assistant-managed": "managed-agent"}
 
 
 def test_example_use_cases_are_registered(api, deployment):

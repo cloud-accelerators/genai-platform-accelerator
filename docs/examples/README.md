@@ -1,14 +1,16 @@
 # Example use cases
 
-Eight small example use cases, covering all four runtimes, that answer from a sample HR policy, a sample IT service desk guide or a sample travel and expenses policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
+Ten small example use cases, covering all four runtimes, that answer from a sample HR policy, a sample IT service desk guide, a sample travel and expenses policy or a sample airline policy. They work straight after a standard Accelerator deploy, and they're intentionally simple: the goal is to show each runtime working, not to cover every feature.
 
 There are two ways to set them up. Use one or the other, since both register use cases with the same IDs:
 
-- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the eight: all except `general-assistant`, `hr-policy-agent`, `it-service-desk` and `expenses-assistant`.
-- **With the optional UseCases stack** (section 4): registers seven from CDK code, with two of them set up differently; `expenses-assistant` when the deployment has the ExampleTools stack's mock MCP server in `mcpServers`; and `hr-quick-answers` when it defines prompt routers. It's for demos only; don't deploy it in production.
+- **By hand, through the API** (sections 1–3, one section per runtime): registers four of the ten: all except `general-assistant`, `hr-policy-agent`, `it-service-desk`, `expenses-assistant` and the two airline assistants.
+- **With the optional UseCases stack** (section 4): registers seven from CDK code, with two of them set up differently; `expenses-assistant` when the deployment has the ExampleTools stack's mock MCP server in `mcpServers`; `airline-assistant` and `airline-assistant-managed` when it has `agentcoreGatewayId`, the ExampleTools stack's Gateway, to which the stack adds the airline's tools; and `hr-quick-answers` when it defines prompt routers. It's for demos only; don't deploy it in production.
 
 | Use case | Runtime | By hand (sections 1–3) | UseCases stack (section 4) |
 |---|---|---|---|
+| `airline-assistant` | `strands` | Not included | A customer assistant for a made-up airline, Example Air, in the shared AgentCore container: answers from the sample airline policy, gets flight status, and shows and changes the signed-in user's own bookings with tools that act for that user alone ([ADR-025](../architecture/adr/ADR-025-caller-identity-for-tools.md)); only with `agentcoreGatewayId` |
+| `airline-assistant-managed` | `managed-agent` | Not included | The same assistant, with the same tools and documents, on the AgentCore Harness; also left out when `managedAgentRuntime` is `false` |
 | `expenses-assistant` | `strands` | Not included | An agent in the shared AgentCore container that follows the sample travel and expenses policy and takes the daily allowance, currency conversion and mileage rates from an MCP server; only with the ExampleTools stack's mock MCP server in `mcpServers` ([the example MCP server](../configuration.md#the-example-mcp-server-dev-and-test)) |
 | `general-assistant` | `strands` | Not included | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off, since no documents back its answers |
 | `hr-assistant` | `simple-rag` | Answers from the HR policy, with its system prompt written inline | The same, with its system prompt kept in Bedrock Prompt Management |
@@ -255,19 +257,20 @@ cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV} && c
 
 ### Upload the sample documents
 
-The stack registers the use cases but adds no documents. `hr-assistant`, `research-assistant`, `it-service-desk` and `expenses-assistant` each search their own index, filled from their own folder; `hr-policy-agent` and `hr-quick-answers` share `hr-assistant`'s index, so they answer from the documents uploaded for `hr-assistant` (each one's Documents page in the admin console says so), and `hr-summarizer` needs none.
+The stack registers the use cases but adds no documents. `hr-assistant`, `research-assistant`, `it-service-desk`, `expenses-assistant` and `airline-assistant` each search their own index, filled from their own folder; `airline-assistant-managed` shares `airline-assistant`'s, and `hr-policy-agent` and `hr-quick-answers` share `hr-assistant`'s index, so they answer from the documents uploaded for `hr-assistant` (each one's Documents page in the admin console says so), and `hr-summarizer` needs none.
 
 ```bash
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/hr-assistant/hr-policy.txt --region ${REGION}
 aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/research-assistant/hr-policy.txt --region ${REGION}
 aws s3 cp docs/examples/sample-documents/it-service-desk.txt s3://${BUCKET}/documents/it-service-desk/it-service-desk.txt --region ${REGION}
 aws s3 cp docs/examples/sample-documents/expenses-policy.txt s3://${BUCKET}/documents/expenses-assistant/expenses-policy.txt --region ${REGION}
+aws s3 cp docs/examples/sample-documents/airline-policy.txt s3://${BUCKET}/documents/airline-assistant/airline-policy.txt --region ${REGION}
 sleep 60
 aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
-  --query "Items[?starts_with(s3Key.S,'documents/hr-assistant/') || starts_with(s3Key.S,'documents/research-assistant/') || starts_with(s3Key.S,'documents/it-service-desk/') || starts_with(s3Key.S,'documents/expenses-assistant/')].[s3Key.S,status.S]" --output text
+  --query "Items[?starts_with(s3Key.S,'documents/hr-assistant/') || starts_with(s3Key.S,'documents/research-assistant/') || starts_with(s3Key.S,'documents/it-service-desk/') || starts_with(s3Key.S,'documents/expenses-assistant/') || starts_with(s3Key.S,'documents/airline-assistant/')].[s3Key.S,status.S]" --output text
 ```
 
-**Expect:** all four `COMPLETE`. Skip the IT guide when `managedAgentRuntime` is `false`, since `it-service-desk` isn't registered then, and the expenses policy without the example MCP server, since `expenses-assistant` isn't either.
+**Expect:** all five `COMPLETE`. Skip the IT guide when `managedAgentRuntime` is `false`, since `it-service-desk` isn't registered then, the expenses policy without the example MCP server, since `expenses-assistant` isn't either, and the airline policy without `agentcoreGatewayId`.
 
 To try the nightly evaluation as well, upload the sample golden dataset, which has questions about the same HR policy ([the golden dataset](../guides/deployment.md#the-golden-dataset)):
 
@@ -300,9 +303,11 @@ ask_async general-assistant "In one sentence, what is the difference between gro
 ask_async hr-policy-agent "What is my annual learning budget, and when do I need approval?"
 ask_async it-service-desk "I've lost my laptop. What should I do, and when can I call the service desk?"
 ask_async expenses-assistant "I'm going to Lisbon for 3 days. What daily allowance can I claim in total, in pounds?"
+ask_async airline-assistant "What are my bookings, and is my next flight on time?"
+ask_async airline-assistant-managed "How heavy can my checked bag be on a Standard fare, and what does an extra bag cost?"
 ```
 
-**Expect:** `"status": "COMPLETED"` for all six. The first two have `"judged": true` and a `judgeScore` of 3 or more; `general-assistant`, `hr-policy-agent`, `it-service-desk` and `expenses-assistant` have `"judged": false` and no score. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
+**Expect:** `"status": "COMPLETED"` for all eight. The first two have `"judged": true` and a `judgeScore` of 3 or more; `general-assistant`, `hr-policy-agent`, `it-service-desk`, `expenses-assistant` and the airline assistants have `"judged": false` and no score. `hr-policy-with-summary` uses the semantic cache, so a repeat within 24 hours prints the cached answer straight away instead, with `"cached": true`.
 
 - `research-assistant`: 10 days of paid sick leave, self-certification for 1–3 days and a doctor's certificate from 4, with `documents/research-assistant/hr-policy.txt` as the source. The first request after deploying can take half a minute while the agent Lambda starts.
 - `hr-policy-with-summary`: a short reply written for an employee, saying up to 5 days carry over and the rest is forfeited on 31 December, with `documents/hr-assistant/hr-policy.txt` as the source.
@@ -310,6 +315,9 @@ ask_async expenses-assistant "I'm going to Lisbon for 3 days. What daily allowan
 - `hr-policy-agent`: a £1,500 learning budget a year, with line manager approval for requests over £500, with `documents/hr-assistant/hr-policy.txt` as the source. Every question starts a new harness session, so it takes a few seconds longer than the others.
 - `it-service-desk`: report it to the IT Service Desk within 1 hour as a priority 1 ticket, so it can be locked and wiped, with `documents/it-service-desk/it-service-desk.txt` as the source. With the ExampleTools stack's Gateway as `agentcoreGatewayId` ([the example Gateway](../configuration.md#the-example-gateway-dev-and-test)), the answer also says the desk is open every day, 06:10 to 22:50: hours that are in no document, so they came from the Gateway tool. Without it, the agent has no tool for the hours and says to raise a ticket.
 - `expenses-assistant`: 3 days at Lisbon's allowance of €87 a day, €261, converted at the expenses rate of €1.25 to the pound: £208.80, with the working shown and `documents/expenses-assistant/expenses-policy.txt` as the source. The policy says to claim each day and in pounds, but only the mock MCP server has the allowance and the rate, so the answer needs both. If it says it can't get the rates, check the Strands container logged `mcp_server_connected server=expenses-rates` ([connecting an MCP server](../guides/connecting-an-mcp-server.md#connecting-it)).
+
+- `airline-assistant`: your two bookings, references starting `EX`, on EX101 from London Heathrow to Lisbon and EX202 back, each with a seat, and that EX101 is delayed, now leaving at 09:15 from gate B32. The bookings are made from your own user ID, so each person sees different references, and the tools know who you are only from the platform's signed caller assertion ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)). Ask it to change your seat on one of them, such as "Change my seat on booking EX… to 14C", then, in a new conversation, which seat you're in: the change is kept for 30 days in the example's `<appName>-example-airline-seat-changes` table. Ask for someone else's booking, or claim to be another customer, and it has nothing to show you.
+- `airline-assistant-managed`: 21 kg on a Standard fare, and £47 for an extra bag before check-in closes (£66 at the airport), with `documents/airline-assistant/airline-policy.txt` as the source. It answers about bookings and seats the same way as `airline-assistant`, with the same tools, called by the AgentCore Harness.
 
 `ESCALATED` means the judge scored the answer below the use case's confidence threshold, so it went to human review; `FAILED` means a step failed. The testing guide's [When one fails](../guides/testing.md#when-one-fails) table covers both.
 
