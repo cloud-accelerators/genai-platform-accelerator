@@ -36,12 +36,14 @@ sequenceDiagram
     GW->>RR: invoke
     RR->>CB: get the AppConfig flags
     CB-->>RR: standard and judge models, feature switches, budgets
+    RR->>CE: check_budget(userId): the global and per-user daily tokens
+    CE-->>RR: OK — or 429 if a budget is used up
+    RR->>UCR: get_use_case(useCaseId), then check the caller's groups
+    UCR-->>RR: {runtime, systemPrompt, knowledgeIndexName, ...} — or 404 or 403
+    RR->>PV: validate(query)
+    PV-->>RR: safe (Comprehend language and PII checks passed) — or 400
     RR->>CE: check_use_case_budget(useCaseId, date)
-    CE-->>RR: OK — or 429 if daily budget exhausted
-    RR->>PV: validate(query, imageUrl?)
-    PV-->>RR: safe (Rekognition + Comprehend checks passed)
-    RR->>UCR: get_use_case(useCaseId)
-    UCR-->>RR: {runtime, systemPrompt, knowledgeIndexName, ...}
+    CE-->>RR: OK — or 429 if the use case's daily budget is used up
     RR->>DDB: the session: check it's the caller's, or start a new one; load its turns (conversations)
     DDB-->>RR: earlier turns (none in a new conversation)
     RR->>SC: lookup(useCaseId:hash(query))

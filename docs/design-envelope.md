@@ -18,7 +18,7 @@ One deployment can serve the organisation's own staff and its customers side by 
 - Multi-use-case routing: a single API endpoint dispatches to the right runtime (RAG, Strands agent or pipeline) based on a registered use-case configuration
 - Retrieval-augmented generation with streaming, conversation history, and semantic caching
 - LLM-as-Judge quality validation, with automatic human review (HITL) when an answer's score falls below the use case's confidence threshold
-- Pre-validation (image moderation via Rekognition, PII and language detection via Comprehend)
+- Pre-validation (PII and language detection via Comprehend)
 - Bedrock Guardrails enforcing topic denials, PII handling, and competitor blocking
 - Per-use-case daily token budgets, automatic model failover, and circuit-breaking
 - Nightly RAGAS-style evaluation of each use case against its own golden dataset
@@ -124,7 +124,7 @@ Tokens per answer depend on the prompt, the retrieved chunks, the conversation h
 | Simple-RAG streaming (first token) | < 5s | Not separately alarmed |
 | Strands / pipeline (async) | Returns 202 immediately; result available within 15s – 5 min | Alarm on failed executions (a step that times out ends the execution as failed) |
 | Semantic cache hit | < 200ms (DynamoDB read) | Not separately alarmed |
-| Pre-validation (Rekognition + Comprehend) | < 2s | Included in P99 above |
+| Pre-validation (Comprehend) | < 2s | Included in P99 above |
 
 Latency is dominated by Bedrock inference time. Enabling semantic caching (default: on) eliminates Bedrock latency entirely for cache hits.
 

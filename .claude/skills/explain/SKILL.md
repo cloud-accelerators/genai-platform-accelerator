@@ -17,9 +17,9 @@ Provide either:
 ### Request lifecycle (runtime-router)
 1. Parse query + user_id + use_case_id from API Gateway event
 2. Circuit breaker — AppConfig flags (enableAI, activeModel, feature toggles)
-3. Cost check — DynamoDB atomic counters vs per-user and per-use-case daily token budgets
-4. Pre-validation — Comprehend (language, PII) + Rekognition (image moderation)
-5. Use-case registry lookup — DynamoDB → runtime type + overrides
+3. Cost check — DynamoDB atomic counters vs the global and per-user daily token budgets
+4. Use-case registry lookup and access check — DynamoDB → runtime type + overrides; the caller's groups vs allowedGroups
+5. Pre-validation — Comprehend (language, PII); the image check (Rekognition) is built but unused, since requests can't carry an image yet. Then the use case's own daily token budget
 6. Conversation history load — DynamoDB ConversationStore (skipped if no sessionId); long-term memories from AgentCore Memory when enabled
 7. Semantic cache lookup — embedding cosine similarity (skipped for multi-turn)
 8. Runtime dispatch (models chosen first: use case's or AppConfig's, fallback first if `choose_models` finds the model's circuit open) → simple-rag runs sync; strands | pipeline return 202 and run in the `<appName>-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `<appName>-async-results`

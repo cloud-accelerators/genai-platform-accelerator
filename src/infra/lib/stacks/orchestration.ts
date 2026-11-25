@@ -365,17 +365,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: sharedEnv,
-      description: "Rekognition + Comprehend quality gates before any LLM spend",
+      description: "Comprehend language and PII checks before any LLM spend",
     });
     fo.metricsTable.grantReadWriteData(preValidationFn);
+    // Only the calls it makes. Its image check needs an image moderation call
+    // too, granted once requests can carry an image (none can yet)
     preValidationFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "PreValidation",
       actions: [
-        "rekognition:DetectModerationLabels",
-        "rekognition:DetectText",
         "comprehend:DetectDominantLanguage",
         "comprehend:DetectPiiEntities",
-        "comprehend:DetectSentiment",
       ],
       resources: ["*"],
     }));
