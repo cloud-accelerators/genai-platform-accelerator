@@ -31,7 +31,7 @@ import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallb
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
-import { bedrockModelResources, guardrailAccessStatement } from "../bedrock-iam";
+import { bedrockModelResources, guardrailsAccessStatement } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
@@ -454,7 +454,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:prompt/*`,
       ],
     }));
-    runtimeSimpleRagFn.addToRolePolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
+    runtimeSimpleRagFn.addToRolePolicy(guardrailsAccessStatement(this));
     runtimeSimpleRagFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "InvokeAcceleratorLambdas",
       actions: ["lambda:InvokeFunction"],
@@ -487,7 +487,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(this, config),
     }));
-    runtimeStrandsFn.addToRolePolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
+    runtimeStrandsFn.addToRolePolicy(guardrailsAccessStatement(this));
     runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreMemory",
       actions: [
@@ -515,7 +515,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(this, config),
     }));
-    agentcoreExecutionRole.addToPolicy(guardrailAccessStatement(this, so.bedrockGuardrailId));
+    agentcoreExecutionRole.addToPolicy(guardrailsAccessStatement(this));
     // A use case's instructions can come from Bedrock Prompt Management (promptId)
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
       sid: "BedrockPrompts",
@@ -666,11 +666,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         resources: bedrockModelResources(this, config),
       }));
       // A use case can name any of the account's guardrails
-      harnessRole.addToPolicy(new iam.PolicyStatement({
-        sid: "ApplyGuardrails",
-        actions: ["bedrock:ApplyGuardrail"],
-        resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:guardrail/*`],
-      }));
+      harnessRole.addToPolicy(guardrailsAccessStatement(this));
       // Its hidden AgentCore Runtime's logs, traces and metrics
       harnessRole.addToPolicy(new iam.PolicyStatement({
         sid: "RuntimeLogs",

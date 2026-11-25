@@ -85,15 +85,17 @@ export function bedrockModelResources(stack: cdk.Stack, models?: ModelAccess): s
 }
 
 /**
- * Lets a role apply the platform's Bedrock guardrail. `invoke_model` passes
- * `guardrailConfig` on every Converse call when `GUARDRAIL_ID` is set, and Bedrock
- * then authorises `bedrock:ApplyGuardrail` on the guardrail as well as the model,
- * so any role that calls Bedrock with that variable set needs this statement.
+ * Lets a role apply any of the account's Bedrock guardrails in the stack's
+ * Region. A Converse call with `guardrailConfig` is authorised for
+ * `bedrock:ApplyGuardrail` on the guardrail as well as the model, and the
+ * guardrail is the deployment's (`GUARDRAIL_ID`) unless the use case names its
+ * own (`guardrailId`, which the registry accepts for every runtime), so any role
+ * that answers questions needs every guardrail a use case could name.
  */
-export function guardrailAccessStatement(stack: cdk.Stack, guardrailId: string): iam.PolicyStatement {
+export function guardrailsAccessStatement(stack: cdk.Stack): iam.PolicyStatement {
   return new iam.PolicyStatement({
-    sid: "BedrockApplyGuardrail",
+    sid: "BedrockApplyGuardrails",
     actions: ["bedrock:ApplyGuardrail"],
-    resources: [`arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:guardrail/${guardrailId}`],
+    resources: [`arn:${partitionOf(stack)}:bedrock:${stack.region}:${stack.account}:guardrail/*`],
   });
 }
