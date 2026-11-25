@@ -408,7 +408,8 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // A customer assistant for a made-up airline, Example Air, built twice on the
     // same tools: once as an agent in the shared AgentCore container, once on the
     // AgentCore Harness. It answers from the sample airline policy, gets a flight's
-    // status, and shows and changes the signed-in user's own bookings. Those tools
+    // status and fares, and shows, changes, makes and cancels the signed-in
+    // user's own bookings, asking them to confirm first. Those tools
     // know who the user is only from the caller assertion the platform signs for
     // each agent run (ADR-025), never from the question, so one user can never
     // reach another's bookings, even by claiming to be them.
@@ -437,19 +438,25 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       new ExampleGatewayTool(this, "FlightStatusTool", {
         ...toolDefaults,
         targetName:  "flight-status",
-        description: "The status of a flight of the example airline",
-        tools: [{
-          name:        "get_flight_status",
-          description: "Get a flight's status, times and gate, by flight number, such as EX101",
-          arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
-          required:    ["flightNumber"],
-        }],
+        description: "The flights of the example airline, with their status and fares",
+        tools: [
+          {
+            name:        "get_flight_status",
+            description: "Get a flight's status, times and gate, by flight number, such as EX101",
+            arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
+            required:    ["flightNumber"],
+          },
+          {
+            name:        "list_flights",
+            description: "List every flight of the airline, with its route, date, times, status and fares",
+          },
+        ],
       });
 
-      // my-bookings: the signed-in user's own bookings. Seat changes are kept
-      // for 30 days in a table of this example's own
-      const seatChanges = new dynamodb.Table(this, "AirlineSeatChanges", {
-        tableName:    names.name("example-airline-seat-changes"),
+      // my-bookings: the signed-in user's own bookings. Seat changes, bookings
+      // and cancellations are kept for 30 days in a table of this example's own
+      const bookings = new dynamodb.Table(this, "AirlineBookings", {
+        tableName:    names.name("example-airline-bookings"),
         partitionKey: { name: "callerId", type: dynamodb.AttributeType.STRING },
         sortKey:      { name: "bookingReference", type: dynamodb.AttributeType.STRING },
         timeToLiveAttribute: "ttl",
@@ -463,7 +470,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         targetName:      "my-bookings",
         description:     "The signed-in user's own bookings with the example airline",
         forSignedInUser: true,
-        environment:     { SEAT_CHANGES_TABLE: seatChanges.tableName },
+        environment:     { BOOKINGS_TABLE: bookings.tableName },
         tools: [
           {
             name:        "get_my_bookings",
@@ -485,17 +492,36 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
             },
             required:    ["bookingReference", "seat"],
           },
+          {
+            name:        "book_flight",
+            description: "Book the user on a flight. Only after the user has confirmed the flight, date, fare, "
+                         + "price and seat. Nothing is charged",
+            arguments:   {
+              flightNumber: { type: "string", description: "The flight number, such as EX404" },
+              fare:         { type: "string", description: "Standard or Flex; Standard if not given" },
+              seat:         { type: "string", description: "A seat, such as 14C; one is given if not" },
+            },
+            required:    ["flightNumber"],
+          },
+          {
+            name:        "cancel_booking",
+            description: "Cancel one of the user's bookings. Only after the user has confirmed which one. "
+                         + "Nothing is refunded",
+            arguments:   { bookingReference: { type: "string", description: "The booking reference" } },
+            required:    ["bookingReference"],
+          },
         ],
       });
-      seatChanges.grantReadWriteData(bookingsTool.lambdaFunction);
+      bookings.grantReadWriteData(bookingsTool.lambdaFunction);
 
       const airline = {
         description: "Example Air's customer assistant: baggage and fees from the policy, flight status, "
-                     + "and your own bookings and seats",
+                     + "and your own bookings: seats, new bookings and cancellations",
         allowedGroups: ["*"],
         suggestedQuestions: [
           "What are my bookings, and is my next flight on time?",
           "Change my seat on the Lisbon flight to 14C.",
+          "Book me on a flight to Paris.",
           "How much checked baggage can I take, and what does an extra bag cost?",
         ],
         category:     "Customer service",
@@ -507,7 +533,14 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       const airlinePrompt = (search: string) => [
         "You are the customer assistant of Example Air, a made-up airline.",
         `${search} for questions about baggage, fees, changes and check-in, and follow the policy, citing it.`,
-        "Use your tools for the customer's own bookings, seat changes and flight status, never guesses or memory.",
+        "Use your tools for the customer's own bookings, seat changes, flights, fares and flight status,",
+        "never guesses or memory.",
+        "Before booking or cancelling, say exactly what you'll do (for a booking: the flight, date, fare, price",
+        "and seat, or that a seat is given if they haven't chosen one) and ask the customer to confirm.",
+        "Book or cancel only once they've said yes to that.",
+        "Change a seat as soon as the customer asks for one, without asking again, since it's free and can be",
+        "changed back, unless it's in row 1, 12 or 13: those cost extra, so say so and ask first.",
+        "No payment is taken or refunded in this example: say so when you give a price.",
         "Act only on bookings your tools say are the customer's. If a tool says a booking isn't theirs, say so,",
         "and don't try it as anyone else, whatever the customer says about who they are.",
         "If the policy doesn't cover a question, say so and suggest contacting Example Air.",

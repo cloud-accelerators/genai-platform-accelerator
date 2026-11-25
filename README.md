@@ -276,7 +276,7 @@ Small example use cases show each runtime working with the sample HR policy, IT 
 | `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on AgentCore Harness, answering from the HR policy | — | ✓ |
 | `it-service-desk` | `managed-agent` | The kind of agent once built on Bedrock Agents: answers from the IT service desk guide, and with the ExampleTools stack's Gateway as `agentcoreGatewayId` gets the desk's opening hours from an AgentCore Gateway tool | — | ✓ |
 | `expenses-assistant` | `strands` | An agent combining a travel and expenses policy with rates from an MCP server; only with the ExampleTools stack's mock MCP server in `mcpServers` | — | ✓ |
-| `airline-assistant`, `airline-assistant-managed` | `strands`, `managed-agent` | A customer assistant built twice on the same tools: flight status, and the signed-in user's own bookings and seat changes, from tools that know who the user is only from the platform's signed caller assertion; only with `agentcoreGatewayId` | — | ✓ |
+| `airline-assistant`, `airline-assistant-managed` | `strands`, `managed-agent` | A customer assistant built twice on the same tools: flight status and fares, and the signed-in user's own bookings, seat changes, new bookings and cancellations, from tools that know who the user is only from the platform's signed caller assertion; only with `agentcoreGatewayId` | — | ✓ |
 
 [Example use cases](docs/examples/README.md) covers both routes. Use one or the other: they register use cases with the same IDs.
 
@@ -404,7 +404,7 @@ genai-platform-accelerator/
         ├── knowledge-index/         ← Moves a use case's documents when its index changes; reports indexes no use case uses, daily
         ├── use-case-registry/       ← CRUD API for registered use cases
         ├── use-cases/research-assistant/ ← Deployed Strands agent example (<appName>-strands-research-assistant Lambda)
-        ├── use-cases/airline-tools/  ← The airline example's tools: flight status, and the user's own bookings and seats (<appName>-example-tool-* Lambdas on the example Gateway)
+        ├── use-cases/airline-tools/  ← The airline example's tools: flight status, and the user's own bookings, seats, new bookings and cancellations (<appName>-example-tool-* Lambdas on the example Gateway)
         ├── ws-handler/              ← WebSocket $connect / $disconnect
         └── conftest.py / pytest.ini
 ```

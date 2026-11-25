@@ -218,7 +218,9 @@ describe('AcceleratorUseCasesStack', () => {
         CredentialProviderConfigurations: [{ CredentialProviderType: 'GATEWAY_IAM_ROLE' }],
       });
       t.hasResourceProperties('AWS::Lambda::Function', { FunctionName: 'accelerator-example-tool-flight-status' });
-      expect(JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget'))).toContain('get_flight_status');
+      const schema = JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget', {
+        Properties: { Name: 'flight-status' } }));
+      for (const tool of ['get_flight_status', 'list_flights']) expect(schema).toContain(tool);
     });
 
     it('doesn\'t pass the caller assertion to a tool that serves everyone', () => {
@@ -235,19 +237,19 @@ describe('AcceleratorUseCasesStack', () => {
       });
       const schema = JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget', {
         Properties: { Name: 'my-bookings' } }));
-      for (const tool of ['get_my_bookings', 'get_booking', 'change_seat']) expect(schema).toContain(tool);
+      for (const tool of ['get_my_bookings', 'get_booking', 'change_seat', 'book_flight', 'cancel_booking']) expect(schema).toContain(tool);
       t.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-example-tool-my-bookings',
         Environment: { Variables: Match.objectLike({
           CALLER_ASSERTION_KEY: 'alias/accelerator-caller-assertion',
-          SEAT_CHANGES_TABLE: Match.anyValue() }) },
+          BOOKINGS_TABLE: Match.anyValue() }) },
       });
     });
 
-    it('keeps seat changes for 30 days in a table of the example\'s own, deleted with the stack', () => {
+    it('keeps seat changes, bookings and cancellations for 30 days in a table of the example\'s own, deleted with the stack', () => {
       const t = withGateway();
       t.hasResourceProperties('AWS::DynamoDB::Table', {
-        TableName: 'accelerator-example-airline-seat-changes',
+        TableName: 'accelerator-example-airline-bookings',
         KeySchema: [{ AttributeName: 'callerId', KeyType: 'HASH' }, { AttributeName: 'bookingReference', KeyType: 'RANGE' }],
         TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
       });

@@ -23,6 +23,12 @@ SEATS
 
 Every passenger is given a seat at booking. Changing it through the Example Air assistant or the website is free, up to check-in closing. Rows 1, 12 and 13 have extra legroom; changing to one of them costs £29 per flight, paid at the gate.
 
+BOOKING AND CANCELLING
+
+Flights can be booked through the Example Air assistant or the website, on a Standard or Flex fare. The assistant tells you the flight, date, fare, price and seat, and books only once you've confirmed. Each passenger can hold at most 4 bookings at a time, and one booking per flight.
+A booking can be cancelled through the assistant up to 3 hours before departure, once you've confirmed which one. A Flex fare is refunded in full; a Standard fare is refunded less a fee of £38 per flight.
+In this example no payment is taken and nothing is refunded: fares are only shown.
+
 CHANGING A FLIGHT
 
 A Standard fare can be changed up to 3 hours before departure for a fee of £38 per passenger per flight, plus any difference in fare.
