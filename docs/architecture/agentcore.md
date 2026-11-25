@@ -116,7 +116,23 @@ The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_searc
 
 #### New tools on an MCP server target
 
-The Gateway keeps its own copy of an MCP server target's tools, read when the target is created or updated. With the target's default listing mode it doesn't notice tools the server adds, changes or removes later: call `SynchronizeGatewayTargets` on the Gateway after each such change (the CLI's `aws bedrock-agentcore-control synchronize-gateway-targets`), and the container picks the new list up within 5 minutes after that. A target in `DYNAMIC` listing mode asks the server each time instead, so needs no sync, but it can't be used with the Gateway's tool search or with OAuth sign-in on a user's behalf (authorization code). Other targets, such as Lambda functions and OpenAPI or Smithy descriptions, offer the tools you registered, so need no sync.
+The Gateway keeps its own copy of an MCP server target's tools, read when the target is created or updated. With the target's default listing mode it doesn't notice tools the server adds, changes or removes later: call `SynchronizeGatewayTargets` on the Gateway after each such change, and the container picks the new list up within 5 minutes after that. With the CLI, from the repository root in the virtual environment, first set your Gateway's ID (`agentcoreGatewayId`) and list its targets:
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+GW=your-gateway-id
+aws bedrock-agentcore-control list-gateway-targets --region ${REGION} --gateway-identifier ${GW} --query "items[].[name,targetId,targetType]" --output text
+```
+
+Then synchronise the MCP server target by its ID:
+
+```bash
+TARGET=the-target-id
+aws bedrock-agentcore-control synchronize-gateway-targets --region ${REGION} --gateway-identifier ${GW} --target-id-list ${TARGET}
+```
+
+The target shows `SYNCHRONIZING` until it's done, then `READY` with a new `lastSynchronizedAt`. A target in `DYNAMIC` listing mode asks the server each time instead, so needs no sync, but it can't be used with the Gateway's tool search or with OAuth sign-in on a user's behalf (authorization code). Other targets, such as Lambda functions and OpenAPI or Smithy descriptions, offer the tools you registered, so need no sync.
 
 ### How a tool call works
 
