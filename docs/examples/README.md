@@ -24,27 +24,36 @@ The UseCases stack registers each one whose needs the deployment meets, and leav
 
 ## Set them up
 
-You need the five core stacks deployed ([Getting started](../../README.md#-getting-started), step 5).
+**If you took route A in [Getting started](../../README.md#-getting-started)**, everything here is done, and the system tests uploaded the sample golden dataset: skip to [try them](#try-them).
 
-1. **Optional: deploy the example tools.** The IT desk's opening hours, `expenses-assistant` and the airline assistants need the ExampleTools stack's Gateway and mock MCP server. It goes between Foundation and the other stacks, and you copy two of its outputs into your config: see [deploying the example tools](example-tools.md#deploying-them). Skip it and the other examples still work.
+**If you took route B**, the five platform stacks are deployed. Add the examples in this order, from the repository root in the virtual environment (`dev` is the environment; use yours):
 
-2. **Deploy the UseCases stack.** Docker must be running, since `research-assistant`'s Lambda is bundled with its Python packages. From the repository root, in the virtual environment (`dev` is the environment; use yours):
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
+1. **Optional: the example tools.** The IT desk's opening hours, `expenses-assistant` and the airline assistants need the ExampleTools stack's Gateway and mock MCP server; skip this and the other examples still work. Deploy the stack, put its two outputs in `env.dev.json`, and deploy Orchestration again, so the agents get the tools: [deploying the example tools](example-tools.md#deploying-them).
+
+2. **The UseCases stack.** It registers the use cases and uploads their sample documents, so there's nothing to upload by hand. Docker must be running, since `research-assistant`'s Lambda is bundled with its Python packages:
 
    ```bash
-   export AWS_PAGER=""
-   eval "$(python src/scripts/accelerator_config.py dev --shell)"
    (cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV})
    ```
 
-   The stack registers the use cases and uploads their sample documents, so there's nothing to upload by hand.
+   If you add the example tools later, deploy this stack again afterwards, so it registers the examples that need them.
 
-3. **Optional: add the sample golden dataset**, to try the nightly evaluation of `hr-assistant` ([the golden dataset](../guides/deployment.md#the-golden-dataset)). You can also upload it on `hr-assistant`'s **Golden dataset** page in the admin console:
+3. **Optional: the example frontends**, to try the examples in the chat app and manage them in the admin console. With `authMode: "cognito"`, deploy the ExampleFrontends stack and run the apps on your machine: [example frontends](../guides/example-frontends.md).
+
+4. **Optional: the sample golden dataset**, to try the nightly evaluation of `hr-assistant` ([the golden dataset](../guides/deployment.md#the-golden-dataset)). You can also upload it on `hr-assistant`'s **Golden dataset** page in the admin console:
 
    ```bash
    BUCKET=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Foundation-${ENV} \
      --query "Stacks[0].Outputs[?OutputKey=='KnowledgeBucketName'].OutputValue" --output text)
    aws s3 cp src/eval/hr-assistant/golden-dataset.jsonl s3://${BUCKET}/eval/hr-assistant/golden-dataset.jsonl --region ${REGION}
    ```
+
+Then [try them](#try-them).
 
 ### The sample documents
 
@@ -68,7 +77,7 @@ Each use case's **Documents** page in the admin console shows its documents and 
 
 ### In the chat app
 
-The example chat app lists every use case you can ask, with suggested questions for each. Click one and see the answer, its sources and its judge score, then ask follow-ups in the same conversation. [Example frontends](../guides/example-frontends.md) explains how to run it against your deployment.
+The example chat app lists every use case you can ask, with suggested questions for each. Click one and see the answer, its sources and its judge score, then ask follow-ups in the same conversation. [Example frontends](../guides/example-frontends.md) explains how to run it against your deployment: create your user, write the app's settings and start it. On route A, its first step, deploying the ExampleFrontends stack, is already done.
 
 ### From the command line
 

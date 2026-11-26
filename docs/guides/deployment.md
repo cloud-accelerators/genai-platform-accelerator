@@ -121,6 +121,8 @@ Three more stacks are examples, for dev and test only:
 | 4 | Orchestration | ExampleFrontends, if you run the example frontends; UseCases, last |
 | 5 | Observability | |
 
+Route A in [Getting started](../../README.md#-getting-started) follows the right-hand column, deploying rows 3 and 4 together with `cdk deploy --all`. Route B follows the left-hand column, and the [example use cases](../examples/README.md#set-them-up) page adds the examples to it afterwards in the same order.
+
 **Why ExampleTools comes first in dev:** Orchestration and UseCases read the Gateway's ID and the MCP server's address from `env.<env>.json`, not from the ExampleTools stack, the same way production reads its own. Those values only exist once ExampleTools is deployed. Deploying the rest without them doesn't fail: agents simply have no example tools, `it-service-desk` answers without the desk's opening hours, `expenses-assistant` isn't registered, and the system tests that need them are skipped. Add the values later and deploy Orchestration and UseCases again.
 
 ### Deploy

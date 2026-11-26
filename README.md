@@ -47,10 +47,10 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 | Who | What it gives you | Start with |
 |---|---|---|
-| Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then the quickest path in [Getting started](#-getting-started) |
+| Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then [route A in Getting started](#route-a-everything-in-a-dev-account) |
 | Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/README.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |
 | Architects and security reviewers | The design decisions and their trade-offs, the security controls, and what your Landing Zone must provide | [Architecture](docs/architecture/README.md), [Security](docs/security.md), the [ADRs](docs/architecture/adr/README.md) |
-| Engineers learning GenAI on AWS | Real patterns, end to end: retrieval-augmented answers, agents on AgentCore, guardrails, evaluation and human review, deployable to a dev account | The quickest path in [Getting started](#-getting-started), then [Architecture](docs/architecture/README.md) |
+| Engineers learning GenAI on AWS | Real patterns, end to end: retrieval-augmented answers, agents on AgentCore, guardrails, evaluation and human review, deployable to a dev account | [Route A in Getting started](#route-a-everything-in-a-dev-account), then [Architecture](docs/architecture/README.md) |
 
 ### Models
 
@@ -91,24 +91,12 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 ## 🚀 Getting started
 
-These are the steps in order. Run every command from the repository root. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
+Run every command from the repository root. The [deployment guide](docs/guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment. If a stack fails or rolls back, see [CDK Deploy Failures](docs/runbooks/cdk-deploy-failures.md) before retrying.
 
-**Quickest path to a working platform, in a dev account:** do steps 1–4 with `serviceNetwork` set to `"public"`, so no VPC is needed; step 3 sets the variables these commands use. Deploy Foundation and the example tools (an AgentCore Gateway and a mock MCP server) first, and print the Gateway's ID and the MCP server's `mcpServers` entry:
+Steps 1–4 are the same for everyone. Then there are two ways through:
 
-```bash
-(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV})
-aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
-aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
-```
-
-This quick path is for a dev account only: it deploys the example stacks, ExampleTools, ExampleFrontends (in `cognito` mode) and UseCases, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
-
-```bash
-(cd src/infra && npx cdk deploy --all --context env=${ENV})
-pytest src/tests/system --env ${ENV} -v -rs
-```
-
-Steps 5–9 are the path to your own first use case. If you took the quickest path, the stacks are already deployed: start at step 6.
+- **A. Everything, in a dev account.** The platform, the example tools, the example frontends and the example use cases, deployed together and checked by the system tests: steps 1–4, setting `serviceNetwork` to `"public"` and `agentcoreInVpc` to `false` in step 2 so no VPC is needed, then [route A](#route-a-everything-in-a-dev-account). The quickest way to see it working.
+- **B. The platform on its own.** The five platform stacks and a first use case of your own, with the examples added afterwards if you want them: steps 1–9. Use this for anything other than a dev account.
 
 ### 1. Clone
 
@@ -137,7 +125,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `hitlNotificationEmail` | Where human review requests go |
 | `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
 
-`env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
+`env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). The example tools' two fields, `agentcoreGatewayId` and `mcpServers`, come later, from the ExampleTools stack's outputs ([route A](#route-a-everything-in-a-dev-account), or step 9). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
 
 ### 3. Install dependencies
 
@@ -167,9 +155,42 @@ It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` i
 
 Then check the account has an API Gateway CloudWatch Logs role for the Region, or the Orchestration deploy fails, and that Bedrock model access is set up: see [Once per account and Region](docs/guides/deployment.md#once-per-account-and-region).
 
+### Route A: everything in a dev account
+
+For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). It assumes step 2 set `serviceNetwork` to `"public"` and `agentcoreInVpc` to `false`. With Docker running:
+
+1. **Deploy Foundation and the example tools**, an AgentCore Gateway and a mock MCP server, and print the two values the other stacks need from them:
+
+   ```bash
+   (cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}ExampleTools-${ENV} --context env=${ENV})
+   aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleGatewayId'].OutputValue" --output text
+   aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
+   ```
+
+2. **Put them in `env.dev.json`:** the Gateway ID as `agentcoreGatewayId`, and the MCP server entry, a JSON object, inside a list as `mcpServers`:
+
+   ```json
+   "agentcoreGatewayId": "<the Gateway ID>",
+   "mcpServers": [ <the MCP server entry> ]
+   ```
+
+3. **Deploy everything else:** the rest of the platform, then the example frontends' sign-in (`cognito` mode only) and the example use cases, which uploads their sample documents. A first deploy takes about 30 minutes:
+
+   ```bash
+   (cd src/infra && npx cdk deploy --all --context env=${ENV})
+   ```
+
+4. **Run the system tests.** They create a test user in `admins`, upload the sample golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
+
+   ```bash
+   pytest src/tests/system --env ${ENV} -v -rs
+   ```
+
+Then work through [after the first deploy](docs/guides/deployment.md#after-the-first-deploy) (confirm the two subscription emails), and **next**: [try the example use cases](docs/examples/README.md#try-them), in the chat app or from the command line. To register a use case of your own, carry on from step 6; the stacks are already deployed.
+
 ### 5. Deploy
 
-With Docker running, deploy the five platform stacks, by name: never `--all` outside dev, since it also deploys the example stacks ([stack order](docs/guides/deployment.md#stack-order)). `cdk deploy` packages the code, builds the Strands agent's container image, uploads them and has CloudFormation create each stack in order ([what it does for you](docs/guides/deployment.md#what-cdk-deploy-does-for-you)). A first deploy takes about 20–30 minutes.
+Route B from here. With Docker running, deploy the five platform stacks, by name: never `--all` outside dev, since it also deploys the example stacks ([stack order](docs/guides/deployment.md#stack-order)). `cdk deploy` packages the code, builds the Strands agent's container image, uploads them and has CloudFormation create each stack in order ([what it does for you](docs/guides/deployment.md#what-cdk-deploy-does-for-you)). A first deploy takes about 20–30 minutes.
 
 ```bash
 (cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
@@ -236,7 +257,15 @@ To check the whole deployment end to end, including human review, run the system
 
 ### 9. Try the example use cases
 
-The optional UseCases stack registers small example use cases, at least one per runtime, and uploads the sample documents they answer from: an HR policy, an IT service desk guide, a travel and expenses policy and an airline policy. They're for learning and demos, not production. [Example use cases](docs/examples/README.md) lists them, and explains how to deploy them and what to ask each one.
+Small example use cases, at least one per runtime, answer from sample documents: an HR policy, an IT service desk guide, a travel and expenses policy and an airline policy. They're for learning and demos in dev, not production. Route A deployed them already. On route B, add them with three optional stacks:
+
+| Stack | What it adds | Needed for |
+|---|---|---|
+| ExampleTools | An example AgentCore Gateway and a mock MCP server | The examples that call tools: the IT desk's opening hours, the expenses assistant and the airline assistants |
+| UseCases | The example use cases, registered, with their sample documents uploaded | Every example |
+| ExampleFrontends | A sign-in app client for the example chat app and admin console (`cognito` mode only) | Trying them in a browser |
+
+[Example use cases](docs/examples/README.md#set-them-up) gives the order to deploy them in, then what to ask each one.
 
 ### Removing a deployment
 

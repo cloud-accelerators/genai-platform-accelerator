@@ -19,6 +19,8 @@ The hosted copies aren't part of the stacks. To host one, build it (`npm run bui
 
 ## 1. Allow the UIs to sign in
 
+If you deployed with `cdk deploy --all` in a dev account, as route A in [Getting started](../../README.md#-getting-started) does, this stack is already deployed: skip to step 2.
+
 The deployment needs `authMode: "cognito"`, which gives the Security stack its sign-in domain (`<appName>-{account}`, or `cognitoUserPoolDomainPrefix`) and the `CognitoHostedUiDomain` output. Deploy the ExampleFrontends stack, which creates the UIs' app client with their local addresses, `http://localhost:5173/` for `hitl-review` and `http://localhost:5174/` for `use-case-chat`, as callback and sign-out URLs. Cognito only allows `http://` for `localhost`; any other address must be `https://`.
 
 Run from the repository root in the virtual environment. The first two lines give the commands in this guide your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
