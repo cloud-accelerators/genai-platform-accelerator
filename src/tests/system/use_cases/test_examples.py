@@ -1,16 +1,17 @@
 """Example use cases answer, each through its own runtime.
 
 These use the documents in each example's folder, such as documents/hr-assistant/:
-the sample document, which the tests upload if the folder is empty, or your own. They check behaviour rather
+the sample document, which the UseCases stack uploads, or your own. They check behaviour rather
 than exact figures: the carry-over rule (5 days) is in both the sample policy and
 typical replacements.
 """
 
+import hashlib
 import re
 import uuid
 
 import pytest
-from conftest import example_mcp_server, has_example_gateway
+from conftest import EXAMPLE_DOCUMENTS, example_mcp_server, has_example, has_example_gateway
 
 pytestmark = pytest.mark.example_use_cases
 
@@ -22,6 +23,19 @@ CARRY_OVER = "How many unused days of annual leave can I carry over?"
 def _answered(result: dict) -> bool:
     answer = (result.get("answer") or "").lower()
     return bool(answer) and not any(r in answer for r in REFUSALS)
+
+
+def test_the_stack_uploaded_each_examples_sample_document(deployment, example_documents):
+    # Every registered example's folder already had documents, so the tests
+    # uploaded none, and each holds the sample as it is in the repository
+    assert example_documents == [], f"these folders were empty after deploying the UseCases stack: {example_documents}"
+    s3 = deployment.session.client("s3")
+    bucket = deployment.outputs["KnowledgeBucketName"]
+    for folder, path in EXAMPLE_DOCUMENTS.items():
+        if not has_example(deployment.config, folder):
+            continue
+        etag = s3.head_object(Bucket=bucket, Key=f"documents/{folder}/{path.name}")["ETag"].strip('"')
+        assert etag == hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest(), f"documents/{folder}/{path.name} isn't the sample"
 
 
 def test_hr_assistant_answers_from_its_documents(api):

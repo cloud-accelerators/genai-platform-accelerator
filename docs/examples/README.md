@@ -257,22 +257,20 @@ Docker must be running: the agent Lambda is bundled with its Python packages.
 cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV} && cd ../..
 ```
 
-### Upload the sample documents
+### The sample documents
 
-The stack registers the use cases but adds no documents. `hr-assistant`, `research-assistant`, `it-service-desk`, `expenses-assistant` and `airline-assistant` each search their own index, filled from their own folder; `airline-assistant-managed` shares `airline-assistant`'s, and `hr-policy-agent` and `hr-quick-answers` share `hr-assistant`'s index, so they answer from the documents uploaded for `hr-assistant` (each one's Documents page in the admin console says so), and `hr-summarizer` needs none.
+The stack uploads each example's sample document to its folder as it deploys, and ingestion indexes them within about a minute. `hr-assistant`, `research-assistant`, `it-service-desk`, `expenses-assistant` and `airline-assistant` each search their own index, filled from their own folder; `airline-assistant-managed` shares `airline-assistant`'s, and `hr-policy-agent` and `hr-quick-answers` share `hr-assistant`'s index, so they answer from the documents uploaded for `hr-assistant` (each one's Documents page in the admin console says so), and `hr-summarizer` needs none. A folder gets its document only when its use case is registered: the IT guide when `managedAgentRuntime` isn't `false`, the expenses policy with the example MCP server, and the airline policy with `agentcoreGatewayId`.
+
+The upload never deletes anything else in a folder, so documents you add through the admin console stay when the stack is deployed again. Deploying again uploads a sample document only when it has changed, replacing the copy in the bucket. Deleting the stack leaves the documents where they are.
+
+To check they're indexed:
 
 ```bash
-aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/hr-assistant/hr-policy.txt --region ${REGION}
-aws s3 cp docs/examples/sample-documents/hr-policy.txt s3://${BUCKET}/documents/research-assistant/hr-policy.txt --region ${REGION}
-aws s3 cp docs/examples/sample-documents/it-service-desk.txt s3://${BUCKET}/documents/it-service-desk/it-service-desk.txt --region ${REGION}
-aws s3 cp docs/examples/sample-documents/expenses-policy.txt s3://${BUCKET}/documents/expenses-assistant/expenses-policy.txt --region ${REGION}
-aws s3 cp docs/examples/sample-documents/airline-policy.txt s3://${BUCKET}/documents/airline-assistant/airline-policy.txt --region ${REGION}
-sleep 60
 aws dynamodb scan --region ${REGION} --table-name ${APP}-ingestion \
   --query "Items[?starts_with(s3Key.S,'documents/hr-assistant/') || starts_with(s3Key.S,'documents/research-assistant/') || starts_with(s3Key.S,'documents/it-service-desk/') || starts_with(s3Key.S,'documents/expenses-assistant/') || starts_with(s3Key.S,'documents/airline-assistant/')].[s3Key.S,status.S]" --output text
 ```
 
-**Expect:** all five `COMPLETE`. Skip the IT guide when `managedAgentRuntime` is `false`, since `it-service-desk` isn't registered then, the expenses policy without the example MCP server, since `expenses-assistant` isn't either, and the airline policy without `agentcoreGatewayId`.
+**Expect:** `COMPLETE` for each folder the stack uploaded to.
 
 To try the nightly evaluation as well, upload the sample golden dataset, which has questions about the same HR policy ([the golden dataset](../guides/deployment.md#the-golden-dataset)):
 

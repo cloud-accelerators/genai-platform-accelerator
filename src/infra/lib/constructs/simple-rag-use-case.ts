@@ -1,6 +1,6 @@
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as s3 from "aws-cdk-lib/aws-s3";
-import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
+import { SeedDocuments } from "./seed-documents";
 import { Construct } from "constructs";
 import {
   accessAttributes, JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseAccessProps, UseCaseListingProps,
@@ -72,8 +72,9 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
   /** Bedrock Guardrail ID to apply on every inference call. */
   guardrailId?: string;
   /**
-   * Local directory of seed documents to upload to S3 on deploy.
-   * Path should be relative to infra/ (e.g. "../seed-docs/hr-assistant").
+   * Local directory of seed documents to upload to `documents/<useCaseId>/` on
+   * deploy, relative to `src/infra` (e.g. "../seed-docs/hr-assistant"). Files
+   * added to the folder some other way are never deleted ({@link SeedDocuments}).
    */
   seedDocumentsPath?: string;
 
@@ -140,11 +141,10 @@ export class SimpleRagUseCase extends Construct {
     // Upload seed documents to S3 on deploy so the ingestion Lambda processes them
     // automatically. Useful for getting a use case running immediately post-deploy.
     if (props.seedDocumentsPath) {
-      new s3deploy.BucketDeployment(this, "SeedDocuments", {
-        sources: [s3deploy.Source.asset(props.seedDocumentsPath)],
-        destinationBucket: props.knowledgeBucket,
-        destinationKeyPrefix: `documents/${props.useCaseId}/`,
-        retainOnDelete: true,
+      new SeedDocuments(this, "SeedDocuments", {
+        knowledgeBucket: props.knowledgeBucket,
+        useCaseId:       props.useCaseId,
+        path:            props.seedDocumentsPath,
       });
     }
   }

@@ -412,7 +412,7 @@ If the answer is not in the documents, say so clearly. Cite sources for every cl
   judgeConfidenceThreshold: 4,
   enableSemanticCache:      true,
 
-  // seedDocumentsPath: "../seed-docs/policy-assistant",  // uploads docs to S3 on deploy
+  // seedDocumentsPath: "../seed-docs/policy-assistant",  // uploads its documents on deploy
 
   registryTable:   fo.useCaseRegistryTable,
   knowledgeBucket: fo.knowledgeBucket,
@@ -428,7 +428,7 @@ Key props:
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
-| `seedDocumentsPath` | string | Local directory uploaded to S3 at deploy time |
+| `seedDocumentsPath` | string | Local directory, relative to `src/infra`, whose files are uploaded to the use case's folder, `documents/<useCaseId>/`, at deploy time. Other files in the folder are never deleted, deleting the stack leaves the documents in place, and a later deploy uploads a file again only when it has changed. For a `strands` or `managed-agent` use case, or to upload only some of a directory's files, use the `SeedDocuments` construct, as the UseCases stack does for its sample documents |
 
 The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props). So are `suggestedQuestions`, up to 4 example questions a chat app offers, and `userFacing`, `false` to keep a use case people don't ask directly, such as a pipeline step, out of chat apps' lists.
 
