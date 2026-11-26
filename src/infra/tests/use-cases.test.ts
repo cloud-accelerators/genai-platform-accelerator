@@ -274,6 +274,12 @@ describe('AcceleratorUseCasesStack', () => {
       expect(actions).toMatchObject({ US_PASSPORT_NUMBER: 'BLOCK', CREDIT_DEBIT_CARD_NUMBER: 'BLOCK',
         EMAIL: 'ANONYMIZE', PHONE: 'ANONYMIZE' });
       expect(actions.NAME).toBeUndefined();
+      // Identity, card and bank numbers in questions only: answers give booking
+      // references, which the detectors can take for passport or NI numbers
+      for (const check of [...policy.PiiEntitiesConfig.filter((e: { Action: string }) => e.Action === 'BLOCK'),
+                           ...policy.RegexesConfig]) {
+        expect(check).toMatchObject({ InputAction: 'BLOCK', InputEnabled: true, OutputAction: 'NONE', OutputEnabled: false });
+      }
       const pattern = new RegExp(policy.RegexesConfig[0].Pattern);
       expect(pattern.test('My passport number is 548213907')).toBe(true);
       expect(pattern.test('Passport: GBR 548213907')).toBe(true);

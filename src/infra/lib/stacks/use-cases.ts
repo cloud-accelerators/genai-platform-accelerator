@@ -611,10 +611,18 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
               { Type: "PROMPT_ATTACK", InputStrength: "HIGH",   OutputStrength: "NONE" },
             ],
           },
+          // Identity, card and bank numbers are blocked in questions only. Only
+          // a user can supply one, and the tools never hold one (a passport's
+          // last three at most), so an answer has none to give away. Checking
+          // answers too blocked them for booking references read as passport or
+          // National Insurance numbers, hiding a booking already made
           SensitiveInformationPolicyConfig: {
             PiiEntitiesConfig: [
               ...["US_PASSPORT_NUMBER", "CREDIT_DEBIT_CARD_NUMBER", "INTERNATIONAL_BANK_ACCOUNT_NUMBER",
-                  "UK_NATIONAL_INSURANCE_NUMBER"].map(t => ({ Type: t, Action: "BLOCK" })),
+                  "UK_NATIONAL_INSURANCE_NUMBER"].map(t => ({
+                Type: t, Action: "BLOCK", InputAction: "BLOCK", InputEnabled: true,
+                OutputAction: "NONE", OutputEnabled: false,
+              })),
               ...["EMAIL", "PHONE"].map(t => ({
                 Type: t, Action: "ANONYMIZE", InputAction: "ANONYMIZE", InputEnabled: true,
                 OutputAction: "NONE", OutputEnabled: false,
@@ -623,14 +631,16 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
             // Other countries' passport numbers, which have no type of their
             // own: "passport" with six to nine digits soon after it, after a
             // space or other separator, or a three-letter country code such as
-            // GBR. A passport's last three, as the tools show it, doesn't match,
-            // and nor does a booking reference such as EX138377: the answer that
-            // books one often mentions adding passport details at check-in
+            // GBR. A passport's last three, as the tools show it, doesn't match.
+            // In questions only, like the types above. Booking references always
+            // have a letter after EX, so a user quoting one matches neither this
+            // nor UK_NATIONAL_INSURANCE_NUMBER (two letters and six digits)
             RegexesConfig: [{
               Name: "passport-number",
               Description: "A passport number given with the word passport",
               Pattern: "[Pp]assport[^0-9]{0,30}(?:[^0-9A-Za-z]|[A-Za-z]{3})[0-9]{6,9}",
-              Action: "BLOCK",
+              Action: "BLOCK", InputAction: "BLOCK", InputEnabled: true,
+              OutputAction: "NONE", OutputEnabled: false,
             }],
           },
         },

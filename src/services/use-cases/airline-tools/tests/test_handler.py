@@ -1,6 +1,7 @@
 """Unit tests for the example airline tools."""
 
 import os
+import re
 from unittest.mock import MagicMock
 
 import boto3
@@ -111,6 +112,17 @@ def test_each_user_has_their_own_references():
     import handler
     assert handler.booking_reference("user-sam", "EX101") != handler.booking_reference("user-alex", "EX101")
     assert handler.booking_reference("user-sam", "EX101").startswith("EX")
+
+
+def test_a_reference_never_looks_like_a_national_insurance_number():
+    # Two letters and six digits, such as EX138377, is a UK National Insurance
+    # number to the guardrail, which then blocks the whole answer
+    import handler
+    references = [handler.booking_reference(f"user-{i}", flight) for i in range(2000) for flight in ("EX101", "EX202")]
+    references += [handler._reference(handler.secrets.randbits(48)) for _ in range(2000)]
+    for reference in references:
+        assert re.fullmatch(r"EX[A-HJ-NP-Z][A-HJ-NP-Z2-9]{5}", reference), reference
+        assert not re.search(r"[0-9]{6}", reference), reference
 
 
 def test_ignores_a_user_named_in_the_arguments(bookings_table):

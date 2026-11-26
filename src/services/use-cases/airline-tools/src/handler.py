@@ -311,9 +311,27 @@ def _delete_my_details(caller_id: str) -> dict:
 
 # ── Bookings ──────────────────────────────────────────────────────────────────
 
+# A booking reference is EX and six characters, the first of them a letter.
+# All digits after EX would look like a UK National Insurance number (two
+# letters and six digits), which the assistants' guardrail blocks, hiding the
+# whole answer. Letters and digits that can't be misread (no I, O, 0 or 1)
+REFERENCE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+REFERENCE_CHARACTERS = REFERENCE_LETTERS + "23456789"
+
+
+def _reference(value: int) -> str:
+    """A booking reference made from a number: EX, a letter, then five letters or digits."""
+    value, first = divmod(value, len(REFERENCE_LETTERS))
+    rest = ""
+    for _ in range(5):
+        value, i = divmod(value, len(REFERENCE_CHARACTERS))
+        rest += REFERENCE_CHARACTERS[i]
+    return "EX" + REFERENCE_LETTERS[first] + rest
+
+
 def booking_reference(caller_id: str, flight: str) -> str:
     """The reference of a caller's starting booking on a flight: made from their ID, so it's always the same."""
-    return "EX" + _digest(caller_id, flight)[:6].upper()
+    return _reference(int(_digest(caller_id, flight)[:12], 16))
 
 
 def booked_seat(caller_id: str, flight: str, traveller_id: str = "") -> str:
@@ -510,7 +528,7 @@ def _book_flight(caller_id: str, event: dict) -> dict:
         seats[seated[0]] = seat
     passengers = [{"travellerId": i, "seat": seats.get(i, "")} for i in wanted]
 
-    reference = "EX" + secrets.token_hex(3).upper()
+    reference = _reference(secrets.randbits(48))
     now = int(time.time())
     _bookings_table().put_item(Item={
         "callerId": caller_id, "bookingReference": reference, "flightNumber": number, "fare": fare,
