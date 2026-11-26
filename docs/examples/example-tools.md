@@ -50,7 +50,7 @@ Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a de
 
 ### Trying the example Gateway by hand
 
-Set up your shell as in [example use cases](README.md#from-the-command-line), then register an agent told to use the office hours tool, and ask it:
+Do steps 1 to 3 of [from the command line](README.md#from-the-command-line) on the example use cases page, then register an agent told to use the office hours tool, and ask it:
 
 ```bash
 curl -sS -X POST "${API}/registry" \

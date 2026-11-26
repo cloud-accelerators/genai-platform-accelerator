@@ -72,7 +72,9 @@ The example chat app lists every use case you can ask, with suggested questions 
 
 ### From the command line
 
-Set these once per terminal, from the repository root in the virtual environment. Then set `TOKEN` for a test user, as in [a test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts):
+Do these steps in one terminal, from the repository root with the virtual environment active (`source .venv/bin/activate`). What they set lasts only for that terminal, so a new terminal needs them again.
+
+**1. Set up the shell.** This finds your deployment's API and Cognito user pool (`dev` is the environment; use yours):
 
 ```bash
 export AWS_PAGER=""
@@ -81,9 +83,22 @@ out() { aws cloudformation describe-stacks --region ${REGION} --stack-name $1 \
           --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
 API=$(out ${STACK}Orchestration-${ENV} ApiEndpoint); API=${API%/}
 BUCKET=$(out ${STACK}Foundation-${ENV} KnowledgeBucketName)
+POOL=$(out ${STACK}Security-${ENV} UserPoolId)
+CLIENT=$(out ${STACK}Security-${ENV} UserPoolClientId)
 ```
 
-`simple-rag` use cases answer straight away. The agents and pipelines answer asynchronously: a question returns `202` with a `requestId`, and you poll `GET /query/{requestId}` for the answer. This function asks a question and does both:
+**2. Sign in as the test user.** This signs in `system-test@example.com` and sets `TOKEN`, which the requests send. The system tests create that user the first time they run; if you haven't run them, create it first as in [a test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts). It's in an administrator group, so it can also register use cases, as [registering them by hand](#register-them-by-hand-instead) needs:
+
+```bash
+python src/scripts/get_test_token.py --region ${REGION} --user-pool-id ${POOL} --client-id ${CLIENT} \
+  --username system-test@example.com --password-file ~/.accelerator/system-test-password \
+  --totp-secret-file ~/.accelerator/system-test-totp > ~/.accelerator/id-token
+TOKEN=$(cat ~/.accelerator/id-token)
+```
+
+The token lasts an hour. When requests start returning `401`, run these two commands again.
+
+**3. Paste in the `ask` function.** `simple-rag` use cases answer straight away. The agents and pipelines answer asynchronously: a question returns `202` with a `requestId`, and the answer comes from polling `GET /query/{requestId}`. This function sends a question, polls when it needs to, and prints the result:
 
 ```bash
 ask() {
@@ -104,7 +119,15 @@ ask() {
 }
 ```
 
-Then ask each one, such as `ask hr-assistant "How many days of annual leave do I get?"`:
+**4. Ask a question.** Call `ask` with a use case's ID and a question in quotes:
+
+```bash
+ask hr-assistant "How many days of annual leave do I get?"
+```
+
+An asynchronous one prints nothing while it polls, for up to 3 minutes, then the finished result with `"status": "COMPLETED"`. A refusal, such as a `400` or `429`, is printed as it came.
+
+To try each example, ask it the question in this table:
 
 | Use case | Ask | A good answer says |
 |---|---|---|
@@ -154,7 +177,9 @@ Deploying the stack again later registers them and uploads their documents again
 
 ## Register them by hand instead
 
-If you'd rather not deploy the UseCases stack, you can register four of the examples through the API. That's useful for seeing exactly what a registration holds. Don't do both: the stack and the API register the same IDs. Only administrators can register use cases, so set up your shell as in [from the command line](#from-the-command-line), with `TOKEN` for a user in an administrator group.
+If you'd rather not deploy the UseCases stack, you can register four of the examples through the API. That's useful for seeing exactly what a registration holds. Don't do both: the stack and the API register the same IDs.
+
+**Who you sign in as.** Registering a use case needs a user in an administrator group, `admins` by default. Asking one needs any signed-in user its `allowedGroups` lets in, and these examples let in every signed-in user (`["*"]`). The test user from [from the command line](#from-the-command-line) is in `admins`, so it can do both: do steps 1 to 3 there and you're ready. To ask as an ordinary user instead, add yourself as a user in no group and sign in to the chat app; to make someone an administrator, add them to `admins` ([adding a user](../runbooks/managing-users.md#add-a-user), [roles](../runbooks/managing-users.md#roles-administrators-and-reviewers)).
 
 Register `hr-assistant`, with its prompt inline rather than in Prompt Management, and upload its document:
 
@@ -220,7 +245,7 @@ curl -sS -X POST "${API}/registry" \
   }'
 ```
 
-Ask them as in [from the command line](#from-the-command-line). To remove them, run the clean-up script as in [remove them](#remove-them), naming these four.
+Ask them with the `ask` function, as in [from the command line](#from-the-command-line). To remove them, run the clean-up script as in [remove them](#remove-them), naming these four.
 
 ---
 
