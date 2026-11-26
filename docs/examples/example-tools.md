@@ -11,7 +11,9 @@ The optional ExampleTools stack gives a dev or test deployment tools to try agen
 
 ## Deploying them
 
-The stack needs Foundation, and the other stacks need its outputs in your config, so deploy it in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
+On route A in [Getting started](../../README.md#-getting-started), this is already done. On route B, or to add the tools to a deployment that doesn't have them, follow these steps.
+
+The stack needs Foundation, and the other stacks need its outputs in your config, so on a first deploy it goes in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
 
 ```bash
 export AWS_PAGER=""
@@ -28,7 +30,7 @@ In `env.dev.json`:
 - set `agentcoreGatewayId` to the Gateway ID the first command prints
 - add the entry the second prints to `mcpServers`: `"mcpServers": [ <the entry> ]`
 
-Then deploy the other stacks, or Orchestration and UseCases if they're already deployed. Neither value changes unless the ExampleTools stack is deleted and deployed again.
+Then deploy the other stacks. If they're already deployed, deploy Orchestration again, so the agents get the tools, and UseCases, if you have it or are about to add it, so it registers the examples that need them ([setting up the examples](README.md#set-them-up)). Neither value changes unless the ExampleTools stack is deleted and deployed again.
 
 Point `agentcoreGatewayId` only at this Gateway on a deployment with the UseCases stack, never at one other deployments share: the UseCases stack adds its examples' tools to whichever Gateway it names.
 
