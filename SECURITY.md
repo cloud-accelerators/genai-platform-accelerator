@@ -2,9 +2,9 @@
 
 This file says how to report a security vulnerability in the GenAI Platform Accelerator. For how the platform is secured, what it relies on your AWS Landing Zone for, and the gaps it has today, see [Security](docs/security.md).
 
-## Supported versions
+## Versions
 
-The accelerator is before version 1.0, and fixes go into the next release from `main`. Only the latest release is supported: upgrade to it to get a fix. The [changelog](CHANGELOG.md) lists every release.
+The accelerator is before version 1.0. Security fixes go into the next release from `main`, not into older releases, so upgrade to the latest release to get one. The [changelog](CHANGELOG.md) lists every release.
 
 ## Reporting a vulnerability
 
@@ -21,13 +21,12 @@ Don't include real personal data, credentials or anything else secret. If you ne
 
 ## What to expect
 
-The accelerator has no dedicated security team, so responses are best effort:
+The accelerator is open source under the [Apache License 2.0](LICENSE), provided "as is", without warranties or support. There are no service levels for security reports: every report is read and handled on a best-effort basis. When a report is confirmed, the aim is:
 
-- an acknowledgement within 5 working days
-- an assessment, and either a fix or an explanation of why it isn't a vulnerability, as soon as we can
+- an assessment, and either a fix or an explanation of why it isn't a vulnerability
 - a fix in a release, with a GitHub security advisory and a changelog entry once it's out, crediting you unless you'd rather not be named
 
-Please give us up to 90 days to release a fix before you disclose it publicly.
+Please keep the problem private until a fix is released, or for a reasonable time if one isn't: the usual 90 days is a good guide.
 
 ## Scope
 
