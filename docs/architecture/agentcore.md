@@ -112,7 +112,7 @@ The shared Strands container takes tools from two places, used together:
 
 The Gateway also offers its own tool-search tool, `x_amz_bedrock_agentcore_search`, alongside yours, and names your tools `<target>___<tool>`, such as `orders___get_order_status`.
 
-In dev and test, the example tools include a Gateway to try this with ([the example tools](../examples/README.md#5-the-example-tools-a-gateway-and-an-mcp-server)).
+In dev and test, the example tools include a Gateway to try this with ([the example tools](../examples/example-tools.md)).
 
 #### New tools on an MCP server target
 
@@ -197,7 +197,7 @@ A target sees the header only if it allows it, so tools that don't need the user
    bookings = bookings_of(caller["callerId"])   # then check any booking the model names belongs to them
    ```
 
-In dev and test, the example tools include tools that act for the signed-in user, to try this with ([the example tools](../examples/README.md#5-the-example-tools-a-gateway-and-an-mcp-server)).
+In dev and test, the example tools include tools that act for the signed-in user, to try this with ([the example tools](../examples/example-tools.md)).
 
 Anyone allowed to call the Gateway can send any header, so a tool must always check the signature, never just read the header. An MCP server behind the Gateway as a target gets the header the same way, if its target allows it. It can check the assertion with the public key from `kms:GetPublicKey` and a JWT library (ES256, issuer `<appName>`, audience `<appName>-tools`) instead of calling `Verify`. Servers named directly in `mcpServers` never get it, and an agent in its own Lambda gets it in its event as `callerAssertion` and must send it on itself. An answer that used any tool other than document search is never cached, so one user's answer is never given to another.
 
