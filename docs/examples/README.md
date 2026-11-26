@@ -6,17 +6,17 @@ Small example use cases, at least one for each of the four runtimes, that answer
 
 | Use case | Runtime | What it shows | Needs |
 |---|---|---|---|
-| `hr-assistant` | `simple-rag` | Answers from the HR policy, with sources, the judge's score and the semantic cache. Its prompt is kept in Bedrock Prompt Management | |
-| `research-assistant` | `strands` | An agent in its own Lambda, with its own code ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), that decides what to search | |
-| `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee. It's the pipeline's second step, so the chat app doesn't offer it | |
-| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, in one request | |
-| `general-assistant` | `strands` | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off | |
-| `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on the AgentCore Harness, searching the HR policy | The managed-agent runtime (on unless `managedAgentRuntime` is `false`) |
-| `it-service-desk` | `managed-agent` | Answers from the IT service desk guide, and gets the desk's opening hours from a Gateway tool | The managed-agent runtime; the [example Gateway](example-tools.md#the-example-gateway) for the hours |
-| `expenses-assistant` | `strands` | Combines the travel and expenses policy with rates from an MCP server | The [example MCP server](example-tools.md#the-example-mcp-server) |
-| `hr-quick-answers` | `simple-rag` | Answers from the HR policy through a prompt router, which picks the cheaper of two models when it can | `promptRouters` ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
 | `airline-assistant` | `strands` | A customer assistant whose tools act only for the signed-in user: flight status, their own bookings, seat changes, booking and cancelling ([the airline example](airline-assistant.md)) | The [example Gateway](example-tools.md#the-example-gateway) |
 | `airline-assistant-managed` | `managed-agent` | The same assistant on the AgentCore Harness | The example Gateway and the managed-agent runtime |
+| `expenses-assistant` | `strands` | Combines the travel and expenses policy with rates from an MCP server | The [example MCP server](example-tools.md#the-example-mcp-server) |
+| `general-assistant` | `strands` | An agent in the shared AgentCore container answering from the model's own knowledge, with the judge off | |
+| `hr-assistant` | `simple-rag` | Answers from the HR policy, with sources, the judge's score and the semantic cache. Its prompt is kept in Bedrock Prompt Management | |
+| `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on the AgentCore Harness, searching the HR policy | The managed-agent runtime (on unless `managedAgentRuntime` is `false`) |
+| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, in one request | |
+| `hr-quick-answers` | `simple-rag` | Answers from the HR policy through a prompt router, which picks the cheaper of two models when it can | `promptRouters` ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
+| `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee. It's the pipeline's second step, so the chat app doesn't offer it | |
+| `it-service-desk` | `managed-agent` | Answers from the IT service desk guide, and gets the desk's opening hours from a Gateway tool | The managed-agent runtime; the [example Gateway](example-tools.md#the-example-gateway) for the hours |
+| `research-assistant` | `strands` | An agent in its own Lambda, with its own code ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), that decides what to search | |
 
 The UseCases stack registers each one whose needs the deployment meets, and leaves out the rest.
 
@@ -52,11 +52,11 @@ The documents are in [`sample-documents/`](sample-documents/). The stack uploads
 
 | Document | Uploaded to | Searched by |
 |---|---|---|
-| `hr-policy.txt` | `documents/hr-assistant/` | `hr-assistant`, `hr-policy-agent`, `hr-quick-answers`, and the pipeline's first step |
-| `hr-policy.txt` | `documents/research-assistant/` | `research-assistant` |
-| `it-service-desk.txt` | `documents/it-service-desk/` | `it-service-desk` |
-| `expenses-policy.txt` | `documents/expenses-assistant/` | `expenses-assistant` |
 | `airline-policy.txt` | `documents/airline-assistant/` | `airline-assistant` and `airline-assistant-managed` |
+| `expenses-policy.txt` | `documents/expenses-assistant/` | `expenses-assistant` |
+| `hr-policy.txt` | `documents/hr-assistant/` | `hr-assistant`, `hr-policy-agent`, `hr-quick-answers`, and the pipeline's first step |
+| `it-service-desk.txt` | `documents/it-service-desk/` | `it-service-desk` |
+| `hr-policy.txt` | `documents/research-assistant/` | `research-assistant` |
 
 `general-assistant` and `hr-summarizer` use no documents. A folder gets its document only when its use case is registered.
 
@@ -108,16 +108,16 @@ Then ask each one, such as `ask hr-assistant "How many days of annual leave do I
 
 | Use case | Ask | A good answer says |
 |---|---|---|
-| `hr-assistant` | How many days of annual leave do I get? | 25 days a year, with the HR policy as its source and a judge score of 4 or more |
-| `research-assistant` | What is the sick leave policy, and what happens if I am off for more than a few days? | 10 days' paid sick leave, self-certified for 1–3 days, then a doctor's certificate. The first question after deploying can take half a minute while its Lambda starts |
-| `hr-policy-with-summary` | Can I carry over unused annual leave, and how much? | A short reply for an employee: up to 5 days, and the rest is lost on 31 December |
-| `general-assistant` | In one sentence, what is the difference between gross and net pay? | One sentence from the model's own knowledge, with no sources and not judged |
-| `hr-policy-agent` | What is my annual learning budget, and when do I need approval? | £1,500 a year, with line manager approval over £500. It takes a few seconds longer, since each question starts a new harness session |
-| `it-service-desk` | I've lost my laptop. What should I do, and when can I call the service desk? | Report it within 1 hour as a priority 1 ticket. With the example Gateway, the desk is open every day 06:10–22:50: hours that are in no document, so they came from the Gateway tool |
-| `expenses-assistant` | I'm going to Lisbon for 3 days. What daily allowance can I claim in total, in pounds? | £208.80: 3 days at €87, converted at €1.25 to the pound. Only the MCP server has the allowance and the rate |
-| `hr-quick-answers` | How many days of annual leave do I get? | The same as `hr-assistant`, with `modelUsed` naming which of the router's two models answered |
 | `airline-assistant` | What are my bookings, and is my next flight on time? | Your two bookings, EX101 to Lisbon and EX202 back, and that EX101 is delayed to 09:15 from gate B32 |
 | `airline-assistant-managed` | How heavy can my checked bag be on a Standard fare, and what does an extra bag cost? | 21 kg, and £47 for an extra bag before check-in closes (£66 at the airport) |
+| `expenses-assistant` | I'm going to Lisbon for 3 days. What daily allowance can I claim in total, in pounds? | £208.80: 3 days at €87, converted at €1.25 to the pound. Only the MCP server has the allowance and the rate |
+| `general-assistant` | In one sentence, what is the difference between gross and net pay? | One sentence from the model's own knowledge, with no sources and not judged |
+| `hr-assistant` | How many days of annual leave do I get? | 25 days a year, with the HR policy as its source and a judge score of 4 or more |
+| `hr-policy-agent` | What is my annual learning budget, and when do I need approval? | £1,500 a year, with line manager approval over £500. It takes a few seconds longer, since each question starts a new harness session |
+| `hr-policy-with-summary` | Can I carry over unused annual leave, and how much? | A short reply for an employee: up to 5 days, and the rest is lost on 31 December |
+| `hr-quick-answers` | How many days of annual leave do I get? | The same as `hr-assistant`, with `modelUsed` naming which of the router's two models answered |
+| `it-service-desk` | I've lost my laptop. What should I do, and when can I call the service desk? | Report it within 1 hour as a priority 1 ticket. With the example Gateway, the desk is open every day 06:10–22:50: hours that are in no document, so they came from the Gateway tool |
+| `research-assistant` | What is the sick leave policy, and what happens if I am off for more than a few days? | 10 days' paid sick leave, self-certified for 1–3 days, then a doctor's certificate. The first question after deploying can take half a minute while its Lambda starts |
 
 Things you might see:
 
@@ -137,8 +137,8 @@ Deleting the stack removes `research-assistant`'s Lambda, the HR prompt, the air
 
 ```bash
 (cd src/infra && npx cdk destroy ${STACK}UseCases-${ENV} --context env=${ENV})
-python src/scripts/clean_up_system_test.py ${ENV} --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant --use-case hr-policy-agent --use-case it-service-desk --use-case expenses-assistant --use-case hr-quick-answers --use-case airline-assistant --use-case airline-assistant-managed
-python src/scripts/clean_up_system_test.py ${ENV} --use-case hr-assistant --use-case research-assistant --use-case hr-summarizer --use-case hr-policy-with-summary --use-case general-assistant --use-case hr-policy-agent --use-case it-service-desk --use-case expenses-assistant --use-case hr-quick-answers --use-case airline-assistant --use-case airline-assistant-managed --delete
+python src/scripts/clean_up_system_test.py ${ENV} --use-case airline-assistant --use-case airline-assistant-managed --use-case expenses-assistant --use-case general-assistant --use-case hr-assistant --use-case hr-policy-agent --use-case hr-policy-with-summary --use-case hr-quick-answers --use-case hr-summarizer --use-case it-service-desk --use-case research-assistant
+python src/scripts/clean_up_system_test.py ${ENV} --use-case airline-assistant --use-case airline-assistant-managed --use-case expenses-assistant --use-case general-assistant --use-case hr-assistant --use-case hr-policy-agent --use-case hr-policy-with-summary --use-case hr-quick-answers --use-case hr-summarizer --use-case it-service-desk --use-case research-assistant --delete
 ```
 
 Deploying the stack again later registers them and uploads their documents again.
