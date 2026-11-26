@@ -147,7 +147,7 @@ cd src/infra && npm test
 cd src/frontend/hitl-review && npm test && npm run build
 cd src/frontend/use-case-chat && npm test && npm run build
 
-# 7. CDK synth (validates stacks compile without deploying)
+# 7. CDK synth (validates stacks compile without deploying): CI only, not the pre-push hook
 cp src/infra/config/env.example.json src/infra/config/env.ci.json
 cd src/infra && npx cdk synth --context env=ci
 
@@ -162,13 +162,15 @@ cd src/infra && npm run security:audit
 
 The gate runs unit tests only. System tests need AWS and a deployment, so they run separately after a deploy ([testing guide](docs/guides/testing.md)).
 
-All eight gates must pass. Do not use `--no-verify` unless you understand exactly why the gate fails and have a plan to fix it in the next commit.
+**Step 7 is for CI.** The pre-push hook runs every step except the CDK synth, which the planned CI pipeline's `synth` job will run with cdk-nag ([CI/CD pipeline](#cicd-pipeline)). Until then, the CDK unit tests (step 5) are what build every stack on each push, from the test config rather than `env.example.json`.
+
+All eight gates must pass, step 7 once CI runs it. Do not use `--no-verify` unless you understand exactly why the gate fails and have a plan to fix it in the next commit.
 
 ---
 
 ## Pre-push hook
 
-Install once per clone (see one-time setup above). The hook runs the full verification gate before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI. Contents of `src/scripts/hooks/pre-push`:
+Install once per clone (see one-time setup above). The hook runs the verification gate, except the CDK synth (step 7), before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI. Contents of `src/scripts/hooks/pre-push`:
 
 ```bash
 #!/bin/bash
