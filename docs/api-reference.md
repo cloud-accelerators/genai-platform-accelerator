@@ -21,7 +21,7 @@ Requests and responses are JSON. To see the API used from a browser, the two [ex
 | Method | Path | What it does | Who |
 |---|---|---|---|
 | `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) | Any caller the use case is open to; for a pipeline, open to on every step too |
-| `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `pipeline`) | The caller who asked |
+| `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `managed-agent`, `pipeline`) | The caller who asked |
 | `GET` | `/registry` | [List the active use cases](#use-case-registry) | Any caller, for the use cases open to them; administrators get every one, with its full settings |
 | `POST` | `/registry` | Register a use case, or replace a deregistered one's settings | Administrators |
 | `GET` | `/registry/{useCaseId}` | Get a use case's settings | Any caller the use case is open to; administrators for any, with its full settings |
@@ -57,7 +57,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 | `404` | The use case, request, review, conversation, document or reviewed answer doesn't exist, the conversation is someone else's, or the registry is asked for a use case that isn't open to the caller |
 | `409` | A conflict, such as registering a use case that's already active |
 | `429` | A daily token budget is used up |
-| `503` | The platform's AI is switched off, or, for a few minutes after an upgrade adds it, the conversation list's index is still being built |
+| `503` | The platform's AI is switched off |
 | `500` | Anything else. To retry a question safely, send it with an `X-Idempotency-Key` ([below](#asking-a-question)) |
 
 ---
@@ -109,7 +109,7 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 }
 ```
 
-**`strands` and `pipeline` answer asynchronously**, because an agent or a chain of steps can take longer than API Gateway's 29-second limit. The question returns `202` straight away; get the answer by polling ([below](#getting-an-async-answer)) or have it pushed to a WebSocket connection:
+**`strands`, `managed-agent` and `pipeline` answer asynchronously**, because an agent or a chain of steps can take longer than API Gateway's 29-second limit. The question returns `202` straight away; get the answer by polling ([below](#getting-an-async-answer)) or have it pushed to a WebSocket connection:
 
 ```json
 {
@@ -293,7 +293,7 @@ Each conversation is a session: one caller's questions to one use case, and the 
 
 | Request | Response |
 |---|---|
-| `GET /sessions` | `200` with `sessions`, the caller's conversations, most recently used first, and `count`. Each has `sessionId`, `useCaseId`, `title` (the start of its first question, up to 80 characters), `createdAt` and `updatedAt`. `limit` (1–100, default 50) sets how many. For a few minutes after an upgrade adds the list, while DynamoDB builds its index, it returns `503`: try again |
+| `GET /sessions` | `200` with `sessions`, the caller's conversations, most recently used first, and `count`. Each has `sessionId`, `useCaseId`, `title` (the start of its first question, up to 80 characters), `createdAt` and `updatedAt`. `limit` (1–100, default 50) sets how many. |
 | `GET /sessions/{sessionId}` | `200` with the same fields and `turns`, oldest first, each with `role` (`user` or `assistant`), `content` and `createdAt`. An answer also has its `requestId`, and one sent for human review has `review` ([below](#answers-sent-for-review)). `404` if it isn't the caller's, or has expired |
 
 ```json

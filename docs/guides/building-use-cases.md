@@ -515,7 +515,7 @@ A deploy writes the construct's settings to the registry, over any change made t
 
 ## Real-time results: WebSocket push
 
-The two async runtimes, `strands` and `pipeline`, return HTTP 202 immediately, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
+The async runtimes, `strands`, `managed-agent` and `pipeline`, return HTTP 202 immediately, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
 
 ### When it's available
 
@@ -616,7 +616,7 @@ Token chunks arrive on the WebSocket connection as the model generates them, fol
 { "type": "result", "requestId": "uuid", "answer": "...", "judgeScore": 4, "status": "COMPLETED" }
 ```
 
-`strands` and `pipeline` do not support token streaming — they push the final result only when execution completes.
+`strands`, `managed-agent` and `pipeline` do not support token streaming — they push the final result only when execution completes.
 
 ---
 

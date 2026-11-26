@@ -41,7 +41,7 @@ The nightly run starts one run of the Lambda per use case, so each has the Lambd
 
 **It detects** a failed or missing ingestion, a broken or wrong index, documents that have gone out of date, a prompt or guardrail change, and a model change or failover. Nothing retrieved scores 0 on both context metrics.
 
-**It doesn't evaluate** strands and pipeline use cases yet: their runtimes don't return the passages they used. The nightly log lists any that have a dataset (`runtime_not_evaluated`).
+**It doesn't evaluate** `strands`, `managed-agent` or `pipeline` use cases yet: it asks use cases through the `simple-rag` runtime. The nightly log lists any that have a dataset (`runtime_not_evaluated`).
 
 **Unscored, not 0:** when the judge fails or replies with something unreadable, that question is left out of that metric's average instead of scoring 0, so a judge outage doesn't look like bad answers. An answer that makes no claims, such as "the documents don't cover this", has nothing to check for faithfulness and isn't scored on it; its answer relevancy is 0 instead. A metric no question could be scored on isn't published that night, and the run's result lists it under `unscored`.
 
