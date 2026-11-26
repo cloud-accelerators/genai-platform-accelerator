@@ -9,7 +9,7 @@ import { FoundationOutputs } from '../lib/stacks/foundation';
 import { SecurityOutputs } from '../lib/stacks/security';
 import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
-import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
+import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS, createTestApp } from './fixtures/stack-builder';
 
 // The knowledge stack only uses a subset of FoundationOutputs:
 //   knowledgeBucket, auditBucket, feedbackBucket  (S3)
@@ -28,7 +28,7 @@ const VECTOR_BUCKET_ARN = `arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/${VECTO
 
 // withOpenSearch=false mimics the default s3vectors backend (vector bucket, no collection).
 function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig> = {}): { knowledgeTemplate: Template; helperTemplate: Template } {
-  const app = new cdk.App();
+  const app = createTestApp();
 
   // Helper stack — env: TEST_ENV gives explicit account/region so that
   // imported-resource ARNs are literal strings, not pseudo-parameter tokens.

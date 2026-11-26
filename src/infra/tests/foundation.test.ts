@@ -1,14 +1,14 @@
-import * as cdk from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorFoundationStack } from '../lib/stacks/foundation';
 import { mockConfig } from './fixtures/mock-config';
+import { createTestApp } from './fixtures/stack-builder';
 
 const ACCOUNT = '123456789012';
 const REGION = 'eu-west-1';
 
 function buildStack(config: typeof mockConfig = mockConfig): Template {
   // The VPC comes from the config, so the app needs no lookup context
-  const app = new cdk.App();
+  const app = createTestApp();
 
   const stack = new AcceleratorFoundationStack(app, 'TestFoundation', {
     config,
@@ -400,7 +400,7 @@ describe('AcceleratorFoundationStack', () => {
     });
 
     it('shares no VPC or security group with the other stacks', () => {
-      const app = new cdk.App();
+      const app = createTestApp();
       const stack = new AcceleratorFoundationStack(app, 'PublicFoundation', {
         config: publicConfig, tags: {}, env: { account: ACCOUNT, region: REGION },
       });

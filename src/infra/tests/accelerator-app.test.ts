@@ -1,4 +1,3 @@
-import * as cdk from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { addAcceleratorStacks } from '../lib/accelerator-app';
 import { createTestApp, TEST_ENV } from './fixtures/stack-builder';
@@ -60,7 +59,7 @@ describe('stack names follow appName', () => {
 
 describe('serviceNetwork public (ADR-021)', () => {
   // No VPC lookup context: a public deployment must synthesise without one
-  const app = new cdk.App();
+  const app = createTestApp();
   const stacks = addAcceleratorStacks(
     app, { ...mockConfig, serviceNetwork: 'public', vpcId: undefined, privateSubnetIds: undefined,
       availabilityZones: undefined }, 'test', TEST_ENV);
