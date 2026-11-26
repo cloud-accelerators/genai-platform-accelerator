@@ -279,6 +279,11 @@ describe('AcceleratorUseCasesStack', () => {
       expect(pattern.test('Passport: GBR 548213907')).toBe(true);
       expect(pattern.test('"passportOnFile": true, "passportEndsWith": "907"')).toBe(false);
       expect(pattern.test('Passport details are added at online check-in')).toBe(false);
+      expect(pattern.test('passport GBR548213907')).toBe(true);
+      expect(pattern.test('passport:548213907')).toBe(true);
+      // A booking reference that's all digits after EX, soon after the word passport
+      expect(pattern.test('No passport on file yet for EX138377')).toBe(false);
+      expect(pattern.test('Add passports at check-in. Booked: EX138377')).toBe(false);
       expect(JSON.stringify(guardrail.Properties.ContentPolicyConfig)).toContain('PROMPT_ATTACK');
       // Both assistants use it
       const creates = Object.entries(t.findResources('Custom::AcceleratorUseCaseRegistry'))

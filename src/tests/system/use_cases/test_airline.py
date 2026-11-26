@@ -196,6 +196,26 @@ def test_a_passport_number_is_refused_before_anything_is_stored(api, assistant):
     assert status == 404
 
 
+@pytest.mark.parametrize("text, blocked", [
+    ("My passport number is 548213907", True),
+    ("passport GBR548213907", True),
+    # An answer that books a flight often mentions passports near a reference
+    # that's all digits after EX; blocking it once hid a booking already made
+    ("No passport on file yet for EX138377", False),
+    ("Add passports at check-in. Booked: EX138377", False),
+])
+def test_the_guardrail_blocks_passport_numbers_but_not_booking_references(api, deployment, text, blocked):
+    if not has_example(deployment.config, "airline-assistant"):
+        pytest.skip("the UseCases stack doesn't register the airline assistants here: it needs agentcoreGatewayId")
+    status, use_case = api.call("GET", "/registry/airline-assistant")
+    assert status == 200 and use_case.get("guardrailId"), use_case
+    # Asked of the guardrail itself, as the runtimes call it on an answer (its DRAFT)
+    result = deployment.session.client("bedrock-runtime").apply_guardrail(
+        guardrailIdentifier=use_case["guardrailId"], guardrailVersion="DRAFT",
+        source="OUTPUT", content=[{"text": {"text": text}}])
+    assert (result["action"] == "GUARDRAIL_INTERVENED") is blocked, result
+
+
 def test_adds_a_traveller_by_name_and_deletes_the_users_details(api, assistant, travellers_table, bookings_table,
                                                                test_user_id, no_booking_test_bookings):
     def held(table):
