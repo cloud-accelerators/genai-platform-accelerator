@@ -196,32 +196,29 @@ Route B from here. With Docker running, deploy the five platform stacks, by name
 (cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
 ```
 
-When it finishes, `cdk deploy` prints each stack's outputs. The Orchestration stack's `ApiEndpoint` is the API's address, used below as `{API_ENDPOINT}`. To look it up later:
+When it finishes, `cdk deploy` prints each stack's outputs. The Orchestration stack's `ApiEndpoint` is the API's address; step 6 looks it up for the commands that call it.
 
-```bash
-aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Orchestration-${ENV} \
-  --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text
-```
-
-Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails, get a token, make yourself an administrator, upload a golden dataset, and run the system tests. To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
+Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails, set up [your users](docs/guides/deployment.md#your-users), upload a golden dataset, and run the system tests, which create the test user step 6 signs in as. To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
 
 ### 6. Register your first use case
 
-Use cases are registered at runtime — no redeployment needed. `{TOKEN}` is an ID token for a Cognito user in the `admins` group; only administrators can register use cases. If you've run the system tests, they created a test user in that group, and this prints its token (valid for an hour):
+Use cases are registered at runtime — no redeployment needed. Only administrators can register them, so these commands sign in as the test user, `system-test@example.com`, which is in `admins` ([your users](docs/guides/deployment.md#your-users)). The system tests create it the first time they run; if you haven't run them, create it as in [a test user for scripts](docs/runbooks/managing-users.md#a-test-user-for-scripts). This sets `API` to the API's address, and `TOKEN`, which lasts an hour, for steps 6 to 8:
 
 ```bash
+API=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Orchestration-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue" --output text); API=${API%/}
 POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
 CLIENT=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} --query "Stacks[0].Outputs[?OutputKey=='UserPoolClientId'].OutputValue" --output text)
-python src/scripts/get_test_token.py --region ${REGION} --user-pool-id $POOL --client-id $CLIENT \
+python src/scripts/get_test_token.py --region ${REGION} --user-pool-id ${POOL} --client-id ${CLIENT} \
   --username system-test@example.com --password-file ~/.accelerator/system-test-password \
-  --totp-secret-file ~/.accelerator/system-test-totp
+  --totp-secret-file ~/.accelerator/system-test-totp > ~/.accelerator/id-token
+TOKEN=$(cat ~/.accelerator/id-token)
 ```
 
-Otherwise, [Signing in for the first API calls](docs/guides/deployment.md#signing-in-for-the-first-api-calls) shows how to create a user and get a token, and [Administrators and reviewers](docs/guides/deployment.md#administrators-and-reviewers) how to add them to `admins`. The [admin console](docs/guides/example-frontends.md) registers use cases with a form instead.
+Then register the use case. The [admin console](docs/guides/example-frontends.md) does the same with a form, signed in as yourself.
 
 ```bash
-curl -X POST https://{API_ENDPOINT}/registry \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X POST "${API}/registry" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
     "useCaseId": "policy-assistant",
@@ -247,8 +244,8 @@ aws s3 cp ./your-docs/ \
 ### 8. Send your first query
 
 ```bash
-curl -X POST "https://{API_ENDPOINT}/query?useCaseId=policy-assistant" \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X POST "${API}/query?useCaseId=policy-assistant" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"query": "What is the annual leave policy?"}'
 ```

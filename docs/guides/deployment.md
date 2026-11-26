@@ -156,11 +156,10 @@ The Orchestration stack's AgentCore Runtime runs the Strands agent from a contai
 Work through these once the stacks are deployed:
 
 1. Confirm the two subscription emails ([below](#notification-emails)).
-2. Create a user and get a token for the API ([below](#signing-in-for-the-first-api-calls)).
-3. Make yourself an administrator, and your reviewers reviewers ([below](#administrators-and-reviewers)).
-4. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
-5. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
-6. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
+2. Set up your users: the test user for the command line, and yourself and your reviewers for the browser apps ([below](#your-users)).
+3. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
+4. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
+5. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
 
 ### Notification emails
 
@@ -181,13 +180,14 @@ aws sns subscribe --region ${REGION} --protocol email --notification-endpoint us
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](../runbooks/managing-users.md) covers adding users and subscribing them.
 
-### Signing in for the first API calls
+### Your users
 
-`{TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so use a test user and get a token with `src/scripts/get_test_token.py`, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
+Sign-up is admin-only and every user has MFA, so nobody can sign in until they're created. In dev you'll want two kinds of user:
 
-### Administrators and reviewers
+- **The test user, for the command line.** `system-test@example.com` has no inbox: its password and MFA secret are kept in `~/.accelerator`, so `src/scripts/get_test_token.py` can sign it in and print a token for `curl`. The system tests create it the first time they run, in the first administrator group, so it can register use cases too. To create it by hand, see [a test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts). The README's Getting started (step 6) and the example use cases' [command-line steps](../examples/README.md#from-the-command-line) sign in as it.
+- **Yourself, and the other people who use the platform, for the browser apps.** A real user with an email address, who chooses a password and sets up MFA on first sign-in ([add a user](../runbooks/managing-users.md#add-a-user)). Any user can ask the use cases open to them. Until someone is in an administrator group, no one can register or change use cases in the admin console, and until someone is in a reviewer group, no one can decide reviews: add the people who run the platform to `admins` and the people who decide reviews to `reviewers`, or the groups you named in `adminGroups` and `reviewerGroups` ([roles](../runbooks/managing-users.md#roles-administrators-and-reviewers)). The example frontends guide's [step 2](example-frontends.md#2-create-your-user-once) has the same commands for yourself.
 
-Until someone is in an administrator group, no one can register or change use cases, and until someone is in a reviewer group, no one can decide reviews. Add the people who run the platform to `admins` and the people who decide reviews to `reviewers` ([Roles: administrators and reviewers](../runbooks/managing-users.md#roles-administrators-and-reviewers)), or the groups you named in `adminGroups` and `reviewerGroups`. With `oidc`, assign the groups or app roles in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([Roles and access](../configuration.md#roles-and-access)).
+With `oidc`, users and their groups or app roles live in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([roles and access](../configuration.md#roles-and-access)). [Managing users](../runbooks/managing-users.md) covers the rest: resetting passwords, lost authenticator apps, review outcome emails and removing users.
 
 ### The golden dataset
 

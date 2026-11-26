@@ -32,7 +32,7 @@ Deploy the ExampleFrontends stack. It creates the apps' app client on the platfo
 
 ### 2. Create your user (once)
 
-Sign-up is admin-only. Create a user for yourself with an address you can read, replacing both `you@example.com`. Cognito emails it a temporary password:
+The apps sign in as you, a real user, not the command line's test user ([your users](deployment.md#your-users)). Sign-up is admin-only. Create a user for yourself with an address you can read, replacing both `you@example.com`. Cognito emails it a temporary password:
 
 ```bash
 POOL=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} \
@@ -50,7 +50,7 @@ aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL
 aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL} --username you@example.com --group-name reviewers
 ```
 
-[Managing users](../runbooks/managing-users.md) covers adding other people, sending them their review outcomes, and resetting or removing users.
+These are the [add a user](../runbooks/managing-users.md#add-a-user) and [roles](../runbooks/managing-users.md#roles-administrators-and-reviewers) steps of the users runbook, which also covers adding other people, sending them their review outcomes, and resetting or removing users.
 
 ### 3. Write the apps' settings
 
