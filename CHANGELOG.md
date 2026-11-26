@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.9.0](https://github.com/porteri101/genai-platform-accelerator/compare/v0.8.0...v0.9.0) (2026-11-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **orchestration:** exampleGateway is removed. Deploy Orchestration (and UseCases) without it first, so the old Gateway and Lambda are deleted, then deploy ExampleTools and set agentcoreGatewayId to its output.
+
+### Features
+
+* **agents:** add an expenses assistant on a mock MCP server ([#321](https://github.com/porteri101/genai-platform-accelerator/issues/321)) ([614db92](https://github.com/porteri101/genai-platform-accelerator/commit/614db92eba7d7d03662e5610b26a309f3ed0cb57))
+* **agents:** give managed agents Gateway tools, add IT Service Desk ([#313](https://github.com/porteri101/genai-platform-accelerator/issues/313)) ([1ffca96](https://github.com/porteri101/genai-platform-accelerator/commit/1ffca96ca5d500ba099afbd3d1c54d73ad84603a))
+* **agents:** give managed agents MCP servers through the Gateway ([#326](https://github.com/porteri101/genai-platform-accelerator/issues/326)) ([7cfbb66](https://github.com/porteri101/genai-platform-accelerator/commit/7cfbb665f773deef7177cef80d8be1c506c08ee0))
+* **agents:** tell agents' tools who the signed-in user is (FR-93) ([#342](https://github.com/porteri101/genai-platform-accelerator/issues/342)) ([9622eca](https://github.com/porteri101/genai-platform-accelerator/commit/9622eca5d2620641d7569900715b80c4453e3bed))
+* **auth:** give the example frontends their own Cognito app client ([#345](https://github.com/porteri101/genai-platform-accelerator/issues/345)) ([6d2fff6](https://github.com/porteri101/genai-platform-accelerator/commit/6d2fff607220779ba9a6836d4512bdb1f5a221da))
+* **config:** take the Region from the AWS setup when unset ([#316](https://github.com/porteri101/genai-platform-accelerator/issues/316)) ([b271c02](https://github.com/porteri101/genai-platform-accelerator/commit/b271c02c194f42bdc845e9a3811ee56aff7752a8))
+* **console:** mark own questions and reviews past their window ([#332](https://github.com/porteri101/genai-platform-accelerator/issues/332)) ([3df58c9](https://github.com/porteri101/genai-platform-accelerator/commit/3df58c96094bba11c8a4043342506c5b0bbf860a))
+* **console:** show what each tool source offers ([#327](https://github.com/porteri101/genai-platform-accelerator/issues/327)) ([e39aa38](https://github.com/porteri101/genai-platform-accelerator/commit/e39aa381ded301af10098dd366c77694d0718719))
+* **examples:** add the airline assistant, acting for the signed-in user ([#344](https://github.com/porteri101/genai-platform-accelerator/issues/344)) ([27fe16a](https://github.com/porteri101/genai-platform-accelerator/commit/27fe16acffba7c6c27f0cd8b3b9a058d0a059bfa))
+* **examples:** airline travellers, with passports kept out of the chat ([#349](https://github.com/porteri101/genai-platform-accelerator/issues/349)) ([48e8a8b](https://github.com/porteri101/genai-platform-accelerator/commit/48e8a8b09815e3f2ae4376e49ebb50911671dc7d))
+* **examples:** let other stacks add tools to the example Gateway ([#343](https://github.com/porteri101/genai-platform-accelerator/issues/343)) ([3a3e6e6](https://github.com/porteri101/genai-platform-accelerator/commit/3a3e6e6454754b5bc4e6957977f6f5958458d37d))
+* **examples:** let the airline assistant book and cancel flights ([#348](https://github.com/porteri101/genai-platform-accelerator/issues/348)) ([1ca39b4](https://github.com/porteri101/genai-platform-accelerator/commit/1ca39b439d8cf821d45141cb8b51d10a42bf9bb8))
+* **examples:** upload the sample documents with the UseCases stack ([#356](https://github.com/porteri101/genai-platform-accelerator/issues/356)) ([63ca954](https://github.com/porteri101/genai-platform-accelerator/commit/63ca9547de80414ce7e40fe187400532d29f8bfc))
+* **orchestration:** move the example Gateway into its own stack ([#318](https://github.com/porteri101/genai-platform-accelerator/issues/318)) ([0ec28b7](https://github.com/porteri101/genai-platform-accelerator/commit/0ec28b790331fff3b49db158cf534a4c17807fc9))
+
+
+### Bug Fixes
+
+* **agents:** stop managed-agent sessions through the harness ([#338](https://github.com/porteri101/genai-platform-accelerator/issues/338)) ([6b1780e](https://github.com/porteri101/genai-platform-accelerator/commit/6b1780ef39412e04f19955ce860391a44407bbcd))
+* **cache:** don't cache an agent's answer after it used a tool ([#341](https://github.com/porteri101/genai-platform-accelerator/issues/341)) ([18e20e0](https://github.com/porteri101/genai-platform-accelerator/commit/18e20e0629f2b0b8a1a67d9e61f523b9104c9ff6))
+* **cdk:** use addResourceDependency for the incident switches deployment ([#337](https://github.com/porteri101/genai-platform-accelerator/issues/337)) ([c66ea1e](https://github.com/porteri101/genai-platform-accelerator/commit/c66ea1e4d0bf536139ca37f6898fa55821a80c49))
+* **console:** say document search is always included, above the tools ([#330](https://github.com/porteri101/genai-platform-accelerator/issues/330)) ([3b886cd](https://github.com/porteri101/genai-platform-accelerator/commit/3b886cd949d7dfedb3358505b856ba1616a7a47f))
+* **examples:** fix the example MCP server's type errors ([#323](https://github.com/porteri101/genai-platform-accelerator/issues/323)) ([465d9b8](https://github.com/porteri101/genai-platform-accelerator/commit/465d9b890e506575696fbbf095edea03eb9a3b66))
+* **examples:** stop the airline guardrail blocking booking confirmations ([#359](https://github.com/porteri101/genai-platform-accelerator/issues/359)) ([a443f72](https://github.com/porteri101/genai-platform-accelerator/commit/a443f723a205ea020104ddf2571fac4fa7b60e65))
+* **examples:** stop the airline guardrail blocking booking references ([#361](https://github.com/porteri101/genai-platform-accelerator/issues/361)) ([24230b0](https://github.com/porteri101/genai-platform-accelerator/commit/24230b015624d6ce572db4039667faf460f1dd3a))
+* **orchestration:** keep incident switches through deploys ([#311](https://github.com/porteri101/genai-platform-accelerator/issues/311)) ([7cf3634](https://github.com/porteri101/genai-platform-accelerator/commit/7cf363436e81ecdb34eb110a6070bc33c1dc8de4))
+* **orchestration:** let a VPC harness pull its managed image ([#320](https://github.com/porteri101/genai-platform-accelerator/issues/320)) ([d856983](https://github.com/porteri101/genai-platform-accelerator/commit/d856983d9ab0216e32aff62a323712ecb665bb45))
+* **pre-validation:** stop claiming Rekognition runs, and drop unused calls ([#354](https://github.com/porteri101/genai-platform-accelerator/issues/354)) ([88337e4](https://github.com/porteri101/genai-platform-accelerator/commit/88337e4a87d2906b39560ec41068f146cb040e0e))
+* **python:** fix what mypy found and type check the Lambdas in the gate ([#322](https://github.com/porteri101/genai-platform-accelerator/issues/322)) ([2c75516](https://github.com/porteri101/genai-platform-accelerator/commit/2c7551632d9ea78991fd5e624c841029167a0e91))
+* **python:** type check the Strands container and developer scripts ([#324](https://github.com/porteri101/genai-platform-accelerator/issues/324)) ([3b37cf4](https://github.com/porteri101/genai-platform-accelerator/commit/3b37cf47d64b9c8311786a898d467b8c93985c86))
+* **scripts:** clean up the security groups a switch to public leaves ([#331](https://github.com/porteri101/genai-platform-accelerator/issues/331)) ([170d7f6](https://github.com/porteri101/genai-platform-accelerator/commit/170d7f67f58253dfefe4d78366c5e60d8a17d2e8))
+* **tests:** clean up after the knowledge index move test ([#328](https://github.com/porteri101/genai-platform-accelerator/issues/328)) ([0bc5f04](https://github.com/porteri101/genai-platform-accelerator/commit/0bc5f04e292495bc067b19b2f3298cb6e974ad8e))
+
 ## [0.8.0](https://github.com/porteri101/genai-platform-accelerator/compare/v0.7.0...v0.8.0) (2026-11-23)
 
 
