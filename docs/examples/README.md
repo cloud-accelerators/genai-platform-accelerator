@@ -60,7 +60,7 @@ The documents are in [`sample-documents/`](sample-documents/). The stack uploads
 
 `general-assistant` and `hr-summarizer` use no documents. A folder gets its document only when its use case is registered.
 
-Each use case's **Documents** page in the admin console shows its documents and whether they're indexed, and you can add your own there. Deploying the stack again never deletes them, and uploads a sample again only when it has changed. Deleting the stack leaves the documents where they are.
+Each use case's **Documents** page in the admin console shows its documents and whether they're indexed, and you can add your own there, as PDF, Word, HTML, CSV, text or Markdown files ([document types](../guides/building-use-cases.md#document-types)). Deploying the stack again never deletes them, and uploads a sample again only when it has changed. Deleting the stack leaves the documents where they are.
 
 ---
 

@@ -129,17 +129,20 @@ aws s3 cp ./hr-docs/ \
 
 The ingestion Lambda triggers automatically on upload — it chunks, embeds (Titan Embed Text v2), and indexes into the configured vector store.
 
-With OpenSearch Serverless or S3 Vectors, the ingestion Lambda reads these file types:
+<a id="document-types"></a>The file types a use case's documents can have depend on its vector store. With OpenSearch Serverless or S3 Vectors, the ingestion Lambda reads them; with a Bedrock Knowledge Base, Bedrock reads them itself:
 
-| Type | How it's read |
-|---|---|
-| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF |
-| Word (`.docx`) | Its paragraphs. The older `.doc` format isn't read; save it as `.docx` |
-| HTML (`.html`, `.htm`) | The page's readable text, without its scripts and styles |
-| CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas |
-| Text and Markdown (`.txt`, `.md`) | As UTF-8 text |
+| Type | OpenSearch Serverless or S3 Vectors | Bedrock Knowledge Base |
+|---|---|---|
+| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF | Read |
+| Word (`.docx`) | Its paragraphs | Read |
+| Older Word (`.doc`) | Not read: save it as `.docx` | Read |
+| HTML (`.html`) | The page's readable text, without its scripts and styles | Read |
+| HTML (`.htm`) | As `.html` | Not read: rename it `.html` |
+| CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas | Read |
+| Excel (`.xls`, `.xlsx`) | Not read: save the sheet as CSV | Read |
+| Text and Markdown (`.txt`, `.md`) | As UTF-8 text | Read |
 
-Any other file fails to ingest. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. With a Bedrock Knowledge Base, Bedrock reads the files itself and supports its own list of types. For `bedrock-kb` backend, it triggers a BKB `StartIngestionJob` instead. Check ingestion status in the `<appName>-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
+The admin console's **Upload** offers only the types the use case's vector store reads, and the documents API refuses any other, as it does a file over 50 MB. A file of another type copied straight to the bucket fails to ingest, with `Unsupported file type`. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. For the `bedrock-kb` backend, ingestion starts a Knowledge Base sync instead of indexing the file itself. Check ingestion status in the `<appName>-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
 
 **2. Write your system prompt**
 
