@@ -1,11 +1,12 @@
 # Request Flows
 
-Three distinct execution paths depending on the runtime configured for a use case.
+Two kinds of path, depending on the runtime configured for a use case: `simple-rag` answers in the request, and the three agent and pipeline runtimes answer asynchronously through Step Functions.
 
 | Runtime | Path | Response |
 |---|---|---|
 | `simple-rag` | Sync — runs inline within the Lambda invocation | 200 with answer |
-| `strands` | Async — delegates to Step Functions | 202 + `requestId`; WebSocket push or client polls |
+| `strands` | Async — delegates to Step Functions, which runs the agent in the shared Strands container on AgentCore Runtime, or in its own Lambda | 202 + `requestId`; WebSocket push or client polls |
+| `managed-agent` | Async — the same path as `strands`, with the dispatcher running the agent on the deployment's AgentCore Harness | 202 + `requestId`; WebSocket push or client polls |
 | `pipeline` | Async — delegates to Step Functions; steps run sequentially | 202 + `requestId`; WebSocket push or client polls |
 
 ---
@@ -75,9 +76,9 @@ sequenceDiagram
 
 ---
 
-## 2. Asynchronous Query (strands)
+## 2. Asynchronous Query (strands and managed-agent)
 
-The same circuit-breaker, cost-enforcer, pre-validation, and registry lookup steps run first. The router then hands off to Step Functions and returns 202 immediately, allowing long-running agent executions to bypass the 29-second API Gateway timeout.
+The same circuit-breaker, cost-enforcer, pre-validation, and registry lookup steps run first. The router then hands off to Step Functions and returns 202 immediately. A `managed-agent` request follows the same path, with the dispatcher running the agent on the AgentCore Harness where the diagram shows `strands`, allowing long-running agent executions to bypass the 29-second API Gateway timeout.
 
 ```mermaid
 sequenceDiagram
