@@ -43,9 +43,18 @@ def _digest(*parts: str) -> str:
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()
 
 
+REFERENCE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+REFERENCE_CHARACTERS = REFERENCE_LETTERS + "23456789"
+
+
 def booking_reference(caller_id: str, flight: str) -> str:
-    """A caller's booking reference on a flight (booking_reference() in airline-tools)."""
-    return "EX" + _digest(caller_id, flight)[:6].upper()
+    """A caller's booking reference on a flight (booking_reference() and _reference() in airline-tools)."""
+    value, first = divmod(int(_digest(caller_id, flight)[:12], 16), len(REFERENCE_LETTERS))
+    rest = ""
+    for _ in range(5):
+        value, i = divmod(value, len(REFERENCE_CHARACTERS))
+        rest += REFERENCE_CHARACTERS[i]
+    return "EX" + REFERENCE_LETTERS[first] + rest
 
 
 def holder_id(caller_id: str) -> str:
@@ -196,23 +205,29 @@ def test_a_passport_number_is_refused_before_anything_is_stored(api, assistant):
     assert status == 404
 
 
-@pytest.mark.parametrize("text, blocked", [
-    ("My passport number is 548213907", True),
-    ("passport GBR548213907", True),
-    # An answer that books a flight often mentions passports near a reference
-    # that's all digits after EX; blocking it once hid a booking already made
-    ("No passport on file yet for EX138377", False),
-    ("Add passports at check-in. Booked: EX138377", False),
+@pytest.mark.parametrize("source, text, blocked", [
+    ("INPUT", "My passport number is 548213907", True),
+    ("INPUT", "passport GBR548213907", True),
+    ("INPUT", "My National Insurance number is QQ123456C", True),
+    # A user quoting their booking reference. One that was all digits after EX,
+    # such as EX138377, was taken for a National Insurance number
+    ("INPUT", f"Change my seat on booking {booking_reference(OTHER_USER, 'EX101')} to 14C", False),
+    # An answer that books a flight mentions passports near its reference,
+    # which the passport detector took for a passport number, hiding a booking
+    # already made: answers aren't checked for identity numbers
+    ("OUTPUT", f"No passport on file yet for {booking_reference(OTHER_USER, 'EX101')}", False),
+    ("OUTPUT", f"Add passports at check-in. Booked: {booking_reference(OTHER_USER, 'EX202')}", False),
 ])
-def test_the_guardrail_blocks_passport_numbers_but_not_booking_references(api, deployment, text, blocked):
+def test_the_guardrail_blocks_identity_numbers_in_questions_but_not_booking_references(
+        api, deployment, source, text, blocked):
     if not has_example(deployment.config, "airline-assistant"):
         pytest.skip("the UseCases stack doesn't register the airline assistants here: it needs agentcoreGatewayId")
     status, use_case = api.call("GET", "/registry/airline-assistant")
     assert status == 200 and use_case.get("guardrailId"), use_case
-    # Asked of the guardrail itself, as the runtimes call it on an answer (its DRAFT)
+    # Asked of the guardrail itself, on a question or an answer, as the runtimes call it (its DRAFT)
     result = deployment.session.client("bedrock-runtime").apply_guardrail(
         guardrailIdentifier=use_case["guardrailId"], guardrailVersion="DRAFT",
-        source="OUTPUT", content=[{"text": {"text": text}}])
+        source=source, content=[{"text": {"text": text}}])
     assert (result["action"] == "GUARDRAIL_INTERVENED") is blocked, result
 
 
