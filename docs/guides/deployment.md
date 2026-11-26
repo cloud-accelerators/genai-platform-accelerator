@@ -107,7 +107,7 @@ The platform is five stacks, each depending on the one before it: Foundation, Se
 
 Three more stacks are examples, for dev and test only:
 
-- **ExampleTools** creates an example AgentCore Gateway and a mock MCP server, which is also one of the Gateway's targets ([the example Gateway](../examples/README.md#the-example-gateway), [the example MCP server](../examples/README.md#the-example-mcp-server)).
+- **ExampleTools** creates an example AgentCore Gateway and a mock MCP server, which is also one of the Gateway's targets ([the example Gateway](../examples/example-tools.md#the-example-gateway), [the example MCP server](../examples/example-tools.md#the-example-mcp-server)).
 - **ExampleFrontends** gives the [example frontends](example-frontends.md) their own Cognito app client on the platform's user pool, with their local addresses as its callback URLs. It's only part of the app in the `cognito` auth mode.
 - **UseCases** registers the example use cases ([example use cases](../examples/README.md)).
 

@@ -27,7 +27,7 @@ Registering needs a token for a user in an administrator group (`adminGroups`, `
 ## Key files to reference
 
 - `src/services/use-case-registry/src/handler.py` — validation rules and schema
-- `src/infra/lib/stacks/use-cases.ts` and `docs/examples/README.md` — five example use cases covering every runtime
+- `src/infra/lib/stacks/use-cases.ts` and `docs/examples/README.md` — the example use cases, at least one per runtime
 - `src/services/runtimes/` — runtime-specific requirements
 
 Use cases are registered at runtime — they are **not** defined in `src/infra/config/env.*.json`.

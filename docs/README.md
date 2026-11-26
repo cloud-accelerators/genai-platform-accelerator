@@ -20,7 +20,7 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 - [Building use cases](guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
 - [Connecting an MCP server](guides/connecting-an-mcp-server.md): what the platform expects of an MCP server, designing its tools, keeping its key in Secrets Manager and giving it to agents
 - [Intelligent prompt routing](guides/intelligent-prompt-routing.md): defining prompt routers and choosing one per use case
-- [Example use cases](examples/README.md): at least one per runtime, answering from sample HR, IT service desk, travel and expenses, and airline documents
+- [Example use cases](examples/README.md): at least one per runtime, answering from sample HR, IT service desk, travel and expenses, and airline documents; with [the airline example](examples/airline-assistant.md) and [the example tools](examples/example-tools.md), a Gateway and a mock MCP server
 - [Example frontends](guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
 
 **Running it**

@@ -101,7 +101,7 @@ aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --qu
 aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
 ```
 
-This quick path is for a dev account only: it deploys the example stacks, ExampleTools, ExampleFrontends (in `cognito` mode) and UseCases, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample documents and golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
+This quick path is for a dev account only: it deploys the example stacks, ExampleTools, ExampleFrontends (in `cognito` mode) and UseCases, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). Set `agentcoreGatewayId` in `env.dev.json` to that ID, and add the entry to `mcpServers` (`"mcpServers": [ <the entry> ]`). Then deploy the rest, including the example use cases, and run the system tests. They create a test user, upload the sample golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
 
 ```bash
 (cd src/infra && npx cdk deploy --all --context env=${ENV})
@@ -236,21 +236,7 @@ To check the whole deployment end to end, including human review, run the system
 
 ### 9. Try the example use cases
 
-Small example use cases show each runtime working with the sample HR policy, IT service desk guide, travel and expenses policy and airline policy in [`docs/examples/sample-documents/`](docs/examples/sample-documents/). They're for learning and demos, not production. Register them by hand through the API, or deploy the optional UseCases stack, which registers them from CDK code, with two of them set up differently and more of its own:
-
-| Use case | Runtime | What it shows | By hand | UseCases stack |
-|---|---|---|---|---|
-| `hr-assistant` | `simple-rag` | Synchronous document Q&A: retrieval, an answer from the HR policy, the judge's score and the semantic cache | ✓ | ✓, with its prompt in Bedrock Prompt Management |
-| `research-assistant` | `strands` | An agent searching its documents, answering asynchronously (`202`, then `GET /query/{requestId}`) | ✓, in the shared AgentCore container | ✓, in its own Lambda with its own code and tools |
-| `hr-summarizer` | `simple-rag` | A step that rewrites a draft answer for an employee, using no documents of its own | ✓ | ✓ |
-| `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, chained in one request | ✓ | ✓ |
-| `general-assistant` | `strands` | An agent answering from the model's own knowledge, with the judge off | — | ✓ |
-| `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on AgentCore Harness, answering from the HR policy | — | ✓ |
-| `it-service-desk` | `managed-agent` | The kind of agent once built on Bedrock Agents: answers from the IT service desk guide, and with the ExampleTools stack's Gateway as `agentcoreGatewayId` gets the desk's opening hours from an AgentCore Gateway tool | — | ✓ |
-| `expenses-assistant` | `strands` | An agent combining a travel and expenses policy with rates from an MCP server; only with the ExampleTools stack's mock MCP server in `mcpServers` | — | ✓ |
-| `airline-assistant`, `airline-assistant-managed` | `strands`, `managed-agent` | A customer assistant built twice on the same tools: flight status and fares, and the signed-in user's own bookings and travellers, seat changes, new bookings and cancellations, with passport details kept out of the conversation, from tools that know who the user is only from the platform's signed caller assertion; only with `agentcoreGatewayId` | — | ✓ |
-
-[Example use cases](docs/examples/README.md) covers both routes. Use one or the other: they register use cases with the same IDs.
+The optional UseCases stack registers small example use cases, at least one per runtime, and uploads the sample documents they answer from: an HR policy, an IT service desk guide, a travel and expenses policy and an airline policy. They're for learning and demos, not production. [Example use cases](docs/examples/README.md) lists them, and explains how to deploy them and what to ask each one.
 
 ### Removing a deployment
 
@@ -289,7 +275,9 @@ genai-platform-accelerator/
 │   ├── running-costs.md             ← Rough monthly costs for dev and small production
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
-│   │   ├── README.md                ← Example use cases, covering every runtime, by hand or with the UseCases stack
+│   │   ├── README.md                ← Example use cases, covering every runtime: setting them up and trying them
+│   │   ├── airline-assistant.md     ← The airline example: tools for the signed-in user, and personal data
+│   │   ├── example-tools.md         ← The example Gateway and mock MCP server (ExampleTools stack)
 │   │   └── sample-documents/        ← Sample HR policy, IT guide, expenses policy and airline policy the examples and system tests upload
 │   ├── guides/                      ← How to deploy, build use cases, connect MCP servers, run, and test; README.md lists them
 │   └── runbooks/                    ← What to do when something goes wrong in operation; README.md lists them

@@ -2,7 +2,7 @@
 
 An MCP server publishes tools that any MCP client can list and call. The platform's shared Strands container is an MCP client: add a server to `mcpServers`, name it in a use case's `allowedTools`, and that use case's agent can call the server's tools alongside its document search.
 
-This guide is for teams who build an MCP server for the platform, or connect one that another team or a supplier runs. In dev and test, the example tools include a mock MCP server to try it with ([the example tools](../examples/README.md#5-the-example-tools-a-gateway-and-an-mcp-server)).
+This guide is for teams who build an MCP server for the platform, or connect one that another team or a supplier runs. In dev and test, the example tools include a mock MCP server to try it with ([the example tools](../examples/example-tools.md)).
 
 For the settings themselves, see [MCP servers](../configuration.md#mcp-servers). For the design, see [ADR-012](../architecture/adr/ADR-012-mcp-support.md).
 
