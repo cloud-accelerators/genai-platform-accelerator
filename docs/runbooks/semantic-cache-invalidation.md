@@ -56,16 +56,22 @@ There is no single-command namespace clear — DynamoDB requires deleting items 
 ```bash
 USE_CASE_ID="policy-assistant"
 TABLE="${APP}-semantic-cache"
+```
 
-# Get all cache keys for the use case
+Get all cache keys for the use case:
+
+```bash
 KEYS=$(aws dynamodb scan \
   --table-name ${TABLE} \
   --filter-expression "useCaseId = :uid" \
   --expression-attribute-values "{\":uid\":{\"S\":\"${USE_CASE_ID}\"}}" \
   --projection-expression "cacheKey" \
   | jq -r '.Items[].cacheKey.S')
+```
 
-# Delete each item
+Delete each item:
+
+```bash
 for key in ${KEYS}; do
   aws dynamodb delete-item \
     --table-name ${TABLE} \

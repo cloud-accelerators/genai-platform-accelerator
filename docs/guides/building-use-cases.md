@@ -556,8 +556,10 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-agent" \
     "query": "Summarise the key findings from the 2024 annual report",
     "connectionId": "abc123def456"
   }'
-# Returns 202 straight away: { "requestId": "uuid", "status": "running", ... }
 ```
+
+Returns 202 straight away: { "requestId": "uuid", "status": "running", ... }:
+
 
 **Step 3 — Receive the result:**
 
@@ -741,7 +743,7 @@ A custom judge prompt must return the same JSON as the default ones: `reasoning`
 import { AcceleratorPrompt, SimpleRagUseCase } from "../constructs";
 
 const hrPrompt = new AcceleratorPrompt(this, "HrSystemPrompt", {
-  name: "genai-accelerator-policy-assistant",
+  name: names.name("policy-assistant"),
   templateText: [
     "You are a trusted HR assistant for {{useCaseId}}.",
     "Answer ONLY from the provided HR policy documents.",

@@ -45,11 +45,11 @@ aws cloudformation describe-stacks \
 | `UPDATE_ROLLBACK_COMPLETE` | An update failed; the stack is back on its previous version and still works | Fix the cause and deploy again |
 | `ROLLBACK_FAILED` / `UPDATE_ROLLBACK_FAILED` | The undo itself failed | Read the events for the resource that couldn't be removed or restored, fix that, then `aws cloudformation continue-update-rollback` (updates) or delete the stack (first creates) |
 
-To delete an empty stack (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with no resources):
+To delete an empty stack (`ROLLBACK_COMPLETE` or `REVIEW_IN_PROGRESS` with no resources), check it has none, where the first command prints `0`, then delete it:
 
 ```bash
 aws cloudformation list-stack-resources \
-  --stack-name ${STACK}Orchestration-${ENV} --query "length(StackResourceSummaries)"   # expect 0
+  --stack-name ${STACK}Orchestration-${ENV} --query "length(StackResourceSummaries)"
 aws cloudformation delete-stack --stack-name ${STACK}Orchestration-${ENV}
 aws cloudformation wait stack-delete-complete --stack-name ${STACK}Orchestration-${ENV}
 ```
@@ -68,13 +68,18 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 | `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-*` | Always; AgentCore creates it, not the stack | Leave it. The next Runtime gets a new ID, so there's no clash |
 | Foundation buckets and tables, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
 
-Find accelerator log groups and check one is empty before deleting it:
+Find the deployment's log groups:
 
 ```bash
-aws logs describe-log-groups \
-  --query "logGroups[?contains(logGroupName,'accelerator')].[logGroupName,storedBytes]" --output text
-aws logs describe-log-streams --log-group-name <name> --query "length(logStreams)"   # 0 = never used
-aws logs delete-log-group --log-group-name <name>
+aws logs describe-log-groups --region ${REGION} \
+  --query "logGroups[?contains(logGroupName,'${APP}')].[logGroupName,storedBytes]" --output text
+```
+
+With `LOG_GROUP` set to one of them, check it's empty, where `0` means it was never used, then delete it:
+
+```bash
+aws logs describe-log-streams --region ${REGION} --log-group-name ${LOG_GROUP} --query "length(logStreams)"
+aws logs delete-log-group --region ${REGION} --log-group-name ${LOG_GROUP}
 ```
 
 ---
@@ -110,10 +115,12 @@ When a change deletes a property from a resource (rather than changing its value
 
 Example: removing the `regional-waf` resource policy (#31) left the old policy on the REST API. Clearing it and redeploying the stage fixed it. A REST API's policy only takes effect after a stage deployment:
 
+With `API_ID` set to the REST API's ID (the part of the API's address before `.execute-api`), check its policy, which should print `None`, then clear it and deploy the stage:
+
 ```bash
-aws apigateway get-rest-api --rest-api-id <api-id> --query policy   # expect None
-aws apigateway update-rest-api --rest-api-id <api-id> --patch-operations op=replace,path=/policy,value=''
-aws apigateway create-deployment --rest-api-id <api-id> --stage-name v1
+aws apigateway get-rest-api --region ${REGION} --rest-api-id ${API_ID} --query policy
+aws apigateway update-rest-api --region ${REGION} --rest-api-id ${API_ID} --patch-operations op=replace,path=/policy,value=''
+aws apigateway create-deployment --region ${REGION} --rest-api-id ${API_ID} --stage-name v1
 ```
 
 ### The API returns `403 {"message":"Forbidden"}`
@@ -124,13 +131,15 @@ A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A ba
 
    ```bash
    aws logs filter-log-events --log-group-name /${APP}/api-access \
-     --start-time $(date -v-10M +%s000) --query "events[].message"   # macOS date; on Linux: $(date -d '10 minutes ago' +%s000)
+     --start-time $(date -v-10M +%s000) --query "events[].message"
    ```
 
-2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, and `BotControl` when `enableBotControl` is on):
+   That `date` is macOS's; on Linux, use `$(date -d '10 minutes ago' +%s000)`.
+
+2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, and `BotControl` when `enableBotControl` is on), with `WEB_ACL_ARN` set to the web ACL's ARN, from the WAF console:
 
    ```bash
-   aws wafv2 get-sampled-requests --scope REGIONAL --web-acl-arn <web ACL ARN> \
+   aws wafv2 get-sampled-requests --region ${REGION} --scope REGIONAL --web-acl-arn ${WEB_ACL_ARN} \
      --rule-metric-name CommonRuleSet --max-items 20 \
      --time-window StartTime=$(date -u -v-30M +%Y-%m-%dT%H:%M:%SZ),EndTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
      --query "SampledRequests[?Action=='BLOCK'].[Timestamp,RuleNameWithinRuleGroup,Request.URI]"

@@ -240,8 +240,10 @@ npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 
 Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for up to about an hour, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group while AWS still holds Lambda's network interfaces in it. The deployment already works on `"public"` meanwhile. If AWS hasn't deleted them by then, CloudFormation gives up, the stack still ends `UPDATE_COMPLETE`, and the group is left behind. Foundation also keeps the AgentCore Runtime's security group on purpose, because AgentCore can hold its interfaces for up to 8 hours. So once Foundation's update has finished, run the network clean-up, which deletes detached Lambda interfaces and then each group nothing holds:
 
+The first command lists what was left behind; the second deletes it:
+
 ```bash
-python src/scripts/clean_up_network.py ${ENV}            # lists what was left behind
+python src/scripts/clean_up_network.py ${ENV}
 python src/scripts/clean_up_network.py ${ENV} --delete
 ```
 
@@ -647,10 +649,10 @@ To switch it on:
    aws xray update-trace-segment-destination --region REGION --destination CloudWatchLogs
    ```
 
-2. Check it took effect:
+2. Check it took effect. It should print `CloudWatchLogs` and `ACTIVE`:
 
    ```bash
-   aws xray get-trace-segment-destination --region REGION   # expect CloudWatchLogs, ACTIVE
+   aws xray get-trace-segment-destination --region ${REGION}
    ```
 
 3. Set `"agentcoreTracingEnabled": true` in `src/infra/config/env.<env>.json`.

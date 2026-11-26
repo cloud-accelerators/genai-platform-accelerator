@@ -8,15 +8,21 @@ Thank you for your interest in contributing. This document covers branching, com
 
 ## One-time setup
 
+Install the CDK app's and both example UIs' dependencies — one npm workspace, so always from the repository root (npm ci in a sub-folder removes the others):
+
 ```bash
-# Install the CDK app's and both example UIs' dependencies — one npm workspace,
-# so always from the repository root (npm ci in a sub-folder removes the others)
 npm ci
+```
 
-# Install Python dev dependencies (pytest, ruff, mypy, bandit, pip-audit)
+Install Python dev dependencies (pytest, ruff, mypy, bandit, pip-audit):
+
+```bash
 pip install -r requirements-dev.txt
+```
 
-# Install the pre-push hook (once per clone)
+Install the pre-push hook (once per clone):
+
+```bash
 cp src/scripts/hooks/pre-push .git/hooks/pre-push
 chmod +x .git/hooks/pre-push
 ```
@@ -32,9 +38,13 @@ chmod +x .git/hooks/pre-push
 
 ```bash
 git switch main && git pull
-git switch -c feat/hitl-slack-notifications   # same as git checkout -b; switch only changes branches
-# ...commit, run the verification gate...
-git push -u origin feat/hitl-slack-notifications   # then open a PR into main
+git switch -c feat/hitl-slack-notifications
+```
+
+`git switch -c` creates the branch, like `git checkout -b`. Commit your work, run the verification gate, then push and open a PR into `main`:
+
+```bash
+git push -u origin feat/hitl-slack-notifications
 ```
 
 **Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. The PR title check runs on fork PRs like any other. Deploys are manual and done by maintainers (see [Deploying](#deploying)), so code from a fork never reaches AWS on its own.
@@ -127,37 +137,59 @@ release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't
 
 Run before every push. It's the only check on the code until the planned CI pipeline exists ([CI/CD pipeline](#cicd-pipeline)), which will run the same checks.
 
+1. TypeScript type-check (CDK stacks):
+
 ```bash
-# 1. TypeScript type-check (CDK stacks)
-cd src/infra && npx tsc --noEmit
+(cd src/infra && npx tsc --noEmit)
+```
 
-# 2. TypeScript lint (ESLint)
-cd src/infra && npm run lint
+2. TypeScript lint (ESLint):
 
-# 3. Python lint and type check (mypy, settings in mypy.ini)
+```bash
+(cd src/infra && npm run lint)
+```
+
+3. Python lint and type check (mypy, settings in mypy.ini):
+
+```bash
 ruff check src/
 python src/scripts/type_check.py
+```
 
-# 4. Python unit tests (Lambdas, then the scripts)
-cd src/services && pytest . -v --tb=short
+4. Python unit tests (Lambdas, then the scripts):
+
+```bash
+(cd src/services && pytest . -v --tb=short)
 pytest src/scripts/tests -v --tb=short
+```
 
-# 5. CDK unit tests
-cd src/infra && npm test
+5. CDK unit tests:
 
-# 6. Frontend tests and build (the build type-checks each app with tsc -b)
-cd src/frontend/hitl-review && npm test && npm run build
-cd src/frontend/use-case-chat && npm test && npm run build
+```bash
+(cd src/infra && npm test)
+```
 
-# 7. CDK synth (validates stacks compile without deploying): CI only, not the pre-push hook
+6. Frontend tests and build (the build type-checks each app with tsc -b):
+
+```bash
+(cd src/frontend/hitl-review && npm test && npm run build)
+(cd src/frontend/use-case-chat && npm test && npm run build)
+```
+
+7. CDK synth (validates stacks compile without deploying): CI only, not the pre-push hook:
+
+```bash
 cp src/infra/config/env.example.json src/infra/config/env.ci.json
-cd src/infra && npx cdk synth --context env=ci
+(cd src/infra && npx cdk synth --context env=ci)
+```
 
-# 8. Security checks
+8. Security checks:
+
+```bash
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
 pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
-cd src/infra && npm run security:audit
+(cd src/infra && npm run security:audit)
 ```
 
 `npm run security:audit` runs [audit-ci](https://github.com/IBM/audit-ci) and fails on high or critical advisories in production dependencies. Advisories that can't be fixed yet are allowlisted in `src/infra/audit-ci.jsonc`; each entry needs a comment saying why it's safe and when to remove it.
@@ -300,22 +332,24 @@ Once the repository is public, GitHub's own code scanning (CodeQL) and secret sc
 
 Deploys are manual: a maintainer runs them from their own machine, with AWS credentials for the target account. There are no deploy jobs in CI. Each environment has its own AWS account, so `env.dev.json` and `env.prod.json` point at different accounts, and you switch credentials (`AWS_PROFILE`) along with `--context env=` ([One account per environment](docs/configuration.md#one-account-per-environment)). The [deployment guide](docs/guides/deployment.md) covers a first deploy into an account (bootstrapping, account settings, the steps afterwards), what `cdk deploy` does, and updating a deployment.
 
-**Dev** — to try a branch in real AWS before merging it:
+**Dev** — to try a branch in real AWS before merging it. `--all` deploys the three example stacks as well, as a dev deployment should ([route A](README.md#route-a-everything-in-a-dev-account)). `cdk diff` shows what will change first:
 
 ```bash
-cd src/infra
-npx cdk diff --all --context env=dev      # review what will change
-npx cdk deploy --all --context env=dev    # --all includes the example use cases stack
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+(cd src/infra && npx cdk diff --all --context env=${ENV})
+(cd src/infra && npx cdk deploy --all --context env=${ENV})
 ```
 
-**Production** — deploy only released versions, from the release tag, so production always matches a tagged release. Name the five core stacks: `--all` would also deploy the example use cases stack, which isn't for production:
+**Production** — deploy only released versions, from the release tag, so production always matches a tagged release. Name the five platform stacks: `--all` would also deploy the example stacks, which never go in production. Switch to the release's tag first (here `v0.8.0`), then back to `main` afterwards:
 
 ```bash
-git switch --detach v0.2.0            # the release to deploy
-cd src/infra
-npx cdk diff GenaiAcceleratorFoundation-prod GenaiAcceleratorSecurity-prod GenaiAcceleratorKnowledge-prod GenaiAcceleratorOrchestration-prod GenaiAcceleratorObservability-prod --context env=prod
-npx cdk deploy GenaiAcceleratorFoundation-prod GenaiAcceleratorSecurity-prod GenaiAcceleratorKnowledge-prod GenaiAcceleratorOrchestration-prod GenaiAcceleratorObservability-prod --context env=prod
-cd ../.. && git switch main
+git switch --detach v0.8.0
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py prod --shell)"
+(cd src/infra && npx cdk diff ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
+(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
+git switch main
 ```
 
 If deploys are automated later, the production deploy has to run as a job inside `release-please.yml`: release tags are created with the built-in `GITHUB_TOKEN`, and GitHub doesn't let those start a separate workflow.

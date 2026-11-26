@@ -227,8 +227,10 @@ Removing a router from `promptRouters` doesn't stop its use cases answering: eac
    Security doesn't change. Run `npx cdk diff` with the same stacks first to see the changes for your deployment. In dev and test, add `${STACK}UseCases-${ENV}` if you deploy the example use cases.
 4. **A router the stack created** is deleted by that Foundation deploy. **A router given by `arn`** isn't, because the deployment doesn't own it: delete it yourself now, if nothing else uses it:
 
+   With `ROUTER_ARN` set to the router's ARN, from `arn` in your config:
+
    ```bash
-   aws bedrock delete-prompt-router --prompt-router-arn arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example
+   aws bedrock delete-prompt-router --region ${REGION} --prompt-router-arn ${ROUTER_ARN}
    ```
 
    Do this after the deploy, not before: while it's still in `promptRouters`, every question to a use case on it fails (a missing router isn't an error model failover retries), and the daily model check emails every day that the router can't be found.
