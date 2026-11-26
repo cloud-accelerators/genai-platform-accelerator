@@ -102,12 +102,12 @@ aws dynamodb scan \
 ```
 
 **2. Temporarily block a specific user by exhausting their budget:**
-Set token count to exceed per-user budget — blocks immediately:
+Set their token count above the per-user budget, which blocks them at once, with `USER_ID` set to their caller ID:
 
 ```bash
-aws dynamodb update-item \
+aws dynamodb update-item --region ${REGION} \
   --table-name ${APP}-cost-budgets \
-  --key "{\"budgetKey\":{\"S\":\"user:ABUSER_ID:$(date -u +%Y-%m-%d)\"}}" \
+  --key "{\"budgetKey\":{\"S\":\"user:${USER_ID}:$(date -u +%Y-%m-%d)\"}}" \
   --update-expression "SET tokensUsed = :max" \
   --expression-attribute-values "{\":max\":{\"N\":\"999999999\"}}"
 ```

@@ -644,9 +644,9 @@ To switch it on:
 1. Turn on CloudWatch Transaction Search in the account and Region. It's a one-time, account-wide setting: every X-Ray trace in that Region is then stored in CloudWatch Logs (the `aws/spans` log group, billed as log ingestion). That includes the accelerator's own Lambda, API Gateway and Step Functions traces as well as anything else in the account. Replace `REGION` and `ACCOUNT_ID`:
 
    ```bash
-   aws logs put-resource-policy --region REGION --policy-name TransactionSearchXRayAccess \
+   aws logs put-resource-policy --region ${REGION} --policy-name TransactionSearchXRayAccess \
      --policy-document '{"Version":"2012-10-17","Statement":[{"Sid":"TransactionSearchXRayAccess","Effect":"Allow","Principal":{"Service":"xray.amazonaws.com"},"Action":"logs:PutLogEvents","Resource":["arn:aws:logs:REGION:ACCOUNT_ID:log-group:aws/spans:*","arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/application-signals/data:*"],"Condition":{"ArnLike":{"aws:SourceArn":"arn:aws:xray:REGION:ACCOUNT_ID:*"},"StringEquals":{"aws:SourceAccount":"ACCOUNT_ID"}}}]}'
-   aws xray update-trace-segment-destination --region REGION --destination CloudWatchLogs
+   aws xray update-trace-segment-destination --region ${REGION} --destination CloudWatchLogs
    ```
 
 2. Check it took effect. It should print `CloudWatchLogs` and `ACTIVE`:
@@ -663,7 +663,7 @@ Traces then appear in the CloudWatch console under **Application Signals → Tra
 To switch it off, do it in this order:
 
 1. Set the flag back to `false` and redeploy the Orchestration stack, which removes the Runtime's trace delivery.
-2. Optionally, return the account to the default with `aws xray update-trace-segment-destination --region REGION --destination XRay`, if nothing else there uses Transaction Search.
+2. Optionally, return the account to the default with `aws xray update-trace-segment-destination --region ${REGION} --destination XRay`, if nothing else there uses Transaction Search.
 
 The other way round, the next Orchestration deploy fails on the trace delivery again while the flag is still `true`.
 
@@ -680,7 +680,7 @@ Use cases registered with `runtime: "managed-agent"` run their agent on one Agen
 **When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses:
 
 ```bash
-aws bedrock-agentcore-control list-harnesses --region REGION --max-results 1
+aws bedrock-agentcore-control list-harnesses --region ${REGION} --max-results 1
 ```
 
 In a Region with the service, this returns a list, empty or not. Where the service isn't available, it fails with `Could not connect to the endpoint URL`.

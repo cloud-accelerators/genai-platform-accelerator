@@ -131,17 +131,15 @@ A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A ba
 
    ```bash
    aws logs filter-log-events --log-group-name /${APP}/api-access \
-     --start-time $(date -v-10M +%s000) --query "events[].message"
+     --start-time $(( ($(date +%s) - 600) * 1000 )) --query "events[].message"
    ```
-
-   That `date` is macOS's; on Linux, use `$(date -d '10 minutes ago' +%s000)`.
 
 2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, and `BotControl` when `enableBotControl` is on), with `WEB_ACL_ARN` set to the web ACL's ARN, from the WAF console:
 
    ```bash
    aws wafv2 get-sampled-requests --region ${REGION} --scope REGIONAL --web-acl-arn ${WEB_ACL_ARN} \
      --rule-metric-name CommonRuleSet --max-items 20 \
-     --time-window StartTime=$(date -u -v-30M +%Y-%m-%dT%H:%M:%SZ),EndTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
+     --time-window StartTime=$(( $(date +%s) - 1800 )),EndTime=$(date +%s) \
      --query "SampledRequests[?Action=='BLOCK'].[Timestamp,RuleNameWithinRuleGroup,Request.URI]"
    ```
 

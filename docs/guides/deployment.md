@@ -179,12 +179,14 @@ Each email subscription sends an "AWS Notification – Subscription Confirmation
 
 SNS drops any message sent to a subscription before it's confirmed, without counting it as failed, so alerts raised before you click the link are lost. A teardown and redeploy creates new subscriptions, so confirm both again after each one.
 
-Review outcomes go back to the user who asked, through the `UserTopicArn` output. Each message carries the requester's Cognito user ID as a `userId` attribute, so subscribe each user with a filter policy:
+Review outcomes go back to the user who asked, through the Orchestration stack's `UserTopicArn` output. Each message carries the requester's Cognito user ID as a `userId` attribute, so subscribe each user with a filter policy. Set `USER_EMAIL` to their email address and `USER_SUB` to their Cognito user ID (`sub`):
 
 ```bash
-aws sns subscribe --region ${REGION} --protocol email --notification-endpoint user@example.com \
-  --topic-arn USER_TOPIC_ARN \
-  --attributes '{"FilterPolicy":"{\"userId\":[\"COGNITO_USER_SUB\"]}"}'
+USER_TOPIC_ARN=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Orchestration-${ENV} \
+  --query "Stacks[0].Outputs[?OutputKey=='UserTopicArn'].OutputValue" --output text)
+aws sns subscribe --region ${REGION} --protocol email --notification-endpoint ${USER_EMAIL} \
+  --topic-arn ${USER_TOPIC_ARN} \
+  --attributes "{\"FilterPolicy\":\"{\\\"userId\\\":[\\\"${USER_SUB}\\\"]}\"}"
 ```
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](../runbooks/managing-users.md) covers adding users and subscribing them.

@@ -64,7 +64,7 @@ The `date` option shown is macOS's; on Linux use `$(date -d '24 hours ago' +%s00
 aws logs filter-log-events \
   --log-group-name /aws/lambda/${APP}-ingestion \
   --filter-pattern "ERROR" \
-  --start-time $(date -v-24H +%s000) \
+  --start-time $(( ($(date +%s) - 86400) * 1000 )) \
   | jq '.events[].message' | head -20
 ```
 

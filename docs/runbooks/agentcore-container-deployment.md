@@ -97,9 +97,9 @@ aws dynamodb get-item --table-name ${APP}-async-results \
 Find the AgentCore Runtime's log group and check its recent logs:
 
 ```bash
-aws logs describe-log-groups --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ \
-  --query 'logGroups[].logGroupName' --output text
-aws logs filter-log-events --log-group-name LOG_GROUP --start-time $(date -v-10M +%s000)
+LOG_GROUP=$(aws logs describe-log-groups --region ${REGION} --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ \
+  --query 'logGroups[0].logGroupName' --output text)
+aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --start-time $(( ($(date +%s) - 600) * 1000 ))
 ```
 
 (`date -v-10M` is macOS; on Linux use `date -d '10 minutes ago' +%s000`.)

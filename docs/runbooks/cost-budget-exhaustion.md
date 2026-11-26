@@ -40,12 +40,12 @@ The log entry includes `key`, `used`, and `budget` fields. The key format tells 
 
 To check current usage directly:
 
-Per-user (replace USER_ID and DATE):
+Per user, with `USER_ID` set to the caller's ID (their `sub`, or as in [who counts as one caller](../security.md#who-counts-as-one-caller)), for today:
 
 ```bash
-aws dynamodb get-item \
+aws dynamodb get-item --region ${REGION} \
   --table-name ${APP}-cost-budgets \
-  --key "{\"budgetKey\":{\"S\":\"user:USER_ID:$(date -u +%Y-%m-%d)\"}}"
+  --key "{\"budgetKey\":{\"S\":\"user:${USER_ID}:$(date -u +%Y-%m-%d)\"}}"
 ```
 
 Global:
