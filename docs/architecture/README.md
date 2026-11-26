@@ -29,10 +29,10 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 | **Throttling** | A busy moment fails requests | Throttled calls between the platform's own components are retried with exponential back-off and jitter, and only where a retry can't do the work twice ([Retries and back-off](data-flows.md#retries-and-back-off)) |
 | **Security** | Manually wired (if at all) | WAF, Cognito MFA, Bedrock Guardrails (PII redaction, topic deny, prompt injection, grounding), Comprehend pre-validation (language and PII), with Rekognition image moderation once requests can carry images |
 | **Audit trail** | None | Per-request DynamoDB audit record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
-| **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 h to approve/correct; corrections re-indexed into the vector store |
+| **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 hours by default (`hitlTimeoutHours`) to approve or correct; corrections re-indexed into the vector store |
 | **Retrieval quality** | Fixed chunking | Semantic sentence-boundary chunking; reviewers' corrections indexed back into the use case's knowledge |
 | **Model retirement** | A retired model fails every call, and nobody sees the notice | A daily check of every model in use, from the settings and the use cases, against Bedrock's lifecycle; email alerts from the day a model turns Legacy until it's replaced ([Retirement alerts](../runbooks/bedrock-model-access.md#retirement-alerts)) |
-| **Model quality over time** | No evaluation | Nightly [RAGAS](../runbooks/ragas-evaluation.md#what-ragas-is)-style evaluation of the AI model's answers against a golden dataset, with CloudWatch alarms and email alerts when scores drop. It checks the model, not each use case's own retrieval or prompt |
+| **Model quality over time** | No evaluation | Nightly [RAGAS](../runbooks/ragas-evaluation.md#what-ragas-is)-style evaluation: each `simple-rag` use case with a golden dataset is asked its questions through its own retrieval, prompt and models, and its answers scored, with CloudWatch alarms and email alerts when scores drop |
 | **Developer experience** | Write everything from scratch | All operations work via standard AWS CLI and CDK commands; optional Claude Code skills available for common tasks (`/add-use-case`, `/deploy`, `/debug-request`, `/troubleshoot-ingestion`) |
 
 The design choices reinforce each other: the judge drives HITL, which drives the feedback loop, which improves future retrieval quality. The semantic cache reduces latency *and* cost. Cost controls feed directly into the observability dashboards. Nothing is bolt-on — each layer was designed to compose with the others.
@@ -52,7 +52,7 @@ flowchart TB
     subgraph Accelerator ["GenAI Platform Accelerator"]
         SEC["Security Layer\nCognito · WAF · API Gateway"]
         ORCH["Orchestration Layer\nruntime-router · circuit-breaker\ncost-enforcer · pre-validation"]
-        RT["Runtime Layer\nsimple-rag · strands · pipeline"]
+        RT["Runtime Layer\nsimple-rag · strands · managed-agent · pipeline"]
         QUAL["Quality Layer\nllm-judge · HITL SFN · semantic-cache"]
         STORE["Storage Layer\nDynamoDB · S3 · S3 Vectors or OpenSearch Serverless"]
     end
@@ -103,7 +103,7 @@ graph TD
     ET -.->|"agentcoreGatewayId, mcpServers (config)"| ORC
 ```
 
-Deploy order in production: `Foundation → Security → Knowledge → Orchestration → Observability`, by name. ExampleTools, ExampleFrontends and UseCases are dev and test examples, never deployed to production: there the order is `Foundation → ExampleTools → Security → ExampleFrontends → Knowledge → Orchestration → Observability → UseCases`, with ExampleTools' outputs put in the configuration before Orchestration ([stack order](../guides/deployment.md#stack-order)).
+Deploy order in production: `Foundation → Security → Knowledge → Orchestration → Observability`, by name. ExampleTools, ExampleFrontends and UseCases are dev and test examples, never deployed to production. In dev and test with the examples, the order is Foundation and ExampleTools, then ExampleTools' outputs in the configuration, then Security, Knowledge, Orchestration and Observability, then ExampleFrontends and UseCases ([stack order](../guides/deployment.md#stack-order)).
 
 ---
 
@@ -113,7 +113,7 @@ Deploy order in production: `Foundation → Security → Knowledge → Orchestra
 |---|---|
 | **Security** | WAF, Cognito, API Gateway REST, API Gateway WebSocket, Bedrock Guardrails |
 | **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, documents, semantic-cache |
-| **Runtimes** | simple-rag *(sync)*, strands *(async via SFN)*, pipeline *(async via SFN)* |
+| **Runtimes** | simple-rag *(sync)*, strands, managed-agent and pipeline *(async via SFN)* |
 | **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `<appName>-agent-execution` SFN |
 | **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `<appName>-hitl-workflow` SFN |
 | **Knowledge** | ingestion, inbound-rag, S3 Vectors or OpenSearch Serverless, or Bedrock Knowledge Bases, S3 |

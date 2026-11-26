@@ -1,6 +1,6 @@
 # GenAI Platform Accelerator — Design Envelope
 
-**Version:** 1.8 — 10-11-2026
+**Version:** 1.9 — 26-11-2026
 **Audience:** Enterprise teams evaluating the accelerator for adoption
 
 This document answers the question *"is this accelerator right for us?"* It defines what the platform is designed to do, the operational parameters it is tuned for, what it assumes from your existing environment, and what it deliberately does not own. Read this alongside the [Architecture ADRs](architecture/adr/) for the full picture.
@@ -15,7 +15,7 @@ One deployment can serve the organisation's own staff and its customers side by 
 
 **Core capabilities:**
 
-- Multi-use-case routing: a single API endpoint dispatches to the right runtime (RAG, Strands agent or pipeline) based on a registered use-case configuration
+- Multi-use-case routing: a single API endpoint dispatches to the right runtime (RAG, Strands agent, managed agent or pipeline) based on a registered use-case configuration
 - Retrieval-augmented generation with streaming, conversation history, and semantic caching
 - LLM-as-Judge quality validation, with automatic human review (HITL) when an answer's score falls below the use case's confidence threshold
 - Pre-validation (PII and language detection via Comprehend)
@@ -52,19 +52,19 @@ Each use case has an audience: **internal** (the organisation's staff) or **exte
 | Data in answers | Usually general | General, personal, or special-category (such as health) |
 | What it needs | Access limited to the right staff groups | Its own sign-in, rate limits that can't be shared out by IP, a guardrail, a per-user cache for personal answers, and for health data the controls in [Regulated data](security.md#regulated-data) |
 
-[ADR-022](architecture/adr/ADR-022-use-case-audience.md) (Proposed) makes the audience and data class something each use case declares, with the platform applying the controls each needs. Until it's built, an external use case can run only with care. Each gap below is tracked in the [requirements](requirements.md):
+[ADR-022](architecture/adr/ADR-022-use-case-audience.md) (Proposed) makes the audience and data class something each use case declares, with the platform applying the controls each needs. Until it's built, an external use case can run only with care. Each remaining gap below is tracked in the [requirements](requirements.md):
 
 | Needed for external use cases | Today |
 |---|---|
-| Only allowed users reach a use case | Any signed-in user can query any use case |
+| Only allowed users reach a use case | Built: each use case's `allowedGroups` says which groups can ask it ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)) |
 | Customers and staff sign in through different identity providers | One identity provider per deployment |
-| Personal answers aren't shared | The semantic cache is shared by every user of a use case; turn it off for personal use cases |
+| Personal answers aren't shared | The semantic cache is shared by every user of a use case, though an answer that used an agent's tool is never cached; turn the cache off for personal use cases |
 | Rate limits per user and per use case | Per-IP only, hardcoded at 1,000 requests in 5 minutes, which blocks a portal backend that calls from one IP |
 | Only the deployment's own web origins | CORS allows any origin |
-| Agent tools read only the signed-in user's own records | No pattern for acting as the user |
+| Agent tools read only the signed-in user's own records | Built: tools get a caller assertion the platform signs, naming the user ([ADR-025](architecture/adr/ADR-025-caller-identity-for-tools.md)) |
 | Mobile apps keep working across releases | No stated API compatibility rule |
 | Escalations go only to that use case's reviewers | Every escalation goes to one reviewer address |
-| The user gets their reviewed answer | Only users an administrator subscribed hear the outcome |
+| The user gets their reviewed answer | The decision shows in the user's conversation (`GET /sessions/{sessionId}`, as the example chat app shows it); only users an administrator subscribed are emailed |
 | Users are told they're talking to an AI | No disclosure text or AI-generated flag in the response |
 | A customer closing their account has all their data erased | Only one session at a time can be deleted |
 
@@ -86,7 +86,7 @@ These are the parameters the platform is designed for. They haven't been load-te
 |---|---|---|
 | Query rate | 20 requests a second sustained, bursts to 100 | About 2,000 active users each asking a question every two minutes. The API stage throttle (100 a second, burst 200) is the ceiling today, hardcoded. See [From users to load](#from-users-to-load) |
 | Active users | 100 – 2,000 | API Gateway + Lambda scale horizontally; the constraint is Bedrock throughput and the account's Lambda concurrency. Registered users can be many more |
-| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own. More use cases also fill the shared semantic cache faster, and nightly evaluation scores one dataset, not each use case |
+| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own. More use cases also fill the shared semantic cache faster, and each with a golden dataset adds a nightly evaluation run |
 | Document chunks per index | Up to ~500k | S3 Vectors (default) and OpenSearch Serverless both scale past this; with OpenSearch Serverless, cost rises with index size |
 | Semantic cache entries | Up to ~5,000 | O(n) DynamoDB scan — degrades past this; ADR-002 documents migration to kNN |
 | Conversation turns | Up to 20 (configurable) | Controlled by `maxConversationTurns`; longer histories increase Bedrock input token cost |
@@ -122,7 +122,7 @@ Tokens per answer depend on the prompt, the retrieved chunks, the conversation h
 |---|---|---|
 | Simple-RAG (sync, non-streaming) | P99 < 30s | CloudWatch alarm at 30s |
 | Simple-RAG streaming (first token) | < 5s | Not separately alarmed |
-| Strands / pipeline (async) | Returns 202 immediately; result available within 15s – 5 min | Alarm on failed executions (a step that times out ends the execution as failed) |
+| Strands, managed agent and pipeline (async) | Returns 202 immediately; result available within 15s – 5 min | Alarm on failed executions (a step that times out ends the execution as failed) |
 | Semantic cache hit | < 200ms (DynamoDB read) | Not separately alarmed |
 | Pre-validation (Comprehend) | < 2s | Included in P99 above |
 
@@ -222,8 +222,9 @@ The following are design decisions, not gaps — the platform will not grow to c
 
 | Document | Purpose |
 |---|---|
-| [CLAUDE.md](../CLAUDE.md) | Conventions, stack map, and operational runbook |
 | [ADR index](architecture/adr/) | Architecture decision records — rationale for all significant design choices |
 | [Architecture diagrams](architecture/) | Mermaid diagrams — request flows and data flows |
+| [Configuration reference](configuration.md) | All `env.<env>.json` fields with types, defaults, and descriptions |
+| [Runbooks](runbooks/README.md) | What to do when something goes wrong in operation |
+| [Running costs](running-costs.md) | The cost of each step of a question, and worked examples |
 | [Security](security.md) | Controls, Landing Zone assumptions, secrets, audit records, gaps and regulated data |
-| [Configuration reference](configuration.md) | All `env.json` fields with types, defaults, and descriptions |

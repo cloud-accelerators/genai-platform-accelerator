@@ -26,15 +26,11 @@ Unit tests are fast and catch logic errors. System tests catch what only a real 
 
 Run the Python tests with the repository's virtual environment active (`source .venv/bin/activate`, once per shell), after installing the test dependencies once with `pip install -r requirements-dev.txt`. Run the frontend tests from the repository root, after `npm ci` there. To run one Lambda's tests, name its folder: `cd src/services && pytest runtime-router/tests/`.
 
-### Debugging in VS Code
+### Debugging
 
-`.vscode/launch.json` has three debug configurations (Ctrl+Shift+D):
+The repository doesn't include editor settings: `.vscode/` is in `.gitignore`. In VS Code, the Python extension's Testing view runs and debugs the unit tests: point it at the repository's `.venv`, and run the Lambda tests from `src/services`, whose `pytest.ini` sets the import mode they need.
 
-| Configuration | What it does |
-|---|---|
-| **Debug pytest (all tests)** | Runs the full unit test suite with the debugger attached |
-| **Debug pytest (current file)** | Debugs whichever test file is open |
-| **Debug Lambda (direct)** | Invokes a handler directly: edit `SERVICE` and `EVENT` in `src/scripts/debug_lambda.py`, then press F5. It calls real AWS services, so it needs AWS credentials |
+To step through a Lambda handler against real AWS services, `src/scripts/debug_lambda.py` calls one directly with a test event. Set `SERVICE` and `EVENT` in it, set the environment variables that handler reads, as its stack does, and run it under the debugger. It calls real AWS services, so it needs credentials for a deployment.
 
 ---
 
@@ -50,7 +46,7 @@ src/tests/
   data/            the test use cases and documents, including scanned, mixed and one-sentence PDFs, an HTML page and a CSV file
   system/
     api/           sign-in, roles, the API's refusals and the WebSocket API
-    runtimes/      simple-rag, the Strands agent on AgentCore, and pipelines
+    runtimes/      simple-rag, the Strands agent, the managed agent, pipelines, Gateway and MCP server tools, caller identity and prompt routing
     knowledge/     ingestion, and a use case on a Bedrock Knowledge Base
     checks/        guardrails and human review
     operations/    the daily model lifecycle check and its alarm, model failover and allowed models
@@ -65,15 +61,100 @@ Run them all after every deploy; together they take a few minutes. Run one folde
 
 | Folder | What it checks | Time and cost | Changes the deployment? |
 |---|---|---|---|
-| `api/` | Sign-in and its refusals (no token, a tampered token, an unknown use case); the WebSocket API refusing a connection without a sign-in, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection; each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case; erasing a session deleting its conversation turns and AgentCore Memory events; only the caller who asked being able to read an async answer; bad input refused with `400` and a reason (a body that isn't a JSON object, a question that isn't text or is missing, a misspelt registry field, registry values of the wrong type or out of range, a system prompt over its limit); questions and system prompts over 8 KB getting through the WAF; administrator and reviewer roles: only administrators changing use cases or seeing their full settings, and only reviewers seeing reviews | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
-| `runtimes/` | simple-rag answering from its documents, listing sources and saying when they don't cover a question; the Strands agent on AgentCore, including a follow-up question answered from the conversation, and an agent whose Lambda is missing ending `FAILED`; a pipeline running every step, including one whose agent step runs in the Strands container, and the registry refusing a pipeline with an unregistered step; with the ExampleTools stack's Gateway as `agentcoreGatewayId`, an agent answering with a tool from it, an agent answering with the `flight-status` tool the UseCases stack adds to it, and an agent whose `allowedTools` doesn't name it unable to use it, both in the Strands container and as managed agents on AgentCore Harness; with the ExampleTools stack's mock MCP server in `mcpServers`, an agent answering with a tool from it, an agent whose `allowedTools` doesn't name it unable to use it, and the server refusing a caller without its API key; with the example Gateway's `expenses-rates` target, the same server's tool used through the Gateway by an agent in the Strands container and by a managed agent; the registry refusing MCP servers for a managed agent; the registry refusing an agent without `allowedTools` or with a tool source the deployment doesn't have; an agent's answer that used a Gateway tool not being cached, and one from document search alone still being cached; with the example Gateway's `staff-records` target, a tool for the signed-in user giving the test user their own staff number, through an agent in the Strands container and a managed agent, even when the question claims to be someone else, and, called on the Gateway directly, refusing a caller assertion that's missing, changed or expired (these direct calls sign with your own credentials, which need `bedrock-agentcore:InvokeGateway` and `kms:Sign` on the caller assertion key, as an administrator's have); with `promptRouters` defined, each router existing and published by name, the example `hr-quick-answers` answered by one of its router's models, the registry keeping routers to a `simple-rag` use case's model, and a use case whose router was removed still answering, flagged in the registry listing and reported by the daily model check | About a minute | Yes, for the run |
-| `knowledge/` | Ingestion of a text file, scanned PDFs of one and two pages (read with Textract), a digital PDF with one scanned page, a one-sentence PDF, an HTML page and a CSV file; each chunk recording the deployment's embedding model (S3 Vectors only); administrators uploading, listing and deleting a document through the documents API, with its refusals and the bucket accepting a browser's upload; uploading, reading and deleting a golden dataset through the API, a file with problems refused line by line, an agent use case refused one, and an evaluation started and its result shown; a deleted document no longer retrieved; the registry refusing a backend the deployment doesn't have; where the deployment has a Bedrock Knowledge Base, a use case on it answering only from its own documents, other use cases not seeing them, and a deleted document leaving it; with S3 Vectors, two use cases sharing an index named on each other, a use case's documents moving when its index changes (the old index kept while another use case uses it, then deleted), and the daily orphaned index check reporting neither (`system-test-move` and `system-test-move-reader`, registered by the test and moved between `system-test-move-a` and `system-test-move-b` each run) | About a minute, plus up to five for the index move; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
-| `checks/` | Guardrails blocking a prompt attack and a denied topic; the judge scoring answers when it's on, and an answer with it off marked as not judged and not escalated; human review: escalate, the asker refused a decision on their own question, another reviewer approving, the correction reaching the feedback loop, and reject, with the asker's conversation showing the answer as waiting and then the decision; a use case's own daily token budget, set through the registry, refusing questions once used up | About a minute | Yes, for the run |
-| `operations/` | The daily model lifecycle check finding every model in use, without emailing, and publishing the metric its alarm watches. A use case's own model that keeps failing being switched to its fallback once its circuit opens (with `allowedModelIds` set it uses an allowed model the deployment doesn't use itself, and skips if there's none). With `allowedModelIds` set: the registry refusing a model that isn't allowed and offering only the allowed ones, and a use case whose model was taken off the list answering with the deployment's model. With `-m disruptive`: turning human review off for the deployment in AppConfig delivering a low-scored answer instead of escalating it. A model override set in the `incident-switches` AppConfig profile reaching the circuit breaker | Under a minute; the failover test asks two questions, and the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig. The disruptive test takes about two minutes and asks a few questions | The lifecycle check makes no model calls; it adds a datapoint to the `ModelsRetiring` metric. The failover test gives `system-test-no-judge` a model of its own for a minute (one Bedrock doesn't have, or a spare from `allowedModelIds`) and records failures against that model ID, so its circuit is open for every use case on it for up to 15 minutes unless the test's clean-up runs; the allowed-models test writes a model that isn't allowed straight into its registry record for one question. Both are put back. The incident-switches test overrides a model ID nothing calls, then puts the profile back. The disruptive test turns human review off for every use case for about a minute, then puts the flags back |
-| `network/` | Where the Lambdas run, which VPC endpoints exist and the networks of the AgentCore Runtime and the managed-agent harness, against `serviceNetwork` and `agentcoreInVpc`; the API type, WebSocket API and WAF against `networkMode`; security groups left behind by a teardown, skipped while AgentCore still holds them. Run it on its own after changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown | Seconds; free | No, it only reads |
-| `use_cases/` | The example use cases are registered, the UseCases stack uploaded each one's sample document, and each answers through its runtime; the airline assistants, as a Strands agent and a managed agent, answering from the policy and flight status, showing the test user their own bookings, giving nothing of another customer's even when the question claims to be them, refusing a seat change on someone else's booking and keeping one on the user's own (kept in the example's bookings table for 30 days, like any user's), booking a flight and cancelling it only once the user confirms, booking for a traveller on the account, refusing a question with a passport number before anything is stored, the airline guardrail blocking passport and National Insurance numbers in questions but not booking references, setting the user's own name, adding a traveller by name and deleting the user's details once they confirm (the tests delete the bookings and travellers they make); a deregistered use case deleted for good, with its documents, golden dataset, index and conversation gone and the record of its deletion kept; the pipeline chains, including a repeated question in one conversation; the nightly evaluation asks `hr-assistant` its golden questions, scores every metric and publishes the scores its alarms watch, and the nightly run starts it. Skipped without the UseCases stack | About three minutes; the evaluation runs twice (once in the background), each about 40 model and embedding calls, a few cents, outside the test user's budget | Its requests leave records against the example use cases, and it uploads sample documents and a golden dataset where there are none ([below](#test-data-and-clean-up)) |
+| `api/` | Sign-in, sessions, async answers, input checks, the WAF and roles | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
+| `runtimes/` | Every runtime answering, agents' tools, caller identity and prompt routers | About a minute | Yes, for the run |
+| `knowledge/` | Ingestion of every document type, documents and golden datasets, Knowledge Bases and index moves | About a minute, plus up to five for the index move; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
+| `checks/` | Guardrails, the judge, human review and a use case's token budget | About a minute | Yes, for the run |
+| `operations/` | The model lifecycle check, model failover, allowed models and AppConfig switches | Under a minute; the failover test asks two questions, and the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig. The disruptive test takes about two minutes and asks a few questions | Yes, briefly: see below |
+| `network/` | The network matches `serviceNetwork`, `agentcoreInVpc` and `networkMode` | Seconds; free | No, it only reads |
+| `use_cases/` | The example use cases, the airline example, deleting a use case, and the nightly evaluation | About three minutes; the evaluation runs twice (once in the background), each about 40 model and embedding calls, a few cents, outside the test user's budget | Yes, briefly: see below |
 
 The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, which count against the test user's [token budget](#the-token-budget), and cost a few cents in model calls.
+
+### What each folder checks
+
+#### `api/`
+
+- Sign-in and its refusals (no token, a tampered token, an unknown use case)
+- The WebSocket API refusing a connection without a sign-in, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection
+- Each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case
+- Erasing a session deleting its conversation turns and AgentCore Memory events
+- Only the caller who asked being able to read an async answer
+- Bad input refused with `400` and a reason (a body that isn't a JSON object, a question that isn't text or is missing, a misspelt registry field, registry values of the wrong type or out of range, a system prompt over its limit)
+- Questions and system prompts over 8 KB getting through the WAF
+- Administrator and reviewer roles: only administrators changing use cases or seeing their full settings, and only reviewers seeing reviews
+
+#### `runtimes/`
+
+- Simple-rag answering from its documents, listing sources and saying when they don't cover a question
+- The Strands agent on AgentCore, including a follow-up question answered from the conversation, and an agent whose Lambda is missing ending `FAILED`
+- A pipeline running every step, including one whose agent step runs in the Strands container, and the registry refusing a pipeline with an unregistered step
+- With the ExampleTools stack's Gateway as `agentcoreGatewayId`, an agent answering with a tool from it, an agent answering with the `flight-status` tool the UseCases stack adds to it, and an agent whose `allowedTools` doesn't name it unable to use it, both in the Strands container and as managed agents on AgentCore Harness
+- With the ExampleTools stack's mock MCP server in `mcpServers`, an agent answering with a tool from it, an agent whose `allowedTools` doesn't name it unable to use it, and the server refusing a caller without its API key
+- With the example Gateway's `expenses-rates` target, the same server's tool used through the Gateway by an agent in the Strands container and by a managed agent
+- The registry refusing MCP servers for a managed agent
+- The registry refusing an agent without `allowedTools` or with a tool source the deployment doesn't have
+- An agent's answer that used a Gateway tool not being cached, and one from document search alone still being cached
+- With the example Gateway's `staff-records` target, a tool for the signed-in user giving the test user their own staff number, through an agent in the Strands container and a managed agent, even when the question claims to be someone else, and, called on the Gateway directly, refusing a caller assertion that's missing, changed or expired (these direct calls sign with your own credentials, which need `bedrock-agentcore:InvokeGateway` and `kms:Sign` on the caller assertion key, as an administrator's have)
+- With `promptRouters` defined, each router existing and published by name, the example `hr-quick-answers` answered by one of its router's models, the registry keeping routers to a `simple-rag` use case's model, and a use case whose router was removed still answering, flagged in the registry listing and reported by the daily model check
+
+#### `knowledge/`
+
+- Ingestion of a text file, scanned PDFs of one and two pages (read with Textract), a digital PDF with one scanned page, a one-sentence PDF, an HTML page and a CSV file
+- Each chunk recording the deployment's embedding model (S3 Vectors only)
+- Administrators uploading, listing and deleting a document through the documents API, with its refusals and the bucket accepting a browser's upload
+- Uploading, reading and deleting a golden dataset through the API, a file with problems refused line by line, an agent use case refused one, and an evaluation started and its result shown
+- A deleted document no longer retrieved
+- The registry refusing a backend the deployment doesn't have
+- Where the deployment has a Bedrock Knowledge Base, a use case on it answering only from its own documents, other use cases not seeing them, and a deleted document leaving it
+- With S3 Vectors, two use cases sharing an index named on each other, a use case's documents moving when its index changes (the old index kept while another use case uses it, then deleted), and the daily orphaned index check reporting neither (`system-test-move` and `system-test-move-reader`, registered by the test and moved between `system-test-move-a` and `system-test-move-b` each run)
+
+#### `checks/`
+
+- Guardrails blocking a prompt attack and a denied topic
+- The judge scoring answers when it's on, and an answer with it off marked as not judged and not escalated
+- Human review: escalate, the asker refused a decision on their own question, another reviewer approving, the correction reaching the feedback loop, and reject, with the asker's conversation showing the answer as waiting and then the decision
+- A use case's own daily token budget, set through the registry, refusing questions once used up
+
+#### `operations/`
+
+- The daily model lifecycle check finding every model in use, without emailing, and publishing the metric its alarm watches
+- A use case's own model that keeps failing being switched to its fallback once its circuit opens (with `allowedModelIds` set it uses an allowed model the deployment doesn't use itself, and skips if there's none)
+- With `allowedModelIds` set: the registry refusing a model that isn't allowed and offering only the allowed ones, and a use case whose model was taken off the list answering with the deployment's model
+- With `-m disruptive`: turning human review off for the deployment in AppConfig delivering a low-scored answer instead of escalating it
+- A model override set in the `incident-switches` AppConfig profile reaching the circuit breaker
+
+**What it changes:** the lifecycle check makes no model calls; it adds a datapoint to the `ModelsRetiring` metric. The failover test gives `system-test-no-judge` a model of its own for a minute (one Bedrock doesn't have, or a spare from `allowedModelIds`) and records failures against that model ID, so its circuit is open for every use case on it for up to 15 minutes unless the test's clean-up runs; the allowed-models test writes a model that isn't allowed straight into its registry record for one question. Both are put back. The incident-switches test overrides a model ID nothing calls, then puts the profile back. The disruptive test turns human review off for every use case for about a minute, then puts the flags back
+
+#### `network/`
+
+- Where the Lambdas run, which VPC endpoints exist and the networks of the AgentCore Runtime and the managed-agent harness, against `serviceNetwork` and `agentcoreInVpc`
+- The API type, WebSocket API and WAF against `networkMode`
+- Security groups left behind by a teardown, skipped while AgentCore still holds them
+
+Run it on its own after changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown.
+
+#### `use_cases/`
+
+- The example use cases being registered, the UseCases stack having uploaded each one's sample document, and each answering through its runtime
+- The airline assistants, as a Strands agent and a managed agent. The tests delete the bookings and travellers they make:
+  - answering from the policy and flight status
+  - showing the test user their own bookings
+  - giving nothing of another customer's even when the question claims to be them
+  - refusing a seat change on someone else's booking, and keeping one on the user's own (kept in the example's bookings table for 30 days, like any user's)
+  - booking a flight and cancelling it only once the user confirms
+  - booking for a traveller on the account
+  - refusing a question with a passport number before anything is stored
+  - the airline guardrail blocking passport and National Insurance numbers in questions but not booking references
+  - setting the user's own name
+  - adding a traveller by name and deleting the user's details once they confirm
+- A deregistered use case deleted for good, with its documents, golden dataset, index and conversation gone and the record of its deletion kept
+- The pipeline chains, including a repeated question in one conversation
+- The nightly evaluation asking `hr-assistant` its golden questions, scoring every metric and publishing the scores its alarms watch, and the nightly run starting it
+
+The whole folder is skipped without the UseCases stack.
+
+**What it changes:** its requests leave records against the example use cases, and it uploads sample documents and a golden dataset where there are none ([below](#test-data-and-clean-up)).
 
 ### Running them
 

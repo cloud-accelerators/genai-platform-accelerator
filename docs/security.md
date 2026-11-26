@@ -1,6 +1,6 @@
 # Security
 
-What the GenAI Platform Accelerator secures itself, how it authenticates and authorises a request, what it expects from your AWS Landing Zone, where sensitive values are kept, what its audit records are and aren't, and what it doesn't provide yet. For a security incident on a running deployment, see the [Security Incident Response](runbooks/security-incident-response.md) runbook.
+What the GenAI Platform Accelerator secures itself, how it authenticates and authorises a request, what it expects from your AWS Landing Zone, where sensitive values are kept, what its audit records are and aren't, and what it doesn't provide yet. For a security incident on a running deployment, see the [Security Incident Response](runbooks/security-incident-response.md) runbook. To report a vulnerability in the accelerator itself, see [SECURITY.md](../SECURITY.md).
 
 ---
 
@@ -11,7 +11,7 @@ What the GenAI Platform Accelerator secures itself, how it authenticates and aut
 | Authentication | Cognito JWT, OIDC (any JWKS IdP), IAM SigV4, or API keys — selectable per deployment |
 | Network perimeter | AWS WAF (OWASP managed rules + rate limiting) in front of the REST API in every network mode. The managed rules' 8 KB body limit is counted, not blocked, so long questions and system prompts get through; each route limits its own fields instead, and API Gateway caps bodies at 10 MB. The WebSocket API (`regional-waf` only) can't have WAF; `$connect` requires sign-in, and the stage has no throttling of its own |
 | Input validation | Comprehend (PII detection + language check). Rekognition image moderation is built but not yet used: requests can't carry an image yet |
-| Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking, prompt injection, grounding checks |
+| Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking and prompt-attack filtering, plus grounding checks when `guardrail.enableGrounding` is on |
 | Audit | Per-request audit record in DynamoDB (`<appName>-metrics`), kept 90 days; optional PII scrubbing via Comprehend. Not tamper-proof: platform Lambdas can update and delete records |
 | Roles and use case access | Administrators manage use cases, reviewers decide human reviews, and each use case is open only to the groups in its `allowedGroups`, with no bypass for administrators ([below](#how-a-request-is-authenticated-and-authorised)) |
 | Conversations | Each conversation is a session owned by the caller who started it. Only they can list, read, continue or erase it; anyone else gets `404`, as if it didn't exist, so a session ID says nothing about other people's |

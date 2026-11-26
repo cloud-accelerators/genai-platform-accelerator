@@ -40,13 +40,17 @@ The log entry includes `key`, `used`, and `budget` fields. The key format tells 
 
 To check current usage directly:
 
-```bash
-# Per-user (replace USER_ID and DATE)
-aws dynamodb get-item \
-  --table-name ${APP}-cost-budgets \
-  --key "{\"budgetKey\":{\"S\":\"user:USER_ID:$(date -u +%Y-%m-%d)\"}}"
+Per user, with `USER_ID` set to the caller's ID (their `sub`, or as in [who counts as one caller](../security.md#who-counts-as-one-caller)), for today:
 
-# Global
+```bash
+aws dynamodb get-item --region ${REGION} \
+  --table-name ${APP}-cost-budgets \
+  --key "{\"budgetKey\":{\"S\":\"user:${USER_ID}:$(date -u +%Y-%m-%d)\"}}"
+```
+
+Global:
+
+```bash
 aws dynamodb get-item \
   --table-name ${APP}-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"global:$(date -u +%Y-%m-%d)\"}}"
@@ -89,8 +93,9 @@ A version deployed this way stays in place until a CDK deploy changes the flags 
 
 Alternatively, directly update the DynamoDB counter to a lower value than the budget limit, giving users headroom until midnight:
 
+Reduce global consumed tokens (use with caution — this is an audit record):
+
 ```bash
-# Reduce global consumed tokens (use with caution — this is an audit record)
 aws dynamodb update-item \
   --table-name ${APP}-cost-budgets \
   --key "{\"budgetKey\":{\"S\":\"global:$(date -u +%Y-%m-%d)\"}}" \

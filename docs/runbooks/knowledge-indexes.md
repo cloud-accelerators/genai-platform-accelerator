@@ -78,7 +78,7 @@ curl -sS -X DELETE "https://${ENDPOINT}/${INDEX}" --aws-sigv4 "aws:amz:${AWS_REG
   --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" -H "x-amz-security-token: ${AWS_SESSION_TOKEN}"
 ```
 
-The daily check's listing of OpenSearch Serverless indexes hasn't yet been tried on a real collection. If the check fails on an OpenSearch deployment, the `knowledge-index-errors` alarm fires; its log (below) says why.
+The daily check's listing of OpenSearch Serverless indexes hasn't yet been tried on a real collection. If the check fails on an OpenSearch Serverless deployment, the `knowledge-index-errors` alarm fires; its log (below) says why.
 
 ### 4. Check, without emailing
 

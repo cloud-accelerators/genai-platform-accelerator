@@ -97,9 +97,9 @@ aws dynamodb get-item --table-name ${APP}-async-results \
 Find the AgentCore Runtime's log group and check its recent logs:
 
 ```bash
-aws logs describe-log-groups --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ \
-  --query 'logGroups[].logGroupName' --output text
-aws logs filter-log-events --log-group-name LOG_GROUP --start-time $(date -v-10M +%s000)
+LOG_GROUP=$(aws logs describe-log-groups --region ${REGION} --log-group-name-prefix /aws/bedrock-agentcore/runtimes/ \
+  --query 'logGroups[0].logGroupName' --output text)
+aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --start-time $(( ($(date +%s) - 600) * 1000 ))
 ```
 
 (`date -v-10M` is macOS; on Linux use `date -d '10 minutes ago' +%s000`.)
@@ -222,18 +222,6 @@ git diff requirements.txt
 ```
 
 `pip` installs the newest versions `requirements.in` allows. To change only one package, edit its line in `requirements.txt` instead and check the result builds. Either way, run `pip install -r requirements-dev.txt` from the repository root to bring the development environment to the new versions, run the Strands unit tests, the type check (`python src/scripts/type_check.py strands`) and the gate's `pip-audit`, test the image locally (Step 1), and deploy the Orchestration stack: the changed files give the image a new tag, so it's rebuilt and rolled out.
-
----
-
-## The old image repository
-
-Deployments created before CDK built the image have an ECR repository, `<appName>-strands-runtime`, that held the image pushed by hand. The Foundation stack no longer manages it, but CloudFormation kept it, with its images, when the stack stopped creating it. Nothing uses it, so delete it:
-
-```bash
-aws ecr delete-repository --region ${REGION} --repository-name ${APP}-strands-runtime --force
-```
-
-The teardown script deletes it too, when it removes a deployment.
 
 ---
 

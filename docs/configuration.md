@@ -240,8 +240,10 @@ npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 
 Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for up to about an hour, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group while AWS still holds Lambda's network interfaces in it. The deployment already works on `"public"` meanwhile. If AWS hasn't deleted them by then, CloudFormation gives up, the stack still ends `UPDATE_COMPLETE`, and the group is left behind. Foundation also keeps the AgentCore Runtime's security group on purpose, because AgentCore can hold its interfaces for up to 8 hours. So once Foundation's update has finished, run the network clean-up, which deletes detached Lambda interfaces and then each group nothing holds:
 
+The first command lists what was left behind; the second deletes it:
+
 ```bash
-python src/scripts/clean_up_network.py ${ENV}            # lists what was left behind
+python src/scripts/clean_up_network.py ${ENV}
 python src/scripts/clean_up_network.py ${ENV} --delete
 ```
 
@@ -487,7 +489,7 @@ Independent grounding helps most with a separate Knowledge Base holding only aut
 
 ## Semantic cache
 
-Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold, unless it says any of what was asked isn't in the documents. An honest "the documents don't say", or a partial answer that says so for part of the question, isn't cached, so a document uploaded later is used straight away. Nor is a `strands` agent's answer when the agent was given the user's long-term memories ([AgentCore Memory](architecture/agentcore.md#memory)): the cache is shared by everyone who asks the use case, so it would pass one person's circumstances to another. Those users still get answers other people's questions have cached. Nor is an agent's answer when any tool other than document search ran while it was being produced, including in an agent step of a pipeline: the tool may have acted for that user, such as looking up their bookings, or read live data, so its answer mustn't go to the next person who asks. Each such skip is counted in the `CacheSkippedToolUsed` metric. An agent Lambda that doesn't report the tools it called (`steps`) counts as having used one. Questions later in a conversation skip the cache altogether, because the earlier turns change the right answer. It applies to every runtime: an async use case (`strands`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on memory or on live data they get without a tool.
+Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold, unless it says any of what was asked isn't in the documents. An honest "the documents don't say", or a partial answer that says so for part of the question, isn't cached, so a document uploaded later is used straight away. Nor is a `strands` agent's answer when the agent was given the user's long-term memories ([AgentCore Memory](architecture/agentcore.md#memory)): the cache is shared by everyone who asks the use case, so it would pass one person's circumstances to another. Those users still get answers other people's questions have cached. Nor is an agent's answer when any tool other than document search ran while it was being produced, including in an agent step of a pipeline: the tool may have acted for that user, such as looking up their bookings, or read live data, so its answer mustn't go to the next person who asks. Each such skip is counted in the `CacheSkippedToolUsed` metric. An agent Lambda that doesn't report the tools it called (`steps`) counts as having used one. Questions later in a conversation skip the cache altogether, because the earlier turns change the right answer. It applies to every runtime: an async use case (`strands`, `managed-agent`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on memory or on live data they get without a tool.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
@@ -642,15 +644,15 @@ To switch it on:
 1. Turn on CloudWatch Transaction Search in the account and Region. It's a one-time, account-wide setting: every X-Ray trace in that Region is then stored in CloudWatch Logs (the `aws/spans` log group, billed as log ingestion). That includes the accelerator's own Lambda, API Gateway and Step Functions traces as well as anything else in the account. Replace `REGION` and `ACCOUNT_ID`:
 
    ```bash
-   aws logs put-resource-policy --region REGION --policy-name TransactionSearchXRayAccess \
+   aws logs put-resource-policy --region ${REGION} --policy-name TransactionSearchXRayAccess \
      --policy-document '{"Version":"2012-10-17","Statement":[{"Sid":"TransactionSearchXRayAccess","Effect":"Allow","Principal":{"Service":"xray.amazonaws.com"},"Action":"logs:PutLogEvents","Resource":["arn:aws:logs:REGION:ACCOUNT_ID:log-group:aws/spans:*","arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/application-signals/data:*"],"Condition":{"ArnLike":{"aws:SourceArn":"arn:aws:xray:REGION:ACCOUNT_ID:*"},"StringEquals":{"aws:SourceAccount":"ACCOUNT_ID"}}}]}'
-   aws xray update-trace-segment-destination --region REGION --destination CloudWatchLogs
+   aws xray update-trace-segment-destination --region ${REGION} --destination CloudWatchLogs
    ```
 
-2. Check it took effect:
+2. Check it took effect. It should print `CloudWatchLogs` and `ACTIVE`:
 
    ```bash
-   aws xray get-trace-segment-destination --region REGION   # expect CloudWatchLogs, ACTIVE
+   aws xray get-trace-segment-destination --region ${REGION}
    ```
 
 3. Set `"agentcoreTracingEnabled": true` in `src/infra/config/env.<env>.json`.
@@ -661,7 +663,7 @@ Traces then appear in the CloudWatch console under **Application Signals → Tra
 To switch it off, do it in this order:
 
 1. Set the flag back to `false` and redeploy the Orchestration stack, which removes the Runtime's trace delivery.
-2. Optionally, return the account to the default with `aws xray update-trace-segment-destination --region REGION --destination XRay`, if nothing else there uses Transaction Search.
+2. Optionally, return the account to the default with `aws xray update-trace-segment-destination --region ${REGION} --destination XRay`, if nothing else there uses Transaction Search.
 
 The other way round, the next Orchestration deploy fails on the trace delivery again while the flag is still `true`.
 
@@ -678,7 +680,7 @@ Use cases registered with `runtime: "managed-agent"` run their agent on one Agen
 **When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses:
 
 ```bash
-aws bedrock-agentcore-control list-harnesses --region REGION --max-results 1
+aws bedrock-agentcore-control list-harnesses --region ${REGION} --max-results 1
 ```
 
 In a Region with the service, this returns a list, empty or not. Where the service isn't available, it fails with `Could not connect to the endpoint URL`.

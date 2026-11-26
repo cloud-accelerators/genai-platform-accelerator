@@ -18,6 +18,7 @@ Commands run from the repository root unless they start with `cd`. They take you
 | Python 3.12+ in a virtual environment | The scripts (teardown, test sign-in) and the system tests | `python3 --version` |
 | Docker, running | CDK builds some Lambda packages and the Strands agent's container image in Docker | `docker info` |
 | AWS CLI with credentials for the target account | The deploy and the scripts act as you | `aws sts get-caller-identity` |
+| A bash or zsh shell on macOS or Linux | Every command in these docs is written for one. On Windows, use WSL | `echo $SHELL` |
 
 Docker builds ARM64 images for the Strands agent, which is native on an Apple silicon Mac. On an x86 machine, Docker needs ARM64 emulation, which Docker Desktop includes.
 
@@ -52,8 +53,7 @@ It reads your config and sets `ENV`, `REGION` (the config's `region`, or your AW
 **CDK bootstrap.** CDK keeps what it uploads, the Lambda packages, the templates and the Strands image, in a bucket and an image repository it creates once per account and Region:
 
 ```bash
-cd src/infra
-npx cdk bootstrap aws://${ACCOUNT}/${REGION}
+(cd src/infra && npx cdk bootstrap aws://${ACCOUNT}/${REGION})
 ```
 
 #### API Gateway CloudWatch Logs role
@@ -80,6 +80,16 @@ The role is global, but the setting is per Region, so run `update-account` for e
 #### Bedrock model access
 
 Claude models need Anthropic's one-time use-case form, and an admin with AWS Marketplace permissions must make the first call. See [Bedrock Model Access](../runbooks/bedrock-model-access.md#first-time-model-access).
+
+#### Lambda concurrency quota
+
+Each question keeps several Lambdas running at once: the router, the runtime, retrieval and the judge, and for agents and pipelines the Step Functions tasks too. Most accounts can run 1,000 Lambda invocations at once, but a new account can be limited to as few as 10. The deploy still works with 10, but a few questions at the same time are throttled: the API returns `500`, and agent and pipeline requests can fail after their retries. Check the account's limit:
+
+```bash
+aws service-quotas get-service-quota --region ${REGION} --service-code lambda --quota-code L-B99A9384 --query Quota.Value
+```
+
+If it's below 1,000, request an increase in the Service Quotas console (AWS Lambda, Concurrent executions) before running the system tests, which ask several questions at once. Increases for new accounts can take a day or two. The [design envelope](../design-envelope.md#from-users-to-load) says how much a given load needs.
 
 ---
 
@@ -156,11 +166,10 @@ The Orchestration stack's AgentCore Runtime runs the Strands agent from a contai
 Work through these once the stacks are deployed:
 
 1. Confirm the two subscription emails ([below](#notification-emails)).
-2. Create a user and get a token for the API ([below](#signing-in-for-the-first-api-calls)).
-3. Make yourself an administrator, and your reviewers reviewers ([below](#administrators-and-reviewers)).
-4. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
-5. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
-6. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
+2. Set up your users: the test user for the command line, and yourself and your reviewers for the browser apps ([below](#your-users)).
+3. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
+4. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
+5. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
 
 ### Notification emails
 
@@ -171,27 +180,30 @@ Each email subscription sends an "AWS Notification – Subscription Confirmation
 
 SNS drops any message sent to a subscription before it's confirmed, without counting it as failed, so alerts raised before you click the link are lost. A teardown and redeploy creates new subscriptions, so confirm both again after each one.
 
-Review outcomes go back to the user who asked, through the `UserTopicArn` output. Each message carries the requester's Cognito user ID as a `userId` attribute, so subscribe each user with a filter policy:
+Review outcomes go back to the user who asked, through the Orchestration stack's `UserTopicArn` output. Each message carries the requester's Cognito user ID as a `userId` attribute, so subscribe each user with a filter policy. Set `USER_EMAIL` to their email address and `USER_SUB` to their Cognito user ID (`sub`):
 
 ```bash
-aws sns subscribe --region ${REGION} --protocol email --notification-endpoint user@example.com \
-  --topic-arn USER_TOPIC_ARN \
-  --attributes '{"FilterPolicy":"{\"userId\":[\"COGNITO_USER_SUB\"]}"}'
+USER_TOPIC_ARN=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Orchestration-${ENV} \
+  --query "Stacks[0].Outputs[?OutputKey=='UserTopicArn'].OutputValue" --output text)
+aws sns subscribe --region ${REGION} --protocol email --notification-endpoint ${USER_EMAIL} \
+  --topic-arn ${USER_TOPIC_ARN} \
+  --attributes "{\"FilterPolicy\":\"{\\\"userId\\\":[\\\"${USER_SUB}\\\"]}\"}"
 ```
 
 Without a filter policy the subscriber gets every user's outcomes, which is only useful for testing. [Managing Users](../runbooks/managing-users.md) covers adding users and subscribing them.
 
-### Signing in for the first API calls
+### Your users
 
-`{TOKEN}` in the README's examples is an ID token for a user in the Cognito user pool. Sign-up is admin-only and MFA is required, so use a test user and get a token with `src/scripts/get_test_token.py`, as in [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
+Sign-up is admin-only and every user has MFA, so nobody can sign in until they're created. In dev you'll want two kinds of user:
 
-### Administrators and reviewers
+- **The test user, for the command line.** `system-test@example.com` has no inbox: its password and MFA secret are kept in `~/.accelerator`, so `src/scripts/get_test_token.py` can sign it in and print a token for `curl`. The system tests create it the first time they run, in the first administrator group, so it can register use cases too. To create it by hand, see [a test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts). The README's Getting started (step 6) and the example use cases' [command-line steps](../examples/README.md#from-the-command-line) sign in as it.
+- **Yourself, and the other people who use the platform, for the browser apps.** A real user with an email address, who chooses a password and sets up MFA on first sign-in ([add a user](../runbooks/managing-users.md#add-a-user)). Any user can ask the use cases open to them. Until someone is in an administrator group, no one can register or change use cases in the admin console, and until someone is in a reviewer group, no one can decide reviews: add the people who run the platform to `admins` and the people who decide reviews to `reviewers`, or the groups you named in `adminGroups` and `reviewerGroups` ([roles](../runbooks/managing-users.md#roles-administrators-and-reviewers)). The example frontends guide's [step 2](example-frontends.md#2-create-your-user-once) has the same commands for yourself.
 
-Until someone is in an administrator group, no one can register or change use cases, and until someone is in a reviewer group, no one can decide reviews. Add the people who run the platform to `admins` and the people who decide reviews to `reviewers` ([Roles: administrators and reviewers](../runbooks/managing-users.md#roles-administrators-and-reviewers)), or the groups you named in `adminGroups` and `reviewerGroups`. With `oidc`, assign the groups or app roles in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([Roles and access](../configuration.md#roles-and-access)).
+With `oidc`, users and their groups or app roles live in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([roles and access](../configuration.md#roles-and-access)). [Managing users](../runbooks/managing-users.md) covers the rest: resetting passwords, lost authenticator apps, review outcome emails and removing users.
 
 ### The golden dataset
 
-The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. The dataset belongs to the use case, not its index: use cases sharing an index each need their own, and a dataset stays put when its use case moves to another index, so check it still fits ([changing a use case's index](building-use-cases.md#knowledge-indexes)). A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters, from the admin console (the use case's Documents screen, Golden dataset) or as below; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for you, and a teardown deletes them with the knowledge bucket. For a use case `policy-assistant`:
+The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. The dataset belongs to the use case, not its index: use cases sharing an index each need their own, and a dataset stays put when its use case moves to another index, so check it still fits ([changing a use case's index](building-use-cases.md#knowledge-indexes)). A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters, from the admin console (the use case's Documents screen, Golden dataset) or as below; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for your own use cases, and a teardown deletes them with the knowledge bucket. For a use case `policy-assistant`:
 
 ```bash
 aws s3 cp ./golden-dataset.jsonl s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl --region ${REGION}
@@ -208,7 +220,7 @@ source .venv/bin/activate
 pytest src/tests/system --env ${ENV} -v -rs
 ```
 
-With the UseCases stack deployed, they also upload the sample HR policy and golden dataset where none are present. The [testing guide](testing.md) says what each test checks and what a skip means.
+With the UseCases stack deployed, they also check its example use cases, uploading a sample document to any of their folders that's empty and the sample golden dataset for `hr-assistant` if it has none. The [testing guide](testing.md) says what each test checks and what a skip means.
 
 ---
 
@@ -242,7 +254,6 @@ Deploying leaves files behind on your machine and in the account. None of it is 
 | CDK build output: synthesised templates and copies of every asset | `src/infra/cdk.out` (often several hundred MB; not committed) | Delete the folder: `rm -rf src/infra/cdk.out` from the repository root. The next synth or deploy recreates it |
 | Docker images and build cache from bundling the Lambdas and building the Strands image | Docker on your machine | `docker image prune` removes images no container uses, `docker builder prune` the build cache; `docker system df` shows how much each takes |
 | Old Strands container images, one per change to the agent's code, and old Lambda packages and templates | The CDK bootstrap repository and bucket in the account | `npx cdk gc --unstable=gc`, with a rollback buffer on a live deployment: see [Clearing old images](../runbooks/agentcore-container-deployment.md#clearing-old-images) |
-| The old Strands image repository, `<appName>-strands-runtime`, from versions where the image was pushed by hand | ECR in the account, on deployments created before CDK built the image | Unused once the Orchestration stack has been deployed from a newer version: delete it as in [The old image repository](../runbooks/agentcore-container-deployment.md#the-old-image-repository). The teardown script deletes it too |
 
 ---
 
@@ -258,6 +269,6 @@ python src/scripts/teardown_environment.py ${ENV} --delete
 
 The first command is a dry run that lists what would go; the second deletes, after you type the account ID.
 
-It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables and user pool, leftover log groups, and the Strands image repository that deployments from before CDK built the image left behind. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names come from `appName`, not the environment, so it removes every deployment with that `appName` from the account and Region. The deployment's Strands container images stay in the CDK bootstrap repository, which other CDK apps in the account share; once the stacks are gone nothing uses them, and `npx cdk gc` clears them, together with the deployment's Lambda packages in the bootstrap bucket ([Clearing old images](../runbooks/agentcore-container-deployment.md#clearing-old-images) has the command to use after a teardown).
+It deletes the stacks newest first, the S3 Vectors indexes, the kept buckets (every object version), tables and user pool, and leftover log groups. It keeps the VPC, CDK bootstrap, Bedrock model access and the API Gateway CloudWatch Logs role, and it never deletes a user pool you supplied with `cognitoUserPoolId`. Resource names come from `appName`, not the environment, so it removes every deployment with that `appName` from the account and Region. The deployment's Strands container images stay in the CDK bootstrap repository, which other CDK apps in the account share; once the stacks are gone nothing uses them, and `npx cdk gc` clears them, together with the deployment's Lambda packages in the bootstrap bucket ([Clearing old images](../runbooks/agentcore-container-deployment.md#clearing-old-images) has the command to use after a teardown).
 
 It first stops running Step Functions executions, such as answers waiting for review, which otherwise hold up deleting the stacks. With `serviceNetwork: "vpc"`, AWS can keep network interfaces in the security groups for a while after the stacks are deleted. The script deletes detached Lambda interfaces itself. The AgentCore Runtime has its own security group, which Foundation keeps when it's deleted, because AgentCore can hold its interfaces for up to 8 hours. The script deletes the group if they're already gone; otherwise it says so and prints the command to delete it later. The group's name is generated, so you can redeploy straight away. See [Teardown and Network Clean-up Failures](../runbooks/teardown-failures.md).

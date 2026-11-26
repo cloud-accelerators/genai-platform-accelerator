@@ -134,8 +134,11 @@ If a correction is stuck and the root cause is fixed, re-trigger it by re-upload
 ```bash
 REVIEW_ID="review-abc123"
 BUCKET="${APP}-feedback-${ACCOUNT}-${REGION}"
+```
 
-# Get the correction from DynamoDB
+Get the correction from DynamoDB:
+
+```bash
 aws dynamodb get-item \
   --table-name ${APP}-hitl-queue \
   --key "{\"reviewId\":{\"S\":\"${REVIEW_ID}\"}}" \
@@ -145,8 +148,11 @@ aws dynamodb get-item \
       originalQuery: .query.S,
       correctedAnswer: .correctedAnswer.S
     }' > /tmp/correction.json
+```
 
-# Re-upload to trigger Lambda
+Re-upload to trigger Lambda:
+
+```bash
 aws s3 cp /tmp/correction.json \
   s3://${BUCKET}/corrections/${REVIEW_ID}.json
 ```

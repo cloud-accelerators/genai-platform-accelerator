@@ -11,12 +11,16 @@ This runbook covers the most likely security events for this platform: API key o
 **Immediate actions — in this order:**
 
 **1. Revoke the key:**
+List usage plan keys to find the key ID:
+
 ```bash
-# List usage plan keys to find the key ID
 aws apigateway get-usage-plan-keys \
   --usage-plan-id {USAGE_PLAN_ID}
+```
 
-# Delete the compromised key
+Delete the compromised key:
+
+```bash
 aws apigateway delete-api-key --api-key {KEY_ID}
 ```
 
@@ -98,11 +102,12 @@ aws dynamodb scan \
 ```
 
 **2. Temporarily block a specific user by exhausting their budget:**
+Set their token count above the per-user budget, which blocks them at once, with `USER_ID` set to their caller ID:
+
 ```bash
-# Set token count to exceed per-user budget — blocks immediately
-aws dynamodb update-item \
+aws dynamodb update-item --region ${REGION} \
   --table-name ${APP}-cost-budgets \
-  --key "{\"budgetKey\":{\"S\":\"user:ABUSER_ID:$(date -u +%Y-%m-%d)\"}}" \
+  --key "{\"budgetKey\":{\"S\":\"user:${USER_ID}:$(date -u +%Y-%m-%d)\"}}" \
   --update-expression "SET tokensUsed = :max" \
   --expression-attribute-values "{\":max\":{\"N\":\"999999999\"}}"
 ```

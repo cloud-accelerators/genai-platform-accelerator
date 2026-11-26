@@ -86,12 +86,13 @@ runtime-router
 
 ## strands
 
-The router fires a Step Functions execution and returns 202. The `agent-dispatcher` invokes the `strands` Lambda, which runs a Strands agent with full access to AgentCore Memory and WorkloadIdentity. `async-postprocessor` then validates and stores the result, delivering it via WebSocket push if the client has an open connection, otherwise the client polls.
+The router fires a Step Functions execution and returns 202. The `agent-dispatcher` runs the agent in the shared Strands container on AgentCore Runtime, or in the use case's own agent Lambda when it names one (`strandsAgentFunctionName`), with AgentCore Memory and WorkloadIdentity. `async-postprocessor` then validates and stores the result, delivering it via WebSocket push if the client has an open connection, otherwise the client polls.
 
 ```
 runtime-router → SFN StartExecution → 202
   SFN: agent-dispatcher
-    → strands Lambda (Strands agent, AgentCore Memory + WorkloadIdentity)
+    → the shared Strands container on AgentCore Runtime, or the use case's own agent Lambda
+      (Strands agent, AgentCore Memory + WorkloadIdentity)
     → result
   SFN: async-postprocessor
     → llm-judge
