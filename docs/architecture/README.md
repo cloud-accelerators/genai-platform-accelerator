@@ -3,10 +3,11 @@
 GenAI Platform Accelerator is a governed multi-use-case AI platform built on AWS CDK (TypeScript) and Python Lambdas. It provides a managed layer between enterprise users and Amazon Bedrock with built-in RAG, semantic caching, HITL review, async agent execution, and RAGAS-style evaluation.
 
 **Further reading:**
-- [Choosing a runtime](../guides/choosing-a-runtime.md) — when to use simple-rag vs strands vs pipeline
+- [Choosing a runtime](../guides/choosing-a-runtime.md) — when to use simple-rag, strands, managed-agent or pipeline
 - [Request Flows](request-flows.md) — sync query, async agent, and HITL escalation sequence diagrams
 - [Data Flows](data-flows.md) — document ingestion pipeline and RAG retrieval path
 - [AgentCore features](agentcore.md) — Runtime, Memory and Identity, and the AgentCore features not used
+- [Architecture Decision Records](adr/README.md) — every design decision, with its status, date and what it decided
 - Diagrams for presentations and papers, in draw.io: [accelerator-layers.drawio.svg](accelerator-layers.drawio.svg), the platform's layers on one page, which the README shows, and [accelerator-architecture.drawio.svg](accelerator-architecture.drawio.svg), the services and request paths in detail, shown below. Open them in draw.io, diagrams.net or the VS Code draw.io extension, which also export them as PNG. Each `.drawio.svg` file is both the image and its source: edit it in draw.io and save, and the image updates
 
 

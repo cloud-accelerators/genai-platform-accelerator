@@ -62,35 +62,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 ## 📚 Documentation
 
-**Deciding whether it fits**
-- [Architecture](docs/architecture/README.md): overview, [request flows](docs/architecture/request-flows.md), [data flows](docs/architecture/data-flows.md), [AgentCore features](docs/architecture/agentcore.md) and the [decision records (ADRs)](docs/architecture/adr/README.md)
-- [Design Envelope](docs/design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
-- [Requirements](docs/requirements.md): what's built and what's planned, with priorities and a permanent ID for each requirement
-- [Running costs](docs/running-costs.md): rough monthly costs for dev and small production
-- [Security](docs/security.md): built-in controls, what your Landing Zone provides, secrets, audit records, gaps and regulated data
-
-**Deploying it**
-- [Configuration reference](docs/configuration.md): every `env.dev.json` field, with network, auth and vector store options compared
-- [Deployment guide](docs/guides/deployment.md): what to set up first, what `cdk deploy` does for you, the first deploy and what to do after it, updating, cleaning up and removing a deployment
-- [Getting started](#-getting-started), below: the steps in order
-
-**Building on it**
-- [API reference](docs/api-reference.md): every endpoint's request and response, async answers, conversations, human review, and every field a use case can have
-- [Choosing a runtime](docs/guides/choosing-a-runtime.md): `simple-rag`, `strands`, `managed-agent` and `pipeline` compared, and when to use each
-- [Building use cases](docs/guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
-- [Example frontends](docs/guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
-- [Example use cases](docs/examples/README.md): at least one per runtime, with a sample HR policy, IT service desk guide and travel and expenses policy
-- [Connecting an MCP server](docs/guides/connecting-an-mcp-server.md): what the platform expects of an MCP server, designing its tools, keeping its key in Secrets Manager and giving it to agents
-- [Intelligent prompt routing](docs/guides/intelligent-prompt-routing.md): defining prompt routers and choosing one per use case
-
-**Running it**
-- [Alarms and metrics](docs/guides/alarms-and-metrics.md): every alarm, the metric and dimensions it watches, and the other alert emails
-- [Runbooks](docs/runbooks/README.md): 15 runbooks for what goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns
-
-**Changing it**
-- [Claude Code skills](#-claude-code-skills), below
-- [CONTRIBUTING.md](CONTRIBUTING.md): branching, commits, the verification gate and pull requests
-- [Testing guide](docs/guides/testing.md): unit, system and load tests, and what a change needs
+The [documentation map](docs/README.md) lists every document, grouped by what you're doing: deciding whether the platform fits, deploying it, building on it, running it and changing it. Each folder in [`docs/`](docs/) has its own introduction: [architecture](docs/architecture/README.md), [guides](docs/guides/README.md), [runbooks](docs/runbooks/README.md) and [example use cases](docs/examples/README.md). For where to start, see **Who it's for** above.
 
 ---
 
@@ -307,7 +279,7 @@ genai-platform-accelerator/
 ├── .github/workflows/               ← PR title check + release-please (automated releases)
 ├── CLAUDE.md                        ← Claude Code reads this automatically
 ├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
-├── docs/
+├── docs/                            ← README.md is the documentation map
 │   ├── architecture/                ← Overview, request flows, data flows, AgentCore features, draw.io diagrams
 │   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-025)
 │   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
@@ -318,16 +290,9 @@ genai-platform-accelerator/
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
 │   │   ├── README.md                ← Example use cases, covering every runtime, by hand or with the UseCases stack
-│   │   └── sample-documents/        ← Sample HR policy, IT guide and expenses policy the examples and system tests upload
-│   ├── guides/alarms-and-metrics.md ← Every alarm, the metric and dimensions it watches, other alert emails
-│   ├── guides/building-use-cases.md ← Building each runtime, CDK constructs, WebSocket, judge, prompts
-│   ├── guides/choosing-a-runtime.md ← simple-rag, strands, managed-agent and pipeline compared, and when to use each
-│   ├── guides/connecting-an-mcp-server.md ← Building or connecting an MCP server for the agents' tools
-│   ├── guides/deployment.md         ← Account settings, stack order, post-deploy steps, full teardown
-│   ├── guides/example-frontends.md  ← What the example UIs do and how to run them against a deployment
-│   ├── guides/intelligent-prompt-routing.md ← Defining prompt routers and choosing one per use case
-│   ├── guides/testing.md            ← Unit and system tests: setup, how to run and debug them, what a change needs
-│   └── runbooks/                    ← Operational runbooks (15 topics)
+│   │   └── sample-documents/        ← Sample HR policy, IT guide, expenses policy and airline policy the examples and system tests upload
+│   ├── guides/                      ← How to deploy, build use cases, connect MCP servers, run, and test; README.md lists them
+│   └── runbooks/                    ← What to do when something goes wrong in operation; README.md lists them
 │
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
