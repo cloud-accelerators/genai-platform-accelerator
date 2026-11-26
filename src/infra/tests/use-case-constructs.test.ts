@@ -6,12 +6,12 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { ExampleGatewayTool, ManagedAgentUseCase, MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from '../lib/constructs';
 import { resourceNames } from '../lib/names';
 import { accessAttributes, listingAttributes } from '../lib/constructs/use-case-registry-entry';
-import { TEST_ENV } from './fixtures/stack-builder';
+import { TEST_ENV, createTestApp } from './fixtures/stack-builder';
 
 // Each use case construct writes its human review setting to the registry,
 // on unless the construct turns it off
 function build(enableHitlEscalation?: boolean): Template {
-  const app = new cdk.App();
+  const app = createTestApp();
   const stack = new cdk.Stack(app, 'TestUseCases', { env: TEST_ENV });
   const registryTable = new dynamodb.Table(stack, 'Registry', {
     partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
@@ -40,7 +40,7 @@ const layer = (stack: cdk.Stack, id: string): lambda.ILayerVersion =>
 
 describe('use case constructs: an agent Lambda may call only the allowed models', () => {
   function agentPolicy(sharedEnv: Record<string, string>): string {
-    const app = new cdk.App();
+    const app = createTestApp();
     const stack = new cdk.Stack(app, 'Agents', { env: TEST_ENV });
     const registryTable = new dynamodb.Table(stack, 'Registry', {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
@@ -91,7 +91,7 @@ describe('use case constructs: human review', () => {
 
 describe('MultiAgentPipeline: semantic cache', () => {
   const pipelineRecord = (enableSemanticCache?: boolean): string => {
-    const app = new cdk.App();
+    const app = createTestApp();
     const stack = new cdk.Stack(app, 'TestPipeline', { env: TEST_ENV });
     const registryTable = new dynamodb.Table(stack, 'Registry', {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
@@ -115,7 +115,7 @@ describe('MultiAgentPipeline: semantic cache', () => {
 
 describe('use case constructs: use case ID', () => {
   const register = (useCaseId: string) => {
-    const app = new cdk.App();
+    const app = createTestApp();
     const stack = new cdk.Stack(app, 'TestId', { env: TEST_ENV });
     const registryTable = new dynamodb.Table(stack, 'Registry', {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
@@ -174,7 +174,7 @@ describe('use case constructs: how chat UIs list them', () => {
   });
 
   it('pass them through every construct into the registry record', () => {
-    const app = new cdk.App();
+    const app = createTestApp();
     const stack = new cdk.Stack(app, 'TestListing', { env: TEST_ENV });
     const registryTable = new dynamodb.Table(stack, 'Registry', {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
@@ -197,7 +197,7 @@ describe('use case constructs: how chat UIs list them', () => {
 
 describe('StrandsUseCase: tools per use case', () => {
   const agent = (props: { allowedTools?: string[]; handlerPath?: string }) => {
-    const app = new cdk.App();
+    const app = createTestApp();
     const stack = new cdk.Stack(app, 'TestAgent', { env: TEST_ENV });
     const registryTable = new dynamodb.Table(stack, 'Registry', {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
@@ -230,7 +230,7 @@ describe('StrandsUseCase: tools per use case', () => {
 
 describe('ManagedAgentUseCase', () => {
   const managed = (allowedTools?: string[]) => {
-    const app = new cdk.App();
+    const app = createTestApp();
     const stack = new cdk.Stack(app, 'TestManagedAgent', { env: TEST_ENV });
     const registryTable = new dynamodb.Table(stack, 'Registry', {
       partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
@@ -269,7 +269,7 @@ describe('ManagedAgentUseCase', () => {
 
 describe('ExampleGatewayTool', () => {
   const tool = (forSignedInUser?: boolean) => {
-    const stack = new cdk.Stack(new cdk.App(), 'ToolTest', { env: TEST_ENV });
+    const stack = new cdk.Stack(createTestApp(), 'ToolTest', { env: TEST_ENV });
     new ExampleGatewayTool(stack, 'Tool', {
       gatewayId: 'accelerator-example-gateway-abcde12345', targetName: 'my-bookings', description: 'Bookings',
       tools: [{ name: 'get_my_bookings', description: 'The user\'s bookings',

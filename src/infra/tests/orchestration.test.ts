@@ -16,7 +16,7 @@ import { SecurityOutputs } from '../lib/stacks/security';
 import { KnowledgeOutputs } from '../lib/stacks/knowledge';
 import { AcceleratorConfig, McpServerConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
-import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
+import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS, createTestApp } from './fixtures/stack-builder';
 
 // Build the orchestration stack using:
 //   - foundationHelper: imported (fromXxx) resources — all ARNs resolve to literal
@@ -28,8 +28,9 @@ import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS } from './fixtures/stack-builder';
 //     (the stack creates them itself via AcceleratorApi).
 //   - knowledgeHelper: real CDK constructs (Lambda + SQS) used in SFN definition.
 //     The grants add IAM policies inside orchStack; no reverse dependency.
-function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): AcceleratorOrchestrationStack {
-  const app = new cdk.App();
+function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
+                    stageAssets = false): AcceleratorOrchestrationStack {
+  const app = createTestApp({ stageAssets });
 
   // Foundation helper — all resources imported from explicit names/attributes.
   // With env: TEST_ENV the account/region are known values, so formatArn()
@@ -1139,7 +1140,8 @@ describe('AcceleratorOrchestrationStack Step Functions throttle retries', () => 
 });
 
 describe('AcceleratorOrchestrationStack Strands container image', () => {
-  const stack = buildStack();
+  // Copies the image's build folder, to check what's in it
+  const stack = buildStack({}, true);
   const template = Template.fromStack(stack);
   const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
   const containerUri = JSON.stringify(runtime.Properties.AgentRuntimeArtifact.ContainerConfiguration.ContainerUri);

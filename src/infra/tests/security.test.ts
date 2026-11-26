@@ -1,12 +1,12 @@
-import * as cdk from 'aws-cdk-lib';
 import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorSecurityStack } from '../lib/stacks/security';
 import { FoundationOutputs } from '../lib/stacks/foundation';
 import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
+import { createTestApp } from './fixtures/stack-builder';
 
 function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Template {
-  const app = new cdk.App();
+  const app = createTestApp();
   const stack = new AcceleratorSecurityStack(app, 'TestSecurity', {
     config: { ...mockConfig, ...configOverrides },
     tags: { Environment: 'test', Owner: 'test' },

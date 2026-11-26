@@ -5,13 +5,13 @@ import { Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorApi } from '../lib/constructs/accelerator-api';
 import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
-import { TEST_ENV } from './fixtures/stack-builder';
+import { TEST_ENV, createTestApp } from './fixtures/stack-builder';
 
 function build(
   overrides: Partial<AcceleratorConfig> = {},
   executeApiVpcEndpointId: string | null = 'vpce-mock',
 ): { template: Template; construct: AcceleratorApi } {
-  const app = new cdk.App();
+  const app = createTestApp();
   const stack = new cdk.Stack(app, 'TestApi', { env: TEST_ENV });
   const userPool = new cognito.UserPool(stack, 'Pool');
   const construct = new AcceleratorApi(stack, 'Api', {

@@ -1,8 +1,8 @@
 import * as cdk from 'aws-cdk-lib';
 import { bedrockModelResources } from '../lib/bedrock-iam';
-import { TEST_ENV } from './fixtures/stack-builder';
+import { TEST_ENV, createTestApp } from './fixtures/stack-builder';
 
-const stack = new cdk.Stack(new cdk.App(), 'Iam', { env: TEST_ENV });
+const stack = new cdk.Stack(createTestApp(), 'Iam', { env: TEST_ENV });
 const REGION = TEST_ENV.region;
 const ACCOUNT = TEST_ENV.account;
 const EMBEDDING = 'amazon.titan-embed-text-v2:0';

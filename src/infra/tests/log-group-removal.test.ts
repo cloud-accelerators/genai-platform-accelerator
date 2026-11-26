@@ -4,12 +4,12 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import { Template } from 'aws-cdk-lib/assertions';
 import { AcceleratorFunction } from '../lib/constructs/accelerator-function';
 import { LogGroupRemovalPolicy } from '../lib/log-group-removal';
-import { TEST_ENV } from './fixtures/stack-builder';
+import { TEST_ENV, createTestApp } from './fixtures/stack-builder';
 
 // One AcceleratorFunction log group plus a plain log group that asks for the
 // opposite policy, so the test shows the aspect wins for both.
 function build(retain: boolean): Template {
-  const app = new cdk.App();
+  const app = createTestApp();
   const stack = new cdk.Stack(app, 'LogGroupRemovalTest', { env: TEST_ENV });
   new AcceleratorFunction(stack, 'Fn', {
     functionName: 'accelerator-test-fn',

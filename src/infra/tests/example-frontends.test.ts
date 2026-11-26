@@ -5,9 +5,10 @@ import { addAcceleratorStacks } from '../lib/accelerator-app';
 import { AcceleratorExampleFrontendsStack, EXAMPLE_FRONTEND_URLS } from '../lib/stacks/example-frontends';
 import { SecurityOutputs } from '../lib/stacks/security';
 import { mockConfig } from './fixtures/mock-config';
+import { createTestApp } from './fixtures/stack-builder';
 
 function build(): Template {
-  const app = new cdk.App();
+  const app = createTestApp();
   const security = new cdk.Stack(app, 'Security');
   const stack = new AcceleratorExampleFrontendsStack(app, 'TestExampleFrontends', {
     config: mockConfig,
@@ -44,7 +45,7 @@ describe('AcceleratorExampleFrontendsStack', () => {
   it('is only part of a deployment in the cognito auth mode', () => {
     const env = { account: '123456789012', region: 'eu-west-1' };
     const names = (authMode: string, extra = {}) => Object.keys(addAcceleratorStacks(
-      new cdk.App(), { ...mockConfig, authMode, ...extra } as any, 'test', env));
+      createTestApp(), { ...mockConfig, authMode, ...extra } as any, 'test', env));
     expect(names('cognito')).toContain('exampleFrontends');
     expect(names('iam')).not.toContain('exampleFrontends');
   });
