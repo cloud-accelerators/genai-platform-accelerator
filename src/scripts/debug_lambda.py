@@ -1,10 +1,11 @@
 """
-Local Lambda debugger — runs a handler in VS Code against a test event.
+Local Lambda debugger — runs one Lambda's handler directly against a test event.
 
-Edit the SERVICE and EVENT below, then press F5 with "Debug Lambda (direct)"
-selected in VS Code.
+Set SERVICE and EVENT below, and the environment variables that handler reads,
+as its stack sets them, then run this file under any debugger and set
+breakpoints in the handler. See "Debugging" in docs/guides/testing.md.
 
-Requires real AWS credentials (or moto patches if you add them).
+It calls real AWS services, so it needs credentials for a deployment.
 """
 import json
 import os
