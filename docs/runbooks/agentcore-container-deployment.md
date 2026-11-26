@@ -225,18 +225,6 @@ git diff requirements.txt
 
 ---
 
-## The old image repository
-
-Deployments created before CDK built the image have an ECR repository, `<appName>-strands-runtime`, that held the image pushed by hand. The Foundation stack no longer manages it, but CloudFormation kept it, with its images, when the stack stopped creating it. Nothing uses it, so delete it:
-
-```bash
-aws ecr delete-repository --region ${REGION} --repository-name ${APP}-strands-runtime --force
-```
-
-The teardown script deletes it too, when it removes a deployment.
-
----
-
 ## MCP server secrets
 
 **Prefer an AgentCore Gateway** for tools that need credentials. The Gateway holds them, and the container signs in to it with its runtime role, so no secret goes in the container ([AgentCore Gateway](../architecture/agentcore.md#agentcore-gateway)).
