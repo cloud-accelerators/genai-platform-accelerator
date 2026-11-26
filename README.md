@@ -93,6 +93,7 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 - An AWS account. For a first try, nothing else: `serviceNetwork: "public"` needs no VPC ([service network](docs/configuration.md#service-network)). For production, an existing Landing Zone (a VPC with private subnets and egress, IAM Identity Center, CloudTrail) and a separate account for each environment ([one account per environment](docs/configuration.md#one-account-per-environment))
 - Node.js 20.11+ and Python 3.12+
 - AWS CLI configured with credentials for your target account
+- A bash or zsh shell on macOS or Linux, which every command in these docs is written for. On Windows, use WSL
 - Docker, running when you deploy: CDK builds some Lambda packages and the Strands agent's container image in it
 - Bedrock models enabled once in the target account — see [Bedrock Model Access](docs/runbooks/bedrock-model-access.md#first-time-model-access)
 - *Optional:* VS Code with the Claude Code extension, to use the project's [Claude Code skills](#-claude-code-skills)

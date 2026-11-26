@@ -18,6 +18,7 @@ Commands run from the repository root unless they start with `cd`. They take you
 | Python 3.12+ in a virtual environment | The scripts (teardown, test sign-in) and the system tests | `python3 --version` |
 | Docker, running | CDK builds some Lambda packages and the Strands agent's container image in Docker | `docker info` |
 | AWS CLI with credentials for the target account | The deploy and the scripts act as you | `aws sts get-caller-identity` |
+| A bash or zsh shell on macOS or Linux | Every command in these docs is written for one. On Windows, use WSL | `echo $SHELL` |
 
 Docker builds ARM64 images for the Strands agent, which is native on an Apple silicon Mac. On an x86 machine, Docker needs ARM64 emulation, which Docker Desktop includes.
 
