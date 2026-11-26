@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in the platform doesn't work as the docs say it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For a security vulnerability, don't use this form: report it privately as SECURITY.md explains.
+        Please leave out personal data, credentials, account IDs and anything else you wouldn't post publicly.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The steps, commands or API calls, from a deployed platform.
+      placeholder: |
+        1. Register a use case with ...
+        2. Ask it ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message or logs
+      description: The error, the stack that failed, or the relevant log lines, with any secrets removed.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Release or commit
+      description: The release from CHANGELOG.md, or the commit you deployed.
+      placeholder: "0.8.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Deploying (cdk deploy, a stack)
+        - Asking a use case (query, an answer, the cache, the judge)
+        - An agent or pipeline (strands, managed-agent, pipeline)
+        - Documents and ingestion
+        - Human review
+        - Sign-in and access
+        - Alarms, metrics or the nightly evaluation
+        - The example use cases, tools or frontends
+        - Scripts or tests
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: The settings from env.<env>.json that might matter, with any secrets and account IDs removed.
+      value: |
+        Region:
+        serviceNetwork:
+        agentcoreInVpc:
+        networkMode:
+        authMode:
+        vectorStoreBackend:
+        runtime of the use case, if one is involved:
+      render: text

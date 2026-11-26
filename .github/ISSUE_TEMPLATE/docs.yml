@@ -1,0 +1,23 @@
+name: Documentation problem
+description: Something in the docs is wrong, missing or hard to follow.
+labels: ["documentation"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The page, and the section if you can, such as README.md, Getting started, step 6.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What's wrong
+      description: What's wrong, missing or confusing, and what you expected to find.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested change
+      description: Optional. How you'd word it, or what it should say.

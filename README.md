@@ -8,7 +8,7 @@ A structured starting point for enterprise GenAI on AWS — deploy it, learn fro
 
 ## 🎯 What it is
 
-The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically.
+The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and gets all of those layers automatically. The API and the rest of these docs call an assistant a **use case**.
 
 ![GenAI Platform Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes, per use case (Simple RAG, Strands agent, Managed agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, a nightly evaluation of the AI model's answers, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
 
@@ -62,7 +62,17 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 ## 📚 Documentation
 
-The [documentation map](docs/README.md) lists every document, grouped by what you're doing: deciding whether the platform fits, deploying it, building on it, running it and changing it. Each folder in [`docs/`](docs/) has its own introduction: [architecture](docs/architecture/README.md), [guides](docs/guides/README.md), [runbooks](docs/runbooks/README.md) and [example use cases](docs/examples/README.md). For where to start, see **Who it's for** above.
+| I want to… | Start with |
+|---|---|
+| Understand what it is and whether it fits | This page, then [Architecture](docs/architecture/README.md), the [Design Envelope](docs/design-envelope.md), [Running costs](docs/running-costs.md) and [Security](docs/security.md) |
+| Deploy it and check it works | [Getting started](#-getting-started), below, then the [deployment guide](docs/guides/deployment.md) and the [testing guide](docs/guides/testing.md) |
+| Use it, and try the examples | The [API reference](docs/api-reference.md), the [example use cases](docs/examples/README.md) and the [example frontends](docs/guides/example-frontends.md) |
+| Operate it | [Alarms and metrics](docs/guides/alarms-and-metrics.md), the [runbooks](docs/runbooks/README.md) and [managing users](docs/runbooks/managing-users.md) |
+| Build on it | [Choosing a runtime](docs/guides/choosing-a-runtime.md), [Building use cases](docs/guides/building-use-cases.md) and the [configuration reference](docs/configuration.md) |
+| See what's built and what's planned | The [requirements](docs/requirements.md), the [changelog](CHANGELOG.md) and the [decision records](docs/architecture/adr/README.md) |
+| Contribute, report a bug or give feedback | [Status and feedback](#-status-and-feedback), [Contributing](#-contributing) and [SECURITY.md](SECURITY.md) for vulnerabilities |
+
+The [documentation map](docs/README.md) lists every document, and each folder in [`docs/`](docs/) has its own introduction.
 
 ---
 
@@ -74,7 +84,7 @@ A rough guide, not a quote: about $17–101/month for a low-traffic dev deployme
 
 ## 🔒 Security
 
-Every AWS service call is authenticated by the Lambdas' IAM roles, so the platform stores no AWS credentials. [Security](docs/security.md) covers the built-in controls, what your Landing Zone is expected to provide, where sensitive values are kept, audit records, what isn't provided yet (such as customer-managed KMS keys) and regulated data.
+Every AWS service call is authenticated by the Lambdas' IAM roles, so the platform stores no AWS credentials. [Security](docs/security.md) covers the built-in controls, what your Landing Zone is expected to provide, where sensitive values are kept, audit records, what isn't provided yet (such as customer-managed KMS keys) and regulated data. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -153,7 +163,7 @@ It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` i
 (cd src/infra && npx cdk bootstrap aws://${ACCOUNT}/${REGION})
 ```
 
-Then check the account has an API Gateway CloudWatch Logs role for the Region, or the Orchestration deploy fails, and that Bedrock model access is set up: see [Once per account and Region](docs/guides/deployment.md#once-per-account-and-region).
+Then check three account settings, as in [once per account and Region](docs/guides/deployment.md#once-per-account-and-region): an API Gateway CloudWatch Logs role for the Region, or the Orchestration deploy fails; Bedrock model access; and the Lambda concurrency quota, which a new account can have as low as 10, too few for more than a question or two at once.
 
 ### Route A: everything in a dev account
 
@@ -266,14 +276,18 @@ Small example use cases, at least one per runtime, answer from sample documents:
 
 ### Removing a deployment
 
-`cdk destroy` keeps the buckets, tables and user pool so no data is lost by accident. To remove everything, so you can redeploy from scratch or stop paying for an idle environment:
+`cdk destroy` keeps the buckets, tables and user pool so no data is lost by accident. To remove everything, so you can redeploy from scratch or stop paying for an idle environment, run the script without `--delete` first: it only lists what it would delete. With `--delete`, it deletes it, after you type the account ID:
 
 ```bash
-python src/scripts/teardown_environment.py ${ENV}            # dry run: lists what would be deleted
-python src/scripts/teardown_environment.py ${ENV} --delete   # deletes, after you type the account ID
+python src/scripts/teardown_environment.py ${ENV}
+python src/scripts/teardown_environment.py ${ENV} --delete
 ```
 
 What it deletes and keeps: [Removing a deployment](docs/guides/deployment.md#removing-a-deployment). If it stalls or leaves the security group behind: [Teardown and Network Clean-up Failures](docs/runbooks/teardown-failures.md).
+
+### Next
+
+With it deployed, the [documentation table](#-documentation) above says where to go to use it, operate it and build on it.
 
 ---
 
@@ -288,7 +302,10 @@ The code is under `src/`: CDK infrastructure in `src/infra/`, one folder per Lam
 genai-platform-accelerator/
 │
 ├── .claude/skills/                  ← Claude Code skills (see below)
-├── .github/workflows/               ← PR title check + release-please (automated releases)
+├── .github/
+│   ├── ISSUE_TEMPLATE/              ← Issue forms for bugs and documentation problems; questions go to Discussions
+│   └── workflows/                   ← PR title check + release-please (automated releases)
+├── CHANGELOG.md                     ← Every release and what changed in it, generated by release-please
 ├── CLAUDE.md                        ← Claude Code reads this automatically
 ├── CONTRIBUTING.md                  ← Branching, commits, releases, verification gate, PR process, comment standard
 ├── docs/                            ← README.md is the documentation map
@@ -308,6 +325,8 @@ genai-platform-accelerator/
 │   ├── guides/                      ← How to deploy, build use cases, connect MCP servers, run, and test; README.md lists them
 │   └── runbooks/                    ← What to do when something goes wrong in operation; README.md lists them
 │
+├── LICENSE                          ← Apache License 2.0
+├── SECURITY.md                      ← How to report a vulnerability privately
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
 └── src/                             ← All source code lives here
@@ -318,12 +337,12 @@ genai-platform-accelerator/
     │   ├── shared/                  ← Sign-in and config code both example UIs use
     │   └── use-case-chat/           ← Example React chat UI (not production — shows how to call /query, including async answers, and /sessions for past conversations)
     │
-    ├── infra/                       ← CDK TypeScript — 6 stacks
+    ├── infra/                       ← CDK TypeScript — 5 platform stacks and 3 optional example stacks
     │   ├── bin/app.ts               ← Stack wiring and deploy order
     │   ├── config/env.example.json  ← Copy to env.dev.json, never commit
     │   ├── lib/
     │   │   ├── config.ts            ← TypeScript types for all config
-    │   │   ├── constructs/          ← SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline
+    │   │   ├── constructs/          ← Use case constructs (SimpleRagUseCase, StrandsUseCase, ManagedAgentUseCase, MultiAgentPipeline), AcceleratorFunction, AcceleratorPrompt, SeedDocuments, ExampleGatewayTool
     │   │   └── stacks/
     │   │       ├── example-frontends.ts ← The example frontends' own Cognito app client, in cognito mode (skip for prod)
     │   │       ├── example-tools.ts ← Example AgentCore Gateway and mock MCP server, for agentcoreGatewayId and mcpServers in dev and test (skip for prod)
@@ -364,6 +383,7 @@ genai-platform-accelerator/
         ├── hitl-review-api/         ← Human reviewer REST API
         ├── inbound-rag/             ← kNN retrieval (OpenSearch Serverless, S3 Vectors, or Bedrock KB filtered by use case)
         ├── ingestion/               ← S3-triggered chunking + embedding + indexing (or Bedrock KB metadata + sync)
+        ├── knowledge-index/         ← Moves a use case's documents when its index changes; reports indexes no use case uses, daily
         ├── llm-judge/               ← Response validation (Claude Haiku); optional BKB independent grounding
         ├── model-lifecycle/         ← Daily check that no Bedrock model in use is being retired; emails the alert topic
         ├── oidc-authorizer/         ← JWT authorizer: REST API for OIDC, WebSocket $connect for Cognito and OIDC
@@ -380,10 +400,9 @@ genai-platform-accelerator/
         ├── shared/src/utils.py      ← THE key file — Logger, Tracer, Metrics,
         │                               invoke_model, ConversationStore, CostEnforcer
         ├── use-case-deletion/       ← Deletes a deregistered use case and its data for good, in the background, for administrators
-        ├── knowledge-index/         ← Moves a use case's documents when its index changes; reports indexes no use case uses, daily
         ├── use-case-registry/       ← CRUD API for registered use cases
-        ├── use-cases/research-assistant/ ← Deployed Strands agent example (<appName>-strands-research-assistant Lambda)
-        ├── use-cases/airline-tools/  ← The airline example's tools: flight status, and the user's own bookings, travellers, seats, new bookings and cancellations (<appName>-example-tool-* Lambdas on the example Gateway)
+        ├── use-cases/airline-tools/     ← The airline example's tools: flight status, and the user's own bookings, travellers, seats, new bookings and cancellations (<appName>-example-tool-* Lambdas on the example Gateway)
+        ├── use-cases/research-assistant/← Deployed Strands agent example (<appName>-strands-research-assistant Lambda)
         ├── ws-handler/              ← WebSocket $connect / $disconnect
         └── conftest.py / pytest.ini
 ```
@@ -398,13 +417,37 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 | Skill | What it does |
 |---|---|
-| `/add-use-case` | Picks the runtime and builds the registry JSON, `curl` and S3 upload commands |
 | `/add-lambda` | Scaffolds a Lambda following the project's conventions, with its test file |
-| `/add-runtime` | Scaffolds a new runtime adapter (LangGraph, CrewAI) alongside the existing three |
-| `/deploy` | Pre-flight checks, then the deploy commands in stack order and system tests |
-| `/write-test` | Writes unit tests for a Lambda handler |
-| `/explain` | Explains a file, concept or request flow |
+| `/add-runtime` | Scaffolds a new runtime adapter (LangGraph, CrewAI) alongside the existing four |
+| `/add-use-case` | Picks the runtime and builds the registry JSON, `curl` and S3 upload commands |
 | `/debug-request` | Traces a `requestId` through logs, DynamoDB and X-Ray |
-| `/troubleshoot-ingestion` | Finds why a document isn't appearing in RAG results |
-| `/test-prompt` | Tests a Bedrock Prompt Management prompt version before it goes live |
+| `/deploy` | Pre-flight checks, then the deploy commands in stack order and system tests |
+| `/explain` | Explains a file, concept or request flow |
 | `/golden-dataset` | Builds an evaluation dataset and runs an evaluation |
+| `/test-prompt` | Tests a Bedrock Prompt Management prompt version before it goes live |
+| `/troubleshoot-ingestion` | Finds why a document isn't appearing in RAG results |
+| `/write-test` | Writes unit tests for a Lambda handler |
+
+---
+
+## 🚦 Status and feedback
+
+The accelerator is an open-source starting point, not a finished product, and it's still before version 1.0: settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed and tested end to end in a dev account, with the [system tests](docs/guides/testing.md#system-tests) passing on each change, but not yet run in production. The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
+
+Feedback is very welcome, all on GitHub:
+
+- **Bugs and documentation problems:** open an [issue](../../issues/new/choose); the forms ask for what's needed to reproduce it.
+- **Questions, ideas and how it went for you:** start a [discussion](../../discussions). Whether Getting started worked, in which Region and network mode, and what was confusing, helps most.
+- **Security vulnerabilities:** report them privately, as [SECURITY.md](SECURITY.md) explains, never in an issue.
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers branching, commit messages, the verification gate every push runs, and pull requests, including contributing from a fork. For anything larger than a fix, open an issue or a discussion first, so the approach can be agreed before you build it.
+
+---
+
+## 📄 Licence
+
+Licensed under the [Apache License 2.0](LICENSE). You can use, change and redistribute it, including commercially, under the terms of the licence.

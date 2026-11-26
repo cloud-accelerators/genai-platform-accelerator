@@ -52,8 +52,7 @@ It reads your config and sets `ENV`, `REGION` (the config's `region`, or your AW
 **CDK bootstrap.** CDK keeps what it uploads, the Lambda packages, the templates and the Strands image, in a bucket and an image repository it creates once per account and Region:
 
 ```bash
-cd src/infra
-npx cdk bootstrap aws://${ACCOUNT}/${REGION}
+(cd src/infra && npx cdk bootstrap aws://${ACCOUNT}/${REGION})
 ```
 
 #### API Gateway CloudWatch Logs role
@@ -80,6 +79,16 @@ The role is global, but the setting is per Region, so run `update-account` for e
 #### Bedrock model access
 
 Claude models need Anthropic's one-time use-case form, and an admin with AWS Marketplace permissions must make the first call. See [Bedrock Model Access](../runbooks/bedrock-model-access.md#first-time-model-access).
+
+#### Lambda concurrency quota
+
+Each question keeps several Lambdas running at once: the router, the runtime, retrieval and the judge, and for agents and pipelines the Step Functions tasks too. Most accounts can run 1,000 Lambda invocations at once, but a new account can be limited to as few as 10. The deploy still works with 10, but a few questions at the same time are throttled: the API returns `500`, and agent and pipeline requests can fail after their retries. Check the account's limit:
+
+```bash
+aws service-quotas get-service-quota --region ${REGION} --service-code lambda --quota-code L-B99A9384 --query Quota.Value
+```
+
+If it's below 1,000, request an increase in the Service Quotas console (AWS Lambda, Concurrent executions) before running the system tests, which ask several questions at once. Increases for new accounts can take a day or two. The [design envelope](../design-envelope.md#from-users-to-load) says how much a given load needs.
 
 ---
 

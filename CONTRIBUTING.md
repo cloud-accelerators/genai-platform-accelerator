@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing. This document covers branching, commit format, the verification gate, and the PR process.
 
+**Before you start:** for a bug, a documentation problem or a small fix, open an [issue](../../issues/new/choose) or go straight to a pull request. For anything larger, such as a new runtime, a new setting or a change to how a stack works, start a [discussion](../../discussions) or an issue first, so the approach can be agreed before you build it. Report security vulnerabilities privately, as [SECURITY.md](SECURITY.md) explains, never in an issue or pull request.
+
 ---
 
 ## One-time setup
