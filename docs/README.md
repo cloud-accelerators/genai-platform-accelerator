@@ -1,33 +1,44 @@
 # Documentation
 
-Everything about the GenAI Platform Accelerator beyond the [README](../README.md), grouped by what you're doing. Each folder has its own introduction: [architecture](architecture/README.md), [guides](guides/README.md), [runbooks](runbooks/README.md) and [examples](examples/README.md).
+Everything about the GenAI Platform Accelerator beyond the [README](../README.md), grouped in the order you're likely to need it: understanding it, deploying and testing it, using it, operating it, building on it, seeing what's built, and contributing. Each folder has its own introduction: [architecture](architecture/README.md), [guides](guides/README.md), [runbooks](runbooks/README.md) and [examples](examples/README.md).
 
-**Deciding whether it fits**
-- [Architecture](architecture/README.md): overview, [request flows](architecture/request-flows.md), [data flows](architecture/data-flows.md), [AgentCore features](architecture/agentcore.md) and the [decision records (ADRs)](architecture/adr/README.md)
+**Understanding it, and whether it fits**
+- [Architecture](architecture/README.md): overview, [request flows](architecture/request-flows.md), [data flows](architecture/data-flows.md) and [AgentCore features](architecture/agentcore.md)
 - [Design Envelope](design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
-- [Requirements](requirements.md): what's built and what's planned, with priorities and a permanent ID for each requirement, and a [glossary](requirements.md#glossary) of the terms used
 - [Running costs](running-costs.md): rough monthly costs for dev and small production
 - [Security](security.md): built-in controls, what your Landing Zone provides, secrets, audit records, gaps and regulated data
+- [Glossary](requirements.md#glossary): the terms the docs use, such as RAG, semantic cache and LLM-as-Judge
 
-**Deploying it**
-- [Getting started](../README.md#-getting-started), in the README: the steps in order
+**Deploying and testing it**
+- [Getting started](../README.md#-getting-started), in the README: the steps in order, on either route
+- [Deployment guide](guides/deployment.md): what to set up first, what `cdk deploy` does for you, the first deploy and what to do after it, your users, updating, cleaning up and removing a deployment
 - [Configuration reference](configuration.md): every `env.dev.json` field, with network, auth and vector store options compared
-- [Deployment guide](guides/deployment.md): what to set up first, what `cdk deploy` does for you, the first deploy and what to do after it, updating, cleaning up and removing a deployment
+- [Testing guide](guides/testing.md): unit, system and load tests, and what a change needs
+
+**Using it, and trying the examples**
+- [API reference](api-reference.md): every endpoint's request and response, async answers, conversations, human review, and every field a use case can have
+- [Example use cases](examples/README.md): at least one per runtime, answering from sample HR, IT service desk, travel and expenses, and airline documents, with [the airline example](examples/airline-assistant.md) and [the example tools](examples/example-tools.md), a Gateway and a mock MCP server
+- [Example frontends](guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
+
+**Operating it**
+- [Alarms and metrics](guides/alarms-and-metrics.md): every alarm, the metric and dimensions it watches, the other alert emails and the dashboard
+- [Runbooks](runbooks/README.md): what to do when something goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns
+- [Managing users](runbooks/managing-users.md): adding, resetting and removing users, roles, and what an erasure request deletes
 
 **Building on it**
-- [API reference](api-reference.md): every endpoint's request and response, async answers, conversations, human review, and every field a use case can have
 - [Choosing a runtime](guides/choosing-a-runtime.md): `simple-rag`, `strands`, `managed-agent` and `pipeline` compared, and when to use each
 - [Building use cases](guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
 - [Connecting an MCP server](guides/connecting-an-mcp-server.md): what the platform expects of an MCP server, designing its tools, keeping its key in Secrets Manager and giving it to agents
 - [Intelligent prompt routing](guides/intelligent-prompt-routing.md): defining prompt routers and choosing one per use case
-- [Example use cases](examples/README.md): at least one per runtime, answering from sample HR, IT service desk, travel and expenses, and airline documents; with [the airline example](examples/airline-assistant.md) and [the example tools](examples/example-tools.md), a Gateway and a mock MCP server
-- [Example frontends](guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
-
-**Running it**
-- [Alarms and metrics](guides/alarms-and-metrics.md): every alarm, the metric and dimensions it watches, and the other alert emails
-- [Runbooks](runbooks/README.md): what to do when something goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns, and managing users
-
-**Changing it**
-- [CONTRIBUTING.md](../CONTRIBUTING.md): branching, commits, the verification gate and pull requests
-- [Testing guide](guides/testing.md): unit, system and load tests, and what a change needs
 - [Claude Code skills](../README.md#-claude-code-skills), in the README: the repository's skills for common tasks
+
+**What's built, and what's planned**
+- [Requirements](requirements.md): what's built and what's planned, with priorities and a permanent ID for each requirement
+- [Changelog](../CHANGELOG.md): every release and what changed in it
+- [Decision records (ADRs)](architecture/adr/README.md): why it's built the way it is, and the designs agreed but not built yet
+
+**Contributing and feedback**
+- [Status and feedback](../README.md#-status-and-feedback), in the README: how mature it is, and where to report bugs, ask questions and share how it went
+- [CONTRIBUTING.md](../CONTRIBUTING.md): branching, commits, the verification gate and pull requests
+- [SECURITY.md](../SECURITY.md): reporting a vulnerability privately
+- [Licence](../LICENSE): Apache License 2.0

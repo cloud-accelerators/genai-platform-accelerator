@@ -1,12 +1,13 @@
 # Guides
 
-How to deploy the platform, build on it, run it and test it. Each guide explains one task from start to finish. For what to do when something goes wrong, see the [runbooks](../runbooks/README.md); for every setting, the [configuration reference](../configuration.md); for every endpoint, the [API reference](../api-reference.md).
+How to deploy and test the platform, build on it and run it. Each guide explains one task from start to finish. For what to do when something goes wrong, see the [runbooks](../runbooks/README.md); for every setting, the [configuration reference](../configuration.md); for every endpoint, the [API reference](../api-reference.md).
 
-**Deploying the platform**
+**Deploying and testing the platform**
 
 | Guide | Read it when |
 |---|---|
 | [Deploying the Accelerator](deployment.md) | Deploying for the first time, updating a deployment, or cleaning up or removing one. The README's [Getting started](../../README.md#-getting-started) is the short version |
+| [Testing](testing.md) | Running the unit, system or load tests, or working out what tests a change needs |
 
 **Building use cases**
 
@@ -24,8 +25,3 @@ How to deploy the platform, build on it, run it and test it. Each guide explains
 |---|---|
 | [Alarms and Metrics](alarms-and-metrics.md) | An alarm email arrives, or you want to know what's watched, which metrics each alarm uses, and what's on the dashboard |
 
-**Changing the platform**
-
-| Guide | Read it when |
-|---|---|
-| [Testing](testing.md) | Running the unit, system or load tests, or working out what tests a change needs |
