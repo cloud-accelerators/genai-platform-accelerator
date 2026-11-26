@@ -177,7 +177,9 @@ Deploying the stack again later registers them and uploads their documents again
 
 ## Register them by hand instead
 
-If you'd rather not deploy the UseCases stack, you can register four of the examples through the API. That's useful for seeing exactly what a registration holds. Don't do both: the stack and the API register the same IDs. Only administrators can register use cases, so set up your shell as in [from the command line](#from-the-command-line), with `TOKEN` for a user in an administrator group.
+If you'd rather not deploy the UseCases stack, you can register four of the examples through the API. That's useful for seeing exactly what a registration holds. Don't do both: the stack and the API register the same IDs.
+
+**Who you sign in as.** Registering a use case needs a user in an administrator group, `admins` by default. Asking one needs any signed-in user its `allowedGroups` lets in, and these examples let in every signed-in user (`["*"]`). The test user from [from the command line](#from-the-command-line) is in `admins`, so it can do both: do steps 1 to 3 there and you're ready. To ask as an ordinary user instead, add yourself as a user in no group and sign in to the chat app; to make someone an administrator, add them to `admins` ([adding a user](../runbooks/managing-users.md#add-a-user), [roles](../runbooks/managing-users.md#roles-administrators-and-reviewers)).
 
 Register `hr-assistant`, with its prompt inline rather than in Prompt Management, and upload its document:
 
