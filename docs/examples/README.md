@@ -55,8 +55,8 @@ The documents are in [`sample-documents/`](sample-documents/). The stack uploads
 | `airline-policy.txt` | `documents/airline-assistant/` | `airline-assistant` and `airline-assistant-managed` |
 | `expenses-policy.txt` | `documents/expenses-assistant/` | `expenses-assistant` |
 | `hr-policy.txt` | `documents/hr-assistant/` | `hr-assistant`, `hr-policy-agent`, `hr-quick-answers`, and the pipeline's first step |
-| `it-service-desk.txt` | `documents/it-service-desk/` | `it-service-desk` |
 | `hr-policy.txt` | `documents/research-assistant/` | `research-assistant` |
+| `it-service-desk.txt` | `documents/it-service-desk/` | `it-service-desk` |
 
 `general-assistant` and `hr-summarizer` use no documents. A folder gets its document only when its use case is registered.
 
