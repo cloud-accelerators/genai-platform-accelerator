@@ -621,12 +621,15 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
               })),
             ],
             // Other countries' passport numbers, which have no type of their
-            // own: "passport" with six to nine digits soon after it. A
-            // passport's last three, as the tools show it, doesn't match
+            // own: "passport" with six to nine digits soon after it, after a
+            // space or other separator, or a three-letter country code such as
+            // GBR. A passport's last three, as the tools show it, doesn't match,
+            // and nor does a booking reference such as EX138377: the answer that
+            // books one often mentions adding passport details at check-in
             RegexesConfig: [{
               Name: "passport-number",
               Description: "A passport number given with the word passport",
-              Pattern: "[Pp]assport[^0-9]{0,30}[0-9]{6,9}",
+              Pattern: "[Pp]assport[^0-9]{0,30}(?:[^0-9A-Za-z]|[A-Za-z]{3})[0-9]{6,9}",
               Action: "BLOCK",
             }],
           },
