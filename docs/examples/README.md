@@ -133,7 +133,14 @@ The airline assistants are the fullest example: a customer assistant for a made-
 
 ## Remove them
 
-Deleting the stack removes `research-assistant`'s Lambda, the HR prompt, the airline tools and their tables, and the use cases' registry records. The documents, indexes and the history the requests created stay. The system tests' clean-up script removes them: without `--delete` it only lists what it found.
+Deleting the stack deregisters every example: it deletes their registry records, so they're gone from the chat app, the admin console and the API. It also deletes what it created for particular examples:
+
+- `research-assistant`'s agent Lambda, since it's the only example with code of its own
+- `hr-assistant`'s prompt in Bedrock Prompt Management
+- the airline assistants' tools on the Gateway, their bookings and travellers tables, and their guardrail
+- the stack's log groups, unless `retainLogsOnDelete` is `true`
+
+What the examples left behind in the platform stays: their documents and indexes, conversations, audit records, reviews and cached answers. The clean-up script deletes those for the use cases you name. It was written for the system tests, but works for any use case. Without `--delete` it only lists what it found:
 
 ```bash
 (cd src/infra && npx cdk destroy ${STACK}UseCases-${ENV} --context env=${ENV})
