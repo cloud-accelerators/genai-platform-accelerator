@@ -15,8 +15,12 @@ import {
   MultiAgentPipeline,
   ManagedAgentUseCase,
   ExampleGatewayTool,
+  SeedDocuments,
 } from "../constructs";
 import { resourceNames } from "../names";
+
+/** The sample documents the examples answer from, relative to `src/infra`. */
+const SAMPLE_DOCUMENTS = "../../docs/examples/sample-documents";
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -47,6 +51,17 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     const powertoolsLayer = lambda.LayerVersion.fromLayerVersionArn(
       this, "PowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
     );
+
+    // Uploads a sample document to a use case's folder when the stack is deployed,
+    // for ingestion to index. Other files in the folder are never deleted, and
+    // deleting the stack leaves the documents in place (SeedDocuments).
+    const sampleDocument = (id: string, useCaseId: string, file: string) =>
+      new SeedDocuments(this, id, {
+        knowledgeBucket: fo.knowledgeBucket,
+        useCaseId,
+        path:  SAMPLE_DOCUMENTS,
+        files: [file],
+      });
 
     // ─────────────────────────────────────────────────────────────────────────
     // Prompt Management — CDK-managed versioned prompts
@@ -81,11 +96,11 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
     // Example 1 — HR Policy Assistant (simple-rag)
     //
     // Documents are uploaded to S3, chunked and embedded by the ingestion
-    // Lambda, and stored in the Accelerator vector store (OpenSearch or S3 Vectors).
-    // The model is constrained to answer only from those documents.
-    //
-    // To seed documents at deploy time, uncomment seedDocumentsPath and point
-    // it at a local directory containing PDFs or DOCX files.
+    // Lambda, and stored in the Accelerator vector store (OpenSearch Serverless or S3 Vectors).
+    // The model is constrained to answer only from those documents. The sample
+    // HR policy is uploaded below; hr-policy-agent and hr-quick-answers search
+    // the same index. For a folder of documents of your own, set
+    // seedDocumentsPath to a local directory of PDF, Word or text files.
     // ─────────────────────────────────────────────────────────────────────────
     new SimpleRagUseCase(this, "HrAssistant", {
       useCaseId:   "hr-assistant",
@@ -111,11 +126,10 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       judgeConfidenceThreshold: 4,
       enableSemanticCache:      true,
 
-      // seedDocumentsPath: "../seed-docs/hr-assistant",
-
       registryTable:   fo.useCaseRegistryTable,
       knowledgeBucket: fo.knowledgeBucket,
     });
+    sampleDocument("HrAssistantDocuments", "hr-assistant", "hr-policy.txt");
 
     // ─────────────────────────────────────────────────────────────────────────
     // Example 2 — Research Assistant (strands)
@@ -154,6 +168,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
       securityGroup:    fo.lambdaSg,
       sharedEnv:        oo.sharedEnv,
     });
+    sampleDocument("ResearchAssistantDocuments", "research-assistant", "hr-policy.txt");
 
     // ─────────────────────────────────────────────────────────────────────────
     // Example 3 — HR Summary Formatter (simple-rag, pipeline step 2)
@@ -360,6 +375,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         allowedTools: props.config.agentcoreGatewayId ? ["gateway:office-hours"] : [],
         registryTable: fo.useCaseRegistryTable,
       });
+      sampleDocument("ItServiceDeskDocuments", "it-service-desk", "it-service-desk.txt");
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -399,6 +415,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         registryTable: fo.useCaseRegistryTable,
         sharedEnv:     oo.sharedEnv,
       });
+      sampleDocument("ExpensesAssistantDocuments", "expenses-assistant", "expenses-policy.txt");
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -665,6 +682,8 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         systemPrompt: airlinePrompt("Search the knowledge base"),
         sharedEnv:    oo.sharedEnv,
       });
+      // Both assistants search this one folder's index
+      sampleDocument("AirlineAssistantDocuments", "airline-assistant", "airline-policy.txt");
       // The same assistant on the AgentCore Harness, sharing its documents and tools
       if (managedAgentSettings(props.config).enabled) {
         new ManagedAgentUseCase(this, "AirlineAssistantManaged", {

@@ -380,3 +380,34 @@ describe('HR Quick Answers (simple-rag on a prompt router)', () => {
       .toBe(false);
   });
 });
+
+describe('Sample documents', () => {
+  // The folders the stack uploads a sample document to, and which one
+  const uploads = (t: Template) => Object.values(t.findResources('Custom::CDKBucketDeployment'))
+    .map((r: any) => r.Properties.DestinationBucketKeyPrefix).sort();
+  const everything = { ...mockConfig, agentcoreGatewayId: 'accelerator-example-gateway-abcde12345',
+    mcpServers: [{ name: 'expenses-rates', url: 'https://abc.lambda-url.eu-west-1.on.aws/',
+      headers: { 'x-api-key': { secret: 'k' } } }] };
+
+  it('uploads one to the folder of each example that searches its own documents', () => {
+    expect(uploads(build(everything))).toEqual([
+      'documents/airline-assistant/', 'documents/expenses-assistant/', 'documents/hr-assistant/',
+      'documents/it-service-desk/', 'documents/research-assistant/',
+    ]);
+  });
+
+  it('uploads only for the examples the deployment registers', () => {
+    expect(uploads(build())).toEqual([
+      'documents/hr-assistant/', 'documents/it-service-desk/', 'documents/research-assistant/',
+    ]);
+    expect(uploads(build({ ...everything, managedAgentRuntime: false } as typeof mockConfig)))
+      .not.toContain('documents/it-service-desk/');
+  });
+
+  it('never deletes files uploaded some other way, and leaves the documents when the stack is deleted', () => {
+    for (const upload of Object.values(build(everything).findResources('Custom::CDKBucketDeployment')) as any[]) {
+      expect(upload.Properties.Prune).toBe(false);
+      expect(upload.Properties.RetainOnDelete).toBe(true);
+    }
+  });
+});
