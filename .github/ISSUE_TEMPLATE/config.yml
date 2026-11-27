@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Question, idea or how it went for you
-    url: https://github.com/porteri101/genai-platform-accelerator/discussions
+    url: https://github.com/cloud-accelerators/genai-platform-accelerator/discussions
     about: Ask a question, suggest a feature or tell us how deploying it went, in Discussions.
   - name: Security vulnerability
-    url: https://github.com/porteri101/genai-platform-accelerator/security/advisories/new
+    url: https://github.com/cloud-accelerators/genai-platform-accelerator/security/advisories/new
     about: Report it privately, never in an issue. See SECURITY.md.
