@@ -200,7 +200,8 @@ POST /query?useCaseId=policy-assistant
 - An issue links to its requirement by ID (`FR-n: …` title, Requirement work form) and never copies its wording or criteria
 - A PR description follows `.github/pull_request_template.md`: `Closes #n` (or `No issue:` and why), and the PR that delivers work ticks its criteria and updates the status in the same change
 - A new requirement gets its row by a PR to `docs/requirements.md` before any issue tracks it; a dropped one moves to Explicitly Out of Scope and its issue closes as not planned
-- `gh` isn't available: give issue and PR text to paste, never claim an issue exists or is closed without being told
+- Use `gh` only for issues, sub-issues, labels, milestones and the Roadmap project, never for PRs, merges, releases or repo settings unless the maintainer says so for that task. PRs are opened by hand from the title and description you give
+- Read the order of work from the Roadmap project (`gh project item-list 3 --owner cloud-accelerators`) and check an issue's state with `gh` rather than assuming it
 
 ### README.md
 - Keep `README.md` in sync with any changes that affect the product name, description, project structure, or Getting Started steps
