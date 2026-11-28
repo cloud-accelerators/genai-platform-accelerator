@@ -302,7 +302,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 
 ## Requirements and issues
 
-**One rule:** [`docs/requirements.md`](docs/requirements.md) says *what* the platform must do and *how far* each requirement is built. GitHub Issues and the organisation's [Roadmap project](https://github.com/orgs/cloud-accelerators/projects) say *who* is doing *what next*, and hold the discussion. An issue links to its requirement by ID and never restates its wording, so the two can't drift apart. The order of work lives only in the Project. The spec doesn't record it.
+**One rule:** [`docs/requirements.md`](docs/requirements.md) says *what* the platform must do and *how far* each requirement is built. GitHub Issues and the organisation's [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3) say *who* is doing *what next*, and hold the discussion. An issue links to its requirement by ID and never restates its wording, so the two can't drift apart. The order of work lives only in the Project. The spec doesn't record it.
 
 **How work moves:**
 
