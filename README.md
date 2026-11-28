@@ -69,7 +69,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 | Use it, and try the examples | The [API reference](docs/api-reference.md), the [example use cases](docs/examples/README.md) and the [example frontends](docs/guides/example-frontends.md) |
 | Operate it | [Alarms and metrics](docs/guides/alarms-and-metrics.md), the [runbooks](docs/runbooks/README.md) and [managing users](docs/runbooks/managing-users.md) |
 | Build on it | [Choosing a runtime](docs/guides/choosing-a-runtime.md), [Building use cases](docs/guides/building-use-cases.md) and the [configuration reference](docs/configuration.md) |
-| See what's built and what's planned | The [requirements](docs/requirements.md), the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects), the [changelog](CHANGELOG.md) and the [decision records](docs/architecture/adr/README.md) |
+| See what's built and what's planned | The [requirements](docs/requirements.md), the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3), the [changelog](CHANGELOG.md) and the [decision records](docs/architecture/adr/README.md) |
 | Contribute, report a bug or give feedback | [Status and feedback](#-status-and-feedback), [Contributing](#-contributing) and [SECURITY.md](SECURITY.md) for vulnerabilities |
 
 The [documentation map](docs/README.md) lists every document, and each folder in [`docs/`](docs/) has its own introduction.
