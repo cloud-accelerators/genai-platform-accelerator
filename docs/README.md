@@ -34,6 +34,7 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 
 **What's built, and what's planned**
 - [Requirements](requirements.md): what's built and what's planned, with priorities and a permanent ID for each requirement
+- [Roadmap project](https://github.com/orgs/cloud-accelerators/projects): the open work, in order, with an issue for each piece linked to its requirement
 - [Changelog](../CHANGELOG.md): every release and what changed in it
 - [Decision records (ADRs)](architecture/adr/README.md): why it's built the way it is, and the designs agreed but not built yet
 
