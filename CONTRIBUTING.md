@@ -273,7 +273,7 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 
 1. **Open a PR** from your branch (or your fork's branch) into `main`. To test against AWS first, deploy your branch to the dev account (see [Deploying](#deploying))
 2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](#releases)); the `pr-title` check enforces the format. If it fails, edit the title on the PR page and the check re-runs by itself, with no new commit needed. While the repository is private, a failed check doesn't disable the merge button, so don't merge until it passes
-3. **PR description** must include:
+3. **PR description** starts from the template GitHub fills in (`.github/pull_request_template.md`). It says which issue the PR closes (`Closes #n`, or `No issue:` and the reason), and ticks the box once `docs/requirements.md` is up to date (see [Requirements and issues](#requirements-and-issues)). It must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
    - `## Why` — motivation, tied to an ADR or architecture decision where applicable
    - `## Validation` — exact commands run and their actual results (e.g. test counts, pass/fail), not just "tests pass". For a change in what a deployment does, include the [system tests](docs/guides/testing.md#system-tests) run on dev and their result
@@ -297,6 +297,39 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 ## Risks / manual checks
 <New dependencies, anything deliberately not wired up yet, manual verification steps>
 ```
+
+---
+
+## Requirements and issues
+
+**One rule:** [`docs/requirements.md`](docs/requirements.md) says *what* the platform must do and *how far* each requirement is built. GitHub Issues and the organisation's [Roadmap project](https://github.com/orgs/cloud-accelerators/projects) say *who* is doing *what next*, and hold the discussion. An issue links to its requirement by ID and never restates its wording, so the two can't drift apart. The order of work lives only in the Project. The spec doesn't record it.
+
+**How work moves:**
+
+| Step | Where |
+|---|---|
+| An idea or a feature request | A [discussion](../../discussions) in Ideas |
+| Agreed, and not in the spec yet | A maintainer's PR adds its row to `docs/requirements.md`, with the next free ID and its acceptance criteria |
+| Work starts on it | A **Requirement work** issue titled `FR-n: …`, one for each piece of work a single PR delivers, added to the Roadmap project |
+| The work is delivered | The PR says `Closes #n` *and* ticks the criteria and updates the status in `docs/requirements.md`, in the same PR |
+| Dropped | Its row moves to *Explicitly Out of Scope* in the spec, and the issue is closed as *not planned* |
+| A bug shows a ticked criterion isn't met | The criterion is unticked (the status goes back to Partial) and a bug issue is opened |
+
+A PR that changes no requirement, such as a typo fix, a test or a dependency bump, needs no issue. It says `No issue:` and why.
+
+**Labels:**
+
+| Label | Meaning |
+|---|---|
+| `requirement` | Work on a requirement in the spec (set by the Requirement work form) |
+| `no-spec-change` | Closing this issue doesn't change the spec, such as research or a spike |
+| `untested-path` | A built option that isn't system-tested yet; reports and help with these are especially welcome |
+| `area: infra`, `area: runtimes`, `area: knowledge`, `area: quality`, `area: security`, `area: observability`, `area: frontends`, `area: ci` | The part of the platform it touches |
+| `bug`, `documentation`, `help wanted`, `good first issue` | GitHub's usual meanings |
+
+Priority, size and phase are fields on the Roadmap project, not labels.
+
+**Who changes the spec:** only maintainers edit `docs/requirements.md`. [`.github/CODEOWNERS`](.github/CODEOWNERS) asks them to review any PR that touches it. A contributor who thinks a requirement is wrong or missing says so in a discussion or on the issue.
 
 ---
 
@@ -420,7 +453,7 @@ These must happen in the **same commit** as the code change, never after:
 | New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in the README's project structure and in `CLAUDE.md` |
 | New CDK stack or stack renamed | README Getting Started deploy steps |
 | Workflow or convention changed | `CONTRIBUTING.md` |
-| A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md` |
+| A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md`, and `Closes #n` for its issue in the PR description |
 | What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
 | A bug found on a deployment fixed | A test that would have caught it |
 | A requirement added, removed or reprioritised, or a new ADR | The requirement's row in `docs/requirements.md`, with its acceptance criteria |

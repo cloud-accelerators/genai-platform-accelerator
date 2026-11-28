@@ -1,5 +1,6 @@
 name: Bug report
 description: Something in the platform doesn't work as the docs say it should.
+type: Bug
 labels: ["bug"]
 body:
   - type: markdown

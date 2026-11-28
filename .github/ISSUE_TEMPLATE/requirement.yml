@@ -1,0 +1,40 @@
+name: Requirement work
+description: For maintainers. A piece of open work on a requirement in docs/requirements.md. To suggest a new feature, start a discussion instead.
+title: "FR-n: "
+type: Task
+labels: ["requirement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        docs/requirements.md says what the platform must do and how far each requirement is built. This issue covers who's doing the work, when, and the discussion. Link to the requirement, but don't copy its wording here, so the two can't drift apart. A requirement that isn't in the spec yet gets its row by a pull request to docs/requirements.md first.
+  - type: input
+    id: requirement
+    attributes:
+      label: Tracks
+      description: The requirement's ID, such as FR-42 or NFR-5. Put it in the title too.
+      placeholder: FR-42
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria covered
+      description: The unticked (☐) criteria this work meets, by their first few words. The full wording stays in the spec.
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: Approach
+      description: Optional. How you plan to build it, decisions already taken, and anything it depends on.
+  - type: dropdown
+    id: dev
+    attributes:
+      label: Checked on a deployment
+      description: Whether the pull request needs a deploy to dev and system tests before it's merged.
+      options:
+        - Yes, deployed to dev and system-tested
+        - No, docs, tests or CI only
+    validations:
+      required: true

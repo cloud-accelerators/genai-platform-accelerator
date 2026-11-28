@@ -6,6 +6,8 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 
 **Order.** Rows in every table are in ID order, so a new requirement is the last row of its phase's table. A change of priority doesn't move a row. [2. Phasing & Priorities](#2-phasing--priorities) says what comes first.
 
+**Open work.** This document says what each requirement is and how far it's built. Who's working on what, and in what order, is in GitHub Issues and the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects). Each issue links to its requirement by ID and doesn't restate it. [Requirements and issues](../CONTRIBUTING.md#requirements-and-issues) explains how the two are kept in step.
+
 ## Glossary
 
 Each term is explained in plain English. Where the requirements use a technical name for it, that name is in brackets.
