@@ -95,7 +95,7 @@ src/
   eval/                            Golden dataset for RAGAS evaluation
 
 src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
-docs/requirements.md               Requirements spec — what's built, what's still to do (FR-n / NFR-n IDs)
+docs/requirements.md               Requirements spec — what's built, what's still to do (FR-n / NFR-n IDs); open work and its order are GitHub issues + the Roadmap project
 docs/architecture/adr/             ADRs 001–025 (see docs/architecture/adr/)
 docs/architecture/                 Architecture overview, request and data flows (Mermaid), and draw.io diagrams (accelerator-layers.drawio.svg, shown in the README; accelerator-architecture.drawio.svg, shown in the architecture overview)
 ```
@@ -194,6 +194,13 @@ POST /query?useCaseId=policy-assistant
 - Run a single Lambda's tests: `cd src/services && pytest runtime-router/tests/`
 - Developer script tests live in `src/scripts/tests/`; run them from the repo root with `pytest src/scripts/tests`
 - System tests run against a deployed environment and live in `src/tests/system/`, one folder per area (`api/`, `runtimes/`, `knowledge/`, `checks/`, `operations/`, `network/`, `use_cases/`), with shared setup in `src/tests/conftest.py`; run with `pytest src/tests/system --env dev -v -rs`. Optional load tests live apart in `src/tests/load/` (`-m costly`). Every question counts against the test user's daily token budget. A change in what a deployment does adds or updates one, and a bug found on a deployment gets one; see `docs/guides/testing.md` for naming and fixtures
+
+### Requirements and issues
+- Follow "Requirements and issues" in `CONTRIBUTING.md`: `docs/requirements.md` owns what each requirement is and its status; GitHub issues and the org's Roadmap project own who, what next and the order of work
+- An issue links to its requirement by ID (`FR-n: …` title, Requirement work form) and never copies its wording or criteria
+- A PR description follows `.github/pull_request_template.md`: `Closes #n` (or `No issue:` and why), and the PR that delivers work ticks its criteria and updates the status in the same change
+- A new requirement gets its row by a PR to `docs/requirements.md` before any issue tracks it; a dropped one moves to Explicitly Out of Scope and its issue closes as not planned
+- `gh` isn't available: give issue and PR text to paste, never claim an issue exists or is closed without being told
 
 ### README.md
 - Keep `README.md` in sync with any changes that affect the product name, description, project structure, or Getting Started steps

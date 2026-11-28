@@ -345,6 +345,7 @@ Columns, acceptance criteria key, statuses and priorities as in [How to read the
 | Topic | Where |
 |---|---|
 | Branching, commits, releases, verification gate, PRs, documentation sync | [CONTRIBUTING](../CONTRIBUTING.md) |
+| Open work, its order, and how issues and this document stay in step | [CONTRIBUTING — Requirements and issues](../CONTRIBUTING.md#requirements-and-issues), the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects) |
 | Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
 | Running the tests, and what a change needs | [Testing guide](guides/testing.md) |
 | Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
