@@ -199,6 +199,9 @@ POST /query?useCaseId=policy-assistant
 - Follow "Requirements and issues" in `CONTRIBUTING.md`: `docs/requirements.md` owns what each requirement is and its status; GitHub issues and the org's Roadmap project own who, what next and the order of work
 - An issue links to its requirement by ID (`FR-n: …` title, Requirement work form) and never copies its wording or criteria; it starts with a plain-English Summary: what happens now, why it matters and what will change
 - A PR description follows `.github/pull_request_template.md`: `Closes #n` (or `No issue:` and why), and the PR that delivers work ticks its criteria and updates the status in the same change
+- Agreed work is an issue, never a Roadmap draft item: open it once it's agreed and, for requirement work, in the spec, without waiting for work to start. An issue without a milestone is in the Backlog; add one to a milestone only if that stage can't be finished without it
+- Every unticked criterion needs an open issue, unless its row says work on another requirement covers it or it depends on a trial that has its own issue. Check each issue's *Acceptance criteria covered* section, not just its FR numbers
+- Set the Roadmap's FR and Phase fields only for work that delivers or tests a requirement (NFRs have no phase); leave them blank for publishing tasks, and for bugs until it's clear which requirement they affect
 - A new requirement gets its row by a PR to `docs/requirements.md` before any issue tracks it; a dropped one moves to Explicitly Out of Scope and its issue closes as not planned
 - Use `gh` only for issues, sub-issues, labels, milestones and the Roadmap project, never for PRs, merges, releases or repo settings unless the maintainer says so for that task. PRs are opened by hand from the title and description you give
 - Read the order of work from the Roadmap project (`gh project item-list 3 --owner cloud-accelerators`) and check an issue's state with `gh` rather than assuming it

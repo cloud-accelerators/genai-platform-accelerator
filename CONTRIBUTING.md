@@ -310,24 +310,61 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 |---|---|
 | An idea or a feature request | A [discussion](../../discussions) in Ideas |
 | Agreed, and not in the spec yet | A maintainer's PR adds its row to `docs/requirements.md`, with the next free ID and its acceptance criteria |
-| Work starts on it | A **Requirement work** issue titled `FR-n: …`, one for each piece of work a single PR delivers, added to the Roadmap project |
+| Agreed, and in the spec | A maintainer opens a **Requirement work** issue titled `FR-n: …` or `NFR-n: …` and adds it to the Roadmap. An issue can cover closely related criteria if one PR can deliver them. It can be short until work is about to start, but one marked `help wanted` needs enough detail for someone to begin |
+| Needed for a milestone | The issue is added to that milestone. Without one, it stays in the Backlog |
+| Work is about to start | Its approach is planned. Work too big for one PR is split into sub-issues, with the criteria divided between them |
+| Work starts | Its status on the Roadmap changes to In Progress |
 | The work is delivered | The PR says `Closes #n` *and* ticks the criteria and updates the status in `docs/requirements.md`, in the same PR |
 | Dropped | Its row moves to *Explicitly Out of Scope* in the spec, and the issue is closed as *not planned* |
-| A bug shows a ticked criterion isn't met | The criterion is unticked (the status goes back to Partial) and a bug issue is opened |
+| A bug is found | A bug issue is opened. If it shows that a ticked criterion isn't met, the criterion is also unticked and the requirement's status goes back to Partial |
 
-A PR that changes no requirement, such as a typo fix, a test or a dependency bump, needs no issue. It says `No issue:` and why.
+Agreed work is always an issue, not a draft item on the Roadmap. Drafts aren't in the repository: they have no issue number, can't have comments, labels or a milestone, and can't be closed by a PR. Use one only for a rough planning note.
+
+A PR that changes no requirement, such as a typo fix, a test or a dependency bump, needs no issue. It says `No issue:` and why. Work that needs planning or tracking, such as a publishing task or a retest, can still have an issue.
+
+**Keeping issues and the spec in step:** every unticked criterion is covered by an open issue, or by work on another requirement that its row names. The exception is work that depends on a trial: the trial gets an issue first, and the rest get theirs if it goes ahead. An ID in an issue's title or in the FR field doesn't show which criteria it covers, so check its *Acceptance criteria covered* section. When a PR adds an unticked criterion, a maintainer opens an issue for it or adds it to an existing one. When a requirement's priority or phase changes, a maintainer checks its issues' Roadmap fields too.
 
 **Labels:**
 
 | Label | Meaning |
 |---|---|
 | `requirement` | Work on a requirement in the spec (set by the Requirement work form) |
-| `no-spec-change` | Closing this issue doesn't change the spec, such as research or a spike |
+| `no-spec-change` | Closing this issue isn't expected to change the spec, such as research, a spike, a publishing task or a retest |
 | `untested-path` | A built option that isn't system-tested yet; reports and help with these are especially welcome |
 | `area: infra`, `area: runtimes`, `area: knowledge`, `area: quality`, `area: security`, `area: observability`, `area: frontends`, `area: ci` | The part of the platform it touches |
 | `bug`, `documentation`, `help wanted`, `good first issue` | GitHub's usual meanings |
 
-Priority, size and phase are fields on the Roadmap project, not labels.
+**Using the Roadmap:** row order shows what to work on next, from top to bottom. Within a milestone, start with the first issue that's ready. Skip parent issues that only group other work. Maintainers decide the order, and it isn't just by priority: some work has to wait for other issues. The repository's Issues page doesn't show this order. Each view shows some or all of the same items, not copies, so an issue can be in more than one view:
+
+| View | What it shows |
+|---|---|
+| **All work** | Everything on the Roadmap, including finished work |
+| **Public alpha** and **Public beta** | Unfinished work in that milestone |
+| **Backlog** | Agreed, unfinished work without a milestone. Being here doesn't mean it's about to start |
+| **Help wanted** | Unfinished work contributors can pick up, wherever else it appears |
+
+Leave sorting off in these views, so they follow the Roadmap order. When a milestone is added, add a view for it too.
+
+**Milestones** show what each stage includes. An issue goes in one only if the stage can't be finished without it:
+
+| Milestone | What it means |
+|---|---|
+| **Public alpha** | Anyone can try it, give feedback and contribute, but it isn't ready for production |
+| **Public beta** | It's ready for a limited trial with real users, after acting on feedback from the alpha |
+
+A Version 1.0 milestone will be added once there's been feedback to plan it from. Milestones don't replace the release gates in [`docs/requirements.md`](docs/requirements.md#2-phasing--priorities): customer-facing use cases and sensitive data still need the work listed there, whatever the milestone. They aren't release numbers either.
+
+**Roadmap fields** aren't labels:
+
+| Field | How to use it |
+|---|---|
+| **Status** | Todo, In Progress or Done. Todo doesn't mean it's next |
+| **Priority** | How important it is, not its place in the order. Use the criterion's priority if it has its own; otherwise, use the requirement's. Untested options can be left without one |
+| **Size** | A rough estimate (S, M or L), filled in when the work is planned |
+| **FR** | The IDs of the FRs or NFRs the issue delivers or tests. An issue covering too many to list can say "Several" and why |
+| **Phase** | The spec phase of its main requirement, not its place in the order. NFRs don't have a phase |
+
+Leave FR and Phase blank for work that doesn't deliver or test a requirement, such as a publishing task. For a bug, wait until it's clear which requirement it affects.
 
 **Who changes the spec:** only maintainers edit `docs/requirements.md`. [`.github/CODEOWNERS`](.github/CODEOWNERS) asks them to review any PR that touches it. A contributor who thinks a requirement is wrong or missing says so in a discussion or on the issue.
 
