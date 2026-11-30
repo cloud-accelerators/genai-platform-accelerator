@@ -5,6 +5,7 @@ import os
 from unittest.mock import MagicMock
 
 import pytest
+from botocore.exceptions import ClientError
 
 os.environ.update({
     "INGESTION_TABLE":              "accelerator-ingestion",
@@ -159,6 +160,72 @@ def test_scanned_pdf_textract_failure_is_raised(monkeypatch):
     monkeypatch.setattr(handler, "_get_textract_client", lambda: client)
     with pytest.raises(RuntimeError, match="Unsupported document"):
         handler._ocr_pdf("documents/hr/scan.pdf", "bucket", "", lambda: 600_000)
+
+
+def _textract_error(code: str) -> ClientError:
+    return ClientError({"Error": {"Code": code, "Message": "x"}}, "GetDocumentTextDetection")
+
+
+def _read_scan(monkeypatch, client: MagicMock, time_left_ms=lambda: 600_000) -> tuple[list, object]:
+    """Read a scanned PDF with `client`; returns the waits and the text, or the ClientError raised."""
+    import handler
+    waits: list = []
+    monkeypatch.setattr(handler, "_get_textract_client", lambda: client)
+    monkeypatch.setattr(handler.time, "sleep", waits.append)
+    try:
+        return waits, handler._ocr_pdf("documents/hr/scan.pdf", "bucket", "", time_left_ms)
+    except ClientError as exc:
+        return waits, exc
+
+
+def test_a_new_textract_job_not_recognised_yet_is_retried(monkeypatch):
+    client = _textract(
+        _textract_error("InvalidJobIdException"),
+        _textract_error("InvalidJobIdException"),
+        {"JobStatus": "IN_PROGRESS"},
+        {"JobStatus": "SUCCEEDED", "Blocks": [_line("Hi", 1)]},
+    )
+    waits, text = _read_scan(monkeypatch, client)
+    assert text == "Hi"
+    assert len(waits) == 3
+    # The same job is asked for again, never a second one started
+    client.start_document_text_detection.assert_called_once()
+    assert {c.kwargs["JobId"] for c in client.get_document_text_detection.call_args_list} == {"job-1"}
+
+
+def test_a_textract_job_id_that_stays_invalid_is_raised(monkeypatch):
+    import handler
+    client = _textract()
+    client.get_document_text_detection.side_effect = _textract_error("InvalidJobIdException")
+    waits, exc = _read_scan(monkeypatch, client)
+    assert exc.response["Error"]["Code"] == "InvalidJobIdException"
+    assert client.get_document_text_detection.call_count == handler.TEXTRACT_NEW_JOB_RETRIES + 1
+    assert sum(waits) == 60
+
+
+def test_an_invalid_textract_job_id_is_raised_when_there_is_no_time_to_retry(monkeypatch):
+    import handler
+    client = _textract()
+    client.get_document_text_detection.side_effect = _textract_error("InvalidJobIdException")
+    # Time for a call, but another wait would run into the safety margin
+    waits, exc = _read_scan(monkeypatch, client, lambda: handler.TEXTRACT_SAFETY_MS + 1_000)
+    assert exc.response["Error"]["Code"] == "InvalidJobIdException"
+    assert waits == []
+
+
+def test_other_textract_errors_are_not_retried(monkeypatch):
+    client = _textract(_textract_error("AccessDeniedException"))
+    waits, exc = _read_scan(monkeypatch, client)
+    assert exc.response["Error"]["Code"] == "AccessDeniedException"
+    assert waits == []
+
+
+def test_a_textract_job_id_that_becomes_invalid_later_is_not_retried(monkeypatch):
+    client = _textract({"JobStatus": "IN_PROGRESS"}, _textract_error("InvalidJobIdException"))
+    waits, exc = _read_scan(monkeypatch, client)
+    assert exc.response["Error"]["Code"] == "InvalidJobIdException"
+    # The one wait is for the job in progress, not a retry
+    assert len(waits) == 1
 
 
 def test_textract_still_running_leaves_the_document_processing(monkeypatch):
