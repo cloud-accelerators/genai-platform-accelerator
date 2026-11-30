@@ -30,7 +30,6 @@ What a Strands agent Lambda should return:
   }
 """
 
-import json
 import os
 import sys
 
@@ -39,9 +38,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import get_lambda_client, logger, metrics, resolve_prompt, tracer
+from utils import get_runtime_lambda_client, invoke_runtime_lambda, logger, metrics, resolve_prompt, tracer
 
-_lambda_client = get_lambda_client()
+# Never retried by boto3 once the agent has started: a second run could repeat what its tools did
+_lambda_client = get_runtime_lambda_client()
 
 
 @tracer.capture_lambda_handler
@@ -103,16 +103,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     try:
         with tracer.provider.in_subsegment("strands-agent-invoke"):
-            resp = _lambda_client.invoke(
-                FunctionName=strands_fn,
-                InvocationType="RequestResponse",
-                Payload=json.dumps(strands_payload).encode(),
-            )
+            result = invoke_runtime_lambda(_lambda_client, strands_fn, strands_payload)
 
-        result = json.loads(resp["Payload"].read())
-
-        if resp.get("FunctionError") or result.get("error"):
-            err_msg = result.get("error", "Strands agent returned an error")
+        if result.get("error"):
+            err_msg = result["error"]
             logger.error("strands_agent_error", extra=dict(error=err_msg))
             metrics.add_metric("StrandsAgentErrors", MetricUnit.Count, 1)
             return {"error": err_msg, "answer": "", "sources": [], "chunks": []}

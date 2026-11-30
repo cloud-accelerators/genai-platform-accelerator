@@ -86,7 +86,7 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 ### 6. Guardrail, failover and budgets
 
 - **Guardrail (changed 30&#8209;11&#8209;2026):** agent-dispatcher applies the use case's `guardrailId`, or the deployment's, with `ApplyGuardrail`, and the harness gets no guardrail. It checks every user message together before the agent runs and sends on the text with personal details hidden, then checks the answer before returning it. A block sets `guardrailIntervened`, and the answer is the guardrail's message. If a check can't be made, the request fails. See [Why agent-dispatcher applies the guardrail](#why-agent-dispatcher-applies-the-guardrail).
-- **Failover ([ADR-010](ADR-010-model-failover.md)):** `choose_models()` picks the model, as everywhere else. A `runtimeClientError` that says the model is throttled, unavailable or not found counts a failure for that model and retries the request once on the fallback, in a new session.
+- **Failover ([ADR-010](ADR-010-model-failover.md)):** `choose_models()` picks the model, as everywhere else. A `runtimeClientError` that says the model is throttled, unavailable or not found counts a failure for that model and retries the request once on the fallback, in a new session, unless the agent has called a tool other than document search, which could repeat a change (ADR-010, amended 30&#8209;11&#8209;2026).
 - **Budgets:** the stream's token usage is added up across all the calls of a request and reported in `inputTokens` and `outputTokens`, so `CostEnforcer` counts it like any other runtime's.
 - **Limits:** an iteration limit and a timeout for each request, as deployment settings with defaults. A use case override can come later if one is needed.
 
