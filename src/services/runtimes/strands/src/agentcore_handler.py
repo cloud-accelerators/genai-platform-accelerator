@@ -69,6 +69,7 @@ from fastapi.responses import JSONResponse
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from strands import Agent, tool
+from strands.hooks import BeforeToolCallEvent
 from strands.models.bedrock import BedrockModel
 from strands.tools.mcp import MCPClient
 from strands.types.content import Message
@@ -86,8 +87,14 @@ _prompt_client = boto3.client("bedrock-agent")
 # Bedrock errors where another model may still answer, as the shared utils' failover uses
 _FAILOVER_ERRORS = frozenset({
     "ThrottlingException", "ModelNotReadyException", "ModelErrorException",
-    "ServiceUnavailableException", "ModelTimeoutException",
+    "ServiceUnavailableException", "ModelTimeoutException", "ModelStreamErrorException",
 })
+# An error partway through a stream has its name with a lowercase first letter
+_FAILOVER_CODES = frozenset(code.lower() for code in _FAILOVER_ERRORS)
+_SEARCH_TOOL = "search_knowledge_base"
+# What the user is told when the run fails after a tool may have made a change
+UNFINISHED_ERROR = ("The answer couldn't be finished, and an action may already have been made. "
+                    "Check whether it was before asking again.")
 
 # Prompt Management templates, kept for 5 minutes as the shared utils keep them
 _PROMPT_CACHE_SECONDS = 300
@@ -518,7 +525,8 @@ def _fails_over(exc: BaseException) -> bool:
         seen.add(id(error))
         if isinstance(error, ModelThrottledException):
             return True
-        if isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") in _FAILOVER_ERRORS:
+        if (isinstance(error, ClientError)
+                and error.response.get("Error", {}).get("Code", "").lower() in _FAILOVER_CODES):
             return True
         error = error.__cause__ or error.__context__
     return False
@@ -581,6 +589,14 @@ async def invocations(request: Request) -> JSONResponse:
         system_prompt = _system_prompt(use_case_cfg, long_term_memories, event)
 
         retrieved: list[dict] = []
+        # Tools other than document search, noted as each starts: they may have
+        # made a change. The agent's messages aren't used, as it can trim them
+        acted: list[str] = []
+
+        def note_tool(event: BeforeToolCallEvent) -> None:
+            name = str(event.tool_use.get("name", ""))
+            if name != _SEARCH_TOOL:
+                acted.append(name)
 
         tools = _allowed_tools(use_case_cfg)
         logger.info("agent_history use_case=%s messages=%d", event.get("useCaseId"), len(history))
@@ -599,28 +615,31 @@ async def invocations(request: Request) -> JSONResponse:
                 # Strands prints answers to the log by default
                 callback_handler=None,
             )
+            agent.add_hook(note_tool, BeforeToolCallEvent)
             # Marked for the guardrail, like the history, when there is one
             answer = agent(cast("Any", _user_content(query, True)) if guardrail_id else query)
             # Only the messages added while answering: the history has no tool calls to report
             return answer, _tool_steps(agent.messages[len(history):])
 
-        try:
-            result, steps = run(model_id)
-        except Exception as exc:
-            # Overloaded or unavailable: try the fallback model once, as simple-rag does
-            if not _fails_over(exc):
-                raise
-            _record_model_failure(model_id)
-            if not fallback_model or fallback_model == model_id:
-                raise
-            logger.warning("strands_model_failover from=%s to=%s error=%s", model_id, fallback_model, exc)
+        models = [model_id, *([fallback_model] if fallback_model not in ("", model_id) else [])]
+        for model in models:
             try:
-                result, steps = run(fallback_model)
-            except Exception as fallback_exc:
-                if _fails_over(fallback_exc):
-                    _record_model_failure(fallback_model)
-                raise
-
+                result, steps = run(model)
+                break
+            except Exception as exc:
+                overloaded = _fails_over(exc)
+                if overloaded:
+                    _record_model_failure(model)
+                # The fallback starts the agent again from the question, so it's
+                # never used after a tool that may have made a change
+                if acted:
+                    logger.exception("strands_unfinished_after_tools model=%s tools=%s", model, ",".join(acted))
+                    return JSONResponse(content={"error": UNFINISHED_ERROR, "answer": "", "sources": [],
+                                                 "chunks": []})
+                # Overloaded or unavailable: try the fallback model once, as simple-rag does
+                if not overloaded or model == models[-1]:
+                    raise
+                logger.warning("strands_model_failover from=%s to=%s error=%s", model_id, fallback_model, exc)
         sources = list(dict.fromkeys(c["source"] for c in retrieved if c.get("source")))
         usage = getattr(result.metrics, "accumulated_usage", None) or {}
         return JSONResponse(content={

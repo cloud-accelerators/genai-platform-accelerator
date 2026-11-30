@@ -523,3 +523,57 @@ def test_a_failed_agent_run_has_no_answer_to_check(ma, monkeypatch):
     guardrail = _guardrail(ma, monkeypatch, ALLOWED)
     assert "AccessDeniedException" in ma.run(_event(guardrailId="gr-1"))["error"]
     assert len(guardrail.calls) == 1
+
+
+# ── A failure after a tool may have acted ─────────────────────────────────────
+
+BOOK = "my-bookings___book_flight"
+STREAM_ERRORS = ["ServiceUnavailableException", "serviceUnavailableException", "modelStreamErrorException"]
+
+
+def _acting_event(**overrides):
+    return _event(useCaseConfig={"useCaseId": "airline", "allowedTools": ["gateway:my-bookings"]}, **overrides)
+
+
+def _then_fails(tool, code):
+    """A stream in which the harness runs `tool`, then the model fails."""
+    return [*tool_stream(name=tool)[:-2], {"messageStart": {"role": "assistant"}},
+            {"runtimeClientError": {"message": f"{code}: unavailable"}}]
+
+
+@pytest.fixture
+def gateway(monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_GATEWAY_ARN", "arn:aws:bedrock-agentcore:eu-west-2:123456789012:gateway/g")
+
+
+@pytest.mark.parametrize("code", STREAM_ERRORS)
+def test_never_starts_again_after_a_gateway_tool(ma, monkeypatch, gateway, code):
+    # Started again on the fallback model, the agent booked the flight twice
+    fake = _use(ma, monkeypatch, [_then_fails(BOOK, code), answer_stream()])
+    result = ma.run(_acting_event())
+    assert len(fake.invokes) == 1 and len(fake.stopped) == 1
+    assert result["error"] == ma.UNFINISHED_ERROR and result["answer"] == ""
+    assert ma.failures == ["eu.model-a"]
+
+
+def test_never_starts_again_after_a_tool_in_an_earlier_call(ma, monkeypatch, gateway):
+    both = [*tool_stream(name=BOOK, tool_id="t1")[:-2], *tool_stream(tool_id="t2")]
+    fake = _use(ma, monkeypatch, [both, error_stream("serviceUnavailableException"), answer_stream()])
+    result = ma.run(_acting_event())
+    assert len(fake.invokes) == 2   # the search result goes back in the same session, not a new run
+    assert {c["runtimeSessionId"] for c in fake.invokes} == {fake.invokes[0]["runtimeSessionId"]}
+    assert result["error"] == ma.UNFINISHED_ERROR and ma.failures == ["eu.model-a"]
+
+
+@pytest.mark.parametrize("code", STREAM_ERRORS)
+def test_fails_over_after_document_search(ma, monkeypatch, code):
+    fake = _use(ma, monkeypatch, [tool_stream(), error_stream(f"{code}: unavailable"), answer_stream("From B.")])
+    assert ma.run(_event())["answer"] == "From B."
+    assert fake.invokes[2]["model"]["bedrockModelConfig"]["modelId"] == "eu.model-b"
+    assert ma.failures == ["eu.model-a"]
+
+
+def test_another_error_after_a_tool_also_warns_and_isnt_counted(ma, monkeypatch, gateway):
+    _use(ma, monkeypatch, [_then_fails(BOOK, "AccessDeniedException")])
+    assert ma.run(_acting_event())["error"] == ma.UNFINISHED_ERROR
+    assert ma.failures == []

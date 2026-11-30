@@ -618,6 +618,8 @@ Token chunks arrive on the WebSocket connection as the model generates them, fol
 { "type": "result", "requestId": "uuid", "answer": "...", "judgeScore": 4, "status": "COMPLETED" }
 ```
 
+If the model fails before any text is sent, the fallback model is tried. If it fails after that, no `done` or `result` message is sent and the `POST /query` request returns an error, so the client should drop the partial answer.
+
 `strands`, `managed-agent` and `pipeline` do not support token streaming — they push the final result only when execution completes.
 
 ---

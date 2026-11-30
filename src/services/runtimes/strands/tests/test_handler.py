@@ -214,3 +214,11 @@ def test_the_caller_assertion_is_passed_on_to_the_agent_lambda(monkeypatch):
     handler.handler(_event(callerAssertion="aaa.bbb.ccc"), _ctx())
     payload = json.loads(mock_client.invoke.call_args.kwargs["Payload"])
     assert payload["callerAssertion"] == "aaa.bbb.ccc"
+
+
+def test_the_agent_lambda_call_is_never_repeated_once_started():
+    """boto3's defaults wait 60 seconds and call again, which would run the agent's tools twice."""
+    import handler
+    config = handler._lambda_client.meta.config
+    assert config.read_timeout == 900
+    assert config.retries["total_max_attempts"] == 1

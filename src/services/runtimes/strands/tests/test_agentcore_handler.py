@@ -691,6 +691,111 @@ class TestUseCaseSettings:
             assert handler_mod._fails_over(wrapped)
 
 
+class TestFailurePartwayThrough:
+    """A failure partway through a real Strands agent's run, on a scripted model.
+
+    The agent is real because what's tested is whether the tools it starts are seen.
+    """
+
+    CODES = ["ServiceUnavailableException", "serviceUnavailableException", "modelStreamErrorException"]
+
+    def _run(self, handler_mod, test_client, tool_name, error, fails_on=("model-a",), fallback="model-b"):
+        """Ask for an answer whose models call `tool_name`, then fail; returns the response and what happened."""
+        from strands import tool
+        from strands.models import Model
+        ran, asked = [], []
+
+        @tool(name=tool_name)
+        def a_tool(value: str) -> str:
+            """Do something."""
+            ran.append(value)
+            return "Done"
+
+        class ScriptedModel(Model):
+            def __init__(self, model_id, **_):
+                self.model_id, self.calls = model_id, 0
+
+            def update_config(self, **_):
+                pass
+
+            def get_config(self):
+                return {"model_id": self.model_id}
+
+            async def structured_output(self, *_, **__):
+                yield {}
+
+            async def stream(self, *_, **__):
+                asked.append(self.model_id)
+                self.calls += 1
+                yield {"messageStart": {"role": "assistant"}}
+                if self.calls == 1:
+                    yield {"contentBlockStart": {"start": {"toolUse": {
+                        "toolUseId": f"t{len(asked)}", "name": tool_name}}}}
+                    yield {"contentBlockDelta": {"delta": {"toolUse": {"input": '{"value": "x"}'}}}}
+                    yield {"contentBlockStop": {}}
+                    yield {"messageStop": {"stopReason": "tool_use"}}
+                    return
+                if self.model_id in fails_on:
+                    raise error
+                yield {"contentBlockStart": {"start": {}}}
+                yield {"contentBlockDelta": {"delta": {"text": "All done."}}}
+                yield {"contentBlockStop": {}}
+                yield {"messageStop": {"stopReason": "end_turn"}}
+
+        failures = []
+        search = tool_name == "search_knowledge_base"
+        with patch("src.agentcore_handler.BedrockModel", ScriptedModel), \
+             patch("src.agentcore_handler._record_model_failure", failures.append), \
+             patch("src.agentcore_handler._allowed_tools", lambda _: [] if search else [a_tool]), \
+             patch("src.agentcore_handler._search_tool", lambda *_: a_tool if search else tool(
+                 name="search_knowledge_base")(lambda query: "nothing")):
+            resp = test_client.post("/invocations", json={
+                "query": "Yes, book it.", "activeModel": "model-a", "fallbackModel": fallback})
+        return resp, ran, asked, failures
+
+    @staticmethod
+    def _stream_error(code):
+        from botocore.exceptions import EventStreamError
+        return EventStreamError({"Error": {"Code": code, "Message": "unavailable"}}, "ConverseStream")
+
+    @pytest.mark.parametrize("code", CODES)
+    def test_never_starts_again_after_a_tool_that_may_have_acted(self, handler_mod, test_client, code):
+        resp, ran, asked, failures = self._run(
+            handler_mod, test_client, "my-bookings___book_flight", self._stream_error(code))
+        # Started again on the fallback model, the agent booked the flight twice
+        assert ran == ["x"] and asked == ["model-a", "model-a"]
+        assert failures == ["model-a"]
+        # Told as a result, as the platform replaces an HTTP error's text with its own
+        assert resp.status_code == 200
+        assert resp.json()["error"] == handler_mod.UNFINISHED_ERROR and resp.json()["answer"] == ""
+
+    @pytest.mark.parametrize("code", CODES)
+    def test_fails_over_after_document_search(self, handler_mod, test_client, code):
+        resp, ran, asked, failures = self._run(
+            handler_mod, test_client, "search_knowledge_base", self._stream_error(code))
+        assert resp.json()["answer"].strip() == "All done."
+        assert asked == ["model-a", "model-a", "model-b", "model-b"] and len(ran) == 2
+        assert failures == ["model-a"]
+
+    def test_both_models_failing_counts_each_once(self, handler_mod, test_client):
+        resp, _, _, failures = self._run(handler_mod, test_client, "search_knowledge_base",
+                                         self._stream_error("serviceUnavailableException"),
+                                         fails_on=("model-a", "model-b"))
+        assert resp.status_code == 500
+        assert failures == ["model-a", "model-b"]
+
+    def test_without_a_fallback_the_failure_is_still_counted(self, handler_mod, test_client):
+        resp, _, asked, failures = self._run(handler_mod, test_client, "search_knowledge_base",
+                                             self._stream_error("serviceUnavailableException"), fallback="")
+        assert resp.status_code == 500 and asked == ["model-a", "model-a"] and failures == ["model-a"]
+
+    def test_another_error_after_a_tool_also_warns_and_isnt_counted(self, handler_mod, test_client):
+        resp, ran, _, failures = self._run(handler_mod, test_client, "my-bookings___book_flight",
+                                           self._stream_error("validationException"))
+        assert ran == ["x"] and failures == []
+        assert resp.json()["error"] == handler_mod.UNFINISHED_ERROR
+
+
 # ── Tools per use case (allowedTools) ────────────────────────────────────────
 
 def _tool(name: str) -> MagicMock:

@@ -4,7 +4,7 @@
 
 Every model the platform calls has a fallback: an answer's model falls back to the use case's `fallbackModelId` or the deployment's `fallbackModelId`, and the judge's model to `judgeFallbackModelId`. Failover works at two levels ([ADR-010](../architecture/adr/ADR-010-model-failover.md)):
 
-- **Per call.** When Bedrock throttles a model or it's unavailable, the call is retried once on its fallback, and the failure is counted.
+- **Per call.** When Bedrock throttles a model or it's unavailable, the failure is counted and the call is retried once on its fallback. It isn't retried if part of a streamed answer has been sent, or if an agent has called a tool other than document search, as that could repeat a change. An agent's user is then told an action may already have been made. The Strands container's log says `strands_unfinished_after_tools`, and agent-dispatcher's `managed_agent_failed` with `acted=True`.
 - **Across requests (the circuit).** When a model has failed `modelFailoverThreshold` times (default 5) in the last 15 minutes, its circuit is open: requests call its fallback first, and the failing model becomes the retry. This happens wherever a request's models are chosen: the router for a use case's own model or the deployment's, each pipeline step for its own, and the judge for its own. A model failing for one use case is switched for every use case that uses it.
 
 Failures are counted per model ID in the cost-budgets table (`<appName>-cost-budgets`), in 5-minute slots, with the key `model-failure:{modelId}:{slot}`. The slot is the Unix time divided by 300. The circuit reads the current slot and the two before it, so it closes by itself about 15 minutes after the failures stop. Each counter expires after an hour.

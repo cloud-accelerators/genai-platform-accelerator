@@ -1,11 +1,28 @@
 # ADR-010: Automatic Model Failover
 
 **Date:** 15-09-2026  
-**Status:** Accepted, amended 18-11-2026 (every model, rolling window)  
+**Status:** Accepted, amended 18-11-2026 (every model, rolling window) and 30-11-2026 (failures partway through an answer)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-22 in the [requirements](../../requirements.md)
 
 ---
+
+## Amendment (30-11-2026): failures partway through an answer
+
+Bedrock can fail after it has started to stream an answer. Two things were wrong:
+
+- **These failures were missed.** A stream's error names start with a lowercase letter (`serviceUnavailableException`), and only capitalised names were recognised. On dev, a Strands agent's request failed this way without trying its fallback. `invoke_model_stream` didn't handle errors in the stream at all, and nothing counted them.
+- **The fallback could repeat an action.** The Strands container and the managed-agent adapter start the whole agent again on the fallback. With a fake model and booking tool, a recognised error after the booking made both book twice. Recognising more errors alone would have made this more likely.
+
+**What changed:**
+
+- **Error names are matched whatever their case,** and `ModelStreamErrorException`, which Bedrock returns only in a stream, is added to the list. Each failure is counted for its model, including when the fallback isn't tried. `InternalServerException` and other errors still don't use the fallback.
+- **An agent is never started again after it has called a tool other than document search.** The platform can't tell which tools make changes, so it treats them all as if they do. This means an agent that has only read data through a tool doesn't get its fallback either. The Strands container notes each tool as it starts, because an agent can trim its own messages. The managed-agent adapter uses the tool calls in the harness's stream. A call seen just before the failure counts, as the tool may have run.
+- **If a run fails after such a tool, for any error the agent's runtime handles, the user is told** that the answer couldn't be finished, that an action may already have been made, and to check before asking again.
+- **Streamed `simple-rag` answers use the fallback only if no text has been sent.** After that, the request fails.
+- **The Strands adapter never calls an agent's own Lambda again once it has started.** It used boto3's default settings, which wait 60 seconds for a reply and then call again, starting a second run. It now uses the settings the other callers of agents do: only a throttled call, which never started, is retried.
+
+**Alternatives:** carrying on from the failed agent's messages on the fallback would keep its tool results. It wouldn't show whether a tool that was running had finished, and the harness can't do it across sessions. Marking each tool as safe to repeat needs a setting in every tool source. Either can be added later if agents that only read data fail too often.
 
 ## Amendment (18-11-2026)
 
@@ -75,6 +92,7 @@ codes once the SDK has given up, and switch to the model named in `FALLBACK_MODE
 | `ModelErrorException` | Model returned an error response |
 | `ServiceUnavailableException` | Bedrock service degradation |
 | `ModelTimeoutException` | Model took too long to respond |
+| `ModelStreamErrorException` | The model failed while streaming its answer (added 30-11-2026) |
 
 Before calling the fallback, a random sleep in `[0, 1.0]` seconds is applied (full
 jitter).  This additional spread reduces collision between Lambda instances that all

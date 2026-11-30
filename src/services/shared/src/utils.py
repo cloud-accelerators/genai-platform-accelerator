@@ -331,11 +331,15 @@ _RETRYABLE_BEDROCK_ERRORS = frozenset({
     "ModelErrorException",
     "ServiceUnavailableException",
     "ModelTimeoutException",
+    "ModelStreamErrorException",
 })
+_RETRYABLE_BEDROCK_CODES = frozenset(code.lower() for code in _RETRYABLE_BEDROCK_ERRORS)
 
 
 def _is_model_failover_error(exc: ClientError) -> bool:
-    return exc.response["Error"]["Code"] in _RETRYABLE_BEDROCK_ERRORS
+    # An error partway through a stream has its name with a lowercase first
+    # letter (serviceUnavailableException)
+    return exc.response["Error"]["Code"].lower() in _RETRYABLE_BEDROCK_CODES
 
 
 # Failures are counted per model in 5-minute slots, and the circuit looks at the
@@ -878,8 +882,9 @@ def invoke_model_stream(
     """
     Stream tokens from Bedrock. Yields text chunks as they arrive.
 
-    Retries with fallback_model_id (or FALLBACK_MODEL_ID env var) if the initial
-    converse_stream call fails before any chunks are yielded.  Same failure-counter
+    Retries with fallback_model_id (or FALLBACK_MODEL_ID env var) if the call, or
+    the stream, fails before any chunks are yielded. After that a retry would
+    repeat text already sent, so the failure is counted and raised.  Same failure-counter
     logic as invoke_model.
 
     Usage:
@@ -904,42 +909,43 @@ def invoke_model_stream(
             "trace": "enabled",
         }
 
+    fallback = fallback_model_id or os.environ.get("FALLBACK_MODEL_ID", "")
     effective_model = model_id
-    try:
-        response = client.converse_stream(**kwargs)
-    except ClientError as exc:
-        fallback = fallback_model_id or os.environ.get("FALLBACK_MODEL_ID", "")
-        if _is_model_failover_error(exc) and fallback and fallback != model_id:
+    sent_text = False
+    while True:
+        input_tokens = output_tokens = 0
+        stop_reason = ""
+        invoked_model_id = effective_model
+        try:
+            for event in client.converse_stream(**kwargs)["stream"]:
+                if "contentBlockDelta" in event:
+                    delta = event["contentBlockDelta"].get("delta", {})
+                    if "text" in delta:
+                        sent_text = True
+                        yield delta["text"]
+                elif "messageStop" in event:
+                    stop_reason = event["messageStop"].get("stopReason", "")
+                elif "metadata" in event:
+                    usage = event["metadata"].get("usage", {})
+                    input_tokens  = usage.get("inputTokens", 0)
+                    output_tokens = usage.get("outputTokens", 0)
+                    # Through a prompt router, the model that answered is in the trace
+                    invoked_model_id = _routed_model(event["metadata"].get("trace")) or effective_model
+            break
+        except ClientError as exc:  # botocore raises stream errors as EventStreamError
+            if not _is_model_failover_error(exc):
+                raise
+            _record_model_failure(effective_model)
+            if sent_text or not fallback or effective_model == fallback:
+                raise
             logger.warning("model_failover_triggered_stream", extra=dict(
                 primary=model_id, fallback=fallback,
                 error_code=exc.response["Error"]["Code"],
             ))
             metrics.add_metric("ModelFailover", MetricUnit.Count, 1)
-            _record_model_failure(model_id)
-            _time.sleep(random.uniform(0, _FAILOVER_JITTER_SECS))
-            effective_model = fallback
-            kwargs["modelId"] = fallback
-            response = _call_fallback(client.converse_stream, kwargs, fallback)
-        else:
-            raise
-
-    input_tokens = output_tokens = 0
-    stop_reason = ""
-    invoked_model_id = effective_model
-
-    for event in response["stream"]:
-        if "contentBlockDelta" in event:
-            delta = event["contentBlockDelta"].get("delta", {})
-            if "text" in delta:
-                yield delta["text"]
-        elif "messageStop" in event:
-            stop_reason = event["messageStop"].get("stopReason", "")
-        elif "metadata" in event:
-            usage = event["metadata"].get("usage", {})
-            input_tokens  = usage.get("inputTokens", 0)
-            output_tokens = usage.get("outputTokens", 0)
-            # Through a prompt router, the model that answered is in the trace
-            invoked_model_id = _routed_model(event["metadata"].get("trace")) or effective_model
+        _time.sleep(random.uniform(0, _FAILOVER_JITTER_SECS))
+        effective_model = fallback
+        kwargs["modelId"] = fallback
 
     if invoked_model_id != effective_model:
         _record_routed_call(effective_model, invoked_model_id)

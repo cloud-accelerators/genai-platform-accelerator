@@ -77,7 +77,7 @@ flowchart TB
     LJ -->|"score < threshold"| HITL
 ```
 
-**Model failover:** `invoke_model` and `invoke_model_stream` both accept a `fallback_model_id`. On a retryable error (throttling, service unavailable) the call is retried with the fallback, and the failure is counted per model in DynamoDB. Wherever a request's models are chosen (the router, each pipeline step and the judge), `choose_models` reads the model's failures in the last 15 minutes; once they reach `modelFailoverThreshold`, the fallback is called first, until the failures stop ([ADR-010](adr/ADR-010-model-failover.md)).
+**Model failover:** `invoke_model` and `invoke_model_stream` both accept a `fallback_model_id`. On a retryable error (throttling, service unavailable) the failure is counted per model in DynamoDB, and the call is retried with the fallback. A streamed answer is retried only if no text has been sent, and an agent only if it hasn't called a tool other than document search, so neither text nor a change is repeated. Wherever a request's models are chosen (the router, each pipeline step and the judge), `choose_models` reads the model's failures in the last 15 minutes; once they reach `modelFailoverThreshold`, the fallback is called first, until the failures stop ([ADR-010](adr/ADR-010-model-failover.md)).
 
 **Multi-turn sessions:** each conversation is its own session, started by a question without a `sessionId` and owned by the caller who started it; its history is retrieved from `<appName>-conversations` (keyed by `sessionId`) and injected into the prompt. Sessions skip the semantic cache to avoid returning stale answers mid-conversation.
 

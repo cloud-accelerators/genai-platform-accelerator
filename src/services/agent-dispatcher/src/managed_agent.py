@@ -107,12 +107,29 @@ def _bedrock():
     return _bedrock_client
 
 
-class HarnessCallError(Exception):
-    """A harness call that failed; `fails_over` when the fallback model might succeed."""
+# What the user is told when the run fails after a tool may have made a change
+UNFINISHED_ERROR = ("The answer couldn't be finished, and an action may already have been made. "
+                    "Check whether it was before asking again.")
 
-    def __init__(self, message: str):
+
+class HarnessCallError(Exception):
+    """A harness call that failed.
+
+    `fails_over` when the fallback model might succeed, and `acted` when the
+    agent had called a tool other than document search, which may have made a
+    change. Starting again would then risk making it twice.
+    """
+
+    def __init__(self, message: str, tools: list[str] | None = None):
         super().__init__(message)
-        self.fails_over = any(marker in message for marker in _FAILOVER_MARKERS)
+        # Stream errors' names start with a lowercase letter
+        lowered = message.lower()
+        self.fails_over = any(marker.lower() in lowered for marker in _FAILOVER_MARKERS)
+        self.acted = _acted(tools or [])
+
+
+def _acted(tools: list[str]) -> bool:
+    return any(name.lstrip("@") != SEARCH_TOOL for name in tools)
 
 
 def _settings() -> dict:
@@ -243,6 +260,10 @@ def fold_stream(stream) -> dict:
     earlier: list[dict] = []
     stop_reason = None
     usage = {"inputTokens": 0, "outputTokens": 0}
+
+    def called() -> list[str]:
+        return [tool["name"] for tool in [*earlier, *tool_uses.values()]]
+
     try:
         for event in stream:
             if "messageStart" in event:
@@ -271,10 +292,10 @@ def fold_stream(stream) -> dict:
             else:
                 for kind in ("runtimeClientError", "validationException", "internalServerException"):
                     if kind in event:
-                        raise HarnessCallError(f"{kind}: {event[kind].get('message', '')}")
+                        raise HarnessCallError(f"{kind}: {event[kind].get('message', '')}", called())
     except ClientError as exc:  # botocore raises stream errors as EventStreamError
         err = exc.response.get("Error", {})
-        raise HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}") from exc
+        raise HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}", called()) from exc
 
     calls = [_call(tu) for tu in tool_uses.values()]
     return {"text": "".join(text), "toolUses": calls, "allToolUses": [_call(tu) for tu in earlier] + calls,
@@ -391,6 +412,10 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
                     chunks=retrieved, steps=steps, **tokens)
             raise HarnessCallError(f"unexpected stop reason '{stop}'")
         raise HarnessCallError(f"no answer after {settings['max_iterations']} tool rounds")
+    except HarnessCallError as exc:
+        # Tools called in this run's earlier calls count too
+        exc.acted = exc.acted or _acted([step["tool"] for step in steps])
+        raise
     finally:
         _stop_session(settings["harness_arn"], session_id)
 
@@ -441,19 +466,21 @@ def run(event: dict) -> dict:
 
 
 def _run_with_failover(event: dict, messages: list[dict], settings: dict) -> dict:
-    """Run the agent, failing over to the fallback model once."""
+    """Run the agent, failing over to the fallback model once.
+
+    The fallback starts the agent again from the question, so it's never used
+    after a tool that may have made a change.
+    """
     request_id = event.get("requestId", "")
     model_id = event.get("activeModel") or os.environ["BEDROCK_MODEL_ID"]
     fallback = event.get("fallbackModel") or ""
     try:
         return _run_once(event, messages, model_id, _session_id(request_id, 1), settings)
     except HarnessCallError as exc:
-        if not exc.fails_over:
-            logger.error("managed_agent_failed model=%s error=%s", model_id, exc)
-            return _contract(error=str(exc))
-        _record_model_failure(model_id)
-        if not fallback or fallback == model_id:
-            return _contract(error=str(exc))
+        if exc.fails_over:
+            _record_model_failure(model_id)
+        if exc.acted or not exc.fails_over or not fallback or fallback == model_id:
+            return _failed(model_id, exc)
         logger.warning("managed_agent_model_failover from=%s to=%s error=%s", model_id, fallback, exc)
 
     try:
@@ -461,5 +488,9 @@ def _run_with_failover(event: dict, messages: list[dict], settings: dict) -> dic
     except HarnessCallError as exc:
         if exc.fails_over:
             _record_model_failure(fallback)
-        logger.error("managed_agent_failed model=%s error=%s", fallback, exc)
-        return _contract(error=str(exc))
+        return _failed(fallback, exc)
+
+
+def _failed(model_id: str, exc: HarnessCallError) -> dict:
+    logger.error("managed_agent_failed model=%s acted=%s error=%s", model_id, exc.acted, exc)
+    return _contract(error=UNFINISHED_ERROR if exc.acted else str(exc))
