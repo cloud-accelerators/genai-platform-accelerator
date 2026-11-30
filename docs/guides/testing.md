@@ -100,7 +100,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 
 #### `knowledge/`
 
-- Ingestion of a text file, scanned PDFs of one and two pages (read with Textract), a digital PDF with one scanned page, a one-sentence PDF, an HTML page and a CSV file
+- Ingestion of a text file, scanned PDFs of one and two pages (read with Textract), a digital PDF with one scanned page, a one-sentence PDF, an HTML page and a CSV file. Each run changes the PDFs slightly, so Textract starts new jobs instead of reusing an earlier run's
 - Each chunk recording the deployment's embedding model (S3 Vectors only)
 - Administrators uploading, listing and deleting a document through the documents API, with its refusals and the bucket accepting a browser's upload
 - Uploading, reading and deleting a golden dataset through the API, a file with problems refused line by line, an agent use case refused one, and an evaluation started and its result shown

@@ -362,13 +362,25 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
 
 
 @pytest.fixture(scope="session")
-def test_documents(deployment: Deployment, test_use_cases: list[str]) -> dict[str, dict]:
+def test_documents(deployment: Deployment, test_use_cases: list[str],
+                   tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
     """Upload the test documents to the system-test use case and wait for ingestion.
+
+    Textract hands back an earlier run's job for a PDF that hasn't changed, so
+    each PDF is uploaded with a new comment at its end. Every run then starts
+    new jobs, as a first upload does.
 
     Returns each document's ingestion record, by file name.
     """
-    files = {p.name: f"documents/system-test/{p.name}" for p in (DATA / "documents").iterdir()}
-    return _upload_and_ingest(deployment, {name: (DATA / "documents" / name, key) for name, key in files.items()})
+    copies = tmp_path_factory.mktemp("documents")
+    files: dict[str, tuple[Path, str]] = {}
+    for path in (DATA / "documents").iterdir():
+        source = path
+        if path.suffix == ".pdf":
+            source = copies / path.name
+            source.write_bytes(path.read_bytes() + f"\n% {uuid.uuid4()}\n".encode())
+        files[path.name] = (source, f"documents/system-test/{path.name}")
+    return _upload_and_ingest(deployment, files)
 
 
 @pytest.fixture(scope="session")
