@@ -62,8 +62,8 @@ def _follow_up(deployment, earlier: str, reply: str, question: str) -> dict:
 def test_personal_details_in_an_earlier_message_stay_hidden(deployment, test_use_cases, test_documents):
     if "EMAIL" not in deployment.config.get("guardrail", {}).get("piiTypesToAnonymize", []):
         pytest.skip("the deployment's guardrail doesn't hide emails")
-    # Asked for the email itself, the model says it's hidden even when it isn't, as
-    # the platform's instructions explain the masks. Asked for the notice, it repeats
+    # Asked for the email itself, a model can say it's hidden when it isn't, as the
+    # platform's instructions explain the masks. Asked for the notice, it repeats
     # what reached it, and the rest of the notice shows it did
     result = _follow_up(deployment, "Draft notice: The garden club meets on Tuesdays. "
                                     f"Send plant orders to {EMAIL} by Friday.",

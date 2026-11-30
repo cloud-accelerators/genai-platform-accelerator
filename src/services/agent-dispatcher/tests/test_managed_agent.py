@@ -193,6 +193,9 @@ def test_memories_and_default_prompt(ma, monkeypatch):
     prompt = fake.invokes[0]["systemPrompt"][0]["text"]
     assert prompt.startswith(ma.DEFAULT_SYSTEM_PROMPT)
     assert "- Prefers short answers" in prompt
+    # Facts come from the documents and tools, and the request beats a remembered preference
+    assert "It isn't a source of facts" in prompt and "must always search" in prompt and "your other tools" in prompt
+    assert "What the user asks for now comes first" in prompt
 
 
 def test_session_per_request_and_stopped(ma, monkeypatch):

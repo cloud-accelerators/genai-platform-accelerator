@@ -7,7 +7,7 @@ Lambda with this code. The airline is made up, and its flights' times and gates
 are deliberately unusual, so an answer that has them can only have come from here.
 
 - flight-status, for everyone:
-  - `get_flight_status(flightNumber)`
+  - `get_flight_status(flightNumber)`, with its fares
   - `list_flights()`, with each flight's fares
 - my-bookings, for the signed-in user alone (ADR-025). Who the user is comes
   only from the caller assertion, checked by verified_caller(), never from the
@@ -83,6 +83,8 @@ FARE_TYPES = ("Standard", "Flex")
 CHILD_SHARE = 0.75
 INFANT_FARE = 25
 NO_PAYMENT = "Payment isn't part of this example: nothing is charged or refunded."
+FARES_NOTE = ("The fares are for each traveller: a child is 2 to 15, and an infant is under 2, on an adult's "
+              f"lap. {NO_PAYMENT}")
 PASSPORT_AT_CHECK_IN = ("Passport details are added at online check-in on the Example Air website. "
                         "They're never taken in this conversation.")
 
@@ -401,16 +403,18 @@ def _flight_status(event: dict) -> dict:
     if not flight:
         return {"flightNumber": number, "error": f"No flight {number or '(none given)'}. "
                                                  f"Known flights: {', '.join(FLIGHTS)}"}
-    return {"flightNumber": number, **flight}
+    return {"flightNumber": number, **flight, **_fares(number), "note": FARES_NOTE}
+
+
+def _fares(number: str) -> dict:
+    """A flight's fares for each age group, as a booking is priced, so the model never works one out."""
+    return {f"{group}Fares": {fare: f"£{_price(number, fare, group)}" for fare in FARE_TYPES}
+            for group in (ADULT, CHILD, INFANT)}
 
 
 def _list_flights() -> dict:
-    return {"flights": [
-        {"flightNumber": number, **flight,
-         "adultFares": {fare: f"£{FARES[number][FARE_TYPES.index(fare)]}" for fare in FARE_TYPES}}
-        for number, flight in FLIGHTS.items()],
-        "note": f"A child (2 to 15) pays {round(CHILD_SHARE * 100)}% of the adult fare, an infant (under 2, "
-                f"on an adult's lap) £{INFANT_FARE}. {NO_PAYMENT}"}
+    return {"flights": [{"flightNumber": number, **flight, **_fares(number)} for number, flight in FLIGHTS.items()],
+            "note": FARES_NOTE}
 
 
 def _own_booking(caller_id: str, event: dict) -> tuple[dict | None, dict | None]:

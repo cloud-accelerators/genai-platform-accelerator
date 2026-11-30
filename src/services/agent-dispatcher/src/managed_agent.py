@@ -158,8 +158,9 @@ def system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dict
     if long_term_memories:
         memory_block = "\n".join(f"- {m}" for m in long_term_memories)
         return (f"{base}\n\nWhat earlier conversations show about this user and how they like answers. "
-                f"Use it to shape your answer, not as a source of facts: always search the documents "
-                f"for the answer itself.\n{memory_block}")
+                f"Use it only to shape your answer. What the user asks for now comes first: don't suggest "
+                f"something else because of it. It isn't a source of facts: take those from the documents, "
+                f"which you must always search for what they cover, and your other tools.\n{memory_block}")
     return base
 
 

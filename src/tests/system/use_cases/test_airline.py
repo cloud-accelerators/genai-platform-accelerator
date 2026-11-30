@@ -187,6 +187,8 @@ def test_books_for_the_user_and_a_traveller_on_their_account(api, assistant, boo
                   session)
     # The adult's £67 and the child's £50: £117, then a wait for a yes
     assert "117" in answer, answer
+    # The tools give the travellers' names, so there's nothing to write a privacy mask for
+    assert "{NAME}" not in answer, answer
     assert _made_bookings(bookings_table, test_user_id, FAMILY_TEST_FLIGHT) == [], answer
 
     answer = _ask(api, assistant, "Yes, please book it.", session)
