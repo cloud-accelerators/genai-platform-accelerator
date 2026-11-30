@@ -102,6 +102,10 @@ describe('AcceleratorObservabilityStack', () => {
       });
     });
 
+    it('cannot start Bedrock evaluation jobs', () => {
+      expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).not.toContain('EvaluationJob');
+    });
+
     it('accelerator-model-eval has BEDROCK_MODEL_ID matching config', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-model-eval',
@@ -122,7 +126,7 @@ describe('AcceleratorObservabilityStack', () => {
       });
     });
 
-    it('gets the thresholds, cost-budgets table and resource prefix it needs', () => {
+    it('gets the thresholds and cost-budgets table it needs', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-model-eval',
         Environment: {
@@ -131,7 +135,6 @@ describe('AcceleratorObservabilityStack', () => {
               faithfulness: 0.75, answer_relevancy: 0.45, context_precision: 0.65, context_recall: 0.65,
             }),
             COST_BUDGET_TABLE: Match.anyValue(),
-            RESOURCE_PREFIX: 'accelerator',
           }),
         },
       });

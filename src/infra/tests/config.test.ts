@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -73,6 +73,21 @@ describe('checkRemovedSettings', () => {
 
   it('accepts a config without removed settings', () => {
     expect(() => checkRemovedSettings({ evaluationMode: 'ragas' })).not.toThrow();
+  });
+});
+
+describe('checkEvaluationMode', () => {
+  it.each(['bedrock', 'both'])('refuses the removed mode %s, saying why and what to use instead', (evaluationMode) => {
+    expect(() => checkEvaluationMode({ evaluationMode }))
+      .toThrow(new RegExp(`"${evaluationMode}" was removed.*didn't test the use case.*"ragas".*"disabled"`));
+  });
+
+  it('refuses an unknown mode, which would otherwise run as ragas', () => {
+    expect(() => checkEvaluationMode({ evaluationMode: 'off' })).toThrow(/must be "ragas" or "disabled". Got "off"/);
+  });
+
+  it.each(['ragas', 'disabled', undefined])('accepts %s', (evaluationMode) => {
+    expect(() => checkEvaluationMode({ evaluationMode })).not.toThrow();
   });
 });
 

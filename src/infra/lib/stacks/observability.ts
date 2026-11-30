@@ -194,34 +194,6 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       this, "EvalPowertoolsLayer", POWERTOOLS_LAYER_ARN(this)
     );
 
-    // Bedrock evaluation role — Bedrock assumes this to read S3 inputs and write results.
-    // Only provisioned when evaluationMode includes the "bedrock" path.
-    let bedrockEvalRoleArn = "";
-    if (evalMode === "bedrock" || evalMode === "both") {
-      const bedrockEvalRole = new iam.Role(this, "BedrockEvalRole", {
-        roleName: names.name("bedrock-eval-role"),
-        assumedBy: new iam.ServicePrincipal("bedrock.amazonaws.com"),
-        inlinePolicies: {
-          S3Access: new iam.PolicyDocument({
-            statements: [new iam.PolicyStatement({
-              actions: ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
-              resources: [
-                fo.knowledgeBucket.bucketArn,
-                `${fo.knowledgeBucket.bucketArn}/*`,
-              ],
-            })],
-          }),
-          BedrockInvoke: new iam.PolicyDocument({
-            statements: [new iam.PolicyStatement({
-              actions: ["bedrock:InvokeModel"],
-              resources: bedrockModelResources(this, config),
-            })],
-          }),
-        },
-      });
-      bedrockEvalRoleArn = bedrockEvalRole.roleArn;
-    }
-
     const modelEvalFn = new AcceleratorFunction(this, "ModelEvalFn", {
       functionName: names.name("model-eval"),
       runtime: lambda.Runtime.PYTHON_3_12,
@@ -262,13 +234,10 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         }),
         // invoke_model counts Bedrock failures there, and choose_models reads them
         COST_BUDGET_TABLE:   fo.costBudgetTable.tableName,
-        // Bedrock evaluation job and dataset names start with it
-        RESOURCE_PREFIX:     names.prefix,
         KNOWLEDGE_BUCKET:    fo.knowledgeBucket.bucketName,
         METRICS_TABLE:       fo.metricsTable.tableName,
         ALERT_TOPIC_ARN:     alertTopic.topicArn,
         EVALUATION_MODE:     evalMode,
-        EVALUATION_ROLE_ARN: bedrockEvalRoleArn,
         // A use case's prompt-router:<name> is resolved as the router does
         ...promptRoutersEnv(config, names),
         ENVIRONMENT:         environment,
@@ -277,7 +246,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         POWERTOOLS_LOG_LEVEL:          "INFO",
       },
       logGroupRetention: logs.RetentionDays.THREE_MONTHS,
-      description: `Nightly evaluation of each use case (mode: ${evalMode}) - RAGAS metrics and/or Bedrock Model Evaluation`,
+      description: `Nightly evaluation of each use case with RAGAS-style metrics (mode: ${evalMode})`,
     });
     fo.knowledgeBucket.grantRead(modelEvalFn);
     // Each run's result, beside the dataset, for the documents API to show
@@ -310,23 +279,6 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(this, config),
     }));
-
-    // Bedrock Model Evaluation permissions — only needed for bedrock/both modes
-    if (evalMode === "bedrock" || evalMode === "both") {
-      modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "BedrockEvaluationCreate",
-        actions: ["bedrock:CreateEvaluationJob", "bedrock:GetEvaluationJob"],
-        resources: ["*"],
-      }));
-      modelEvalFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "BedrockEvalPassRole",
-        actions: ["iam:PassRole"],
-        resources: [bedrockEvalRoleArn],
-        conditions: {
-          StringEquals: { "iam:PassedToService": "bedrock.amazonaws.com" },
-        },
-      }));
-    }
 
     new events.Rule(this, "NightlyEvalRule", {
       schedule: events.Schedule.expression(config.evaluationSchedule),

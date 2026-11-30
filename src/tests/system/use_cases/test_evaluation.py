@@ -50,7 +50,7 @@ def evaluator(deployment, request) -> dict:
     function = f"{deployment.names.prefix}-model-eval"
     lam = deployment.session.client("lambda", config=Config(read_timeout=900, retries={"max_attempts": 0}))
     settings = lam.get_function_configuration(FunctionName=function)["Environment"]["Variables"]
-    if settings.get("EVALUATION_MODE") not in ("ragas", "both"):
+    if settings.get("EVALUATION_MODE") != "ragas":
         pytest.skip(f"evaluationMode is {settings.get('EVALUATION_MODE')}, which publishes no RAGAS scores")
 
     s3 = deployment.session.client("s3")
