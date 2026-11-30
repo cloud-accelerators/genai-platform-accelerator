@@ -2,6 +2,8 @@
 
 Everything about the GenAI Platform Accelerator beyond the [README](../README.md), grouped in the order you're likely to need it: understanding it, deploying and testing it, using it, operating it, building on it, seeing what's built, and contributing. Each folder has its own introduction: [architecture](architecture/README.md), [guides](guides/README.md), [runbooks](runbooks/README.md) and [examples](examples/README.md).
 
+> **Status: public alpha.** The platform isn't ready for production, and settings and APIs may change. See [Status and feedback](../README.md#-status-and-feedback) for more.
+
 **Understanding it, and whether it fits**
 - [Architecture](architecture/README.md): overview, [request flows](architecture/request-flows.md), [data flows](architecture/data-flows.md) and [AgentCore features](architecture/agentcore.md)
 - [Design Envelope](design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
