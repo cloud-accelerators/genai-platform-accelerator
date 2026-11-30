@@ -93,6 +93,8 @@ TEXTRACT_POLL_SECONDS     = 5
 MIN_PAGE_TEXT_CHARS       = 20
 # Stop waiting for Textract this long before the Lambda times out
 TEXTRACT_SAFETY_MS        = 60_000
+# Textract may not recognise a new job's ID straight away: retry for up to a minute
+TEXTRACT_NEW_JOB_RETRIES  = 12
 # What S3 returns from HeadObject for a missing object
 S3_MISSING_CODES          = ("404", "NoSuchKey", "NotFound")
 
@@ -186,6 +188,27 @@ def _ocr_pdf(s3_key: str, bucket: str, etag: str, time_left_ms: Callable[[], int
     return "\n\n".join(pages[p] for p in sorted(pages))
 
 
+def _first_textract_result(textract, job_id: str, time_left_ms: Callable[[], int]) -> dict:
+    """The first result for a job that's just started, once Textract recognises its ID.
+
+    Only InvalidJobIdException is retried. It's raised if the ID is still
+    invalid after the last retry, or when there's no time for another.
+    """
+    retries = 0
+    while True:
+        try:
+            return textract.get_document_text_detection(JobId=job_id, MaxResults=1000)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "InvalidJobIdException":
+                raise
+            out_of_time = time_left_ms() - TEXTRACT_POLL_SECONDS * 1000 <= TEXTRACT_SAFETY_MS
+            if retries >= TEXTRACT_NEW_JOB_RETRIES or out_of_time:
+                raise
+        retries += 1
+        logger.info("textract_job_not_recognised_yet", extra=dict(job_id=job_id, retry=retries))
+        time.sleep(TEXTRACT_POLL_SECONDS)
+
+
 @tracer.capture_method
 def _ocr_pdf_pages(s3_key: str, bucket: str, etag: str,
                    time_left_ms: Callable[[], int]) -> dict[int, str]:
@@ -199,6 +222,7 @@ def _ocr_pdf_pages(s3_key: str, bucket: str, etag: str,
     Raises:
         TextractStillRunning: the job hadn't finished before the Lambda's time ran out.
         RuntimeError: Textract couldn't read the document.
+        ClientError: a Textract call failed, or the new job's ID stayed invalid.
     """
     textract = _get_textract_client()
     token    = hashlib.sha256(f"{bucket}/{s3_key}/{etag}".encode()).hexdigest()[:64]
@@ -208,8 +232,12 @@ def _ocr_pdf_pages(s3_key: str, bucket: str, etag: str,
     )["JobId"]
     logger.info("textract_job_started", extra=dict(job_id=job_id))
 
+    resp: dict | None = None
     while time_left_ms() > TEXTRACT_SAFETY_MS:
-        resp   = textract.get_document_text_detection(JobId=job_id, MaxResults=1000)
+        if resp is None:
+            resp = _first_textract_result(textract, job_id, time_left_ms)
+        else:
+            resp = textract.get_document_text_detection(JobId=job_id, MaxResults=1000)
         status = resp["JobStatus"]
         if status == "IN_PROGRESS":
             time.sleep(TEXTRACT_POLL_SECONDS)
