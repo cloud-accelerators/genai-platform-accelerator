@@ -10,6 +10,8 @@ Names below start with `<appName>`, the `appName` setting (`genai-accelerator` b
 
 Every alarm, and every email the platform sends operators, goes to one SNS topic, `<appName>-alerts`. Its only subscription is the `alarmEmailAddress` setting. AWS asks that address to confirm the subscription after each deploy that creates it, the first deploy and every one after a teardown; nothing arrives until it's confirmed ([notification emails](deployment.md#notification-emails)).
 
+The topic's policy lets this deployment's CloudWatch alarms publish to it, by name (`<appName>-*`), and EventBridge, for AWS Health events about Bedrock. The platform's Lambdas publish with their own IAM permissions. An alarm of your own that should use this topic needs a name starting with `<appName>-`, or its own statement in the policy.
+
 An alarm emails when it goes into `ALARM`, not every period it stays there. To send alerts to more people or to a chat or ticketing tool today, add a subscription to the topic yourself, in the SNS console or with `aws sns subscribe`.
 
 ---
