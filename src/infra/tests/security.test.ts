@@ -32,6 +32,21 @@ describe('AcceleratorSecurityStack', () => {
       template.hasResourceProperties('AWS::KMS::Alias', { AliasName: 'alias/accelerator-caller-assertion' });
     });
 
+    it('denies signing to everyone but the two signer roles, and denies nothing else', () => {
+      const keys = template.findResources('AWS::KMS::Key', { Properties: { KeySpec: 'ECC_NIST_P256' } });
+      const statements = Object.values(keys)[0].Properties.KeyPolicy.Statement as {
+        Effect: string; Action: string; Principal: unknown; Condition?: Record<string, Record<string, unknown[]>> }[];
+      const denies = statements.filter(st => st.Effect === 'Deny');
+      expect(denies).toHaveLength(1);
+      expect(denies[0]).toMatchObject({ Action: 'kms:Sign', Principal: { AWS: '*' } });
+      const roles = denies[0].Condition!.ArnNotEquals['aws:PrincipalArn'];
+      expect(roles).toHaveLength(2);
+      expect(JSON.stringify(roles)).toContain('role/accelerator-agent-dispatcher-signer');
+      expect(JSON.stringify(roles)).toContain('role/accelerator-pipeline-executor-signer');
+      // The account still manages the key
+      expect(statements.some(st => st.Effect === 'Allow' && st.Action === 'kms:*')).toBe(true);
+    });
+
     it('schedules the key for deletion with the stack, since it protects no stored data', () => {
       const keys = template.findResources('AWS::KMS::Key', { Properties: { KeySpec: 'ECC_NIST_P256' } });
       expect(Object.values(keys)[0].DeletionPolicy).toBe('Delete');

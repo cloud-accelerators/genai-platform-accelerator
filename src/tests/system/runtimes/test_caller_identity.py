@@ -3,16 +3,17 @@
 The platform signs a caller assertion for each agent run, and the example
 Gateway's get_my_staff_number tool (target staff-records) answers from it alone.
 Asked through an agent, it gives the test user their own number, even when the
-question claims to be someone else. Called on the Gateway directly, as anyone
-allowed to call it could, it refuses an assertion that's missing, changed or
-expired, and accepts one the platform's key signed.
+question claims to be someone else: that's also what shows an assertion the
+platform signed is accepted, as nothing else can sign one. Called on the Gateway
+directly, as anyone allowed to call it could, it refuses an assertion that's
+missing or that another key signed. Expired and changed ones are unit tested
+(test_caller_assertion.py), since a test can't sign them with the platform's key.
 
-The direct calls sign with the test runner's own AWS credentials, which need
-bedrock-agentcore:InvokeGateway on the Gateway and kms:Sign on the caller
-assertion key, as an administrator's have.
+The direct calls use the test runner's own AWS credentials, which need
+bedrock-agentcore:InvokeGateway on the Gateway. They're also used to check that
+not even an administrator's can sign an assertion.
 """
 
-import base64
 import hashlib
 import json
 import re
@@ -24,7 +25,10 @@ import urllib.request
 import pytest
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
+from botocore.exceptions import ClientError
 from conftest import REPO
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 
 sys.path.insert(0, str(REPO / "src" / "services" / "shared" / "src"))
 from utils import _b64url, _der_to_raw_signature, caller_baggage  # noqa: E402
@@ -104,19 +108,13 @@ def gateway(deployment):
     return call
 
 
-@pytest.fixture(scope="module")
-def sign(deployment):
-    """Sign claims with the platform's caller assertion key, as agent-dispatcher does."""
-    kms = deployment.session.client("kms")
-    key = f"alias/{deployment.names.prefix}-caller-assertion"
-
-    def signed(claims: dict) -> str:
-        header = _b64url(json.dumps({"alg": "ES256", "typ": "JWT"}).encode())
-        payload = _b64url(json.dumps(claims).encode())
-        der = kms.sign(KeyId=key, Message=f"{header}.{payload}".encode(), MessageType="RAW",
-                       SigningAlgorithm="ECDSA_SHA_256")["Signature"]
-        return f"{header}.{payload}.{_b64url(_der_to_raw_signature(der))}"
-    return signed
+def _signed_by_another_key(claims: dict) -> str:
+    """An assertion like the platform's, signed with a key of the test's own."""
+    header = _b64url(json.dumps({"alg": "ES256", "typ": "JWT"}).encode())
+    payload = _b64url(json.dumps(claims).encode())
+    key = ec.generate_private_key(ec.SECP256R1())
+    der = key.sign(f"{header}.{payload}".encode(), ec.ECDSA(hashes.SHA256()))
+    return f"{header}.{payload}.{_b64url(_der_to_raw_signature(der))}"
 
 
 def _claims(deployment, sub: str, lifetime: int = 300) -> dict:
@@ -127,27 +125,23 @@ def _claims(deployment, sub: str, lifetime: int = 300) -> dict:
 
 
 @pytest.mark.example_gateway_staff
-def test_a_signed_assertion_is_accepted(deployment, gateway, sign, test_user_id):
-    # The control for the refusals below: the same call, properly signed, works
-    assertion = sign(_claims(deployment, test_user_id))
-    assert gateway(caller_baggage(assertion)) == {"staffNumber": staff_number(test_user_id)}
-
-
-@pytest.mark.example_gateway_staff
 def test_no_assertion_is_refused(gateway):
     assert "staffNumber" not in gateway(None)
     assert "staffNumber" not in gateway("other=value")
 
 
 @pytest.mark.example_gateway_staff
-def test_an_assertion_changed_to_name_someone_else_is_refused(deployment, gateway, sign, test_user_id):
-    header, payload, signature = sign(_claims(deployment, test_user_id)).split(".")
-    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-    forged = _b64url(json.dumps({**claims, "sub": OTHER_USER}).encode())
-    assert "staffNumber" not in gateway(caller_baggage(f"{header}.{forged}.{signature}"))
-
-
-@pytest.mark.example_gateway_staff
-def test_an_expired_assertion_is_refused(deployment, gateway, sign, test_user_id):
-    assertion = sign(_claims(deployment, test_user_id, lifetime=-120))
+def test_an_assertion_another_key_signed_is_refused(deployment, gateway, test_user_id):
+    assertion = _signed_by_another_key(_claims(deployment, test_user_id))
     assert "staffNumber" not in gateway(caller_baggage(assertion))
+
+
+def test_only_the_platform_can_sign_an_assertion(deployment):
+    # The key's policy denies it to every role but agent-dispatcher's and the
+    # pipeline executor's, whatever the caller's own permissions
+    kms = deployment.session.client("kms")
+    with pytest.raises(ClientError) as refused:
+        kms.sign(KeyId=f"alias/{deployment.names.prefix}-caller-assertion", Message=b"test",
+                 MessageType="RAW", SigningAlgorithm="ECDSA_SHA_256")
+    assert refused.value.response["Error"]["Code"] == "AccessDeniedException"
+    assert "explicit deny" in str(refused.value), refused.value

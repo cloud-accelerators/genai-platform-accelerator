@@ -79,6 +79,8 @@ def _aws_clients() -> dict:
     prompts.list_prompts.return_value = {"promptSummaries": [{"id": "P1", "name": "hr-instructions"}]}
     tagging = MagicMock()
     tagging.get_resources.return_value = {"ResourceTagMappingList": [
+        {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:accelerator-strands-research-assistant"},
+        # Tagged as an agent, but not named as one the platform can invoke
         {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:accelerator-research-assistant"},
         {"ResourceARN": "arn:aws:lambda:eu-west-2:123456789012:function:other-app-agent"}]}
     gateway = MagicMock()

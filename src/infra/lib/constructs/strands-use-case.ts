@@ -10,6 +10,7 @@ import {
   UseCaseListingProps,
 } from "./use-case-registry-entry";
 import { bedrockModelResources } from "../bedrock-iam";
+import { AGENT_FUNCTION_INFIX } from "../invoke-iam";
 import { partitionOf } from "../partition";
 import { serviceCode } from "../service-code";
 import { AcceleratorFunction } from "./accelerator-function";
@@ -191,7 +192,7 @@ export class StrandsUseCase extends Construct {
         throw new Error(`StrandsUseCase needs ${name} in sharedEnv; pass orchestrationOutputs.sharedEnv`);
       }
     }
-    const fnName = props.handlerPath ? `${props.sharedEnv.RESOURCE_PREFIX}-strands-${props.useCaseId}` : undefined;
+    const fnName = props.handlerPath ? `${props.sharedEnv.RESOURCE_PREFIX}-${AGENT_FUNCTION_INFIX}${props.useCaseId}` : undefined;
     if (props.handlerPath && !(props.powertoolsLayer && props.sharedUtilsLayer)) {
       throw new Error("StrandsUseCase with handlerPath needs powertoolsLayer and sharedUtilsLayer");
     }

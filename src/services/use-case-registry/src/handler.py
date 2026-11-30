@@ -280,6 +280,25 @@ def _string(value) -> str | None:
     return None if isinstance(value, str) else "must be a string"
 
 
+# What an agent Lambda's name starts with, after the app name: the only Lambdas
+# the Strands adapter's role can invoke (AGENT_FUNCTION_INFIX in lib/invoke-iam.ts)
+AGENT_FUNCTION_INFIX = "strands-"
+
+
+def _agent_function_prefix() -> str:
+    return f"{os.environ['RESOURCE_PREFIX']}-{AGENT_FUNCTION_INFIX}"
+
+
+def _agent_function(value) -> str | None:
+    """An agent Lambda's name, with or without an alias; empty for the shared Strands container."""
+    if not isinstance(value, str):
+        return "must be a string"
+    prefix = _agent_function_prefix()
+    if value and not re.fullmatch(re.escape(prefix) + r"[A-Za-z0-9-_]+(:[A-Za-z0-9-_$]+)?", value):
+        return f"must be a Lambda function name starting with {prefix}, the only agent Lambdas the platform can invoke"
+    return None
+
+
 # Room for a detailed prompt, and far below the models' context; it's sent with
 # every question, so a longer one is a mistake that costs on every request
 MAX_SYSTEM_PROMPT_CHARS = 20_000
@@ -322,7 +341,7 @@ FIELD_CHECKS = {
     "judgePromptVersion":       _text,
     "modelId":                  _text,
     "guardrailId":              _text,
-    "strandsAgentFunctionName": _string,           # empty: the shared Strands container
+    "strandsAgentFunctionName": _agent_function,   # empty: the shared Strands container
     "ragTopK":                  _whole(1),
     "judgeConfidenceThreshold": _whole_from_to(1, 6),  # 6 sends every answer to review
     "enableSemanticCache":      _boolean,
@@ -609,11 +628,11 @@ def _prompts() -> list[dict]:
 
 
 def _agent_functions() -> list[dict]:
-    """The deployment's agent Lambdas: named with its prefix and tagged as an agent."""
+    """The deployment's agent Lambdas: named as ones the platform can invoke, and tagged as an agent."""
     found = _pages(_client("resourcegroupstaggingapi").get_resources, "ResourceTagMappingList",
                    token_key="PaginationToken", ResourceTypeFilters=["lambda:function"],
                    TagFilters=[{"Key": AGENT_TAG_KEY, "Values": [AGENT_TAG_VALUE]}])
-    prefix = f"{os.environ['RESOURCE_PREFIX']}-"
+    prefix = _agent_function_prefix()
     names = sorted({r["ResourceARN"].split(":")[-1] for r in found})
     return [{"id": n, "name": n} for n in names if n.startswith(prefix)]
 

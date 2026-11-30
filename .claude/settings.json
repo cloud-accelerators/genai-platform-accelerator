@@ -1,23 +1,24 @@
 {
   "permissions": {
     "allow": [
-      "Bash(pytest:*)",
-      "Bash(cd src/infra && cdk diff*)",
-      "Bash(cd src/infra && cdk synth*)",
-      "Bash(python src/scripts/*)",
-      "Bash(pip install*)",
-      "Bash(npm install*)",
-      "Bash(aws lambda invoke*)",
-      "Bash(aws s3 cp*)",
-      "Bash(find . -name *.py -not -path */.git/*)",
-      "Bash(grep -r * --include=*.py)",
-      "Bash(grep -r * --include=*.ts)"
+      "Bash(pytest src/scripts/tests*)",
+      "Bash(cd src/services && pytest*)",
+      "Bash(ruff check*)",
+      "Bash(cd src/infra && npx tsc --noEmit)",
+      "Bash(cd src/infra && npm test*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)"
     ],
     "deny": [
-      "Bash(cdk deploy*)",
-      "Bash(cdk destroy*)",
-      "Bash(aws s3 rm*)",
-      "Bash(aws dynamodb delete*)",
+      "Bash(*cdk deploy*)",
+      "Bash(*cdk destroy*)",
+      "Bash(*teardown_environment.py*--delete*)",
+      "Bash(*aws s3 rm*)",
+      "Bash(*aws s3 rb*)",
+      "Bash(*aws dynamodb delete*)",
+      "Bash(*aws kms put-key-policy*)",
+      "Bash(*aws kms schedule-key-deletion*)",
       "Bash(rm -rf*)"
     ]
   }

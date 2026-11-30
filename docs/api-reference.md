@@ -185,7 +185,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `fallbackModelId` | string | `fallbackModelId` (`fallbackModel` in AppConfig) | The model tried when that one fails, and called first while that one keeps failing. Checked against `allowedModelIds` in the same way |
 | `maxTokens` | number | `maxTokens` | The longest answer, in tokens |
 | `guardrailId` | string | the deployment's guardrail | A different Bedrock guardrail |
-| `strandsAgentFunctionName` | string | — | `strands` only: the agent Lambda to run. Without it, the agent runs in the shared AgentCore container |
+| `strandsAgentFunctionName` | string | — | `strands` only: the agent Lambda to run. Its name must start with `<appName>-strands-`, as the platform can't invoke any other, and can end with an alias or version (`:live`). An ARN is refused. Without it, the agent runs in the shared AgentCore container |
 | `pipeline` | list of `{stepId, useCaseId, description}` | — | `pipeline` only: the steps, in order ([building a pipeline](guides/building-use-cases.md#building-a-pipeline-use-case)). Each `useCaseId` must be a registered use case that isn't a pipeline, and each `stepId` unique, or the request gets `400` |
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
 | `judgeGroundingMode` | `grounded` \| `coherence` | `grounded` | How strictly the judge checks answers ([grounding modes](guides/building-use-cases.md#grounding-modes)) |
