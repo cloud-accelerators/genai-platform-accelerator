@@ -1,5 +1,6 @@
 """The managed-agent runtime on AgentCore Harness answers from the use case's documents, returns its passages, follows up from the conversation, and uses Gateway tools only when allowed them."""
 
+import random
 import re
 import time
 import uuid
@@ -103,6 +104,52 @@ def test_managed_agent_stops_its_harness_session(deployment, api, managed_agent_
         f"agent-dispatcher couldn't stop the harness session; see its log for request {result['requestId']}")
     assert any("managed_agent_session_stopped" in line for line in lines), (
         f"agent-dispatcher's log doesn't show the harness session stopped for request {result['requestId']}")
+
+
+def _agentcore_log_group(deployment, runtime_name: str) -> str:
+    control = deployment.session.client("bedrock-agentcore-control")
+    ids = [r["agentRuntimeId"] for page in control.get_paginator("list_agent_runtimes").paginate()
+           for r in page["agentRuntimes"] if r["agentRuntimeName"] == runtime_name]
+    assert ids, f"no AgentCore runtime named {runtime_name}"
+    return f"/aws/bedrock-agentcore/runtimes/{ids[0]}-DEFAULT"
+
+
+@pytest.mark.agentcore
+@pytest.mark.parametrize("runtime", ["harness_{}_managed_agent", "{}_strands_agent"], ids=["harness", "strands"])
+def test_agent_logs_are_kept_for_90_days(deployment, managed_agent_use_cases, runtime):
+    group = _agentcore_log_group(deployment, runtime.format(deployment.names.prefix.replace("-", "_")))
+    groups = deployment.session.client("logs").describe_log_groups(logGroupNamePrefix=group)["logGroups"]
+    assert [g.get("retentionInDays") for g in groups if g["logGroupName"] == group] == [90], groups
+
+
+@pytest.mark.agentcore
+@pytest.mark.parametrize("use_case, runtime, logged", [
+    # A line each runtime logs for the request, to know its log has arrived
+    (CHAT, "harness_{}_managed_agent", "managed-agent-{request_id}"),
+    ("system-test-agent-chat", "{}_strands_agent", "agent_tools use_case=system-test-agent-chat"),
+], ids=["harness", "strands"])
+def test_agent_logs_keep_no_message_text(deployment, api, managed_agent_use_cases,
+                                         use_case, runtime, logged):
+    logs = deployment.session.client("logs")
+    group = _agentcore_log_group(deployment, runtime.format(deployment.names.prefix.replace("-", "_")))
+
+    def found(text: str) -> bool:
+        pages = logs.get_paginator("filter_log_events").paginate(
+            logGroupName=group, startTime=since, filterPattern=f'"{text}"')
+        return any(page["events"] for page in pages)
+
+    # A made-up word, so any copy of it is from this request's question or answer
+    word = "quillfern" + "".join(random.choices("abcdefghijklmnopqrstuvwxyz", k=10))
+    since = int((time.time() - 5) * 1000)
+    result = api.ask(use_case, f"The garden project is called {word}. What is it called?")
+    assert result["status"] == "COMPLETED" and word in result["answer"].lower(), result
+
+    deadline = time.monotonic() + 120
+    while not found(logged.format(request_id=result["requestId"])):
+        assert time.monotonic() < deadline, f"{group} has no line for the request, so it can't be checked"
+        time.sleep(5)
+    time.sleep(30)   # for the rest of the request's lines
+    assert not found(word), f"{group} holds the question or the answer, searched for {word}"
 
 
 def test_managed_agent_follows_up_from_the_conversation(api, managed_agent_use_cases):

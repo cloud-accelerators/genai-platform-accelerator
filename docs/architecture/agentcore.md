@@ -202,6 +202,7 @@ A target sees the header only if it allows it, so tools that don't need the user
 - **Enforce permissions and limits in the tool.** The model can be steered, and an instruction to ask before acting is only as reliable as the model following it.
 - **Make it safe to repeat.** A repeated request must not make the change twice, even when two arrive together: use a conditional write, or an idempotency key that stays the same when the user asks again. The assertion's request ID changes with each question, so it can't be that key. If the change was already made, return its result, so the agent can tell the user.
 - **Enforce confirmation outside the model** for a change that's costly or hard to undo, such as a payment: for example, the tool prepares it and the user confirms it in the client application, which sends the confirmation without going through the model. The platform doesn't provide this step.
+- **Keep personal data out of logs and traces.** Powertools' tracer saves what a Lambda handler returns in X-Ray, so set `POWERTOOLS_TRACER_CAPTURE_RESPONSE` to `false`, and don't log the tool's arguments or results.
 - **Give the user a way to check,** such as a tool or page that shows their current records.
 
 In dev and test, the example tools include tools that act for the signed-in user, to try this with ([the example tools](../examples/example-tools.md)).

@@ -93,6 +93,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - With the ExampleTools stack's mock MCP server in `mcpServers`, an agent answering with a tool from it, an agent whose `allowedTools` doesn't name it unable to use it, and the server refusing a caller without its API key
 - With the example Gateway's `expenses-rates` target, the same server's tool used through the Gateway by an agent in the Strands container and by a managed agent
 - The registry refusing MCP servers for a managed agent
+- The Strands container's and managed-agent harness's logs not holding a question or its answer, and being kept for 90 days. Each request's other log lines must arrive first, so a slow log can't pass the test
 - The registry refusing an agent without `allowedTools` or with a tool source the deployment doesn't have
 - An agent's answer that used a Gateway tool not being cached, and one from document search alone still being cached
 - With the example Gateway's `staff-records` target, a tool for the signed-in user giving the test user their own staff number, through an agent in the Strands container and a managed agent, even when the question claims to be someone else, and, called on the Gateway directly, refusing a caller assertion that's missing, changed or expired (these direct calls sign with your own credentials, which need `bedrock-agentcore:InvokeGateway` and `kms:Sign` on the caller assertion key, as an administrator's have)

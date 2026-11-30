@@ -136,6 +136,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             tools=[search_knowledge_base],
             # The conversation so far, so a follow-up question keeps its context
             messages=cast("list[Message]", history),
+            # Strands prints answers to the log by default
+            callback_handler=None,
         )
 
         response = agent(cast("Any", prompt))

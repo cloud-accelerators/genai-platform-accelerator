@@ -79,6 +79,8 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
         POWERTOOLS_METRICS_NAMESPACE: METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL: "INFO",
+        // A tool's result can hold personal data, so it's kept out of X-Ray traces
+        POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
         LOG_LEVEL: "INFO",
         // get_my_staff_number checks the caller assertion (ADR-025)
         ...callerAssertionToolEnv(names),
@@ -173,6 +175,8 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
         POWERTOOLS_METRICS_NAMESPACE: METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL: "INFO",
+        // A tool's result can hold personal data, so it's kept out of X-Ray traces
+        POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
         LOG_LEVEL: "INFO",
         API_KEY_SECRET_ARN: mcpApiKey.secretArn,
       },

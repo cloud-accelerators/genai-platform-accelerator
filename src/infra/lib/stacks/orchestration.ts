@@ -631,6 +631,15 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "Strands agent on AgentCore Runtime - multi-step reasoning, tool-heavy workflows",
     });
 
+    // AgentCore creates its runtimes' log groups, and keeps their logs forever.
+    // This sets how long they're kept, as long as audit records, on a log group
+    // that already exists too
+    const agentcoreLogRetention = (id: string, runtimeId: string) => new logs.LogRetention(this, id, {
+      logGroupName: `/aws/bedrock-agentcore/runtimes/${runtimeId}-DEFAULT`,
+      retention: logs.RetentionDays.THREE_MONTHS,
+    });
+    agentcoreLogRetention("StrandsRuntimeLogRetention", strandsAgentcoreRuntime.agentRuntimeId);
+
     // So the Runtime container can call the tools registered in the Gateway
     grantGatewayInvoke(agentcoreExecutionRole);
 
@@ -710,6 +719,14 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         timeoutSeconds: managedAgent.timeoutSeconds,
         // The platform keeps conversations and long-term memory itself (ADR-024)
         memory: { disabled: {} },
+        // Its OpenTelemetry logs held every message, with answers the guardrail
+        // then blocked. These keep the telemetry and leave message text out: the
+        // first for the Bedrock instrumentation, the second (an empty list of
+        // attributes not to redact) for Strands' own
+        environmentVariables: {
+          OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "false",
+          OTEL_SEMCONV_STABILITY_OPT_IN: "gen_ai_unredacted_attributes=",
+        },
         environment: { agentCoreRuntimeEnvironment: {
           // Sessions end with each request; this only catches one left open
           lifecycleConfiguration: { idleRuntimeSessionTimeout: 60 },
@@ -723,6 +740,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         } },
       });
       managedAgentHarness.node.addDependency(harnessRole);
+      agentcoreLogRetention("ManagedAgentHarnessLogRetention",
+        managedAgentHarness.attrEnvironmentAgentCoreRuntimeEnvironmentAgentRuntimeId);
     }
     useCaseRegistryFn.addEnvironment("MANAGED_AGENT_RUNTIME", String(managedAgent.enabled));
 

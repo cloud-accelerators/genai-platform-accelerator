@@ -143,6 +143,12 @@ It would save a deployment that wants managed agents with MCP servers from setti
 
 The impact is low for agents that only read, as the user sees only the checked answer. For agents that change things, the safeguards belong in the tools and the client application, whatever the runtime: permissions and limits, changes that are safe to repeat, and confirmation enforced outside the model where it matters ([tools that act for the signed-in user](../agentcore.md#tools-that-act-for-the-signed-in-user)). Checking the text between tool calls wouldn't replace them, so the platform doesn't add another check there.
 
+**What the harness logs:** because the answer is checked after the harness returns it, the harness's own log held answers that were then blocked. Before this change it held only the refusal. The harness runs OpenTelemetry's Bedrock instrumentation, which logged the instructions, user messages, tool calls and results, and answers. On dev (30&#8209;11&#8209;2026), every copy found of a request's made-up details in that log came from it. So the harness sets `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`, and `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=`, which redacts the same text in Strands' own telemetry, should the harness record it. AWS doesn't document either for the harness, so a system test checks that a request's text isn't in its log. If a harness update brings it back, that test fails and this decision needs another look.
+
+`AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT` and `DISABLE_ADOT_OBSERVABILITY` weren't used: other projects report that the first moves the text to traces, and the second removes all of the telemetry.
+
+AgentCore creates its runtimes' log groups with no expiry, so the stack sets 90 days on the harness's and the Strands container's. Logs written before these settings keep their text until then.
+
 **Alternatives:**
 
 - **Mark only the newest message.** Ruled out by the results above.

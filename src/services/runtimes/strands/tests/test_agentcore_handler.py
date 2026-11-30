@@ -492,6 +492,14 @@ class TestInvocations:
                 {"role": "user", "content": first}, history[1]]
             MockAgent.return_value.assert_called_once_with(question)
 
+    def test_answers_are_not_printed_to_the_log(self, handler_mod, test_client):
+        with patch("src.agentcore_handler.Agent") as MockAgent, \
+             patch("src.agentcore_handler.BedrockModel"):
+            MockAgent.return_value.return_value = self._make_result()
+            test_client.post("/invocations", json={"query": "test"})
+        # Left out, Strands uses a handler that prints; None is the one that doesn't
+        assert MockAgent.call_args.kwargs["callback_handler"] is None
+
     def test_search_uses_the_use_case_index_and_returns_its_chunks(self, handler_mod, test_client):
         chunk = {"text": "25 days of leave", "source": "documents/hr/policy.txt", "score": 0.9}
         handler_mod._lambda_client.invoke.return_value = {

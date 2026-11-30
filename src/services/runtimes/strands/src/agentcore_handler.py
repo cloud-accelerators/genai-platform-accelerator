@@ -596,6 +596,8 @@ async def invocations(request: Request) -> JSONResponse:
                 # A fresh copy each run: the agent adds to its messages as it works
                 messages=cast("list[Message]",
                               [{"role": m["role"], "content": [dict(c) for c in m["content"]]} for m in history]),
+                # Strands prints answers to the log by default
+                callback_handler=None,
             )
             # Marked for the guardrail, like the history, when there is one
             answer = agent(cast("Any", _user_content(query, True)) if guardrail_id else query)
