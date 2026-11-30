@@ -105,6 +105,25 @@ def test_history_messages_ends_with_an_answer_and_starts_with_a_question():
     assert history_messages(history) == [_turn("user", "Q1\n\nQ1 again"), _turn("assistant", "A1")]
 
 
+def test_guarded_history_marks_user_messages_and_never_the_assistants():
+    # Unmarked, the assistant's replies were checked as if the user wrote them
+    from utils import history_messages
+    history = [_turn("user", "Q1"), _turn("user", "Q1 again"), _turn("assistant", "A1"),
+               _turn("user", "Q2"), _turn("assistant", "A2")]
+    assert history_messages(history, guarded=True) == [
+        {"role": "user", "content": [{"guardContent": {"text": {"text": "Q1\n\nQ1 again"}}}]},
+        _turn("assistant", "A1"),
+        {"role": "user", "content": [{"guardContent": {"text": {"text": "Q2"}}}]},
+        _turn("assistant", "A2"),
+    ]
+
+
+def test_blank_user_content_is_never_marked():
+    from utils import user_content
+    assert user_content("  ", True) == [{"text": "  "}]
+    assert user_content("Hi", False) == [{"text": "Hi"}]
+
+
 def test_history_messages_of_nothing_is_empty():
     from utils import history_messages
     assert history_messages(None) == []

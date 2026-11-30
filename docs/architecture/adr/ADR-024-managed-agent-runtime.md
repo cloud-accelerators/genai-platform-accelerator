@@ -85,7 +85,7 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 
 ### 6. Guardrail, failover and budgets
 
-- **Guardrail:** the use case's `guardrailId`, or the deployment's, goes in `additionalParams.guardrailConfig` with the version the other runtimes use. `guardrail_intervened` sets `guardrailIntervened`, and the answer is the guardrail's message.
+- **Guardrail (changed 30&#8209;11&#8209;2026):** agent-dispatcher applies the use case's `guardrailId`, or the deployment's, with `ApplyGuardrail`, and the harness gets no guardrail. It checks every user message together before the agent runs and sends on the text with personal details hidden, then checks the answer before returning it. A block sets `guardrailIntervened`, and the answer is the guardrail's message. If a check can't be made, the request fails. See [Why agent-dispatcher applies the guardrail](#why-agent-dispatcher-applies-the-guardrail).
 - **Failover ([ADR-010](ADR-010-model-failover.md)):** `choose_models()` picks the model, as everywhere else. A `runtimeClientError` that says the model is throttled, unavailable or not found counts a failure for that model and retries the request once on the fallback, in a new session.
 - **Budgets:** the stream's token usage is added up across all the calls of a request and reported in `inputTokens` and `outputTokens`, so `CostEnforcer` counts it like any other runtime's.
 - **Limits:** an iteration limit and a timeout for each request, as deployment settings with defaults. A use case override can come later if one is needed.
@@ -95,14 +95,14 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 - The LLM judge is off, as for other agents: it checks answers against retrieved documents, which is a RAG check.
 - A `pipeline` step can use a `managed-agent` use case.
 - The optional UseCases stack gains an example `managed-agent` use case that answers from the sample HR policy, so every runtime still has one.
-- The harness role gets `bedrockModelResources(this, config)`, `ApplyGuardrail` on the account's guardrails (a use case can name any of them), Gateway invoke when the Gateway exists, and the log and trace permissions AgentCore needs. agent-dispatcher gets `InvokeHarness` and `StopRuntimeSession` on the harness.
+- The harness role gets `bedrockModelResources(this, config)`, Gateway invoke when the Gateway exists, and the log and trace permissions AgentCore needs. agent-dispatcher gets `InvokeHarness` and `StopRuntimeSession` on the harness, and `ApplyGuardrail` on the account's guardrails (a use case can name any of them).
 
 ### Built so far
 
 The runtime is built and checked on dev in eu-west-2 with the public network (20&#8209;11&#8209;2026). Three things differ from the design or were found on the way:
 
 - **Gateway tools came after the first build.** The registry refused `gateway:` entries until their naming was tested on dev (23&#8209;11&#8209;2026, eu-west-1): the model sees a target's tools as `<target>___<tool>`, `@gateway/<target>___*` allows one target's tools, and a target the Gateway doesn't have leaves the agent without them rather than failing. The harness runs Gateway tools itself within the stream. When the model calls one together with `search_documents`, the harness stops with `tool_use` and returns both calls; the adapter answers only `search_documents`, and the harness runs the Gateway tool on the next call. A target name can be at most 51 characters, so its pattern fits the 64 that `allowedTools` allows.
-- **agent-dispatcher bundles its own boto3.** The Lambda runtime's is too old for `InvokeHarness`'s `runtimeUserId` and the model's `additionalParams`, which carry the guardrail.
+- **agent-dispatcher bundles its own boto3.** The Lambda runtime's is too old for `InvokeHarness`'s `runtimeUserId`.
 - **Permissions:** `InvokeHarness` is authorised as `bedrock-agentcore:InvokeAgentRuntime` on the harness, and `StopRuntimeSession` is called with the harness ARN and authorised against the harness's endpoint (`runtime-endpoint/DEFAULT`). Called with the runtime's ARN, it fails: the runtime is managed by the harness and can't be called directly.
 
 Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU-hours, 0.054 GB-hours) per request, all cold starts.
@@ -122,6 +122,33 @@ Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU
 
 It would save a deployment that wants managed agents with MCP servers from setting up a Gateway. That's recorded as FR-125, to build when a deployment needs it.
 
+### Why agent-dispatcher applies the guardrail
+
+**Decision (30&#8209;11&#8209;2026):** the guardrail first went to the harness in `additionalParams.guardrailConfig`. On dev, it blocked a user's "Yes, please book it." as a prompt attack. Bedrock checks every message in a call as user input unless some are marked with `guardContent`, so it was checking the agent's own earlier booking summary. `InvokeHarness` messages can't hold `guardContent`, and `additionalParams` go to Bedrock's Converse API as they are, so Strands' `guardrail_latest_message` setting can't be turned on there (and is ruled out below). The Strands runtime had the same fault, and marks its user messages instead.
+
+**Checked on dev** (eu-west-1, the airline example's guardrail, with no booking tools):
+
+| Test | Result |
+|---|---|
+| The blocked conversation as plain messages | Blocked 3 times out of 3 through Converse, the harness and Strands |
+| The same user messages with a short assistant reply | Allowed 3 times out of 3 through Converse and the harness |
+| Only the newest message marked (Converse) | The conversation was allowed, but an email in an earlier user message reached the model and an attack in one wasn't caught |
+| Every user message marked | The conversation was allowed 3 times out of 3 through Converse and Strands. Through Converse, the email stayed hidden and the earlier attack was blocked |
+| `ApplyGuardrail` on the user's messages | Allowed the real messages, blocked an attack and a passport number, and hid an email |
+| `ApplyGuardrail` on answers | Allowed the booking summary. With the deployment's guardrail, whose grounding check is on, a test answer was allowed without a source |
+| An attack in a tool result (Converse) | Not checked, with or without the question marked |
+| Long input | Converse and `ApplyGuardrail` both took 60,000 characters and refused 120,000, with the same limit |
+
+**The trade-off:** Bedrock no longer checks each model call. The model's text between tool calls isn't checked, so a tool may already have acted when the final answer is blocked. Tools that change anything need their own checks, as the airline example's do ([ADR-025](ADR-025-caller-identity-for-tools.md)).
+
+**Alternatives:**
+
+- **Mark only the newest message.** Ruled out by the results above.
+- **Keep the harness's guardrail and accept the false alarms.** They stop users confirming an action, and weakening the prompt-attack filter would weaken it for real attacks too.
+- **Use the harness's guardrail only when there's no history.** It would check every model call for a first message, but leave two ways of checking to build and test, with the protection changing after the first message.
+
+If the harness supports marked messages later, its own guardrail can be looked at again.
+
 ## Consequences
 
 **Positive:**
@@ -135,6 +162,7 @@ It would save a deployment that wants managed agents with MCP servers from setti
 **Negative:**
 
 - A cold start of about 6 seconds on every request.
+- With a guardrail, the model's text between tool calls isn't checked, and each request makes one or two `ApplyGuardrail` calls.
 - Each request also bills a microVM for its length, which no token budget counts. The cost per request isn't measured yet. Before the build merges, about 20 requests on dev are measured from AgentCore's CPU and memory usage metrics, and the result goes in the [running costs](../../running-costs.md). If it isn't well below the model's cost per request, the session's memory limits and alternative B are revisited before going further.
 - Orchestration deploys take longer the first time: about 4 minutes for the harness, 9 in a VPC.
 - AgentCore Harness is new. Its stop reasons already include one boto3 doesn't list, and the naming of inline and Gateway tools in `allowedTools` is found by testing, not documented. The adapter's tests and a system test pin the behaviour this ADR relies on.

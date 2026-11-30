@@ -452,7 +452,17 @@ def _system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dic
     return base
 
 
-def _history_messages(history: list) -> list[dict]:
+def _user_content(text: str, guarded: bool) -> list[dict]:
+    """A user message's content, marked for the guardrail to check when one is set.
+
+    The same as user_content() in the shared utils. Bedrock refuses ``guardContent`` that's blank.
+    """
+    if guarded and text.strip():
+        return [{"guardContent": {"text": {"text": text}}}]
+    return [{"text": text}]
+
+
+def _history_messages(history: list, guarded: bool = False) -> list[dict]:
     """The conversation's earlier turns as the agent's starting messages, in a shape Bedrock accepts.
 
     The same as history_messages() in the shared utils, which this container doesn't have. Bedrock needs user and assistant messages to alternate, starting with the user,
@@ -460,6 +470,12 @@ def _history_messages(history: list) -> list[dict]:
     end with an answer. A turn without text is dropped, consecutive turns from the
     same side are joined, and a question left without an answer (one whose answer
     failed) is dropped.
+
+    With ``guarded`` (a guardrail is set), each user message is marked with
+    ``guardContent``. Bedrock then checks only the marked text as user input, so
+    an assistant's earlier reply can't be blocked as an attack, while personal
+    details in earlier user messages stay hidden. Mark the question as well,
+    with ``_user_content()``.
     """
     messages: list[dict] = []
     for turn in history or []:
@@ -476,6 +492,9 @@ def _history_messages(history: list) -> list[dict]:
             messages.append({"role": role, "content": [{"text": text}]})
     if messages and messages[-1]["role"] == "user":
         messages.pop()
+    for message in messages:
+        if message["role"] == "user":
+            message["content"] = _user_content(message["content"][0]["text"], guarded)
     return messages
 
 
@@ -548,7 +567,8 @@ async def invocations(request: Request) -> JSONResponse:
         guardrail_id       = event.get("guardrailId", "")
         use_case_cfg       = event.get("useCaseConfig", {})
         long_term_memories = event.get("longTermMemories", [])
-        history            = _history_messages(event.get("conversationHistory") or [])
+        history            = _history_messages(event.get("conversationHistory") or [],
+                                                guarded=bool(guardrail_id))
         rag_top_k          = int(event.get("ragTopK") or os.environ.get("RAG_TOP_K", "5"))
         max_tokens         = event.get("maxTokens")
 
@@ -577,7 +597,8 @@ async def invocations(request: Request) -> JSONResponse:
                 messages=cast("list[Message]",
                               [{"role": m["role"], "content": [dict(c) for c in m["content"]]} for m in history]),
             )
-            answer = agent(query)
+            # Marked for the guardrail, like the history, when there is one
+            answer = agent(cast("Any", _user_content(query, True)) if guardrail_id else query)
             # Only the messages added while answering: the history has no tool calls to report
             return answer, _tool_steps(agent.messages[len(history):])
 

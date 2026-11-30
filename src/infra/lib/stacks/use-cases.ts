@@ -597,9 +597,9 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         properties: {
           Name: names.name("example-airline-guardrail"),
           Description: "The example airline assistants' guardrail: names allowed, passport and card details blocked",
-          BlockedInputMessaging: "I can't take that message. If it had passport, card or bank details in it, "
-                                 + "please leave them out: passport details are added at online check-in on the "
-                                 + "Example Air website.",
+          BlockedInputMessaging: "I can't help with that message. Please try putting it another way. If it has "
+                                 + "passport, card or bank details in it, leave them out: passport details are "
+                                 + "added at online check-in on the Example Air website.",
           BlockedOutputsMessaging: "I can't give that answer. Please ask in another way, or contact Example Air.",
           ContentPolicyConfig: {
             FiltersConfig: [

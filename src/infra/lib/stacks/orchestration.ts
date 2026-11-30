@@ -650,8 +650,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // ── AgentCore Harness: the managed-agent runtime (ADR-024) ───────────────
     // One harness for the whole deployment. agent-dispatcher sets the use case's
-    // model, instructions, guardrail and tools on every call, so the values here
-    // are only placeholders, and no tool is allowed unless a call names it.
+    // model, instructions and tools on every call, so the values here are only
+    // placeholders, and no tool is allowed unless a call names it. It applies the
+    // guardrail itself, so the harness needs no access to one.
     const managedAgent = managedAgentSettings(config);
     let managedAgentHarness: agentcore.CfnHarness | undefined;
     if (managedAgent.enabled) {
@@ -664,8 +665,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
         resources: bedrockModelResources(this, config),
       }));
-      // A use case can name any of the account's guardrails
-      harnessRole.addToPolicy(guardrailsAccessStatement(this));
       // Its hidden AgentCore Runtime's logs, traces and metrics
       harnessRole.addToPolicy(new iam.PolicyStatement({
         sid: "RuntimeLogs",
@@ -901,8 +900,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: names.name("agent-dispatcher"),
       timeout: cdk.Duration.minutes(12),
       memorySize: 1024,
-      // Its own boto3: the Lambda runtime's is too old for InvokeHarness's runtimeUserId
-      // and the model's additionalParams, which carry the guardrail (ADR-024)
+      // Its own boto3: the Lambda runtime's is too old for InvokeHarness's runtimeUserId (ADR-024)
       code: serviceCode("../services/agent-dispatcher", {
         bundling: {
           image: lambda.Runtime.PYTHON_3_12.bundlingImage,
@@ -942,6 +940,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         // endpoint (.../runtime-endpoint/DEFAULT)
         resources: [managedAgentHarness.attrArn, `${managedAgentHarness.attrArn}/runtime-endpoint/*`],
       }));
+      // The adapter checks questions and answers with the use case's guardrail,
+      // which can be any of the account's
+      agentDispatcherFn.addToRolePolicy(guardrailsAccessStatement(this));
       // The adapter counts a model's failures there, for the circuit check
       fo.costBudgetTable.grantWriteData(agentDispatcherFn);
     }

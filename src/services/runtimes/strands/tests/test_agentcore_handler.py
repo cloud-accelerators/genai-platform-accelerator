@@ -473,6 +473,25 @@ class TestInvocations:
             assert model_kwargs["guardrail_version"] == "DRAFT"
             assert "guardrail_config" not in model_kwargs
 
+    def test_with_a_guardrail_every_user_message_is_marked_and_no_reply_is(self, handler_mod, test_client):
+        history = [{"role": "user", "content": [{"text": "Book me on EX404."}]},
+                   {"role": "assistant", "content": [{"text": "Shall I go ahead?"}]}]
+
+        def guarded(text):
+            return [{"guardContent": {"text": {"text": text}}}]
+
+        for guardrail_id, first, question in (
+                ("gr-1", guarded("Book me on EX404."), guarded("Yes, please book it.")),
+                ("", [{"text": "Book me on EX404."}], "Yes, please book it.")):
+            with patch("src.agentcore_handler.Agent") as MockAgent, \
+                 patch("src.agentcore_handler.BedrockModel"):
+                MockAgent.return_value.return_value = self._make_result()
+                test_client.post("/invocations", json={
+                    "query": "Yes, please book it.", "guardrailId": guardrail_id, "conversationHistory": history})
+            assert MockAgent.call_args.kwargs["messages"] == [
+                {"role": "user", "content": first}, history[1]]
+            MockAgent.return_value.assert_called_once_with(question)
+
     def test_search_uses_the_use_case_index_and_returns_its_chunks(self, handler_mod, test_client):
         chunk = {"text": "25 days of leave", "source": "documents/hr/policy.txt", "score": 0.9}
         handler_mod._lambda_client.invoke.return_value = {

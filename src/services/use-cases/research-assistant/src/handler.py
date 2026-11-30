@@ -17,7 +17,7 @@ and adapt the system prompt and tools for your domain.
 import json
 import os
 import sys
-from typing import cast
+from typing import Any, cast
 
 sys.path.insert(0, "/opt/python")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"))
@@ -35,6 +35,7 @@ from utils import (
     metrics,
     tool_steps,
     tracer,
+    user_content,
     with_privacy_note,
 )
 
@@ -125,7 +126,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         model_kwargs = ({"guardrail_id": guardrail_id, "guardrail_version": "DRAFT"}
                         if guardrail_id else {})
         model = BedrockModel(model_id=event.get("activeModel") or BEDROCK_MODEL, **model_kwargs)
-        history = history_messages(event.get("conversationHistory"))
+        # With a guardrail, every user message is marked for it to check, and the
+        # agent's own earlier replies aren't checked as if the user wrote them
+        history = history_messages(event.get("conversationHistory"), guarded=bool(guardrail_id))
+        prompt = user_content(query, True) if guardrail_id else query
         agent = Agent(
             model=model,
             system_prompt=with_privacy_note(SYSTEM_PROMPT),
@@ -134,7 +138,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             messages=cast("list[Message]", history),
         )
 
-        response = agent(query)
+        response = agent(cast("Any", prompt))
         answer   = str(response)
 
         sources = list({c.get("source", "") for c in _retrieved_chunks if c.get("source")})

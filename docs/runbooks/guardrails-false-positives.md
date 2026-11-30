@@ -91,6 +91,17 @@ Redeploy the security stack after any guardrail config change.
 
 ---
 
+## A harmless follow-up is blocked
+
+A short reply such as "Yes, please" is blocked, but the same text is allowed on its own. The guardrail may be checking the assistant's earlier replies as if the user had written them: Bedrock checks every message in a call unless some are marked with `guardContent`.
+
+- **The shared Strands container and managed agents** check only the user's messages. A managed agent's blocks are in the `<appName>-agent-dispatcher` logs as `managed_agent_guardrail_intervened`, with `source=INPUT` or `source=OUTPUT`. `managed_agent_guardrail_failed` means a check couldn't be made, so the request failed.
+- **An agent Lambda of your own** must mark the user's messages itself: see the handler contract in [Building use cases](../guides/building-use-cases.md).
+
+Don't mark only the newest message. Personal details in earlier ones would reach the model unhidden, and an attack in one wouldn't be caught.
+
+---
+
 ## Grounding check false positives
 
 The response is being blocked because the grounding check determined it wasn't sufficiently grounded in the retrieved context — but the response is actually correct.
