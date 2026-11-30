@@ -4,7 +4,9 @@
 
 Bedrock Guardrails sit between the platform and the Bedrock model. They can block a request before it reaches the model (input filtering) or block the response before it reaches the user (output filtering). When a guardrail blocks a legitimate query, the user receives a generic refusal with no explanation of why.
 
-Four guardrail mechanisms are configured in `AcceleratorConfig.guardrail`:
+The guardrail always has **content filters**, for sexual content, violence, hate, insults, misconduct and prompt attacks. Their strengths are set in the Security stack, not in the configuration. Prompt attacks are only checked in user messages.
+
+Four more mechanisms are configured in `AcceleratorConfig.guardrail`:
 - **Topic denial** — blocks queries on denied topics (e.g. "legal advice", "medical diagnosis")
 - **PII blocking** — blocks requests containing certain PII types (e.g. credit card numbers)
 - **PII anonymisation** — replaces PII in user questions with placeholders such as `{EMAIL}` before they reach the model. Answers aren't anonymised, because they come from your own documents
@@ -63,6 +65,46 @@ A legitimate query is being matched to a denied topic.
      -H "Authorization: Bearer {TOKEN}" \
      -d '{"guardrailId": "alternative-guardrail-id"}'
    ```
+
+---
+
+## Content filter false positives
+
+A harmless message or answer is blocked by a content filter, such as `SEXUAL`.
+
+**Diagnosis:** check the exact text with `ApplyGuardrail`. It doesn't call a model, and short checks cost very little. Set `GUARDRAIL_ID` to the use case's own `guardrailId`, or the deployment's:
+
+```bash
+GUARDRAIL_ID=$(aws bedrock list-guardrails --region ${REGION} \
+  --query "guardrails[?name=='${APP}-guardrail'].id | [0]" --output text)
+aws bedrock-runtime apply-guardrail --region ${REGION} \
+  --guardrail-identifier ${GUARDRAIL_ID} --guardrail-version DRAFT \
+  --source OUTPUT \
+  --content '[{"text":{"text":"Put the blocked text here"}}]' \
+  --query 'assessments[].contentPolicy.filters'
+```
+
+Use `--source INPUT` for a user's message. The result gives the filter, and its confidence that the text is harmful. The filter's strength decides which confidence levels it blocks:
+
+| Strength | Blocks |
+|---|---|
+| `HIGH` | High, medium and low confidence |
+| `MEDIUM` | High and medium confidence |
+| `LOW` | High confidence only |
+
+**A known case:** the default `SEXUAL` filter (`HIGH`, Classic tier) can block a harmless answer that says a person was added to an account or booking and calls them an "adult". Checked as answers on dev on 30-11-2026 (eu-west-1):
+
+- "*(name)* has been added to your account as an adult traveller" was blocked for all 20 made-up names tried, at medium confidence for 19 and low for one. Four other sentences with "adult", about a library member, an insurance dependant, a museum ticket and a course, were allowed for all 20. Names made no difference to what was blocked in those sentences, but in a longer answer near the limit, changing the name did.
+- With one made-up name, 6 of 24 other sentences were blocked. All 6 said a person was added to an account or booking, and used "adult". The other sentences, on account changes, HR, health, sexual health and social care, were allowed, and so were some close to the blocked ones.
+
+This is a small sample in English, so it doesn't show how often this happens in a use case. The default is unchanged: `MEDIUM` would still block the medium-confidence sentences, and `LOW` would also allow harmful content that the filter rates as low or medium confidence.
+
+**Fix options:**
+
+1. **Change the wording.** Find the smallest change that's allowed, then put it in the use case's instructions or the text its tools return. In a longer blocked answer, "a traveller aged 16 or over" was allowed in place of "an adult traveller".
+2. **Use a guardrail of the use case's own.** Set its `guardrailId` to one with a lower strength for that filter only. Before you use it, check that harmful messages and answers for that use case are still blocked, and that it keeps the deployment's other protections. It replaces the deployment's guardrail rather than adding to it.
+
+Don't lower the deployment's filter to allow one use case's wording: it would weaken protection for every use case that uses it.
 
 ---
 
