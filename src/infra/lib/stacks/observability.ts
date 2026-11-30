@@ -48,6 +48,21 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       displayName: "GenAI Platform Accelerator Platform Alerts",
     });
     alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
+    // The Bedrock health rule below gives the topic a policy of its own, which
+    // replaces SNS's default one. CloudWatch relied on the default, so it needs
+    // its own statement, limited to this deployment's alarms
+    alertTopic.addToResourcePolicy(new iam.PolicyStatement({
+      sid: "CloudWatchAlarms",
+      principals: [new iam.ServicePrincipal("cloudwatch.amazonaws.com")],
+      actions: ["sns:Publish"],
+      resources: [alertTopic.topicArn],
+      conditions: {
+        StringEquals: { "aws:SourceAccount": this.account },
+        ArnLike: {
+          "aws:SourceArn": `arn:${partitionOf(this)}:cloudwatch:${this.region}:${this.account}:alarm:${names.name("*")}`,
+        },
+      },
+    }));
 
     // ── CloudWatch metrics (custom namespace) ───────────────────────────────
     const ns = METRICS_NAMESPACE;

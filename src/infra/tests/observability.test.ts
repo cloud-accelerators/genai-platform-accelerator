@@ -86,6 +86,38 @@ describe('AcceleratorObservabilityStack', () => {
     });
   });
 
+  describe('Alert topic policy', () => {
+    const publishers = () => {
+      const policies = Object.values(template.findResources('AWS::SNS::TopicPolicy'));
+      expect(policies).toHaveLength(1);
+      return policies[0].Properties.PolicyDocument.Statement as any[];
+    };
+    const statementFor = (service: string) => {
+      const found = publishers().filter(s => s.Effect === 'Allow' && s.Principal?.Service === service);
+      expect(found).toHaveLength(1);
+      expect(found[0].Action).toBe('sns:Publish');
+      return found[0];
+    };
+
+    it("lets only this deployment's CloudWatch alarms publish", () => {
+      const { Condition: condition } = statementFor('cloudwatch.amazonaws.com');
+      expect(condition.StringEquals['aws:SourceAccount']).toEqual(TEST_ENV.account);
+      expect(JSON.stringify(condition.ArnLike['aws:SourceArn']))
+        .toContain(`:cloudwatch:${TEST_ENV.region}:${TEST_ENV.account}:alarm:accelerator-*`);
+    });
+
+    it('still lets EventBridge publish the Bedrock health events', () => {
+      statementFor('events.amazonaws.com');
+    });
+
+    it('covers every alarm that emails the topic, by name', () => {
+      const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'))
+        .filter(a => a.Properties.AlarmActions?.length);
+      expect(alarms.length).toBeGreaterThan(0);
+      for (const alarm of alarms) expect(alarm.Properties.AlarmName).toMatch(/^accelerator-/);
+    });
+  });
+
   describe('Evaluation Lambda', () => {
     it('creates accelerator-model-eval', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
