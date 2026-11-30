@@ -443,37 +443,3 @@ def test_disabled_mode_does_nothing(monkeypatch):
     with patch("handler.start_nightly_run") as nightly:
         assert handler.handler({}, _ctx())["status"] == "skipped"
     nightly.assert_not_called()
-
-
-# ── Bedrock evaluation jobs ──────────────────────────────────────────────────
-
-def test_bedrock_job_evaluates_the_use_cases_model(monkeypatch):
-    import handler
-    monkeypatch.setenv("EVALUATION_ROLE_ARN", "arn:aws:iam::123456789012:role/eval")
-    monkeypatch.setenv("RESOURCE_PREFIX", "genai-accelerator")
-    bedrock = MagicMock()
-    bedrock.create_evaluation_job.return_value = {"jobArn": "arn:job"}
-    with patch("handler.get_s3_client", return_value=MagicMock()), \
-         patch("boto3.client", return_value=bedrock):
-        assert handler.submit_bedrock_evaluation([ROW], "hr-assistant", "bucket", "model-own") == "arn:job"
-    model = bedrock.create_evaluation_job.call_args.kwargs["inferenceConfig"]["models"][0]
-    assert model["bedrockModel"]["modelIdentifier"] == "model-own"
-
-
-def test_eval_names_start_with_the_resource_prefix(monkeypatch):
-    from handler import _bedrock_eval_names
-    monkeypatch.setenv("RESOURCE_PREFIX", "genai-sandbox")
-    job, dataset = _bedrock_eval_names("hr-assistant", "202611051200")
-    assert job == "genai-sandbox-eval-hr-assistant-202611051200"
-    assert dataset == "genai-sandbox-hr-assistant"
-
-
-def test_eval_job_name_fits_bedrock_limits_for_any_use_case_id(monkeypatch):
-    import re
-
-    from handler import _bedrock_eval_names
-    monkeypatch.setenv("RESOURCE_PREFIX", "genai-accelerator")
-    job, dataset = _bedrock_eval_names("Contract_Review-" + "x" * 80, "202611051200")
-    assert len(job) <= 63 and len(dataset) <= 63
-    assert re.fullmatch(r"[a-z0-9](-*[a-z0-9]){0,62}", job)
-    assert job.endswith("-202611051200")

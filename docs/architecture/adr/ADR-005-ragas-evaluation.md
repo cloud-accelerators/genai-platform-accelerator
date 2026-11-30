@@ -1,9 +1,9 @@
 # ADR-005: RAGAS-Style Evaluation Using LLM-as-Evaluator
 
 **Date:** 15-09-2026  
-**Status:** Accepted, amended 18-11-2026 (evaluate each use case)  
+**Status:** Accepted, amended 18-11-2026 (evaluate each use case) and 30-11-2026 (remove the Bedrock modes)  
 **Deciders:** Platform Engineering  
-**Requirement:** FR-25 in the [requirements](../../requirements.md)
+**Requirement:** FR-25, and FR-127 for Bedrock RAG evaluation, in the [requirements](../../requirements.md)
 
 ---
 
@@ -79,8 +79,26 @@ Written up on 10-11-2026; the decision above was recorded with only its first re
 - The Bedrock Model Evaluation mode now runs per use case, with the use case's model; it still calls the model without retrieval or the use case's prompt.
 - Deployers move their dataset to `eval/{useCaseId}/golden-dataset.jsonl` and delete `goldenDatasetS3Key` ([runbook](../../runbooks/ragas-evaluation.md#moving-from-one-dataset-for-the-whole-deployment)).
 
+## Amendment (30-11-2026): remove the Bedrock modes
+
+**Context.** The `"bedrock"` and `"both"` modes were meant to offer Bedrock as an alternative to the RAGAS-style metrics, or to run alongside them. They used a Bedrock *model* evaluation job, which sent each golden question straight to the use case's model, without its documents or prompt. That tests the model, not the use case, so it couldn't show a broken index or a bad prompt.
+
+The modes were never run on a deployment, and the request didn't match the API definition in the AWS SDK. It asked for metrics that need a judge model without setting `evaluatorModelConfig`, and `Builtin.NotHarmful` and `Builtin.NotRefused` aren't in the SDK's list of metrics. If a job couldn't be submitted, the error was only logged and the run was still marked as completed. Scores from a job that ran would have gone to S3, with no alarms.
+
+**Decision.**
+
+1. **Remove `"bedrock"` and `"both"`,** with their code, IAM role and permissions. `evaluationMode` is `"ragas"` or `"disabled"`. Synth refuses any other value, and for these two says why they were removed and what to use instead.
+2. **Keep the goal of a Bedrock alternative, as FR-127.** Bedrock *RAG* evaluation is the type that fits. It can score passages and answers the platform supplies (`precomputedRagSourceConfig` in the SDK), so it shouldn't depend on which vector store found them. A trial on dev comes first, to check Region and judge model support and compare its scores and cost with the RAGAS-style metrics.
+
+**Consequences.**
+
+- The RAGAS-style metrics are the only evaluation until FR-127 is built.
+- Bedrock's metrics don't match the RAGAS-style ones one for one, so they'll need their own thresholds. The SDK lists the context metrics only for retrieval-only jobs, so scoring both retrieval and answers would take two jobs for each use case.
+- The jobs run in the background, so FR-127 also has to collect their scores, send them to CloudWatch and raise an alarm if a job fails.
+- Deleting a use case still clears `bedrock-eval-input/` and `bedrock-eval-results/`, in case an earlier run left files there.
+
 ## Alternatives considered
 
 - **The RAGAS library in the Lambda.** Rejected for the reasons under Consequences: package size, OpenAI-first model setup and API churn. It gives standard, widely used metrics whose scores can be compared with published results.
 - **The RAGAS library in a container image.** A Lambda packaged as a container image can be up to 10 GB, which removes the size limit; the Bedrock setup and API churn remain. Not considered in September 2026; weighed and not adopted in the 18-11-2026 amendment.
-- **Bedrock Model Evaluation only.** Managed, with built-in metrics (correctness, completeness, helpfulness and others), but its results go to S3, not CloudWatch, so there are no alarms. Kept as the `"bedrock"` and `"both"` evaluation modes.
+- **Bedrock Model Evaluation only.** Managed, with built-in metrics (correctness, completeness, helpfulness and others), but its results go to S3, not CloudWatch, so there are no alarms. First kept as the `"bedrock"` and `"both"` evaluation modes, which the 30-11-2026 amendment removed.

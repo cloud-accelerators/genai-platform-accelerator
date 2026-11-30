@@ -25,7 +25,7 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 | **Runtimes** | Four ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers and AgentCore Gateway tools), a managed agent (an agent defined only by settings, run on AgentCore Harness, that searches your documents and calls AgentCore Gateway tools) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
 | **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF, Word, HTML and CSV files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), and AgentCore Memory for conversations | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation |
 | **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores answers from documents against their sources, and human review for low-scoring answers | Wrong or unsafe answers are caught before users see them, and experts' corrections are fed back into the assistant's knowledge |
-| **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation that asks each assistant the questions in its golden dataset and scores its answers ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style or Bedrock Model Evaluation), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can see what each assistant costs and how its answers are judged, notice when an assistant's answers get worse, and show who asked what |
+| **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation that asks each assistant the questions in its golden dataset and scores its answers ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can see what each assistant costs and how its answers are judged, notice when an assistant's answers get worse, and show who asked what |
 
 ### Why a platform
 
@@ -379,7 +379,7 @@ genai-platform-accelerator/
         ├── async-postprocessor/     ← SFN task: judge + cache + audit + WebSocket push after async run
         ├── circuit-breaker/         ← AppConfig feature flags + kill switch
         ├── documents/               ← A use case's documents (list, upload URL, delete), reviewed answers and golden dataset, for administrators
-        ├── evaluation/              ← Nightly RAGAS-style or Bedrock Model Evaluation quality scoring
+        ├── evaluation/              ← Nightly RAGAS-style quality scoring
         ├── example-gateway-tool/    ← get_office_hours and get_my_staff_number tools behind the example AgentCore Gateway (ExampleTools stack)
         ├── example-mcp-server/      ← Mock travel and expenses rates MCP server on a function URL (ExampleTools stack)
         ├── feedback-loop/           ← Correction indexer → vector store (or a document synced into Bedrock KB)

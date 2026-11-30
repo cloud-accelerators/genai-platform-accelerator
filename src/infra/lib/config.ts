@@ -272,11 +272,9 @@ export interface AcceleratorConfig {
   /**
    * Which evaluation strategy to run nightly:
    *   ragas    — custom RAGAS-style metrics inline (faithfulness, relevancy, precision, recall)
-   *   bedrock  — submit an async Bedrock Model Evaluation job (managed, lower ops overhead)
-   *   both     — run RAGAS inline + submit Bedrock job
    *   disabled — skip evaluation entirely
    */
-  evaluationMode?: "ragas" | "bedrock" | "both" | "disabled";
+  evaluationMode?: "ragas" | "disabled";
   /**
    * Scores (0–1) below which the nightly RAGAS evaluation alarms and emails.
    * Any left out keep their defaults (`DEFAULT_EVALUATION_THRESHOLDS`).
@@ -494,6 +492,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   checkPromptRouters(config);
   checkEmbeddingModel(config);
   checkRemovedSettings(config);
+  checkEvaluationMode(config);
   return withRouterModels(config as AcceleratorConfig);
 }
 
@@ -519,6 +518,18 @@ export function checkRemovedSettings(config: object): void {
       throw new Error(`${name} was removed from env.<env>.json: ${replacement}`);
     }
   }
+}
+
+/** Throws if `evaluationMode` isn't one the evaluation Lambda runs, saying what replaces a removed one. */
+export function checkEvaluationMode(config: { evaluationMode?: unknown }): void {
+  const mode = config.evaluationMode;
+  if (mode === undefined || mode === "ragas" || mode === "disabled") return;
+  if (mode === "bedrock" || mode === "both") {
+    throw new Error(`evaluationMode "${mode}" was removed: its Bedrock job called the model without the use case's ` +
+      "documents or prompt, so it didn't test the use case. Set it to \"ragas\", or \"disabled\" to turn evaluation off " +
+      "(docs/configuration.md#evaluation)");
+  }
+  throw new Error(`evaluationMode must be "ragas" or "disabled". Got ${JSON.stringify(mode)}`);
 }
 
 /** The managed-agent runtime's settings, with their defaults. */

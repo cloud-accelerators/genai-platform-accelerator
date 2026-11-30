@@ -21,15 +21,12 @@ What a run does is set by the EVALUATION_MODE environment variable:
              context precision, context recall), computed with the judge model
              (ADR-005). Published to CloudWatch per use case and for the whole
              environment, which the alarms watch, and emailed when below threshold.
-  bedrock  — submits an Amazon Bedrock Model Evaluation job for the use case's
-             model, without retrieval. Results go to s3://{bucket}/bedrock-eval-results/.
-  both     — both of the above.
   disabled — skips evaluation; the alarms see no data and stay OK.
 
 Golden dataset format (JSONL), one file per use case:
   {"question": "...", "ground_truth": "...", "contexts": ["..."]}
-  ground_truth is needed for context recall and the Bedrock job; contexts is an
-  optional reference for the person writing the dataset and isn't scored.
+  ground_truth is needed for context recall; contexts is an optional reference
+  for the person writing the dataset and isn't scored.
 """
 
 import json
@@ -103,15 +100,6 @@ MAX_QUESTIONS = GOLDEN_DATASET_MAX_QUESTIONS
 # default chunk (512 words, about 3,500 characters): the use case's model sees
 # whole chunks, so a judge that saw less would mark correct answers unsupported
 MAX_PASSAGE_CHARS = 8000
-
-# Bedrock Model Evaluation built-in metrics for Question & Answer task type
-BEDROCK_EVAL_METRICS = [
-    "Builtin.Correctness",
-    "Builtin.Completeness",
-    "Builtin.Helpfulness",
-    "Builtin.NotHarmful",
-    "Builtin.NotRefused",
-]
 
 _lambda_client = get_lambda_client()
 _runtime_client = get_runtime_lambda_client()
@@ -467,68 +455,59 @@ def evaluate_use_case(use_case_id: str) -> dict:
                     "datasetSize": len(dataset), "model": models[0]}
     logger.info("evaluation_use_case_start", extra=dict(questions=len(dataset), model=models[0]))
 
-    if EVALUATION_MODE in ("ragas", "both"):
-        judge, judge_pair = make_judge(flags)
-        run = run_evaluation(use_case, dataset, models, judge)
-        now = datetime.now(UTC).isoformat()
-        logger.info("ragas_evaluation_complete", extra=dict(run=run, judge=judge_pair[0]))
-        problem = None
-        if not run["answered"]:
-            problem = f"{use_case_id} answered none of its {run['questions']} golden questions"
-        elif not run["scores"]:
-            problem = f"no metric could be scored for {use_case_id}: every judge call failed"
-        if problem:
-            # Nothing to score: an error, so the evaluation errors alarm fires
-            save_result(use_case_id, {**result, "status": "failed", "error": problem, "evaluatedAt": now,
-                                      "questionsFailed": run["failed"]})
-            raise RuntimeError(problem)
-        unscored = [m for m in THRESHOLDS if m not in run["scores"]]
-        if unscored:
-            logger.error("evaluation_metrics_unscored", extra=dict(metrics=unscored))
-        publish_scores(use_case_id, run["scores"], now)
-        for metric_name, value in run["scores"].items():
-            metrics.add_metric(f"Eval_{metric_name}", MetricUnit.Count, int(value * 100))
+    judge, judge_pair = make_judge(flags)
+    run = run_evaluation(use_case, dataset, models, judge)
+    now = datetime.now(UTC).isoformat()
+    logger.info("ragas_evaluation_complete", extra=dict(run=run, judge=judge_pair[0]))
+    problem = None
+    if not run["answered"]:
+        problem = f"{use_case_id} answered none of its {run['questions']} golden questions"
+    elif not run["scores"]:
+        problem = f"no metric could be scored for {use_case_id}: every judge call failed"
+    if problem:
+        # Nothing to score: an error, so the evaluation errors alarm fires
+        save_result(use_case_id, {**result, "status": "failed", "error": problem, "evaluatedAt": now,
+                                  "questionsFailed": run["failed"]})
+        raise RuntimeError(problem)
+    unscored = [m for m in THRESHOLDS if m not in run["scores"]]
+    if unscored:
+        logger.error("evaluation_metrics_unscored", extra=dict(metrics=unscored))
+    publish_scores(use_case_id, run["scores"], now)
+    for metric_name, value in run["scores"].items():
+        metrics.add_metric(f"Eval_{metric_name}", MetricUnit.Count, int(value * 100))
 
-        below = {k: v for k, v in run["scores"].items() if v < THRESHOLDS.get(k, 0.0)}
-        alert_topic = os.environ.get("ALERT_TOPIC_ARN", "")
-        if (below or run["failed"] or unscored) and alert_topic:
-            get_sns_client().publish(
-                TopicArn=alert_topic,
-                Subject=f"Accelerator evaluation alert — {use_case_id}"[:100],
-                Message=json.dumps({
-                    "useCaseId":       use_case_id,
-                    "evaluatedAt":     now,
-                    "scores":          run["scores"],
-                    "belowThreshold":  below,
-                    "thresholds":      THRESHOLDS,
-                    "questions":       run["questions"],
-                    "questionsFailed": run["failed"],
-                    "unscored":        unscored,
-                }, indent=2),
-            )
-            logger.warning("ragas_alert_sent", extra=dict(
-                failed_metrics=list(below), questions_failed=run["failed"], unscored=unscored))
+    below = {k: v for k, v in run["scores"].items() if v < THRESHOLDS.get(k, 0.0)}
+    alert_topic = os.environ.get("ALERT_TOPIC_ARN", "")
+    if (below or run["failed"] or unscored) and alert_topic:
+        get_sns_client().publish(
+            TopicArn=alert_topic,
+            Subject=f"Accelerator evaluation alert — {use_case_id}"[:100],
+            Message=json.dumps({
+                "useCaseId":       use_case_id,
+                "evaluatedAt":     now,
+                "scores":          run["scores"],
+                "belowThreshold":  below,
+                "thresholds":      THRESHOLDS,
+                "questions":       run["questions"],
+                "questionsFailed": run["failed"],
+                "unscored":        unscored,
+            }, indent=2),
+        )
+        logger.warning("ragas_alert_sent", extra=dict(
+            failed_metrics=list(below), questions_failed=run["failed"], unscored=unscored))
 
-        result.update({
-            "ragasScores":      run["scores"],
-            "scoredQuestions":  run["scored"],
-            "questionsFailed":  run["failed"],
-            "guardrailIntervened": run["guardrailIntervened"],
-            "unscored":         unscored,
-            "ragasAlerts":      list(below),
-            "ragasEvaluatedAt": now,
-            "judgeModel":       judge_pair[0],
-        })
+    result.update({
+        "ragasScores":      run["scores"],
+        "scoredQuestions":  run["scored"],
+        "questionsFailed":  run["failed"],
+        "guardrailIntervened": run["guardrailIntervened"],
+        "unscored":         unscored,
+        "ragasAlerts":      list(below),
+        "ragasEvaluatedAt": now,
+        "judgeModel":       judge_pair[0],
+    })
 
-    if EVALUATION_MODE in ("bedrock", "both"):
-        try:
-            result["bedrockEvalJobArn"] = submit_bedrock_evaluation(dataset, use_case_id, bucket, models[0])
-        except Exception:
-            logger.exception("bedrock_eval_submission_failed")
-            result["bedrockEvalJobArn"] = None
-
-    save_result(use_case_id, {**result, "evaluatedAt": result.get("ragasEvaluatedAt") or datetime.now(UTC).isoformat(),
-                              "thresholds": THRESHOLDS})
+    save_result(use_case_id, {**result, "evaluatedAt": now, "thresholds": THRESHOLDS})
     return result
 
 
@@ -609,75 +588,6 @@ def start_nightly_run(function_arn: str) -> dict:
     metrics.add_metric("UseCasesWithoutGoldenDataset", MetricUnit.Count, len(without_dataset))
     return {"status": "started", "useCases": started, "notEvaluated": not_evaluated,
             "withoutDataset": sorted(without_dataset), "datasetsWithoutUseCase": orphaned}
-
-
-# ── Bedrock Model Evaluation (managed async) ──────────────────────────────────
-
-def _bedrock_eval_names(use_case_id: str, timestamp: str) -> tuple[str, str]:
-    """The evaluation job and dataset names, within Bedrock's 63-character limits.
-
-    Both start with RESOURCE_PREFIX, like every other resource the deployment
-    names. The job name allows only lowercase letters, numbers and hyphens.
-    """
-    prefix = os.environ["RESOURCE_PREFIX"]
-    safe_id = re.sub(r"[^a-z0-9-]+", "-", use_case_id.lower()).strip("-") or "use-case"
-    head, tail = f"{prefix}-eval-", f"-{timestamp}"
-    job_name = head + safe_id[:63 - len(head) - len(tail)].rstrip("-") + tail
-    dataset_name = f"{prefix}-{use_case_id}"[:63]
-    return job_name, dataset_name
-
-
-@tracer.capture_method
-def submit_bedrock_evaluation(dataset: list[dict], use_case_id: str, bucket: str, model_id: str) -> str:
-    """Submit a Bedrock Model Evaluation job for the use case's model; returns the job ARN.
-
-    Bedrock format: {"prompt": "...", "referenceResponse": "..."}, from each row's
-    question and ground_truth. The job calls the model directly, without
-    retrieval, and writes its results to s3://{bucket}/bedrock-eval-results/.
-    """
-    role_arn = os.environ.get("EVALUATION_ROLE_ARN", "")
-    if not role_arn:
-        logger.warning("bedrock_eval_no_role_arn_configured")
-        return ""
-
-    bedrock_items = [
-        {"prompt": item["question"], "referenceResponse": item["ground_truth"]}
-        for item in dataset if item.get("question") and item.get("ground_truth")
-    ]
-    if not bedrock_items:
-        logger.warning("bedrock_eval_no_valid_items", extra=dict(total_items=len(dataset)))
-        return ""
-
-    timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M")
-    input_key = f"bedrock-eval-input/{use_case_id}/{timestamp}/dataset.jsonl"
-    output_prefix = f"bedrock-eval-results/{use_case_id}/{timestamp}/"
-    get_s3_client().put_object(
-        Bucket=bucket, Key=input_key, ContentType="application/jsonlines",
-        Body="\n".join(json.dumps(item) for item in bedrock_items).encode(),
-    )
-    logger.info("bedrock_eval_dataset_uploaded", extra=dict(key=input_key, items=len(bedrock_items)))
-
-    job_name, dataset_name = _bedrock_eval_names(use_case_id, timestamp)
-    response = boto3.client("bedrock").create_evaluation_job(
-        jobName=job_name,
-        jobDescription=f"Automated evaluation for use case: {use_case_id}",
-        roleArn=role_arn,
-        evaluationConfig={"automated": {"datasetMetricConfigs": [{
-            "taskType": "QuestionAndAnswer",
-            "dataset": {"name": dataset_name, "datasetLocation": {"s3Uri": f"s3://{bucket}/{input_key}"}},
-            "metricNames": BEDROCK_EVAL_METRICS,
-        }]}},
-        inferenceConfig={"models": [{"bedrockModel": {
-            "modelIdentifier": model_id,
-            "inferenceParams": json.dumps({"maxTokens": 512, "temperature": 0.0}),
-        }}]},
-        outputDataConfig={"s3Uri": f"s3://{bucket}/{output_prefix}"},
-    )
-    job_arn = response["jobArn"]
-    logger.info("bedrock_eval_job_submitted",
-                extra=dict(job_name=job_name, job_arn=job_arn, output_prefix=output_prefix))
-    metrics.add_metric("BedrockEvalJobsSubmitted", MetricUnit.Count, 1)
-    return job_arn
 
 
 @tracer.capture_lambda_handler
