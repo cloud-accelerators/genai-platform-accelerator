@@ -3,6 +3,8 @@
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 
 def _ctx():
     return MagicMock()
@@ -120,7 +122,54 @@ def test_build_messages_appends_query_at_end():
     assert "Context text" in context_block["text"]
     assert "New question?" in question_block["guardContent"]["text"]["text"]
 
-def test_build_messages_guards_only_the_question():
+HISTORY = [
+    {"role": "user",      "content": [{"text": "My email is sam@example.com."}]},
+    {"role": "assistant", "content": [{"text": "Noted. Shall I go ahead?"}]},
+]
+
+def test_build_messages_guards_every_user_message_and_no_reply():
+    """Unmarked, an earlier message's personal details reach the model; a marked reply can be blocked."""
+    import handler
+    messages = handler._build_messages("Yes, please.", "docs", HISTORY)
+    assert messages[0] == {"role": "user", "content": [
+        {"guardContent": {"text": {"text": "My email is sam@example.com."}}}]}
+    assert messages[1] == HISTORY[1]
+    assert messages[2]["content"][-1] == {"guardContent": {"text": {"text": "Question: Yes, please."}}}
+    # The event's own history isn't changed
+    assert HISTORY[0]["content"] == [{"text": "My email is sam@example.com."}]
+
+def test_build_messages_drops_an_earlier_question_left_without_an_answer():
+    """Converse needs the turns to alternate, and the question is the next user message."""
+    import handler
+    messages = handler._build_messages("New question?", "docs", [*HISTORY, {"role": "user", "content": [{"text": "Lost"}]}])
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("guardrail_id", ["gr-1", ""])
+def test_earlier_user_messages_sent_to_bedrock(monkeypatch, streaming, guardrail_id):
+    """Marked when there's a guardrail, plain without one (Converse refuses guardContent), streamed or not."""
+    import handler
+    import utils
+    client = MagicMock()
+    usage = {"inputTokens": 1, "outputTokens": 1}
+    client.converse.return_value = {"output": {"message": {"content": [{"text": "Hi"}]}},
+                                    "usage": usage, "stopReason": "end_turn"}
+    client.converse_stream.return_value = {"stream": [
+        {"contentBlockDelta": {"delta": {"text": "Hi"}}}, {"messageStop": {"stopReason": "end_turn"}},
+        {"metadata": {"usage": usage}}]}
+    monkeypatch.setattr(utils, "get_bedrock_client", lambda: client)
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: {"chunks": [], "sources": []})
+    monkeypatch.setattr("handler.boto3.client", lambda *a, **k: MagicMock())
+    monkeypatch.setenv("GUARDRAIL_ID", "")
+    result = handler.handler({**_event(), "conversationHistory": HISTORY, "guardrailId": guardrail_id,
+                              "enableStreaming": streaming, "connectionId": "c1"}, _ctx())
+    assert "error" not in result, result
+    sent = (client.converse_stream if streaming else client.converse).call_args.kwargs["messages"]
+    text = "My email is sam@example.com."
+    assert sent[0]["content"] == ([{"guardContent": {"text": {"text": text}}}] if guardrail_id else [{"text": text}])
+    assert sent[1] == HISTORY[1]
+
+def test_build_messages_guards_only_the_question_in_the_last_message():
     """The guardrail anonymises PII in guardContent; documents must stay plain text."""
     import handler
     content = handler._build_messages("Who do I ask?", "Contact Jane in Leeds", [])[-1]["content"]
