@@ -197,6 +197,13 @@ A target sees the header only if it allows it, so tools that don't need the user
    bookings = bookings_of(caller["callerId"])   # then check any booking the model names belongs to them
    ```
 
+**If a tool changes anything, don't rely on the guardrail or the prompt to stop it.** On any agent runtime, a tool can act before the guardrail blocks the answer. The user then sees a refusal although the change was made. A blocked turn isn't saved to the conversation, so if they ask again, the agent can't tell from the conversation what happened. So:
+
+- **Enforce permissions and limits in the tool.** The model can be steered, and an instruction to ask before acting is only as reliable as the model following it.
+- **Make it safe to repeat.** A repeated request must not make the change twice, even when two arrive together: use a conditional write, or an idempotency key that stays the same when the user asks again. The assertion's request ID changes with each question, so it can't be that key. If the change was already made, return its result, so the agent can tell the user.
+- **Enforce confirmation outside the model** for a change that's costly or hard to undo, such as a payment: for example, the tool prepares it and the user confirms it in the client application, which sends the confirmation without going through the model. The platform doesn't provide this step.
+- **Give the user a way to check,** such as a tool or page that shows their current records.
+
 In dev and test, the example tools include tools that act for the signed-in user, to try this with ([the example tools](../examples/example-tools.md)).
 
 Anyone allowed to call the Gateway can send any header, so a tool must always check the signature, never just read the header. An MCP server behind the Gateway as a target gets the header the same way, if its target allows it. It can check the assertion with the public key from `kms:GetPublicKey` and a JWT library (ES256, issuer `<appName>`, audience `<appName>-tools`) instead of calling `Verify`. Servers named directly in `mcpServers` never get it, and an agent in its own Lambda gets it in its event as `callerAssertion` and must send it on itself. An answer that used any tool other than document search is never cached, so one user's answer is never given to another.

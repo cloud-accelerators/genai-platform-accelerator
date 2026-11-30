@@ -139,7 +139,9 @@ It would save a deployment that wants managed agents with MCP servers from setti
 | An attack in a tool result (Converse) | Not checked, with or without the question marked |
 | Long input | Converse and `ApplyGuardrail` both took 60,000 characters and refused 120,000, with the same limit |
 
-**The trade-off:** Bedrock no longer checks each model call. The model's text between tool calls isn't checked, so a tool may already have acted when the final answer is blocked. Tools that change anything need their own checks, as the airline example's do ([ADR-025](ADR-025-caller-identity-for-tools.md)).
+**The trade-off:** Bedrock no longer checks each model call. The model's text between tool calls isn't checked, so the guardrail can't stop the agent there before its next step. A tool may already have acted when the final answer is blocked. That isn't new or only true of this runtime: on dev, with Bedrock checking every model call, a managed agent and a Strands agent each saved a traveller and then had their answer blocked. A blocked turn isn't saved to the conversation, so if the user asks again, the agent can't tell from it what was done.
+
+The impact is low for agents that only read, as the user sees only the checked answer. For agents that change things, the safeguards belong in the tools and the client application, whatever the runtime: permissions and limits, changes that are safe to repeat, and confirmation enforced outside the model where it matters ([tools that act for the signed-in user](../agentcore.md#tools-that-act-for-the-signed-in-user)). Checking the text between tool calls wouldn't replace them, so the platform doesn't add another check there.
 
 **Alternatives:**
 

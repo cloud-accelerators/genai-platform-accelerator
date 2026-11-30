@@ -145,7 +145,7 @@ runtime-router → SFN StartExecution → 202
 
 An agent defined entirely by its registry settings: instructions, model, documents and guardrail. It runs on the deployment's AgentCore Harness, which AWS manages, so there's no code or container to write ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md)). Registering one creates no AWS resources.
 
-**Guardrail:** agent-dispatcher checks every user message before the agent runs, hiding personal details, and the answer before it's returned. If either check can't be made, the request fails. The model's text between tool calls isn't checked, so **a tool may already have acted when the guardrail blocks the answer**. Tools that change anything need their own checks ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md#6-guardrail-failover-and-budgets)).
+**Guardrail:** agent-dispatcher checks every user message before the agent runs, hiding personal details, and the answer before it's returned. If either check can't be made, the request fails. The model's text between tool calls isn't checked, so **a tool may already have acted when the guardrail blocks the answer**. Tools that change anything need [their own safeguards](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user), on every agent runtime ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md#why-agent-dispatcher-applies-the-guardrail)).
 
 ```
 runtime-router → SFN StartExecution → 202
