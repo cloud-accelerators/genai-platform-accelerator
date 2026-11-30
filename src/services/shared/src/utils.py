@@ -1019,7 +1019,17 @@ REVIEW_PENDING, REVIEW_APPROVED, REVIEW_REJECTED = "PENDING", "APPROVED", "REJEC
 _TURN_DETAILS = ("requestId", "review", "reviewerNotes", "reviewedAt")
 
 
-def history_messages(history: list | None) -> list[dict]:
+def user_content(text: str, guarded: bool) -> list[dict]:
+    """A user message's content, marked for the guardrail to check when one is set.
+
+    Bedrock refuses ``guardContent`` that's blank.
+    """
+    if guarded and text.strip():
+        return [{"guardContent": {"text": {"text": text}}}]
+    return [{"text": text}]
+
+
+def history_messages(history: list | None, guarded: bool = False) -> list[dict]:
     """A conversation's earlier turns as an agent's starting messages, in a shape Bedrock accepts.
 
     Bedrock needs user and assistant messages to alternate, starting with the user,
@@ -1027,6 +1037,12 @@ def history_messages(history: list | None) -> list[dict]:
     end with an answer. A turn without text is dropped, consecutive turns from the
     same side are joined, and a question left without an answer (one whose answer
     failed) is dropped. Pass the result as a Strands Agent's ``messages``.
+
+    With ``guarded`` (a guardrail is set), each user message is marked with
+    ``guardContent``. Bedrock then checks only the marked text as user input, so
+    an assistant's earlier reply can't be blocked as an attack, while personal
+    details in earlier user messages stay hidden. Mark the question as well,
+    with ``user_content()``.
     """
     messages: list[dict] = []
     for turn in history or []:
@@ -1043,6 +1059,9 @@ def history_messages(history: list | None) -> list[dict]:
             messages.append({"role": role, "content": [{"text": text}]})
     if messages and messages[-1]["role"] == "user":
         messages.pop()
+    for message in messages:
+        if message["role"] == "user":
+            message["content"] = user_content(message["content"][0]["text"], guarded)
     return messages
 
 

@@ -8,6 +8,11 @@ Each request gets its own harness session. The conversation's earlier turns go
 in as messages with the question, as the Strands container receives them, and
 the session is stopped when the request ends, so the harness keeps no user data.
 
+The guardrail is applied here with ApplyGuardrail, not by the harness. Its
+messages can't mark what to check, so it would check the assistant's earlier
+replies as user input and could block a harmless follow-up. Every user message is
+checked before the agent runs, and the answer before it's returned (ADR-024).
+
 The agent searches documents with one inline tool, search_documents, which the
 adapter runs here against the use case's own index through inbound-rag. Every
 passage it returns comes back in `sources` and `chunks`.
@@ -26,11 +31,12 @@ import os
 import time
 import uuid
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from utils import (
     _RETRYABLE_BEDROCK_ERRORS,
     _record_model_failure,
     caller_baggage,
+    get_bedrock_client,
     get_lambda_client,
     get_runtime_agentcore_client,
     history_messages,
@@ -75,7 +81,6 @@ _SEARCH_TOOL_SPEC = {
 # (including ones a newer harness adds) fails the request rather than
 # passing something that isn't an answer to the user.
 _ANSWER_STOPS = frozenset({"end_turn", "stop_sequence", "max_tokens"})
-_GUARDRAIL_STOP = "guardrail_intervened"
 _TOOL_STOP = "tool_use"
 
 # A runtimeClientError carries Bedrock's error as text. These mean another
@@ -84,6 +89,7 @@ _FAILOVER_MARKERS = (*_RETRYABLE_BEDROCK_ERRORS, "ResourceNotFoundException",
                      "model identifier is invalid")
 
 _lambda_client = get_lambda_client()
+_bedrock_client = None
 _agentcore_client = None
 
 
@@ -92,6 +98,13 @@ def _client():
     if _agentcore_client is None:
         _agentcore_client = get_runtime_agentcore_client()
     return _agentcore_client
+
+
+def _bedrock():
+    global _bedrock_client
+    if _bedrock_client is None:
+        _bedrock_client = get_bedrock_client()
+    return _bedrock_client
 
 
 class HarnessCallError(Exception):
@@ -164,15 +177,58 @@ def tool_overrides(use_case_cfg: dict, gateway_arn: str) -> dict:
     return {"tools": tools, "allowedTools": allowed}
 
 
-def model_config(model_id: str, max_tokens, guardrail_id: str) -> dict:
-    """The harness model override: the model, its answer length and the guardrail."""
+def model_config(model_id: str, max_tokens) -> dict:
+    """The harness model override: the model and its answer length."""
     cfg: dict = {"modelId": model_id}
     if max_tokens:
         cfg["maxTokens"] = int(max_tokens)
-    if guardrail_id:
-        cfg["additionalParams"] = {"guardrailConfig": {
-            "guardrailIdentifier": guardrail_id, "guardrailVersion": "DRAFT"}}
     return {"bedrockModelConfig": cfg}
+
+
+def _has_block(assessment) -> bool:
+    """Whether any part of a guardrail's assessment blocked the text."""
+    if isinstance(assessment, dict):
+        return assessment.get("action") == "BLOCKED" or any(_has_block(v) for v in assessment.values())
+    return isinstance(assessment, list) and any(_has_block(v) for v in assessment)
+
+
+def _apply_guardrail(guardrail_id: str, source: str, texts: list[str]) -> dict:
+    return _bedrock().apply_guardrail(
+        guardrailIdentifier=guardrail_id, guardrailVersion="DRAFT", source=source,
+        content=[{"text": {"text": text}} for text in texts])
+
+
+@tracer.capture_method(capture_response=False)
+def check_user_messages(guardrail_id: str, messages: list[dict]) -> tuple[list[dict], str | None]:
+    """Check every user message, and never the assistant's replies, as user input.
+
+    The earlier ones are checked again because the history holds them as typed,
+    so their personal details need hiding from the model each time.
+
+    Returns:
+        The messages to send, with personal details hidden, and None; or the
+        messages as they were and the guardrail's refusal, if it blocked them.
+    """
+    texts = [m["content"][0]["text"] for m in messages if m["role"] == "user"]
+    resp = _apply_guardrail(guardrail_id, "INPUT", texts)
+    if resp["action"] != "GUARDRAIL_INTERVENED":
+        return messages, None
+    outputs = [o["text"] for o in resp["outputs"]]
+    # Text that's only masked comes back one for one; anything else is a block
+    if _has_block(resp["assessments"]) or len(outputs) != len(texts):
+        return messages, "\n".join(outputs)
+    masked = iter(outputs)
+    return [{"role": "user", "content": [{"text": next(masked)}]} if m["role"] == "user" else m
+            for m in messages], None
+
+
+@tracer.capture_method(capture_response=False)
+def check_answer(guardrail_id: str, answer: str) -> tuple[str, bool]:
+    """The answer to return (the guardrail's own text if it stepped in), and whether it did."""
+    resp = _apply_guardrail(guardrail_id, "OUTPUT", [answer])
+    if resp["action"] != "GUARDRAIL_INTERVENED":
+        return answer, False
+    return "\n".join(o["text"] for o in resp["outputs"]), True
 
 
 def fold_stream(stream) -> dict:
@@ -283,13 +339,13 @@ def _stop_session(harness_arn: str, session_id: str) -> None:
 
 
 @tracer.capture_method
-def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> dict:
+def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str, settings: dict) -> dict:
     """Run the agent loop on one model in one harness session."""
     use_case_cfg = event.get("useCaseConfig") or {}
     use_case_id = event.get("useCaseId", "")
     top_k = int(event.get("ragTopK") or os.environ.get("RAG_TOP_K", "5"))
     overrides = {
-        "model":         model_config(model_id, event.get("maxTokens"), event.get("guardrailId", "")),
+        "model":         model_config(model_id, event.get("maxTokens")),
         "systemPrompt":  [{"text": system_prompt(use_case_cfg, event.get("longTermMemories") or [], event)}],
         **tool_overrides(use_case_cfg, settings["gateway_arn"]),
         "maxIterations": settings["max_iterations"],
@@ -299,8 +355,6 @@ def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> di
     retrieved: list[dict] = []
     steps: list[dict] = []
     tokens = {"inputTokens": 0, "outputTokens": 0}
-    messages = history_messages(event.get("conversationHistory") or []) + [
-        {"role": "user", "content": [{"text": event.get("query", "")}]}]
     # The harness passes the baggage it's called with on to every Gateway call,
     # so the caller assertion reaches the tools that allow it (ADR-025)
     if event.get("callerAssertion"):
@@ -330,11 +384,11 @@ def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> di
                 # The session holds the history, so the next call sends only the results
                 messages = [{"role": "user", "content": [_run_tool(c, run_search, retrieved) for c in ours]}]
                 continue
-            if stop in _ANSWER_STOPS or stop == _GUARDRAIL_STOP:
+            if stop in _ANSWER_STOPS:
                 return _contract(
                     turn["text"],
                     sources=list(dict.fromkeys(c["source"] for c in retrieved if c.get("source"))),
-                    chunks=retrieved, steps=steps, guardrailIntervened=stop == _GUARDRAIL_STOP, **tokens)
+                    chunks=retrieved, steps=steps, **tokens)
             raise HarnessCallError(f"unexpected stop reason '{stop}'")
         raise HarnessCallError(f"no answer after {settings['max_iterations']} tool rounds")
     finally:
@@ -342,7 +396,10 @@ def _run_once(event: dict, model_id: str, session_id: str, settings: dict) -> di
 
 
 def run(event: dict) -> dict:
-    """Run a managed-agent request, failing over to the fallback model once."""
+    """Run a managed-agent request, with the guardrail's checks before and after the agent.
+
+    A check that can't be made fails the request, so nothing goes unchecked.
+    """
     unsupported = unsupported_tools(event.get("useCaseConfig") or {})
     if unsupported:
         return _contract(error="managed-agent doesn't support these tools yet: " + ", ".join(unsupported))
@@ -353,11 +410,43 @@ def run(event: dict) -> dict:
     if gateway_tools and not settings["gateway_arn"]:
         return _contract(error="this deployment has no AgentCore Gateway for these tools: "
                          + ", ".join(gateway_tools))
+
+    messages = history_messages(event.get("conversationHistory") or []) + [
+        {"role": "user", "content": [{"text": event.get("query", "")}]}]
+    guardrail_id = event.get("guardrailId") or ""
+    if not guardrail_id:
+        return _run_with_failover(event, messages, settings)
+
+    try:
+        messages, refusal = check_user_messages(guardrail_id, messages)
+    except (ClientError, BotoCoreError) as exc:
+        logger.error("managed_agent_guardrail_failed source=INPUT error=%s", exc)
+        return _contract(error=f"the guardrail couldn't check the question: {exc}")
+    if refusal is not None:
+        logger.warning("managed_agent_guardrail_intervened source=INPUT")
+        return _contract(refusal, guardrailIntervened=True)
+
+    result = _run_with_failover(event, messages, settings)
+    if not result["answer"].strip():
+        return result
+    try:
+        answer, intervened = check_answer(guardrail_id, result["answer"])
+    except (ClientError, BotoCoreError) as exc:
+        logger.error("managed_agent_guardrail_failed source=OUTPUT error=%s", exc)
+        # The tokens were still used, so they still count towards the budgets
+        return {**result, "answer": "", "error": f"the guardrail couldn't check the answer: {exc}"}
+    if intervened:
+        logger.warning("managed_agent_guardrail_intervened source=OUTPUT")
+    return {**result, "answer": answer, "guardrailIntervened": intervened}
+
+
+def _run_with_failover(event: dict, messages: list[dict], settings: dict) -> dict:
+    """Run the agent, failing over to the fallback model once."""
     request_id = event.get("requestId", "")
     model_id = event.get("activeModel") or os.environ["BEDROCK_MODEL_ID"]
     fallback = event.get("fallbackModel") or ""
     try:
-        return _run_once(event, model_id, _session_id(request_id, 1), settings)
+        return _run_once(event, messages, model_id, _session_id(request_id, 1), settings)
     except HarnessCallError as exc:
         if not exc.fails_over:
             logger.error("managed_agent_failed model=%s error=%s", model_id, exc)
@@ -368,7 +457,7 @@ def run(event: dict) -> dict:
         logger.warning("managed_agent_model_failover from=%s to=%s error=%s", model_id, fallback, exc)
 
     try:
-        return _run_once(event, fallback, _session_id(request_id, 2), settings)
+        return _run_once(event, messages, fallback, _session_id(request_id, 2), settings)
     except HarnessCallError as exc:
         if exc.fails_over:
             _record_model_failure(fallback)

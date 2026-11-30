@@ -223,6 +223,14 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(guardrailResources(statements)).toContain(':guardrail/*');
     });
 
+    test('agent-dispatcher applies the guardrail for managed agents, so the harness role cannot', () => {
+      expect(guardrailResources(statementsFor('accelerator-agent-dispatcher') as never)).toContain(':guardrail/*');
+      const harness = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('ManagedAgentHarnessRole'));
+      expect(harness.length).toBeGreaterThan(0);
+      expect(JSON.stringify(harness)).not.toContain('bedrock:ApplyGuardrail');
+    });
+
     test('the review API can write corrections to the feedback bucket', () => {
       expect(actions('accelerator-hitl-review-api')).toEqual(expect.arrayContaining(['s3:PutObject']));
     });

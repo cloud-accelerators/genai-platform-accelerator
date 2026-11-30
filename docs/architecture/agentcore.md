@@ -34,7 +34,7 @@ The standard agent is the platform's no-code agent: registering a `strands` use 
 **How each answer is made.** For every question, the container builds a fresh Strands agent from the use case's registry record and the request the router sends:
 
 - **Model:** the use case's `modelId`, or the deployment's model, or its fallback first while that model keeps failing (the router checks before dispatching), at most `maxTokens` per answer. If Bedrock is throttled or unavailable, it tries the fallback model once, as `simple-rag` does, and counts the failure in the cost-budgets table, so repeated failures switch the model for later requests.
-- **Guardrail:** the use case's or the deployment's, applied to every model call.
+- **Guardrail:** the use case's or the deployment's, applied to every model call. Every user message, earlier ones included, is marked with `guardContent`, so it's checked as user input and its personal details are hidden. The agent's own earlier replies aren't marked: checked as if the user had written them, a harmless one could be blocked as an attack.
 - **Instructions:** the use case's Prompt Management prompt (`promptId`, with `{{date}}`, `{{useCaseId}}` and `{{userName}}` filled in), or else its `systemPrompt`, or else built-in instructions: *"You are a trusted enterprise AI assistant. Use the search_knowledge_base tool to find relevant information. Always cite your sources. If the answer is not in the knowledge base, say so clearly."*
 - **Conversation:** the session's earlier turns, which the router loads from DynamoDB, become the agent's starting messages, so a follow-up question keeps its context. Turns are tidied into the alternating shape Bedrock needs: a question whose answer failed is left out.
 - **Long-term memory:** at the start of a conversation, the user's preferences from AgentCore Memory are added to the instructions, as context about the user rather than a source of facts ([Memory](#memory)).
@@ -196,6 +196,13 @@ A target sees the header only if it allows it, so tools that don't need the user
        return {"error": "I can't tell who you are, so I can't show your bookings."}
    bookings = bookings_of(caller["callerId"])   # then check any booking the model names belongs to them
    ```
+
+**If a tool changes anything, don't rely on the guardrail or the prompt to stop it.** On any agent runtime, a tool can act before the guardrail blocks the answer. The user then sees a refusal although the change was made. A blocked turn isn't saved to the conversation, so if they ask again, the agent can't tell from the conversation what happened. So:
+
+- **Enforce permissions and limits in the tool.** The model can be steered, and an instruction to ask before acting is only as reliable as the model following it.
+- **Make it safe to repeat.** A repeated request must not make the change twice, even when two arrive together: use a conditional write, or an idempotency key that stays the same when the user asks again. The assertion's request ID changes with each question, so it can't be that key. If the change was already made, return its result, so the agent can tell the user.
+- **Enforce confirmation outside the model** for a change that's costly or hard to undo, such as a payment: for example, the tool prepares it and the user confirms it in the client application, which sends the confirmation without going through the model. The platform doesn't provide this step.
+- **Give the user a way to check,** such as a tool or page that shows their current records.
 
 In dev and test, the example tools include tools that act for the signed-in user, to try this with ([the example tools](../examples/example-tools.md)).
 

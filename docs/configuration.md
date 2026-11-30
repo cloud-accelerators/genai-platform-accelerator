@@ -654,7 +654,7 @@ The other way round, the next Orchestration deploy fails on the trace delivery a
 
 ## Managed-agent runtime
 
-Use cases registered with `runtime: "managed-agent"` run their agent on one AgentCore Harness shared by the whole deployment ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). Each request sets the use case's model, instructions and guardrail, so registering one creates no AWS resources. Its agent searches the use case's documents, and can use the tools of the AgentCore Gateway targets its `allowedTools` names (on the `agentcoreGatewayId` Gateway), which the harness calls with its own role. MCP servers aren't supported for it yet, so `allowedTools` can't name `mcp:` entries.
+Use cases registered with `runtime: "managed-agent"` run their agent on one AgentCore Harness shared by the whole deployment ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). Each request sets the use case's model and instructions, and agent-dispatcher applies its guardrail to every user message before the agent runs and to the answer before it's returned, so registering one creates no AWS resources. Its agent searches the use case's documents, and can use the tools of the AgentCore Gateway targets its `allowedTools` names (on the `agentcoreGatewayId` Gateway), which the harness calls with its own role. MCP servers aren't supported for it yet, so `allowedTools` can't name `mcp:` entries.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

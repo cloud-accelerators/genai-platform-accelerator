@@ -88,6 +88,46 @@ def _use(ma, monkeypatch, streams):
     return fake
 
 
+ALLOWED = {"action": "NONE", "outputs": [], "assessments": [{}]}
+
+
+def _masked(*texts):
+    return {"action": "GUARDRAIL_INTERVENED", "outputs": [{"text": t} for t in texts],
+            "assessments": [{"sensitiveInformationPolicy": {"piiEntities": [
+                {"type": "EMAIL", "match": "sam@example.com", "action": "ANONYMIZED"}], "regexes": []}}]}
+
+
+def _blocked(text="Refused."):
+    return {"action": "GUARDRAIL_INTERVENED", "outputs": [{"text": text}],
+            "assessments": [{"contentPolicy": {"filters": [
+                {"type": "PROMPT_ATTACK", "confidence": "LOW", "action": "BLOCKED"}]}}]}
+
+
+class FakeGuardrail:
+    """Records apply_guardrail calls; plays scripted responses, raising any that's an exception."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def apply_guardrail(self, **kwargs):
+        self.calls.append(kwargs)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def checked(self):
+        """What each call checked: its source and texts."""
+        return [(c["source"], [b["text"]["text"] for b in c["content"]]) for c in self.calls]
+
+
+def _guardrail(ma, monkeypatch, *responses):
+    fake = FakeGuardrail(responses)
+    monkeypatch.setattr(ma, "_bedrock_client", fake)
+    return fake
+
+
 def _event(**overrides):
     event = {"requestId": "req-0001", "query": "How much leave do I get?", "userId": "user-1",
              "useCaseId": "hr-agent", "runtime": "managed-agent",
@@ -109,13 +149,13 @@ def test_answer_without_tools_returns_contract(ma, monkeypatch):
 
 def test_call_overrides_model_prompt_and_only_allows_search_tool(ma, monkeypatch):
     fake = _use(ma, monkeypatch, [answer_stream()])
+    _guardrail(ma, monkeypatch, ALLOWED, ALLOWED)
     ma.run(_event(maxTokens=512, guardrailId="gr-1"))
     call = fake.invokes[0]
     assert call["harnessArn"] == HARNESS
     assert call["runtimeUserId"] == "user-1"
     assert call["model"] == {"bedrockModelConfig": {
-        "modelId": "eu.model-a", "maxTokens": 512,
-        "additionalParams": {"guardrailConfig": {"guardrailIdentifier": "gr-1", "guardrailVersion": "DRAFT"}}}}
+        "modelId": "eu.model-a", "maxTokens": 512}}
     assert call["allowedTools"] == ["@search_documents"]
     assert [t["name"] for t in call["tools"]] == ["search_documents"]
     assert call["systemPrompt"][0]["text"].startswith("You are HR.")
@@ -124,7 +164,9 @@ def test_call_overrides_model_prompt_and_only_allows_search_tool(ma, monkeypatch
 
 def test_no_guardrail_or_max_tokens_leaves_them_out(ma, monkeypatch):
     fake = _use(ma, monkeypatch, [answer_stream()])
+    guardrail = _guardrail(ma, monkeypatch)
     ma.run(_event())
+    assert guardrail.calls == []
     assert fake.invokes[0]["model"] == {"bedrockModelConfig": {"modelId": "eu.model-a"}}
 
 
@@ -211,13 +253,6 @@ def test_tool_rounds_limited(ma, monkeypatch):
 
 
 # ── Stop reasons and errors ───────────────────────────────────────────────────
-
-def test_guardrail_intervention(ma, monkeypatch):
-    _use(ma, monkeypatch, [answer_stream("Sorry, I can't help with that.", stop="guardrail_intervened")])
-    result = ma.run(_event())
-    assert result["guardrailIntervened"] is True
-    assert result["answer"] == "Sorry, I can't help with that."
-
 
 def test_unknown_stop_reason_fails(ma, monkeypatch):
     _use(ma, monkeypatch, [answer_stream(stop="something_new")])
@@ -390,3 +425,101 @@ def test_without_an_assertion_there_is_no_baggage(ma, monkeypatch):
     fake = _use(ma, monkeypatch, [answer_stream()])
     ma.run(_event())
     assert "baggage" not in fake.invokes[0]
+
+
+# ── The guardrail ─────────────────────────────────────────────────────────────
+
+BOOKING = [{"role": "user", "content": [{"text": "Book me on EX404."}]},
+           {"role": "assistant", "content": [{"text": "Here's exactly what I'll book. Shall I go ahead?"}]}]
+
+
+def _aws_error():
+    return ClientError({"Error": {"Code": "AccessDeniedException", "Message": "no"}}, "ApplyGuardrail")
+
+
+def test_every_user_message_is_checked_and_no_assistant_reply_is_checked_as_input(ma, monkeypatch):
+    # The assistant's summary, checked as user input, was blocked as a prompt attack
+    fake = _use(ma, monkeypatch, [answer_stream("Booked.")])
+    guardrail = _guardrail(ma, monkeypatch, ALLOWED, ALLOWED)
+    result = ma.run(_event(query="Yes, please book it.", conversationHistory=BOOKING, guardrailId="gr-1"))
+    assert guardrail.checked() == [("INPUT", ["Book me on EX404.", "Yes, please book it."]),
+                                   ("OUTPUT", ["Booked."])]
+    assert {(c["guardrailIdentifier"], c["guardrailVersion"]) for c in guardrail.calls} == {("gr-1", "DRAFT")}
+    assert fake.invokes[0]["messages"] == [
+        *BOOKING, {"role": "user", "content": [{"text": "Yes, please book it."}]}]
+    assert result["answer"] == "Booked." and result["guardrailIntervened"] is False
+
+
+def test_masked_details_are_hidden_from_the_agent_in_every_user_message(ma, monkeypatch):
+    fake = _use(ma, monkeypatch, [answer_stream()])
+    _guardrail(ma, monkeypatch, _masked("I'm {EMAIL}.", "What's my email?"), ALLOWED)
+    history = [{"role": "user", "content": [{"text": "I'm sam@example.com."}]}, BOOKING[1]]
+    result = ma.run(_event(query="What's my email?", conversationHistory=history, guardrailId="gr-1"))
+    assert fake.invokes[0]["messages"] == [
+        {"role": "user", "content": [{"text": "I'm {EMAIL}."}]}, BOOKING[1],
+        {"role": "user", "content": [{"text": "What's my email?"}]}]
+    # Hiding details isn't a block: the agent answers
+    assert result["answer"] == "The answer." and result["guardrailIntervened"] is False
+
+
+@pytest.mark.parametrize("response", [
+    _blocked(),
+    # Nothing says BLOCKED, but the text didn't come back one for one: taken as a block
+    _masked("Refused."),
+])
+def test_blocked_input_is_refused_before_the_agent_runs(ma, monkeypatch, response):
+    fake = _use(ma, monkeypatch, [])
+    _guardrail(ma, monkeypatch, response)
+    result = ma.run(_event(conversationHistory=BOOKING, guardrailId="gr-1"))
+    assert result["answer"] == "Refused." and result["guardrailIntervened"] is True
+    assert result["inputTokens"] == 0 and "error" not in result
+    assert fake.invokes == []
+
+
+def test_a_single_blocked_message_is_not_taken_for_a_masked_one(ma, monkeypatch):
+    # One message in and one refusal out: only the assessment tells them apart
+    fake = _use(ma, monkeypatch, [])
+    _guardrail(ma, monkeypatch, _blocked())
+    assert ma.run(_event(guardrailId="gr-1"))["guardrailIntervened"] is True
+    assert fake.invokes == []
+
+
+@pytest.mark.parametrize("response, answer", [(_blocked("Can't say."), "Can't say."),
+                                              (_masked("Write to {EMAIL}."), "Write to {EMAIL}.")])
+def test_an_answer_the_guardrail_changes_is_never_returned_as_it_was(ma, monkeypatch, response, answer):
+    _use(ma, monkeypatch, [answer_stream("Write to sam@example.com.")])
+    _guardrail(ma, monkeypatch, ALLOWED, response)
+    result = ma.run(_event(guardrailId="gr-1"))
+    assert result["answer"] == answer and result["guardrailIntervened"] is True
+    assert (result["inputTokens"], result["outputTokens"]) == (10, 5)
+
+
+def test_input_that_cant_be_checked_fails_before_the_agent_runs(ma, monkeypatch):
+    fake = _use(ma, monkeypatch, [])
+    _guardrail(ma, monkeypatch, _aws_error())
+    result = ma.run(_event(guardrailId="gr-1"))
+    assert "couldn't check the question" in result["error"] and result["answer"] == ""
+    assert fake.invokes == []
+
+
+def test_an_answer_that_cant_be_checked_is_not_returned_but_its_tokens_count(ma, monkeypatch):
+    _use(ma, monkeypatch, [answer_stream()])
+    _guardrail(ma, monkeypatch, ALLOWED, _aws_error())
+    result = ma.run(_event(guardrailId="gr-1"))
+    assert "couldn't check the answer" in result["error"] and result["answer"] == ""
+    assert (result["inputTokens"], result["outputTokens"]) == (10, 5)
+
+
+def test_failover_uses_the_checked_messages_without_checking_again(ma, monkeypatch):
+    fake = _use(ma, monkeypatch, [error_stream("ThrottlingException"), answer_stream()])
+    guardrail = _guardrail(ma, monkeypatch, _masked("I'm {EMAIL}."), ALLOWED)
+    ma.run(_event(query="I'm sam@example.com.", guardrailId="gr-1"))
+    assert [c["messages"][0]["content"][0]["text"] for c in fake.invokes] == ["I'm {EMAIL}."] * 2
+    assert [source for source, _ in guardrail.checked()] == ["INPUT", "OUTPUT"]
+
+
+def test_a_failed_agent_run_has_no_answer_to_check(ma, monkeypatch):
+    _use(ma, monkeypatch, [error_stream("AccessDeniedException")])
+    guardrail = _guardrail(ma, monkeypatch, ALLOWED)
+    assert "AccessDeniedException" in ma.run(_event(guardrailId="gr-1"))["error"]
+    assert len(guardrail.calls) == 1

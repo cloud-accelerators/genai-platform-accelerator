@@ -147,6 +147,7 @@ Run it on its own after changing `serviceNetwork`, `agentcoreInVpc` or `networkM
   - booking for a traveller on the account
   - refusing a question with a passport number before anything is stored
   - the airline guardrail blocking passport and National Insurance numbers in questions but not booking references
+  - the guardrail allowing a reply to a booking summary it would block as user input, and blocking an attack in the newest message or an earlier one (sent straight to agent-dispatcher, with no booking tools)
   - setting the user's own name
   - adding a traveller by name and deleting the user's details once they confirm
 - A deregistered use case deleted for good, with its documents, golden dataset, index and conversation gone and the record of its deletion kept

@@ -87,7 +87,8 @@ export function bedrockModelResources(stack: cdk.Stack, models?: ModelAccess): s
 /**
  * Lets a role apply any of the account's Bedrock guardrails in the stack's
  * Region. A Converse call with `guardrailConfig` is authorised for
- * `bedrock:ApplyGuardrail` on the guardrail as well as the model, and the
+ * `bedrock:ApplyGuardrail` on the guardrail as well as the model (and
+ * agent-dispatcher calls ApplyGuardrail itself for managed agents), and the
  * guardrail is the deployment's (`GUARDRAIL_ID`) unless the use case names its
  * own (`guardrailId`, which the registry accepts for every runtime), so any role
  * that answers questions needs every guardrail a use case could name.
