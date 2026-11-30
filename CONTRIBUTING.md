@@ -342,6 +342,7 @@ A PR that changes no requirement, such as a typo fix, a test or a dependency bum
 | **Public alpha** and **Public beta** | Unfinished work in that milestone |
 | **Backlog** | Agreed, unfinished work without a milestone. Being here doesn't mean it's about to start |
 | **Help wanted** | Unfinished work contributors can pick up, wherever else it appears |
+| **Bugs** | Unfinished issues with the `bug` label, whether or not they're in a milestone |
 
 Leave sorting off in these views, so they follow the Roadmap order. When a milestone is added, add a view for it too.
 
