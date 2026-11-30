@@ -1,6 +1,6 @@
 # Building use cases and agents
 
-This guide covers everything from choosing the right runtime to deploying production-ready agents. For config values referenced here, see [docs/configuration.md](../configuration.md).
+This guide covers everything from choosing the right runtime to building, deploying and updating your use cases and agents. For config values referenced here, see [docs/configuration.md](../configuration.md).
 
 ---
 
