@@ -7,7 +7,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        docs/requirements.md says what the platform must do and how far each requirement is built. This issue covers who's doing the work, when, and the discussion. Link to the requirement, but don't copy its wording here, so the two can't drift apart. A requirement that isn't in the spec yet gets its row by a pull request to docs/requirements.md first.
+        docs/requirements.md says what the platform must do and how far each requirement is built. This issue covers who's doing the work, when, and the discussion. Start with a summary of why the work is needed. Link to the requirement, but don't copy its wording here, so the two can't drift apart. A requirement that isn't in the spec yet gets its row by a pull request to docs/requirements.md first.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Two to four sentences in plain English, for someone who hasn't read the spec. What happens now, why it matters, and what this work will change.
+    validations:
+      required: true
   - type: input
     id: requirement
     attributes:

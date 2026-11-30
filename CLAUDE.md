@@ -197,7 +197,7 @@ POST /query?useCaseId=policy-assistant
 
 ### Requirements and issues
 - Follow "Requirements and issues" in `CONTRIBUTING.md`: `docs/requirements.md` owns what each requirement is and its status; GitHub issues and the org's Roadmap project own who, what next and the order of work
-- An issue links to its requirement by ID (`FR-n: …` title, Requirement work form) and never copies its wording or criteria
+- An issue links to its requirement by ID (`FR-n: …` title, Requirement work form) and never copies its wording or criteria; it starts with a plain-English Summary: what happens now, why it matters and what will change
 - A PR description follows `.github/pull_request_template.md`: `Closes #n` (or `No issue:` and why), and the PR that delivers work ticks its criteria and updates the status in the same change
 - A new requirement gets its row by a PR to `docs/requirements.md` before any issue tracks it; a dropped one moves to Explicitly Out of Scope and its issue closes as not planned
 - Use `gh` only for issues, sub-issues, labels, milestones and the Roadmap project, never for PRs, merges, releases or repo settings unless the maintainer says so for that task. PRs are opened by hand from the title and description you give

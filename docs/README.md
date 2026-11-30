@@ -7,7 +7,7 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 - [Design Envelope](design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
 - [Running costs](running-costs.md): rough monthly costs for dev and small production
 - [Security](security.md): built-in controls, what your Landing Zone provides, secrets, audit records, gaps and regulated data
-- [Glossary](requirements.md#glossary): the terms the docs use, such as RAG, semantic cache and LLM-as-Judge
+- [Glossary](glossary.md): the terms the docs use, such as RAG, semantic cache and LLM-as-Judge
 
 **Deploying and testing it**
 - [Getting started](../README.md#-getting-started), in the README: the steps in order, on either route
