@@ -291,6 +291,11 @@ describe('ExampleGatewayTool', () => {
     });
   });
 
+  it('keeps tool results out of X-Ray traces', () => {
+    tool().hasResourceProperties('AWS::Lambda::Function', { FunctionName: 'accelerator-example-tool-my-bookings',
+      Environment: { Variables: { POWERTOOLS_TRACER_CAPTURE_RESPONSE: 'false' } } });
+  });
+
   it('for the signed-in user, allows the baggage header and lets the Lambda check the caller assertion', () => {
     const t = tool(true);
     t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {

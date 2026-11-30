@@ -259,6 +259,8 @@ export class StrandsUseCase extends Construct {
       environment:  {
         ...props.sharedEnv,
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
+        // Answers can hold personal data, so they're kept out of X-Ray traces
+        POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
         ...props.environment,
       },
     });

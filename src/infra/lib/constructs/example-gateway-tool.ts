@@ -99,6 +99,8 @@ export class ExampleGatewayTool extends Construct {
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
         POWERTOOLS_METRICS_NAMESPACE: METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL: "INFO",
+        // A tool's result can hold personal data, so it's kept out of X-Ray traces
+        POWERTOOLS_TRACER_CAPTURE_RESPONSE: "false",
         LOG_LEVEL: "INFO",
         ...(props.forSignedInUser ? callerAssertionToolEnv(props.names) : {}),
         ...props.environment,

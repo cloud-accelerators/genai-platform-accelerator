@@ -1318,6 +1318,23 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
     });
   });
 
+  it('keeps message text out of the harness logs', () => {
+    template.hasResourceProperties('AWS::BedrockAgentCore::Harness', {
+      EnvironmentVariables: {
+        OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: 'false',
+        OTEL_SEMCONV_STABILITY_OPT_IN: 'gen_ai_unredacted_attributes=',
+      },
+    });
+  });
+
+  it("keeps the AgentCore runtimes' logs for 90 days, and only the Strands one's without a harness", () => {
+    const groups = (t: Template) => Object.values(t.findResources('Custom::LogRetention'))
+      .filter(r => JSON.stringify(r.Properties.LogGroupName).includes('/aws/bedrock-agentcore/runtimes/'));
+    expect(groups(template).map(r => r.Properties.RetentionInDays)).toEqual([90, 90]);
+    expect(JSON.stringify(groups(template))).toContain('ManagedAgentHarness');
+    expect(groups(build({ managedAgentRuntime: false }))).toHaveLength(1);
+  });
+
   it('runs the harness on the public network with agentcoreInVpc false or serviceNetwork public', () => {
     for (const t of [build({ agentcoreInVpc: false }), build({ serviceNetwork: 'public' })]) {
       t.hasResourceProperties('AWS::BedrockAgentCore::Harness', {

@@ -26,6 +26,14 @@ describe('AcceleratorExampleToolsStack', () => {
     });
   });
 
+  it("keeps every tool Lambda's results out of X-Ray traces", () => {
+    const variables = Object.values(t.findResources('AWS::Lambda::Function'))
+      .map(fn => fn.Properties.Environment?.Variables ?? {})
+      .filter(v => v.POWERTOOLS_SERVICE_NAME);
+    expect(variables.length).toBeGreaterThanOrEqual(2);
+    variables.forEach(v => expect(v.POWERTOOLS_TRACER_CAPTURE_RESPONSE).toBe('false'));
+  });
+
   describe('the user-specific tool (ADR-025)', () => {
     it('is a staff-records target that allows only the baggage header the caller assertion travels in', () => {
       t.hasResourceProperties('AWS::BedrockAgentCore::GatewayTarget', {

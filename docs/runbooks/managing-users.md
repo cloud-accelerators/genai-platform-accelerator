@@ -189,6 +189,7 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 | Cached answers (`<appName>-semantic-cache`), shared by everyone who asks the same thing | Kept | `semanticCacheTtlSeconds`, 24 hours by default |
 | Async results of agent and pipeline answers | Kept | 24 hours |
 | Lambda logs and X-Ray traces | Kept | 1 year; traces 30 days |
+| AgentCore logs: the Strands container's and the managed-agent harness's. They're set not to hold questions or answers, but logs from before that setting can | Kept | 90 days |
 
 ### Data a use case's tools hold
 
