@@ -48,6 +48,7 @@ from utils import (
     get_lambda_client,
     get_runtime_agentcore_client,
     get_sfn_client,
+    internal_error,
     invoke_agentcore_runtime,
     invoke_runtime_lambda,
     json_body,
@@ -59,6 +60,7 @@ from utils import (
     metrics,
     require_platform_user,
     resolve_models,
+    runtime_failure_message,
     save_turn,
     success,
     tracer,
@@ -204,9 +206,15 @@ def _session_problem(session_id: str, user_id: str, use_case_id: str, query: str
     return None
 
 
+class NoUseCaseError(ValueError):
+    """A question that names no use case, where the default one is off (enableDefaultUseCase)."""
+
+
 @tracer.capture_method
 def _resolve_use_case(use_case_id: str) -> dict:
     if not use_case_id or use_case_id == "default":
+        if os.environ["ENABLE_DEFAULT_USE_CASE"] != "true":
+            raise NoUseCaseError
         return {
             "useCaseId": "default", "runtime": "simple-rag",
             "knowledgeIndexName": os.environ.get("DEFAULT_INDEX", "accelerator-knowledge"),
@@ -380,6 +388,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # may not ask the use case gets nothing from it, not even a cached answer
         try:
             use_case = _resolve_use_case(use_case_id)
+        except NoUseCaseError:
+            return error("useCaseId is required", 400)
         except ValueError as exc:
             return error(str(exc), 404)
         refused = _access_problem(use_case, caller_groups(event), user_id)
@@ -505,7 +515,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # ── 7. Dispatch runtime ──────────────────────────────────────────────
         all_runtimes = set(RUNTIME_FN_MAP) | ASYNC_RUNTIMES
         if runtime not in all_runtimes:
-            return error(f"Unknown runtime: {runtime}", 500)
+            logger.error("unknown_runtime", extra=dict(runtime=runtime))
+            return internal_error(event, request_id=request_id)
 
         # An agent shapes its answer with the user's long-term memories
         personalised = bool(long_term_memories) and runtime in MEMORY_RUNTIMES
@@ -606,13 +617,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
         else:
             fn_name = RUNTIME_FN_MAP.get(runtime, lambda: None)()
             if not fn_name:
-                return error(f"No deployment configured for runtime: {runtime}", 500)
+                logger.error("runtime_not_deployed", extra=dict(runtime=runtime))
+                return internal_error(event, request_id=request_id)
             with tracer.provider.in_subsegment(f"runtime-{runtime}"):
                 runtime_result = _invoke_runtime(fn_name, runtime_request)
 
         if runtime_result.get("error"):
             metrics.add_metric("RuntimeErrors", MetricUnit.Count, 1)
-            return error(runtime_result["error"], 500)
+            return internal_error(event, runtime_failure_message(runtime_result, request_id), request_id)
 
         answer  = runtime_result.get("answer", "")
         sources = runtime_result.get("sources", [])
@@ -776,4 +788,4 @@ def handler(event: dict, context: LambdaContext) -> dict:
     except Exception:
         logger.exception("router_unhandled_error")
         metrics.add_metric("UnhandledErrors", MetricUnit.Count, 1)
-        return error("An internal error occurred.", 500)
+        return internal_error(event, request_id=request_id)

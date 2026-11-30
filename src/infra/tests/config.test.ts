@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -47,6 +47,19 @@ describe('checkEmbeddingModel', () => {
   it('refuses a model the platform cannot call, listing the ones it can', () => {
     expect(() => checkEmbeddingModel({ embeddingModelId: 'cohere.embed-v4:0' }))
       .toThrow(/cohere\.embed-v4:0 isn't supported; use one of amazon\.titan-embed-text-v2:0/);
+  });
+});
+
+describe('defaultUseCaseEnabled', () => {
+  it('is off in prod and on elsewhere, unless the setting says otherwise', () => {
+    expect(defaultUseCaseEnabled({}, 'prod')).toBe(false);
+    expect(defaultUseCaseEnabled({}, 'dev')).toBe(true);
+    expect(defaultUseCaseEnabled({ enableDefaultUseCase: true }, 'prod')).toBe(true);
+    expect(defaultUseCaseEnabled({ enableDefaultUseCase: false }, 'dev')).toBe(false);
+  });
+
+  it('refuses a value that is neither true nor false', () => {
+    expect(() => defaultUseCaseEnabled({ enableDefaultUseCase: 'false' as unknown as boolean }, 'prod')).toThrow('true or false');
   });
 });
 

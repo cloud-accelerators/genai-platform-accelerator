@@ -770,7 +770,7 @@ class TestFailurePartwayThrough:
         assert failures == ["model-a"]
         # Told as a result, as the platform replaces an HTTP error's text with its own
         assert resp.status_code == 200
-        assert resp.json()["error"] == handler_mod.UNFINISHED_ERROR and resp.json()["answer"] == ""
+        assert resp.json()["error"] == resp.json()["userError"] == handler_mod.UNFINISHED_ERROR and resp.json()["answer"] == ""
 
     @pytest.mark.parametrize("code", CODES)
     def test_fails_over_after_document_search(self, handler_mod, test_client, code):

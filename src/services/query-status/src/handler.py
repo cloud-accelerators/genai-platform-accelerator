@@ -27,6 +27,7 @@ from utils import (
     caller_id,
     error,
     get_dynamodb_resource,
+    internal_error,
     logger,
     metrics,
     require_platform_user,
@@ -50,7 +51,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return refused
 
     logger.append_keys(request_id=request_id)
+    try:
+        return _result(event, request_id)
+    except Exception:
+        logger.exception("query_status_error")
+        return internal_error(event, "Failed to read the result", request_id)
 
+
+def _result(event: dict, request_id: str) -> dict:
     table = get_dynamodb_resource().Table(os.environ["ASYNC_RESULTS_TABLE"])
     item  = table.get_item(Key={"requestId": request_id}).get("Item")
 

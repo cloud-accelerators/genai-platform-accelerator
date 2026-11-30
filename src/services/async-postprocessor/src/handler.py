@@ -42,6 +42,7 @@ from utils import (
     knowledge_index,
     logger,
     metrics,
+    runtime_failure_message,
     save_turn,
     tracer,
     used_tools_beyond_search,
@@ -131,14 +132,15 @@ def handler(event: dict, context: LambdaContext) -> dict:
     metrics.add_dimension(name="UseCaseId", value=use_case_id)
 
     if runtime_result.get("error"):
+        shown = runtime_failure_message(runtime_result, request_id)
         _write_result(request_id, "FAILED", user_id,
-                      error=runtime_result["error"],
+                      error=shown,
                       useCaseId=use_case_id, sessionId=session_id or "")
         metrics.add_metric("AsyncAgentFailed", MetricUnit.Count, 1)
         if connection_id and ws_callback_url:
             _push_ws_result(connection_id, ws_callback_url,
                             {"requestId": request_id, "status": "FAILED",
-                             "error": runtime_result["error"]})
+                             "error": shown})
         return {"requestId": request_id, "status": "FAILED"}
 
     # A guardrail block's answer is the blocked message: as on the sync path,

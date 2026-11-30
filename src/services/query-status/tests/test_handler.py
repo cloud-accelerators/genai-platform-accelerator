@@ -216,3 +216,11 @@ def test_caller_outside_user_groups_is_refused(monkeypatch):
         result = handler.handler(_event("req-001"), _ctx())
     assert result["statusCode"] == 403
     table.get_item.assert_not_called()
+
+
+def test_an_unexpected_error_gives_only_the_request_id():
+    import handler
+    with patch("handler.get_dynamodb_resource", side_effect=RuntimeError("secret detail")):
+        result = handler.handler(_event("req-001"), _ctx())
+    assert result["statusCode"] == 500 and "secret" not in result["body"]
+    assert json.loads(result["body"])["requestId"] == "req-001"

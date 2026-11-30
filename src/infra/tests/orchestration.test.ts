@@ -144,6 +144,7 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
     foundationOutputs:  fo,
     securityOutputs:    so,
     knowledgeOutputs:   ko,
+    defaultUseCaseEnabled: true,
   });
 
   return orchStack;
@@ -646,6 +647,13 @@ describe('AcceleratorOrchestrationStack', () => {
         .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('kms:Sign'));
       expect(signing.map(p => p.Properties.Roles[0].Ref).sort()).toEqual(
         ['agent-dispatcher', 'pipeline-executor'].map(fn => roleOf(template, `accelerator-${fn}`)).sort());
+    });
+
+    it('tells the router whether the default use case is on', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-runtime-router',
+        Environment: { Variables: Match.objectLike({ ENABLE_DEFAULT_USE_CASE: 'true' }) },
+      });
     });
 
     it('runtime-router can invoke AgentCore runtimes', () => {

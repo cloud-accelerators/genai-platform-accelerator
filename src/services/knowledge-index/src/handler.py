@@ -56,6 +56,7 @@ from utils import (
     registered_use_cases,
     tracer,
     use_cases_on_index,
+    use_cases_with_other_access,
     vector_store_backend,
 )
 
@@ -267,7 +268,60 @@ def orphan_email(orphans: list[dict]) -> tuple[str, str]:
 
 
 @tracer.capture_method
+def find_index_access_problems() -> list[dict]:
+    """Active use cases on the default index, or sharing one with a use case that different groups may ask.
+
+    The registry API refuses both, but a use case a CDK stack registers doesn't
+    go through it, and one registered before the rule keeps its settings.
+    """
+    use_cases = registered_use_cases()
+    problems = []
+    for use_case in sorted(use_cases, key=lambda u: u["useCaseId"]):
+        if use_case.get("active") is not True or use_case.get("deletionId"):
+            continue
+        index = knowledge_index(use_case, use_case["useCaseId"])
+        if index == knowledge_index():
+            problems.append({"useCaseId": use_case["useCaseId"], "index": index, "reserved": True})
+            continue
+        others = use_cases_with_other_access(use_cases, use_case)
+        if others:
+            problems.append({"useCaseId": use_case["useCaseId"], "index": index, "differentGroups": others})
+    return problems
+
+
+def index_access_email(problems: list[dict]) -> tuple[str, str]:
+    prefix = os.environ["RESOURCE_PREFIX"]
+    lines = "\n".join(
+        f"- {p['useCaseId']} uses {p['index']}, " + (
+            "which is reserved for questions that name no use case" if p.get("reserved")
+            else f"as {', '.join(p['differentGroups'])} does, which different groups may ask")
+        for p in problems)
+    body = "\n\n".join([
+        "These use cases' index settings may let people read documents meant for others. The registry API "
+        "refuses these settings, but these were made by a CDK stack, or before the rule.",
+        lines,
+        "What to do: give each use case an index of its own (knowledgeIndexName), which moves its documents, "
+        "or give the ones that share an index the same allowedGroups. See docs/guides/building-use-cases.md "
+        "(Knowledge indexes).",
+    ])
+    return f"[{prefix}] Use cases sharing documents with other groups"[:100], body
+
+
+@tracer.capture_method
+def check_index_access(notify: bool) -> list[dict]:
+    problems = find_index_access_problems()
+    if problems:
+        logger.warning("index_access_problems", extra=dict(problems=problems))
+        if notify:
+            subject, body = index_access_email(problems)
+            get_sns_client().publish(TopicArn=os.environ["ALERT_TOPIC_ARN"], Subject=subject, Message=body)
+    return problems
+
+
+@tracer.capture_method
 def check_orphans(notify: bool) -> dict:
+    # First, so a vector store that can't be listed doesn't stop it
+    access_problems = check_index_access(notify)
     orphans = find_orphans()
     with single_metric("OrphanedIndexes", MetricUnit.Count, len(orphans),
                        namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
@@ -278,7 +332,7 @@ def check_orphans(notify: bool) -> dict:
         get_sns_client().publish(TopicArn=os.environ["ALERT_TOPIC_ARN"], Subject=subject, Message=body)
         emailed = True
     logger.info("orphan_check_done", extra=dict(orphans=orphans, emailed=emailed))
-    return {"orphans": orphans, "emailed": emailed}
+    return {"orphans": orphans, "emailed": emailed, "accessProblems": access_problems}
 
 
 # ── Handler ──────────────────────────────────────────────────────────────────

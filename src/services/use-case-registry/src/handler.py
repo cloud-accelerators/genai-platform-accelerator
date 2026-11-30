@@ -100,6 +100,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
+from botocore.exceptions import ClientError
 from utils import (
     ADMIN,
     DELETION_PREFIX,
@@ -117,6 +118,7 @@ from utils import (
     error,
     get_dynamodb_resource,
     get_lambda_client,
+    internal_error,
     is_prompt_router,
     json_body,
     knowledge_index,
@@ -130,6 +132,7 @@ from utils import (
     success,
     tracer,
     use_cases_on_index,
+    use_cases_with_other_access,
     vector_store_backend,
 )
 
@@ -877,6 +880,31 @@ def get_use_case(use_case_id: str, full: bool, groups: frozenset[str] = frozense
     return success({**item, "indexSharedWith": sharing} if sharing else item)
 
 
+# What a change must include for who can reach which documents to change
+_INDEX_ACCESS_FIELDS = {"knowledgeIndexName", "vectorStoreBackend", "allowedGroups", "active"}
+
+
+def _index_access_problem(use_case: dict) -> str | None:
+    """Refuse the default index, and sharing an index with a use case that other groups may ask.
+
+    A deregistered use case can't be asked, so nothing is checked until it's
+    active again. That also lets the groups of use cases that share an index
+    change: deregister all but one, change it, then turn each one back on with
+    the new groups.
+    """
+    if use_case.get("active", True) is False:
+        return None
+    index = knowledge_index(use_case)
+    if index == knowledge_index():
+        return f"the index {index} is reserved for questions that name no use case; choose another knowledgeIndexName"
+    others = use_cases_with_other_access(_all_use_cases(), use_case)
+    if others:
+        return (f"the index {index} is also used by {', '.join(others)}, which different groups may ask, so sharing "
+                "it would let each one's callers read the other's documents. Use cases can share an index only if "
+                "their allowedGroups are the same")
+    return None
+
+
 @tracer.capture_method
 def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     err = _validate(body)
@@ -893,6 +921,8 @@ def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
         err = _check_models(body, body["runtime"])
     if not err and body["runtime"] == "pipeline":
         err = _check_steps_registered(body["pipeline"])
+    if not err:
+        err = _index_access_problem({**body, "active": True})
     if err:
         return error(err, 400)
     if _being_deleted(body["useCaseId"]):
@@ -1004,6 +1034,11 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
         err = _router_after(use_case_id, body)
     if not err and ("runtime" in body or "strandsAgentFunctionName" in body) and "allowedTools" not in given:
         err = _needs_tools_now(use_case_id, body)
+    if not err and _INDEX_ACCESS_FIELDS & set(body):
+        current = _table().get_item(Key={"useCaseId": use_case_id}).get("Item")
+        if current:
+            after = {k: v for k, v in {**current, **body}.items() if v is not None}
+            err = _index_access_problem({**after, "useCaseId": use_case_id})
     if err:
         return error(err, 400)
     if _being_deleted(use_case_id):
@@ -1157,8 +1192,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         return error("Not found", 404)
 
-    except _table().meta.client.exceptions.ConditionalCheckFailedException:
-        return error("Use case already exists or not found", 409)
-    except Exception:
+    except Exception as exc:
+        # By its code: looking the exception class up on the table can itself fail
+        if isinstance(exc, ClientError) and exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return error("Use case already exists or not found", 409)
         logger.exception("registry_unhandled_error")
-        return error("Internal server error", 500)
+        return internal_error(event)

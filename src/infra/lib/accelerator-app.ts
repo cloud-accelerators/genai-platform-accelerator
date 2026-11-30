@@ -1,5 +1,5 @@
 import * as cdk from "aws-cdk-lib";
-import { AcceleratorConfig, stackTags } from "./config";
+import { AcceleratorConfig, defaultUseCaseEnabled, stackTags } from "./config";
 import { LogGroupRemovalPolicy } from "./log-group-removal";
 import { resourceNames } from "./names";
 import { AcceleratorExampleFrontendsStack } from "./stacks/example-frontends";
@@ -110,6 +110,7 @@ export function addAcceleratorStacks(
     foundationOutputs: foundation.outputs,
     securityOutputs: security.outputs,
     knowledgeOutputs: knowledge.outputs,
+    defaultUseCaseEnabled: defaultUseCaseEnabled(config, env),
   });
   orchestration.addStackDependency(knowledge);
 

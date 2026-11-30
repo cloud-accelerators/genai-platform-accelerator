@@ -212,7 +212,34 @@ def test_an_index_in_another_backend_than_its_use_case_is_an_orphan(aws):
 def test_nothing_to_report_without_orphans(aws):
     _register(aws, {"useCaseId": "legal"})
     result = _check(aws, ["legal"])
-    assert result == {"orphans": [], "emailed": False}
+    assert result == {"orphans": [], "emailed": False, "accessProblems": []}
+
+
+def test_reports_use_cases_that_share_an_index_with_other_groups(aws):
+    # As a CDK stack can register them, without the registry API's checks
+    _register(aws, {"useCaseId": "open", "knowledgeIndexName": "shared", "allowedGroups": ["*"], "active": True},
+              {"useCaseId": "legal", "knowledgeIndexName": "shared", "allowedGroups": ["legal"], "active": True},
+              {"useCaseId": "off", "knowledgeIndexName": "shared", "allowedGroups": ["hr"], "active": False},
+              {"useCaseId": "a", "knowledgeIndexName": "same", "allowedGroups": ["x", "y"], "active": True},
+              {"useCaseId": "b", "knowledgeIndexName": "same", "allowedGroups": ["y", "x"], "active": True},
+              {"useCaseId": "squatter", "knowledgeIndexName": "accelerator-knowledge",
+               "allowedGroups": ["*"], "active": True})
+    assert _check(aws, [], notify=False)["accessProblems"] == [
+        {"useCaseId": "legal", "index": "shared", "differentGroups": ["open"]},
+        {"useCaseId": "open", "index": "shared", "differentGroups": ["legal"]},
+        {"useCaseId": "squatter", "index": "accelerator-knowledge", "reserved": True}]
+
+
+def test_the_email_says_which_use_cases_share_documents(aws, monkeypatch):
+    import handler
+    sns = MagicMock()
+    monkeypatch.setattr(handler, "get_sns_client", lambda: sns)
+    monkeypatch.setattr(handler, "find_index_access_problems", lambda: [
+        {"useCaseId": "legal", "index": "shared", "differentGroups": ["open"]}])
+    handler.check_index_access(notify=False)
+    sns.publish.assert_not_called()
+    handler.check_index_access(notify=True)
+    assert "legal uses shared, as open does" in sns.publish.call_args.kwargs["Message"]
 
 
 def test_reports_without_emailing_when_asked(aws):

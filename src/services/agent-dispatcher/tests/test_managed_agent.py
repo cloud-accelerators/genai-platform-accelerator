@@ -555,7 +555,7 @@ def test_never_starts_again_after_a_gateway_tool(ma, monkeypatch, gateway, code)
     fake = _use(ma, monkeypatch, [_then_fails(BOOK, code), answer_stream()])
     result = ma.run(_acting_event())
     assert len(fake.invokes) == 1 and len(fake.stopped) == 1
-    assert result["error"] == ma.UNFINISHED_ERROR and result["answer"] == ""
+    assert result["error"] == result["userError"] == ma.UNFINISHED_ERROR and result["answer"] == ""
     assert ma.failures == ["eu.model-a"]
 
 
