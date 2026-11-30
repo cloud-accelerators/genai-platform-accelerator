@@ -31,6 +31,7 @@ os.environ.update({
     "POWERTOOLS_SERVICE_NAME":    "accelerator-test",
     "POWERTOOLS_METRICS_NAMESPACE":"GenAIAccelerator",
     "GUARDRAIL_ID":               "",
+    "ENABLE_DEFAULT_USE_CASE":    "true",
 })
 
 def _ctx():
@@ -283,7 +284,8 @@ def test_pipeline_without_agent_sfn_returns_500_not_unknown_runtime(monkeypatch)
     result = handler.handler(_api_event("q", "pipeline-case"), _ctx())
 
     assert result["statusCode"] == 500
-    assert json.loads(result["body"])["error"] == "No deployment configured for runtime: pipeline"
+    body = json.loads(result["body"])
+    assert body["error"] == "An internal error occurred." and body["requestId"]
     assert calls["start_sfn"] == []
 
 def test_unknown_runtime_returns_500(monkeypatch):
@@ -294,7 +296,8 @@ def test_unknown_runtime_returns_500(monkeypatch):
     result = handler.handler(_api_event("q", "bad-case"), _ctx())
 
     assert result["statusCode"] == 500
-    assert json.loads(result["body"])["error"] == "Unknown runtime: not-a-runtime"
+    body = json.loads(result["body"])
+    assert body["error"] == "An internal error occurred." and body["requestId"]
     assert calls["start_sfn"] == []
 
 # ── Sync path: guardrail blocks ───────────────────────────────────────────────
@@ -984,3 +987,42 @@ def test_a_pipeline_request_carries_the_model_flags_for_its_steps(monkeypatch):
     _, sfn_input = calls["start_sfn"][0]
     assert sfn_input["modelFlags"] == {"activeModel": _circuit_ok()["activeModel"],
                                        "allowedModelIds": ["eu.allowed"], "modelOverrides": {"a": "b"}}
+
+
+# ── What a caller is told when something fails ────────────────────────────────
+
+@pytest.mark.parametrize(("extra", "shown"), [
+    ({}, None), ({"userError": "Check before asking again."}, "Check before asking again.")])
+def test_a_runtimes_own_error_never_reaches_the_caller(monkeypatch, extra, shown):
+    import handler
+    _setup_sync(monkeypatch, {"error": "AccessDenied on arn:aws:lambda:eu-west-1:1:function:x", "answer": "", **extra})
+    result = handler.handler(_api_event("question"), _ctx())
+    body = json.loads(result["body"])
+    assert result["statusCode"] == 500
+    assert "arn:" not in result["body"] and "AccessDenied" not in result["body"]
+    assert body["requestId"]
+    if shown:
+        assert body["error"] == shown
+    else:
+        assert body["requestId"] in body["error"]
+
+
+# ── The default use case (enableDefaultUseCase) ───────────────────────────────
+
+@pytest.mark.parametrize("use_case_id", ["default", ""])
+def test_a_question_must_name_a_use_case_where_the_default_is_off(monkeypatch, use_case_id):
+    import handler
+    resolve = handler._resolve_use_case
+    calls = _setup_sync(monkeypatch, {"answer": "x", "sources": [], "chunks": []})
+    monkeypatch.setenv("ENABLE_DEFAULT_USE_CASE", "false")
+    monkeypatch.setattr(handler, "_resolve_use_case", resolve)
+    result = handler.handler(_api_event("question", use_case_id), _ctx())
+    assert result["statusCode"] == 400
+    assert json.loads(result["body"])["error"] == "useCaseId is required"
+    assert os.environ["RUNTIME_SIMPLE_RAG_FN"] not in [fn for fn, _ in calls["invoked"]]
+
+
+def test_the_default_use_case_answers_from_the_default_index_where_its_on(monkeypatch):
+    import handler
+    monkeypatch.setenv("ENABLE_DEFAULT_USE_CASE", "true")
+    assert handler._resolve_use_case("")["knowledgeIndexName"] == "accelerator-knowledge"

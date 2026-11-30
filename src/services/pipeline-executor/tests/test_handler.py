@@ -393,6 +393,12 @@ def test_an_agent_step_that_doesnt_report_its_tools_makes_them_unknown():
     assert result["steps"] is None
 
 
+def test_a_steps_warning_for_the_user_is_passed_on():
+    # An agent step that may already have made a change (ADR-010)
+    result, _, _ = _run_with_container(_STRANDS_IT, container_result={"error": "x", "userError": "Check first."})
+    assert result["userError"] == "Check first."
+
+
 def test_container_step_error_aborts_the_pipeline():
     uc_items = {"hr-assistant": _uc_item("hr-assistant"),
                 "it-helpdesk": _uc_item("it-helpdesk", runtime="strands")}

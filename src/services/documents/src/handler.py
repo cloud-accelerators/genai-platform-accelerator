@@ -72,6 +72,7 @@ from utils import (
     get_s3_client,
     get_vector_store,
     golden_dataset_key,
+    internal_error,
     json_body,
     knowledge_index,
     logger,
@@ -628,4 +629,4 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return _route(event, use_case_id, use_case)
     except Exception:
         logger.exception("documents_unhandled_error")
-        return error("Internal server error", 500)
+        return internal_error(event)

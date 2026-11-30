@@ -82,6 +82,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - Only the caller who asked being able to read an async answer
 - Bad input refused with `400` and a reason (a body that isn't a JSON object, a question that isn't text or is missing, a misspelt registry field, registry values of the wrong type or out of range, a system prompt over its limit)
 - Questions and system prompts over 8 KB getting through the WAF
+- The registry refusing the default index, and sharing an index with a use case that other groups may ask
 - Administrator and reviewer roles: only administrators changing use cases or seeing their full settings, and only reviewers seeing reviews
 
 #### `runtimes/`

@@ -37,6 +37,7 @@ from utils import (
     ConversationStore,
     caller_id,
     error,
+    internal_error,
     logger,
     metrics,
     require_platform_user,
@@ -134,4 +135,4 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return error(f"Method {method} not allowed", 405)
     except Exception:
         logger.exception("sessions_error", extra=dict(method=method))
-        return error("Failed to delete session" if method == "DELETE" else "Failed to read sessions", 500)
+        return internal_error(event, "Failed to delete session" if method == "DELETE" else "Failed to read sessions")

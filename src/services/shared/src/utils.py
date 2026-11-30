@@ -1974,6 +1974,27 @@ def use_cases_on_index(use_cases: list[dict], index: str, backend: str, exclude:
                   and knowledge_index(i, i["useCaseId"]) == index and vector_store_backend(i) == backend)
 
 
+def allowed_group_set(use_case: dict) -> frozenset[str]:
+    """Who may ask the use case, to compare with another's: its groups, or just "*" when it's open (see may_ask)."""
+    allowed = use_case.get("allowedGroups")
+    return frozenset([EVERY_CALLER]) if not allowed or EVERY_CALLER in allowed else frozenset(allowed)
+
+
+def use_cases_with_other_access(use_cases: list[dict], use_case: dict) -> list[str]:
+    """The active use cases on the same index as this one that different groups may ask, by ID.
+
+    Sharing an index shares its documents, so each use case's callers could read
+    ones meant for the other's. A deregistered use case can't be asked, so it
+    counts once it's active again.
+    """
+    use_case_id = use_case["useCaseId"]
+    sharing = set(use_cases_on_index(use_cases, knowledge_index(use_case, use_case_id),
+                                     vector_store_backend(use_case), exclude=use_case_id))
+    groups = allowed_group_set(use_case)
+    return sorted(u["useCaseId"] for u in use_cases if u.get("useCaseId") in sharing
+                  and u.get("active") is True and allowed_group_set(u) != groups)
+
+
 def document_id(bucket: str, key: str) -> str:
     """A document's ID in the ingestion table and the vector store, from its S3 location."""
     return hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()[:24]
@@ -2647,6 +2668,32 @@ def success(body: Any, status_code: int = 200) -> dict:
         },
         "body": json.dumps(body, default=_json_default),
     }
+
+def internal_error(event: dict, message: str = "An internal error occurred.", request_id: str = "") -> dict:
+    """A 500 that says nothing about the platform's insides, only a request ID to quote.
+
+    The ID is the one given, else API Gateway's. It's logged beside what went
+    wrong, so whoever runs the platform can find it. Log the detail first.
+    """
+    request_id = request_id or (event.get("requestContext") or {}).get("requestId") or ""
+    logger.error("internal_error_returned", extra=dict(returned_request_id=request_id))
+    response = error(message, 500)
+    if request_id:
+        response["body"] = json.dumps({"error": message, "requestId": request_id})
+    return response
+
+
+def runtime_failure_message(runtime_result: dict, request_id: str) -> str:
+    """What a caller is told when a runtime fails; its own error goes to the log.
+
+    A runtime's ``error`` can name models, functions and AWS errors, so it's never
+    shown. One the user needs to act on goes in ``userError`` as well.
+    """
+    logger.error("runtime_failed", extra=dict(request_id=request_id, runtime_error=runtime_result.get("error")))
+    return (runtime_result.get("userError")
+            or "The request couldn't be completed. Please try again. If it keeps failing, "
+               f"give your administrator this request ID: {request_id}")
+
 
 def error(message: str, status_code: int = 500, details: Any = None) -> dict:
     body: dict[str, Any] = {"error": message}

@@ -8,6 +8,7 @@ Only the reviewer's one question uses tokens.
 """
 
 import pytest
+from conftest import DATA
 
 RESTRICTED = "system-test-restricted"
 RESTRICTED_PIPELINE = "system-test-restricted-pipeline"
@@ -45,7 +46,11 @@ def test_callers_outside_its_groups_cant_ask_it_administrators_included(request,
     assert status == 403, body
 
 
-def test_a_caller_in_its_groups_gets_an_answer(reviewer_api, test_use_cases, test_documents):
+def test_a_caller_in_its_groups_gets_an_answer(reviewer_api, test_use_cases, upload_and_ingest):
+    # Its own index and document: it can't share system-test's, which everyone may ask
+    name = "remote-working-policy.txt"
+    records = upload_and_ingest({name: (DATA / "documents" / name, f"documents/{RESTRICTED}/{name}")})
+    assert records.get(name, {}).get("status") == "COMPLETE", records
     result = reviewer_api.ask(RESTRICTED, QUESTION)
     assert result["httpStatus"] == 200, result
     assert "340" in result["answer"]
@@ -68,3 +73,20 @@ def test_allowed_groups_cant_be_removed(api, test_use_cases):
     assert status == 400, body
     _, use_case = api.call("GET", f"/registry/{RESTRICTED}")
     assert use_case["allowedGroups"] == ["reviewers"]
+
+
+def test_an_index_cant_be_shared_with_a_use_case_for_other_groups(api, test_use_cases):
+    # Either way round, everyone who may ask system-test could read the reviewers' documents
+    status, body = api.call("PUT", f"/registry/{RESTRICTED}", {"knowledgeIndexName": "system-test"})
+    assert status == 400 and "system-test" in body["error"], body
+    status, body = api.call("POST", "/registry", {
+        "useCaseId": "system-test-not-shared", "runtime": "simple-rag", "allowedGroups": ["*"],
+        "knowledgeIndexName": RESTRICTED})
+    assert status == 400 and RESTRICTED in body["error"], body
+
+
+def test_the_default_index_is_reserved(api, test_use_cases):
+    status, body = api.call("POST", "/registry", {
+        "useCaseId": "system-test-not-default", "runtime": "simple-rag", "allowedGroups": ["*"],
+        "knowledgeIndexName": "accelerator-knowledge"})
+    assert status == 400 and "reserved" in body["error"], body

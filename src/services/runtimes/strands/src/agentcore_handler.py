@@ -638,8 +638,9 @@ async def invocations(request: Request) -> JSONResponse:
                 # never used after a tool that may have made a change
                 if acted:
                     logger.exception("strands_unfinished_after_tools model=%s tools=%s", model, ",".join(acted))
-                    return JSONResponse(content={"error": UNFINISHED_ERROR, "answer": "", "sources": [],
-                                                 "chunks": []})
+                    # userError is shown to the user; error alone only goes to the log
+                    return JSONResponse(content={"error": UNFINISHED_ERROR, "userError": UNFINISHED_ERROR,
+                                                 "answer": "", "sources": [], "chunks": []})
                 # Overloaded or unavailable: try the fallback model once, as simple-rag does
                 if not overloaded or model == models[-1]:
                     raise

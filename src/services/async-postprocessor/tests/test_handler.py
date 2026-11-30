@@ -135,8 +135,24 @@ def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
     assert result["status"] == "FAILED"
     item = mock_db.return_value.Table.return_value.put_item.call_args[1]["Item"]
     assert item["status"] == "FAILED"
-    assert "Agent timed out" in item["error"]
+    # The runtime's own error goes to the log; the caller gets the ID to quote
+    assert "Agent timed out" not in item["error"]
+    assert item["requestId"] in item["error"]
     assert item["userId"] == "user-123"
+
+
+def test_a_failure_the_user_must_act_on_is_shown_by_polling_and_push(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setenv("WS_CALLBACK_URL", "https://ws.example")
+    pushed = []
+    monkeypatch.setattr("handler._push_ws_result", lambda connection, url, payload: pushed.append(payload))
+    event = _base_event(connectionId="c1", runtimeResult={
+        "error": "detail", "userError": "An action may already have been made.", "answer": ""})
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        handler.handler(event, _ctx())
+    item = mock_db.return_value.Table.return_value.put_item.call_args[1]["Item"]
+    assert item["error"] == pushed[0]["error"] == "An action may already have been made."
 
 
 # ── HITL escalation ───────────────────────────────────────────────────────────

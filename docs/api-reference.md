@@ -58,7 +58,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 | `409` | A conflict, such as registering a use case that's already active |
 | `429` | A daily token budget is used up |
 | `503` | The platform's AI is switched off |
-| `500` | Anything else. To retry a question safely, send it with an `X-Idempotency-Key` ([below](#asking-a-question)) |
+| `500` | Anything else. The body has a general message and a `requestId` to give whoever runs the platform, who can find the details in the logs. It never holds the error itself. To retry a question safely, send it with an `X-Idempotency-Key` ([below](#asking-a-question)) |
 
 ---
 
@@ -66,7 +66,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 
 `POST /query?useCaseId={id}`
 
-The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` field in the body; without one, the question goes to the `default` use case.
+The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` field in the body; without one, the question goes to the built-in `default` use case, or is refused with `400` (`useCaseId is required`) where that's off, as it is in `prod` unless it's turned on ([`enableDefaultUseCase`](configuration.md#roles-and-access)).
 
 | Body field | Type | Required | Description |
 |---|---|---|---|
@@ -136,7 +136,7 @@ Poll every few seconds until `status` is no longer `RUNNING`. Results are kept f
 | `RUNNING` | `202` | Nothing yet |
 | `COMPLETED` | `200` | `answer`, `sources`, `judged`, `judgeScore` and `guardrailIntervened`, as for `simple-rag` |
 | `ESCALATED` | `200` | `answer` saying the question has gone to an expert, `escalated: true`. The reviewer's decision isn't added here; it's shown in the asker's conversation ([Answers sent for review](#answers-sent-for-review)) |
-| `FAILED` | `200` | `error`, such as `"Agent execution failed. Please retry your request."` |
+| `FAILED` | `200` | `error`, a message for the user, such as that the request couldn't be completed, with the request ID to quote, or that an action may already have been made. Never the error itself, which is in the logs |
 
 Every body also has `requestId`, `useCaseId`, `sessionId` and `completedAt`.
 
@@ -177,7 +177,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
 | `systemPrompt` | string | — | The model's instructions, written inline, up to 20,000 characters |
 | `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
-| `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
+| `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched. It can't be the default index, `accelerator-knowledge`, or one that an active use case with other `allowedGroups` uses ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)) |
 | `ragTopK` | number | `ragTopK` | How many passages retrieval returns |
 | `chunkStrategy` | `fixed` \| `semantic` \| `hierarchical` | `defaultChunkStrategy` | How its documents are split when ingested |

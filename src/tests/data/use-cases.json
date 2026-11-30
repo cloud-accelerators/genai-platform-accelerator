@@ -213,7 +213,7 @@
     "allowedGroups": [
       "reviewers"
     ],
-    "knowledgeIndexName": "system-test",
+    "knowledgeIndexName": "system-test-restricted",
     "enableSemanticCache": false,
     "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
   },

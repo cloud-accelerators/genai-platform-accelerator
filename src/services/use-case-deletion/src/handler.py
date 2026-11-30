@@ -70,6 +70,7 @@ from utils import (
     get_lambda_client,
     get_s3_client,
     get_vector_store,
+    internal_error,
     knowledge_index,
     logger,
     metrics,
@@ -432,5 +433,5 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return success({"deletions": [_public(d) for d in _deletions(use_case_id)]})
     except Exception:
         logger.exception("deletion_request_error")
-        return error("Failed to delete the use case", 500)
+        return internal_error(event, "Failed to delete the use case")
 

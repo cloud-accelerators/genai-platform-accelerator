@@ -73,6 +73,8 @@ interface Props extends cdk.StackProps {
   foundationOutputs: FoundationOutputs;
   securityOutputs: SecurityOutputs;
   knowledgeOutputs: KnowledgeOutputs;
+  /** Whether questions that name no use case are answered (`defaultUseCaseEnabled()`). */
+  defaultUseCaseEnabled: boolean;
 }
 
 /**
@@ -759,6 +761,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         AGENTCORE_MEMORY_NAMESPACE_ROOT: MEMORY_NAMESPACE_ROOT,
         LLM_JUDGE_FN:                 names.name("llm-judge"),
         QUALITY_EXCEPTION_FN:         names.name("quality-exception"),
+        ENABLE_DEFAULT_USE_CASE:      String(props.defaultUseCaseEnabled),
       },
       description: "Runtime router - resolves use case and dispatches to correct runtime",
     });

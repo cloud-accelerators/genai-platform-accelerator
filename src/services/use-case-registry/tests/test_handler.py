@@ -1539,3 +1539,139 @@ def test_one_use_case_says_who_shares_its_index(monkeypatch):
     # Never to someone who isn't an administrator
     assert "indexSharedWith" not in json.loads(
         handler.get_use_case("hr-quick-answers", full=False, groups=frozenset({"*"}))["body"])
+
+
+# ── Who can reach an index's documents ────────────────────────────────────────
+
+def _on_index(use_case_id, groups, index="shared", **extra) -> dict:
+    return {"useCaseId": use_case_id, "runtime": "simple-rag", "knowledgeIndexName": index,
+            "allowedGroups": groups, "active": True, **extra}
+
+
+def _create(monkeypatch, body, *registered):
+    import handler
+    table = _registry_of(monkeypatch, *registered)
+    result = handler.create_use_case({k: v for k, v in body.items() if k != "active"}, "admin-user")
+    return result["statusCode"], json.loads(result["body"]).get("error", ""), table
+
+
+def _change(monkeypatch, use_case_id, body, *registered):
+    import handler
+    table = _registry_of(monkeypatch, *registered)
+    result = handler.update_use_case(use_case_id, body, "admin-user")
+    return result["statusCode"], json.loads(result["body"]).get("error", ""), table
+
+
+@pytest.mark.parametrize(("mine", "theirs", "allowed"), [
+    (["*"], ["*"], True), (["hr", "legal"], ["legal", "hr"], True),
+    (["*"], ["hr"], False), (["hr"], ["*"], False),
+    (["hr"], ["hr", "legal"], False), (["hr"], ["legal"], False),
+    (["*"], None, True),     # registered before allowedGroups existed: open to everyone
+    (["hr"], None, False),
+])
+def test_an_index_is_shared_only_between_use_cases_with_the_same_groups(monkeypatch, mine, theirs, allowed):
+    other = _on_index("other", theirs)
+    if theirs is None:
+        del other["allowedGroups"]
+    status, problem, table = _create(monkeypatch, _on_index("mine", mine), other)
+    if allowed:
+        assert status == 201, problem
+    else:
+        assert status == 400 and "also used by other" in problem
+        table.put_item.assert_not_called()
+
+
+def test_the_same_index_name_in_another_backend_isnt_shared(monkeypatch):
+    monkeypatch.setattr("handler.available_vector_store_backends", lambda: ["s3vectors", "opensearch"])
+    status, problem, _ = _create(monkeypatch, _on_index("mine", ["hr"], vectorStoreBackend="opensearch"),
+                                 _on_index("other", ["*"], vectorStoreBackend="s3vectors"))
+    assert status == 201, problem
+
+
+def test_an_index_named_after_another_use_case_counts_as_shared(monkeypatch):
+    other = _on_index("legal", ["legal"])
+    del other["knowledgeIndexName"]   # so its index is its ID
+    status, problem, _ = _create(monkeypatch, _on_index("open", ["*"], index="legal"), other)
+    assert status == 400 and "also used by legal" in problem
+
+
+@pytest.mark.parametrize("change", [
+    {"allowedGroups": ["legal"]}, {"knowledgeIndexName": "shared"}, {"knowledgeIndexName": None}, {"active": True}])
+def test_a_change_cant_start_sharing_with_other_groups(monkeypatch, change):
+    current = {
+        "allowedGroups": _on_index("mine", ["*"]),
+        "knowledgeIndexName": _on_index("mine", ["hr"], index="own"),
+        "active": _on_index("mine", ["hr"], active=False),
+    }[next(iter(change))]
+    # Removing the index name falls back to the use case's ID, which the other one uses here
+    other = _on_index("other", ["*"], index="mine" if change == {"knowledgeIndexName": None} else "shared")
+    status, problem, table = _change(monkeypatch, "mine", change, current, other)
+    assert status == 400 and "also used by other" in problem
+    table.update_item.assert_not_called()
+
+
+def test_other_changes_to_use_cases_that_already_share_still_work(monkeypatch):
+    # One registered before the rule, or by a CDK stack: the daily check reports it
+    status, problem, table = _change(monkeypatch, "mine", {"description": "New"},
+                                     _on_index("mine", ["hr"]), _on_index("other", ["*"]))
+    assert status == 200, problem
+    table.update_item.assert_called_once()
+
+
+def test_the_groups_of_use_cases_that_share_an_index_can_all_be_changed(monkeypatch):
+    first, second = _on_index("first", ["hr"]), _on_index("second", ["hr"])
+    # Neither can change while the other is active
+    assert _change(monkeypatch, "first", {"allowedGroups": ["legal"]}, first, second)[0] == 400
+    # With one deregistered, the other can change, then the first is turned back on with the same groups
+    off = {**second, "active": False}
+    assert _change(monkeypatch, "first", {"allowedGroups": ["legal"]}, first, off)[0] == 200
+    changed = {**first, "allowedGroups": ["legal"]}
+    assert _change(monkeypatch, "second", {"active": True}, changed, off)[0] == 400
+    status, problem, _ = _change(monkeypatch, "second", {"active": True, "allowedGroups": ["legal"]}, changed, off)
+    assert status == 200, problem
+
+
+def test_a_use_case_being_deleted_doesnt_stop_another_using_its_index(monkeypatch):
+    status, problem, _ = _create(monkeypatch, _on_index("mine", ["hr"]),
+                                 _on_index("going", ["*"], deletionId="deletion#going#1"))
+    assert status == 201, problem
+
+
+@pytest.mark.parametrize("body", [
+    _on_index("mine", ["*"], index="accelerator-knowledge"),
+    {"useCaseId": "accelerator-knowledge", "runtime": "simple-rag", "allowedGroups": ["*"]},
+    {"useCaseId": "default", "runtime": "simple-rag", "allowedGroups": ["*"]},
+])
+def test_the_default_index_is_reserved(monkeypatch, body):
+    status, problem, table = _create(monkeypatch, body)
+    assert status == 400 and "is reserved" in problem
+    table.put_item.assert_not_called()
+
+
+def test_a_change_cant_move_a_use_case_to_the_default_index_but_can_deregister_one_there(monkeypatch):
+    status, problem, _ = _change(monkeypatch, "mine", {"knowledgeIndexName": "accelerator-knowledge"},
+                                 _on_index("mine", ["*"]))
+    assert status == 400 and "is reserved" in problem
+    assert _change(monkeypatch, "mine", {"active": False},
+                   _on_index("mine", ["*"], index="accelerator-knowledge"))[0] == 200
+
+
+def test_an_unexpected_error_gives_only_a_request_id(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._table", MagicMock(side_effect=RuntimeError("secret detail")))
+    event = {"httpMethod": "GET", **_caller("admins")}
+    event["requestContext"] = {**event["requestContext"], "requestId": "api-req-1"}
+    result = handler.handler(event, MagicMock())
+    assert result["statusCode"] == 500 and "secret" not in result["body"]
+    assert json.loads(result["body"])["requestId"] == "api-req-1"
+
+
+def test_a_use_case_thats_already_registered_is_a_conflict(monkeypatch):
+    import handler
+    from botocore.exceptions import ClientError
+    table = _registry_of(monkeypatch)
+    table.put_item.side_effect = ClientError(
+        {"Error": {"Code": "ConditionalCheckFailedException", "Message": "x"}}, "PutItem")
+    body = json.dumps({"useCaseId": "legal", "runtime": "simple-rag", "allowedGroups": ["*"]})
+    result = handler.handler({"httpMethod": "POST", "body": body, **_caller("admins")}, MagicMock())
+    assert result["statusCode"] == 409

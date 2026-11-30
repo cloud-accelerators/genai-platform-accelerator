@@ -494,4 +494,7 @@ def _run_with_failover(event: dict, messages: list[dict], settings: dict) -> dic
 
 def _failed(model_id: str, exc: HarnessCallError) -> dict:
     logger.error("managed_agent_failed model=%s acted=%s error=%s", model_id, exc.acted, exc)
-    return _contract(error=UNFINISHED_ERROR if exc.acted else str(exc))
+    if exc.acted:
+        # userError is shown to the user; error alone only goes to the log
+        return _contract(error=UNFINISHED_ERROR, userError=UNFINISHED_ERROR)
+    return _contract(error=str(exc))

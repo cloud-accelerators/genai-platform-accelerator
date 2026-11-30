@@ -33,6 +33,7 @@ from utils import (
     get_dynamodb_resource,
     get_s3_client,
     get_sfn_client,
+    internal_error,
     json_body,
     logger,
     metrics,
@@ -273,4 +274,4 @@ def handler(event: dict, context: LambdaContext) -> dict:
         raise
     except Exception:
         logger.exception("hitl_api_unhandled_error")
-        return error("Internal server error", 500)
+        return internal_error(event)

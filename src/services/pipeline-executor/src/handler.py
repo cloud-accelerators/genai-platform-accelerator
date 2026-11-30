@@ -250,6 +250,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
                            extra=dict(step_id=step_id, error=step_result["error"]))
             return {
                 "error": f"pipeline-executor: step '{step_id}' returned error: {step_result['error']}",
+                # Such as a warning that the step may already have made a change
+                **({"userError": step_result["userError"]} if step_result.get("userError") else {}),
                 "answer": "", "sources": [], "chunks": [],
             }
 

@@ -444,6 +444,11 @@ export interface AcceleratorConfig {
    */
   managedAgentRuntime?: boolean;
   /**
+   * Answer questions that name no use case with the built-in default one, which
+   * every signed-in caller may ask. Default: off in `prod`, on in other environments.
+   */
+  enableDefaultUseCase?: boolean;
+  /**
    * The most tool rounds a managed-agent request may take before it fails, 1–50.
    * Default 10.
    */
@@ -981,6 +986,20 @@ export function judgeFallbackModelId(
   config: Pick<AcceleratorConfig, "judgeFallbackModelId" | "bedrockModelId">,
 ): string {
   return config.judgeFallbackModelId ?? config.bedrockModelId;
+}
+
+/** Whether `env` (`--context env=`) is the production environment, where stricter defaults apply. */
+export function isProduction(env: string): boolean {
+  return env === "prod";
+}
+
+/** Whether questions that name no use case are answered; throws if the setting isn't true or false. */
+export function defaultUseCaseEnabled(config: Pick<AcceleratorConfig, "enableDefaultUseCase">, env: string): boolean {
+  const setting: unknown = config.enableDefaultUseCase;
+  if (setting !== undefined && typeof setting !== "boolean") {
+    throw new Error(`enableDefaultUseCase must be true or false. Got ${JSON.stringify(setting)}`);
+  }
+  return setting ?? !isProduction(env);
 }
 
 /** `appName` when it isn't set. */

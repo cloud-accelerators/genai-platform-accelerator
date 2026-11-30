@@ -43,6 +43,16 @@ describe('resource names follow appName', () => {
   });
 });
 
+describe('the default use case (enableDefaultUseCase)', () => {
+  it.each([['prod', 'false'], ['dev', 'true']])('in %s, is on: %s', (env, on) => {
+    const stacks = addAcceleratorStacks(createTestApp(), mockConfig, env, TEST_ENV);
+    Template.fromStack(stacks.orchestration).hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: Match.stringLikeRegexp('-runtime-router$'),
+      Environment: { Variables: Match.objectLike({ ENABLE_DEFAULT_USE_CASE: on }) },
+    });
+  });
+});
+
 describe('stack names follow appName', () => {
   it.each([
     ['genai-accelerator',  'GenaiAccelerator'],

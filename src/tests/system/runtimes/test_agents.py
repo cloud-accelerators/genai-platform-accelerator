@@ -16,6 +16,9 @@ def test_agent_whose_lambda_is_missing_ends_failed_not_running(api, test_use_cas
     # A failed agent run must be recorded as FAILED, not left showing RUNNING
     result = api.ask("system-test-broken-agent", "Hello?", timeout=180)
     assert result["status"] == "FAILED", result
+    # The caller gets the request ID to quote, and nothing about what went wrong
+    assert result["requestId"] in result["error"], result
+    assert not any(detail in result["error"] for detail in ("arn:", "strands", "Lambda", "adapter")), result
 
 
 @pytest.mark.agentcore
