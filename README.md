@@ -16,7 +16,7 @@ Each box is described in [docs/architecture/](docs/architecture/), with request 
 
 ### The foundational layers
 
-Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/requirements.md#glossary).
+Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/glossary.md).
 
 | Layer | What it provides | Why you want it |
 |---|---|---|
@@ -317,6 +317,7 @@ genai-platform-accelerator/
 │   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
+│   ├── glossary.md                  ← The terms the docs use, in plain English
 │   ├── requirements.md              ← Requirements, what's built and what's still to do
 │   ├── running-costs.md             ← Rough monthly costs for dev and small production
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
