@@ -139,6 +139,15 @@ def test_with_privacy_note_adds_the_note_once():
     assert "{NAME}" in PRIVACY_MASK_NOTE
 
 
+def test_the_privacy_note_is_only_about_details_that_were_hidden():
+    # Told it can't see names, a model wrote {NAME} for one its tool had returned, and
+    # another said an email was hidden when it wasn't
+    from utils import PRIVACY_MASK_NOTE
+    assert "Never write a mask yourself" in PRIVACY_MASK_NOTE
+    assert "Only a mask means a detail was hidden" in PRIVACY_MASK_NOTE
+    assert "you can't see personal details" not in PRIVACY_MASK_NOTE
+
+
 def test_a_message_without_content_has_no_blocks_instead_of_failing():
     from utils import _converse_messages
     assert _converse_messages([{"role": "user", "content": None}, {"role": "assistant"}]) == [

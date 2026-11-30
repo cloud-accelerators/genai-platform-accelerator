@@ -87,8 +87,21 @@ def test_lists_the_flights_with_their_fares():
     flights = {f["flightNumber"]: f for f in result["flights"]}
     assert set(flights) == set(handler.FLIGHTS)
     assert flights["EX404"]["adultFares"] == {"Standard": "£73", "Flex": "£139"}
+    assert flights["EX313"]["childFares"] == {"Standard": "£50", "Flex": "£92"}
+    assert flights["EX313"]["infantFares"] == {"Standard": "£25", "Flex": "£25"}
     assert flights["EX303"]["status"] == "Cancelled"
     assert "nothing is charged" in result["note"]
+
+
+def test_a_flights_status_gives_every_fare_a_booking_is_priced_at():
+    # An assistant asked only for the flight's status, then asked the user to confirm without a price
+    import handler
+    for number in handler.FLIGHTS:
+        result = handler.handler({"flightNumber": number}, _ctx())
+        for group in (handler.ADULT, handler.CHILD, handler.INFANT):
+            assert result[f"{group}Fares"] == {
+                fare: f"£{handler._price(number, fare, group)}" for fare in handler.FARE_TYPES}
+        assert "nothing is charged" in result["note"]
 
 
 def test_an_unknown_tool_is_refused():

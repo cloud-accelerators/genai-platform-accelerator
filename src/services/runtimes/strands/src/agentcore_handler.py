@@ -430,10 +430,13 @@ def _managed_prompt(prompt_id: str, version: str, variables: dict) -> str | None
 # {NAME}), so the agent is told what the masks are; the same as PRIVACY_MASK_NOTE in
 # the shared utils, which this container doesn't have
 PRIVACY_MASK_NOTE = (
-    "Text in braces such as {NAME}, {EMAIL} or {PHONE} is personal information the platform hid "
-    "for privacy before you saw it. It isn't a template placeholder or a mistake: don't point it "
-    "out, repeat it or ask the user to fill it in. If the user asks for something that was hidden, "
-    "say you can't see personal details such as names in this conversation."
+    "The platform may hide personal details in the user's messages before you see them, leaving a "
+    "mask in braces in their place, such as {NAME}, {EMAIL} or {PHONE}. A mask isn't a template "
+    "placeholder or a mistake: don't point it out or ask the user to fill it in. Never write a mask "
+    "yourself. Only a mask means a detail was hidden: if the user asks for one that's masked, say it "
+    "was hidden for privacy. A detail you can read, such as a name a tool returns or an email address "
+    "the user gave, wasn't hidden. Use it as you would any other text, and give it to the user if "
+    "they ask for it."
 )
 
 
@@ -454,8 +457,9 @@ def _system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dic
     if long_term_memories:
         memory_block = "\n".join(f"- {m}" for m in long_term_memories)
         return (f"{base}\n\nWhat earlier conversations show about this user and how they like answers. "
-                "Use it to shape your answer, not as a source of facts: always search the knowledge base "
-                f"for the answer itself.\n{memory_block}")
+                "Use it only to shape your answer. What the user asks for now comes first: don't suggest "
+                "something else because of it. It isn't a source of facts: take those from the knowledge base, "
+                f"which you must always search for what it covers, and your other tools.\n{memory_block}")
     return base
 
 

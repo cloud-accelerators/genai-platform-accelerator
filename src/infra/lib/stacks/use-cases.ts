@@ -467,7 +467,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         tools: [
           {
             name:        "get_flight_status",
-            description: "Get a flight's status, times and gate, by flight number, such as EX101",
+            description: "Get a flight's status, times, gate and fares, by flight number, such as EX101",
             arguments:   { flightNumber: { type: "string", description: "The flight number, such as EX101" } },
             required:    ["flightNumber"],
           },
@@ -671,9 +671,10 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         "never guesses or memory.",
         "Book for the customer alone unless they name others; check who's on their account with",
         "get_my_travellers, and add a traveller only with the full name and date of birth the customer gives.",
+        "Before you ask the customer to confirm a booking, get its fares from your tools.",
         "Before booking, cancelling or deleting the customer's details, say exactly what you'll do (for a",
         "booking: the flight, date, fare, each traveller with their price, and the total) and ask the customer",
-        "to confirm. Do it only once they've said yes to that.",
+        "to confirm. Do it only once they've said yes to that. Book the fare they ask for.",
         "Never ask for, repeat or keep passport numbers or payment details. Passport details are added at",
         "online check-in on the Example Air website: say so whenever a booking needs them.",
         "The account starts with a made-up name for the customer; if they give their own name and date of",

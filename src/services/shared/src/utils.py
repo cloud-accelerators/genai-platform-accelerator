@@ -219,10 +219,13 @@ _PROMPT_CACHE_TTL = 300  # 5 minutes — balance freshness vs API cost
 # {NAME}), so the model is told what the masks are; otherwise it reads them as an
 # unfilled template and says so
 PRIVACY_MASK_NOTE = (
-    "Text in braces such as {NAME}, {EMAIL} or {PHONE} is personal information the platform hid "
-    "for privacy before you saw it. It isn't a template placeholder or a mistake: don't point it "
-    "out, repeat it or ask the user to fill it in. If the user asks for something that was hidden, "
-    "say you can't see personal details such as names in this conversation."
+    "The platform may hide personal details in the user's messages before you see them, leaving a "
+    "mask in braces in their place, such as {NAME}, {EMAIL} or {PHONE}. A mask isn't a template "
+    "placeholder or a mistake: don't point it out or ask the user to fill it in. Never write a mask "
+    "yourself. Only a mask means a detail was hidden: if the user asks for one that's masked, say it "
+    "was hidden for privacy. A detail you can read, such as a name a tool returns or an email address "
+    "the user gave, wasn't hidden. Use it as you would any other text, and give it to the user if "
+    "they ask for it."
 )
 
 
