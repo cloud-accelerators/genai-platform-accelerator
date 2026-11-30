@@ -4,6 +4,8 @@
 
 A structured starting point for enterprise GenAI on AWS — deploy it, learn from it, adapt what fits, replace what doesn't.
 
+> **Status: public alpha.** The core platform works and has been tested in a development account, but it isn't ready for production. There's still plenty to build and test, and settings and APIs may change. See the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's next and the [requirements](docs/requirements.md) for what's built. **Feedback and contributions are welcome.** A good place to start is an issue marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+
 ---
 
 ## 🎯 What it is
@@ -436,7 +438,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ## 🚦 Status and feedback
 
-The accelerator is an open-source starting point, not a finished product, and it's still before version 1.0: settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed and tested end to end in a dev account, with the [system tests](docs/guides/testing.md#system-tests) passing on each change, but not yet run in production. The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
+The accelerator is a public alpha: an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Not every option has been tested on a deployment, and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 
@@ -448,7 +450,7 @@ Feedback is very welcome, all on GitHub:
 
 ## 🤝 Contributing
 
-Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers branching, commit messages, the verification gate every push runs, and pull requests, including contributing from a fork. For anything larger than a fix, open an issue or a discussion first, so the approach can be agreed before you build it.
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers branching, commit messages, the verification gate every push runs, and pull requests, including contributing from a fork. To find something to work on, look for issues marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), or see the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's planned and in what order ([how the Roadmap works](CONTRIBUTING.md#requirements-and-issues)). Comment on an issue before you start work on it. For anything larger than a fix that doesn't have an issue, open an issue or a discussion first, so the approach can be agreed before you build it.
 
 ---
 

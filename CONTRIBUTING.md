@@ -350,9 +350,9 @@ Leave sorting off in these views, so they follow the Roadmap order. When a miles
 | Milestone | What it means |
 |---|---|
 | **Public alpha** | Anyone can try it, give feedback and contribute, but it isn't ready for production |
-| **Public beta** | It's ready for a limited trial with real users, after acting on feedback from the alpha |
+| **Public beta** | A possible next stage if a team wants to try it with real users in its own AWS account. It depends on feedback from the alpha, and on people having the time and money to do it |
 
-A Version 1.0 milestone will be added once there's been feedback to plan it from. Milestones don't replace the release gates in [`docs/requirements.md`](docs/requirements.md#2-phasing--priorities): customer-facing use cases and sensitive data still need the work listed there, whatever the milestone. They aren't release numbers either.
+The beta has no planned date and may not happen. Work in its milestone doesn't have to come next: the Roadmap order decides that. Before planning work around a beta, agree with the team who does the work and who pays for it, including any load testing. A Version 1.0 milestone will only be added if there's enough feedback to plan it from. New releases don't depend on either milestone. Milestones don't replace the release gates in [`docs/requirements.md`](docs/requirements.md#2-phasing--priorities): customer-facing use cases and sensitive data still need the work listed there, whatever the milestone. They aren't release numbers either.
 
 **Roadmap fields** aren't labels:
 
