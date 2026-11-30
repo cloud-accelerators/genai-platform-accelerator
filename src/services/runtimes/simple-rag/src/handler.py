@@ -21,6 +21,7 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     get_lambda_client,
+    history_messages,
     invoke_lambda,
     invoke_model,
     invoke_model_stream,
@@ -59,11 +60,14 @@ def _build_messages(query: str, context_text: str,
     the platform's own instructions as user input. An empty `context_text`
     leaves the documents block out.
     """
-    messages = list(history)  # prior turns: [{role, content: [{text}]}, ...]
-    # Only the question goes in guardContent, so the guardrail anonymises PII the
-    # user typed without masking names or places in the retrieved documents
-    # (which turned "UK time" into "{ADDRESS} time"). invoke_model makes it plain
-    # text when no guardrail is configured.
+    # Everything the user typed goes in guardContent, their earlier messages too:
+    # with only the question marked, personal details in an earlier message
+    # reached the model and an attack in one wasn't caught. The assistant's
+    # replies aren't marked, as the guardrail can take one for an attack. Nor are
+    # the retrieved documents, whose names and places it would mask (which turned
+    # "UK time" into "{ADDRESS} time"). invoke_model makes marked text plain when
+    # no guardrail is configured.
+    messages = history_messages(history, guarded=True)
     messages.append({
         "role": "user",
         "content": [

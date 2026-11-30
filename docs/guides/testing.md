@@ -87,6 +87,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 #### `runtimes/`
 
 - Simple-rag answering from its documents, listing sources and saying when they don't cover a question
+- Simple-rag keeping an email in an earlier message hidden from the model, blocking an attack in one and allowing a harmless follow-up (sent straight to its Lambda, with the deployment's guardrail). The email test asks for the whole message back: asked for the email, the model says it's hidden even when it isn't
 - The Strands agent on AgentCore, including a follow-up question answered from the conversation, and an agent whose Lambda is missing ending `FAILED`
 - A pipeline running every step, including one whose agent step runs in the Strands container, and the registry refusing a pipeline with an unregistered step
 - With the ExampleTools stack's Gateway as `agentcoreGatewayId`, an agent answering with a tool from it, an agent answering with the `flight-status` tool the UseCases stack adds to it, and an agent whose `allowedTools` doesn't name it unable to use it, both in the Strands container and as managed agents on AgentCore Harness
