@@ -1,6 +1,6 @@
 ---
 name: add-runtime
-description: Scaffold a new runtime adapter (e.g. LangGraph, CrewAI) for the Accelerator runtime router, following the standard runtime contract. Use when adding a fourth runtime alongside simple-rag, strands and pipeline.
+description: Scaffold a new runtime adapter (e.g. LangGraph, CrewAI) for the Accelerator runtime router, following the standard runtime contract. Use when adding a runtime alongside simple-rag, strands, managed-agent and pipeline.
 ---
 
 Scaffold a new runtime adapter for the Accelerator runtime router.
