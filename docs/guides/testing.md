@@ -97,7 +97,8 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - The Strands container's and managed-agent harness's logs not holding a question or its answer, and being kept for 90 days. Each request's other log lines must arrive first, so a slow log can't pass the test
 - The registry refusing an agent without `allowedTools` or with a tool source the deployment doesn't have
 - An agent's answer that used a Gateway tool not being cached, and one from document search alone still being cached
-- With the example Gateway's `staff-records` target, a tool for the signed-in user giving the test user their own staff number, through an agent in the Strands container and a managed agent, even when the question claims to be someone else, and, called on the Gateway directly, refusing a caller assertion that's missing, changed or expired (these direct calls sign with your own credentials, which need `bedrock-agentcore:InvokeGateway` and `kms:Sign` on the caller assertion key, as an administrator's have)
+- With the example Gateway's `staff-records` target, a tool for the signed-in user giving the test user their own staff number, through an agent in the Strands container and a managed agent, even when the question claims to be someone else, and, called on the Gateway directly, refusing a caller assertion that's missing or signed with another key (these direct calls use your own credentials, which need `bedrock-agentcore:InvokeGateway`). Unit tests cover changed and expired ones
+- The caller assertion key refusing to sign for your own credentials, even an administrator's
 - With `promptRouters` defined, each router existing and published by name, the example `hr-quick-answers` answered by one of its router's models, the registry keeping routers to a `simple-rag` use case's model, and a use case whose router was removed still answering, flagged in the registry listing and reported by the daily model check
 
 #### `knowledge/`

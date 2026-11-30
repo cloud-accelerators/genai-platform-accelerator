@@ -32,6 +32,7 @@ import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources, guardrailsAccessStatement } from "../bedrock-iam";
+import { invokeAgentLambdasStatement, invokeLambdasStatement } from "../invoke-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
@@ -43,7 +44,9 @@ import { lambdaNetwork } from "../lambda-network";
 import { hasPromptRouters, promptRoutersEnv, promptRoutersReadStatement } from "../prompt-routers";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 import { MEMORY_NAMESPACE_ROOT } from "../agentcore-memory";
-import { callerAssertionKeyAlias } from "../caller-assertion";
+import {
+  AGENT_DISPATCHER_SIGNER, callerAssertionKeyAlias, nameSignerRole, PIPELINE_EXECUTOR_SIGNER,
+} from "../caller-assertion";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -454,11 +457,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ],
     }));
     runtimeSimpleRagFn.addToRolePolicy(guardrailsAccessStatement(this));
-    runtimeSimpleRagFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "InvokeAcceleratorLambdas",
-      actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
-    }));
+    runtimeSimpleRagFn.addToRolePolicy(invokeLambdasStatement(this, names, ["inbound-rag"]));
 
     // ── Lambda: Runtime — Strands (Lambda fallback) ───────────────────────────
     // Used when no AgentCore Runtime image has been pushed yet, or for use cases
@@ -497,11 +496,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ],
       resources: [fo.agentcoreMemoryArn],
     }));
-    runtimeStrandsFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "InvokeAcceleratorLambdas",
-      actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
-    }));
+    runtimeStrandsFn.addToRolePolicy(invokeAgentLambdasStatement(this, names));
 
     // ── AgentCore Execution Role ─────────────────────────────────────────────
     // Dedicated role assumed by the AgentCore Runtime container (not a Lambda role).
@@ -540,11 +535,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         resources: [fo.openSearchCollectionArn],
       }));
     }
-    agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
-      sid: "InvokeLambdaTools",
-      actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
-    }));
+    // Document search is the only Lambda the container calls: its other tools
+    // are behind the Gateway or an MCP server
+    agentcoreExecutionRole.addToPolicy(invokeLambdasStatement(this, names, ["inbound-rag"]));
 
     // ── AgentCore Gateway (agentcoreGatewayId) ───────────────────────────────
     // Every deployment uses a Gateway made outside this stack: your own, or in
@@ -782,11 +775,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:RetrieveMemoryRecords"],
       resources: [fo.agentcoreMemoryArn],
     }));
-    runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "InvokeAcceleratorLambdas",
-      actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
-    }));
+    runtimeRouterFn.addToRolePolicy(invokeLambdasStatement(this, names, [
+      "circuit-breaker", "pre-validation", "semantic-cache", "runtime-simple-rag", "runtime-strands",
+      "llm-judge", "quality-exception",
+    ]));
     runtimeRouterFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreRuntimeInvoke",
       actions: [
@@ -939,6 +931,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "SFN task: dispatches async agent executions to strands, managed-agent and pipeline runtimes",
     });
     // Signs the caller assertion for each strands and managed-agent run (ADR-025)
+    nameSignerRole(agentDispatcherFn, names, AGENT_DISPATCHER_SIGNER);
     so.callerAssertionKey.grant(agentDispatcherFn, "kms:Sign");
     if (managedAgentHarness) {
       agentDispatcherFn.addEnvironment("MANAGED_AGENT_HARNESS_ARN", managedAgentHarness.attrArn);
@@ -967,11 +960,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }
     fo.metricsTable.grantReadWriteData(agentDispatcherFn);
     asyncResultsTable.grantReadWriteData(agentDispatcherFn);
-    agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "InvokeAcceleratorLambdas",
-      actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
-    }));
+    agentDispatcherFn.addToRolePolicy(invokeLambdasStatement(this, names, [
+      "runtime-strands", "pipeline-executor",
+      // A managed agent's document search
+      ...(managedAgentHarness ? ["inbound-rag"] : []),
+    ]));
     agentDispatcherFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreRuntimeInvoke",
       actions: [
@@ -1014,11 +1007,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.costBudgetTable.grantWriteData(asyncPostprocessorFn);
     fo.cacheTable.grantReadWriteData(asyncPostprocessorFn);
     asyncResultsTable.grantReadWriteData(asyncPostprocessorFn);
-    asyncPostprocessorFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "InvokeAcceleratorLambdas",
-      actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
-    }));
+    asyncPostprocessorFn.addToRolePolicy(invokeLambdasStatement(this, names, ["llm-judge", "semantic-cache"]));
 
     // ── Lambda: Pipeline Executor ─────────────────────────────────────────────
     const pipelineExecutorFn = new AcceleratorFunction(this, "PipelineExecutorFn", {
@@ -1041,6 +1030,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       description: "Executes multi-agent pipelines - sequential use case chaining",
     });
     // Signs the caller assertion for each strands step (ADR-025)
+    nameSignerRole(pipelineExecutorFn, names, PIPELINE_EXECUTOR_SIGNER);
     so.callerAssertionKey.grant(pipelineExecutorFn, "kms:Sign");
     fo.metricsTable.grantReadWriteData(pipelineExecutorFn);
     // Each step's model failures are read to check its circuit
@@ -1054,11 +1044,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         fn.addToRolePolicy(promptRoutersReadStatement(this, names));
       }
     }
-    pipelineExecutorFn.addToRolePolicy(new iam.PolicyStatement({
-      sid: "InvokeAcceleratorLambdas",
-      actions: ["lambda:InvokeFunction"],
-      resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.prefix}-*`],
-    }));
+    pipelineExecutorFn.addToRolePolicy(invokeLambdasStatement(this, names, [
+      "runtime-simple-rag", "runtime-strands", "agent-dispatcher",
+    ]));
     pipelineExecutorFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "AgentCoreRuntimeInvoke",
       actions: [

@@ -804,6 +804,29 @@ def test_valid_values_are_accepted(field, value):
     assert _validate({"useCaseId": "uc-test", "runtime": "strands", field: value}) is None
 
 
+@pytest.mark.parametrize("name", [
+    "accelerator-strands-research", "accelerator-strands-research:live", "accelerator-strands-research:$LATEST", ""])
+def test_an_agent_lambda_the_platform_can_invoke_is_accepted(name):
+    from handler import _validate
+    assert _validate({"useCaseId": "uc-test", "runtime": "strands", "strandsAgentFunctionName": name}) is None
+
+
+@pytest.mark.parametrize("name", [
+    "my-agent", "accelerator-research", "accelerator-strands-", "other-accelerator-strands-research",
+    # The platform's own Lambdas: an agent- prefix would have let these through
+    "accelerator-agent-dispatcher", "accelerator-agent-failure-handler", "accelerator-use-case-deletion",
+    "arn:aws:lambda:eu-west-1:123456789012:function:accelerator-strands-research",
+])
+def test_any_other_lambda_is_refused_as_an_agent(monkeypatch, name):
+    import handler
+    body = {"useCaseId": "uc-test", "runtime": "strands", "strandsAgentFunctionName": name}
+    assert "starting with accelerator-strands-" in handler._validate(body)
+    table = _registry(monkeypatch, _FULL_ITEM)
+    result = handler.update_use_case("hr-assistant", {"strandsAgentFunctionName": name}, "admin-user")
+    assert result["statusCode"] == 400
+    table.update_item.assert_not_called()
+
+
 def test_a_misspelt_field_is_refused_not_ignored(monkeypatch):
     import handler
     mock_table = _registry(monkeypatch, _FULL_ITEM)
@@ -928,8 +951,8 @@ def test_administrators_get_guardrails_models_prompts_and_agents_by_name(monkeyp
     # Not the embedding model or its profile, the retired model, or one that's only reached through a profile
     assert choices["prompts"] == [{"id": "P1", "name": "hr-instructions", "description": ""}]
     # Only the deployment's own agent Lambdas
-    assert choices["agentFunctions"] == [{"id": "accelerator-research-assistant",
-                                          "name": "accelerator-research-assistant"}]
+    assert choices["agentFunctions"] == [{"id": "accelerator-strands-research-assistant",
+                                          "name": "accelerator-strands-research-assistant"}]
 
 
 def test_agent_lambdas_are_found_by_their_tag(monkeypatch, aws_lists):
@@ -1002,7 +1025,7 @@ def test_a_container_agent_is_registered_with_its_tools(monkeypatch, allowed):
 
 @pytest.mark.parametrize("body", [
     {"runtime": "simple-rag"},
-    {"runtime": "strands", "strandsAgentFunctionName": "accelerator-research-assistant"},
+    {"runtime": "strands", "strandsAgentFunctionName": "accelerator-strands-research-assistant"},
 ])
 def test_other_use_cases_dont_need_allowed_tools(monkeypatch, body):
     _registry(monkeypatch)
@@ -1059,7 +1082,7 @@ def test_allowed_tools_can_be_changed(monkeypatch):
 
 
 def test_moving_into_the_container_needs_allowed_tools(monkeypatch):
-    _registry(monkeypatch, {**AGENT, "strandsAgentFunctionName": "accelerator-research-assistant"})
+    _registry(monkeypatch, {**AGENT, "strandsAgentFunctionName": "accelerator-strands-research-assistant"})
     result = _put({"strandsAgentFunctionName": None})
     assert result["status"] == 400
     assert "allowedTools is required" in result["error"]

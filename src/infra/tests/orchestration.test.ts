@@ -592,19 +592,60 @@ describe('AcceleratorOrchestrationStack', () => {
   });
 
   describe('IAM policies', () => {
-    it('runtime-router can invoke accelerator-* Lambda functions', () => {
-      template.hasResourceProperties('AWS::IAM::Policy', {
-        PolicyDocument: {
-          Statement: Match.arrayWith([
-            Match.objectLike({
-              Sid:    'InvokeAcceleratorLambdas',
-              Action: 'lambda:InvokeFunction',
-              Effect: 'Allow',
-              Resource: Match.stringLikeRegexp('accelerator-\\*'),
-            }),
-          ]),
-        },
+    // Who can invoke what: the Lambdas each one's code calls, and no others
+    const invokable = (t: Template, roleId: string) => [...new Set(Object.values(t.findResources('AWS::IAM::Policy'))
+      .filter(p => JSON.stringify(p.Properties.Roles).includes(roleId))
+      .flatMap(p => p.Properties.PolicyDocument.Statement as { Action: string | string[]; Resource: unknown }[])
+      .filter(st => ([] as string[]).concat(st.Action).some(a => a.startsWith('lambda:Invoke') || a === 'lambda:*'))
+      .flatMap(st => [...JSON.stringify(st.Resource).matchAll(/:function:([^"]+)/g)].map(m => m[1])))].sort();
+    const roleOf = (t: Template, fn: string) => {
+      const fns = t.findResources('AWS::Lambda::Function', { Properties: { FunctionName: fn } });
+      return (Object.values(fns)[0].Properties.Role as { 'Fn::GetAtt': string[] })['Fn::GetAtt'][0];
+    };
+
+    it.each([
+      ['runtime-simple-rag', ['inbound-rag']],
+      ['runtime-strands', ['strands-*']],
+      ['runtime-router', ['circuit-breaker', 'llm-judge', 'pre-validation', 'quality-exception',
+        'runtime-simple-rag', 'runtime-strands', 'semantic-cache']],
+      ['agent-dispatcher', ['inbound-rag', 'pipeline-executor', 'runtime-strands']],
+      ['async-postprocessor', ['llm-judge', 'semantic-cache']],
+      ['pipeline-executor', ['agent-dispatcher', 'runtime-simple-rag', 'runtime-strands']],
+    ])('%s can invoke only the Lambdas it calls', (fn, calls) => {
+      expect(invokable(template, roleOf(template, `accelerator-${fn}`))).toEqual(
+        (calls as string[]).map(c => `accelerator-${c}`));
+    });
+
+    it('the Strands container can invoke only inbound-rag', () => {
+      const roles = template.findResources('AWS::IAM::Role', { Properties: { RoleName: 'accelerator-agentcore-execution' } });
+      expect(invokable(template, Object.keys(roles)[0])).toEqual(['accelerator-inbound-rag']);
+    });
+
+    it('agent-dispatcher needs no document search without managed agents', () => {
+      const t = build({ managedAgentRuntime: false });
+      expect(invokable(t, roleOf(t, 'accelerator-agent-dispatcher'))).not.toContain('accelerator-inbound-rag');
+    });
+
+    it('nothing can invoke every Lambda of the deployment, and strands-* matches none of the platform\'s', () => {
+      const all = Object.keys(template.findResources('AWS::IAM::Role')).flatMap(id => invokable(template, id));
+      expect(all).not.toContain('accelerator-*');
+      expect(all.filter(name => name.includes('*') && name !== 'accelerator-strands-*' && !name.includes(':'))).toEqual([]);
+      const names = Object.values(template.findResources('AWS::Lambda::Function')).map(f => String(f.Properties.FunctionName));
+      expect(names.filter(name => name.startsWith('accelerator-strands-'))).toEqual([]);
+    });
+
+    it.each(['agent-dispatcher', 'pipeline-executor'])(
+      "%s's role has the name the signing key's policy allows, and keeps its basic permissions", (fn) => {
+        const role = template.findResources('AWS::IAM::Role')[roleOf(template, `accelerator-${fn}`)];
+        expect(role.Properties.RoleName).toBe(`accelerator-${fn}-signer`);
+        expect(JSON.stringify(role.Properties.ManagedPolicyArns)).toContain('AWSLambdaBasicExecutionRole');
       });
+
+    it('only those two roles are granted kms:Sign', () => {
+      const signing = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('kms:Sign'));
+      expect(signing.map(p => p.Properties.Roles[0].Ref).sort()).toEqual(
+        ['agent-dispatcher', 'pipeline-executor'].map(fn => roleOf(template, `accelerator-${fn}`)).sort());
     });
 
     it('runtime-router can invoke AgentCore runtimes', () => {

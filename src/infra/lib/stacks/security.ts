@@ -7,7 +7,7 @@ import { Construct } from "constructs";
 import { AcceleratorConfig, accessSettings } from "../config";
 import { FoundationOutputs } from "./foundation";
 import { resourceNames } from "../names";
-import { callerAssertionKeyAlias } from "../caller-assertion";
+import { callerAssertionKeyAlias, onlySignersCanSignStatement } from "../caller-assertion";
 
 /** Resources the Security stack shares with the stacks deployed after it. */
 export interface SecurityOutputs {
@@ -267,6 +267,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       pendingWindow: cdk.Duration.days(7),
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
+    callerAssertionKey.addToResourcePolicy(onlySignersCanSignStatement(this, names));
 
     this.outputs = {
       userPool,

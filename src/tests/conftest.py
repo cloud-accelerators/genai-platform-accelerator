@@ -343,7 +343,9 @@ def test_use_cases(request: pytest.FixtureRequest, deployment: Deployment, api: 
     ids = []
     targets = set(gateway_targets(deployment))
     has_mcp_server = example_mcp_server(deployment.config) is not None
-    for use_case in json.loads((DATA / "use-cases.json").read_text()):
+    # An agent Lambda's name starts with the deployment's app name, or the registry refuses it
+    use_cases = (DATA / "use-cases.json").read_text().replace("{appName}", deployment.names.prefix)
+    for use_case in json.loads(use_cases):
         if "allowedTools" in use_case:
             use_case["allowedTools"] = [t for t in use_case["allowedTools"]
                                         if (not t.startswith("gateway:") or t[len("gateway:"):] in targets)
