@@ -66,6 +66,30 @@ def test_less_certain_matches_and_other_personal_details_are_allowed(monkeypatch
     assert _validate(monkeypatch, "My order is 12345678", kind, "12345678", score)["valid"] is True
 
 
+@pytest.mark.parametrize("setting, refused", [(None, True), ("true", True), ("", True), ("no", True),
+                                               ("false", False), ("False", False)])
+def test_only_false_turns_the_high_risk_pii_check_off(monkeypatch, setting, refused):
+    monkeypatch.delenv("ENABLE_HIGH_RISK_PII_CHECK", raising=False)
+    if setting is not None:
+        monkeypatch.setenv("ENABLE_HIGH_RISK_PII_CHECK", setting)
+    result = _validate(monkeypatch, "It is 4111111111111111", "CREDIT_DEBIT_NUMBER", "4111111111111111")
+    assert result["valid"] is not refused
+
+
+def test_with_the_pii_check_off_comprehend_isnt_asked_but_the_language_is_still_checked(monkeypatch):
+    import handler
+    monkeypatch.setenv("ENABLE_HIGH_RISK_PII_CHECK", "false")
+    client = MagicMock()
+    client.detect_dominant_language.return_value = {"Languages": [{"LanguageCode": "ja", "Score": 0.99}]}
+    find_pii = MagicMock()
+    monkeypatch.setattr("handler.comprehend", client)
+    monkeypatch.setattr("handler.find_pii", find_pii)
+    assert handler.validate_text("How much leave do I get?")["reason"] == "unsupported_language"
+    client.detect_dominant_language.return_value = {"Languages": [{"LanguageCode": "en", "Score": 0.99}]}
+    assert handler.validate_text("How much leave do I get?") == {"valid": True}
+    find_pii.assert_not_called()
+
+
 def test_every_type_checked_for_is_one_comprehend_returns():
     """A wrong name never matches and gives no error, so no card number was ever refused."""
     import boto3

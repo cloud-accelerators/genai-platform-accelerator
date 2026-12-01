@@ -444,6 +444,7 @@ Pre-validation gates, the judge's confidence threshold, and whether an answer sc
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `enablePreValidation` | boolean | `true` | Global | Run Comprehend's language and PII checks on every request ([pre-validation](runbooks/pre-validation-false-positives.md)). Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
+| `enableHighRiskPiiCheck` | boolean | `true` | Global | Have pre-validation refuse a question with a card, passport or US Social Security number ([what turning it off means](runbooks/pre-validation-false-positives.md#turning-off-only-the-personal-data-check)). It's on even when the guardrail handles PII. A change needs a deploy. Has no effect with `enablePreValidation` off. While it's on, each question that gets this far pays Comprehend's charge for finding personal data |
 | `enableLlmJudge` | boolean | `true` | Global switch → per-use-case off | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
 | `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score a use case accepts, a whole number from 1 to 6. An answer scored below it goes to human review; 6, above the top score of 5, sends every answer, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
 | `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set `false` for a deployment where nobody reviews answers, such as a dev or test deployment, or an organisation without reviewers: an escalated answer waits in the review queue, and if nobody decides it within `hitlTimeoutHours`, the user never gets one. For a temporary change, turn it off per use case or in AppConfig ([runbook](runbooks/hitl-queue-management.md#disabling-hitl-temporarily)); a deploy can undo an AppConfig change ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
@@ -531,6 +532,25 @@ Streaming needs a WebSocket connection, so it only happens when the deployment h
 **An answer that could be sent for human review is never streamed.** Once text has been streamed, it can't be taken back. So when the judge (`enableLlmJudge`) and human review (`enableHitlEscalation`) are both on for the use case, nothing is sent until the judge has scored the whole answer. If it passes, the whole answer is sent over the WebSocket. If not, only the review message is sent. Both are on by default. **To stream a use case's answers, set its own `enableStreaming` to `true`, and turn off its human review or its judge.** Low-scoring answers then go to users, not reviewers, and if the judge is off, answers aren't scored at all. The guardrail still checks them.
 
 **Streaming has no deployment setting.** Each use case chooses, and it's off unless the use case sets `enableStreaming` to `true`: in its registry entry ([API reference](api-reference.md)), in the admin console, or with the `SimpleRagUseCase` construct ([props](guides/building-use-cases.md#simpleragusecase)).
+
+---
+
+## Capacity
+
+How the account's Lambda concurrency is shared between questions and document ingestion. The other limits, such as API throttling, can't be configured yet ([requirements](requirements.md)).
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `ingestionMaxConcurrency` | number | `5` | Global only (infra) | The most documents ingested at once, 2–1,000. The rest wait in the queue, so a burst of uploads takes less of the Lambda concurrency that questions need, but large uploads take longer. The default is a judgement, not measured |
+| `routerReservedConcurrency` | number | — (none reserved) | Global only (infra) | Lambda concurrency kept for the runtime router, 1–10,000. **It's also the most the router can use:** beyond it, questions fail with a `500` and need to be sent again |
+
+**`ingestionMaxConcurrency` doesn't reserve anything for questions.** It only limits the ingestion Lambda's main queue. An account with a low quota can still run out of concurrency, so raise the quota first ([From users to load](design-envelope.md#from-users-to-load)).
+
+**Before setting `routerReservedConcurrency`:**
+
+- **Check your quota.** AWS needs [100 left unreserved](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html) in the account and Region, after every function's reservation. If there isn't enough, the deploy fails, so an account with a quota of about 100 or less can't use it.
+- **Allow for your busiest time.** A sync question uses the router until it's answered, so the router needs about as much concurrency as questions being answered at once.
+- **It only covers the router.** The runtimes, retrieval, the judge and everything else share what's left, so reserving more for the router leaves less for them.
 
 ---
 

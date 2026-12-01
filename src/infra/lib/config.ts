@@ -242,6 +242,24 @@ export interface AcceleratorConfig {
    * saves 200–500 ms and pre-validation API cost per request.
    */
   enablePreValidation?: boolean;
+  /**
+   * Have pre-validation refuse a question with a card, passport or US Social Security
+   * number. Default `true`, even when the guardrail handles PII: this check runs before
+   * the question is stored, but the guardrail runs later and doesn't cover what the
+   * platform stores. Has no effect with `enablePreValidation` off.
+   */
+  enableHighRiskPiiCheck?: boolean;
+
+  /**
+   * The most documents ingested at once, 2–1000. Default 5. Leaves more Lambda
+   * concurrency for questions, but doesn't reserve any.
+   */
+  ingestionMaxConcurrency?: number;
+  /**
+   * Lambda concurrency kept for the runtime router, 1–10000. Also the most it can use.
+   * Off by default. AWS needs 100 left unreserved in the account and Region.
+   */
+  routerReservedConcurrency?: number;
 
   /**
    * Semantic cache TTL in seconds (default: 86400 = 24 h).
@@ -520,6 +538,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   managedAgentSettings(config);
   strandsMaxTurns(config);
   checkSettingMaximums(config);
+  capacitySettings(config);
   checkAccessSettings(config);
   checkAllowedModels(config);
   checkPromptRouters(config);
@@ -604,6 +623,28 @@ export function checkSettingMaximums(settings: { [name in keyof typeof SETTING_M
   for (const [name, maximum] of Object.entries(SETTING_MAXIMUMS)) {
     wholeNumber(name, settings[name as keyof typeof SETTING_MAXIMUMS], 1, 1, maximum);
   }
+}
+
+/** How much Lambda concurrency ingestion and the runtime router get. */
+export interface CapacitySettings {
+  /** The most documents ingested at once. */
+  ingestionMaxConcurrency: number;
+  /** The concurrency kept for the router, which is also its limit; undefined reserves none. */
+  routerReservedConcurrency?: number;
+}
+
+/**
+ * The capacity settings, with their defaults. Throws if one is not a whole number in
+ * its range. The router's can't be 0, which would stop every question.
+ */
+export function capacitySettings(
+  config: Pick<AcceleratorConfig, "ingestionMaxConcurrency" | "routerReservedConcurrency">,
+): CapacitySettings {
+  return {
+    ingestionMaxConcurrency: wholeNumber("ingestionMaxConcurrency", config.ingestionMaxConcurrency, 5, 2, 1000),
+    routerReservedConcurrency: config.routerReservedConcurrency === undefined ? undefined
+      : wholeNumber("routerReservedConcurrency", config.routerReservedConcurrency, 1, 1, 10000),
+  };
 }
 
 /** The most turns an agent run in the shared Strands container may take. Throws if it's out of range. */

@@ -61,7 +61,7 @@ If nothing in `src/services/runtimes/strands` changed, apart from its tests and 
 
 ### Sessions after an update
 
-**Existing sessions keep the old image for a while.** AgentCore runs each session in its own microVM, and the router and dispatcher give a user the same session ID for each use case every time. A user who used the Runtime shortly before the update is sent back to their running session, on the previous image, until it has been idle for 15 minutes; a session in steady use can last up to 8 hours (the Runtime's `idleRuntimeSessionTimeout` and `maxLifetime`). New users get the new image straight away. To check an update straight after it, test as a user who hasn't used the Runtime recently, or wait 15 minutes.
+**Existing sessions keep the old image for a while.** AgentCore runs each session in its own microVM, and the router and dispatcher give a user the same session ID for each use case every time. A user who used the Runtime shortly before the update is sent back to their running session, on the previous image, until it has been idle for 15 minutes (the Runtime's `idleRuntimeSessionTimeout`, set in the Orchestration stack). A session in steady use can last up to 8 hours (AWS's default `maxLifetime`). New users get the new image straight away. To check an update straight after it, test as a user who hasn't used the Runtime recently, or wait 15 minutes.
 
 ---
 

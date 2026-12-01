@@ -10,7 +10,7 @@ Before any AI model sees a question, the runtime router sends it to the `<appNam
 | Language (Amazon Comprehend) | Comprehend is more than 80% sure the question is in a language other than English, German, French, Spanish, Italian, Dutch or Portuguese | "This service currently supports English and major European languages." |
 | Personal data (Amazon Comprehend) | Comprehend is more than 90% sure that any part of the question contains a card number, a US Social Security number or a passport number | "Your query contains sensitive personal information. Please remove it and try again." |
 
-The lists and thresholds are in the handler's code (`src/services/pre-validation/src/handler.py`), not settings: changing them means changing the code and deploying the Orchestration stack. The only setting is `enablePreValidation`, which turns all the checks on or off for the deployment.
+The lists and thresholds are in the handler's code (`src/services/pre-validation/src/handler.py`), not settings: changing them means changing the code and deploying the Orchestration stack. There are two settings: `enablePreValidation` turns all the checks on or off for the deployment, and `enableHighRiskPiiCheck` turns the personal data check on or off.
 
 The same Lambda has an image check (Amazon Rekognition), but no request can carry an image yet, so it never runs.
 
@@ -67,6 +67,19 @@ Only three kinds of personal data are refused, and only when Comprehend is over 
 Set `enablePreValidation` to `false`. It takes effect within about 15 seconds in AppConfig, or on the next deploy in `env.<env>.json` ([configuration](../configuration.md#quality-and-hitl)). A deploy that changes any AppConfig setting in `env.<env>.json` writes them all back, so change both if it should last ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)).
 
 With it off, questions go straight to the use case, and the router counts them in `PreValidationSkipped`. The guardrail still checks every question and answer.
+
+---
+
+## Turning off only the personal data check
+
+Set `enableHighRiskPiiCheck` to `false` in `env.<env>.json` and deploy the Orchestration stack. It can't be changed in AppConfig. The length and language checks stay on. This saves Comprehend's charge for finding personal data in each question, and the time that takes.
+
+**Know the risk before turning it off, even if the guardrail handles these numbers:**
+
+- **This check runs before the question is stored or looked up in the cache.** The guardrail runs later, when a model is called, and only checks what the model is sent. It doesn't stop the platform storing the question, such as in the conversation, the audit record or the cache.
+- **`enablePiiScrubbing` doesn't replace it.** It only scrubs the question and answer in the audit record, not conversations, the cache or anything else.
+
+So only turn it off if you accept these numbers being stored.
 
 ---
 

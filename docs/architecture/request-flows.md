@@ -78,7 +78,7 @@ sequenceDiagram
 
 ## 2. Asynchronous Query (strands and managed-agent)
 
-The same circuit-breaker, cost-enforcer, pre-validation, and registry lookup steps run first. The router then hands off to Step Functions and returns 202 immediately. A `managed-agent` request follows the same path, with the dispatcher running the agent on the AgentCore Harness where the diagram shows `strands`, allowing long-running agent executions to bypass the 29-second API Gateway timeout.
+The same circuit-breaker, cost-enforcer, pre-validation, and registry lookup steps run first. The router then hands off to Step Functions and returns 202 without waiting for the agent. A `managed-agent` request follows the same path, with the dispatcher running the agent on the AgentCore Harness where the diagram shows `strands`, allowing long-running agent executions to bypass the 29-second API Gateway timeout.
 
 ```mermaid
 sequenceDiagram

@@ -119,7 +119,7 @@ POST /query?useCaseId=policy-assistant
           → semantic-cache store
           → audit log (DynamoDB metrics table)
           → return {requestId, answer, sources, judgeScore, sessionId}
-      → strands / pipeline / managed-agent runtime (ASYNC — returns 202 immediately)
+      → strands / pipeline / managed-agent runtime (ASYNC — returns 202 without waiting for the agent)
           → <appName>-agent-execution SFN: agent-dispatcher → async-postprocessor
           → result written to <appName>-async-results (TTL 24h)
           → WebSocket push (if connectionId in request) OR client polls GET /query/{requestId} until result ready
