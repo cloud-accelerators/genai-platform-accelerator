@@ -573,7 +573,7 @@ describe('AcceleratorOrchestrationStack', () => {
       const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
       expect(Object.keys(runtime.Properties.EnvironmentVariables).sort()).toEqual([
         'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'COST_BUDGET_TABLE', 'DEFAULT_INDEX', 'INBOUND_RAG_FN',
-        'LOG_LEVEL', 'MCP_SERVERS', 'POWERTOOLS_SERVICE_NAME',
+        'LOG_LEVEL', 'MCP_SERVERS', 'POWERTOOLS_SERVICE_NAME', 'STRANDS_MAX_TURNS',
       ]);
     });
 
@@ -1481,6 +1481,13 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
     t.resourceCountIs('AWS::BedrockAgentCore::Harness', 0);
     expect(fnEnv(t, 'accelerator-use-case-registry').MANAGED_AGENT_RUNTIME).toBe('false');
     expect(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_HARNESS_ARN).toBeUndefined();
+  });
+
+  it('passes the turn limit to the Strands container', () => {
+    const limit = (t: Template) => Object.values(t.findResources('AWS::BedrockAgentCore::Runtime'))
+      .map(r => r.Properties.EnvironmentVariables?.STRANDS_MAX_TURNS).filter(Boolean);
+    expect(limit(build({}))).toEqual(['20']);
+    expect(limit(build({ strandsMaxTurns: 7 }))).toEqual(['7']);
   });
 
   it('passes the deployment\'s limits to the harness and agent-dispatcher', () => {

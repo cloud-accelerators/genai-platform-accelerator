@@ -177,6 +177,16 @@ def test_strands_lambda_function_error_returns_error(monkeypatch):
     assert result["answer"] == ""
 
 
+def test_a_failed_agent_lambdas_reported_tokens_are_passed_on(monkeypatch):
+    import handler
+    monkeypatch.setattr(handler, "invoke_runtime_lambda", lambda *_: {
+        "error": "failed", "inputTokens": 30, "outputTokens": None})
+    result = handler.handler({"query": "q", "useCaseConfig": {
+        "strandsAgentFunctionName": "accelerator-strands-a"}}, MagicMock())
+    assert result["error"] == "failed"
+    assert (result["inputTokens"], result["outputTokens"]) == (30, 0)
+
+
 def test_invoke_exception_returns_error(monkeypatch):
     import handler
     mock_client = MagicMock()

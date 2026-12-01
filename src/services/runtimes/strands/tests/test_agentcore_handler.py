@@ -385,7 +385,7 @@ class TestGatewaySigV4:
             agent = MagicMock()
             agent.messages = []
 
-            def answer(question):
+            def answer(question, limits):
                 seen.append(handler_mod._caller_assertion)
                 result = MagicMock()
                 result.__str__ = lambda self: "ok"
@@ -490,7 +490,7 @@ class TestInvocations:
                     "query": "Yes, please book it.", "guardrailId": guardrail_id, "conversationHistory": history})
             assert MockAgent.call_args.kwargs["messages"] == [
                 {"role": "user", "content": first}, history[1]]
-            MockAgent.return_value.assert_called_once_with(question)
+            MockAgent.return_value.assert_called_once_with(question, limits={"turns": 20})
 
     def test_answers_are_not_printed_to_the_log(self, handler_mod, test_client):
         with patch("src.agentcore_handler.Agent") as MockAgent, \
@@ -506,7 +506,7 @@ class TestInvocations:
             "Payload": MagicMock(read=lambda: json.dumps({"chunks": [chunk]}).encode())}
         mock_result = self._make_result()
 
-        def run_agent(query):
+        def run_agent(query, limits):
             # The agent calls its search tool once, as the real one would
             search = MockAgent.call_args.kwargs["tools"][0]
             search(query="leave")
@@ -555,14 +555,17 @@ class TestInvocations:
             assert "your other tools" in kwargs["system_prompt"]
             assert "What the user asks for now comes first" in kwargs["system_prompt"]
 
-    def test_agent_exception_returns_500(self, test_client):
+    def test_agent_exception_is_marked_as_a_crash(self, test_client):
         with patch("src.agentcore_handler.Agent") as MockAgent, \
              patch("src.agentcore_handler.BedrockModel"):
             MockAgent.return_value.side_effect = RuntimeError("bedrock down")
             resp = test_client.post("/invocations", json={"query": "test"})
 
-        assert resp.status_code == 500
-        assert "error" in resp.json()
+        # A result, as AgentCore drops an HTTP error's body, and the tokens in it
+        assert resp.status_code == 200
+        body = resp.json()
+        assert (body["error"], body["crashed"], body["answer"]) == ("bedrock down", True, "")
+        assert (body["inputTokens"], body["outputTokens"]) == (0, 0)
 
 
 class TestUseCaseSettings:
@@ -617,7 +620,7 @@ class TestUseCaseSettings:
 
         with patch("src.agentcore_handler.Agent") as MockAgent, \
              patch("src.agentcore_handler.BedrockModel", side_effect=lambda model_id, **_: model_id):
-            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q: agent(model))
+            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q, limits: agent(model))
             resp = test_client.post("/invocations", json={
                 "query": "q", "activeModel": "primary", "fallbackModel": "backup"})
         assert calls == ["primary", "backup"]
@@ -637,7 +640,7 @@ class TestUseCaseSettings:
         with patch.dict(os.environ, {"COST_BUDGET_TABLE": "cost-budgets", **(env or {})}), \
              patch("src.agentcore_handler.Agent") as MockAgent, \
              patch("src.agentcore_handler.BedrockModel", side_effect=lambda model_id, **_: model_id):
-            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q: agent(model))
+            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q, limits: agent(model))
             resp = test_client.post("/invocations", json={
                 "query": "q", "activeModel": "primary", "fallbackModel": "backup"})
         recorded = [c.kwargs["Key"]["budgetKey"].split(":")[1] for c in table.update_item.call_args_list]
@@ -650,7 +653,7 @@ class TestUseCaseSettings:
 
     def test_a_fallback_that_fails_too_is_counted_as_well(self, handler_mod, test_client):
         recorded, resp = self._throttled_on(handler_mod, test_client, {"primary", "backup"})
-        assert resp.status_code == 500
+        assert resp.json()["crashed"] is True
         assert recorded == ["primary", "backup"]
 
     def test_failures_use_the_shared_utils_keys(self, handler_mod, test_client):
@@ -676,11 +679,11 @@ class TestUseCaseSettings:
 
         with patch("src.agentcore_handler.Agent") as MockAgent, \
              patch("src.agentcore_handler.BedrockModel", side_effect=lambda model_id, **_: model_id):
-            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q: agent(model))
+            MockAgent.side_effect = lambda model, **_: MagicMock(side_effect=lambda q, limits: agent(model))
             resp = test_client.post("/invocations", json={
                 "query": "q", "activeModel": "primary", "fallbackModel": "backup"})
         assert calls == ["primary"]
-        assert resp.status_code == 500
+        assert resp.json()["crashed"] is True
 
     def test_a_bedrock_outage_wrapped_in_another_error_fails_over(self, handler_mod):
         from botocore.exceptions import ClientError
@@ -784,19 +787,127 @@ class TestFailurePartwayThrough:
         resp, _, _, failures = self._run(handler_mod, test_client, "search_knowledge_base",
                                          self._stream_error("serviceUnavailableException"),
                                          fails_on=("model-a", "model-b"))
-        assert resp.status_code == 500
+        assert resp.json()["crashed"] is True
         assert failures == ["model-a", "model-b"]
 
     def test_without_a_fallback_the_failure_is_still_counted(self, handler_mod, test_client):
         resp, _, asked, failures = self._run(handler_mod, test_client, "search_knowledge_base",
                                              self._stream_error("serviceUnavailableException"), fallback="")
-        assert resp.status_code == 500 and asked == ["model-a", "model-a"] and failures == ["model-a"]
+        assert resp.json()["crashed"] is True and asked == ["model-a", "model-a"] and failures == ["model-a"]
 
     def test_another_error_after_a_tool_also_warns_and_isnt_counted(self, handler_mod, test_client):
         resp, ran, _, failures = self._run(handler_mod, test_client, "my-bookings___book_flight",
                                            self._stream_error("validationException"))
         assert ran == ["x"] and failures == []
         assert resp.json()["error"] == handler_mod.UNFINISHED_ERROR
+
+
+class TestTurnLimitAndTokens:
+    """The turn limit and token counts, on a real Strands agent with a scripted model.
+
+    The agent is real because what's tested is that Strands stops it, and what it
+    counts. Every finished model call uses 10 tokens in and 2 out.
+    """
+
+    def _run(self, handler_mod, monkeypatch, test_client, tool_turns, limit=20, tool_name="search_knowledge_base",
+             fails_on=(), error=None, fallback=""):
+        """Ask models that call a tool `tool_turns` times, then answer, or fail if in `fails_on`."""
+        from strands import tool
+        from strands.models import Model
+        ran, asked = [], []
+        monkeypatch.setattr(handler_mod, "MAX_TURNS", limit)
+
+        @tool(name=tool_name)
+        def a_tool(value: str) -> str:
+            """Do something."""
+            ran.append(value)
+            return "Done"
+
+        class ScriptedModel(Model):
+            def __init__(self, model_id, **_):
+                self.model_id, self.calls = model_id, 0
+
+            def update_config(self, **_):
+                pass
+
+            def get_config(self):
+                return {"model_id": self.model_id}
+
+            async def structured_output(self, *_, **__):
+                yield {}
+
+            async def stream(self, *_, **__):
+                asked.append(self.model_id)
+                self.calls += 1
+                wants_tool = self.calls <= tool_turns
+                if not wants_tool and self.model_id in fails_on:
+                    raise error
+                yield {"messageStart": {"role": "assistant"}}
+                if wants_tool:
+                    yield {"contentBlockStart": {"start": {"toolUse": {
+                        "toolUseId": f"t{len(asked)}", "name": tool_name}}}}
+                    yield {"contentBlockDelta": {"delta": {"toolUse": {"input": '{"value": "x"}'}}}}
+                else:
+                    yield {"contentBlockStart": {"start": {}}}
+                    yield {"contentBlockDelta": {"delta": {"text": "All done."}}}
+                yield {"contentBlockStop": {}}
+                yield {"messageStop": {"stopReason": "tool_use" if wants_tool else "end_turn"}}
+                yield {"metadata": {"usage": {"inputTokens": 10, "outputTokens": 2, "totalTokens": 12},
+                                    "metrics": {"latencyMs": 1}}}
+
+        search = tool_name == "search_knowledge_base"
+        with patch("src.agentcore_handler.BedrockModel", ScriptedModel), \
+             patch("src.agentcore_handler._record_model_failure"), \
+             patch("src.agentcore_handler._allowed_tools", lambda _: [] if search else [a_tool]), \
+             patch("src.agentcore_handler._search_tool", lambda *_: a_tool if search else tool(
+                 name="search_knowledge_base")(lambda query: "nothing")):
+            resp = test_client.post("/invocations", json={
+                "query": "q", "activeModel": "model-a", "fallbackModel": fallback})
+        assert resp.status_code == 200
+        return resp.json(), ran, asked
+
+    def test_a_run_over_its_limit_stops_with_no_partial_answer_or_fallback(self, handler_mod, monkeypatch, test_client):
+        body, ran, asked = self._run(handler_mod, monkeypatch, test_client, tool_turns=50, limit=3,
+                                     fallback="model-b")
+        assert asked == ["model-a"] * 3 and len(ran) == 3
+        assert body["answer"] == "" and "limit of 3 turns" in body["error"]
+        assert body["userError"] == handler_mod.TURN_LIMIT_ERROR
+        assert "crashed" not in body   # it stopped as it should, so no alarm
+        assert (body["inputTokens"], body["outputTokens"]) == (30, 6)
+
+    def test_at_the_limit_a_tool_that_may_have_acted_keeps_the_warning(self, handler_mod, monkeypatch, test_client):
+        body, _, _ = self._run(handler_mod, monkeypatch, test_client, tool_turns=50, limit=2,
+                               tool_name="my-bookings___book_flight")
+        assert body["userError"] == handler_mod.UNFINISHED_ERROR and body["answer"] == ""
+
+    def test_an_answer_on_the_last_turn_allowed_is_returned(self, handler_mod, monkeypatch, test_client, caplog):
+        with caplog.at_level("INFO"):
+            body, _, _ = self._run(handler_mod, monkeypatch, test_client, tool_turns=2, limit=3)
+        assert body["answer"].strip() == "All done." and "error" not in body
+        assert (body["inputTokens"], body["outputTokens"]) == (30, 6)
+        assert "turns=3 stop_reason=end_turn" in caplog.text
+
+    def test_the_first_runs_tokens_count_when_the_fallback_answers(self, handler_mod, monkeypatch, test_client):
+        body, _, asked = self._run(handler_mod, monkeypatch, test_client, tool_turns=1, fails_on=("model-a",),
+                                   error=TestFailurePartwayThrough._stream_error("ServiceUnavailableException"),
+                                   fallback="model-b")
+        assert body["answer"].strip() == "All done." and asked[-1] == "model-b"
+        # One finished call on the first model, then two on the fallback
+        assert (body["inputTokens"], body["outputTokens"]) == (30, 6)
+
+    def test_both_runs_tokens_count_when_the_fallback_fails_too(self, handler_mod, monkeypatch, test_client):
+        body, _, _ = self._run(handler_mod, monkeypatch, test_client, tool_turns=1, fails_on=("model-a", "model-b"),
+                               error=TestFailurePartwayThrough._stream_error("ServiceUnavailableException"),
+                               fallback="model-b")
+        assert body["crashed"] is True
+        assert (body["inputTokens"], body["outputTokens"]) == (20, 4)
+
+    def test_a_run_that_fails_after_acting_reports_its_tokens(self, handler_mod, monkeypatch, test_client):
+        body, ran, _ = self._run(handler_mod, monkeypatch, test_client, tool_turns=1, fails_on=("model-a",),
+                                 error=TestFailurePartwayThrough._stream_error("validationException"),
+                                 tool_name="my-bookings___book_flight")
+        assert ran == ["x"] and body["userError"] == handler_mod.UNFINISHED_ERROR
+        assert (body["inputTokens"], body["outputTokens"]) == (10, 2)
 
 
 # ── Tools per use case (allowedTools) ────────────────────────────────────────
@@ -906,7 +1017,7 @@ class TestFollowUpQuestions:
                 "query": "What about part-timers?", "conversationHistory": history})
         assert resp.status_code == 200
         assert MockAgent.call_args.kwargs["messages"] == history
-        MockAgent.return_value.assert_called_once_with("What about part-timers?")
+        MockAgent.return_value.assert_called_once_with("What about part-timers?", limits={"turns": 20})
 
     def test_a_retry_on_the_fallback_model_starts_from_the_same_turns(self, handler_mod, test_client):
         from botocore.exceptions import ClientError
@@ -920,7 +1031,7 @@ class TestFollowUpQuestions:
             if len(seen) == 1:
                 # The first agent adds the question to its messages, then fails;
                 # the retry must start from the history again, not from that
-                def fail(question):
+                def fail(question, limits):
                     kwargs["messages"].append(_turn("user", question))
                     raise throttled
                 agent.side_effect = fail
@@ -943,7 +1054,7 @@ class TestFollowUpQuestions:
             agent = MagicMock()
             agent.messages = kwargs["messages"]
 
-            def answer(question):
+            def answer(question, limits):
                 agent.messages += [
                     _turn("user", question),
                     {"role": "assistant", "content": [

@@ -454,6 +454,13 @@ export interface AcceleratorConfig {
   agentcoreTracingEnabled?: boolean;
 
   /**
+   * The most turns an agent run in the shared Strands container may take before it
+   * fails, 1–100. A turn is one model call and any tools it asks for. Default 20.
+   * Agent Lambdas set their own limit.
+   */
+  strandsMaxTurns?: number;
+
+  /**
    * Deploy the managed-agent runtime: one AgentCore Harness that runs the agents of
    * use cases registered with `runtime: "managed-agent"`. Default `true`. Set `false`
    * in a Region without AgentCore Harness; the registry then refuses the runtime.
@@ -511,6 +518,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   logRetentionDays(config);
   checkGatewaySettings(config);
   managedAgentSettings(config);
+  strandsMaxTurns(config);
   checkAccessSettings(config);
   checkAllowedModels(config);
   checkPromptRouters(config);
@@ -574,6 +582,20 @@ export interface ManagedAgentSettings {
   timeoutSeconds: number;
 }
 
+/** A setting's whole number, or its default. Throws if it isn't a whole number in its range. */
+function wholeNumber(name: string, value: unknown, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be a whole number from ${min} to ${max}. Got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+/** The most turns an agent run in the shared Strands container may take. Throws if it's out of range. */
+export function strandsMaxTurns(config: Pick<AcceleratorConfig, "strandsMaxTurns">): number {
+  return wholeNumber("strandsMaxTurns", config.strandsMaxTurns, 20, 1, 100);
+}
+
 /**
  * The managed-agent runtime's settings, with their defaults. Throws if a limit is
  * not a whole number in its range. The timeout is at most 330 seconds so that a
@@ -582,17 +604,10 @@ export interface ManagedAgentSettings {
 export function managedAgentSettings(
   config: Pick<AcceleratorConfig, "managedAgentRuntime" | "managedAgentMaxIterations" | "managedAgentTimeoutSeconds">,
 ): ManagedAgentSettings {
-  const whole = (name: string, value: unknown, fallback: number, min: number, max: number): number => {
-    if (value === undefined) return fallback;
-    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
-      throw new Error(`${name} must be a whole number from ${min} to ${max}. Got ${JSON.stringify(value)}`);
-    }
-    return value;
-  };
   return {
     enabled: config.managedAgentRuntime ?? true,
-    maxIterations: whole("managedAgentMaxIterations", config.managedAgentMaxIterations, 10, 1, 50),
-    timeoutSeconds: whole("managedAgentTimeoutSeconds", config.managedAgentTimeoutSeconds, 300, 30, 330),
+    maxIterations: wholeNumber("managedAgentMaxIterations", config.managedAgentMaxIterations, 10, 1, 50),
+    timeoutSeconds: wholeNumber("managedAgentTimeoutSeconds", config.managedAgentTimeoutSeconds, 300, 30, 330),
   };
 }
 

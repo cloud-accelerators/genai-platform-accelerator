@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -454,6 +454,18 @@ describe('checkAccessSettings', () => {
     expect(() => checkAccessSettings({
       principalGroups: { 'arn:aws:iam::111122223333:role/ci-deployer': ['admins'] },
     })).not.toThrow();
+  });
+});
+
+describe('strandsMaxTurns', () => {
+  it('defaults to 20, and takes the deployment\'s value', () => {
+    expect(strandsMaxTurns({})).toBe(20);
+    expect(strandsMaxTurns({ strandsMaxTurns: 100 })).toBe(100);
+  });
+
+  it.each([0, 101, 2.5, '20', null])('refuses %p', (value) => {
+    expect(() => strandsMaxTurns({ strandsMaxTurns: value as any }))
+      .toThrow(/strandsMaxTurns must be a whole number from 1 to 100/);
   });
 });
 

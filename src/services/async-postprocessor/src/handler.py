@@ -54,6 +54,10 @@ _lambda_client = get_lambda_client()
 _cost_enforcer = CostEnforcer()
 
 
+class AgentRunCrashedError(Exception):
+    """The Strands container's agent run failed unexpectedly."""
+
+
 def _invoke(fn_name: str, payload: dict) -> dict:
     resp = _lambda_client.invoke(
         FunctionName=fn_name,
@@ -133,6 +137,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
     # ── 1. Record token usage ────────────────────────────────────────────────
     # First, so a failed run's reported tokens count too
     _cost_enforcer.record_usage(user_id, tokens_used(runtime_result), use_case_id)
+
+    # Raised once its tokens are recorded, so the execution fails and its alarm
+    # fires. The state machine then tells the user, and never repeats this task.
+    if runtime_result.get("crashed"):
+        logger.error("agent_run_crashed", extra=dict(runtime_error=runtime_result.get("error")))
+        raise AgentRunCrashedError("The agent run failed unexpectedly")
 
     if runtime_result.get("error"):
         shown = runtime_failure_message(runtime_result, request_id)

@@ -18,10 +18,16 @@ The agent follows the use case's settings as simple-rag does: its instructions
 from Bedrock Prompt Management (useCaseConfig promptId and promptVersion) or its
 systemPrompt, at most maxTokens per answer, ragTopK passages per search, and the
 fallback model when the active model is overloaded or unavailable. It doesn't
-stream (enableStreaming is ignored).
+stream (enableStreaming is ignored). STRANDS_MAX_TURNS limits each run's turns: a
+run that reaches it fails, with no partial answer and no fallback.
 
 Output:
-  { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened, error? }
+  { answer, sources, chunks, steps, inputTokens, outputTokens, guardrailIntervened,
+    error?, userError?, crashed? }
+
+  A failed run is a 200 too, because AgentCore drops an HTTP error's body and the
+  tokens in it. The tokens include a failed first run's. `crashed` marks an
+  unexpected failure, which the postprocessor raises so the failure alarm fires.
 
 MCP servers:
   MCP_SERVERS is a JSON array of server configs:
@@ -95,6 +101,13 @@ _SEARCH_TOOL = "search_knowledge_base"
 # What the user is told when the run fails after a tool may have made a change
 UNFINISHED_ERROR = ("The answer couldn't be finished, and an action may already have been made. "
                     "Check whether it was before asking again.")
+
+# What the user is told when the run reaches its turn limit. Asking the same again
+# would probably use as many tokens, so it doesn't say to
+TURN_LIMIT_ERROR = ("This needed more steps than the assistant can take for one question, so there's no answer. "
+                    "Try asking for less at once.")
+# A turn is a model call and any tools it asks for
+MAX_TURNS = int(os.environ.get("STRANDS_MAX_TURNS", "20"))
 
 # Prompt Management templates, kept for 5 minutes as the shared utils keep them
 _PROMPT_CACHE_SECONDS = 300
@@ -521,6 +534,14 @@ def _tool_steps(messages: list) -> list[dict]:
             if isinstance(block, dict) and isinstance(block.get("toolUse"), dict)]
 
 
+def _add_usage(total: dict[str, int], run_metrics: Any) -> None:
+    """Add the tokens a run's finished model calls used to `total`."""
+    usage = getattr(run_metrics, "accumulated_usage", None)
+    if isinstance(usage, dict):
+        for key in total:
+            total[key] += int(usage.get(key) or 0)
+
+
 def _fails_over(exc: BaseException) -> bool:
     """Whether the model call failed in a way another model might not: overloaded or unavailable."""
     seen: set[int] = set()
@@ -569,6 +590,12 @@ app = FastAPI(lifespan=lifespan)
 
 @app.post("/invocations")
 async def invocations(request: Request) -> JSONResponse:
+    # Every run's tokens, including one that fails before the fallback
+    tokens = {"inputTokens": 0, "outputTokens": 0}
+
+    def failed(error: str, **extra: Any) -> JSONResponse:
+        return JSONResponse(content={"error": error, "answer": "", "sources": [], "chunks": [], **tokens, **extra})
+
     try:
         event = await request.json()
         _set_caller_assertion(event.get("callerAssertion"))
@@ -621,7 +648,16 @@ async def invocations(request: Request) -> JSONResponse:
             )
             agent.add_hook(note_tool, BeforeToolCallEvent)
             # Marked for the guardrail, like the history, when there is one
-            answer = agent(cast("Any", _user_content(query, True)) if guardrail_id else query)
+            try:
+                answer = agent(cast("Any", _user_content(query, True)) if guardrail_id else query,
+                               limits={"turns": MAX_TURNS})
+            except Exception:
+                _add_usage(tokens, agent.event_loop_metrics)
+                raise
+            _add_usage(tokens, answer.metrics)
+            # Only the number, to check the limit against normal runs
+            logger.info("agent_turns use_case=%s turns=%s stop_reason=%s", event.get("useCaseId"),
+                        getattr(answer.metrics, "cycle_count", None), answer.stop_reason)
             # Only the messages added while answering: the history has no tool calls to report
             return answer, _tool_steps(agent.messages[len(history):])
 
@@ -639,30 +675,31 @@ async def invocations(request: Request) -> JSONResponse:
                 if acted:
                     logger.exception("strands_unfinished_after_tools model=%s tools=%s", model, ",".join(acted))
                     # userError is shown to the user; error alone only goes to the log
-                    return JSONResponse(content={"error": UNFINISHED_ERROR, "userError": UNFINISHED_ERROR,
-                                                 "answer": "", "sources": [], "chunks": []})
+                    return failed(UNFINISHED_ERROR, userError=UNFINISHED_ERROR)
                 # Overloaded or unavailable: try the fallback model once, as simple-rag does
                 if not overloaded or model == models[-1]:
                     raise
                 logger.warning("strands_model_failover from=%s to=%s error=%s", model_id, fallback_model, exc)
+        if result.stop_reason == "limit_turns":
+            # Strands returns what it has so far, which isn't an answer. Tools it
+            # had asked for have run, so one may have made a change.
+            logger.warning("strands_turn_limit_reached use_case=%s limit=%d acted=%s",
+                           event.get("useCaseId"), MAX_TURNS, bool(acted))
+            return failed(f"the agent reached its limit of {MAX_TURNS} turns",
+                          userError=UNFINISHED_ERROR if acted else TURN_LIMIT_ERROR)
         sources = list(dict.fromkeys(c["source"] for c in retrieved if c.get("source")))
-        usage = getattr(result.metrics, "accumulated_usage", None) or {}
         return JSONResponse(content={
             "answer":       str(result),
             "sources":      sources,
             "chunks":       retrieved,  # for LLM-as-Judge grounding
             "steps":        steps,
-            "inputTokens":  int(usage.get("inputTokens", 0)),
-            "outputTokens": int(usage.get("outputTokens", 0)),
+            **tokens,
             "guardrailIntervened": result.stop_reason == "guardrail_intervened",
         })
 
     except Exception as exc:
         logger.exception("strands_agentcore_invocation_error")
-        return JSONResponse(
-            status_code=500,
-            content={"error": str(exc), "answer": "", "sources": [], "chunks": []},
-        )
+        return failed(str(exc), crashed=True)
     finally:
         # The next request brings its own, or none
         _set_caller_assertion(None)

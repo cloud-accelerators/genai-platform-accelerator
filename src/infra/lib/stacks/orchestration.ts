@@ -27,7 +27,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, logRetentionDays, managedAgentSettings, mcpHeaderSecrets } from "../config";
+import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, logRetentionDays, managedAgentSettings, mcpHeaderSecrets, strandsMaxTurns } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -600,6 +600,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         DEFAULT_INDEX:    sharedEnv.DEFAULT_INDEX,
         INBOUND_RAG_FN:   sharedEnv.INBOUND_RAG_FN,
         LOG_LEVEL:        sharedEnv.LOG_LEVEL,
+        STRANDS_MAX_TURNS: String(strandsMaxTurns(config)),
         // The service dimension on its metrics, which the alarms select on
         POWERTOOLS_SERVICE_NAME: METRICS_SERVICE,
         // Tool sources, used together: an AgentCore Gateway, signed in with this

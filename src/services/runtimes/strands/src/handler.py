@@ -109,7 +109,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
             err_msg = result["error"]
             logger.error("strands_agent_error", extra=dict(error=err_msg))
             metrics.add_metric("StrandsAgentErrors", MetricUnit.Count, 1)
-            return {"error": err_msg, "answer": "", "sources": [], "chunks": []}
+            # Any tokens the failed run reports still count towards the budgets
+            return {"error": err_msg, "answer": "", "sources": [], "chunks": [],
+                    "inputTokens":  int(result.get("inputTokens") or 0),
+                    "outputTokens": int(result.get("outputTokens") or 0)}
 
         logger.info("strands_agent_complete",
                     extra=dict(

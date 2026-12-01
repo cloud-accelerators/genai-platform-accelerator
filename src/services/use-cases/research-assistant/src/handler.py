@@ -43,6 +43,8 @@ INBOUND_RAG_FN  = os.environ["INBOUND_RAG_FN"]
 BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
 DEFAULT_INDEX   = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 RAG_TOP_K       = int(os.environ.get("RAG_TOP_K", "5"))
+# The most turns a run may take: a turn is a model call and any tools it asks for
+MAX_TURNS       = 20
 
 SYSTEM_PROMPT = """You are a research assistant with access to a knowledge base.
 
@@ -119,6 +121,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     logger.append_keys(request_id=request_id, use_case_id=use_case_id)
     logger.info("strands_agent_start")
+    agent: Agent | None = None
 
     try:
         # The strands adapter passes the platform guardrail and active model
@@ -140,7 +143,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
             callback_handler=None,
         )
 
-        response = agent(cast("Any", prompt))
+        # The platform can't limit an agent Lambda's turns, so it sets its own limit.
+        # Strands returns what it has so far when it's reached, which isn't an answer.
+        response = agent(cast("Any", prompt), limits={"turns": MAX_TURNS})
+        if response.stop_reason == "limit_turns":
+            raise RuntimeError(f"the agent reached its limit of {MAX_TURNS} turns")
         answer   = str(response)
 
         sources = list({c.get("source", "") for c in _retrieved_chunks if c.get("source")})
@@ -166,11 +173,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
     except Exception:
         logger.exception("strands_agent_error")
         metrics.add_metric("StrandsAgentErrors", MetricUnit.Count, 1)
+        # What it used before it failed still counts towards the budgets
+        used = agent.event_loop_metrics.accumulated_usage if agent else None
         return {
             "error":        "Strands agent failed",
             "answer":       "",
             "sources":      [],
             "chunks":       [],
-            "inputTokens":  0,
-            "outputTokens": 0,
+            "inputTokens":  int(used["inputTokens"]) if used else 0,
+            "outputTokens": int(used["outputTokens"]) if used else 0,
         }
