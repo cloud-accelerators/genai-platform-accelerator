@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -67,6 +67,19 @@ describe('isProduction', () => {
 
   it('is prod in the example config', () => {
     expect(loadConfig('example', 'eu-west-1').deploymentType).toBe('prod');
+  });
+});
+
+describe('logRetentionDays', () => {
+  it('is 90 unless set to another period CloudWatch offers', () => {
+    expect(logRetentionDays({})).toBe(90);
+    expect(logRetentionDays({ logRetentionDays: 365 })).toBe(365);
+  });
+
+  // 9999 is CDK's value for never expiring
+  it.each([0, 100, -1, 9999, '90', null])('refuses %j', (value) => {
+    expect(() => logRetentionDays({ logRetentionDays: value as unknown as number }))
+      .toThrow(/logRetentionDays must be one of 1, 3, 5, 7, 14, 30, 60, 90, .*3653\. Got/);
   });
 });
 

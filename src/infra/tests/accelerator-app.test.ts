@@ -82,6 +82,34 @@ describe('the production rules (deploymentType)', () => {
   });
 });
 
+describe('log retention (logRetentionDays)', () => {
+  const routers = { routed: { arn: 'arn:aws:bedrock:eu-west-1:123456789012:default-prompt-router/x' } };
+  it.each<[string, Partial<AcceleratorConfig>, number]>([
+    ['the default', {}, 90],
+    ['another period, with invocation logging and a prompt router',
+      { logRetentionDays: 30, enableInvocationLogging: true, promptRouters: routers }, 30],
+    ['opensearch, with no managed agents', { vectorStoreBackend: 'opensearch', managedAgentRuntime: false }, 90],
+  ])('every log group, and every Lambda, has it (%s)', (_label, overrides, days) => {
+    const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, ...overrides }, 'test', TEST_ENV);
+    for (const [stack, built] of Object.entries(stacks)) {
+      const template = Template.fromStack(built);
+      const groups = template.findResources('AWS::Logs::LogGroup');
+      for (const [id, group] of Object.entries(groups)) {
+        expect({ stack, id, days: group.Properties?.RetentionInDays }).toEqual({ stack, id, days });
+      }
+      for (const [id, retention] of Object.entries(template.findResources('Custom::LogRetention'))) {
+        expect({ stack, id, days: retention.Properties.RetentionInDays }).toEqual({ stack, id, days });
+      }
+      for (const [id, fn] of Object.entries(template.findResources('AWS::Lambda::Function'))) {
+        // CDK's log retention Lambda sets a period on its own log group when it runs
+        if (id.startsWith('LogRetention')) continue;
+        const group = fn.Properties.LoggingConfig?.LogGroup?.Ref;
+        expect({ stack, id, inStack: group in groups }).toEqual({ stack, id, inStack: true });
+      }
+    }
+  });
+});
+
 describe('stack names follow appName', () => {
   it.each([
     ['genai-accelerator',  'GenaiAccelerator'],

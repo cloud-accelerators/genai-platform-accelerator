@@ -166,7 +166,7 @@ POST /query?useCaseId=policy-assistant
 - Never hardcode a resource name — build it with `names.name("…")` from `resourceNames(config)` (`lib/names.ts`), so every name starts with `appName`; `names.underscored(…)` where AWS allows no hyphens (AgentCore), `names.global(…)` for bucket-style names. Pass names to Lambdas as environment variables; handlers read them with no fallback
 - Tag every stack via `Object.entries(props.tags).forEach(...)` pattern
 - Lambda defaults in `LAMBDA_DEFAULTS` const — override per function only where needed
-- Create Lambdas with `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function` — it owns the `/aws/lambda/<functionName>` log group and its retention (`logGroupRetention`); the deprecated `logRetention` prop is gone
+- Create Lambdas with `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function` — it owns the `/aws/lambda/<functionName>` log group. Never set retention or a removal policy on a log group: `LogGroupSettings` (`lib/log-groups.ts`) sets both on every one, from `logRetentionDays` and `retainLogsOnDelete`. Pass `cdkHelperLogGroup(this)` as an `AwsCustomResource`'s `logGroup`, and use `logs.LogRetention` with `logRetentionDays(config)` for a group an AWS service creates
 - Load function and layer code with `serviceCode(...)` (`lib/service-code.ts`), not `lambda.Code.fromAsset` — it leaves `tests/` and Python caches out of the package, so a local test run doesn't make the next deploy upload new code
 - Bedrock invoke permissions use `bedrockModelResources(this, config)` from `lib/bedrock-iam.ts` — never a Region-scoped `foundation-model/*` ARN. With `allowedModelIds` set it grants only those models and the embedding model, so IAM enforces the list too. Default models are called through cross-Region inference profiles (`eu.*`), which need the profile ARN plus the model in every destination Region
 - Bedrock Knowledge Base IDs come from `fo.bedrockKnowledgeBaseId` / `fo.bedrockKnowledgeBaseDataSourceId` (Foundation creates the KB or passes an existing one through), never from config directly; grant KB permissions when those are set, not when the deployment's `vectorStoreBackend` is `bedrock-kb`, because individual use cases can choose the KB (ADR-019)
@@ -230,6 +230,7 @@ Key values:
 |---|---|
 | `deploymentType` | `dev` or `prod` rules (missing = `prod`; anything else fails synth); never decide this from the environment name, use `isProduction(config)` |
 | `enableWafThreatRules` | WAF known bad inputs and IP reputation rule groups: optional in dev, required in production |
+| `logRetentionDays` | Days every log group keeps its logs (default: 90); shortening it deletes older logs |
 | `bedrockModelId` | Primary LLM for inference |
 | `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku); fallback `judgeFallbackModelId` (default: `bedrockModelId`) |
 | `similarityThreshold` | Cache hit threshold 0–1 (default: 0.92) |

@@ -1,6 +1,6 @@
 import * as cdk from "aws-cdk-lib";
-import { AcceleratorConfig, defaultUseCaseEnabled, stackTags, wafThreatRulesEnabled } from "./config";
-import { LogGroupRemovalPolicy } from "./log-group-removal";
+import { AcceleratorConfig, defaultUseCaseEnabled, logRetentionDays, stackTags, wafThreatRulesEnabled } from "./config";
+import { LogGroupSettings } from "./log-groups";
 import { resourceNames } from "./names";
 import { AcceleratorExampleFrontendsStack } from "./stacks/example-frontends";
 import { AcceleratorExampleToolsStack } from "./stacks/example-tools";
@@ -42,8 +42,8 @@ export interface AcceleratorStacks {
 export function addAcceleratorStacks(
   app: cdk.App, config: AcceleratorConfig, env: string, awsEnv: cdk.Environment,
 ): AcceleratorStacks {
-  // Every log group in every stack is kept or deleted with its stack per config
-  cdk.Aspects.of(app).add(new LogGroupRemovalPolicy(config.retainLogsOnDelete ?? false));
+  // How long every log group in every stack keeps its logs, and whether it outlives its stack
+  cdk.Aspects.of(app).add(new LogGroupSettings(logRetentionDays(config), config.retainLogsOnDelete ?? false));
 
   const names = resourceNames(config);
 

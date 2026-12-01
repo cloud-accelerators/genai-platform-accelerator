@@ -2,7 +2,6 @@ import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
-import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
 import { AcceleratorConfig, judgeFallbackModelId } from "../config";
@@ -38,7 +37,6 @@ const LAMBDA_DEFAULTS = {
   timeout: cdk.Duration.seconds(30),
   memorySize: 512,
   architecture: lambda.Architecture.ARM_64,
-  logGroupRetention: logs.RetentionDays.ONE_YEAR,
 };
 
 function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Record<string, string> {

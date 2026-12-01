@@ -1,3 +1,4 @@
+import { RetentionDays } from "aws-cdk-lib/aws-logs";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -133,6 +134,13 @@ export interface AcceleratorConfig {
    * production to keep logs after a stack is deleted.
    */
   retainLogsOnDelete?: boolean;
+  /**
+   * How many days CloudWatch keeps the logs of every log group the deployment
+   * makes. Default `90`. CloudWatch allows only certain periods, listed in the
+   * error for any other value, and never expiring isn't one of them. Shortening
+   * it permanently deletes logs older than the new period.
+   */
+  logRetentionDays?: number;
   /**
    * The name of this deployment. Default `genai-accelerator`. Every resource name
    * starts with it (see lib/names.ts), it is the default `Project` tag (a `Project`
@@ -504,6 +512,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   config.region = resolveRegion(config.region, fromAwsSetup);
   checkNoQuotedBooleans(config);
   isProduction(config);
+  logRetentionDays(config);
   checkGatewaySettings(config);
   managedAgentSettings(config);
   checkAccessSettings(config);
@@ -1044,6 +1053,20 @@ export function wafThreatRulesEnabled(
       'enableWafThreatRules can\'t be false unless deploymentType is "dev": production needs these WAF rule groups');
   }
   return setting ?? production;
+}
+
+/** The periods CloudWatch can keep logs for, in days; never expiring is left out. */
+const LOG_RETENTION_PERIODS = Object.values(RetentionDays)
+  .filter((days): days is RetentionDays => typeof days === "number" && days !== RetentionDays.INFINITE)
+  .sort((a, b) => a - b);
+
+/** The deployment's `logRetentionDays`, or the default 90; throws for a period CloudWatch doesn't offer. */
+export function logRetentionDays(config: Pick<AcceleratorConfig, "logRetentionDays">): RetentionDays {
+  const days = config.logRetentionDays === undefined ? RetentionDays.THREE_MONTHS : config.logRetentionDays;
+  if (!LOG_RETENTION_PERIODS.includes(days)) {
+    throw new Error(`logRetentionDays must be one of ${LOG_RETENTION_PERIODS.join(", ")}. Got ${JSON.stringify(days)}`);
+  }
+  return days;
 }
 
 /** `appName` when it isn't set. */

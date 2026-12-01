@@ -147,7 +147,7 @@ The impact is low for agents that only read, as the user sees only the checked a
 
 `AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT` and `DISABLE_ADOT_OBSERVABILITY` weren't used: other projects report that the first moves the text to traces, and the second removes all of the telemetry.
 
-AgentCore creates its runtimes' log groups with no expiry, so the stack sets 90 days on the harness's and the Strands container's. Logs written before these settings keep their text until then.
+AgentCore creates its runtimes' log groups with no expiry, so the stack sets `logRetentionDays` (90 days by default) on the harness's and the Strands container's. Logs written before these settings keep their text until then.
 
 **Alternatives:**
 

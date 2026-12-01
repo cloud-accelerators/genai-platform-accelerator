@@ -188,8 +188,14 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 | Human reviews of the session's answers (`<appName>-hitl-queue`), with the question and answer | Kept | Until deleted by hand |
 | Cached answers (`<appName>-semantic-cache`), shared by everyone who asks the same thing | Kept | `semanticCacheTtlSeconds`, 24 hours by default |
 | Async results of agent and pipeline answers | Kept | 24 hours |
-| Lambda logs and X-Ray traces | Kept | 1 year; traces 30 days |
-| AgentCore logs: the Strands container's and the managed-agent harness's. They're set not to hold questions or answers, but logs from before that setting can | Kept | 90 days |
+| Lambda logs and Step Functions error logs. They can hold user IDs, and error messages can include part of a question or answer. The platform doesn't log whole questions or answers, and Step Functions leaves inputs and outputs out | Kept | `logRetentionDays`, 90 days by default |
+| REST and WebSocket API logs. The access logs hold IP addresses, and the REST API's execution logs are set not to record full requests and responses | Kept | `logRetentionDays`, 90 days by default |
+| Bedrock invocation logs, only with `enableInvocationLogging`: **every prompt and answer in full** | Kept | `logRetentionDays`, 90 days by default |
+| X-Ray traces. An error's message can include part of a question or answer | Kept | 30 days |
+| Step Functions history of agent requests and human reviews, with the question and answer | Kept | 90 days after the run ends |
+| Point-in-time recovery copies of the conversations, audit record and cache tables. Deleted items can be restored from them, so repeat any erasures after a restore | Kept | 35 days |
+| Old versions of replaced or deleted files in the knowledge and feedback buckets | Kept | 90 days after the file is replaced or deleted. S3 can take a little longer to remove them |
+| AgentCore logs: the Strands container's and the managed-agent harness's. They're set not to hold questions or answers, but logs from before that setting can | Kept | `logRetentionDays`, 90 days by default |
 
 ### Data a use case's tools hold
 

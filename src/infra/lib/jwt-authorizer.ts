@@ -1,6 +1,5 @@
 import * as cdk from "aws-cdk-lib";
 import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "./constructs/accelerator-function";
 import { POWERTOOLS_LAYER_ARN } from "./powertools-layer";
@@ -46,7 +45,6 @@ export function jwtAuthorizerFunction(scope: Construct, id: string, props: JwtAu
     architecture: lambda.Architecture.ARM_64,
     timeout: cdk.Duration.seconds(10),
     memorySize: 256,
-    logGroupRetention: logs.RetentionDays.ONE_YEAR,
     handler: "src/handler.handler",
     // PyJWT[crypto] is not in the base Lambda runtime — bundle via Docker
     code: serviceCode("../services/oidc-authorizer", {

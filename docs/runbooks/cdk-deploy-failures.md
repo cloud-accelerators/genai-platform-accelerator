@@ -65,7 +65,7 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 | Leftover | When | What to do |
 |---|---|---|
 | Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/<appName>/api-access`, `/<appName>/ws-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
-| `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-*` | Always: the stack only sets how long its logs are kept (90 days), and doesn't delete it | Leave it. The next Runtime gets a new ID, so there's no clash |
+| `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-*` | Always: the stack only sets how long its logs are kept (`logRetentionDays`), and doesn't delete it | Leave it. The next Runtime gets a new ID, so there's no clash |
 | Foundation buckets and tables, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
 
 Find the deployment's log groups:
@@ -92,6 +92,7 @@ aws logs delete-log-group --region ${REGION} --log-group-name ${LOG_GROUP}
 | `Cannot connect to the Docker daemon`, or the Orchestration deploy fails while building the Strands image | Docker isn't running, or (on an x86 machine) it can't build ARM64 images | Start Docker and deploy again. On x86, check Docker's ARM64 emulation works: `docker run --rm --platform linux/arm64 alpine uname -m` should print `aarch64` ([AgentCore Container Deployment](agentcore-container-deployment.md)) |
 | `agentcoreInVpc is the text "false", not false` (or another setting, when running `cdk synth`, `diff` or `deploy`) | A true/false setting in `env.<env>.json` is written in quotes, which would count as on | Remove the quotes: `"agentcoreInVpc": false` |
 | `deploymentType must be "dev" or "prod"` (when running `cdk synth`, `diff` or `deploy`) | `deploymentType` in `env.<env>.json` has another value, such as `"production"`, `"test"` or `null` | Use `"dev"` for a dev account, or `"prod"` for anything else ([which to use](../configuration.md#one-account-per-environment)) |
+| `logRetentionDays must be one of …` (when running `cdk synth`, `diff` or `deploy`) | `logRetentionDays` in `env.<env>.json` isn't a period CloudWatch offers, or it's in quotes | Use a period from the list in the error, without quotes |
 | `enableWafThreatRules can't be false unless deploymentType is "dev"` (when running `cdk synth`, `diff` or `deploy`) | The WAF rule groups are turned off, and `deploymentType` is `"prod"` or missing, which counts as production | For a dev account, set `"deploymentType": "dev"`. Otherwise, remove `enableWafThreatRules` or set it to `true` |
 | `X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination` | `agentcoreTracingEnabled: true` in an account without CloudWatch Transaction Search | Enable Transaction Search ([Enabling AgentCore tracing](../configuration.md#enabling-agentcore-tracing)), or set the flag back to `false` |
 | `CloudWatch Logs role ARN must be set in account settings to enable logging` (on `Api/AcceleratorApi/DeploymentStage.v1` or `WebSocketStage`) | The account has no API Gateway CloudWatch Logs role for the Region | Set it once: [API Gateway CloudWatch Logs role](../guides/deployment.md#api-gateway-cloudwatch-logs-role), then retry |

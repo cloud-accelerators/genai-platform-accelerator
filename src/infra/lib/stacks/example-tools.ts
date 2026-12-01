@@ -2,7 +2,6 @@ import * as cdk from "aws-cdk-lib";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as logs from "aws-cdk-lib/aws-logs";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
 import { AcceleratorConfig } from "../config";
@@ -67,7 +66,6 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
       architecture: lambda.Architecture.ARM_64,
       timeout: cdk.Duration.seconds(30),
       memorySize: 512,
-      logGroupRetention: logs.RetentionDays.ONE_YEAR,
       ...lambdaNetwork(fo.vpc, fo.lambdaSg),
       code: serviceCode("../services/example-gateway-tool"),
       handler: "src/handler.handler",
@@ -163,7 +161,6 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
       architecture: lambda.Architecture.ARM_64,
       timeout: cdk.Duration.seconds(15),
       memorySize: 256,
-      logGroupRetention: logs.RetentionDays.ONE_YEAR,
       ...lambdaNetwork(fo.vpc, fo.lambdaSg),
       code: serviceCode("../services/example-mcp-server"),
       handler: "src/handler.handler",

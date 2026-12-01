@@ -2,6 +2,7 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
+import { cdkHelperLogGroup } from "../log-groups";
 
 /**
  * How strictly the judge checks a use case's answers.
@@ -125,6 +126,7 @@ export function registerUseCase(
     // putItem and deleteItem are in the SDK built into Lambda, so skip
     // downloading the latest SDK from npm on every run.
     installLatestAwsSdk: false,
+    logGroup: cdkHelperLogGroup(scope),
     onCreate: {
       service: "DynamoDB",
       action: "putItem",

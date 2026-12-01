@@ -260,7 +260,6 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         POWERTOOLS_METRICS_NAMESPACE:  METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL:          "INFO",
       },
-      logGroupRetention: logs.RetentionDays.THREE_MONTHS,
       description: `Nightly evaluation of each use case with RAGAS-style metrics (mode: ${evalMode})`,
     });
     fo.knowledgeBucket.grantRead(modelEvalFn);
@@ -352,7 +351,6 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         POWERTOOLS_METRICS_NAMESPACE:  METRICS_NAMESPACE,
         POWERTOOLS_LOG_LEVEL:          "INFO",
       },
-      logGroupRetention: logs.RetentionDays.THREE_MONTHS,
       description: "Daily check that no Bedrock model the platform uses is being retired",
     });
     fo.useCaseRegistryTable.grantReadData(modelLifecycleFn);
@@ -477,7 +475,6 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     if (config.enableInvocationLogging) {
       const invocationLogGroup = new logs.LogGroup(this, "BedrockInvocationLogs", {
         logGroupName: "/aws/bedrock/model-invocations",
-        retention: logs.RetentionDays.THREE_MONTHS,
       });
 
       const invocationLoggingRole = new iam.Role(this, "BedrockInvocationLoggingRole", {
