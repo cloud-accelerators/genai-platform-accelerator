@@ -14,7 +14,7 @@ Before generating any deploy commands, verify:
 1. **Verification gate passes** — the full list is in `CONTRIBUTING.md`. At minimum: `cd src/services && pytest . -q --tb=short` and `cd src/infra && npx tsc --noEmit && npm test`
 2. **CDK diff** — `cd src/infra && npx cdk diff --all --context env={env}` and review what will change
 3. **Account settings** — first deploy into an account or Region only: `aws apigateway get-account --region {region} --query cloudwatchRoleArn` must not be `null` (see Getting Started step 4 in `README.md`), or Orchestration fails creating the API stage
-4. **Config exists** — confirm `src/infra/config/env.{env}.json` exists (never committed, must be present locally)
+4. **Config exists** — confirm `src/infra/config/env.{env}.json` exists (never committed, must be present locally), and check its `deploymentType`: `dev` for a dev account, `prod` for production and for a test environment that mirrors it. Missing counts as `prod`; the environment's name doesn't matter
 5. **No secrets in code** — remind the user that `env.{env}.json` must NOT be committed
 6. **Models still Active** — if model IDs changed or it's been a while, check the Model lifecycle section of `docs/runbooks/bedrock-model-access.md`
 7. **Prod only** — deploy from a release tag (`git switch --detach vX.Y.Z`), never from a branch
@@ -67,7 +67,7 @@ For a change that only touches one stack, deploy only that stack and its depende
 
 ## Post-deploy verification
 
-The checks below only prove the Lambdas run. After a first deploy, or changes to the API, runtimes, shared utilities or permissions, also run the system tests (`pytest src/tests/system --env <env> -v -rs`, see `docs/guides/testing.md`), which go through sign-in, WAF, every runtime, ingestion, guardrails and human review.
+The checks below only prove the Lambdas run. After a first deploy, or changes to the API, runtimes, shared utilities or permissions, also run the system tests (`pytest src/tests/system --env <env> -v -rs`, see `docs/guides/testing.md`; they refuse to run without `--allow-prod` unless `deploymentType` is `dev`, so ask the user before adding it), which go through sign-in, WAF, every runtime, ingestion, guardrails and human review.
 
 ```bash
 # Confirm router Lambda is updated

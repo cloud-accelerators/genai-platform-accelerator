@@ -37,7 +37,7 @@ The repository is one npm workspace: `npm ci` at the root installs the CDK app, 
 
 ### Your configuration
 
-Copy `src/infra/config/env.example.json` to `env.dev.json` and fill it in (README, Getting started step 2). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
+Copy `src/infra/config/env.example.json` to `env.dev.json` and fill it in (README, Getting started step 2). Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
 
 ### Set up the variables
 
@@ -123,7 +123,7 @@ Three more stacks are examples, for dev and test only:
 - **ExampleFrontends** gives the [example frontends](example-frontends.md) their own Cognito app client on the platform's user pool, with their local addresses as its callback URLs. It's only part of the app in the `cognito` auth mode.
 - **UseCases** registers the example use cases ([example use cases](../examples/README.md)).
 
-> **Production: deploy only the five platform stacks, by name.** Never deploy ExampleTools, ExampleFrontends or UseCases there, and never use `cdk deploy --all`, which deploys every stack the app defines, the examples included. ExampleTools would put a public mock MCP server and an example Gateway in your account, ExampleFrontends an app client that lets `localhost` pages sign users in, and UseCases would register demo assistants that every signed-in user can ask. Production uses your own Gateway and MCP servers through `agentcoreGatewayId` and `mcpServers`, your own UIs' app clients, and your own use cases.
+> **Production: deploy only the five platform stacks, by name.** Never deploy ExampleTools, ExampleFrontends or UseCases there, and never use `cdk deploy --all`, which deploys every stack the app defines, the examples included. ExampleTools would put a public mock MCP server and an example Gateway in your account, ExampleFrontends an app client that lets `localhost` pages sign users in, and UseCases would register demo assistants that every signed-in user can ask. Production uses your own Gateway and MCP servers through `agentcoreGatewayId` and `mcpServers`, your own UIs' app clients, and your own use cases. A test environment that mirrors production follows the Production column too.
 
 | | Production | Dev and test, with the examples |
 |---|---|---|
@@ -240,6 +240,7 @@ In dev and test, add `${STACK}ExampleTools-${ENV}`, `${STACK}ExampleFrontends-${
 
 **After a configuration change** in `env.dev.json`, deploy the same way. Most settings take effect in place, but a few need care:
 
+- `deploymentType` changes the WAF's rule groups and whether the default use case is on, unless their own settings say otherwise ([infrastructure](../configuration.md#infrastructure)). Deploy Security and Orchestration.
 - `appName` names every resource, so changing it means [removing the deployment](#removing-a-deployment) and deploying again.
 - Switching `serviceNetwork` from `vpc` to `public` needs a particular stack order ([switching an existing deployment](../configuration.md#switching-an-existing-deployment)).
 

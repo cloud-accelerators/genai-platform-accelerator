@@ -85,6 +85,14 @@ A private subnet's route table is the one with an `egress` route listed, through
 
 Deploy each environment (dev, test, prod) to its own AWS account, as a Landing Zone sets up. The environment you deploy (`--context env=dev`) picks the config file and goes into the stack names (`<Stack>Foundation-dev`, where `<Stack>` is the `appName` in PascalCase: `GenaiAcceleratorFoundation-dev` by default), but not into resource names: `<appName>-metrics` and `<appName>-knowledge-<account>-<region>` are the same for every environment. Separate accounts keep each environment's data, IAM, quotas and costs apart, and keep a dev change from touching prod.
 
+The environment's name doesn't choose its rules. Set `deploymentType` ([above](#infrastructure)) in each config file:
+
+| Environment | `deploymentType` |
+|---|---|
+| Dev | `"dev"` |
+| Test that mirrors production | `"prod"`, so it's tested under production's rules. Its system tests need `--allow-prod` |
+| Production, whatever it's called (`prod`, `live`) | `"prod"` |
+
 If two environments must share an account and Region, give each its own `appName` (for example `genai-dev` and `genai-prod`); otherwise the second deploy fails on the first resource name the first one already has. The teardown script works the same way: it removes every deployment with the config's `appName` from the account and Region.
 
 ### Activating cost allocation tags
