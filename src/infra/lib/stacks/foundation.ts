@@ -19,7 +19,6 @@ import { hasPromptRouters, PromptRouters } from "../prompt-routers";
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
   knowledgeBucket: s3.Bucket;
-  auditBucket: s3.Bucket;
   feedbackBucket: s3.Bucket;
   cacheTable: dynamodb.Table;
   metricsTable: dynamodb.Table;
@@ -98,20 +97,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         allowedHeaders: ["*"],
         maxAge: 3000,
       }],
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-    });
-
-    const auditBucket = new s3.Bucket(this, "AuditBucket", {
-      bucketName: names.global("audit", this.account, this.region),
-      versioned: true,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      // Refuses any request not made over HTTPS (aws:SecureTransport)
-      enforceSSL: true,
-      // Audit logs retained for 7 years
-      lifecycleRules: [
-        { id: "glacier-after-1yr", transitions: [{ storageClass: s3.StorageClass.GLACIER, transitionAfter: cdk.Duration.days(365) }] },
-      ],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
@@ -411,7 +396,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // ── Outputs ─────────────────────────────────────────────────────────────
     this.outputs = {
       knowledgeBucket,
-      auditBucket,
       feedbackBucket,
       cacheTable,
       metricsTable,

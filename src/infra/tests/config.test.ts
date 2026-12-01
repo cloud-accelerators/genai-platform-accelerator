@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -60,6 +60,24 @@ describe('defaultUseCaseEnabled', () => {
 
   it('refuses a value that is neither true nor false', () => {
     expect(() => defaultUseCaseEnabled({ enableDefaultUseCase: 'false' as unknown as boolean }, 'prod')).toThrow('true or false');
+  });
+});
+
+describe('wafThreatRulesEnabled', () => {
+  it('is always on in prod, and off elsewhere unless turned on', () => {
+    expect(wafThreatRulesEnabled({}, 'prod')).toBe(true);
+    expect(wafThreatRulesEnabled({ enableWafThreatRules: true }, 'prod')).toBe(true);
+    expect(wafThreatRulesEnabled({}, 'dev')).toBe(false);
+    expect(wafThreatRulesEnabled({ enableWafThreatRules: true }, 'dev')).toBe(true);
+    expect(wafThreatRulesEnabled({ enableWafThreatRules: false }, 'dev')).toBe(false);
+  });
+
+  it('refuses false in prod', () => {
+    expect(() => wafThreatRulesEnabled({ enableWafThreatRules: false }, 'prod')).toThrow("can't be false in prod");
+  });
+
+  it('refuses a value that is neither true nor false', () => {
+    expect(() => wafThreatRulesEnabled({ enableWafThreatRules: 'true' as unknown as boolean }, 'dev')).toThrow('true or false');
   });
 });
 

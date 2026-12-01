@@ -83,7 +83,7 @@ Five platform stacks and three optional example stacks, deployed in dependency o
 graph TD
     FO["Foundation\nVPC endpoints (serviceNetwork vpc) · S3 + ingestion/feedback SQS queues\nDynamoDB tables · OpenSearch Serverless or S3 Vectors\nBedrock Knowledge Base (bedrock-kb) · ECR repo (Strands) · AgentCore Memory"]
     SEC["Security\nCognito user pool · WAF ACL\nBedrock Guardrails · AgentCore Identity"]
-    KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop · HITL queue"]
+    KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop"]
     ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion\nAppConfig circuit breakers"]
     OBS["Observability\nCloudWatch dashboard · Alarms\nNightly evaluation Lambda + schedule · Daily model lifecycle check · Bedrock invocation logging"]
     UC["Use Cases (example)\nUse case CDK constructs\n(seeded at deploy time)"]
@@ -119,7 +119,7 @@ Deploy order in production: `Foundation → Security → Knowledge → Orchestra
 | **Knowledge** | ingestion, inbound-rag, S3 Vectors or OpenSearch Serverless, or Bedrock Knowledge Bases, S3 |
 | **Evaluation** | `model-eval` Lambda (Observability stack), asking each use case through the simple-rag runtime, judge model, a golden dataset per use case at `eval/{useCaseId}/golden-dataset.jsonl` |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
-| **Storage** | DynamoDB (9 tables), S3 (knowledge, audit and feedback buckets) |
+| **Storage** | DynamoDB (9 tables), S3 (knowledge and feedback buckets) |
 | **Observability** | CloudWatch EMF, X-Ray, the `platform-health` CloudWatch dashboard, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check); every alarm is listed in [Alarms and Metrics](../guides/alarms-and-metrics.md) |
 
 ---

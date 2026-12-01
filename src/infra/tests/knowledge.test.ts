@@ -12,7 +12,7 @@ import { mockConfig } from './fixtures/mock-config';
 import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS, createTestApp } from './fixtures/stack-builder';
 
 // The knowledge stack only uses a subset of FoundationOutputs:
-//   knowledgeBucket, auditBucket, feedbackBucket  (S3)
+//   knowledgeBucket, feedbackBucket  (S3)
 //   metricsTable, hitlTable, cacheTable           (DynamoDB)
 //   openSearchCollectionArn, openSearchCollectionEndpoint (strings)
 //
@@ -39,9 +39,6 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
   const fo: FoundationOutputs = {
     knowledgeBucket: s3.Bucket.fromBucketName(
       helperStack, 'KB', 'accelerator-knowledge-test',
-    ) as unknown as s3.Bucket,
-    auditBucket: s3.Bucket.fromBucketName(
-      helperStack, 'AB', 'accelerator-audit-test',
     ) as unknown as s3.Bucket,
     feedbackBucket: s3.Bucket.fromBucketName(
       helperStack, 'FB', 'accelerator-feedback-test',
@@ -117,20 +114,8 @@ describe('AcceleratorKnowledgeStack', () => {
     ({ knowledgeTemplate, helperTemplate } = build());
   });
 
-  describe('SQS queues', () => {
-    it('creates accelerator-dlq dead-letter queue', () => {
-      knowledgeTemplate.hasResourceProperties('AWS::SQS::Queue', {
-        QueueName: 'accelerator-dlq',
-        MessageRetentionPeriod: 14 * 24 * 3600,
-      });
-    });
-
-    it('creates accelerator-hitl queue with DLQ configured', () => {
-      knowledgeTemplate.hasResourceProperties('AWS::SQS::Queue', {
-        QueueName: 'accelerator-hitl',
-        RedrivePolicy: Match.objectLike({ maxReceiveCount: 3 }),
-      });
-    });
+  it('creates no queues: human review runs on Step Functions', () => {
+    knowledgeTemplate.resourceCountIs('AWS::SQS::Queue', 0);
   });
 
   describe('Lambda function names', () => {
@@ -234,15 +219,6 @@ describe('AcceleratorKnowledgeStack', () => {
   });
 
   describe('Environment variables', () => {
-    it('llm-judge has HITL_QUEUE_URL environment variable', () => {
-      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
-        FunctionName: 'accelerator-llm-judge',
-        Environment: {
-          Variables: Match.objectLike({ HITL_QUEUE_URL: Match.anyValue() }),
-        },
-      });
-    });
-
     // invoke_model counts Bedrock failures there, and the judge reads its model's
     // count to check the circuit
     it('llm-judge can record and read model failures in the cost-budgets table', () => {

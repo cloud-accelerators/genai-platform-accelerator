@@ -47,7 +47,7 @@ npx cdk deploy ${STACK}Security-${ENV} --context env={env}
 #     frontends' Cognito app client, for src/scripts/frontend_config.py
 npx cdk deploy ${STACK}ExampleFrontends-${ENV} --context env={env}
 
-# 3. Knowledge — RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
+# 3. Knowledge — RAG pipeline, LLM-as-Judge, quality exceptions, feedback loop
 npx cdk deploy ${STACK}Knowledge-${ENV} --context env={env}
 
 # 4. Orchestration — API, router, runtimes, registry, ingestion, Step Functions;

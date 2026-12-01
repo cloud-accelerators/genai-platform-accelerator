@@ -76,7 +76,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 #### `api/`
 
 - Sign-in and its refusals (no token, a tampered token, an unknown use case)
-- The WebSocket API refusing a connection without a sign-in, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection
+- The WebSocket API refusing a connection without a sign-in, logging a refused one without its token, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection
 - Each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case
 - Erasing a session deleting its conversation turns and AgentCore Memory events
 - Only the caller who asked being able to read an async answer
@@ -134,10 +134,10 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 #### `network/`
 
 - Where the Lambdas run, which VPC endpoints exist and the networks of the AgentCore Runtime and the managed-agent harness, against `serviceNetwork` and `agentcoreInVpc`
-- The API type, WebSocket API and WAF against `networkMode`
+- The API type, WebSocket API and WAF against `networkMode`, and the WAF's rule groups against `enableWafThreatRules`
 - Security groups left behind by a teardown, skipped while AgentCore still holds them
 
-Run it on its own after changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown.
+Run it on its own after changing `serviceNetwork`, `agentcoreInVpc`, `networkMode` or `enableWafThreatRules`, and after a teardown.
 
 #### `use_cases/`
 

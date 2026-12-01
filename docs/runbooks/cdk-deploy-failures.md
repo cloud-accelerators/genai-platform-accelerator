@@ -64,7 +64,7 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 
 | Leftover | When | What to do |
 |---|---|---|
-| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/<appName>/api-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
+| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/<appName>/api-access`, `/<appName>/ws-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
 | `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-*` | Always: the stack only sets how long its logs are kept (90 days), and doesn't delete it | Leave it. The next Runtime gets a new ID, so there's no clash |
 | Foundation buckets and tables, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
 
@@ -92,7 +92,7 @@ aws logs delete-log-group --region ${REGION} --log-group-name ${LOG_GROUP}
 | `Cannot connect to the Docker daemon`, or the Orchestration deploy fails while building the Strands image | Docker isn't running, or (on an x86 machine) it can't build ARM64 images | Start Docker and deploy again. On x86, check Docker's ARM64 emulation works: `docker run --rm --platform linux/arm64 alpine uname -m` should print `aarch64` ([AgentCore Container Deployment](agentcore-container-deployment.md)) |
 | `agentcoreInVpc is the text "false", not false` (or another setting, when running `cdk synth`, `diff` or `deploy`) | A true/false setting in `env.<env>.json` is written in quotes, which would count as on | Remove the quotes: `"agentcoreInVpc": false` |
 | `X-Ray Delivery Destination is supported with CloudWatch Logs as a Trace Segment Destination` | `agentcoreTracingEnabled: true` in an account without CloudWatch Transaction Search | Enable Transaction Search ([Enabling AgentCore tracing](../configuration.md#enabling-agentcore-tracing)), or set the flag back to `false` |
-| `CloudWatch Logs role ARN must be set in account settings to enable logging` (on `Api/AcceleratorApi/DeploymentStage.v1`) | The account has no API Gateway CloudWatch Logs role for the Region | Set it once: [API Gateway CloudWatch Logs role](../guides/deployment.md#api-gateway-cloudwatch-logs-role), then retry |
+| `CloudWatch Logs role ARN must be set in account settings to enable logging` (on `Api/AcceleratorApi/DeploymentStage.v1` or `WebSocketStage`) | The account has no API Gateway CloudWatch Logs role for the Region | Set it once: [API Gateway CloudWatch Logs role](../guides/deployment.md#api-gateway-cloudwatch-logs-role), then retry |
 | `Resource of type 'AWS::Logs::LogGroup' with identifier '…' already exists` | A kept log group from an earlier failed attempt | Delete it if empty (Step 3) |
 | `resource sg-… has a dependent object` (on `LambdaSecurityGroup`, while Foundation is in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` or deleting) | AWS hasn't yet released Lambda's network interfaces in the Lambdas' security group. CloudFormation retries about every 20 minutes | [Teardown and Network Clean-up Failures](teardown-failures.md) |
 | `Cannot delete export <stack>:ExportsOutput… as it is in use by <other stack>` | A code change or setting removed a cross-stack reference, for example `serviceNetwork` changed from `vpc` to `public` ([switching](../configuration.md#switching-an-existing-deployment)). CDK deploys the exporting stack first and tries to drop the export while the deployed importing stack still uses it | Deploy the importing stack on its own first, which stops it importing the value: `cdk deploy <importing stack> --exclusively --context env=<env>`. Then deploy the exporting stack to drop the export |
@@ -134,7 +134,7 @@ A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A ba
      --start-time $(( ($(date +%s) - 600) * 1000 )) --query "events[].message"
    ```
 
-2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, and `BotControl` when `enableBotControl` is on), with `WEB_ACL_ARN` set to the web ACL's ARN, from the WAF console:
+2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, `BotControl` when `enableBotControl` is on, and `KnownBadInputs` and `IpReputation` when `enableWafThreatRules` is on), with `WEB_ACL_ARN` set to the web ACL's ARN, from the WAF console:
 
    ```bash
    aws wafv2 get-sampled-requests --region ${REGION} --scope REGIONAL --web-acl-arn ${WEB_ACL_ARN} \

@@ -50,13 +50,13 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
-    it('creates exactly three buckets', () => {
-      template.resourceCountIs('AWS::S3::Bucket', 3);
+    it('creates exactly two buckets', () => {
+      template.resourceCountIs('AWS::S3::Bucket', 2);
     });
 
     it('every bucket refuses requests not made over HTTPS', () => {
       const policies = Object.values(template.findResources('AWS::S3::BucketPolicy'));
-      expect(policies).toHaveLength(3);
+      expect(policies).toHaveLength(2);
       for (const policy of policies) {
         expect(policy.Properties.PolicyDocument.Statement).toEqual(expect.arrayContaining([
           expect.objectContaining({
@@ -68,19 +68,6 @@ describe('AcceleratorFoundationStack', () => {
       }
     });
 
-    it('audit bucket has a glacier lifecycle transition', () => {
-      template.hasResourceProperties('AWS::S3::Bucket', {
-        LifecycleConfiguration: {
-          Rules: Match.arrayWith([
-            Match.objectLike({
-              Transitions: Match.arrayWith([
-                Match.objectLike({ StorageClass: 'GLACIER' }),
-              ]),
-            }),
-          ]),
-        },
-      });
-    });
   });
 
   describe('DynamoDB tables', () => {

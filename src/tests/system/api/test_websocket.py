@@ -4,6 +4,8 @@ import asyncio
 import base64
 import json
 import sys
+import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +26,33 @@ def test_connection_without_a_token_is_refused(deployment):
     with pytest.raises(websockets.InvalidStatus) as refused:
         asyncio.run(connect())
     assert refused.value.response.status_code == 401
+
+
+def test_a_refused_connection_is_logged_without_its_token(deployment):
+    token = f"not-a-token-{uuid.uuid4().hex}"
+
+    async def connect():
+        async with websockets.connect(f"{deployment.outputs['WsApiUrl'].rstrip('/')}?token={token}"):
+            pass
+
+    since = int((time.time() - 60) * 1000)
+    with pytest.raises(websockets.InvalidStatus) as refused:
+        asyncio.run(connect())
+    # Finds this connection's own log entry, not another refused one's
+    request_id = refused.value.response.headers["x-amz-apigw-id"]
+
+    pages = deployment.session.client("logs").get_paginator("filter_log_events")
+    deadline = time.monotonic() + 180   # access logs can take a minute or more to arrive
+    entries: list[str] = []
+    while not entries and time.monotonic() < deadline:
+        time.sleep(5)
+        entries = [event["message"] for page in pages.paginate(
+            logGroupName=f"/{deployment.names.prefix}/ws-access", startTime=since,
+            filterPattern=f'"{request_id}"') for event in page["events"]]
+    assert entries, f"no access log entry for request {request_id}"
+    entry = json.loads(entries[0])
+    assert (entry["eventType"], entry["status"]) == ("CONNECT", str(refused.value.response.status_code)), entry
+    assert not any(token in message for message in entries), "the access log holds the sign-in token"
 
 
 def test_result_is_pushed_to_the_callers_connection(deployment, token, test_use_cases, test_documents, tmp_path):

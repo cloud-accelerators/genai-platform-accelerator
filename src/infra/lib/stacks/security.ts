@@ -24,7 +24,15 @@ interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
   tags: Record<string, string>;
   foundationOutputs: FoundationOutputs;
+  /** Whether the WAF has the known bad inputs and IP reputation rule groups (`enableWafThreatRules`). */
+  wafThreatRules: boolean;
 }
+
+/** AWS managed rule groups added by `enableWafThreatRules`, with their metric names, in priority order. */
+const WAF_THREAT_RULE_GROUPS = [
+  { name: "AWSManagedRulesKnownBadInputsRuleSet", metricName: "KnownBadInputs" },
+  { name: "AWSManagedRulesAmazonIpReputationList", metricName: "IpReputation" },
+];
 
 /** Edge and identity controls: WAF, Cognito, Bedrock Guardrails, AgentCore Identity and the caller assertion key. */
 export class AcceleratorSecurityStack extends cdk.Stack {
@@ -162,6 +170,19 @@ export class AcceleratorSecurityStack extends cdk.Stack {
             },
           },
         },
+        // Each rule keeps AWS's own action: most block, but the IP reputation
+        // group's DDoS list only counts
+        ...(props.wafThreatRules ? WAF_THREAT_RULE_GROUPS.map(({ name, metricName }, i) => ({
+          name,
+          priority: 4 + i,
+          overrideAction: { none: {} },
+          visibilityConfig: {
+            cloudWatchMetricsEnabled: true,
+            metricName,
+            sampledRequestsEnabled: true,
+          },
+          statement: { managedRuleGroupStatement: { vendorName: "AWS", name } },
+        })) : []),
       ],
     });
 

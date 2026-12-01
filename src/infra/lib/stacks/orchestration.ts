@@ -192,13 +192,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ALLOWED_MODEL_IDS:          JSON.stringify(config.allowedModelIds ?? []),
       KNOWLEDGE_BUCKET:           fo.knowledgeBucket.bucketName,
       FEEDBACK_BUCKET:            fo.feedbackBucket.bucketName,
-      AUDIT_BUCKET:               fo.auditBucket.bucketName,
       OPENSEARCH_ENDPOINT:        fo.openSearchCollectionEndpoint ?? "",
       CACHE_TABLE:                fo.cacheTable.tableName,
       METRICS_TABLE:              fo.metricsTable.tableName,
       HITL_TABLE:                 fo.hitlTable.tableName,
       USE_CASE_REGISTRY_TABLE:    fo.useCaseRegistryTable.tableName,
-      HITL_QUEUE_URL:             ko.hitlQueue.queueUrl,
       SIMILARITY_THRESHOLD:       String(config.similarityThreshold),
       JUDGE_CONFIDENCE_THRESHOLD: String(config.judgeConfidenceThreshold),
       RAG_TOP_K:                  String(config.ragTopK),
@@ -449,7 +447,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.conversationTable.grantReadWriteData(runtimeSimpleRagFn);
     fo.costBudgetTable.grantReadWriteData(runtimeSimpleRagFn);
     fo.useCaseRegistryTable.grantReadData(runtimeSimpleRagFn);
-    fo.auditBucket.grantWrite(runtimeSimpleRagFn);
     runtimeSimpleRagFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:GetPrompt"],
@@ -1590,10 +1587,35 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         },
       });
 
+      // Access logs only, with these fields: the $connect query string holds the
+      // caller's token, which must never be logged. Execution logging stays off
+      // for the same reason. Needs the account's API Gateway CloudWatch Logs
+      // role, as the REST API does.
+      const wsAccessLogs = new logs.LogGroup(this, "WebSocketAccessLogs", {
+        logGroupName: `/${names.prefix}/ws-access`,
+        retention: logs.RetentionDays.ONE_YEAR,
+      });
+      const field = apigateway.AccessLogField;
+
       const wsStage = new apigwv2.WebSocketStage(this, "WebSocketStage", {
         webSocketApi: wsApi,
         stageName: "live",
         autoDeploy: true,
+        accessLogSettings: {
+          destination: new apigwv2.LogGroupLogDestination(wsAccessLogs),
+          format: apigateway.AccessLogFormat.custom(JSON.stringify({
+            requestId:         field.contextRequestId(),
+            // The x-amz-apigw-id header on a refused connection
+            extendedRequestId: field.contextExtendedRequestId(),
+            ip:                field.contextIdentitySourceIp(),
+            requestTime:       field.contextRequestTime(),
+            eventType:         field.contextEventType(),
+            routeKey:          field.contextRouteKey(),
+            status:            field.contextStatus(),
+            connectionId:      field.contextConnectionId(),
+            error:             field.contextErrorMessage(),
+          })),
+        },
       });
 
       const wsManagePolicy = new iam.PolicyStatement({

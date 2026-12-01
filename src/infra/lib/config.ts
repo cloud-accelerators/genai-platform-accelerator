@@ -353,6 +353,11 @@ export interface AcceleratorConfig {
    * clients aren't blocked.
    */
   enableBotControl?: boolean;
+  /**
+   * Add AWS's known bad inputs and IP reputation rule groups to the WAF ACL.
+   * Default: on in `prod`, where it can't be turned off, and off in other environments.
+   */
+  enableWafThreatRules?: boolean;
   /** ACM certificate ARN for the internal ALB HTTPS listener (required when networkMode=private-alb-waf). */
   albCertificateArn?: string;
 
@@ -1000,6 +1005,21 @@ export function defaultUseCaseEnabled(config: Pick<AcceleratorConfig, "enableDef
     throw new Error(`enableDefaultUseCase must be true or false. Got ${JSON.stringify(setting)}`);
   }
   return setting ?? !isProduction(env);
+}
+
+/**
+ * Whether the WAF has the known bad inputs and IP reputation rule groups; throws
+ * if the setting isn't true or false, or turns them off in production.
+ */
+export function wafThreatRulesEnabled(config: Pick<AcceleratorConfig, "enableWafThreatRules">, env: string): boolean {
+  const setting: unknown = config.enableWafThreatRules;
+  if (setting !== undefined && typeof setting !== "boolean") {
+    throw new Error(`enableWafThreatRules must be true or false. Got ${JSON.stringify(setting)}`);
+  }
+  if (setting === false && isProduction(env)) {
+    throw new Error("enableWafThreatRules can't be false in prod: production needs these WAF rule groups");
+  }
+  return setting ?? isProduction(env);
 }
 
 /** `appName` when it isn't set. */

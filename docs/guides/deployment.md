@@ -60,7 +60,7 @@ It reads your config and sets `ENV`, `REGION` (the config's `region`, or your AW
 
 #### API Gateway CloudWatch Logs role
 
-The REST API writes access and execution logs, which API Gateway only allows once the account has a CloudWatch Logs role registered for the Region. It's an account-wide setting, so the stacks don't set it themselves (that's why `cdk.json` sets `@aws-cdk/aws-apigateway:disableCloudWatchRole`). Landing Zones often set it already. Check it:
+The REST API writes access and execution logs, and the WebSocket API access logs, which API Gateway only allows once the account has a CloudWatch Logs role registered for the Region. It's an account-wide setting, so the stacks don't set it themselves (that's why `cdk.json` sets `@aws-cdk/aws-apigateway:disableCloudWatchRole`). Landing Zones often set it already. Check it:
 
 ```bash
 aws apigateway get-account --region ${REGION} --query cloudwatchRoleArn

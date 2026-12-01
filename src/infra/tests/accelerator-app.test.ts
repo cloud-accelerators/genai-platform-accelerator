@@ -53,6 +53,24 @@ describe('the default use case (enableDefaultUseCase)', () => {
   });
 });
 
+describe('the WAF threat rule groups (enableWafThreatRules)', () => {
+  const ruleNames = (env: string) => {
+    const stacks = addAcceleratorStacks(createTestApp(), mockConfig, env, TEST_ENV);
+    const [acl] = Object.values(Template.fromStack(stacks.security).findResources('AWS::WAFv2::WebACL'));
+    return acl.Properties.Rules.map((r: { Name: string }) => r.Name);
+  };
+
+  it.each([['prod', true], ['dev', false]])('in %s, are on: %s', (env, on) => {
+    expect(ruleNames(env).includes('AWSManagedRulesKnownBadInputsRuleSet')).toBe(on);
+    expect(ruleNames(env).includes('AWSManagedRulesAmazonIpReputationList')).toBe(on);
+  });
+
+  it('can\'t be turned off in prod', () => {
+    expect(() => addAcceleratorStacks(createTestApp(), { ...mockConfig, enableWafThreatRules: false }, 'prod', TEST_ENV))
+      .toThrow(/can't be false in prod/);
+  });
+});
+
 describe('stack names follow appName', () => {
   it.each([
     ['genai-accelerator',  'GenaiAccelerator'],

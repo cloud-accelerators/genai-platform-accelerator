@@ -18,7 +18,7 @@ KEPT_TABLE_KINDS = [
     "conversations", "cost-budgets", "ingestion", "ws-connections",
 ]
 # The S3 buckets the Foundation stack keeps when it's deleted
-KEPT_BUCKET_KINDS = ["knowledge", "audit", "feedback"]
+KEPT_BUCKET_KINDS = ["knowledge", "feedback"]
 
 
 def resource_prefix(config: dict) -> str:
