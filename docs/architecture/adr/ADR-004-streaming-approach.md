@@ -53,8 +53,7 @@ answer is sent. If it's escalated, only the review message is sent.
 
 The judge and human review are on by default. A use case can stream by setting its
 own `enableStreaming` to `true` and turning off human review or the judge. Its
-low-scoring answers then go to users, not reviewers. The deployment's
-`enableStreaming` isn't applied yet.
+low-scoring answers then go to users, not reviewers.
 
 **Rejected:**
 - **Streaming the answer, then taking it back.** The user has already seen it,
@@ -63,3 +62,20 @@ low-scoring answers then go to users, not reviewers. The deployment's
   is just as long, so this only looks like streaming.
 - **Judging the answer as it's written.** The judge needs the whole answer, and
   earlier parts would already have been sent.
+
+## Update (01-12-2026): the deployment setting is removed
+
+The config had an `enableStreaming` setting for the whole deployment, but the stacks
+never passed it to the router, so it did nothing. It's removed, and synth stops if a
+config still has it. Each use case makes its own choice, and streaming is off unless
+it sets `enableStreaming` to `true`. The router and the admin console no longer use
+a deployment value, and `SimpleRagUseCase` now takes `enableStreaming`.
+
+**Rejected: making the setting work.**
+- **It would only have been a default, not an off switch,** because a use case's own
+  value overrides it. A switch that stops all streaming would be separate work.
+- **It could have started streaming where nobody chose it.** Many config files
+  already said `true`. Turning the judge or human review off for the whole
+  deployment, such as during an incident, could then have started streaming for
+  every `simple-rag` use case that hadn't set its own value. Now only the use cases
+  that chose streaming can start.

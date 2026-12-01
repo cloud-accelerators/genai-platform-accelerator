@@ -433,6 +433,7 @@ Key props:
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
+| `enableStreaming` | boolean | [Stream answers](#streaming-tokens-simple-rag) over the WebSocket as they're written. Off by default, and has no effect while the judge and human review are both on |
 | `seedDocumentsPath` | string | Local directory, relative to `src/infra`, whose files are uploaded to the use case's folder, `documents/<useCaseId>/`, at deploy time. Other files in the folder are never deleted, deleting the stack leaves the documents in place, and a later deploy uploads a file again only when it has changed. For a `strands` or `managed-agent` use case, or to upload only some of a directory's files, use the `SeedDocuments` construct, as the UseCases stack does for its sample documents |
 
 The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props). So are `suggestedQuestions`, up to 4 example questions a chat app offers, and `userFacing`, `false` to keep a use case people don't ask directly, such as a pipeline step, out of chat apps' lists.
@@ -600,7 +601,7 @@ These are the same results `GET /query/{requestId}` returns ([API reference](../
 
 `simple-rag` supports token-by-token streaming, **but only when the answer can't be sent for human review**. When the judge and human review are both on, as they are by default, nothing is sent until the judge has scored the whole answer ([streaming](../configuration.md#streaming)). To stream, all three of these are needed:
 
-- **`enableStreaming: true` on the use case.** The deployment's setting isn't applied yet
+- **`enableStreaming: true` on the use case.** It's off by default, and there's no deployment setting
 - **Human review or the judge off** for the use case. Low-scoring answers then go to users, not reviewers
 - **A `connectionId`** in the POST body:
 ```bash

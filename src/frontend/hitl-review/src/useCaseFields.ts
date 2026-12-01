@@ -161,7 +161,7 @@ export const FIELDS: FieldSpec[] = [
   { key: 'maxConversationTurns', label: 'Turns kept', kind: 'number', section: 'Cache and memory',
     min: 1, step: 1,
     shownWhen: (values, defaults) => effectivelyOn('enableConversationMemory', values, defaults) },
-  { key: 'enableStreaming', label: 'Streaming', kind: 'tristate',
+  { key: 'enableStreaming', label: 'Streaming', kind: 'checkbox', defaultOn: false,
     section: 'Cache and memory', runtimes: ['simple-rag'], hint: 'Answers sent as they are written, over the WebSocket API. Only when Human review or LLM judge is off' },
 
   // Cost

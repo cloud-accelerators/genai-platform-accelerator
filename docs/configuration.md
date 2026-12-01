@@ -529,9 +529,7 @@ Streaming needs a WebSocket connection, so it only happens when the deployment h
 
 **An answer that could be sent for human review is never streamed.** Once text has been streamed, it can't be taken back. So when the judge (`enableLlmJudge`) and human review (`enableHitlEscalation`) are both on for the use case, nothing is sent until the judge has scored the whole answer. If it passes, the whole answer is sent over the WebSocket. If not, only the review message is sent. Both are on by default. **To stream a use case's answers, set its own `enableStreaming` to `true`, and turn off its human review or its judge.** Low-scoring answers then go to users, not reviewers, and if the judge is off, answers aren't scored at all. The guardrail still checks them.
 
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `enableStreaming` | boolean | `true` | Global → per-use-case | Stream Bedrock tokens via WebSocket as they are generated (`simple-rag` only). **The deployment's value isn't applied yet:** streaming is off unless the use case sets its own `enableStreaming` to `true`. Has no effect while the judge and human review are both on, as explained above |
+**Streaming has no deployment setting.** Each use case chooses, and it's off unless the use case sets `enableStreaming` to `true`: in its registry entry ([API reference](api-reference.md)), in the admin console, or with the `SimpleRagUseCase` construct ([props](guides/building-use-cases.md#simpleragusecase)).
 
 ---
 

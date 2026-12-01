@@ -232,13 +232,6 @@ export interface AcceleratorConfig {
    * off turns it off for every use case. Can be changed in AppConfig without a deploy.
    */
   enableHitlEscalation: boolean;
-  /**
-   * Stream Bedrock tokens over WebSocket as they are generated (simple-rag only).
-   * Not applied yet: streaming is off unless a use case sets its own
-   * `enableStreaming` to `true`. Has no effect while the judge and human review
-   * are both on, so an answer that could be sent for review is never streamed.
-   */
-  enableStreaming: boolean;
   /** Keep multi-turn session history in DynamoDB. */
   enableConversationMemory: boolean;
   /** Maximum turns kept per session before the oldest are pruned. */
@@ -529,6 +522,9 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
 
 /** Settings that were removed, and what replaced each. A dot goes into a section, such as `guardrail`. */
 const REMOVED_SETTINGS: Record<string, string> = {
+  enableStreaming: "it had no effect, and streaming is now each use case's own choice, off unless it's turned on. " +
+    "Delete the setting. To stream a simple-rag use case's answers, set enableStreaming on the use case " +
+    "(docs/configuration.md#streaming)",
   "guardrail.enableGrounding": "the guardrail's grounding check never ran, and a trial of it didn't pass " +
     "(docs/architecture/adr/ADR-026-no-guardrail-grounding-check.md). Delete the setting: the LLM judge " +
     "checks answers against their sources, in its default grounded mode",

@@ -89,6 +89,29 @@ describe('use case constructs: human review', () => {
   });
 });
 
+describe('SimpleRagUseCase: streaming', () => {
+  const record = (props: { enableStreaming?: boolean }): string => {
+    const stack = new cdk.Stack(createTestApp(), 'TestStreaming', { env: TEST_ENV });
+    new SimpleRagUseCase(stack, 'Rag', {
+      useCaseId: 'rag-test', displayName: 'Rag', description: 'd', allowedGroups: ['*'],
+      registryTable: new dynamodb.Table(stack, 'Registry', {
+        partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+      }),
+      knowledgeBucket: new s3.Bucket(stack, 'Knowledge'), ...props,
+    });
+    return records(Template.fromStack(stack))[0];
+  };
+
+  it('leaves the record as it was when enableStreaming is not set', () => {
+    expect(record({})).not.toContain('enableStreaming');
+  });
+
+  it.each([true, false])('puts enableStreaming: %s in the record', (enableStreaming) => {
+    expect(record({ enableStreaming })).toMatch(
+      new RegExp(`enableStreaming\\\\?":\\{\\\\?"BOOL\\\\?":${enableStreaming}`));
+  });
+});
+
 describe('MultiAgentPipeline: semantic cache', () => {
   const pipelineRecord = (enableSemanticCache?: boolean): string => {
     const app = createTestApp();

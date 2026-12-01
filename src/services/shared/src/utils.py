@@ -2698,7 +2698,6 @@ def deployment_defaults(global_flags: dict) -> dict:
         "similarityThreshold":      float(os.environ.get("SIMILARITY_THRESHOLD", "0.92")),
         "maxConversationTurns":     int(os.environ.get("MAX_CONVERSATION_TURNS", "20")),
         "enableConversationMemory": global_flags.get("enableConversationMemory", True),
-        "enableStreaming":          global_flags.get("enableStreaming", False),
         "guardrailId":              os.environ.get("GUARDRAIL_ID", ""),
         "promptVersion":            "1",
         "judgePromptVersion":       "1",
