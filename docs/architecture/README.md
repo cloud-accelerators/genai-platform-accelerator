@@ -29,13 +29,13 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 | **Throttling** | A busy moment fails requests | Throttled calls between the platform's own components are retried with exponential back-off and jitter, and only where a retry can't do the work twice ([Retries and back-off](data-flows.md#retries-and-back-off)) |
 | **Security** | Manually wired (if at all) | WAF, Cognito MFA, Bedrock Guardrails (PII redaction, topic deny, prompt injection, grounding), Comprehend pre-validation (language and PII), with Rekognition image moderation once requests can carry images |
 | **Audit trail** | None | Per-request DynamoDB audit record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
-| **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 hours by default (`hitlTimeoutHours`) to approve or correct; corrections re-indexed into the vector store |
-| **Retrieval quality** | Fixed chunking | Semantic sentence-boundary chunking; reviewers' corrections indexed back into the use case's knowledge |
+| **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 hours by default (`hitlTimeoutHours`) to approve or correct; they can add an approved answer to the use case's knowledge |
+| **Retrieval quality** | Fixed chunking | Semantic sentence-boundary chunking; approved answers that reviewers choose to add are searched along with the use case's documents |
 | **Model retirement** | A retired model fails every call, and nobody sees the notice | A daily check of every model in use, from the settings and the use cases, against Bedrock's lifecycle; email alerts from the day a model turns Legacy until it's replaced ([Retirement alerts](../runbooks/bedrock-model-access.md#retirement-alerts)) |
 | **Model quality over time** | No evaluation | Nightly [RAGAS](../runbooks/ragas-evaluation.md#what-ragas-is)-style evaluation: each `simple-rag` use case with a golden dataset is asked its questions through its own retrieval, prompt and models, and its answers scored, with CloudWatch alarms and email alerts when scores drop |
 | **Developer experience** | Write everything from scratch | All operations work via standard AWS CLI and CDK commands; optional Claude Code skills available for common tasks (`/add-use-case`, `/deploy`, `/debug-request`, `/troubleshoot-ingestion`) |
 
-The design choices reinforce each other: the judge drives HITL, which drives the feedback loop, which improves future retrieval quality. The semantic cache reduces latency *and* cost. Cost controls feed directly into the observability dashboards. Nothing is bolt-on — each layer was designed to compose with the others.
+The design choices reinforce each other: the judge drives HITL, which lets reviewers add approved answers for later questions to use. The semantic cache reduces latency *and* cost. Cost controls feed directly into the observability dashboards. Nothing is bolt-on — each layer was designed to compose with the others.
 
 ---
 

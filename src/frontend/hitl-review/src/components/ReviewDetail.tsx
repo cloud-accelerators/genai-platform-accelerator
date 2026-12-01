@@ -162,7 +162,8 @@ export default function ReviewDetail({ review, onBack, onSubmitted, showToast }:
                   </label>
                   <span className="label-hint">
                     Optional, only when approving. Uses the approved answer to help answer other
-                    users. Leave unticked for an answer that&apos;s only for this user.
+                    users. Saved as a source for this use case until removed. Leave unticked for an
+                    answer that&apos;s only for this user.
                   </span>
                 </div>
 

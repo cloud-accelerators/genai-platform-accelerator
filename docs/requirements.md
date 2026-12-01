@@ -38,7 +38,7 @@ The flows are drawn as sequence diagrams in [Request flows](architecture/request
 
 **FR-Flow4 — Ask an agent (async).** For `strands` and `pipeline`, the user gets `202` and a `requestId` at once, then polls `GET /query/{requestId}` or receives the result on their WebSocket connection.
 
-**FR-Flow5 — Human review.** An answer scored below the threshold is escalated: the user is told an expert will review it, and the reviewers are notified. A reviewer approves, optionally with a corrected answer, or rejects; an approved correction is indexed into the use case's knowledge. The user sees the decision in their conversation: the approved answer, or that it couldn't be confirmed, with the reviewer's notes.
+**FR-Flow5 — Human review.** An answer scored below the threshold is escalated: the user is told an expert will review it, and the reviewers are notified. A reviewer approves, optionally with a corrected answer, or rejects. They can also choose to add an approved answer to the use case's knowledge, with a general version of the question. The user sees the decision in their conversation: the approved answer, or that it couldn't be confirmed, with the reviewer's notes.
 
 **FR-Flow6 — Find and erase conversations.** A user lists their conversations with `GET /sessions`, reopens one with `GET /sessions/{sessionId}` to carry on, and deletes one with `DELETE /sessions/{sessionId}`.
 
@@ -98,7 +98,7 @@ Boundary rules:
 | Ask a question (sync) | Audit record written; without a `sessionId`, a new session record owned by the caller; conversation turn added; answer cached if it qualifies | Token usage counted against the budgets; metrics and traces emitted |
 | Ask a question (async) | Async result `RUNNING` → `COMPLETED`, `ESCALATED` or `FAILED` | The same as sync, run by the agent-execution workflow; the result is pushed to the caller's WebSocket connection if given |
 | Answer escalated | Review record `PENDING`; human review workflow waiting | Expert notification email |
-| Review approved | Review `RESOLVED`; workflow `SUCCEEDED`; the asker's conversation shows the approved answer | Correction saved and indexed into the use case's knowledge; outcome notification to subscribed users |
+| Review approved | Review `APPROVED`; workflow `SUCCEEDED`; the asker's conversation shows the approved answer | Outcome notification to subscribed users. If the reviewer chose to add the answer, it's saved and indexed into the use case's knowledge with its general question, and the review becomes `RESOLVED` |
 | Review rejected | Review `RESOLVED`; workflow `SUCCEEDED`; the asker's conversation says the answer couldn't be confirmed, with the reviewer's notes | Outcome notification; no correction |
 | Delete a session | The session's record and conversation turns, and the caller's AgentCore Memory events and extracted memories for it, deleted | Audit records and reviews of its answers stay ([what an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes)) |
 

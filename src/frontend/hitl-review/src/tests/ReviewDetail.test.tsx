@@ -120,6 +120,7 @@ describe('ReviewDetail', () => {
     renderReview();
     expect(screen.getByLabelText('Add to the knowledge base')).not.toBeChecked();
     expect(screen.queryByLabelText(/General Question/)).toBeNull();
+    expect(screen.getByText(/Saved as a source for this use case until removed/)).toBeInTheDocument();
   });
 
   it('needs a general question to add an answer, and never fills in the user’s', async () => {

@@ -66,6 +66,20 @@ curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
 
 Both actions send the Step Functions task token, which resumes the workflow and emails the original user if they're subscribed. The decision also shows in the user's conversation: the answer that waited for review becomes the approved answer, or says it couldn't be confirmed, with your notes, so write notes the user can read. If the conversation can't be updated (it expired or was erased), the decision still stands; `<appName>-hitl-review-api` logs `review_not_shown_in_conversation` only for an error.
 
+### When to add an answer to the knowledge base
+
+A reviewed answer is searched along with the documents, and doesn't take priority over them ([how it's used](../api-reference.md#how-an-added-answer-is-used)).
+
+| The answer | What to do |
+|---|---|
+| Is correct, useful to other people and contains nothing personal, and the documents don't cover it | Add it |
+| Is only for the person who asked, such as how much leave they have left | Approve it without adding it |
+| Is about a lasting change, or something an official document should say | Approve it without adding it, and update the document |
+| Is already in the documents, but wasn't found or was used wrongly | Approve it without adding it. Find out why, such as a document that wasn't indexed ([Document Ingestion Failures](document-ingestion-failures.md)) |
+| Is a pipeline's | Approve it without adding it: none of the pipeline's steps search the index it would go into |
+
+**Reviewed answers don't go out of date on their own.** When a policy changes, or the documents start to cover a topic, an administrator should remove the reviewed answers they replace: use **Remove** on the use case's Documents page, or `DELETE /registry/{useCaseId}/corrections/{reviewId}`. Then clear any cached answers that used them ([Semantic Cache Invalidation](semantic-cache-invalidation.md)), or wait for them to expire. If reviewers keep adding answers on one topic, update the documents.
+
 ---
 
 ## What happens at the 24-hour timeout
@@ -76,7 +90,7 @@ The review step waits up to `hitlTimeoutHours` (default 24). If no decision is s
 - The review stays `PENDING` in `<appName>-hitl-queue`, and can still be decided. The admin console marks it **Window passed** in the queue, and says so above the decision
 - The original user is **not emailed**; their conversation shows the answer as still in review
 
-A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED`, an approved correction feeds the knowledge base, and the user's conversation shows it. The API's response says `"userNotified": false`, and `<appName>-hitl-review-api` logs `hitl_review_window_expired`.
+A decision made after the window still counts: the review is marked `APPROVED` or `REJECTED`, an approved answer can still be added to the knowledge base, and the user's conversation shows the decision. The API's response says `"userNotified": false`, and `<appName>-hitl-review-api` logs `hitl_review_window_expired`.
 
 A decision made in the first seconds after an escalation, before the workflow has saved its task token, gets `409` ("isn't ready for a decision yet") and the review stays `PENDING`; try again.
 

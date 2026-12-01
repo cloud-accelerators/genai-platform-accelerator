@@ -90,7 +90,7 @@ Its title is HITL and Admin Portal. It shows its two tabs by your Cognito groups
 ### Reviews, for reviewers and administrators
 
 - **The queue** lists the answers waiting for human review (`GET /hitl`), the newest 50, and says so when there are that many.
-- **A review** shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes. **Add to the knowledge base** is off by default. It adds the approved answer to the use case's knowledge through the feedback loop, with a general question the reviewer writes ([what's checked](../api-reference.md#adding-an-answer-to-the-knowledge-base)). Expert emails link straight to a review when `hitlReviewUrl` points at the console.
+- **A review** shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes. **Add to the knowledge base** is off by default. It adds the approved answer to the use case's knowledge through the feedback loop, with a general question the reviewer writes ([what's checked](../api-reference.md#adding-an-answer-to-the-knowledge-base) and [how it's used](../api-reference.md#how-an-added-answer-is-used)). Expert emails link straight to a review when `hitlReviewUrl` points at the console.
 - **Your own questions** are marked **Your question** and open without the decision buttons: no one can decide a review of their own question.
 - **A review waiting longer than `hitlTimeoutHours`** is marked **Window passed**. It can still be decided, but the user won't be told.
 
@@ -114,7 +114,7 @@ Its title is HITL and Admin Portal. It shows its two tabs by your Cognito groups
 - The list shows each file's name, whether it's indexed (Waiting, Indexing, Indexed or Failed, with the reason), how many passages it gave and when it was uploaded. It refreshes itself while anything is being indexed.
 - **Upload** sends one or more files straight to S3, offering only the types the use case's vector store reads ([document types](building-use-cases.md#document-types)), and asks before replacing a document of the same name. **Delete** removes one after asking.
 - A use case that shares its index with others has a **Shared index** tag next to its name (hover for the index and the other use cases that search it), and a note saying their documents can answer its questions too.
-- **Reviewed answers** (`/registry/{useCaseId}/corrections`) lists the answers reviewers approved for the use case, and **Remove** stops one being used.
+- **Reviewed answers** (`/registry/{useCaseId}/corrections`) lists the approved answers that reviewers added for the use case, and **Remove** stops one being used. Remove an answer once it's out of date, because that doesn't happen automatically.
 - **Golden dataset** (`/registry/{useCaseId}/golden-dataset`), for a `simple-rag` use case, shows the questions the nightly evaluation asks, who uploaded them and when, and the last evaluation's scores against their alarm thresholds. **Upload dataset** checks a `.jsonl` file and lists any problems by line, keeping the old dataset; **Run evaluation now** starts an evaluation in the background, and **Download** and **Delete dataset** do what they say.
 
 **Deregistering and deleting:**

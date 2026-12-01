@@ -2,7 +2,7 @@
 
 ## What this is
 
-The feedback loop indexes human-reviewed corrections into the vector store (OpenSearch Serverless or S3 Vectors, per `vectorStoreBackend`), so future queries benefit from the corrected answer. The flow is:
+The feedback loop indexes the approved answers that reviewers choose to add into the vector store (OpenSearch Serverless or S3 Vectors, per `vectorStoreBackend`), so later questions can use them ([how they're used](../api-reference.md#how-an-added-answer-is-used)). These runbook steps call them corrections, like the files they're saved in, even when the reviewer approved the draft unchanged. The flow is:
 
 1. A HITL reviewer approves a review via `PUT /hitl/{reviewId}` (`hitl-review-api`), with a general version of the question as `knowledgeQuestion`. **Without it, nothing is added: the steps below don't happen, and the review stays `APPROVED`.** The HITL record is set to `APPROVED`
 2. `hitl-review-api` writes the general question, the approved answer, its sources, and the review and use case IDs to `s3://<appName>-feedback-{account}-{region}/corrections/{reviewId}.json`

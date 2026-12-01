@@ -12,7 +12,7 @@ The cache is permanent — there is no TTL. A cached answer remains until explic
 
 - After uploading new or corrected documents to the knowledge base
 - After updating a use case system prompt
-- After a HITL correction has been approved (the corrected answer is indexed in the vector store but the old cached answer may still be served)
+- After a reviewed answer is added to or removed from the knowledge base (an older cached answer may still be served)
 - After changing `embeddingModelId` (all cache entries become invalid — their embeddings are incompatible with new query embeddings)
 
 ---
