@@ -5,12 +5,13 @@ import { AcceleratorConfig } from '../lib/config';
 import { mockConfig } from './fixtures/mock-config';
 import { createTestApp } from './fixtures/stack-builder';
 
-function buildStack(configOverrides: Partial<AcceleratorConfig> = {}): Template {
+function buildStack(configOverrides: Partial<AcceleratorConfig> = {}, wafThreatRules = false): Template {
   const app = createTestApp();
   const stack = new AcceleratorSecurityStack(app, 'TestSecurity', {
     config: { ...mockConfig, ...configOverrides },
     tags: { Environment: 'test', Owner: 'test' },
     foundationOutputs: {} as unknown as FoundationOutputs,
+    wafThreatRules,
   });
   return Template.fromStack(stack);
 }
@@ -145,6 +146,23 @@ describe('AcceleratorSecurityStack', () => {
           }) },
         })]),
       });
+    });
+
+    it('adds the known bad inputs and IP reputation groups only when asked, with AWS\'s own actions', () => {
+      const rules = (t: Template) =>
+        Object.values(t.findResources('AWS::WAFv2::WebACL'))[0].Properties.Rules as any[];
+      const groups = ['AWSManagedRulesKnownBadInputsRuleSet', 'AWSManagedRulesAmazonIpReputationList'];
+      expect(rules(template).filter(r => groups.includes(r.Name))).toEqual([]);
+
+      // With Bot Control too: every rule's priority must be different
+      const all = rules(buildStack({ enableBotControl: true }, true));
+      const added = all.filter(r => groups.includes(r.Name));
+      expect(added.map(r => r.Name)).toEqual(groups);
+      for (const rule of added) {
+        expect(rule.OverrideAction).toEqual({ None: {} });
+        expect(rule.Statement).toEqual({ ManagedRuleGroupStatement: { VendorName: 'AWS', Name: rule.Name } });
+      }
+      expect(new Set(all.map(r => r.Priority)).size).toBe(all.length);
     });
 
     it('common rule set is a managed AWS rule group', () => {

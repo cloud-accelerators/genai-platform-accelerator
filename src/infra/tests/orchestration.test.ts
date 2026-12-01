@@ -51,9 +51,6 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
     knowledgeBucket: s3.Bucket.fromBucketName(
       foundationHelper, 'KB', 'accelerator-knowledge-test',
     ) as unknown as s3.Bucket,
-    auditBucket: s3.Bucket.fromBucketName(
-      foundationHelper, 'AB', 'accelerator-audit-test',
-    ) as unknown as s3.Bucket,
     feedbackBucket: s3.Bucket.fromBucketName(
       foundationHelper, 'FB', 'accelerator-feedback-test',
     ) as unknown as s3.Bucket,
@@ -121,14 +118,11 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
     handler: 'index.handler',
     code:    lambda.Code.fromInline('def handler(e, c): pass'),
   });
-  const mockHitlQueue = new sqs.Queue(knowledgeHelperStack, 'HitlQueue');
   const ko: KnowledgeOutputs = {
     qualityExceptionFn: mockQualityFn,
-    hitlQueue:          mockHitlQueue,
     inboundRagFn:       {} as any,
     llmJudgeFn:         {} as any,
     feedbackLoopFn:     {} as any,
-    deadLetterQueue:    {} as any,
   };
 
   // serviceNetwork "public": Foundation creates no VPC or security group
@@ -934,6 +928,30 @@ describe('AcceleratorOrchestrationStack', () => {
         StageName: 'live',
         AutoDeploy: true,
       });
+    });
+
+    it('logs who connects, but never the query string, which holds the token', () => {
+      template.hasResourceProperties('AWS::Logs::LogGroup', {
+        LogGroupName: '/accelerator/ws-access',
+        RetentionInDays: 365,
+      });
+      const [stage] = Object.values(template.findResources('AWS::ApiGatewayV2::Stage')) as any[];
+      expect(JSON.stringify(stage.Properties.AccessLogSettings.DestinationArn)).toContain('WebSocketAccessLogs');
+      // Exactly these fields: a new one must be checked for the token before it's added
+      expect(JSON.parse(stage.Properties.AccessLogSettings.Format)).toEqual({
+        requestId: '$context.requestId',
+        extendedRequestId: '$context.extendedRequestId',
+        ip: '$context.identity.sourceIp',
+        requestTime: '$context.requestTime',
+        eventType: '$context.eventType',
+        routeKey: '$context.routeKey',
+        status: '$context.status',
+        connectionId: '$context.connectionId',
+        error: '$context.error.message',
+      });
+      // Execution logs could include the query string
+      expect(stage.Properties.DefaultRouteSettings?.LoggingLevel).toBeUndefined();
+      expect(stage.Properties.DefaultRouteSettings?.DataTraceEnabled).toBeUndefined();
     });
 
     it('requires a sign-in on $connect: the Cognito token from the token query parameter', () => {

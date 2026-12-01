@@ -8,7 +8,7 @@ account:
     pytest src/tests/load --env dev -v -rs -m costly
 
 The fixtures here find the deployment from its config and stack outputs, refuse
-to run while any stack is deploying (or against prod without --allow-prod),
+to run while any stack is deploying (or against a production deployment without --allow-prod),
 sign in the test users, register the test use cases and upload the test
 documents. When the tests finish, everything the test use cases left behind is
 deleted, unless you pass --keep. With the UseCases stack deployed, they wait
@@ -37,7 +37,7 @@ from botocore.exceptions import ClientError
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src" / "scripts"))
-from accelerator_config import ConfigError, load_config  # noqa: E402
+from accelerator_config import ConfigError, is_production, load_config  # noqa: E402
 from clean_up_system_test import SYSTEM_TEST_USER, SystemTestCleanUp  # noqa: E402
 from get_test_token import get_id_token  # noqa: E402
 from resource_names import ResourceNames, stack_name  # noqa: E402
@@ -63,7 +63,7 @@ BUDGET_REPORT = pytest.StashKey[tuple[int, int, int]]()
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--env", help="the environment to test, as in src/infra/config/env.<env>.json")
-    parser.addoption("--allow-prod", action="store_true", help="allow running against prod")
+    parser.addoption("--allow-prod", action="store_true", help="allow running against a deployment whose deploymentType isn't dev")
     parser.addoption("--keep", action="store_true",
                      help="keep the test use cases and what they left behind, to look at a failed run")
 
@@ -94,12 +94,13 @@ def deployment(request: pytest.FixtureRequest) -> Deployment:
     env = request.config.getoption("--env")
     if not env:
         pytest.exit("Pass the environment to test, e.g. --env dev", returncode=4)
-    if env == "prod" and not request.config.getoption("--allow-prod"):
-        pytest.exit("Refusing to run against prod without --allow-prod", returncode=4)
     try:
         config = load_config(env)
     except ConfigError as exc:
         pytest.exit(str(exc), returncode=4)
+    if is_production(config) and not request.config.getoption("--allow-prod"):
+        pytest.exit('Refusing to run without --allow-prod: deploymentType isn\'t "dev" in '
+                    f"env.{env}.json, so this counts as production", returncode=4)
     session = boto3.Session(region_name=config["region"])
     account = session.client("sts").get_caller_identity()["Account"]
     cfn = session.client("cloudformation")

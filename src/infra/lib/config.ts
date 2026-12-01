@@ -81,6 +81,12 @@ export interface AcceleratorConfig {
    * from your AWS setup (see {@link resolveRegion}), which `loadConfig` fills in.
    */
   region: string;
+  /**
+   * Which rules the deployment gets: `dev`, or the stricter `prod`. Any other
+   * value is refused. Default `prod`. The environment name (`--context env=`)
+   * never decides this, so a test environment that mirrors production sets `prod`.
+   */
+  deploymentType?: "dev" | "prod";
   /** Resource tags applied to all stacks. `Environment` is added automatically, and `Project` defaults to `appName`. */
   tags: Record<string, string>;
   /**
@@ -353,6 +359,11 @@ export interface AcceleratorConfig {
    * clients aren't blocked.
    */
   enableBotControl?: boolean;
+  /**
+   * Add AWS's known bad inputs and IP reputation rule groups to the WAF ACL.
+   * Default: on with `deploymentType` `prod`, where it can't be turned off, and off with `dev`.
+   */
+  enableWafThreatRules?: boolean;
   /** ACM certificate ARN for the internal ALB HTTPS listener (required when networkMode=private-alb-waf). */
   albCertificateArn?: string;
 
@@ -445,7 +456,8 @@ export interface AcceleratorConfig {
   managedAgentRuntime?: boolean;
   /**
    * Answer questions that name no use case with the built-in default one, which
-   * every signed-in caller may ask. Default: off in `prod`, on in other environments.
+   * every signed-in caller may ask. Default: off with
+   * `deploymentType` `prod`, on with `dev`.
    */
   enableDefaultUseCase?: boolean;
   /**
@@ -490,6 +502,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
   config.region = resolveRegion(config.region, fromAwsSetup);
   checkNoQuotedBooleans(config);
+  isProduction(config);
   checkGatewaySettings(config);
   managedAgentSettings(config);
   checkAccessSettings(config);
@@ -988,18 +1001,48 @@ export function judgeFallbackModelId(
   return config.judgeFallbackModelId ?? config.bedrockModelId;
 }
 
-/** Whether `env` (`--context env=`) is the production environment, where stricter defaults apply. */
-export function isProduction(env: string): boolean {
-  return env === "prod";
+/**
+ * Whether the deployment gets the production rules: unless `deploymentType` is
+ * `dev`. Throws if it's set to anything but `dev` or `prod`. The environment
+ * name plays no part, so one called `live` can't get dev's rules by mistake.
+ */
+export function isProduction(config: Pick<AcceleratorConfig, "deploymentType">): boolean {
+  const type: unknown = config.deploymentType;
+  if (type !== undefined && type !== "dev" && type !== "prod") {
+    throw new Error(`deploymentType must be "dev" or "prod". Got ${JSON.stringify(type)}`);
+  }
+  return type !== "dev";
 }
 
 /** Whether questions that name no use case are answered; throws if the setting isn't true or false. */
-export function defaultUseCaseEnabled(config: Pick<AcceleratorConfig, "enableDefaultUseCase">, env: string): boolean {
+export function defaultUseCaseEnabled(
+  config: Pick<AcceleratorConfig, "enableDefaultUseCase" | "deploymentType">,
+): boolean {
+  const production = isProduction(config);
   const setting: unknown = config.enableDefaultUseCase;
   if (setting !== undefined && typeof setting !== "boolean") {
     throw new Error(`enableDefaultUseCase must be true or false. Got ${JSON.stringify(setting)}`);
   }
-  return setting ?? !isProduction(env);
+  return setting ?? !production;
+}
+
+/**
+ * Whether the WAF has the known bad inputs and IP reputation rule groups; throws
+ * if the setting isn't true or false, or turns them off in production.
+ */
+export function wafThreatRulesEnabled(
+  config: Pick<AcceleratorConfig, "enableWafThreatRules" | "deploymentType">,
+): boolean {
+  const production = isProduction(config);
+  const setting: unknown = config.enableWafThreatRules;
+  if (setting !== undefined && typeof setting !== "boolean") {
+    throw new Error(`enableWafThreatRules must be true or false. Got ${JSON.stringify(setting)}`);
+  }
+  if (setting === false && production) {
+    throw new Error(
+      'enableWafThreatRules can\'t be false unless deploymentType is "dev": production needs these WAF rule groups');
+  }
+  return setting ?? production;
 }
 
 /** `appName` when it isn't set. */

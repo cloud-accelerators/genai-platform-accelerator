@@ -1,7 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as sqs from "aws-cdk-lib/aws-sqs";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
@@ -25,8 +24,6 @@ export interface KnowledgeOutputs {
   llmJudgeFn: lambda.Function;
   qualityExceptionFn: lambda.Function;
   feedbackLoopFn: lambda.Function;
-  hitlQueue: sqs.Queue;
-  deadLetterQueue: sqs.Queue;
 }
 
 interface Props extends cdk.StackProps {
@@ -55,7 +52,6 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
     EMBEDDING_MODEL_ID: config.embeddingModelId,
     KNOWLEDGE_BUCKET: outputs.knowledgeBucket.bucketName,
     FEEDBACK_BUCKET: outputs.feedbackBucket.bucketName,
-    AUDIT_BUCKET: outputs.auditBucket.bucketName,
     OPENSEARCH_ENDPOINT: outputs.openSearchCollectionEndpoint ?? "",
     CACHE_TABLE: outputs.cacheTable.tableName,
     METRICS_TABLE: outputs.metricsTable.tableName,
@@ -107,22 +103,6 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       POWERTOOLS_LAYER_ARN(this)
     );
 
-    // ── Dead-letter queue ───────────────────────────────────────────────────
-    const deadLetterQueue = new sqs.Queue(this, "DeadLetterQueue", {
-      queueName: names.name("dlq"),
-      retentionPeriod: cdk.Duration.days(14),
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
-    });
-
-    // ── HITL escalation queue ───────────────────────────────────────────────
-    const hitlQueue = new sqs.Queue(this, "HitlQueue", {
-      queueName: names.name("hitl"),
-      visibilityTimeout: cdk.Duration.seconds(300),
-      retentionPeriod: cdk.Duration.days(7),
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
-      deadLetterQueue: { queue: deadLetterQueue, maxReceiveCount: 3 },
-    });
-
     // ── Lambda: Inbound RAG ─────────────────────────────────────────────────
     const inboundRagFn = new AcceleratorFunction(this, "InboundRagFn", {
       ...lambdaDefaults,
@@ -158,14 +138,13 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       code: serviceCode("../services/llm-judge"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: { ...env, HITL_QUEUE_URL: hitlQueue.queueUrl },
+      environment: env,
       description: "Validates AI response against source documents using a second model",
     });
     fo.metricsTable.grantReadWriteData(llmJudgeFn);
     // invoke_model counts Bedrock failures in the cost-budgets table, and the
     // judge reads its model's count to check the circuit
     fo.costBudgetTable.grantReadWriteData(llmJudgeFn);
-    hitlQueue.grantSendMessages(llmJudgeFn);
     llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
@@ -247,10 +226,6 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       llmJudgeFn,
       qualityExceptionFn,
       feedbackLoopFn,
-      hitlQueue,
-      deadLetterQueue,
     };
-
-    new cdk.CfnOutput(this, "HitlQueueUrl", { value: hitlQueue.queueUrl, exportName: names.name("hitl-queue") });
   }
 }

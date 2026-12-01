@@ -44,7 +44,7 @@ src/
   infra/lib/stacks/       CDK stacks — read these to understand infrastructure
     foundation.ts         S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
     security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
-    knowledge.ts          RAG pipeline, LLM-as-Judge, HITL queue, feedback loop
+    knowledge.ts          RAG pipeline, LLM-as-Judge, quality exceptions, feedback loop
     orchestration.ts      REST API + routes, runtime router, 4 runtimes (incl. the managed-agent AgentCore Harness), registry, ingestion, eval
     observability.ts      CloudWatch dashboard (platform-health), alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
     use-cases.ts          Example use cases — at least one per runtime; skip or customise for prod

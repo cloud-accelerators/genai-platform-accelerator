@@ -43,13 +43,42 @@ describe('resource names follow appName', () => {
   });
 });
 
-describe('the default use case (enableDefaultUseCase)', () => {
-  it.each([['prod', 'false'], ['dev', 'true']])('in %s, is on: %s', (env, on) => {
-    const stacks = addAcceleratorStacks(createTestApp(), mockConfig, env, TEST_ENV);
-    Template.fromStack(stacks.orchestration).hasResourceProperties('AWS::Lambda::Function', {
-      FunctionName: Match.stringLikeRegexp('-runtime-router$'),
-      Environment: { Variables: Match.objectLike({ ENABLE_DEFAULT_USE_CASE: on }) },
-    });
+describe('the production rules (deploymentType)', () => {
+  const rules = (env: string, overrides: Partial<AcceleratorConfig>) => {
+    const stacks = addAcceleratorStacks(
+      createTestApp(), { ...mockConfig, deploymentType: undefined, ...overrides }, env, TEST_ENV);
+    const [router] = Object.values(Template.fromStack(stacks.orchestration).findResources('AWS::Lambda::Function', {
+      Properties: { FunctionName: 'accelerator-runtime-router' },
+    }));
+    const [acl] = Object.values(Template.fromStack(stacks.security).findResources('AWS::WAFv2::WebACL'));
+    const names = acl.Properties.Rules.map((r: { Name: string }) => r.Name);
+    return {
+      defaultUseCase: router.Properties.Environment.Variables.ENABLE_DEFAULT_USE_CASE,
+      knownBadInputs: names.includes('AWSManagedRulesKnownBadInputsRuleSet'),
+      ipReputation: names.includes('AWSManagedRulesAmazonIpReputationList'),
+    };
+  };
+  const DEV = { defaultUseCase: 'true', knownBadInputs: false, ipReputation: false };
+  const PROD = { defaultUseCase: 'false', knownBadInputs: true, ipReputation: true };
+
+  it.each<[string, AcceleratorConfig['deploymentType'], typeof DEV]>([
+    ['live', 'dev', DEV],
+    ['prod', 'dev', DEV],
+    ['dev', 'prod', PROD],
+    // A test environment that mirrors production
+    ['test', 'prod', PROD],
+    // Left out: the production rules, even in an environment named dev
+    ['dev', undefined, PROD],
+  ])('an environment named %s with deploymentType %s', (env, deploymentType, expected) => {
+    expect(rules(env, { deploymentType })).toEqual(expected);
+  });
+
+  it('refuses any other value', () => {
+    expect(() => rules('dev', { deploymentType: 'production' as 'prod' })).toThrow(/deploymentType must be "dev" or "prod"/);
+  });
+
+  it('refuses to turn the WAF rule groups off when deploymentType is missing, even in dev', () => {
+    expect(() => rules('dev', { enableWafThreatRules: false })).toThrow(/unless deploymentType is "dev"/);
   });
 });
 

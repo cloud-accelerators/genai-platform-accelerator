@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, evaluationThresholds, fallbackModelId, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, managedAgentSettings, resolveRegion, serviceNetwork, stackTags } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -50,16 +50,58 @@ describe('checkEmbeddingModel', () => {
   });
 });
 
+describe('isProduction', () => {
+  it('is false only when deploymentType is dev', () => {
+    expect(isProduction({ deploymentType: 'dev' })).toBe(false);
+    expect(isProduction({ deploymentType: 'prod' })).toBe(true);
+    expect(isProduction({})).toBe(true);
+  });
+
+  it.each(['production', 'test', 'Dev', '', null, true])('refuses %j, even with both settings it decides set', (value) => {
+    const deploymentType = value as unknown as 'dev';
+    const error = 'deploymentType must be "dev" or "prod"';
+    expect(() => isProduction({ deploymentType })).toThrow(error);
+    expect(() => defaultUseCaseEnabled({ deploymentType, enableDefaultUseCase: true })).toThrow(error);
+    expect(() => wafThreatRulesEnabled({ deploymentType, enableWafThreatRules: true })).toThrow(error);
+  });
+
+  it('is prod in the example config', () => {
+    expect(loadConfig('example', 'eu-west-1').deploymentType).toBe('prod');
+  });
+});
+
 describe('defaultUseCaseEnabled', () => {
-  it('is off in prod and on elsewhere, unless the setting says otherwise', () => {
-    expect(defaultUseCaseEnabled({}, 'prod')).toBe(false);
-    expect(defaultUseCaseEnabled({}, 'dev')).toBe(true);
-    expect(defaultUseCaseEnabled({ enableDefaultUseCase: true }, 'prod')).toBe(true);
-    expect(defaultUseCaseEnabled({ enableDefaultUseCase: false }, 'dev')).toBe(false);
+  it('is off in production and on in dev, unless the setting says otherwise', () => {
+    expect(defaultUseCaseEnabled({ deploymentType: 'prod' })).toBe(false);
+    expect(defaultUseCaseEnabled({})).toBe(false);
+    expect(defaultUseCaseEnabled({ deploymentType: 'dev' })).toBe(true);
+    expect(defaultUseCaseEnabled({ deploymentType: 'prod', enableDefaultUseCase: true })).toBe(true);
+    expect(defaultUseCaseEnabled({ deploymentType: 'dev', enableDefaultUseCase: false })).toBe(false);
   });
 
   it('refuses a value that is neither true nor false', () => {
-    expect(() => defaultUseCaseEnabled({ enableDefaultUseCase: 'false' as unknown as boolean }, 'prod')).toThrow('true or false');
+    expect(() => defaultUseCaseEnabled({ enableDefaultUseCase: 'false' as unknown as boolean })).toThrow('true or false');
+  });
+});
+
+describe('wafThreatRulesEnabled', () => {
+  it('is always on in production, and off in dev unless turned on', () => {
+    expect(wafThreatRulesEnabled({ deploymentType: 'prod' })).toBe(true);
+    expect(wafThreatRulesEnabled({})).toBe(true);
+    expect(wafThreatRulesEnabled({ deploymentType: 'prod', enableWafThreatRules: true })).toBe(true);
+    expect(wafThreatRulesEnabled({ deploymentType: 'dev' })).toBe(false);
+    expect(wafThreatRulesEnabled({ deploymentType: 'dev', enableWafThreatRules: true })).toBe(true);
+    expect(wafThreatRulesEnabled({ deploymentType: 'dev', enableWafThreatRules: false })).toBe(false);
+  });
+
+  it.each(['prod', undefined] as const)('refuses false with deploymentType %s', (deploymentType) => {
+    expect(() => wafThreatRulesEnabled({ deploymentType, enableWafThreatRules: false }))
+      .toThrow('unless deploymentType is "dev"');
+  });
+
+  it('refuses a value that is neither true nor false', () => {
+    expect(() => wafThreatRulesEnabled({ deploymentType: 'dev', enableWafThreatRules: 'true' as unknown as boolean }))
+      .toThrow('true or false');
   });
 });
 

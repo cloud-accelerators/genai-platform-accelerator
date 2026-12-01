@@ -1,5 +1,5 @@
 import * as cdk from "aws-cdk-lib";
-import { AcceleratorConfig, defaultUseCaseEnabled, stackTags } from "./config";
+import { AcceleratorConfig, defaultUseCaseEnabled, stackTags, wafThreatRulesEnabled } from "./config";
 import { LogGroupRemovalPolicy } from "./log-group-removal";
 import { resourceNames } from "./names";
 import { AcceleratorExampleFrontendsStack } from "./stacks/example-frontends";
@@ -24,7 +24,7 @@ export interface AcceleratorStacks {
   security: AcceleratorSecurityStack;
   /** The example UIs' Cognito app client; only in the cognito auth mode, whose user pool it's on. */
   exampleFrontends?: AcceleratorExampleFrontendsStack;
-  /** Retrieval, LLM-as-Judge, the HITL queue and the feedback loop. */
+  /** Retrieval, LLM-as-Judge, quality exceptions and the feedback loop. */
   knowledge: AcceleratorKnowledgeStack;
   /** The API, router, runtimes, registry, ingestion and Step Functions. */
   orchestration: AcceleratorOrchestrationStack;
@@ -75,6 +75,7 @@ export function addAcceleratorStacks(
     config,
     tags,
     foundationOutputs: foundation.outputs,
+    wafThreatRules: wafThreatRulesEnabled(config),
   });
   security.addStackDependency(foundation);
 
@@ -110,7 +111,7 @@ export function addAcceleratorStacks(
     foundationOutputs: foundation.outputs,
     securityOutputs: security.outputs,
     knowledgeOutputs: knowledge.outputs,
-    defaultUseCaseEnabled: defaultUseCaseEnabled(config, env),
+    defaultUseCaseEnabled: defaultUseCaseEnabled(config),
   });
   orchestration.addStackDependency(knowledge);
 

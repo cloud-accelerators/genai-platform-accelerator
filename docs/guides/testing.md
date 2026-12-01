@@ -76,7 +76,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 #### `api/`
 
 - Sign-in and its refusals (no token, a tampered token, an unknown use case)
-- The WebSocket API refusing a connection without a sign-in, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection
+- The WebSocket API refusing a connection without a sign-in, logging a refused one without its token, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection
 - Each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case
 - Erasing a session deleting its conversation turns and AgentCore Memory events
 - Only the caller who asked being able to read an async answer
@@ -134,10 +134,10 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 #### `network/`
 
 - Where the Lambdas run, which VPC endpoints exist and the networks of the AgentCore Runtime and the managed-agent harness, against `serviceNetwork` and `agentcoreInVpc`
-- The API type, WebSocket API and WAF against `networkMode`
+- The API type, WebSocket API and WAF against `networkMode`, and the WAF's rule groups against `enableWafThreatRules`
 - Security groups left behind by a teardown, skipped while AgentCore still holds them
 
-Run it on its own after changing `serviceNetwork`, `agentcoreInVpc` or `networkMode`, and after a teardown.
+Run it on its own after changing `serviceNetwork`, `agentcoreInVpc`, `networkMode` or `enableWafThreatRules`, and after a teardown.
 
 #### `use_cases/`
 
@@ -185,7 +185,7 @@ pytest src/tests/system/network --env ${ENV} -v -rs
 
 ### Before they run
 
-- **They refuse** to run while any stack is deploying, or against `prod` unless you add `--allow-prod`.
+- **They refuse** to run while any stack is deploying, or against a deployment whose `deploymentType` isn't `"dev"` unless you add `--allow-prod`. That includes a test environment that mirrors production.
 - **Tests that call the API sign in as the test user**, `system-test@example.com`, which is in the first `adminGroups` group so it can register the test use cases. Two more users check the roles: `system-test-reviewer@example.com`, in the first `reviewerGroups` group, decides the test reviews, because no one may decide a review of their own question; `system-test-member@example.com`, in no group, checks what ordinary users are refused. `system-test-frontends@example.com`, also in no group, signs in through the ExampleFrontends stack's app client instead of the platform's. Each is created on first use, with a shared password and its own MFA secret kept in `~/.accelerator` (`system-test-password`, `system-test-totp`, `system-test-reviewer-totp`, `system-test-member-totp`, `system-test-frontends-totp`), so later runs sign in without setting up MFA again. To use the test user from the command line, see [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 - **They check the test user's token budget.** See below.
 

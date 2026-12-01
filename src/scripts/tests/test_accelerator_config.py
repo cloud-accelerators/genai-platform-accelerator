@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import accelerator_config  # noqa: E402
-from accelerator_config import ConfigError, load_config, shell_variables  # noqa: E402
+from accelerator_config import ConfigError, is_production, load_config, shell_variables  # noqa: E402
 
 
 @pytest.fixture
@@ -73,6 +73,16 @@ def test_fails_clearly_with_no_config_file(aws_setup, config_dir):
 def test_example_config_leaves_region_to_aws_setup(aws_setup):
     aws_setup.region_name = "eu-central-1"
     assert load_config("example")["region"] == "eu-central-1"
+
+
+@pytest.mark.parametrize("config, production", [
+    ({"deploymentType": "dev"}, False),
+    ({"deploymentType": "prod"}, True),
+    ({}, True),
+    ({"deploymentType": "Dev"}, True),
+])
+def test_only_deployment_type_dev_is_not_production(config, production):
+    assert is_production(config) is production
 
 
 def test_shell_variables_use_the_default_names():
