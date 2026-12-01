@@ -36,7 +36,7 @@ An answer from the semantic cache skips the model, the judge and Guardrails, so 
 | Amazon Bedrock (Claude Haiku — judge) | $1–15 | One judge call per answer |
 | S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
 | DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
-| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add ~$2 for the known bad inputs and IP reputation rule groups (`enableWafThreatRules`, always on in `prod`), and ~$10 if you turn on Bot Control (`enableBotControl`). AWS has announced new WAF pricing from 01-02-2027, which no longer charges for each web ACL, rule or rule group: check the AWS WAF pricing page |
+| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add $1 each (checked 01-12-2026) for the known bad inputs and IP reputation rule groups (`enableWafThreatRules`, always on in `prod`), and ~$10 if you turn on Bot Control (`enableBotControl`). From 01-02-2027, [AWS's new WAF pricing](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-waf-introduces-simplified-pricing/) includes both groups but changes other WAF charges too, so check the price again |
 | VPC interface endpoints | $0 or ~$44 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
 | Bedrock Guardrails + Comprehend pre-validation | $1–10 | |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
