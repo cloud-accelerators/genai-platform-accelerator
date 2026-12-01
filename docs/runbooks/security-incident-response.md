@@ -137,13 +137,13 @@ If the blocked traffic is legitimate (e.g. a batch integration), temporarily rai
 
 ## Suspected prompt injection
 
-**Signs:** responses contain instructions that appear to come from injected content rather than the knowledge base; guardrail `content_filtered` events spike.
+**Signs:** responses contain instructions that appear to come from injected content rather than the knowledge base; the `GuardrailIntervened` metric rises. It counts every guardrail policy, not only prompt attacks.
 
-**1. Check guardrail logs for prompt injection blocks:**
+**1. Find requests the guardrail blocked.** The entries don't say which policy blocked them, so look up each `request_id` in the audit log. The router logs blocks for `simple-rag`. For `strands`, `pipeline` and `managed-agent`, run the command again with `${APP}-async-postprocessor` in place of `${APP}-runtime-router`. An attack the guardrail missed isn't in these logs:
 ```bash
 aws logs filter-log-events \
   --log-group-name /aws/lambda/${APP}-runtime-router \
-  --filter-pattern "prompt_attack" \
+  --filter-pattern "guardrail_intervened" \
   --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
@@ -154,7 +154,9 @@ aws logs filter-log-events \
 - Delete the affected use case's index in its vector store (S3 Vectors or OpenSearch Serverless), which ingestion re-creates; for a Knowledge Base use case, start a sync after removing the document
 - Re-ingest clean documents
 
-**4. Tighten guardrails** if injection attempts are ongoing — ensure `enableGrounding: true` in guardrail config, which provides some protection against instruction injection via retrieved context.
+**4. If attempts continue, don't rely on the guardrail alone.** Its prompt-attack filter is already at its highest strength, but it checks users' messages, not retrieved documents. No guardrail setting protects against instructions hidden in a document.
+- **In users' messages:** disable the accounts involved ([managing users](managing-users.md))
+- **In a document:** deregister the affected use case until its documents are clean (step 3), and check who uploaded them. Anyone in an administrator group can upload documents, and so can anyone with write access to the knowledge bucket
 
 ---
 

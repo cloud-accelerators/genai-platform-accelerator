@@ -556,13 +556,12 @@ Daily token budgets at global, per-user, and per-use-case level. A day is a UTC 
 
 ## Guardrails
 
-Topic restrictions, competitor blocking, and PII handling applied to every Bedrock inference call via a managed Bedrock Guardrail resource provisioned by CDK.
+Topic restrictions, competitor blocking, and PII handling applied to every Bedrock inference call via a managed Bedrock Guardrail resource provisioned by CDK. The guardrail doesn't check answers against their sources ([ADR-026](architecture/adr/ADR-026-no-guardrail-grounding-check.md)): the LLM judge does, when it's on in its default `grounded` mode.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `guardrail.deniedTopics` | string[] | `[]` | Global | Topics the model will refuse to discuss |
 | `guardrail.competitorNames` | string[] | `[]` | Global | Competitor names the model will not promote |
-| `guardrail.enableGrounding` | boolean | `true` | Global | Adds Bedrock's contextual grounding and relevance filters (threshold 0.75) to the guardrail. **These filters don't currently check any runtime's answers:** Bedrock only runs them when the request labels the documents as `grounding_source` and the question as `query`, and content labelled only that way isn't checked for PII. No runtime uses these labels. `simple-rag` and `strands` label only what the user typed, as guarded content, so PII in their messages is anonymised. `managed-agent` checks its answers separately, without the passages. When the LLM judge is on in `grounded` mode, it checks answers against their sources instead |
 | `guardrail.piiTypesToBlock` | string[] | see `env.example.json` | Global | Bedrock Guardrails PII types that block the request entirely (e.g. `US_SOCIAL_SECURITY_NUMBER`, `CREDIT_DEBIT_CARD_NUMBER`) |
 | `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types anonymised in user questions before they reach the model (e.g. `EMAIL`, `NAME`). `simple-rag` sends everything the user typed, earlier messages included, as guarded content, and the retrieved documents and its earlier answers as plain text, so only the user's messages are checked as input. Answers aren't changed: they're drawn from your own documents, and masking names or places there corrupts them. `ADDRESS` isn't in the default list because it also matches place names: "What is the hotel cap in London?" reaches the model as "…in {ADDRESS}?". Add it only for use cases where users would type real postal addresses |
 | *(use case field)* `guardrailId` | string | — | Per-use-case | Override the global Bedrock guardrail for this use case, in every runtime. Any guardrail in the deployment's account and Region; its `DRAFT` version is used |

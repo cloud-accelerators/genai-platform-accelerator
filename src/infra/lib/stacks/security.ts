@@ -257,12 +257,7 @@ export class AcceleratorSecurityStack extends cdk.Stack {
             })),
           ],
         },
-        ContextualGroundingPolicyConfig: props.config.guardrail.enableGrounding ? {
-          FiltersConfig: [
-            { Type: "GROUNDING",       Threshold: 0.75 },
-            { Type: "RELEVANCE",       Threshold: 0.75 },
-          ],
-        } : undefined,
+        // No grounding check: in a trial it blocked a correct answer, and it fails on long text (ADR-026)
       },
     });
 

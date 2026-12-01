@@ -139,6 +139,15 @@ describe('checkRemovedSettings', () => {
       .toThrow(/frontendUrls was removed.*app client.*ExampleFrontends/);
   });
 
+  it.each([true, false, null])('refuses guardrail.enableGrounding: %s, though it is inside a section', (value) => {
+    expect(() => checkRemovedSettings({ guardrail: { deniedTopics: [], enableGrounding: value } }))
+      .toThrow(/guardrail\.enableGrounding was removed.*ADR-026.*Delete the setting/);
+  });
+
+  it.each([{}, null, 'text'])('copes with a guardrail section of %j', (guardrail) => {
+    expect(() => checkRemovedSettings({ guardrail })).not.toThrow();
+  });
+
   it('accepts a config without removed settings', () => {
     expect(() => checkRemovedSettings({ evaluationMode: 'ragas' })).not.toThrow();
   });
@@ -311,8 +320,8 @@ describe('checkNoQuotedBooleans', () => {
   });
 
   it('checks nested settings too', () => {
-    expect(() => checkNoQuotedBooleans({ guardrail: { enableGrounding: 'TRUE' } }))
-      .toThrow(/guardrail.enableGrounding is the text "TRUE"/);
+    expect(() => checkNoQuotedBooleans({ guardrail: { nestedSetting: 'TRUE' } }))
+      .toThrow(/guardrail.nestedSetting is the text "TRUE"/);
   });
 
   it('accepts real true and false, other text, and _comment fields', () => {

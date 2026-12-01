@@ -24,6 +24,7 @@ These records rule something out. Read the reasons before proposing it again.
 | [ADR&#8209;013](ADR-013-pipeline-streaming-not-supported.md) | Token streaming in the `pipeline` runtime |
 | [ADR&#8209;015](ADR-015-prompt-flows-not-adopted.md) | Bedrock Prompt Flows as a way to chain steps |
 | [ADR&#8209;020](ADR-020-bedrock-agent-runtime-legacy.md) | Bedrock Agents (Classic) as a runtime, now removed |
+| [ADR&#8209;026](ADR-026-no-guardrail-grounding-check.md) | The Bedrock Guardrails grounding check, now removed |
 
 ## Index
 
@@ -54,6 +55,7 @@ These records rule something out. Read the reasons before proposing it again.
 | [ADR&#8209;023](ADR-023-roles-and-use-case-access.md) | Roles and Use Case Access | Accepted | 12&#8209;11&#8209;2026 | Administrators manage use cases and reviewers decide human reviews, by groups read the same way in every auth mode; no one decides a review of their own question; every use case names the groups that may ask it in a required `allowedGroups` (`["*"]` for everyone), checked before any work and on every pipeline step, with no bypass for administrators. A revocation list for removing access at once is designed, not built |
 | [ADR&#8209;024](ADR-024-managed-agent-runtime.md) | Managed-Agent Runtime on AgentCore Harness | Accepted | 19&#8209;11&#8209;2026 | A fourth runtime, `managed-agent`, runs agents defined only by settings on one AgentCore Harness per deployment. Each use case's settings go with every call, the platform runs the document search tool and returns the passages, built-in tools are never allowed, and history and memory stay the platform's. agent-dispatcher applies the guardrail to every user message and the answer. MCP servers are used through the Gateway, as its targets, not named directly. FR-41. |
 | [ADR&#8209;025](ADR-025-caller-identity-for-tools.md) | The Caller's Identity for Agent Tools | Accepted | 24&#8209;11&#8209;2026 | The platform signs a short-lived statement of who the caller is for each agent run and sends it to Gateway tools in the W3C `baggage` header, so a tool acts only on the signed-in user's own records and never trusts a user ID from the model. An answer that used a tool other than document search isn't cached. FR-93. |
+| [ADR&#8209;026](ADR-026-no-guardrail-grounding-check.md) | No Guardrail Grounding Check | Accepted | 01&#8209;12&#8209;2026 | The guardrail's grounding check never ran, because no runtime labelled the passages. In a trial, it caught every made-up and off-topic answer tested, but blocked a correct answer about the conversation, and text over its limits returned errors. It and its setting are removed. When it's on, the LLM judge checks answers against their sources in its default mode. FR-19. |
 
 ## Adding an ADR
 
