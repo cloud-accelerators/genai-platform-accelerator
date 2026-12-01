@@ -239,6 +239,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     cfnMemory.addPropertyOverride(
       "MemoryStrategies.0.UserPreferenceMemoryStrategy.RecordExpirySpecification",
       { RecordExpiryDurationDays: MEMORY_EXPIRY_DAYS });
+    cdk.Validations.of(cfnMemory).acknowledge({
+      id: "CloudFormation-Validate::F3002",
+      reason: "CDK's copy of the schema doesn't have RecordExpirySpecification yet; CloudFormation's does",
+    });
 
     // Use-case registry: stores runtime config for each registered use case
     const useCaseRegistryTable = new dynamodb.Table(this, "UseCaseRegistryTable", {
