@@ -64,7 +64,7 @@ Run them all after every deploy; together they take a few minutes. Run one folde
 | `api/` | Sign-in, sessions, async answers, input checks, the WAF and roles | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
 | `runtimes/` | Every runtime answering, agents' tools, caller identity and prompt routers | About a minute | Yes, for the run |
 | `knowledge/` | Ingestion of every document type, documents and golden datasets, Knowledge Bases and index moves | About a minute, plus up to five for the index move; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
-| `checks/` | Guardrails, the judge, human review and a use case's token budget | About a minute | Yes, for the run |
+| `checks/` | Pre-validation, guardrails, the judge, human review and a use case's token budget | About a minute | Yes, for the run |
 | `operations/` | The model lifecycle check, model failover, allowed models, AppConfig switches, alarm emails, and how long logs and old file versions are kept | Under a minute; the failover test asks two questions, the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig, and the alarm test up to 90 seconds for its result. The disruptive test takes about two minutes and asks a few questions | Yes, briefly: see below |
 | `network/` | The network matches `serviceNetwork`, `agentcoreInVpc` and `networkMode` | Seconds; free | No, it only reads |
 | `use_cases/` | The example use cases, the airline example, deleting a use case, and the nightly evaluation | About three minutes; the evaluation runs twice (once in the background), each about 40 model and embedding calls, a few cents, outside the test user's budget | Yes, briefly: see below |
@@ -117,6 +117,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 #### `checks/`
 
 - Guardrails blocking a prompt attack and a denied topic
+- Pre-validation refusing a card number, and a card or passport number late in a long question, before anything is stored
 - The judge scoring answers when it's on, and an answer with it off marked as not judged and not escalated
 - Human review: escalate, the asker refused a decision on their own question, another reviewer approving, a general question with personal details refused, the correction reaching the feedback loop with only its general question and its saved copy deleted when it's removed, an answer approved without a general question not being added, and reject, with the asker's conversation showing the answer as waiting and then the decision
 - A use case's own daily token budget, set through the registry, refusing questions once used up
