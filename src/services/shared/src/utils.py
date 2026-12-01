@@ -2160,35 +2160,60 @@ class CostEnforcer:
 
 
 # ── PII scrubbing ─────────────────────────────────────────────────────────────
+# Stored in place of text that couldn't be scrubbed
+SCRUB_FAILED = "[SCRUB_FAILED]"
+# Comprehend takes up to 100 KB of UTF-8 a call, and a character is at most 4
+# bytes, so a chunk of this many characters always fits (96 KB)
+_SCRUB_CHUNK_CHARS = 24_000
+# Each chunk repeats the end of the one before it, so personal data across a
+# join is whole in one of them
+_SCRUB_OVERLAP_CHARS = 500
+
+
 def scrub_pii(text: str) -> str:
     """Replace Comprehend-detected PII entities with [REDACTED:<TYPE>] tokens.
 
-    Enabled when ENABLE_PII_SCRUBBING=true. Fails open — returns original text
-    on any Comprehend error so audit writes are never blocked.
+    Enabled when ENABLE_PII_SCRUBBING=true. Long text is checked in overlapping
+    chunks. Never returns text that wasn't fully checked: if any chunk fails,
+    all of it becomes SCRUB_FAILED, so the audit record is still written
+    without the raw text.
     """
     if os.environ.get("ENABLE_PII_SCRUBBING", "false").lower() != "true":
         return text
     if not text:
         return text
     try:
-        response = get_comprehend_client().detect_pii_entities(
-            Text=text[:100_000],  # Comprehend 100 KB hard limit
-            LanguageCode="en",
-        )
-        entities = sorted(
-            response.get("Entities", []),
-            key=lambda e: e["BeginOffset"],
-            reverse=True,  # replace from end → start so offsets stay valid
-        )
-        chars = list(text)
-        for entity in entities:
-            chars[entity["BeginOffset"]:entity["EndOffset"]] = list(
-                f"[REDACTED:{entity['Type']}]"
-            )
-        return "".join(chars)
-    except Exception:
-        logger.exception("pii_scrub_error")
-        return text  # fail open — don't block the audit write
+        comprehend = get_comprehend_client()
+        found: list[tuple[int, int, str]] = []
+        start = 0
+        while True:
+            chunk = text[start:start + _SCRUB_CHUNK_CHARS]
+            response = comprehend.detect_pii_entities(Text=chunk, LanguageCode="en")
+            found += [(start + e["BeginOffset"], start + e["EndOffset"], e["Type"])
+                      for e in response["Entities"]]
+            if start + _SCRUB_CHUNK_CHARS >= len(text):
+                break
+            start += _SCRUB_CHUNK_CHARS - _SCRUB_OVERLAP_CHARS
+
+        # Join overlapping matches, such as one found whole in one chunk and cut
+        # short in the next, and keep the longest one's type
+        merged: list[tuple[int, int, str, int]] = []   # begin, end, type, length of the match it's from
+        for begin, end, kind in sorted(found):
+            length = end - begin
+            if merged and begin < merged[-1][1]:
+                first, last, known, longest = merged[-1]
+                merged[-1] = (first, max(last, end), *((kind, length) if length > longest else (known, longest)))
+            else:
+                merged.append((begin, end, kind, length))
+        # Replace from the end, so earlier offsets stay valid
+        for begin, end, kind, _ in reversed(merged):
+            text = f"{text[:begin]}[REDACTED:{kind}]{text[end:]}"
+        return text
+    except Exception as exc:
+        # Only the error's type: its message and traceback can include the text
+        logger.error("pii_scrub_failed", extra=dict(error_type=type(exc).__name__))
+        metrics.add_metric("PiiScrubFailed", MetricUnit.Count, 1)
+        return SCRUB_FAILED
 
 
 # ── DynamoDB helpers ──────────────────────────────────────────────────────────
