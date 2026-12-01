@@ -198,7 +198,7 @@ Every requirement, functional (FR) or non-functional (NFR), is one row with seve
 |---|---|---|---|---|---|---|
 | FR&#8209;40 | Conditional VPC endpoints and a public service network | High | Done | Must create only the network resources the deployment's settings use, and let a deployment run without a VPC when it needs no private network. | ✅ VPC interface endpoints are created only when used<br>✅ `serviceNetwork: "public"` runs the Lambdas outside any VPC | Each endpoint costs about $15/month idle, and Lambda network interfaces make a failed deploy or a deletion wait 10–40 minutes ([ADR-021]). |
 | FR&#8209;41 | Managed-agent runtime | High | Done | Must run agents defined entirely by settings (model, instructions, documents and tools), with no code of their own. | ✅ One AgentCore Harness per deployment, with each use case's settings passed on every call<br>✅ An adapter in agent-dispatcher runs the document search tool and returns the passages<br>✅ Built-in tools are never allowed<br>✅ Registry support<br>✅ Console support, and an example<br>✅ Gateway tools (`gateway:<target>`, or `["*"]` for every Gateway tool), which the harness calls itself<br>✅ MCP servers through the Gateway, as its MCP server targets (checked on dev with the example MCP server); not named directly (`mcp:`), which FR-125 would add<br>✅ Checked on dev in eu-west-2, public<br>✅ Checked on dev in a VPC, with the harness in it too | Many agents need no custom code, and teams moving off Bedrock Agents, now in maintenance mode, need a configuration-driven equivalent ([ADR-020]; designed in [ADR-024]). |
-| FR&#8209;42 | CI pipeline | High | Not&nbsp;started | Must run the verification gate on every pull request. | ☐ CI runs the gate on GitHub's runners for every pull request, as [CONTRIBUTING](../CONTRIBUTING.md#cicd-pipeline) describes | The pre-push hook only protects machines that have it installed; outside contributions and prompt regression testing (FR-63) need a gate nobody can skip. |
+| FR&#8209;42 | CI pipeline | High | Not&nbsp;started | Must run the verification gate on every pull request. | ☐ CI runs the gate on GitHub's runners for every pull request, as the [maintainer guide](guides/maintaining.md#cicd-pipeline) describes | The pre-push hook only protects machines that have it installed; outside contributions and prompt regression testing (FR-63) need a gate nobody can skip. |
 | FR&#8209;43 | WebSocket API throttling | High | Not&nbsp;started | Must limit how fast clients can open live connections and send messages. | ☐ WebSocket rate and burst limits from new config fields, with conservative defaults | The WebSocket API can't have AWS WAF, so a flood of connection attempts could use up the account-wide API Gateway limit it shares with the REST API. |
 | FR&#8209;44 | Per-user request rate limiting | High | Not&nbsp;started | Must limit how many requests each user can make per minute. | ☐ A WAF rate-based rule keyed on the token's `sub` claim | Daily budgets don't stop a burst that uses up the model quota for everyone else; customers are many, unknown and can't be told to stop ([ADR-022]). |
 | FR&#8209;45 | External credentials pattern | Medium | Not&nbsp;started | Must give use cases one standard, secure way to use credentials for systems outside AWS. | ☐ `get_secret(name)` in `utils.py`, backed by Secrets Manager<br>☐ A documented convention for using it | Without one, each integration invents its own, and secrets end up in environment variables or code. |
@@ -314,13 +314,14 @@ Columns, acceptance criteria key, statuses and priorities as in [How to read the
 
 | Topic | Where |
 |---|---|
-| Branching, commits, releases, verification gate, PRs, documentation sync | [CONTRIBUTING](../CONTRIBUTING.md) |
+| Branching, commits, verification gate, PRs, documentation sync | [CONTRIBUTING](../CONTRIBUTING.md) |
+| Releases, production deploys, and running the Roadmap | [Maintainer guide](guides/maintaining.md) |
 | Open work, its order, and how issues and this document stay in step | [CONTRIBUTING — Requirements and issues](../CONTRIBUTING.md#requirements-and-issues), the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3) |
 | Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
 | Running the tests, and what a change needs | [Testing guide](guides/testing.md) |
 | Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
 | Checking a deployment end to end | [Testing guide — system tests](guides/testing.md#system-tests) |
-| Planned CI/CD | [CONTRIBUTING — CI/CD pipeline](../CONTRIBUTING.md#cicd-pipeline) |
+| Planned CI/CD | [Maintainer guide — CI/CD pipeline](guides/maintaining.md#cicd-pipeline) |
 
 ## 10. Explicitly Out of Scope (for now)
 

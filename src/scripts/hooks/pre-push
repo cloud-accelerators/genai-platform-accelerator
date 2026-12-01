@@ -10,7 +10,7 @@ if [ -f "$repo_hook" ] && ! cmp -s "$0" "$repo_hook"; then
 fi
 
 # Skip the gate when every file this push changes is documentation
-# (docs/** or *.md), matching the docs-only rule for CI in CONTRIBUTING.md.
+# (docs/** or *.md), matching the docs-only rule for CI in docs/guides/maintaining.md.
 # Git passes one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
 # Anything that can't be worked out runs the full gate.
 changed=""
