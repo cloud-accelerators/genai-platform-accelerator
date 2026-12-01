@@ -437,6 +437,7 @@ Key props:
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
+| `ragTopK` | number | Passages each search returns, 1–50. If it's left out, the construct saves 5, so the use case doesn't follow the deployment's value ([changing these values](../configuration.md#changing-answer-settings)) |
 | `enableStreaming` | boolean | [Stream answers](#streaming-tokens-simple-rag) over the WebSocket as they're written. Off by default, and has no effect while the judge and human review are both on |
 | `seedDocumentsPath` | string | Local directory, relative to `src/infra`, whose files are uploaded to the use case's folder, `documents/<useCaseId>/`, at deploy time. Other files in the folder are never deleted, deleting the stack leaves the documents in place, and a later deploy uploads a file again only when it has changed. For a `strands` or `managed-agent` use case, or to upload only some of a directory's files, use the `SeedDocuments` construct, as the UseCases stack does for its sample documents |
 
@@ -870,7 +871,7 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 | Judge prompt | Bump version in Bedrock Prompt Management, update `judgePromptVersion` in registry | No |
 | Knowledge base documents | Upload new or changed docs to S3, or delete old ones — ingestion is automatic | No |
 | Confidence threshold | `PUT /registry/{useCaseId}` with new `judgeConfidenceThreshold` | No |
-| Any setting | The admin console's Use cases tab, or `PUT /registry/{useCaseId}` with only the fields to change; a field set to `null` goes back to the deployment's value | No |
+| Any setting | The admin console's Use cases tab, or `PUT /registry/{useCaseId}` with only the fields to change; a field set to `null` goes back to the deployment's value. For a use case defined in CDK, a later deploy that changes its record replaces these changes | No |
 | New Lambda runtime code (Strands) | Deploy new Lambda version, update alias, update `strandsAgentFunctionName` in registry | Lambda only (not CDK stacks) |
 | New runtime type | Requires CDK changes | Yes |
 | Add / remove a pipeline step | `PUT /registry/{useCaseId}` with updated `pipeline` array | No |

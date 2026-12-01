@@ -429,11 +429,11 @@ Controls how documents are split at ingestion time and how many chunks are retri
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `similarityThreshold` | number | `0.92` | Global → per-use-case | Minimum cosine similarity for a semantic cache hit. Legal/contract use cases should set `0.97`+ |
-| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query, 1–50 ([maximums](#maximums)) |
+| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query, 1–50 ([how to change it](#changing-answer-settings), [maximums](#maximums)) |
 | `chunkSize` | number | `500` | Global | Target words per chunk during ingestion |
 | `chunkOverlap` | number | `50` | Global | Word overlap between adjacent chunks |
 | `defaultChunkStrategy` | `semantic` \| `hierarchical` \| `fixed` | `semantic` | Global → per-use-case (`chunkStrategy`) | Chunking strategy at ingestion time. Not applicable when `vectorStoreBackend = "bedrock-kb"`. |
-| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens for each model call, 1–8,192 ([maximums](#maximums)). Set higher for summarisation (such as `8192`), lower for Q&A (such as `512`) to reduce cost |
+| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens for each model call, 1–8,192 ([how to change it](#changing-answer-settings), [maximums](#maximums)). Set higher for summarisation (such as `8192`), lower for Q&A (such as `512`) to reduce cost |
 
 ---
 
@@ -518,7 +518,7 @@ Whether the platform keeps each conversation's history in DynamoDB, so follow-up
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `enableConversationMemory` | boolean | `true` | Global → per-use-case | Maintain multi-turn session history in DynamoDB |
-| `maxConversationTurns` | number | `20` | Global → per-use-case | Maximum turns retained per session before oldest are pruned, 1–50 ([maximums](#maximums)) |
+| `maxConversationTurns` | number | `20` | Global → per-use-case | Maximum turns retained per session before oldest are pruned, 1–50 ([how to change it](#changing-answer-settings), [maximums](#maximums)) |
 
 ---
 
@@ -552,6 +552,20 @@ Daily token budgets at global, per-user, and per-use-case level. A day is a UTC 
 **What counts.** The tokens the answering model and the judge report, including those from failed agent and pipeline runs, and from an agent's first try before its fallback model. Every token counts the same, whichever model used it. An agent Lambda's failed run only counts if the Lambda returns its token counts. A run that crashes or times out before it reports its tokens isn't counted. Embeddings, guardrail checks, the nightly evaluation and AgentCore Memory's own model use aren't counted.
 
 **If a budget can't be checked,** because DynamoDB returns an error, the question is refused with a `503`, not a `429`. Operators can allow these questions during an incident with `allowUncheckedBudgets` ([incident switches](#incident-switches)). If tokens can't be recorded after an answer, the answer is still returned, but the counters are too low. The `<appName>-budget-table-errors` alarm covers both.
+
+<a id="changing-answer-settings"></a>**Changing `ragTopK`, `maxTokens` and `maxConversationTurns`.** A use case's own value overrides the deployment's.
+
+- **For the deployment:** change the value in `env.<env>.json`. For `ragTopK` or `maxTokens`, deploy Knowledge, Orchestration and Observability. For `maxConversationTurns`, deploy Orchestration. They can't be changed in AppConfig.
+- **For one use case:** use the admin console or `PUT /registry/{useCaseId}` ([API reference](api-reference.md#use-case-registry)). There's no deploy, and the change applies from the next question. To go back to the deployment's value, use **Reset** in the console, or send `null`.
+- **For a use case defined in CDK:** `SimpleRagUseCase` takes `ragTopK`. **If it's left out, the construct saves 5**, so the use case doesn't follow the deployment's value. None of the constructs takes `maxTokens` or `maxConversationTurns`. If a later deploy changes a use case's record, it writes the whole record again, so **it replaces changes made in the console or API**, including any settings the construct doesn't take.
+
+| Setting | Name in the console | Section |
+|---|---|---|
+| `maxConversationTurns` | Turns kept | Cache and memory, when conversation memory is on |
+| `maxTokens` | Max answer length (tokens) | Model |
+| `ragTopK` | Passages per search | Knowledge Base |
+
+A pipeline's steps use their own `ragTopK` and `maxTokens`, but the pipeline's `maxConversationTurns`. An agent in its own Lambda uses `ragTopK` and `maxTokens` only if its code does ([which runtimes use each setting](api-reference.md#use-case-registry)).
 
 <a id="maximums"></a>**Maximums.** `ragTopK` can be at most 50, `maxTokens` 8,192 for each model call, and `maxConversationTurns` 50, so one question can't use far more tokens than expected. They're fixed limits, not settings, and apply to the deployment and to each use case. They don't limit an agent's total tokens, as it can call the model several times.
 

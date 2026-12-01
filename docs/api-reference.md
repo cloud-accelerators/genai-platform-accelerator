@@ -55,10 +55,10 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 | `400` | The request is missing something, has a value of the wrong kind or out of range, has a field the route doesn't know, or its body isn't a JSON object; the error says which |
 | `403` | The caller isn't allowed: not in the role the route needs (`{"error": "Forbidden"}`), outside `userGroups`, asking a use case that isn't open to them or a pipeline with a step that isn't, or deciding a review of their own question, with a message saying so. API Gateway also answers `403` to a token it can't verify |
 | `404` | The use case, request, review, conversation, document or reviewed answer doesn't exist, the conversation is someone else's, or the registry is asked for a use case that isn't open to the caller |
-| `409` | A conflict, such as registering a use case that's already active |
+| `409` | A conflict, such as registering a use case that's already active, or a request with the same `X-Idempotency-Key` still being processed |
 | `429` | A daily token budget is used up |
 | `503` | The platform's AI is switched off, or a token budget can't be checked |
-| `500` | Anything else. The body has a general message and a `requestId` to give whoever runs the platform, who can find the details in the logs. It never holds the error itself. To retry a question safely, send it with an `X-Idempotency-Key` ([below](#asking-a-question)) |
+| `500` | Anything else. The body has a general message and a `requestId` to give whoever runs the platform, who can find the details in the logs. It never holds the error itself. To be able to retry a question safely, send an `X-Idempotency-Key` with it the first time ([retrying a request](#retrying-a-request)) |
 
 ---
 
@@ -76,7 +76,21 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 
 | Header | Description |
 |---|---|
-| `X-Idempotency-Key` | A UUID. If the same caller sends the same key again within 5 minutes, they get the original response without the question being answered twice. Use it to retry safely after a network timeout. `simple-rag` only |
+| `X-Idempotency-Key` | A UUID, new for each request, to retry it safely, such as after a network timeout ([below](#retrying-a-request)). It works for every runtime |
+
+Header names can be in upper or lower case.
+
+<a id="retrying-a-request"></a>**Retrying a request.** Send the same `X-Idempotency-Key` with the same question, use case and `sessionId`. If the first request had no `sessionId`, leave it out of the retry too. `connectionId` can change. What the same caller gets depends on the first request:
+
+| The first request | What a retry gets |
+|---|---|
+| Is still being processed | `409`. Try again shortly with the same key |
+| Succeeded, including an async `202` or an answer sent for human review | The same response, for 5 minutes. For an async request, that has the same `requestId`, so the agent runs only once |
+| Failed before it started anything that mustn't happen twice (an agent or pipeline run, or a human review) | A new try |
+| Failed after it might have started one of those | The same error, for 5 minutes, so nothing is repeated. For an agent or pipeline, poll its `requestId` to see whether it ran. Use a new key only once you're sure it didn't |
+| Was for a different question, use case or `sessionId` | `400`. Use a new key for each request |
+
+If the router crashes, a retry gets `409` until the key expires: just over a minute after the first request at most, or 5 minutes after the router was about to start one of those. Once a key has expired, sending it again counts as a new request.
 
 **`simple-rag` answers straight away**, with `200`:
 
@@ -204,13 +218,13 @@ Only administrators may register, change or deregister a use case. Administrator
 
 **Which runtimes use each setting.** `allowedGroups`, the judge, human review, cache, conversation and budget settings, `suggestedQuestions` and `userFacing` work the same for every runtime. The rest depend on the runtime:
 
-| Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `pipeline` |
-|---|---|---|---|---|
-| `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | No: each step uses its own |
-| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | No: each step uses its own |
-| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | No: each step uses its own |
-| `enableStreaming` | Yes | No: answers arrive whole | No | No |
-| `allowedTools` | No | Yes | No: its tools are in its code | No: each step uses its own |
+| Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `managed-agent` | `pipeline` |
+|---|---|---|---|---|---|
+| `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
+| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
+| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
+| `enableStreaming` | Yes | No: answers arrive whole | No | No | No |
+| `allowedTools` | No | Yes | No: its tools are in its code | Yes, `gateway:` entries and `["*"]` only | No: each step uses its own |
 
 ---
 

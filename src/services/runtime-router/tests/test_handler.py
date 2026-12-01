@@ -174,22 +174,289 @@ def test_a_budget_that_cant_be_checked_refuses_the_question_before_anything_else
 
 # ── Idempotency key ───────────────────────────────────────────────────────────
 
-def _api_event_with_idem_key(query: str, key: str, use_case_id: str = "default") -> dict:
-    event = _api_event(query, use_case_id)
-    event["headers"] = {"X-Idempotency-Key": key}
-    return event
+class _IdempotencyTable:
+    """An in-memory results table that enforces the conditions the router writes with."""
 
-def test_idempotent_request_returns_cached_response(monkeypatch):
+    def __init__(self):
+        self.items: dict[str, dict] = {}
+        self.fail_on: set[str] = set()
+
+    def _check(self, operation, key, condition, values):
+        from botocore.exceptions import ClientError
+        if operation in self.fail_on:
+            raise RuntimeError("DynamoDB is unavailable")
+        item = self.items.get(key)
+        allowed = {
+            "attribute_not_exists(requestId) OR #ttl <= :now":
+                lambda: item is None or item["ttl"] <= values[":now"],
+            "claimedBy = :me": lambda: item is not None and item.get("claimedBy") == values[":me"],
+        }[condition]()
+        if not allowed:
+            raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, operation)
+
+    def put_item(self, Item, ConditionExpression, ExpressionAttributeValues, ExpressionAttributeNames=None):
+        self._check("put_item", Item["requestId"], ConditionExpression, ExpressionAttributeValues)
+        self.items[Item["requestId"]] = dict(Item)
+
+    def update_item(self, Key, UpdateExpression, ConditionExpression, ExpressionAttributeNames,
+                    ExpressionAttributeValues):
+        self._check("update_item", Key["requestId"], ConditionExpression, ExpressionAttributeValues)
+        self.items[Key["requestId"]]["ttl"] = ExpressionAttributeValues[":ttl"]
+
+    def delete_item(self, Key, ConditionExpression, ExpressionAttributeValues):
+        self._check("delete_item", Key["requestId"], ConditionExpression, ExpressionAttributeValues)
+        del self.items[Key["requestId"]]
+
+    def get_item(self, Key, ConsistentRead):
+        assert ConsistentRead is True
+        return {"Item": self.items[Key["requestId"]]} if Key["requestId"] in self.items else {}
+
+    @property
+    def record(self) -> dict:
+        (item,) = self.items.values()
+        return item
+
+
+@pytest.fixture
+def idem_table(monkeypatch):
+    table = _IdempotencyTable()
+    monkeypatch.setattr("handler.get_dynamodb_resource", lambda: MagicMock(Table=lambda name: table))
+    return table
+
+
+def _lambda_ctx(seconds: int = 60):
+    ctx = _ctx()
+    ctx.get_remaining_time_in_millis = lambda: seconds * 1000
+    return ctx
+
+
+def _ask_with_key(query="how much leave?", use_case="rag-case", key="key-1", header="X-Idempotency-Key"):
     import handler
-    cached_body = json.dumps({"statusCode": 200, "body": json.dumps({"answer": "cached"})})
-    mock_table = MagicMock()
-    mock_table.get_item.return_value = {
-        "Item": {"status": "IDEMPOTENT", "cachedResponse": cached_body}
-    }
-    with patch("handler.get_dynamodb_resource") as mock_db:
-        mock_db.return_value.Table.return_value = mock_table
-        result = handler.handler(_api_event_with_idem_key("hello", "key-abc"), _ctx())
-    assert result == json.loads(cached_body)
+    event = _api_event(query, use_case)
+    event["headers"] = {header: key}
+    return handler.handler(event, _lambda_ctx())
+
+
+def _times_run(calls) -> int:
+    return sum(fn == os.environ["RUNTIME_SIMPLE_RAG_FN"] for fn, _ in calls["invoked"])
+
+
+@pytest.mark.parametrize("header", ["X-Idempotency-Key", "x-idempotency-key", "X-IDEMPOTENCY-KEY"])
+def test_a_repeated_key_gets_the_first_response_in_any_case(monkeypatch, idem_table, header):
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    first = _ask_with_key()
+    assert first["statusCode"] == 200
+    assert _ask_with_key(header=header) == first
+    assert _times_run(calls) == 1
+
+
+def test_a_duplicate_sent_while_the_first_is_running_gets_409_and_doesnt_run(monkeypatch, idem_table):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    run, during = handler._invoke_runtime, []
+
+    def run_with_duplicate(fn, payload):
+        during.append(_ask_with_key())
+        return run(fn, payload)
+    monkeypatch.setattr("handler._invoke_runtime", run_with_duplicate)
+    first = _ask_with_key()
+    assert first["statusCode"] == 200
+    assert [r["statusCode"] for r in during] == [409]
+    assert "same X-Idempotency-Key" in json.loads(during[0]["body"])["error"]
+    assert _times_run(calls) == 1
+    # And the first request's response once it's finished
+    assert _ask_with_key() == first
+
+
+@pytest.mark.parametrize("change", [{"query": "another question"}, {"use_case": "other-case"}])
+def test_a_key_reused_for_a_different_request_is_refused(monkeypatch, idem_table, change):
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    _ask_with_key()
+    result = _ask_with_key(**change)
+    assert result["statusCode"] == 400
+    assert "used for a different request" in json.loads(result["body"])["error"]
+    assert _times_run(calls) == 1
+
+
+def test_an_expired_record_is_replaced_even_if_dynamodb_hasnt_deleted_it(monkeypatch, idem_table):
+    import time
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    _ask_with_key()
+    assert idem_table.record["ttl"] == pytest.approx(time.time() + 300, abs=5)
+    idem_table.record["ttl"] = int(time.time()) - 1
+    _ask_with_key("another question")
+    assert _times_run(calls) == 2
+
+
+def test_a_response_saved_before_fingerprints_is_still_returned(monkeypatch, idem_table):
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    first = _ask_with_key()
+    del idem_table.record["fingerprint"], idem_table.record["claimedBy"]
+    assert _ask_with_key() == first
+    assert _times_run(calls) == 1
+
+
+def test_a_failed_question_can_be_retried_with_the_same_key(monkeypatch, idem_table):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    run = handler._invoke_runtime
+    monkeypatch.setattr("handler._invoke_runtime", lambda fn, p: {"error": "Bedrock throttled", "answer": ""})
+    assert _ask_with_key()["statusCode"] == 500
+    assert idem_table.items == {}
+    monkeypatch.setattr("handler._invoke_runtime", run)
+    assert _ask_with_key()["statusCode"] == 200
+    assert _times_run(calls) == 1
+
+
+def test_a_refused_question_can_be_retried_with_the_same_key(monkeypatch, idem_table):
+    import handler
+    from utils import BudgetUncheckedError
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    handler._cost_enforcer.check_budget.side_effect = [BudgetUncheckedError, (False, "used up"), (True, "")]
+    assert [_ask_with_key()["statusCode"] for _ in range(3)] == [503, 429, 200]
+
+
+def test_a_crashed_requests_claim_outlasts_its_lambda_but_not_for_long(monkeypatch, idem_table):
+    import time
+
+    import handler
+    claim, instead = handler._claim_key("k", "user", ["uc", "q", None], "first", _lambda_ctx(60))
+    assert claim and instead is None
+    assert idem_table.record["ttl"] == pytest.approx(time.time() + 70, abs=3)
+    # Held, it lasts the full time, so a retry can't repeat what it started
+    claim.hold()
+    assert idem_table.record["ttl"] == pytest.approx(time.time() + 300, abs=3)
+    _, instead = handler._claim_key("k", "user", ["uc", "q", None], "second", _lambda_ctx())
+    assert instead["statusCode"] == 409
+
+
+def test_a_request_that_lost_its_claim_starts_nothing_and_leaves_the_new_one(idem_table):
+    import handler
+    from botocore.exceptions import ClientError
+    old, _ = handler._claim_key("k", "user", ["uc", "q", None], "first", _lambda_ctx())
+    idem_table.record["ttl"] = 0
+    new, _ = handler._claim_key("k", "user", ["uc", "q", None], "second", _lambda_ctx())
+    with pytest.raises(ClientError):
+        old.hold()
+    for status in (200, 500):
+        old.finish({"statusCode": status, "body": "{}"})
+    assert (idem_table.record["claimedBy"], idem_table.record["status"]) == ("second", "IN_PROGRESS")
+    new.finish({"statusCode": 200, "body": "{}"})
+    assert idem_table.record["status"] == "IDEMPOTENT"
+
+
+def test_the_answer_is_returned_even_if_it_cant_be_saved(monkeypatch, idem_table):
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    import handler
+    run = handler._invoke_runtime
+
+    def then_fail(fn, payload):
+        idem_table.fail_on = {"put_item"}
+        return run(fn, payload)
+    monkeypatch.setattr("handler._invoke_runtime", then_fail)
+    assert _ask_with_key()["statusCode"] == 200
+
+
+def test_nothing_runs_if_the_key_cant_be_claimed(monkeypatch, idem_table):
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False))
+    idem_table.fail_on = {"put_item"}
+    assert _ask_with_key()["statusCode"] == 500
+    assert calls["invoked"] == []
+
+
+def test_retrying_a_question_sent_for_review_opens_one_review(monkeypatch, idem_table):
+    calls = _setup_sync(monkeypatch, _rag_result("Draft", blocked=False))   # its threshold of 6 escalates every answer
+    first = _ask_with_key()
+    assert json.loads(first["body"])["escalated"] is True
+    assert _ask_with_key() == first
+    assert len(calls["sfn"]) == 1 and _times_run(calls) == 1
+
+
+def test_a_failure_after_a_review_is_opened_isnt_repeated(monkeypatch, idem_table):
+    calls = _setup_sync(monkeypatch, _rag_result("Draft", blocked=False))
+    monkeypatch.setattr("handler.write_audit_record", MagicMock(side_effect=RuntimeError("unavailable")))
+    first = _ask_with_key()
+    assert first["statusCode"] == 500
+    assert _ask_with_key() == first
+    assert len(calls["sfn"]) == 1
+
+
+@pytest.mark.parametrize("runtime", ["strands", "pipeline", "managed-agent"])
+def test_retrying_an_async_request_gets_the_same_request_id_and_one_run(monkeypatch, idem_table, runtime):
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, runtime)
+    first = _ask_with_key(use_case=f"{runtime}-case")
+    assert first["statusCode"] == 202
+    assert _ask_with_key(use_case=f"{runtime}-case") == first
+    assert len(calls["start_sfn"]) == len(calls["write_pending"]) == 1
+
+
+def test_an_agent_run_that_may_have_started_isnt_started_again(monkeypatch, idem_table):
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    _setup_dispatch(monkeypatch, "strands")
+    start = MagicMock(side_effect=TimeoutError("no reply"))
+    monkeypatch.setattr("handler._start_sfn", start)
+    first = _ask_with_key(use_case="strands-case")
+    # Saved with its request ID, which can be polled in case the run did start
+    assert first["statusCode"] == 500 and json.loads(first["body"])["requestId"]
+    assert _ask_with_key(use_case="strands-case") == first
+    start.assert_called_once()
+
+
+def test_a_run_that_cant_be_held_never_starts(monkeypatch, idem_table):
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, "strands")
+    idem_table.fail_on = {"update_item"}
+    assert _ask_with_key(use_case="strands-case")["statusCode"] == 500
+    assert calls["start_sfn"] == []
+
+
+def test_an_execution_is_named_after_its_request_so_it_starts_once(monkeypatch):
+    import handler
+    from botocore.exceptions import ClientError
+    sfn = MagicMock()
+    sfn.start_execution.return_value = {"executionArn": "arn"}
+    monkeypatch.setattr("handler.get_sfn_client", lambda: sfn)
+    assert handler._start_sfn(AGENT_SFN_ARN, {"requestId": "req-1"}) == "arn"
+    assert sfn.start_execution.call_args.kwargs["name"] == "req-1"
+    # An earlier try, whose reply was lost, had already started it
+    sfn.start_execution.side_effect = ClientError({"Error": {"Code": "ExecutionAlreadyExists"}}, "StartExecution")
+    handler._start_sfn(AGENT_SFN_ARN, {"requestId": "req-1"})
+    sfn.start_execution.side_effect = ClientError({"Error": {"Code": "AccessDeniedException"}}, "StartExecution")
+    with pytest.raises(ClientError):
+        handler._start_sfn(AGENT_SFN_ARN, {"requestId": "req-1"})
+
+
+def test_different_users_can_use_the_same_key(idem_table):
+    import handler
+    for user in ("user-1", "user-2"):
+        claim, instead = handler._claim_key("shared", user, ["uc", "q", None], user, _lambda_ctx())
+        assert claim and instead is None
+    assert len(idem_table.items) == 2
+
+
+@pytest.mark.parametrize("header", ["X-Use-Case-Id", "x-use-case-id"])
+def test_the_use_case_header_works_in_any_case(monkeypatch, header):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, "strands")
+    event = _api_event("q")
+    event["headers"] = {header: "from-header"}
+    event["queryStringParameters"] = None
+    event["body"] = json.dumps({"query": "q"})
+    assert handler.handler(event, _ctx())["statusCode"] == 202
+    assert calls["start_sfn"][0][1]["useCaseId"] == "from-header"
+
+
+def test_an_agent_request_carries_the_use_cases_turns_kept(monkeypatch):
+    import handler
+    monkeypatch.setenv("AGENT_EXECUTION_SFN_ARN", AGENT_SFN_ARN)
+    calls = _setup_dispatch(monkeypatch, "strands")
+    use_case = handler._resolve_use_case("x")
+    monkeypatch.setattr("handler._resolve_use_case", lambda uc_id: {**use_case, "maxConversationTurns": 40})
+    handler.handler(_api_event("q", "strands-case"), _ctx())
+    assert calls["start_sfn"][0][1]["maxConversationTurns"] == 40
+
 
 def test_no_idempotency_check_without_header(monkeypatch):
     import handler
@@ -208,35 +475,6 @@ def test_no_idempotency_check_without_header(monkeypatch):
         for call in mock_db.return_value.Table.return_value.get_item.call_args_list:
             key = call[1].get("Key", {}).get("requestId", "")
             assert not key.startswith("idem:")
-
-def test_idem_key_cache_miss_falls_through_to_normal_processing(monkeypatch):
-    import handler
-    # DDB returns no Item — cache miss; processing continues normally.
-    # Circuit breaker is open so the request returns 503, proving we fell through.
-    mock_table = MagicMock()
-    mock_table.get_item.return_value = {}  # no Item key = cache miss
-
-    def mock_invoke(fn, payload):
-        if fn == os.environ["CIRCUIT_BREAKER_FN"]:
-            return {"enableAI": False}
-        return {}
-    monkeypatch.setattr("handler._invoke", mock_invoke)
-    mock_enforcer = MagicMock()
-    mock_enforcer.check_budget.return_value = (True, "")
-    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
-
-    with patch("handler.get_dynamodb_resource") as mock_db:
-        mock_db.return_value.Table.return_value = mock_table
-        result = handler.handler(_api_event_with_idem_key("q", "key-xyz"), _ctx())
-
-    assert result["statusCode"] == 503  # circuit breaker fired, not idem cache
-
-def test_different_users_same_key_get_different_idem_records():
-    import hashlib
-    key = "shared-key"
-    user1_hash = hashlib.sha256(f"user-1:{key}".encode()).hexdigest()
-    user2_hash = hashlib.sha256(f"user-2:{key}".encode()).hexdigest()
-    assert user1_hash != user2_hash, "Per-user key isolation must produce different hashes"
 
 # ── Async dispatch (Agent Execution SFN) ──────────────────────────────────────
 

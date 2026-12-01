@@ -82,6 +82,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - Erasing a session deleting its conversation turns and AgentCore Memory events
 - Only the caller who asked being able to read an async answer
 - Bad input refused with `400` and a reason (a body that isn't a JSON object, a question that isn't text or is missing, a misspelt registry field, registry values of the wrong type, out of range or above their maximum, a system prompt over its limit)
+- Two identical requests with the same idempotency key sent together being processed once, sync and async, a later retry getting the first response, and the key refused for a different question
 - Questions and system prompts over 8 KB getting through the WAF
 - The registry refusing the default index, and sharing an index with a use case that other groups may ask
 - Administrator and reviewer roles: only administrators changing use cases or seeing their full settings, and only reviewers seeing reviews
