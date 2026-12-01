@@ -1483,6 +1483,40 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
     expect(fnEnv(t, 'accelerator-agent-dispatcher').MANAGED_AGENT_HARNESS_ARN).toBeUndefined();
   });
 
+  it('keeps idle Strands sessions for 15 minutes, set explicitly', () => {
+    const idle = Object.values(build({}).findResources('AWS::BedrockAgentCore::Runtime'))
+      .map(r => r.Properties.LifecycleConfiguration);
+    expect(idle).toEqual([{ IdleRuntimeSessionTimeout: 900 }]);
+  });
+
+  it('limits how many documents are ingested at once', () => {
+    const limits = (t: Template) => Object.values(t.findResources('AWS::Lambda::EventSourceMapping'))
+      .map(r => r.Properties.ScalingConfig);
+    expect(limits(build({}))).toEqual([{ MaximumConcurrency: 5 }]);
+    expect(limits(build({ ingestionMaxConcurrency: 20 }))).toEqual([{ MaximumConcurrency: 20 }]);
+  });
+
+  it('reserves concurrency only for the router, and only when asked', () => {
+    const reserved = (t: Template) => Object.values(t.findResources('AWS::Lambda::Function'))
+      .filter(f => f.Properties.ReservedConcurrentExecutions !== undefined)
+      .map(f => [f.Properties.FunctionName, f.Properties.ReservedConcurrentExecutions]);
+    expect(reserved(build({}))).toEqual([]);
+    expect(reserved(build({ routerReservedConcurrency: 50 }))).toEqual([['accelerator-runtime-router', 50]]);
+  });
+
+  it('lets pre-validation look for personal data only while its check is on', () => {
+    const check = (t: Template) => [
+      fnEnv(t, 'accelerator-pre-validation').ENABLE_HIGH_RISK_PII_CHECK,
+      Object.values(t.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('PreValidationFn'))
+        .some(p => JSON.stringify(p).includes('comprehend:DetectPiiEntities')),
+    ];
+    expect(check(build({}))).toEqual(['true', true]);
+    // On even when the guardrail handles PII, as it does in the test config
+    expect(check(build({ enableHighRiskPiiCheck: true }))).toEqual(['true', true]);
+    expect(check(build({ enableHighRiskPiiCheck: false }))).toEqual(['false', false]);
+  });
+
   it('passes the turn limit to the Strands container', () => {
     const limit = (t: Template) => Object.values(t.findResources('AWS::BedrockAgentCore::Runtime'))
       .map(r => r.Properties.EnvironmentVariables?.STRANDS_MAX_TURNS).filter(Boolean);

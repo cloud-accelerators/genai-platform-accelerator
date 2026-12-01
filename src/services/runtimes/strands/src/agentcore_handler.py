@@ -379,6 +379,16 @@ async def lifespan(app: FastAPI):
 DEFAULT_INDEX = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 
 
+def _knowledge_index(use_case_cfg: dict) -> str:
+    """The index the use case's documents are in.
+
+    The same rule as knowledge_index() in the shared utils, which this container doesn't have.
+    """
+    use_case_id = use_case_cfg.get("useCaseId")
+    return (use_case_cfg.get("knowledgeIndexName")
+            or (use_case_id if use_case_id and use_case_id != "default" else DEFAULT_INDEX))
+
+
 def _search_tool(use_case_cfg: dict, retrieved: list[dict], top_k: int):
     """A search tool scoped to this request's use case.
 
@@ -386,10 +396,7 @@ def _search_tool(use_case_cfg: dict, retrieved: list[dict], top_k: int):
     use case's ragTopK), and collects every chunk it returns in `retrieved`,
     which the response sends back for LLM-as-Judge.
     """
-    # Same rule as knowledge_index() in the shared utils, which this container doesn't have
-    use_case_id = use_case_cfg.get("useCaseId")
-    index_name = (use_case_cfg.get("knowledgeIndexName")
-                  or (use_case_id if use_case_id and use_case_id != "default" else DEFAULT_INDEX))
+    index_name = _knowledge_index(use_case_cfg)
     backend    = use_case_cfg.get("vectorStoreBackend")
 
     @tool

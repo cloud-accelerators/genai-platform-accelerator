@@ -123,7 +123,7 @@ If the router crashes, a retry gets `409` until the key expires: just over a min
 }
 ```
 
-**`strands`, `managed-agent` and `pipeline` answer asynchronously**, because an agent or a chain of steps can take longer than API Gateway's 29-second limit. The question returns `202` straight away; get the answer by polling ([below](#getting-an-async-answer)) or have it pushed to a WebSocket connection:
+**`strands`, `managed-agent` and `pipeline` answer asynchronously**, because an agent or a chain of steps can take longer than API Gateway's 29-second limit. The question returns `202` once the router has checked it, without waiting for the agent; get the answer by polling ([below](#getting-an-async-answer)) or have it pushed to a WebSocket connection:
 
 ```json
 {

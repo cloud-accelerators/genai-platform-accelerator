@@ -9,7 +9,7 @@
 
 ## Context
 
-The `bedrock-agent` and `strands` runtimes are async: the router starts a Step Functions execution and returns 202 immediately to avoid the API Gateway 29-second hard timeout. The initial implementation wrote the finished result to `accelerator-async-results` (DynamoDB, TTL 24 h) and exposed a `GET /query/{requestId}` polling endpoint via the `query-status` Lambda.
+The `bedrock-agent` and `strands` runtimes are async: the router starts a Step Functions execution and returns 202 without waiting for the agent, to avoid the API Gateway 29-second hard timeout. The initial implementation wrote the finished result to `accelerator-async-results` (DynamoDB, TTL 24 h) and exposed a `GET /query/{requestId}` polling endpoint via the `query-status` Lambda.
 
 Polling works but has two problems for interactive clients:
 

@@ -18,6 +18,11 @@ comprehend  = boto3.client("comprehend")
 HIGH_RISK_PII = {"CREDIT_DEBIT_NUMBER", "SSN", "PASSPORT_NUMBER"}
 
 
+def _checks_high_risk_pii() -> bool:
+    """Whether to check for HIGH_RISK_PII: only "false" turns it off, so a missing or odd value doesn't."""
+    return os.environ.get("ENABLE_HIGH_RISK_PII_CHECK", "true").lower() != "false"
+
+
 @tracer.capture_method
 def validate_text(query: str) -> dict:
     if len(query.strip()) < 3:
@@ -36,6 +41,9 @@ def validate_text(query: str) -> dict:
             logger.info("language_rejected", extra=dict(language=top_lang))
             return {"valid": False, "reason": "unsupported_language",
                     "message": "This service currently supports English and major European languages."}
+
+    if not _checks_high_risk_pii():
+        return {"valid": True}
 
     # The whole question: it's all stored and sent to the model
     high_risk = [e for e in find_pii(query) if e["Type"] in HIGH_RISK_PII and e["Score"] > 0.9]

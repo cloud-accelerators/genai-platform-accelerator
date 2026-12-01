@@ -5,7 +5,7 @@ Covers: MCP helper functions, /ping, /invocations happy path and error handling.
 External dependencies (boto3, strands.Agent, MCPClient and its transports) are patched
 so no real AWS or MCP calls are made.
 """
-import ast
+import copy
 import importlib
 import json
 import os
@@ -1086,12 +1086,112 @@ class TestPrivacyMaskNote:
         with_memory = handler_mod._system_prompt({}, ["Prefers short answers"])
         assert handler_mod.PRIVACY_MASK_NOTE in with_memory
 
-    def test_the_note_matches_the_shared_utils(self, handler_mod):
-        # The container keeps its own copy; the two must say the same
-        path = os.path.join(os.path.dirname(__file__), "../../../shared/src/utils.py")
-        source = open(path).read()
-        start = source.index("PRIVACY_MASK_NOTE = (")
-        block = source[start:source.index(")", start) + 1]
-        # Parsed, not run: the adjacent string literals join into one constant
-        shared_note = ast.parse(block).body[0].value.value
-        assert shared_note == handler_mod.PRIVACY_MASK_NOTE
+
+# ── Copies of the shared utils ────────────────────────────────────────────────
+
+def _turn(role, *texts):
+    return {"role": role, "content": [{"text": t} for t in texts]}
+
+
+class TestCopiesMatchTheSharedUtils:
+    """The container can't use the shared utils, so it keeps copies of what it needs.
+
+    Each is given the same input as the original, so a change to only one fails here.
+    When you add a copy, add it here too.
+    """
+
+    @pytest.mark.parametrize("guarded", [False, True])
+    @pytest.mark.parametrize("history", [
+        None, [], ["not a turn", {}, {"role": "user"}],
+        [_turn("user", "Hi"), _turn("assistant", "Hello")],
+        [_turn("assistant", "Dropped"), _turn("user", "Hi"), _turn("assistant", "Hello")],
+        [_turn("user", "One"), _turn("user", "Two", "Three"), _turn("assistant", "A"), _turn("assistant", "B")],
+        [_turn("user", "Hi"), _turn("assistant", "Hello"), _turn("user", "Unanswered")],
+        [_turn("user", "  "), _turn("user", "Hi"), _turn("system", "No"), _turn("assistant", "Hello")],
+        [{"role": "user", "content": [{"text": 5}, "x", {"image": "y"}, {"text": "Hi"}]}, _turn("assistant", "Hello")],
+    ])
+    def test_history(self, handler_mod, history, guarded):
+        import utils
+        assert (handler_mod._history_messages(copy.deepcopy(history), guarded)
+                == utils.history_messages(copy.deepcopy(history), guarded))
+
+    @pytest.mark.parametrize("guarded", [False, True])
+    @pytest.mark.parametrize("text", ["Hi", "", "  \n"])
+    def test_user_content(self, handler_mod, text, guarded):
+        import utils
+        assert handler_mod._user_content(text, guarded) == utils.user_content(text, guarded)
+
+    def test_tool_steps(self, handler_mod):
+        import utils
+        messages = [
+            "not a message", {"role": "assistant"}, _turn("assistant", "Let me look"),
+            {"role": "assistant", "content": [{"toolUse": {"name": "a", "input": {"x": 1}}}, {"toolUse": {}},
+                                              {"toolUse": None}, "x"]},
+            {"role": "user", "content": [{"toolUse": {"name": "not the agent's"}}]},
+        ]
+        steps = handler_mod._tool_steps(messages)
+        assert steps == utils.tool_steps(messages) and steps[0] == {"tool": "a", "input": {"x": 1}}
+
+    def test_document_search_is_a_tool_the_platform_knows(self, handler_mod):
+        # An answer that used any other tool is never cached
+        import utils
+        assert handler_mod._SEARCH_TOOL in utils.DOCUMENT_SEARCH_TOOLS
+
+    @pytest.mark.parametrize("response", [
+        {"variants": [{"templateConfiguration": {"text": {
+            "text": "{{useCaseId}} {{userName}} {{date}} {{promptId}} {{promptVersion}} {{unknown}}"}}}]},
+        {"variants": [{"templateConfiguration": {"text": {"text": ""}}}]},
+        {"variants": [{}]}, {"variants": []}, {}, RuntimeError("unavailable"),
+    ])
+    def test_managed_prompts(self, handler_mod, monkeypatch, response):
+        import utils
+        client = MagicMock()
+        client.get_prompt.side_effect = [response, response]
+        monkeypatch.setattr(handler_mod, "_prompt_client", client)
+        monkeypatch.setattr(utils, "get_bedrock_prompt_mgmt_client", lambda: client)
+        monkeypatch.setattr(handler_mod, "_prompt_cache", {})
+        monkeypatch.setattr(utils, "_PROMPT_CACHE", {})
+        variables = {"useCaseId": "hr", "userName": "u1"}
+        assert (handler_mod._managed_prompt("P1", "2", variables) == utils.resolve_prompt("P1", "2", variables))
+        first, second = client.get_prompt.call_args_list
+        assert first == second
+        assert handler_mod._PROMPT_CACHE_SECONDS == utils._PROMPT_CACHE_TTL
+
+    @pytest.mark.parametrize("use_case", [
+        {}, {"useCaseId": "default"}, {"useCaseId": "hr"}, {"useCaseId": "hr", "knowledgeIndexName": ""},
+        {"useCaseId": "hr", "knowledgeIndexName": "shared"}, {"knowledgeIndexName": "shared"},
+    ])
+    def test_knowledge_index(self, handler_mod, monkeypatch, use_case):
+        import utils
+        monkeypatch.setattr(handler_mod, "DEFAULT_INDEX", "the-default")
+        monkeypatch.setenv("DEFAULT_INDEX", "the-default")
+        assert handler_mod._knowledge_index(use_case) == utils.knowledge_index(use_case)
+
+    def test_which_errors_fail_over(self, handler_mod):
+        import utils
+        assert handler_mod._FAILOVER_ERRORS == utils._RETRYABLE_BEDROCK_ERRORS
+        assert handler_mod._FAILOVER_CODES == utils._RETRYABLE_BEDROCK_CODES
+
+    def test_model_failures_are_counted_the_same_way(self, handler_mod, monkeypatch):
+        # The router's circuit check reads both
+        import utils
+        tables = [MagicMock(), MagicMock()]
+        monkeypatch.setenv("COST_BUDGET_TABLE", "cost-budgets")
+        monkeypatch.setattr(handler_mod, "_dynamodb", MagicMock(Table=lambda name: tables[0]))
+        monkeypatch.setattr(utils, "get_dynamodb_resource", lambda: MagicMock(Table=lambda name: tables[1]))
+        with patch("time.time", return_value=1_000_123.9):
+            handler_mod._record_model_failure("model-a")
+            utils._record_model_failure("model-a")
+        copied, original = (t.update_item.call_args for t in tables)
+        assert copied is not None and copied == original
+
+    def test_the_caller_assertions_baggage_entry(self, handler_mod, monkeypatch):
+        import utils
+        monkeypatch.setattr(handler_mod, "_caller_assertion", "aaa.bbb.ccc")
+        headers: dict = {}
+        handler_mod._with_caller_baggage(headers)
+        assert headers == {"baggage": utils.caller_baggage("aaa.bbb.ccc")}
+
+    def test_the_privacy_mask_note(self, handler_mod):
+        import utils
+        assert handler_mod.PRIVACY_MASK_NOTE == utils.PRIVACY_MASK_NOTE

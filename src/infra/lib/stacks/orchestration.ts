@@ -27,7 +27,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, logRetentionDays, managedAgentSettings, mcpHeaderSecrets, strandsMaxTurns } from "../config";
+import { AcceleratorConfig, accessSettings, appName, capacitySettings, fallbackModelId, judgeFallbackModelId, logRetentionDays, managedAgentSettings, mcpHeaderSecrets, strandsMaxTurns } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -361,13 +361,14 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Pre-Validation ───────────────────────────────────────────────
+    const highRiskPiiCheck = config.enableHighRiskPiiCheck ?? true;
     const preValidationFn = new AcceleratorFunction(this, "PreValidationFn", {
       ...vpcLambdaDefaults,
       functionName: names.name("pre-validation"),
       code: serviceCode("../services/pre-validation"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: sharedEnv,
+      environment: { ...sharedEnv, ENABLE_HIGH_RISK_PII_CHECK: String(highRiskPiiCheck) },
       description: "Comprehend language and PII checks before any LLM spend",
     });
     fo.metricsTable.grantReadWriteData(preValidationFn);
@@ -377,7 +378,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       sid: "PreValidation",
       actions: [
         "comprehend:DetectDominantLanguage",
-        "comprehend:DetectPiiEntities",
+        ...(highRiskPiiCheck ? ["comprehend:DetectPiiEntities"] : []),
       ],
       resources: ["*"],
     }));
@@ -609,6 +610,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         // JSON-encoded list of MCP server configs; empty array disables direct MCP.
         MCP_SERVERS: JSON.stringify(config.mcpServers ?? []),
       },
+      // AWS's default, set here so a change to it can't change costs or cold starts.
+      // An idle session keeps its container, and the image it started with, until then
+      lifecycleConfiguration: { idleRuntimeSessionTimeout: cdk.Duration.minutes(15) },
       // Off by default: the trace delivery fails unless the account has
       // CloudWatch Transaction Search enabled (see docs/configuration.md)
       tracingEnabled: config.agentcoreTracingEnabled ?? false,
@@ -737,12 +741,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }
     useCaseRegistryFn.addEnvironment("MANAGED_AGENT_RUNTIME", String(managedAgent.enabled));
 
+    const capacity = capacitySettings(config);
+
     // ── Lambda: Runtime Router (replaces old orchestrator) ───────────────────
     const runtimeRouterFn = new AcceleratorFunction(this, "RuntimeRouterFn", {
       ...vpcLambdaDefaults,
       functionName: names.name("runtime-router"),
       timeout: cdk.Duration.seconds(60),
       memorySize: 1024,
+      // Kept for the router, but also the most it can use
+      reservedConcurrentExecutions: capacity.routerReservedConcurrency,
       // Its own boto3: the Lambda runtime's is too old for CreateEvent's
       // extractionConfig, which says which use case a memory is for
       code: serviceCode("../services/runtime-router", {
@@ -878,9 +886,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // batchSize: 1 — ingestion Lambda runs up to 10 minutes per document; batching
     // multiple documents into one invocation would routinely hit the Lambda timeout.
     // maxBatchingWindow: 0 — no buffering delay so processing starts immediately.
+    // maxConcurrency — a burst of uploads waits in the queue, rather than taking the
+    // Lambda concurrency that questions need.
     ingestionFn.addEventSource(new SqsEventSource(fo.ingestionQueue, {
       batchSize: 1,
       maxBatchingWindow: cdk.Duration.seconds(0),
+      maxConcurrency: capacity.ingestionMaxConcurrency,
     }));
 
     // ── SNS: HITL notification topics ────────────────────────────────────────

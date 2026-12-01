@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -454,6 +454,27 @@ describe('checkAccessSettings', () => {
     expect(() => checkAccessSettings({
       principalGroups: { 'arn:aws:iam::111122223333:role/ci-deployer': ['admins'] },
     })).not.toThrow();
+  });
+});
+
+describe('capacitySettings', () => {
+  it('limits ingestion to 5 and reserves nothing for the router by default', () => {
+    expect(capacitySettings({})).toEqual({ ingestionMaxConcurrency: 5, routerReservedConcurrency: undefined });
+  });
+
+  it('takes the deployment\'s values', () => {
+    expect(capacitySettings({ ingestionMaxConcurrency: 1000, routerReservedConcurrency: 1 }))
+      .toEqual({ ingestionMaxConcurrency: 1000, routerReservedConcurrency: 1 });
+  });
+
+  it.each([1, 1001, 2.5, '5', null])('refuses ingestionMaxConcurrency %p', (value) => {
+    expect(() => capacitySettings({ ingestionMaxConcurrency: value as any }))
+      .toThrow('ingestionMaxConcurrency must be a whole number from 2 to 1000');
+  });
+
+  it.each([0, -1, 10001, 2.5, '50', null])('refuses routerReservedConcurrency %p, as 0 would stop every question', (value) => {
+    expect(() => capacitySettings({ routerReservedConcurrency: value as any }))
+      .toThrow('routerReservedConcurrency must be a whole number from 1 to 10000');
   });
 });
 

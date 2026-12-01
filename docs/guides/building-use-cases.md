@@ -523,7 +523,7 @@ A deploy writes the construct's settings to the registry, over any change made t
 
 ## Real-time results: WebSocket push
 
-The async runtimes, `strands`, `managed-agent` and `pipeline`, return HTTP 202 immediately, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
+The async runtimes, `strands`, `managed-agent` and `pipeline`, return HTTP 202 without waiting for the agent, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
 
 ### When it's available
 
@@ -566,7 +566,7 @@ curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-agent" \
   }'
 ```
 
-Returns 202 straight away: { "requestId": "uuid", "status": "running", ... }:
+Returns 202 without waiting for the agent: { "requestId": "uuid", "status": "running", ... }:
 
 
 **Step 3 — Receive the result:**

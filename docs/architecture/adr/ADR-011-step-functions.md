@@ -141,7 +141,7 @@ For the 29-second timeout problem, the router could fire-and-forget a Lambda inv
 - **Visible state:** AWS Console Step Functions view shows exactly where each HITL review is in the workflow.
 - **Timeout enforcement:** task timeout `hitlTimeoutHours` (default 24 h). Reviews that expire fail cleanly. (A 2-hour heartbeat timeout was removed on 03-11-2026: with no heartbeats sent, it ended every review after 2 hours.)
 - **Fixed notification loop:** resolved notification is an explicit SFN state, not a missing SQS message.
-- **No API GW timeout for agents:** async path returns 202 in < 50 ms.
+- **No API GW timeout for agents:** the async path returns 202 without waiting for the agent. (This used to say "in < 50 ms", which was wrong: the router first checks the budgets, the question and the cache. Corrected 01-12-2026.)
 - **Reduced Lambda count for HITL flow:** quality-exception is now a pure data writer; hitlNotifier handles both expert and user notifications as direct SFN invocations.
 
 ### Negative / Trade-offs
