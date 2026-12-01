@@ -228,6 +228,8 @@ Key values:
 
 | Key | What it controls |
 |---|---|
+| `deploymentType` | `dev` or `prod` rules (missing = `prod`; anything else fails synth); never decide this from the environment name, use `isProduction(config)` |
+| `enableWafThreatRules` | WAF known bad inputs and IP reputation rule groups: optional in dev, required in production |
 | `bedrockModelId` | Primary LLM for inference |
 | `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku); fallback `judgeFallbackModelId` (default: `bedrockModelId`) |
 | `similarityThreshold` | Cache hit threshold 0–1 (default: 0.92) |
