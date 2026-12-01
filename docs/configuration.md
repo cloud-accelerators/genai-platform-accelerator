@@ -429,11 +429,11 @@ Controls how documents are split at ingestion time and how many chunks are retri
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `similarityThreshold` | number | `0.92` | Global → per-use-case | Minimum cosine similarity for a semantic cache hit. Legal/contract use cases should set `0.97`+ |
-| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query |
+| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query, 1–50 ([maximums](#maximums)) |
 | `chunkSize` | number | `500` | Global | Target words per chunk during ingestion |
 | `chunkOverlap` | number | `50` | Global | Word overlap between adjacent chunks |
 | `defaultChunkStrategy` | `semantic` \| `hierarchical` \| `fixed` | `semantic` | Global → per-use-case (`chunkStrategy`) | Chunking strategy at ingestion time. Not applicable when `vectorStoreBackend = "bedrock-kb"`. |
-| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens. Set higher for summarisation (e.g. `8192`), lower for Q&A (`512`) to reduce cost. |
+| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens for each model call, 1–8,192 ([maximums](#maximums)). Set higher for summarisation (such as `8192`), lower for Q&A (such as `512`) to reduce cost |
 
 ---
 
@@ -518,7 +518,7 @@ Whether the platform keeps each conversation's history in DynamoDB, so follow-up
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `enableConversationMemory` | boolean | `true` | Global → per-use-case | Maintain multi-turn session history in DynamoDB |
-| `maxConversationTurns` | number | `20` | Global → per-use-case | Maximum turns retained per session before oldest are pruned |
+| `maxConversationTurns` | number | `20` | Global → per-use-case | Maximum turns retained per session before oldest are pruned, 1–50 ([maximums](#maximums)) |
 
 ---
 
@@ -552,6 +552,12 @@ Daily token budgets at global, per-user, and per-use-case level. A day is a UTC 
 **What counts.** The tokens the answering model and the judge report, including those from failed agent and pipeline runs, and from an agent's first try before its fallback model. Every token counts the same, whichever model used it. An agent Lambda's failed run only counts if the Lambda returns its token counts. A run that crashes or times out before it reports its tokens isn't counted. Embeddings, guardrail checks, the nightly evaluation and AgentCore Memory's own model use aren't counted.
 
 **If a budget can't be checked,** because DynamoDB returns an error, the question is refused with a `503`, not a `429`. Operators can allow these questions during an incident with `allowUncheckedBudgets` ([incident switches](#incident-switches)). If tokens can't be recorded after an answer, the answer is still returned, but the counters are too low. The `<appName>-budget-table-errors` alarm covers both.
+
+<a id="maximums"></a>**Maximums.** `ragTopK` can be at most 50, `maxTokens` 8,192 for each model call, and `maxConversationTurns` 50, so one question can't use far more tokens than expected. They're fixed limits, not settings, and apply to the deployment and to each use case. They don't limit an agent's total tokens, as it can call the model several times.
+
+- **Deployment:** synth stops if a value is above its maximum.
+- **Use cases:** the registry refuses a new value above its maximum, and synth stops if a `SimpleRagUseCase` has a `ragTopK` above 50.
+- **Use cases already above a maximum** keep working, and can be changed without lowering that value. Administrators see which settings are too high in `GET /registry` (`overMaximum`) and the admin console.
 
 **Sizing.** What a question costs depends mostly on how much text it sends the model: the retrieved chunks (`ragTopK` × `chunkSize`), the conversation history and the answer. With the defaults, answering a simple-rag question over real documents takes roughly 3,000–5,000 tokens. The judge reads its own instructions, the passages, the question and the answer, so with it on, allow for 2 to 2.5 times that: roughly 6,000–12,500 tokens. This is a rough guide: in one test question with short passages, the answer used 872 tokens and the judge 1,208, about 2.4 times the answer alone. The default 100,000 per user is then about 8–16 questions a day with the judge on, or 20–30 with it off; each pipeline step and each agent tool call adds about as much again, and a cached answer costs nothing. Set `globalDailyTokenBudget` to the questions you expect across everyone in a day times that cost, with headroom, then adjust from real usage in the audit records (`inputTokens` and `outputTokens` for the answer, `judgeInputTokens` and `judgeOutputTokens` for the judge) and the budget counters ([Monitoring usage](guides/building-use-cases.md#monitoring-usage)).
 

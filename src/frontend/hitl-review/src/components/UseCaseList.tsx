@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { listAllUseCases, deregisterUseCase, reregisterUseCase } from '../api';
 import { RUNTIMES, type Deletion, type UseCase } from '../types';
+import { FIELDS } from '../useCaseFields';
 import DeleteUseCase from './DeleteUseCase';
 
 /** How the list is searched, filtered and sorted; kept by the app, so it's the same on coming back. */
@@ -311,6 +312,12 @@ export default function UseCaseList({
                         {uc.promptRouterProblem && (
                           <span className="col-sub warning" title={uc.promptRouterProblem}>
                             Prompt router can't be used: answering with another model
+                          </span>
+                        )}
+                        {uc.overMaximum && (
+                          <span className="col-sub warning">
+                            Above the maximum: {Object.keys(uc.overMaximum)
+                              .map(key => FIELDS.find(f => f.key === key)?.label ?? key).join(', ')}
                           </span>
                         )}
                       </td>

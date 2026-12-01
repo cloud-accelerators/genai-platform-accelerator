@@ -129,6 +129,11 @@ export interface UseCase {
    * from this use case's documents too (and it from theirs). Left out when there are none.
    */
   indexSharedWith?: string[];
+  /**
+   * Administrators only: the settings above their maximum, each with that maximum. They still
+   * work, but can't be given a new value above it. Left out when there are none.
+   */
+  overMaximum?: Record<string, number>;
   /** Every other setting, such as pipeline, modelId or enableLlmJudge */
   [setting: string]: unknown;
 }

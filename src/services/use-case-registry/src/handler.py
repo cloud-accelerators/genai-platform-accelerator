@@ -359,7 +359,8 @@ _CHECKED_ELSEWHERE = {"useCaseId", "runtime", "pipeline", "knowledgeIndexName",
                       "vectorStoreBackend", "judgeGroundingMode"}
 # Set by the registry; accepted in a request, so a client can send back what it
 # read, but never stored from one
-READ_ONLY_FIELDS = {"createdAt", "createdBy", "createdByName", "updatedAt", "updatedBy", "updatedByName"}
+READ_ONLY_FIELDS = {"createdAt", "createdBy", "createdByName", "updatedAt", "updatedBy", "updatedByName",
+                    "overMaximum"}
 KNOWN_FIELDS = set(FIELD_CHECKS) | _CHECKED_ELSEWHERE | READ_ONLY_FIELDS
 
 
@@ -386,6 +387,30 @@ _INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 
 # A use case ID goes in URLs, S3 folder names and, by default, the index name
 _USE_CASE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+
+
+# The most each of these can be, so one question can't use far more tokens than
+# expected. The same as SETTING_MAXIMUMS in src/infra/lib/config.ts and the
+# console's max for each field, which a test checks.
+MAXIMUMS = {"ragTopK": 50, "maxTokens": 8192, "maxConversationTurns": 50}
+
+
+def _over_maximum(use_case: dict) -> dict[str, int]:
+    """The use case's settings above their maximum, each with that maximum."""
+    return {name: maximum for name, maximum in MAXIMUMS.items()
+            if isinstance(use_case.get(name), (int, Decimal)) and use_case[name] > maximum}
+
+
+def _maximum_problem(body: dict, stored: dict | None = None) -> str | None:
+    """Reject a value above its maximum, unless the use case already has that value.
+
+    A use case saved before the maximums existed keeps working, and can be
+    saved again as it is.
+    """
+    for name, maximum in _over_maximum(body).items():
+        if body[name] != (stored or {}).get(name):
+            return f"{name} must be at most {maximum}"
+    return None
 
 
 def _validate_index_name(index_name: str) -> str | None:
@@ -826,6 +851,10 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset(), deregistere
                                      vector_store_backend(item), exclude=item["useCaseId"])
         if sharing:
             item["indexSharedWith"] = sharing
+        # Not stored: the console warns about them
+        over = _over_maximum(item)
+        if over:
+            item["overMaximum"] = over
     if prompt_routers():
         choices["promptRouters"] = _router_choices(flags)
         for item in items:
@@ -877,7 +906,9 @@ def get_use_case(use_case_id: str, full: bool, groups: frozenset[str] = frozense
         return success(_public(item))
     sharing = use_cases_on_index(_all_use_cases(), knowledge_index(item, use_case_id),
                                  vector_store_backend(item), exclude=use_case_id)
-    return success({**item, "indexSharedWith": sharing} if sharing else item)
+    over = _over_maximum(item)
+    return success({**item, **({"indexSharedWith": sharing} if sharing else {}),
+                    **({"overMaximum": over} if over else {})})
 
 
 # What a change must include for who can reach which documents to change
@@ -907,7 +938,7 @@ def _index_access_problem(use_case: dict) -> str | None:
 
 @tracer.capture_method
 def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
-    err = _validate(body)
+    err = _validate(body) or _maximum_problem(body)
     if not err and "allowedGroups" not in body:
         err = (f'allowedGroups is required: the groups whose members may ask this use case, '
                f'or ["{EVERY_CALLER}"] for every signed-in caller')
@@ -1015,6 +1046,8 @@ def update_use_case(use_case_id: str, body: dict, caller: str, name: str | None 
     given = {k: v for k, v in body.items() if v is not None}
     err = (_validate_fields(body) or _validate_backend(given) or _validate_grounding_mode(given)
            or _validate_settings(given))
+    if not err and _over_maximum(given):
+        err = _maximum_problem(given, _table().get_item(Key={"useCaseId": use_case_id}).get("Item"))
     if not err and "runtime" in given and given["runtime"] not in VALID_RUNTIMES:
         err = f"runtime must be one of: {', '.join(sorted(VALID_RUNTIMES))}"
     if not err and "knowledgeIndexName" in given:

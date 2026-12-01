@@ -204,9 +204,9 @@ export interface AcceleratorConfig {
   similarityThreshold: number;
   /** Minimum judge score (1–6) before HITL escalation is triggered; 6 escalates every answer. */
   judgeConfidenceThreshold: number;
-  /** Number of chunks retrieved from the vector store per query. */
+  /** Number of chunks retrieved from the vector store per query, 1–50. */
   ragTopK: number;
-  /** Maximum output tokens per response. */
+  /** Maximum output tokens per model call, 1–8192. */
   maxTokens: number;
   /** Target words per chunk during ingestion. */
   chunkSize: number;
@@ -234,7 +234,7 @@ export interface AcceleratorConfig {
   enableHitlEscalation: boolean;
   /** Keep multi-turn session history in DynamoDB. */
   enableConversationMemory: boolean;
-  /** Maximum turns kept per session before the oldest are pruned. */
+  /** Maximum turns kept per session before the oldest are pruned, 1–50. */
   maxConversationTurns: number;
   /**
    * Run Rekognition + Comprehend content gates on every request.
@@ -519,6 +519,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   checkGatewaySettings(config);
   managedAgentSettings(config);
   strandsMaxTurns(config);
+  checkSettingMaximums(config);
   checkAccessSettings(config);
   checkAllowedModels(config);
   checkPromptRouters(config);
@@ -589,6 +590,20 @@ function wholeNumber(name: string, value: unknown, fallback: number, min: number
     throw new Error(`${name} must be a whole number from ${min} to ${max}. Got ${JSON.stringify(value)}`);
   }
   return value;
+}
+
+/**
+ * The most each of these settings can be, for the deployment and for a use case, so
+ * one question can't use far more tokens than expected. The same as `MAXIMUMS` in the
+ * registry Lambda, which a test there checks.
+ */
+export const SETTING_MAXIMUMS = { ragTopK: 50, maxTokens: 8192, maxConversationTurns: 50 } as const;
+
+/** Throws if a setting that's given isn't a whole number from 1 to its maximum. */
+export function checkSettingMaximums(settings: { [name in keyof typeof SETTING_MAXIMUMS]?: unknown }): void {
+  for (const [name, maximum] of Object.entries(SETTING_MAXIMUMS)) {
+    wholeNumber(name, settings[name as keyof typeof SETTING_MAXIMUMS], 1, 1, maximum);
+  }
 }
 
 /** The most turns an agent run in the shared Strands container may take. Throws if it's out of range. */
