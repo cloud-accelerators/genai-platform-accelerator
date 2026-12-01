@@ -4,7 +4,7 @@ How to add, change and remove the people who use a deployment with `authMode: "c
 
 The user pool has no self sign-up and requires MFA with an authenticator app. Every user is created by an administrator.
 
-**A new user can ask questions, and nothing more.** Changing use cases needs the administrator group and deciding reviews the reviewer group ([Roles](#roles-administrators-and-reviewers)). Every signed-in user can ask every use case, because limiting a use case to particular groups isn't built yet, so only add people who should reach all of them.
+**A new user can ask questions, and nothing more.** Changing use cases needs the administrator group and deciding reviews the reviewer group ([Roles](#roles-administrators-and-reviewers)). Each use case says who may ask it: everyone signed in, or only certain groups ([groups for use case access](#groups-for-use-case-access)). A new user can ask any that's open to everyone.
 
 ---
 
@@ -186,6 +186,7 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 | A memory AgentCore was still extracting when the request arrived, a few minutes after the last question | Missed; send the request again a few minutes later | 90-day expiry, as above |
 | Audit records (`<appName>-metrics`): the question and answer of each request, unless `enablePiiScrubbing` removes the personal data it detects first, or stores `[SCRUB_FAILED]` if it can't check the text | Kept | 90 days |
 | Human reviews of the session's answers (`<appName>-hitl-queue`), with the question and answer | Kept | Until deleted by hand |
+| Reviewed answers added to the knowledge base, and their saved copies in the feedback bucket. They hold the reviewer's general question and the approved answer, not the user's question, but the reviewer could have missed a personal detail | Kept | Until removed ([removing every copy](feedback-loop-failures.md#removing-every-copy-of-a-correction)) |
 | Cached answers (`<appName>-semantic-cache`), shared by everyone who asks the same thing | Kept | `semanticCacheTtlSeconds`, 24 hours by default |
 | Async results of agent and pipeline answers | Kept | 24 hours |
 | Lambda logs and Step Functions error logs. They can hold user IDs, and error messages can include part of a question or answer. The platform doesn't log whole questions or answers, and Step Functions leaves inputs and outputs out | Kept | `logRetentionDays`, 90 days by default |

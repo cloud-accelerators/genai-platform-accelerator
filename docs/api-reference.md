@@ -223,7 +223,7 @@ For administrators: the documents a use case answers from, in its folder of the 
 | `GET /registry/{useCaseId}/documents` | — | `200` with `documents`, up to 100, each with `name` (its file name in the folder), `size` (bytes), `uploadedAt`, `status`, `chunksIndexed` (how many passages were indexed, or `null`), `completedAt`, `uploadedBy` (who uploaded it through the console or API; `null` for a file copied into the bucket directly, or until ingestion starts on this version) and, when it failed, `errorMessage`. Also `fileTypes`, the extensions an upload can have for the use case's backend, and `maxUploadBytes`. With `nextToken` when there are more: pass it back as `?nextToken=` for the next page |
 | `POST /registry/{useCaseId}/documents` | `fileName`, `size` (bytes) and `contentType` (optional, default `application/octet-stream`) | `201` with `uploadUrl`, `method` (`PUT`), `headers` to send with it (all of them), `expiresIn` (seconds, 900) and `replaces`, `true` when a document of that name is already there. `400` if `fileName` has an extension the use case's vector store doesn't read ([document types](guides/building-use-cases.md#document-types)), or `size` is over 50 MB |
 | `DELETE /registry/{useCaseId}/documents?name={name}` | — | `202` with `name` and `status: "DELETING"`. Ingestion removes it from the index within a minute or two. `404` if there's no such document |
-| `GET /registry/{useCaseId}/corrections` | — | `200` with `corrections`, newest first, up to 100, each with `reviewId`, `question`, `answer` (the approved answer), `reviewedAt` and `reviewedBy` (the reviewer's caller ID). With `nextToken` when there are more |
+| `GET /registry/{useCaseId}/corrections` | — | `200` with `corrections`, newest first, up to 100, each with `reviewId`, `question` (the general question that was added), `answer` (the approved answer), `reviewedAt` and `reviewedBy` (the reviewer's caller ID). With `nextToken` when there are more |
 | `DELETE /registry/{useCaseId}/corrections/{reviewId}` | — | `200` with `reviewId` and `deleted: true`. `404` if it isn't one of the use case's reviewed answers, or was already removed |
 
 **Statuses.** `QUEUED` (uploaded, and ingestion hasn't started on this version yet), `PROCESSING`, `COMPLETE` and `FAILED`; for a Bedrock Knowledge Base use case also `SYNCING` and `WAITING_FOR_SYNC` (another sync is running). A failed document's `errorMessage` says why; [Document Ingestion Failures](runbooks/document-ingestion-failures.md) explains each. Reviewed answers saved for a Knowledge Base use case (in the folder's `corrections/`) and Bedrock's `.metadata.json` files aren't listed as documents.
@@ -237,7 +237,7 @@ curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/pdf" \
 
 Send every header in `headers` as it was returned. The `Content-Type`, the `x-amz-meta-uploaded-by` header (who asked for the URL, which the listing shows) and the file's size are signed, so S3 refuses the upload with `403` if any is missing or different, or if it's sent over plain HTTP. Ingestion starts a few seconds after it lands; a document of the same name is replaced and indexed again. `POST` refuses with `400` a name with folders, a leading dot or control characters, one ending `.metadata.json`, a type the use case's backend doesn't read, and a file that's empty or bigger than 50 MB. The types are `.pdf`, `.docx`, `.html`, `.htm`, `.csv`, `.txt` and `.md` with OpenSearch Serverless or S3 Vectors ([how each is read](guides/building-use-cases.md#building-a-simple-rag-use-case)), and `.pdf`, `.docx`, `.doc`, `.html`, `.csv`, `.xls`, `.xlsx`, `.txt` and `.md` with a Bedrock Knowledge Base.
 
-**Removing a reviewed answer** takes it out of the use case's vector store, or, for a Knowledge Base use case, deletes its document so the next sync removes it. Questions stop finding it straight away, or after the sync. The review, its decision and the answer the asker was given are kept; the review records who removed it (`correctionDeletedAt`, `correctionDeletedBy`). An answer already cached in the semantic cache can still be served from it until the cache entry expires.
+**Removing a reviewed answer** takes it out of the use case's vector store, or, for a Knowledge Base use case, deletes its document so the next sync removes it. It also deletes the saved copy in the feedback bucket. S3 keeps the old version for 90 days ([removing every copy](runbooks/feedback-loop-failures.md#removing-every-copy-of-a-correction)). Questions stop finding it straight away, or after the sync. The review, its decision and the answer the asker was given are kept; the review records who removed it (`correctionDeletedAt`, `correctionDeletedBy`). An answer already cached in the semantic cache can still be served from it until the cache entry expires.
 
 
 ---
@@ -280,10 +280,24 @@ For reviewers: the answers the judge scored below a use case's confidence thresh
 | Body field | Type | Required | Description |
 |---|---|---|---|
 | `action` | `approve` \| `reject` | Yes | The decision |
-| `correctedAnswer` | string | No | With `approve`: the answer the user gets, in place of the draft, up to 20,000 characters. It's also added to the use case's knowledge, so the same question is answered correctly next time |
+| `correctedAnswer` | string | No | With `approve`: the answer the user gets, in place of the draft, up to 20,000 characters |
+| `knowledgeQuestion` | string | No | With `approve`: a general version of the question, without personal details, up to 1,000 characters. **The approved answer is added to the use case's knowledge only with this.** Without it, the user still gets the answer, but nothing is indexed or saved to the feedback bucket. Other users can see the question as a source and be given the answer ([what's checked](#adding-an-answer-to-the-knowledge-base)) |
 | `reviewerNotes` | string | No | Notes kept with the review, up to 5,000 characters. The asker sees them in their conversation ([Answers sent for review](#answers-sent-for-review)) |
 
 The decision also shows in the asker's conversation: an approved answer replaces the message that it's in review. A review already decided returns `409`, as does a decision made in the first seconds after an escalation, before the review is ready: try again. A decision on a review of the caller's own question returns `403`, for administrators too: another reviewer must decide it.
+
+### Adding an answer to the knowledge base
+
+With `knowledgeQuestion`, the question and the approved answer are checked with Comprehend before anything is decided:
+
+| Checked | Refused with `400` if Comprehend finds |
+|---|---|
+| `knowledgeQuestion` | Any personal details, such as names, emails, phone numbers, addresses, ages or ID numbers. Dates, times and web addresses are allowed |
+| The approved answer (`correctedAnswer`, or the draft) | High-risk details, such as card, bank, passport, national ID, tax or health numbers, or passwords. Names and contact details are allowed, as answers often need them, so **the reviewer must check for them** |
+
+The error names the types found, never the text. Matches that Comprehend scores below 0.5 are ignored. If the check fails, the response is `503`. After either error, nothing has been decided: try again, change the text, or approve without `knowledgeQuestion`. A blank `knowledgeQuestion` returns `400`. With `reject`, nothing is added. Comprehend checks the text as English and can miss things, so the checks support the reviewer and don't replace them.
+
+Only the general question, the approved answer, its sources and the review and use case IDs are saved. The user's own question stays on the review.
 
 ---
 

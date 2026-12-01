@@ -40,6 +40,16 @@ SAMPLE_ITEM = {
     "createdAt":   "2026-01-15T10:00:00Z",
 }
 
+GENERAL = "How much annual leave do staff get?"
+
+
+@pytest.fixture(autouse=True)
+def pii():
+    """What Comprehend finds: nothing, unless a test changes it."""
+    with patch("handler.find_pii", return_value=[]) as find:
+        yield find
+
+
 def test_list_pending_returns_items():
     import handler
     table = MagicMock()
@@ -89,7 +99,7 @@ def test_approve_without_corrected_answer_approves_the_draft():
          patch("handler.get_s3_client") as mock_s3, \
          patch("handler.get_sfn_client") as mock_sfn:
         mock_db.return_value.Table.return_value = table
-        result = handler.handler(_event("PUT", review_id="rev-001", body={"action": "approve"}), _ctx())
+        result = handler.handler(_event("PUT", review_id="rev-001", body={"action": "approve", "knowledgeQuestion": GENERAL}), _ctx())
 
     assert result["statusCode"] == 200
     correction = json.loads(mock_s3.return_value.put_object.call_args.kwargs["Body"])
@@ -111,7 +121,8 @@ def test_approve_with_corrected_answer_uses_it():
         mock_db.return_value.Table.return_value = table
         result = handler.handler(
             _event("PUT", review_id="rev-001",
-                   body={"action": "approve", "correctedAnswer": "Employees get 28 days."}),
+                   body={"action": "approve", "correctedAnswer": "Employees get 28 days.",
+                         "knowledgeQuestion": GENERAL}),
             _ctx(),
         )
 
@@ -158,7 +169,8 @@ def test_submit_approve_writes_to_s3():
         mock_s3.return_value = mock_s3_client
         result = handler.handler(
             _event("PUT", review_id="rev-001",
-                   body={"action": "approve", "correctedAnswer": "Employees get 25 days."}),
+                   body={"action": "approve", "correctedAnswer": "Employees get 25 days.",
+                         "knowledgeQuestion": GENERAL}),
             _ctx(),
         )
     assert result["statusCode"] == 200
@@ -178,7 +190,8 @@ def test_failed_approval_puts_review_back_to_pending():
             {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "PutObject")
         result = handler.handler(
             _event("PUT", review_id="rev-001",
-                   body={"action": "approve", "correctedAnswer": "Employees get 25 days."}),
+                   body={"action": "approve", "correctedAnswer": "Employees get 25 days.",
+                         "knowledgeQuestion": GENERAL}),
             _ctx(),
         )
     assert result["statusCode"] == 500
@@ -210,6 +223,125 @@ def test_invalid_action_returns_400():
     assert result["statusCode"] == 400
 
 
+# ── Adding an answer to the knowledge base ────────────────────────────────────
+# Other users can be shown an added question and answer
+
+PERSONAL = {**SAMPLE_ITEM, "query": "I'm Anna Fairweather. How much leave do I get?", "userId": "asker",
+            "taskToken": "token-1"}
+
+
+def _decide_with(body: dict, item: dict | None = None):
+    import handler
+    table = MagicMock()
+    table.get_item.return_value = {"Item": item or PERSONAL}
+    with patch("handler.get_dynamodb_resource") as mock_db, patch("handler.get_s3_client") as mock_s3, \
+         patch("handler.get_sfn_client") as mock_sfn:
+        mock_db.return_value.Table.return_value = table
+        result = handler.handler(_event("PUT", review_id="rev-001", body=body), _ctx())
+    return result, table, mock_s3.return_value, mock_sfn.return_value
+
+
+def _finds(**found):
+    """Comprehend finding each type (with its score) in any text that contains the word."""
+    return lambda text: [{"Type": kind, "Score": score, "BeginOffset": 0, "EndOffset": 1}
+                         for word, (kind, score) in found.items() if word in text]
+
+
+def test_approving_without_a_general_question_adds_nothing_but_still_answers_the_user(pii):
+    result, table, s3, sfn = _decide_with({"action": "approve", "reviewerNotes": "For Anna only"})
+    assert result["statusCode"] == 200
+    s3.put_object.assert_not_called()
+    pii.assert_not_called()
+    sfn.send_task_success.assert_called_once()
+    assert "knowledgeQuestion" not in table.update_item.call_args_list[0].kwargs["UpdateExpression"]
+
+
+def test_only_what_indexing_needs_is_saved_never_the_askers_question_or_the_notes():
+    _, table, s3, _ = _decide_with({"action": "approve", "knowledgeQuestion": f"  {GENERAL} ",
+                                    "reviewerNotes": "Anna asked twice"})
+    saved = s3.put_object.call_args.kwargs["Body"]
+    assert "Anna" not in saved
+    assert json.loads(saved) == {"reviewId": "rev-001", "useCaseId": "hr-assistant", "knowledgeQuestion": GENERAL,
+                                 "correctedAnswer": "Employees get 25 days.", "sources": []}
+    assert table.update_item.call_args_list[0].kwargs["ExpressionAttributeValues"][":question"] == GENERAL
+
+
+@pytest.mark.parametrize("kind", ["NAME", "EMAIL", "PHONE", "ADDRESS", "PASSPORT_NUMBER"])
+def test_a_question_with_personal_details_is_refused_before_anything_is_decided(pii, kind):
+    pii.side_effect = _finds(Anna=(kind, 0.99))
+    result, table, s3, sfn = _decide_with({"action": "approve", "knowledgeQuestion": "How much leave does Anna get?"})
+    assert result["statusCode"] == 400
+    message = json.loads(result["body"])["error"]
+    assert message.startswith("knowledgeQuestion") and kind in message and "Anna" not in message
+    table.update_item.assert_not_called()
+    s3.put_object.assert_not_called()
+    sfn.send_task_success.assert_not_called()
+
+
+@pytest.mark.parametrize("found", [("DATE_TIME", 0.99), ("URL", 0.99), ("NAME", 0.3)])
+def test_dates_web_addresses_and_unlikely_matches_are_allowed_in_a_question(pii, found):
+    pii.side_effect = _finds(nine=found)
+    assert _decide_with({"action": "approve", "knowledgeQuestion": "Are offices open at nine?"})[0]["statusCode"] == 200
+
+
+@pytest.mark.parametrize("corrected", [True, False], ids=["corrected", "draft"])
+def test_an_answer_with_high_risk_details_is_refused_whether_corrected_or_the_draft(pii, corrected):
+    pii.side_effect = _finds(**{"4929": ("CREDIT_DEBIT_NUMBER", 0.99)})
+    answer = "Your card 4929 is on file."
+    body = {"action": "approve", "knowledgeQuestion": GENERAL, **({"correctedAnswer": answer} if corrected else {})}
+    result, table, _, _ = _decide_with(body, PERSONAL if corrected else {**PERSONAL, "draftAnswer": answer})
+    assert result["statusCode"] == 400
+    message = json.loads(result["body"])["error"]
+    assert message.startswith("The answer") and "4929" not in message
+    table.update_item.assert_not_called()
+
+
+def test_contact_details_are_allowed_in_an_answer(pii):
+    pii.side_effect = _finds(**{"hr@example.com": ("EMAIL", 0.99), "Sam": ("NAME", 0.99)})
+    assert _decide_with({"action": "approve", "knowledgeQuestion": GENERAL,
+                         "correctedAnswer": "Ask Sam at hr@example.com."})[0]["statusCode"] == 200
+
+
+def test_nothing_is_added_or_decided_if_the_check_fails_and_the_text_isnt_logged(pii):
+    pii.side_effect = RuntimeError("couldn't read: How much leave does Anna get?")
+    with patch("handler.logger") as logger:
+        result, table, s3, _ = _decide_with({"action": "approve", "knowledgeQuestion": "How much leave does Anna get?"})
+    assert result["statusCode"] == 503
+    assert "Anna" not in str(logger.mock_calls) + result["body"]
+    table.update_item.assert_not_called()
+    s3.put_object.assert_not_called()
+
+
+@pytest.mark.parametrize("question", ["", "   "])
+def test_a_blank_question_is_refused_not_taken_as_dont_add(question):
+    result, table, _, _ = _decide_with({"action": "approve", "knowledgeQuestion": question})
+    assert result["statusCode"] == 400
+    table.update_item.assert_not_called()
+
+
+def test_a_rejected_answer_is_never_added(pii):
+    result, _, s3, _ = _decide_with({"action": "reject", "knowledgeQuestion": GENERAL})
+    assert result["statusCode"] == 200
+    pii.assert_not_called()
+    s3.put_object.assert_not_called()
+
+
+def test_a_reviewer_cant_check_text_on_their_own_review_or_one_already_decided(pii):
+    body = {"action": "approve", "knowledgeQuestion": GENERAL}
+    assert _decide_with(body, {**PERSONAL, "userId": "reviewer-1"})[0]["statusCode"] == 403
+    _decide_with(body, {**PERSONAL, "status": "APPROVED"})
+    pii.assert_not_called()
+
+
+def test_every_type_checked_for_is_one_comprehend_returns():
+    """A type name Comprehend doesn't use would never match, with no error."""
+    import boto3
+    import handler
+    model = boto3.client("comprehend", region_name="eu-west-1").meta.service_model
+    types = set(model.operation_model("DetectPiiEntities").output_shape.members["Entities"].member.members["Type"].enum)
+    assert types >= handler.REFUSED_IN_ANSWER | handler.ALLOWED_IN_QUESTION
+
+
 # ── Task token timing ─────────────────────────────────────────────────────────
 # The workflow saves its task token just after creating the review; a decision
 # made before then must not be accepted, or the workflow never hears of it.
@@ -225,7 +357,8 @@ def _approve(item: dict):
         mock_db.return_value.Table.return_value = table
         result = handler.handler(
             _event("PUT", review_id="rev-001",
-                   body={"action": "approve", "correctedAnswer": "Employees get 25 days."}),
+                   body={"action": "approve", "correctedAnswer": "Employees get 25 days.",
+                         "knowledgeQuestion": GENERAL}),
             _ctx(),
         )
     return result, table, mock_s3.return_value, mock_sfn.return_value
@@ -273,7 +406,8 @@ def test_decision_after_the_review_window_is_kept_without_notifying():
             {"Error": {"Code": "TaskTimedOut", "Message": "Task Timed Out"}}, "SendTaskSuccess")
         result = handler.handler(
             _event("PUT", review_id="rev-001",
-                   body={"action": "approve", "correctedAnswer": "Employees get 25 days."}),
+                   body={"action": "approve", "correctedAnswer": "Employees get 25 days.",
+                         "knowledgeQuestion": GENERAL}),
             _ctx(),
         )
     body = json.loads(result["body"])
@@ -355,6 +489,9 @@ def test_a_review_with_no_asker_is_never_treated_as_the_reviewers_own():
     (json.dumps({"action": "approve", "correctedAnswer": "x" * 20_001}),
      "correctedAnswer must be at most 20,000 characters"),
     (json.dumps({"action": "reject", "reviewerNotes": "x" * 5_001}), "reviewerNotes must be at most 5,000 characters"),
+    ('{"action": "approve", "knowledgeQuestion": 340}', "knowledgeQuestion must be a string"),
+    (json.dumps({"action": "approve", "knowledgeQuestion": "x" * 1_001}),
+     "knowledgeQuestion must be at most 1,000 characters"),
 ])
 def test_a_bad_decision_body_gets_400_and_decides_nothing(raw_body, message):
     table = MagicMock()

@@ -811,6 +811,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.feedbackBucket.grantPut(hitlReviewApiFn, "corrections/*");   // approved corrections for the feedback loop
     // Shows each decision in the asker's conversation
     fo.conversationTable.grantReadWriteData(hitlReviewApiFn);
+    // Checks an answer and its question for personal data before they're added to the knowledge base
+    hitlReviewApiFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "ComprehendDetectPii",
+      actions: ["comprehend:DetectPiiEntities"],
+      resources: ["*"],
+    }));
     hitlReviewApiFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "SfnTaskToken",
       actions: ["states:SendTaskSuccess", "states:SendTaskFailure"],
@@ -1132,6 +1138,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       },
       description: "Manages a use case's documents, reviewed answers and golden dataset, for administrators",
     });
+    fo.feedbackBucket.grantDelete(documentsFn, "corrections/*");   // a removed reviewed answer's saved copy
     for (const folder of ["documents/*", "eval/*"]) {
       fo.knowledgeBucket.grantRead(documentsFn, folder);
       fo.knowledgeBucket.grantPut(documentsFn, folder);

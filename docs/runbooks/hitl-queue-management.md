@@ -25,7 +25,7 @@ aws dynamodb scan \
   --filter-expression "#s = :pending" \
   --expression-attribute-names '{"#s": "status"}' \
   --expression-attribute-values '{":pending": {"S": "PENDING"}}' \
-  --projection-expression "reviewId, useCaseId, originalQuery, judgeScore, createdAt"
+  --projection-expression "reviewId, useCaseId, query, judgeScore, createdAt"
 ```
 
 Or via the API:
@@ -39,7 +39,9 @@ curl https://{API_ENDPOINT}/hitl \
 
 ## Actioning a review
 
-**Approve** — send the user a verified answer. Leave out `correctedAnswer` to approve the draft as it is, or give the full corrected answer if the draft was wrong; whichever is approved is saved on the review as `correctedAnswer`. The answer is indexed into the vector store (OpenSearch Serverless or S3 Vectors) by the feedback loop, so future queries can retrieve it:
+**Approve** — send the user a verified answer. Leave out `correctedAnswer` to approve the draft as it is, or give the full corrected answer if the draft was wrong; whichever is approved is saved on the review as `correctedAnswer`.
+
+To also add the answer to the knowledge base, so it can help answer other users, include `knowledgeQuestion`: the question as anyone might ask it, without personal details. Check the answer for names and other personal details first. Leave `knowledgeQuestion` out for an answer that's only for this user. If personal details are found, you get a `400` that names their types, and nothing is decided ([what's checked](../api-reference.md#adding-an-answer-to-the-knowledge-base)):
 
 ```bash
 curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
@@ -48,6 +50,7 @@ curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
   -d '{
     "action": "approve",
     "correctedAnswer": "The correct answer is...",
+    "knowledgeQuestion": "The question, in general terms",
     "reviewerNotes": "optional"
   }'
 ```

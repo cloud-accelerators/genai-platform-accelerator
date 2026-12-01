@@ -2202,6 +2202,26 @@ _SCRUB_CHUNK_CHARS = 24_000
 _SCRUB_OVERLAP_CHARS = 500
 
 
+def find_pii(text: str) -> list[dict]:
+    """Every PII entity Comprehend finds in text of any length, with offsets into the whole text.
+
+    Long text is checked in overlapping chunks, so the same entity can be
+    returned twice. Raises if any chunk can't be checked.
+    """
+    comprehend = get_comprehend_client()
+    found: list[dict] = []
+    start = 0
+    while text:
+        chunk = text[start:start + _SCRUB_CHUNK_CHARS]
+        response = comprehend.detect_pii_entities(Text=chunk, LanguageCode="en")
+        found += [{**e, "BeginOffset": start + e["BeginOffset"], "EndOffset": start + e["EndOffset"]}
+                  for e in response["Entities"]]
+        if start + _SCRUB_CHUNK_CHARS >= len(text):
+            break
+        start += _SCRUB_CHUNK_CHARS - _SCRUB_OVERLAP_CHARS
+    return found
+
+
 def scrub_pii(text: str) -> str:
     """Replace Comprehend-detected PII entities with [REDACTED:<TYPE>] tokens.
 
@@ -2215,17 +2235,7 @@ def scrub_pii(text: str) -> str:
     if not text:
         return text
     try:
-        comprehend = get_comprehend_client()
-        found: list[tuple[int, int, str]] = []
-        start = 0
-        while True:
-            chunk = text[start:start + _SCRUB_CHUNK_CHARS]
-            response = comprehend.detect_pii_entities(Text=chunk, LanguageCode="en")
-            found += [(start + e["BeginOffset"], start + e["EndOffset"], e["Type"])
-                      for e in response["Entities"]]
-            if start + _SCRUB_CHUNK_CHARS >= len(text):
-                break
-            start += _SCRUB_CHUNK_CHARS - _SCRUB_OVERLAP_CHARS
+        found = [(e["BeginOffset"], e["EndOffset"], e["Type"]) for e in find_pii(text)]
 
         # Join overlapping matches, such as one found whole in one chunk and cut
         # short in the next, and keep the longest one's type
@@ -2658,9 +2668,9 @@ REVIEWED_ANSWER = "Reviewed answer"
 _REVIEWED_QUESTION_CHARS = 80
 
 
-def correction_source(original_query: str) -> str:
+def correction_source(question: str) -> str:
     """The source name of a reviewer-approved answer: "Reviewed answer: <question>", shortened."""
-    question = " ".join((original_query or "").split())
+    question = " ".join((question or "").split())
     if len(question) > _REVIEWED_QUESTION_CHARS:
         question = question[:_REVIEWED_QUESTION_CHARS - 1].rstrip() + "…"
     return f"{REVIEWED_ANSWER}: {question}" if question else REVIEWED_ANSWER

@@ -82,7 +82,7 @@ describe('ReviewDetail', () => {
     );
     fireEvent.click(screen.getByText('Approve'));
     await waitFor(() => {
-      expect(submitReview).toHaveBeenCalledWith('rev-002', 'approve', '', '');
+      expect(submitReview).toHaveBeenCalledWith('rev-002', 'approve', '', '', undefined);
       expect(onSubmitted).toHaveBeenCalled();
       expect(showToast).toHaveBeenCalledWith('Review approved.', 'success');
     });
@@ -107,8 +107,65 @@ describe('ReviewDetail', () => {
         'reject',
         'Q3 gross margin was 65.1%.',
         '',
+        undefined,
       );
     });
+  });
+
+  function renderReview() {
+    render(<ReviewDetail review={REVIEW} onBack={onBack} onSubmitted={onSubmitted} showToast={showToast} />);
+  }
+
+  it('adds nothing to the knowledge base unless the reviewer chooses to', () => {
+    renderReview();
+    expect(screen.getByLabelText('Add to the knowledge base')).not.toBeChecked();
+    expect(screen.queryByLabelText(/General Question/)).toBeNull();
+  });
+
+  it('needs a general question to add an answer, and never fills in the user’s', async () => {
+    vi.mocked(submitReview).mockResolvedValue({ reviewId: 'rev-002', status: 'APPROVED' });
+    renderReview();
+    fireEvent.click(screen.getByLabelText('Add to the knowledge base'));
+    const question = screen.getByLabelText(/General Question/);
+    expect(question).toHaveValue('');
+    expect(screen.getByRole('note')).toHaveTextContent(/Check the approved answer for names/);
+    expect(screen.getByText('Approve')).toBeDisabled();
+    expect(screen.getByText('Reject')).toBeEnabled();
+    fireEvent.change(question, { target: { value: '   ' } });
+    expect(screen.getByText('Approve')).toBeDisabled();
+    fireEvent.change(question, { target: { value: ' How is gross margin worked out? ' } });
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() => {
+      expect(submitReview).toHaveBeenCalledWith('rev-002', 'approve', '', '', 'How is gross margin worked out?');
+    });
+  });
+
+  it.each(['Approve', 'Reject'])('sends no question on %s once it isn’t wanted', async (action) => {
+    vi.mocked(submitReview).mockResolvedValue({ reviewId: 'rev-002', status: 'APPROVED' });
+    renderReview();
+    const add = screen.getByLabelText('Add to the knowledge base');
+    fireEvent.click(add);
+    fireEvent.change(screen.getByLabelText(/General Question/), { target: { value: 'A question' } });
+    // Unticked again before approving; still ticked when rejecting
+    if (action === 'Approve') fireEvent.click(add);
+    fireEvent.click(screen.getByText(action));
+    await waitFor(() => {
+      expect(submitReview).toHaveBeenCalledWith('rev-002', action.toLowerCase(), '', '', undefined);
+    });
+  });
+
+  it('keeps what was typed when the question is refused, so it can be corrected', async () => {
+    vi.mocked(submitReview).mockRejectedValue(new Error('may contain personal details (NAME)'));
+    renderReview();
+    fireEvent.click(screen.getByLabelText('Add to the knowledge base'));
+    const question = screen.getByLabelText(/General Question/);
+    fireEvent.change(question, { target: { value: 'Can Anna take leave?' } });
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('personal details (NAME)'), 'error');
+    });
+    expect(question).toHaveValue('Can Anna take leave?');
+    expect(onSubmitted).not.toHaveBeenCalled();
   });
 
   it('disables buttons while submitting', async () => {

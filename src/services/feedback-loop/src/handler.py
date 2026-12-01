@@ -7,6 +7,10 @@ use case's vector store (its vectorStoreBackend, or else the deployment's) into
 the index it retrieves from, so later queries can find the verified answer. The
 HITL record is then marked RESOLVED.
 
+A correction is indexed with the reviewer's general version of the question
+(knowledgeQuestion). One without it, which can hold the asker's own question, is
+never indexed, including when a use case moves to another index.
+
 With the bedrock-kb backend there's no index to write to, so the correction is
 saved as a text document under the use case's documents/ prefix in the knowledge
 bucket. The ingestion Lambda picks it up and syncs it into the Knowledge Base
@@ -90,9 +94,13 @@ def handler(event: dict, context: LambdaContext) -> dict:
         logger.append_keys(review_id=review_id, use_case_id=use_case_id)
         logger.info("feedback_loop_processing", extra={"index": index_name, "backend": backend})
 
-        original_query   = correction.get("originalQuery", "")
+        question = correction.get("knowledgeQuestion")
+        if not question:
+            logger.warning("correction_skipped_no_general_question")
+            metrics.add_metric("CorrectionsSkipped", MetricUnit.Count, 1)
+            continue
         corrected_answer = correction.get("correctedAnswer", "")
-        combined_text    = f"Q: {original_query}\nA: {corrected_answer}"
+        combined_text    = f"Q: {question}\nA: {corrected_answer}"
         doc_id           = correction_document_id(review_id)
 
         if backend == "bedrock-kb":
@@ -112,10 +120,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "useCaseId":       use_case_id or "",
                 "text":            combined_text,
                 "correctedAnswer": corrected_answer,
-                "originalQuery":   original_query,
+                "question":        question,
                 # Named so an answer's sources say what it is; documentId ties it to the
                 # review (S3 Vectors keeps only some fields, not reviewId)
-                "source":          correction_source(original_query),
+                "source":          correction_source(question),
                 "reviewId":        review_id or "",
                 "title":           "Human-verified correction",
                 "embedding":       embedding,
