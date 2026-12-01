@@ -162,7 +162,7 @@ export const FIELDS: FieldSpec[] = [
     min: 1, step: 1,
     shownWhen: (values, defaults) => effectivelyOn('enableConversationMemory', values, defaults) },
   { key: 'enableStreaming', label: 'Streaming', kind: 'tristate',
-    section: 'Cache and memory', runtimes: ['simple-rag'], hint: 'Answers sent as they are written, over the WebSocket API' },
+    section: 'Cache and memory', runtimes: ['simple-rag'], hint: 'Answers sent as they are written, over the WebSocket API. Only when Human review or LLM judge is off' },
 
   // Cost
   { key: 'dailyTokenBudget', label: 'Daily token budget', kind: 'number', section: 'Budget', min: 0, step: 1,

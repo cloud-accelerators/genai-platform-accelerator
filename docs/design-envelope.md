@@ -121,7 +121,7 @@ Tokens per answer depend on the prompt, the retrieved chunks, the conversation h
 | Path | Target | Alarm threshold |
 |---|---|---|
 | Simple-RAG (sync, non-streaming) | P99 < 30s | CloudWatch alarm at 30s |
-| Simple-RAG streaming (first token) | < 5s | Not separately alarmed |
+| Simple-RAG streaming, when the judge or human review is off (first token) | < 5s | Not separately alarmed |
 | Strands, managed agent and pipeline (async) | Returns 202 immediately; result available within 15s – 5 min | Alarm on failed executions (a step that times out ends the execution as failed) |
 | Semantic cache hit | < 200ms (DynamoDB read) | Not separately alarmed |
 | Pre-validation (Comprehend) | < 2s | Included in P99 above |

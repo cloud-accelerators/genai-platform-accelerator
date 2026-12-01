@@ -20,6 +20,20 @@
     "knowledgeIndexName": "system-test",
     "judgeConfidenceThreshold": 6,
     "enableSemanticCache": false,
+    "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so.",
+    "enableStreaming": true
+  },
+  {
+    "useCaseId": "system-test-stream",
+    "displayName": "System test (streams, no human review)",
+    "runtime": "simple-rag",
+    "allowedGroups": [
+      "*"
+    ],
+    "knowledgeIndexName": "system-test",
+    "enableStreaming": true,
+    "enableHitlEscalation": false,
+    "enableSemanticCache": false,
     "systemPrompt": "Answer only from the provided documents. If the answer is not in them, say so."
   },
   {

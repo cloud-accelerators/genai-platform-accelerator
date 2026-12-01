@@ -518,6 +518,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
             logger.error("unknown_runtime", extra=dict(runtime=runtime))
             return internal_error(event, request_id=request_id)
 
+        # Whether the judge could send this answer for review. Streaming and the
+        # escalation both use it, so a streamed answer is never escalated
+        can_escalate = flags["enableLlmJudge"] and flags["enableHitlEscalation"]
+
         # An agent shapes its answer with the user's long-term memories
         personalised = bool(long_term_memories) and runtime in MEMORY_RUNTIMES
         if personalised and use_cache:
@@ -547,7 +551,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "maxTokens":              flags["maxTokens"],
             "conversationHistory":    conversation_history,
             "longTermMemories":       long_term_memories,
-            "enableStreaming":        flags["enableStreaming"],
+            # Streamed text can't be taken back, so an answer the judge could send
+            # for review isn't streamed: it's sent whole once the judge passes it
+            "enableStreaming":        flags["enableStreaming"] and not can_escalate,
             "sessionId":              session_id,
             "connectionId":           connection_id,
             # Post-processing controls (used by async-postprocessor)
@@ -697,7 +703,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         # ── 11. Quality Exception → HITL SFN ─────────────────────────────────
         threshold = flags["judgeConfidenceThreshold"]
-        if flags["enableHitlEscalation"] and judged and judge_score < threshold:
+        if can_escalate and judged and judge_score < threshold:
             logger.warning("hitl_escalated",
                            extra=dict(judge_score=judge_score, use_case_id=use_case_id))
             metrics.add_metric("HitlEscalationCount", MetricUnit.Count, 1)
@@ -729,12 +735,17 @@ def handler(event: dict, context: LambdaContext) -> dict:
             if keep_turn:
                 save_turn(conv_store, memory_store, session_id, user_id, use_case_id, query, answer,
                            request_id, in_review=True)
-            return success({
+            escalated_payload = {
                 "requestId": request_id, "useCaseId": use_case_id,
                 "sessionId": session_id,
                 "answer": ESCALATED_ANSWER,
                 "escalated": True, "estimatedResponseTime": "15 minutes",
-            })
+            }
+            # Never the draft. The status is the one async results have
+            if connection_id and os.environ.get("WS_CALLBACK_URL"):
+                _push_ws_result(connection_id, os.environ["WS_CALLBACK_URL"],
+                                {**escalated_payload, "status": "ESCALATED"})
+            return success(escalated_payload)
 
         # ── 12. Cache write ───────────────────────────────────────────────────
         if not answers_question:

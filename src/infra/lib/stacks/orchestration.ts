@@ -1647,6 +1647,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       runtimeRouterFn.addToRolePolicy(wsManagePolicy);
       asyncPostprocessorFn.addToRolePolicy(wsManagePolicy);
       agentFailureHandlerFn.addToRolePolicy(wsManagePolicy);
+      // Streams answers. The router only lets it stream one that can't be sent for review
+      runtimeSimpleRagFn.addToRolePolicy(wsManagePolicy);
       // The router only pushes to a connection the requesting user opened
       fo.wsConnectionsTable.grantReadData(runtimeRouterFn);
 

@@ -509,6 +509,64 @@ def test_cached_answer_is_pushed_to_the_callers_connection(monkeypatch):
 
 
 
+def _ask_with_connection(monkeypatch, score: int, **settings) -> tuple[dict, list, dict, dict]:
+    """Ask on the caller's own connection; returns the response, what was pushed, the runtime's request and the calls."""
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("The unchecked draft", blocked=False),
+                        judgeConfidenceThreshold=3, **settings)
+    invoke = handler._invoke
+    monkeypatch.setattr("handler._invoke", lambda fn, p: (
+        {"score": score, "reasoning": "r"} if fn == os.environ["LLM_JUDGE_FN"] else invoke(fn, p)))
+    _connection_table(monkeypatch, owner="test-user-123")
+    pushed = []
+    monkeypatch.setattr("handler._push_ws_result", lambda conn, url, payload: pushed.append(payload))
+    event = _api_event("how much leave?", "rag-case")
+    event["body"] = json.dumps({"query": "how much leave?", "useCaseId": "rag-case", "connectionId": "conn-1"})
+    body = json.loads(handler.handler(event, _ctx())["body"])
+    request = next(p for fn, p in calls["invoked"] if fn == os.environ["RUNTIME_SIMPLE_RAG_FN"])
+    return body, pushed, request, calls
+
+
+@pytest.mark.parametrize("streaming, judge, review, streams", [
+    (True, True, True, False),
+    (True, True, False, True),
+    (True, False, True, True),
+    (True, False, False, True),
+    (False, True, True, False),
+    (False, False, False, False),
+])
+def test_an_answer_is_streamed_only_if_it_cant_be_sent_for_review(monkeypatch, streaming, judge, review, streams):
+    _, _, request, calls = _ask_with_connection(
+        monkeypatch, score=1, enableStreaming=streaming, enableLlmJudge=judge, enableHitlEscalation=review)
+    assert request["enableStreaming"] is streams
+    # The worst score there is: streamed or not, it's only escalated when both are on
+    assert bool(calls["sfn"]) is (judge and review)
+    assert not (request["enableStreaming"] and calls["sfn"])
+
+
+def test_an_escalated_answer_is_pushed_as_the_review_message_and_never_as_the_draft(monkeypatch):
+    body, pushed, _, calls = _ask_with_connection(monkeypatch, score=1, enableStreaming=True)
+    assert body["escalated"] is True
+    assert pushed == [{**body, "status": "ESCALATED"}]
+    assert "unchecked draft" not in json.dumps(pushed) + json.dumps(body)
+    assert calls["sfn"][0]["draftAnswer"] == "The unchecked draft"   # the reviewer still gets it
+
+
+def test_an_answer_that_was_held_back_is_pushed_whole_once_the_judge_passes_it(monkeypatch):
+    body, pushed, request, calls = _ask_with_connection(monkeypatch, score=5, enableStreaming=True)
+    assert request["enableStreaming"] is False
+    assert pushed == [body] and body["answer"] == "The unchecked draft"
+    assert calls["sfn"] == []
+
+
+def test_turning_human_review_off_for_the_deployment_lets_a_use_case_stream(monkeypatch):
+    import handler
+    flags = handler._effective_flags(
+        {"enableStreaming": True, "enableLlmJudge": True, "enableHitlEscalation": True},
+        {**_circuit_ok(), "enableHitlEscalation": False})
+    assert flags["enableHitlEscalation"] is False and flags["enableStreaming"] is True
+
+
 def test_cached_answer_is_kept_in_the_conversation(monkeypatch):
     # Otherwise a follow-up question loses its context and is answered from the cache again
     import handler

@@ -234,7 +234,12 @@ export interface AcceleratorConfig {
    * off turns it off for every use case. Can be changed in AppConfig without a deploy.
    */
   enableHitlEscalation: boolean;
-  /** Stream Bedrock tokens over WebSocket as they are generated (simple-rag only). */
+  /**
+   * Stream Bedrock tokens over WebSocket as they are generated (simple-rag only).
+   * Not applied yet: streaming is off unless a use case sets its own
+   * `enableStreaming` to `true`. Has no effect while the judge and human review
+   * are both on, so an answer that could be sent for review is never streamed.
+   */
   enableStreaming: boolean;
   /** Keep multi-turn session history in DynamoDB. */
   enableConversationMemory: boolean;

@@ -598,18 +598,20 @@ These are the same results `GET /query/{requestId}` returns ([API reference](../
 
 ### Streaming tokens (simple-rag)
 
-`simple-rag` supports token-by-token streaming. Two ways to enable it:
+`simple-rag` supports token-by-token streaming, **but only when the answer can't be sent for human review**. When the judge and human review are both on, as they are by default, nothing is sent until the judge has scored the whole answer ([streaming](../configuration.md#streaming)). To stream, all three of these are needed:
 
-**Per-request** — include `connectionId` in the POST body (streaming activates automatically when a connection is present):
+- **`enableStreaming: true` on the use case.** The deployment's setting isn't applied yet
+- **Human review or the judge off** for the use case. Low-scoring answers then go to users, not reviewers
+- **A `connectionId`** in the POST body:
 ```bash
 curl -X POST "https://{API_ENDPOINT}/query?useCaseId=policy-assistant" \
   -d '{ "query": "...", "connectionId": "abc123def456" }'
 ```
 
-**Per-use-case** — set `enableStreaming: true` in the registry record so all requests to that use case stream by default when a `connectionId` is provided:
+For example, this use case keeps the judge but turns human review off:
 ```bash
 curl -X POST https://{API_ENDPOINT}/registry \
-  -d '{ "useCaseId": "policy-assistant", "runtime": "simple-rag", "allowedGroups": ["*"], "enableStreaming": true, ... }'
+  -d '{ "useCaseId": "policy-assistant", "runtime": "simple-rag", "allowedGroups": ["*"], "enableStreaming": true, "enableHitlEscalation": false, ... }'
 ```
 
 Token chunks arrive on the WebSocket connection as the model generates them, followed by the final result:
@@ -617,7 +619,12 @@ Token chunks arrive on the WebSocket connection as the model generates them, fol
 { "type": "chunk",  "text": "The annual " }
 { "type": "chunk",  "text": "leave policy..." }
 { "type": "done",   "inputTokens": 512, "outputTokens": 128 }
-{ "type": "result", "requestId": "uuid", "answer": "...", "judgeScore": 4, "status": "COMPLETED" }
+{ "requestId": "uuid", "useCaseId": "policy-assistant", "answer": "...", "sources": ["..."], "judged": true, "judgeScore": 4, ... }
+```
+
+The last message is the same as the `POST /query` response, and has no `type`. When an answer isn't streamed, it's the only message. If the answer goes to human review, the only message is the review message, without any of the draft:
+```json
+{ "requestId": "uuid", "useCaseId": "policy-assistant", "sessionId": "...", "status": "ESCALATED", "escalated": true, "answer": "Your question has been escalated for expert review. You will receive a verified answer shortly.", ... }
 ```
 
 If the model fails before any text is sent, the fallback model is tried. If it fails after that, no `done` or `result` message is sent and the `POST /query` request returns an error, so the client should drop the partial answer.
