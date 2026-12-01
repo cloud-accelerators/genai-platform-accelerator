@@ -89,8 +89,8 @@ describe('use case constructs: human review', () => {
   });
 });
 
-describe('SimpleRagUseCase: streaming', () => {
-  const record = (props: { enableStreaming?: boolean }): string => {
+describe('SimpleRagUseCase: streaming and maximums', () => {
+  const record = (props: { enableStreaming?: boolean; ragTopK?: number }): string => {
     const stack = new cdk.Stack(createTestApp(), 'TestStreaming', { env: TEST_ENV });
     new SimpleRagUseCase(stack, 'Rag', {
       useCaseId: 'rag-test', displayName: 'Rag', description: 'd', allowedGroups: ['*'],
@@ -101,6 +101,11 @@ describe('SimpleRagUseCase: streaming', () => {
     });
     return records(Template.fromStack(stack))[0];
   };
+
+  it('refuses a ragTopK above the maximum', () => {
+    expect(record({ ragTopK: 50 })).toContain('50');
+    expect(() => record({ ragTopK: 51 })).toThrow('ragTopK must be a whole number from 1 to 50. Got 51');
+  });
 
   it('leaves the record as it was when enableStreaming is not set', () => {
     expect(record({})).not.toContain('enableStreaming');

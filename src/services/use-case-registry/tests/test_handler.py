@@ -1675,3 +1675,80 @@ def test_a_use_case_thats_already_registered_is_a_conflict(monkeypatch):
     body = json.dumps({"useCaseId": "legal", "runtime": "simple-rag", "allowedGroups": ["*"]})
     result = handler.handler({"httpMethod": "POST", "body": body, **_caller("admins")}, MagicMock())
     assert result["statusCode"] == 409
+
+
+# ── Maximum values ────────────────────────────────────────────────────────────
+
+_OVER = [("ragTopK", 50), ("maxTokens", 8192), ("maxConversationTurns", 50)]
+_RAG = {"allowedGroups": ["*"], "useCaseId": "new-one", "runtime": "simple-rag"}
+
+
+@pytest.mark.parametrize(("name", "maximum"), _OVER)
+def test_a_new_use_case_cant_go_over_a_maximum(monkeypatch, name, maximum):
+    status, message, table = _create(monkeypatch, {**_RAG, name: maximum + 1})
+    assert (status, message) == (400, f"{name} must be at most {maximum}")
+    table.put_item.assert_not_called()
+    assert _create(monkeypatch, {**_RAG, name: maximum})[0] == 201
+
+
+@pytest.mark.parametrize(("name", "maximum"), _OVER)
+def test_a_change_cant_set_a_new_value_over_a_maximum(monkeypatch, name, maximum):
+    from decimal import Decimal
+    over = {**_FULL_ITEM, name: Decimal(maximum + 10)}
+    for stored in (_FULL_ITEM, over):
+        status, message, table = _change(monkeypatch, "hr-assistant", {name: maximum + 1}, stored)
+        assert (status, message) == (400, f"{name} must be at most {maximum}")
+        table.update_item.assert_not_called()
+    # Its value can be sent back as it is, brought down to the maximum or removed
+    for value in (maximum + 10, maximum, None):
+        assert _change(monkeypatch, "hr-assistant", {name: value}, over)[0] == 200
+
+
+def test_a_use_case_over_a_maximum_can_still_be_changed_and_re_registered(monkeypatch):
+    from decimal import Decimal
+    stored = {**_FULL_ITEM, "maxTokens": Decimal(20000), "active": False}
+    assert _change(monkeypatch, "hr-assistant", {"description": "New"}, stored)[0] == 200
+    assert _change(monkeypatch, "hr-assistant", {"active": True}, stored)[0] == 200
+
+
+def test_administrators_see_what_is_over_a_maximum_and_can_send_it_back(monkeypatch):
+    from decimal import Decimal
+
+    import handler
+    stored = {**_FULL_ITEM, "maxTokens": Decimal(20000), "ragTopK": Decimal(50)}
+    table = _registry(monkeypatch, stored)
+    path = {"pathParameters": {"useCaseId": "hr-assistant"}}
+    listed = json.loads(handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())["body"])
+    read = json.loads(handler.handler({"httpMethod": "GET", **path, **_caller("admins")}, MagicMock())["body"])
+    assert listed["useCases"][0]["overMaximum"] == read["overMaximum"] == {"maxTokens": 8192}
+
+    assert _put({"overMaximum": read["overMaximum"], "maxTokens": read["maxTokens"]}, "hr-assistant")["status"] == 200
+    assert "overMaximum" not in json.dumps(table.update_item.call_args.kwargs, default=str)
+
+
+def test_nothing_over_a_maximum_is_left_out_and_others_never_see_it(monkeypatch):
+    from decimal import Decimal
+
+    import handler
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    assert "overMaximum" not in result["body"]
+    _registry(monkeypatch, {**_FULL_ITEM, "allowedGroups": ["*"], "maxTokens": Decimal(20000)})
+    result = handler.handler({"httpMethod": "GET", **_caller("staff")}, MagicMock())
+    assert json.loads(result["body"])["count"] == 1
+    assert "overMaximum" not in result["body"]
+
+
+def test_the_stacks_and_the_console_have_the_same_maximums():
+    import re
+    from pathlib import Path
+
+    from handler import MAXIMUMS
+    src = Path(__file__).resolve().parents[3]
+    config = (src / "infra/lib/config.ts").read_text()
+    block = re.search(r"SETTING_MAXIMUMS = \{(.*?)\}", config, re.DOTALL)
+    assert block and {n: int(v) for n, v in re.findall(r"(\w+): (\d+)", block[1])} == MAXIMUMS
+    fields = (src / "frontend/hitl-review/src/useCaseFields.ts").read_text()
+    for name, maximum in MAXIMUMS.items():
+        field = re.search(rf"\{{ key: '{name}'.*?\}}", fields, re.DOTALL)
+        assert field and f"max: {maximum}," in field[0], name

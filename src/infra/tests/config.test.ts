@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -454,6 +454,21 @@ describe('checkAccessSettings', () => {
     expect(() => checkAccessSettings({
       principalGroups: { 'arn:aws:iam::111122223333:role/ci-deployer': ['admins'] },
     })).not.toThrow();
+  });
+});
+
+describe('checkSettingMaximums', () => {
+  it('accepts values up to each maximum, and settings left out', () => {
+    expect(() => checkSettingMaximums({})).not.toThrow();
+    expect(() => checkSettingMaximums({ ragTopK: 50, maxTokens: 8192, maxConversationTurns: 50 })).not.toThrow();
+  });
+
+  it.each([
+    ['ragTopK', 51, 50], ['maxTokens', 8193, 8192], ['maxConversationTurns', 51, 50],
+    ['ragTopK', 0, 50], ['maxTokens', '2048', 8192],
+  ])('refuses %s: %p', (name, value, maximum) => {
+    expect(() => checkSettingMaximums({ [name]: value }))
+      .toThrow(`${name} must be a whole number from 1 to ${maximum}`);
   });
 });
 

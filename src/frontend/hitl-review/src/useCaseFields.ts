@@ -109,7 +109,7 @@ export const FIELDS: FieldSpec[] = [
     choices: 'models', hint: 'Tried when the model fails, and used first while it keeps failing',
     shownWhen: values => values[STANDARD_MODELS] !== true },
   { key: 'maxTokens', label: 'Max answer length (tokens)', kind: 'number', section: 'Model', runtimes: ANSWERING,
-    min: 1, step: 1 },
+    min: 1, max: 8192, step: 1 },
 
   // Knowledge
   { key: 'knowledgeIndexName', label: 'Index name', kind: 'text', section: 'Knowledge Base', runtimes: ANSWERING,
@@ -123,7 +123,7 @@ export const FIELDS: FieldSpec[] = [
     options: [['semantic', 'By sentence (semantic)'], ['fixed', 'Fixed size'], ['hierarchical', 'Hierarchical']],
     shownWhen: (values, defaults) => (values.vectorStoreBackend || defaults?.vectorStoreBackend) !== 'bedrock-kb' },
   { key: 'ragTopK', label: 'Passages per search', kind: 'number', section: 'Knowledge Base', runtimes: ANSWERING,
-    hint: 'How many passages each search of the documents returns', min: 1, step: 1 },
+    hint: 'How many passages each search of the documents returns', min: 1, max: 50, step: 1 },
 
   // Answer quality
   { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'Safety and review', runtimes: ANSWERING,
@@ -159,7 +159,7 @@ export const FIELDS: FieldSpec[] = [
   { key: 'enableConversationMemory', label: 'Conversation memory', kind: 'tristate',
     section: 'Cache and memory', hint: 'So follow-up questions make sense' },
   { key: 'maxConversationTurns', label: 'Turns kept', kind: 'number', section: 'Cache and memory',
-    min: 1, step: 1,
+    min: 1, max: 50, step: 1,
     shownWhen: (values, defaults) => effectivelyOn('enableConversationMemory', values, defaults) },
   { key: 'enableStreaming', label: 'Streaming', kind: 'checkbox', defaultOn: false,
     section: 'Cache and memory', runtimes: ['simple-rag'], hint: 'Answers sent as they are written, over the WebSocket API. Only when Human review or LLM judge is off' },
@@ -257,6 +257,13 @@ export function numberProblem(spec: FieldSpec, value: FieldValue): string | null
   }
   if (spec.step === 1 && !Number.isInteger(n)) return `${spec.label} must be a whole number.`;
   return null;
+}
+
+/** A warning for a saved number that's above its maximum, which can be kept but not set again, or null. */
+export function overMaximumWarning(spec: FieldSpec, value: FieldValue, saved: FieldValue): string | null {
+  if (spec.kind !== 'number' || spec.max === undefined || value === '' || value !== saved) return null;
+  if (!(Number(value) > spec.max)) return null;
+  return `Above the maximum of ${spec.max}. This value still works and can be kept, but a new one can't be above ${spec.max}.`;
 }
 
 /**

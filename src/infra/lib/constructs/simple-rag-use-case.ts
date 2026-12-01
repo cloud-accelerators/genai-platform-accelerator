@@ -2,6 +2,7 @@ import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import { SeedDocuments } from "./seed-documents";
 import { Construct } from "constructs";
+import { checkSettingMaximums } from "../config";
 import {
   accessAttributes, JudgeGroundingMode, listingAttributes, registerUseCase, UseCaseAccessProps, UseCaseListingProps,
 } from "./use-case-registry-entry";
@@ -30,7 +31,7 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
   vectorStoreBackend?: "s3vectors" | "bedrock-kb";
   /** Chunking strategy at ingestion time. Defaults to "semantic". */
   chunkStrategy?: "fixed" | "semantic" | "hierarchical";
-  /** Number of chunks retrieved per query. Defaults to 5. */
+  /** Number of chunks retrieved per query, 1–50. Defaults to 5. */
   ragTopK?: number;
   /**
    * Inline system prompt — used only when promptId is not set.
@@ -111,6 +112,7 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
 export class SimpleRagUseCase extends Construct {
   constructor(scope: Construct, id: string, props: SimpleRagUseCaseProps) {
     super(scope, id);
+    checkSettingMaximums({ ragTopK: props.ragTopK });
 
     const item: Record<string, object> = {
       useCaseId:                { S: props.useCaseId },

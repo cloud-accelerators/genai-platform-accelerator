@@ -360,6 +360,22 @@ describe('UseCaseForm: every setting as an input', () => {
     }));
   });
 
+  it('keeps a saved number above its maximum, with a warning, but refuses a new one', async () => {
+    await edit({ ...HR, maxTokens: 20000 });
+    const tokens = screen.getByLabelText(/max answer length/i);
+    expect(screen.getByText(/Above the maximum of 8192/)).toBeInTheDocument();
+    // Another setting can be changed, and the value over its maximum isn't sent
+    fireEvent.change(screen.getByLabelText(/passages per search/i), { target: { value: '7' } });
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { ragTopK: 7 }));
+    vi.mocked(updateUseCase).mockClear();
+    fireEvent.change(tokens, { target: { value: '10000' } });
+    expect(screen.queryByText(/Above the maximum of 8192/)).not.toBeInTheDocument();
+    save();
+    expect(screen.getByRole('alert')).toHaveTextContent('Max answer length (tokens) must be from 1 to 8192.');
+    expect(updateUseCase).not.toHaveBeenCalled();
+  });
+
   it('registers only the switches turned away from their defaults', async () => {
     render(<UseCaseForm useCaseId={null} onDone={onDone} onCancel={vi.fn()} showToast={showToast} />);
     fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'quiet-one' } });
@@ -1283,6 +1299,29 @@ describe('UseCaseList: prompt routers', () => {
       { ...HR, modelId: 'prompt-router:gone', promptRouterProblem: "prompt router gone isn't configured" }] });
     render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={vi.fn()} />);
     expect(await screen.findByText("Prompt router can't be used: answering with another model")).toBeInTheDocument();
+  });
+});
+
+describe('Settings above their maximum', () => {
+  it('flags the use case in the list, with the settings as the form names them', async () => {
+    vi.mocked(listAllUseCases).mockResolvedValue({ useCases: [
+      { ...HR, maxTokens: 20000, ragTopK: 90, overMaximum: { maxTokens: 8192, ragTopK: 50 } }] });
+    render(<UseCaseList onNew={vi.fn()} onEdit={vi.fn()} showToast={vi.fn()} />);
+    expect(await screen.findByText(
+      'Above the maximum: Max answer length (tokens), Passages per search')).toBeInTheDocument();
+  });
+
+  it('refuses one in a copy, which is a new use case', async () => {
+    vi.mocked(createUseCase).mockClear();
+    vi.mocked(getUseCase).mockResolvedValue({ ...HR, ragTopK: 90 });
+    render(<UseCaseForm useCaseId={null} copyFrom="hr-assistant" onDone={vi.fn()} onCancel={vi.fn()}
+      showToast={vi.fn()} />);
+    await waitFor(() => expect(screen.getByLabelText(/passages per search/i)).toHaveValue(90));
+    expect(screen.queryByText(/Above the maximum of 50/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^use case id/i), { target: { value: 'hr-copy' } });
+    fireEvent.click(screen.getByRole('button', { name: /^register/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Passages per search must be from 1 to 50.');
+    expect(createUseCase).not.toHaveBeenCalled();
   });
 });
 

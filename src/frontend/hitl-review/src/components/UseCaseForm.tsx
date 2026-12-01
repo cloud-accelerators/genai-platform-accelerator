@@ -5,7 +5,7 @@ import {
 import { RUNTIMES, type Choice, type Choices, type PipelineStep, type ToolSource, type UseCase } from '../types';
 import Lookup from './Lookup';
 import {
-  FIELDS, SECTIONS, STANDARD_MODELS, apiValue, defaultText, fieldValue, inheritedText, isSetHere, isShown, numberProblem, sectionNote,
+  FIELDS, SECTIONS, STANDARD_MODELS, apiValue, defaultText, fieldValue, inheritedText, isSetHere, isShown, numberProblem, overMaximumWarning, sectionNote,
   type Defaults, type FieldSpec, type FieldValue,
 } from '../useCaseFields';
 
@@ -152,13 +152,18 @@ function idNote(id: string, existing: UseCase[]) {
   );
 }
 
-/** A problem with the form to fix before saving, or null. */
-function problem(form: FormState, existing: UseCase[] = []): Issue | null {
+/**
+ * A problem with the form to fix before saving, or null. For a change, `saved` is the
+ * form as it was loaded: a saved number above its maximum can be kept.
+ */
+function problem(form: FormState, existing: UseCase[] = [], saved?: FormState): Issue | null {
   if (!form.basics.useCaseId.trim()) return { message: 'Enter a use case ID.', target: 'uc-id' };
   const taken = idTaken(form.basics.useCaseId.trim(), existing);
   if (taken) return { message: taken, target: 'uc-id' };
   for (const spec of FIELDS) {
-    const issue = numberProblem(spec, form.values[spec.key]);
+    const value = form.values[spec.key];
+    if (saved && overMaximumWarning(spec, value, saved.values[spec.key])) continue;
+    const issue = numberProblem(spec, value);
     if (issue) return { message: issue, target: `uc-${spec.key}` };
   }
   const modelSpec = FIELDS.find(f => f.key === 'modelId');
@@ -699,7 +704,7 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
   }
 
   async function handleSave() {
-    const found = problem(form, isNew ? existing : []);
+    const found = problem(form, isNew ? existing : [], isNew ? undefined : loaded);
     if (found) {
       showIssue(found);
       return;
@@ -934,7 +939,8 @@ export default function UseCaseForm({ useCaseId, copyFrom = null, onDone, onCanc
                     note={spec.key === STANDARD_MODELS ? standardModels : null}
                     warning={spec.key === 'modelId' ? routerWarning
                       : (spec.key === 'knowledgeIndexName' || spec.key === 'vectorStoreBackend')
-                        && indexChanged(spec.key) ? moveNote : null}
+                        && indexChanged(spec.key) ? moveNote
+                        : isNew ? null : overMaximumWarning(spec, form.values[spec.key], loaded.values[spec.key])}
                     resources={resourcesFor(spec)}
                     emptyLabel={spec.key === 'knowledgeIndexName'
                       ? `Own index${ownDocumentsText}`
