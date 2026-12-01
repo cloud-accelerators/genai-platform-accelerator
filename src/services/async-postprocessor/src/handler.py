@@ -169,7 +169,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     if flags["enableConversationMemory"] and session_id and answer and not guardrail_intervened:
         conv_store = ConversationStore(
             session_id=session_id,
-            max_turns=int(os.environ.get("MAX_CONVERSATION_TURNS", "20")),
+            # The use case's value, or the deployment's for a run started before the router sent it
+            max_turns=int(event.get("maxConversationTurns") or os.environ.get("MAX_CONVERSATION_TURNS", "20")),
         )
     memory_store = AgentCoreMemoryStore() if conv_store else None
 

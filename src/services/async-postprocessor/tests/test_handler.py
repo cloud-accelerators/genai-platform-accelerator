@@ -167,6 +167,19 @@ def test_a_crashed_runs_tokens_are_recorded_before_the_execution_fails(monkeypat
     assert "detail" not in str(exc.value)
 
 
+@pytest.mark.parametrize(("sent", "kept"), [({"maxConversationTurns": 40}, 40), ({}, 20)])
+def test_the_conversation_keeps_the_use_cases_turns(monkeypatch, sent, kept):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: {"score": 5, "reasoning": "ok"})
+    event = _base_event(sessionId="s1", enableConversationMemory=True, **sent)
+    with patch("handler.get_dynamodb_resource"), patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore") as store, patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(event, _ctx())
+    assert store.call_args.kwargs["max_turns"] == kept
+
+
 def test_the_judges_tokens_count_and_are_audited_separately(monkeypatch):
     import handler
     enforcer = MagicMock()

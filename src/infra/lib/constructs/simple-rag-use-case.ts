@@ -31,7 +31,7 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
   vectorStoreBackend?: "s3vectors" | "bedrock-kb";
   /** Chunking strategy at ingestion time. Defaults to "semantic". */
   chunkStrategy?: "fixed" | "semantic" | "hierarchical";
-  /** Number of chunks retrieved per query, 1–50. Defaults to 5. */
+  /** Number of chunks retrieved per query, 1–50. If left out, 5 is saved, not the deployment's value. */
   ragTopK?: number;
   /**
    * Inline system prompt — used only when promptId is not set.
