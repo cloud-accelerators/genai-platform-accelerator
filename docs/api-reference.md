@@ -281,7 +281,7 @@ For reviewers: the answers the judge scored below a use case's confidence thresh
 |---|---|---|---|
 | `action` | `approve` \| `reject` | Yes | The decision |
 | `correctedAnswer` | string | No | With `approve`: the answer the user gets, in place of the draft, up to 20,000 characters |
-| `knowledgeQuestion` | string | No | With `approve`: a general version of the question, without personal details, up to 1,000 characters. **The approved answer is added to the use case's knowledge only with this.** Without it, the user still gets the answer, but nothing is indexed or saved to the feedback bucket. Other users can see the question as a source and be given the answer ([what's checked](#adding-an-answer-to-the-knowledge-base)) |
+| `knowledgeQuestion` | string | No | With `approve`: a general version of the question, without personal details, up to 1,000 characters. **The approved answer is added to the use case's knowledge only with this.** Without it, the user still gets the answer, but nothing is indexed or saved to the feedback bucket. Other users can see the question as a source and be given the answer ([what's checked](#adding-an-answer-to-the-knowledge-base), [how it's used](#how-an-added-answer-is-used)) |
 | `reviewerNotes` | string | No | Notes kept with the review, up to 5,000 characters. The asker sees them in their conversation ([Answers sent for review](#answers-sent-for-review)) |
 
 The decision also shows in the asker's conversation: an approved answer replaces the message that it's in review. A review already decided returns `409`, as does a decision made in the first seconds after an escalation, before the review is ready: try again. A decision on a review of the caller's own question returns `403`, for administrators too: another reviewer must decide it.
@@ -298,6 +298,20 @@ With `knowledgeQuestion`, the question and the approved answer are checked with 
 The error names the types found, never the text. Matches that Comprehend scores below 0.5 are ignored. If the check fails, the response is `503`. After either error, nothing has been decided: try again, change the text, or approve without `knowledgeQuestion`. A blank `knowledgeQuestion` returns `400`. With `reject`, nothing is added. Comprehend checks the text as English and can miss things, so the checks support the reviewer and don't replace them.
 
 Only the general question, the approved answer, its sources and the review and use case IDs are saved. The user's own question stays on the review.
+
+### How an added answer is used
+
+Here, the **knowledge base** is whatever the use case searches: S3 Vectors, OpenSearch Serverless or an Amazon Bedrock Knowledge Base. An added answer, called a **reviewed answer**, is saved with its general question. It can help answer later questions from anyone who may ask the use case, including questions its documents don't cover. It doesn't change the documents or train the model.
+
+- **It's searched along with the documents.** It goes into the same index, and each question uses the closest matches in meaning, up to `ragTopK` (5 by default). They can be passages from documents, reviewed answers or both, so a lot of similar reviewed answers can push out useful passages.
+- **It isn't a fixed reply.** The search might not find it. If it does, the model writes a new answer from everything that was found. With the judge and human review on, that answer can still go to review.
+- **It doesn't take priority.** If a reviewed answer and a document disagree, the model can be given both and might use either. The judge can also accept a later answer because a reviewed answer supports it, so a mistake in one can spread.
+- **It isn't updated or removed automatically,** even when the documents change. Remove it once it's out of date or the documents cover it ([removing a reviewed answer](#documents-and-reviewed-answers)). Until the cache entry expires or is cleared, an answer already cached can still be used, even after a reviewed answer is added or removed.
+- **Its source name** is `Reviewed answer: <general question>`, with a long question shortened. With a Bedrock Knowledge Base it's just `Reviewed answer`, and the answer can be found after the next sync.
+- **Other use cases can find it only if they share the index** ([sharing an index](guides/building-use-cases.md#knowledge-indexes)).
+- **Adding a pipeline's answer doesn't improve its later answers.** It goes into the pipeline's own index, but each step searches its own use case's.
+
+When to add an answer, and when to update the documents instead, is in [HITL Queue Management](runbooks/hitl-queue-management.md#when-to-add-an-answer-to-the-knowledge-base).
 
 ---
 
