@@ -22,12 +22,23 @@ function scoreClass(score: number | null): string {
 export default function ReviewDetail({ review, onBack, onSubmitted, showToast }: Props) {
   const [correctedAnswer, setCorrectedAnswer] = useState('');
   const [reviewerNotes, setReviewerNotes] = useState('');
+  // Off, and the question empty, for every review: adding is a choice, and the
+  // user's own question must never be added by approving what's already there
+  const [addToKnowledge, setAddToKnowledge] = useState(false);
+  const [knowledgeQuestion, setKnowledgeQuestion] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const questionMissing = addToKnowledge && !knowledgeQuestion.trim();
 
   async function handleSubmit(action: 'approve' | 'reject') {
     setSubmitting(true);
     try {
-      await submitReview(review.reviewId, action, correctedAnswer, reviewerNotes);
+      await submitReview(
+        review.reviewId,
+        action,
+        correctedAnswer,
+        reviewerNotes,
+        action === 'approve' && addToKnowledge ? knowledgeQuestion.trim() : undefined,
+      );
       showToast(action === 'approve' ? 'Review approved.' : 'Review rejected.', 'success');
       onSubmitted();
     } catch (err) {
@@ -104,7 +115,7 @@ export default function ReviewDetail({ review, onBack, onSubmitted, showToast }:
                   <p className="review-notice">
                     This review has waited more than {config.hitlTimeoutHours} hours, so the user is no
                     longer waiting and won&apos;t be told the decision. It still counts: the user&apos;s
-                    conversation shows it, and an approved answer still goes into the knowledge base.
+                    conversation shows it, and you can still add an approved answer to the knowledge base.
                   </p>
                 )}
 
@@ -113,7 +124,7 @@ export default function ReviewDetail({ review, onBack, onSubmitted, showToast }:
                     Corrected Answer
                     <span className="label-hint">
                       Optional. Leave blank to approve the draft as it is. On approve, this answer
-                      (or the draft) goes to the user and into the knowledge base; on reject it isn&apos;t used.
+                      (or the draft) goes to the user. On reject, neither is used.
                     </span>
                   </label>
                   <textarea
@@ -128,7 +139,7 @@ export default function ReviewDetail({ review, onBack, onSubmitted, showToast }:
                 <div className="form-group">
                   <label>
                     Reviewer Notes
-                    <span className="label-hint">Optional — surfaced in the feedback loop</span>
+                    <span className="label-hint">Optional. The user sees these in their conversation.</span>
                   </label>
                   <textarea
                     rows={3}
@@ -139,10 +150,51 @@ export default function ReviewDetail({ review, onBack, onSubmitted, showToast }:
                   />
                 </div>
 
+                <div className="form-group">
+                  <label className="choice">
+                    <input
+                      type="checkbox"
+                      checked={addToKnowledge}
+                      onChange={e => setAddToKnowledge(e.target.checked)}
+                      disabled={submitting}
+                    />
+                    Add to the knowledge base
+                  </label>
+                  <span className="label-hint">
+                    Optional, only when approving. Uses the approved answer to help answer other
+                    users. Leave unticked for an answer that&apos;s only for this user.
+                  </span>
+                </div>
+
+                {addToKnowledge && (
+                  <div className="form-group">
+                    <label htmlFor="knowledge-question">
+                      General Question
+                      <span className="label-hint">
+                        Required. Write the question as anyone might ask, without personal details.
+                        Other users can see this question as a source.
+                      </span>
+                    </label>
+                    <textarea
+                      id="knowledge-question"
+                      rows={3}
+                      maxLength={1000}
+                      value={knowledgeQuestion}
+                      onChange={e => setKnowledgeQuestion(e.target.value)}
+                      placeholder="For example: How many days of annual leave do part-time staff get?"
+                      disabled={submitting}
+                    />
+                    <span className="label-hint warning" role="note">
+                      Check the approved answer for names and other personal details. Other users
+                      can be given that answer, and automatic checks don&apos;t find everything.
+                    </span>
+                  </div>
+                )}
+
                 <div className="review-actions">
                   <button
                     className="btn-approve"
-                    disabled={submitting}
+                    disabled={submitting || questionMissing}
                     onClick={() => handleSubmit('approve')}
                   >
                     Approve

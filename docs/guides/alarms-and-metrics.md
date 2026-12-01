@@ -33,6 +33,8 @@ An alarm only sees a datapoint whose namespace, metric name and dimensions match
 
 **Failed PII scrubbing:** `PiiScrubFailed` counts each question or answer that `enablePiiScrubbing` couldn't scrub, so its audit record holds `[SCRUB_FAILED]` instead. The runtime router and async post-processor publish it, usually with `UseCaseId`, so add up its series for the total. There's no alarm on it. The Lambda's `pii_scrub_failed` log entry gives the type of error, never the text.
 
+**Reviewed answers:** `KnowledgeRefused` counts answers refused for personal details when a reviewer tried to add them to the knowledge base. `KnowledgeCheckFailed` counts checks Comprehend couldn't make. `CorrectionsSkipped` counts saved corrections that weren't indexed because they have no general question. None has `UseCaseId` or an alarm.
+
 **Failed memory saves:** `MemorySaveFailed` counts each turn that couldn't be saved to AgentCore Memory, so nothing is learned from it. The runtime router and async post-processor publish it with `UseCaseId`, so add up its series for the total. There's no alarm on it. The Lambda's `agentcore_store_event_error` log entry gives the error.
 
 **Per-router series:** `PromptRouterCalls` counts each call a prompt router answered, with `PromptRouter` (the router's name in `promptRouters`) and `InvokedModel` (the model it chose) as well as `service`: `{GenAIAccelerator,InvokedModel,PromptRouter,service}`. See [Intelligent Prompt Routing](intelligent-prompt-routing.md#step-4-check-its-working).

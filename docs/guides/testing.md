@@ -118,7 +118,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 
 - Guardrails blocking a prompt attack and a denied topic
 - The judge scoring answers when it's on, and an answer with it off marked as not judged and not escalated
-- Human review: escalate, the asker refused a decision on their own question, another reviewer approving, the correction reaching the feedback loop, and reject, with the asker's conversation showing the answer as waiting and then the decision
+- Human review: escalate, the asker refused a decision on their own question, another reviewer approving, a general question with personal details refused, the correction reaching the feedback loop with only its general question and its saved copy deleted when it's removed, an answer approved without a general question not being added, and reject, with the asker's conversation showing the answer as waiting and then the decision
 - A use case's own daily token budget, set through the registry, refusing questions once used up
 
 #### `operations/`

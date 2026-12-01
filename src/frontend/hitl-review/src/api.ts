@@ -70,12 +70,17 @@ export function getReview(reviewId: string): Promise<Review> {
   return request<Review>(`/hitl/${encodeURIComponent(reviewId)}`);
 }
 
-/** Approve or reject a review, with an optional corrected answer and reviewer notes. */
+/**
+ * Approve or reject a review, with an optional corrected answer and reviewer notes.
+ * An approved answer is added to the knowledge base only with `knowledgeQuestion`,
+ * a general version of the question without personal details.
+ */
 export function submitReview(
   reviewId: string,
   action: 'approve' | 'reject',
   correctedAnswer?: string,
   reviewerNotes?: string,
+  knowledgeQuestion?: string,
 ): Promise<SubmitReviewResult> {
   return request<SubmitReviewResult>(`/hitl/${encodeURIComponent(reviewId)}`, {
     method: 'PUT',
@@ -83,6 +88,7 @@ export function submitReview(
       action,
       ...(correctedAnswer ? { correctedAnswer } : {}),
       ...(reviewerNotes ? { reviewerNotes } : {}),
+      ...(knowledgeQuestion ? { knowledgeQuestion } : {}),
     },
   });
 }

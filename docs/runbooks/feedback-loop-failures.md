@@ -4,10 +4,10 @@
 
 The feedback loop indexes human-reviewed corrections into the vector store (OpenSearch Serverless or S3 Vectors, per `vectorStoreBackend`), so future queries benefit from the corrected answer. The flow is:
 
-1. A HITL reviewer approves a review with a corrected answer via `PUT /hitl/{reviewId}` (`hitl-review-api`). The HITL record is set to `APPROVED`
-2. `hitl-review-api` writes the correction, including its `useCaseId`, to `s3://<appName>-feedback-{account}-{region}/corrections/{reviewId}.json`
+1. A HITL reviewer approves a review via `PUT /hitl/{reviewId}` (`hitl-review-api`), with a general version of the question as `knowledgeQuestion`. **Without it, nothing is added: the steps below don't happen, and the review stays `APPROVED`.** The HITL record is set to `APPROVED`
+2. `hitl-review-api` writes the general question, the approved answer, its sources, and the review and use case IDs to `s3://<appName>-feedback-{account}-{region}/corrections/{reviewId}.json`
 3. S3 sends an event to the `<appName>-feedback-queue` SQS queue (Foundation stack), which triggers the `<appName>-feedback-loop` Lambda (Knowledge stack). Failed messages are retried 3 times, then moved to `<appName>-feedback-dlq`
-4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to an index named after the use case), and sets the HITL record to `RESOLVED`
+4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to an index named after the use case), and sets the HITL record to `RESOLVED`. A file without `knowledgeQuestion` can hold the user's own question, so it's never indexed, including when its use case moves to another index. It's logged as `correction_skipped_no_general_question` and counted as `CorrectionsSkipped`
 
 If this pipeline breaks, corrections accumulate without being indexed — the model keeps giving wrong answers even after a human reviewed the query.
 
@@ -27,7 +27,7 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```bash
 aws dynamodb scan \
   --table-name ${APP}-hitl-queue \
-  --filter-expression "#s = :approved" \
+  --filter-expression "#s = :approved AND attribute_exists(knowledgeQuestion)" \
   --expression-attribute-names '{"#s": "status"}' \
   --expression-attribute-values '{":approved": {"S": "APPROVED"}}' \
   | jq '.Items[] | {reviewId: .reviewId.S, useCaseId: .useCaseId.S, reviewedAt: .reviewedAt.S}'
@@ -145,7 +145,7 @@ aws dynamodb get-item \
   | jq '.Item | {
       reviewId: .reviewId.S,
       useCaseId: .useCaseId.S,
-      originalQuery: .query.S,
+      knowledgeQuestion: .knowledgeQuestion.S,
       correctedAnswer: .correctedAnswer.S
     }' > /tmp/correction.json
 ```
@@ -159,9 +159,49 @@ aws s3 cp /tmp/correction.json \
 
 ---
 
+Only do this for a review with a `knowledgeQuestion`. Never put the user's own question there: other users could see it.
+
+---
+
+## Removing every copy of a correction
+
+Use this when a correction holds personal details, or its file has no `knowledgeQuestion`, so it may hold the user's own question. To find those files, list the corrections and check each one:
+
+```bash
+BUCKET="${APP}-feedback-${ACCOUNT}-${REGION}"
+aws s3api list-objects-v2 --bucket ${BUCKET} --prefix corrections/ --query "Contents[].Key" --output text
+```
+
+With `REVIEW_ID` set to the review's ID, this prints `true` if the file has a general question. It doesn't show the text:
+
+```bash
+aws s3 cp s3://${BUCKET}/corrections/${REVIEW_ID}.json - | jq 'has("knowledgeQuestion")'
+```
+
+1. **Review it.** If the answer is still useful, note it without personal details, so it can be added again as a document.
+2. **Remove it:** use **Remove** on the use case's Documents page in the admin console, or `DELETE /registry/{useCaseId}/corrections/{reviewId}`. This takes it out of the knowledge base and deletes its saved copy. If it was already removed (`404`), its saved copy may still be there, and step 3 deletes it.
+3. **Delete its old versions,** or leave them for S3 to delete 90 days after the file is. List them first, then delete each one by its version ID, including the delete marker. **This can't be undone:**
+
+   ```bash
+   aws s3api list-object-versions --bucket ${BUCKET} --prefix corrections/${REVIEW_ID}.json --query "[Versions[].VersionId, DeleteMarkers[].VersionId]"
+   ```
+
+   With `VERSION_ID` set to each one in turn:
+
+   ```bash
+   aws s3api delete-object --bucket ${BUCKET} --key corrections/${REVIEW_ID}.json --version-id ${VERSION_ID}
+   ```
+
+   With a Bedrock Knowledge Base, the correction was also saved in the knowledge bucket as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`. Do the same there.
+4. **Clear cached answers** that used it ([Semantic Cache Invalidation](semantic-cache-invalidation.md)), or wait for them to expire.
+
+Copies also stay in the review, in audit records and conversations of answers that used it, and in point-in-time recovery, for the times in [what an erasure request deletes](managing-users.md#what-an-erasure-request-deletes).
+
+---
+
 ## Verifying a correction was indexed
 
-After the Lambda runs, the HITL record should be `RESOLVED` and the log should show `correction_indexed`. Each correction is stored with the key and `documentId` `correction-{reviewId}`, which ties it to its review, and a readable `source`, `Reviewed answer: <the question>`, in the use case's `knowledgeIndexName`; that's the name answers list it under. With a Bedrock Knowledge Base, the correction is saved as `documents/<useCaseId>/corrections/correction-{reviewId}.txt` and listed as `Reviewed answer`.
+After the Lambda runs, the HITL record should be `RESOLVED` and the log should show `correction_indexed`. Each correction is stored with the key and `documentId` `correction-{reviewId}`, which ties it to its review, and a readable `source`, `Reviewed answer: <the general question>`, in the use case's `knowledgeIndexName`; that's the name answers list it under. With a Bedrock Knowledge Base, the correction is saved as `documents/<useCaseId>/corrections/correction-{reviewId}.txt` and listed as `Reviewed answer`.
 
 **Corrections indexed before readable names** are listed as `human-correction/{reviewId}`. To rename them, write their files again, which runs the feedback loop on each and replaces the stored record (the reviews stay `RESOLVED`). `BUCKET` and `REGION` are set as in the steps above:
 

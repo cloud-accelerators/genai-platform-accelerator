@@ -11,6 +11,11 @@ one, administrators included, may decide a review of their own question (ADR-023
 A decision is also shown in the asker's conversation: the answer that waited
 for review becomes the approved answer, or says it couldn't be confirmed, with
 the reviewer's notes, so a chat app can show it when the asker looks again.
+
+An approved answer is added to the knowledge base only if the reviewer gives a
+general version of the question (knowledgeQuestion). Other users can be shown
+both, so neither the question nor the answer may hold the personal data below.
+The asker's own question is never added.
 """
 
 import json
@@ -30,6 +35,7 @@ from utils import (
     ConversationStore,
     caller_id,
     error,
+    find_pii,
     get_dynamodb_resource,
     get_s3_client,
     get_sfn_client,
@@ -48,6 +54,22 @@ _TOKEN_WAIT_SECONDS = 300
 # Far above any real answer or note; a corrected answer is indexed for later
 # questions, so a much longer one is a mistake
 MAX_CORRECTED_ANSWER_CHARS = 20_000
+MAX_KNOWLEDGE_QUESTION_CHARS = 1_000
+
+# Comprehend's types that general questions need: it calls even "nine" a date or time
+ALLOWED_IN_QUESTION = {"DATE_TIME", "URL"}
+# Never allowed in an answer that's added. Names, emails, phone numbers and
+# addresses are, as answers often give contact details: the reviewer checks those
+REFUSED_IN_ANSWER = {
+    "AWS_ACCESS_KEY", "AWS_SECRET_KEY", "BANK_ACCOUNT_NUMBER", "BANK_ROUTING", "CA_HEALTH_NUMBER",
+    "CA_SOCIAL_INSURANCE_NUMBER", "CREDIT_DEBIT_CVV", "CREDIT_DEBIT_EXPIRY", "CREDIT_DEBIT_NUMBER", "DRIVER_ID",
+    "INTERNATIONAL_BANK_ACCOUNT_NUMBER", "IN_AADHAAR", "IN_NREGA", "IN_PERMANENT_ACCOUNT_NUMBER",
+    "IN_VOTER_NUMBER", "PASSPORT_NUMBER", "PASSWORD", "PIN", "SSN", "UK_NATIONAL_HEALTH_SERVICE_NUMBER",
+    "UK_NATIONAL_INSURANCE_NUMBER", "UK_UNIQUE_TAXPAYER_REFERENCE_NUMBER",
+    "US_INDIVIDUAL_TAX_IDENTIFICATION_NUMBER",
+}
+# Comprehend's less certain matches are often ordinary words
+MIN_PII_SCORE = 0.5
 MAX_REVIEWER_NOTES_CHARS = 5_000
 
 
@@ -83,7 +105,7 @@ def _release(table, review_id: str, claimed_status: str) -> None:
         Key={"reviewId": review_id},
         UpdateExpression=(
             "SET #s = :pending, updatedAt = :now "
-            "REMOVE reviewedBy, reviewedAt, reviewerNotes, correctedAnswer"
+            "REMOVE reviewedBy, reviewedAt, reviewerNotes, correctedAnswer, knowledgeQuestion"
         ),
         ExpressionAttributeNames={"#s": "status"},
         ExpressionAttributeValues={":pending": "PENDING", ":now": datetime.now(UTC).isoformat()},
@@ -111,22 +133,68 @@ def get_item(table, review_id: str) -> dict:
 
 
 @tracer.capture_method
+@tracer.capture_method(capture_response=False)
+def _knowledge_problem(question: str, answer: str) -> dict | None:
+    """A refusal if the question or answer can't be added to the knowledge base, or None.
+
+    Names only the types of personal data found, never the text. If Comprehend
+    can't check them, nothing is added.
+    """
+    def types(text: str) -> set[str]:
+        return {e["Type"] for e in find_pii(text) if e.get("Score", 1) >= MIN_PII_SCORE}
+
+    try:
+        in_question = types(question) - ALLOWED_IN_QUESTION
+        in_answer   = types(answer) & REFUSED_IN_ANSWER
+    except Exception as exc:
+        # Only the error's type: its message can include the text
+        logger.error("knowledge_check_failed", extra=dict(error_type=type(exc).__name__))
+        metrics.add_metric("KnowledgeCheckFailed", MetricUnit.Count, 1)
+        return error("The question and answer couldn't be checked for personal details, so nothing was decided. "
+                     "Try again, or approve without adding the answer to the knowledge base.", 503)
+    for name, found in (("knowledgeQuestion", in_question), ("The answer", in_answer)):
+        if found:
+            logger.info("knowledge_refused", extra=dict(field=name, types=sorted(found)))
+            metrics.add_metric("KnowledgeRefused", MetricUnit.Count, 1)
+            return error(f"{name} can't be added to the knowledge base because it may contain personal details "
+                         f"({', '.join(sorted(found))}). Nothing was decided. Remove them, or approve without "
+                         "adding the answer.", 400)
+    return None
+
+
 def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> dict:
     action = body.get("action")
     if action not in ("approve", "reject"):
         return error("action must be 'approve' or 'reject'", 400)
-    for name, most in (("correctedAnswer", MAX_CORRECTED_ANSWER_CHARS), ("reviewerNotes", MAX_REVIEWER_NOTES_CHARS)):
+    for name, most in (("correctedAnswer", MAX_CORRECTED_ANSWER_CHARS), ("reviewerNotes", MAX_REVIEWER_NOTES_CHARS),
+                       ("knowledgeQuestion", MAX_KNOWLEDGE_QUESTION_CHARS)):
         if body.get(name) is not None and not isinstance(body[name], str):
             return error(f"{name} must be a string", 400)
         if len(body.get(name) or "") > most:
             return error(f"{name} must be at most {most:,} characters", 400)
 
+    # Blank is refused, not treated as "don't add": the reviewer meant to add it
+    knowledge_question = (body.get("knowledgeQuestion") or "").strip()
+    if body.get("knowledgeQuestion") is not None and not knowledge_question:
+        return error("knowledgeQuestion can't be blank. Leave it out to approve without adding the answer to "
+                     "the knowledge base.", 400)
+    if action == "reject":
+        knowledge_question = ""
+
     # The asker can't decide their own review. A review with no userId never matches.
-    asker = table.get_item(Key={"reviewId": review_id}).get("Item", {}).get("userId")
+    review = table.get_item(Key={"reviewId": review_id}).get("Item", {})
+    asker  = review.get("userId")
     if asker and asker == reviewer_id:
         logger.warning("hitl_self_review_refused", extra=dict(review_id=review_id, reviewer=reviewer_id))
         metrics.add_metric("HITLSelfReviewRefused", MetricUnit.Count, 1)
         return error("You can't decide a review of your own question. Another reviewer must decide it.", 403)
+
+    # Checked before anything is decided, so a refused reviewer can try again
+    if knowledge_question and review.get("status") == "PENDING":
+        refused = _knowledge_problem(
+            knowledge_question, (body.get("correctedAnswer") or "").strip() or review.get("draftAnswer") or "")
+        if refused:
+            return refused
 
     now        = datetime.now(UTC).isoformat()
     new_status = "APPROVED" if action == "approve" else "REJECTED"
@@ -138,6 +206,7 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
         UpdateExpression=(
             "SET #s = :status, reviewedBy = :reviewer, reviewedAt = :now, "
             "reviewerNotes = :notes, correctedAnswer = :answer, updatedAt = :now"
+            + (", knowledgeQuestion = :question" if knowledge_question else "")
         ),
         ExpressionAttributeNames={"#s": "status"},
         ExpressionAttributeValues={
@@ -146,6 +215,7 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
             ":now":      now,
             ":notes":    body.get("reviewerNotes", ""),
             ":answer":   body.get("correctedAnswer", ""),
+            **({":question": knowledge_question} if knowledge_question else {}),
         },
         ConditionExpression=Attr("status").eq("PENDING"),
     )
@@ -178,23 +248,22 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
                 table.update_item(Key={"reviewId": review_id},
                                   UpdateExpression="SET correctedAnswer = :answer",
                                   ExpressionAttributeValues={":answer": approved_answer})
-            correction = {
-                "reviewId":        review_id,
-                "useCaseId":       item.get("useCaseId", ""),
-                "originalQuery":   item.get("query", ""),
-                "correctedAnswer": approved_answer,
-                "sources":         item.get("sources", []),
-                "reviewerNotes":   body.get("reviewerNotes", ""),
-                "reviewedBy":      reviewer_id,
-                "reviewedAt":      now,
-            }
-            get_s3_client().put_object(
-                Bucket=os.environ["FEEDBACK_BUCKET"],
-                Key=f"corrections/{review_id}.json",
-                Body=json.dumps(correction),
-                ContentType="application/json",
-            )
-            logger.info("correction_written_to_s3", extra=dict(review_id=review_id))
+            if knowledge_question:
+                # Only what indexing needs: never the asker's question or the reviewer's notes
+                correction = {
+                    "reviewId":          review_id,
+                    "useCaseId":         item.get("useCaseId", ""),
+                    "knowledgeQuestion": knowledge_question,
+                    "correctedAnswer":   approved_answer,
+                    "sources":           item.get("sources", []),
+                }
+                get_s3_client().put_object(
+                    Bucket=os.environ["FEEDBACK_BUCKET"],
+                    Key=f"corrections/{review_id}.json",
+                    Body=json.dumps(correction),
+                    ContentType="application/json",
+                )
+                logger.info("correction_written_to_s3", extra=dict(review_id=review_id))
             metrics.add_metric("HITLApprovals", MetricUnit.Count, 1)
         else:
             metrics.add_metric("HITLRejections", MetricUnit.Count, 1)

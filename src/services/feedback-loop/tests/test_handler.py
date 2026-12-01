@@ -20,7 +20,7 @@ os.environ.update({
 
 CORRECTION = {
     "reviewId":        "rev-001",
-    "originalQuery":   "What is the annual leave policy?",
+    "knowledgeQuestion": "What is the annual leave policy?",
     "correctedAnswer": "Employees are entitled to 25 days per year.",
     "sources":         ["hr-policy-v4.pdf"],
     "reviewerNotes":   "Updated to reflect 2024 policy.",
@@ -62,6 +62,29 @@ def test_indexes_correction_with_correct_doc_id():
     _, doc_id, document = mock_vs.return_value.index_chunk.call_args.args
     assert doc_id == "correction-rev-001"
     assert document["isCorrected"] is True
+
+def test_a_correction_without_a_general_question_is_never_indexed_or_embedded():
+    # Saved before general questions, so it can hold the asker's own. Its file is
+    # processed again when its use case moves to another index
+    import handler
+    old = {"reviewId": "rev-001", "useCaseId": "hr", "correctedAnswer": "25 days.",
+           "originalQuery": "I'm Anna Fairweather. How much leave do I get?"}
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(json.dumps(old).encode())}
+    dynamo = MagicMock()
+    dynamo.Table.return_value.get_item.return_value = {"Item": {"vectorStoreBackend": "bedrock-kb"}}
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.get_dynamodb_resource", return_value=dynamo), \
+         patch("handler.get_embedding") as embed, patch("handler.get_vector_store") as store, \
+         patch("handler.logger") as logger, patch.object(handler.metrics, "add_metric") as metric:
+        result = handler.handler(_s3_event("b", "corrections/rev-001.json"), _ctx())
+    assert result["processed"] == 0
+    embed.assert_not_called()
+    store.assert_not_called()
+    s3.put_object.assert_not_called()
+    assert metric.call_args.args[0] == "CorrectionsSkipped"
+    assert "Anna" not in str(logger.mock_calls)
+
 
 def test_marks_hitl_item_as_resolved():
     import handler

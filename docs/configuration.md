@@ -392,7 +392,7 @@ No group name may be `*`, which is kept for use cases open to every signed-in ca
 
 **Ingestion status** in `<appName>-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console. Deleting a document deletes its metadata file and syncs again, which removes it from the Knowledge Base: `DELETING`, then `DELETED`.
 
-**Human corrections.** The feedback loop saves an approved correction as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
+**Human corrections.** When a reviewer adds an approved answer to the knowledge base, the feedback loop saves it as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
 
 ### Switching to OpenSearch Serverless
 

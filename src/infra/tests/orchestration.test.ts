@@ -199,6 +199,17 @@ describe('AcceleratorOrchestrationStack', () => {
     };
     const actions = (functionName: string) => statementsFor(functionName).flatMap(s => ([] as string[]).concat(s.Action));
 
+    test('the review API can check text for personal details, whatever the settings', () => {
+      expect(actions('accelerator-hitl-review-api').filter(a => a.startsWith('comprehend:')))
+        .toEqual(['comprehend:DetectPiiEntities']);
+    });
+
+    test("the documents API can delete corrections' saved copies, and not read or write them", () => {
+      const corrections = statementsFor('accelerator-documents')
+        .filter(s => JSON.stringify(s).includes('/corrections/*'));
+      expect(corrections.flatMap(s => ([] as string[]).concat(s.Action))).toEqual(['s3:DeleteObject*']);
+    });
+
     // Any of the account's guardrails, since a use case can name its own
     const guardrailResources = (statements: { Action: string | string[]; Resource?: unknown }[]) =>
       JSON.stringify(statements.filter(st => ([] as string[]).concat(st.Action).includes('bedrock:ApplyGuardrail'))

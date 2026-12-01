@@ -90,7 +90,7 @@ Its title is HITL and Admin Portal. It shows its two tabs by your Cognito groups
 ### Reviews, for reviewers and administrators
 
 - **The queue** lists the answers waiting for human review (`GET /hitl`), the newest 50, and says so when there are that many.
-- **A review** shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes. An approved correction goes into the use case's knowledge through the feedback loop. Expert emails link straight to a review when `hitlReviewUrl` points at the console.
+- **A review** shows the question, the AI's draft answer, the judge's score and reasoning, and the sources it used. The reviewer approves or rejects it (`PUT /hitl/{reviewId}`), optionally with a corrected answer and notes. **Add to the knowledge base** is off by default. It adds the approved answer to the use case's knowledge through the feedback loop, with a general question the reviewer writes ([what's checked](../api-reference.md#adding-an-answer-to-the-knowledge-base)). Expert emails link straight to a review when `hitlReviewUrl` points at the console.
 - **Your own questions** are marked **Your question** and open without the decision buttons: no one can decide a review of their own question.
 - **A review waiting longer than `hitlTimeoutHours`** is marked **Window passed**. It can still be decided, but the user won't be told.
 

@@ -3,14 +3,18 @@
 system-test-hitl has a judge threshold of 6, above the top score of 5, so every
 answer escalates. The test user asks; the test reviewer decides, because no one
 may decide a review of their own question. The asker's conversation shows the
-answer as waiting for review, then the decision.
+answer as waiting for review, then the decision. An approved answer is added to
+the knowledge base only with a general question, without personal details.
 """
 
+import json
 import time
 
 import pytest
+from botocore.exceptions import ClientError
 
 CORRECTION = "The home office allowance is 340 pounds, claimed through the Copperfield expenses portal."
+GENERAL_QUESTION = "How much is the allowance for working from home?"
 
 
 def _escalate_and_find_review(api, question: str) -> tuple[dict, dict]:
@@ -66,8 +70,15 @@ def approved(api, reviewer_api, test_use_cases, test_documents):
     waiting = _answer_in_conversation(api, result)
     # The asker, an administrator, can't decide it; nothing is claimed by trying
     own_status, own_body = _decide(api, review["reviewId"], {"action": "approve", "reviewerNotes": "Self-review"})
+    # A made-up person's name and email in the question: refused, with nothing decided
+    refused = _decide(reviewer_api, review["reviewId"], {
+        "action": "approve", "correctedAnswer": CORRECTION,
+        "knowledgeQuestion": "How much does Anna Fairweather (anna.fairweather@example.com) get?"})
+    pending = api.call("GET", f"/hitl/{review['reviewId']}")[1]
     status, body = _decide(reviewer_api, review["reviewId"], {
-        "action": "approve", "correctedAnswer": CORRECTION, "reviewerNotes": "System test"})
+        "action": "approve", "correctedAnswer": CORRECTION, "reviewerNotes": "System test",
+        "knowledgeQuestion": GENERAL_QUESTION})
+    review = {**review, "refused": refused, "statusAfterRefusal": pending.get("status")}
     return review, status, body, own_status, own_body, result, waiting
 
 
@@ -80,6 +91,14 @@ def test_no_one_decides_a_review_of_their_own_question(approved):
     _, _, _, own_status, own_body, *_ = approved
     assert own_status == 403, own_body
     assert "your own question" in own_body.get("error", ""), own_body
+
+
+def test_a_question_with_personal_details_is_refused_and_nothing_is_decided(approved):
+    review, *_ = approved
+    status, body = review["refused"]
+    assert status == 400, body
+    assert "EMAIL" in body["error"] and "fairweather" not in body["error"].lower(), body
+    assert review["statusAfterRefusal"] == "PENDING"
 
 
 def test_approval_is_recorded(approved):
@@ -105,9 +124,37 @@ def test_the_approved_answer_appears_in_the_askers_conversation(approved, api):
 def test_approved_correction_reaches_the_feedback_loop(approved, api, deployment):
     review, *_ = approved
     s3 = deployment.session.client("s3")
-    s3.head_object(Bucket=deployment.names.bucket("feedback"), Key=f"corrections/{review['reviewId']}.json")
+    bucket, key = deployment.names.bucket("feedback"), f"corrections/{review['reviewId']}.json"
+    saved = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+    # The general question, and neither the asker's own nor the reviewer's notes
+    assert saved["knowledgeQuestion"] == GENERAL_QUESTION
+    assert review["query"] not in json.dumps(saved) and "System test" not in json.dumps(saved), sorted(saved)
     item = _wait_for_status(api, review["reviewId"], "RESOLVED")
     assert item.get("status") == "RESOLVED", f"the feedback loop didn't index the correction: {item.get('status')}"
+
+    # Listed with the general question. Removing it deletes its saved copy too
+    path = "/registry/system-test-hitl/corrections"
+    listed = {c["reviewId"]: c["question"] for c in api.call("GET", path)[1]["corrections"]}
+    assert listed.get(review["reviewId"]) == GENERAL_QUESTION, listed
+    status, body = api.call("DELETE", f"{path}/{review['reviewId']}")
+    assert status == 200, body
+    with pytest.raises(ClientError) as gone:
+        s3.head_object(Bucket=bucket, Key=key)
+    assert gone.value.response["Error"]["Code"] == "404"
+
+
+def test_an_answer_approved_without_a_general_question_isnt_added(api, reviewer_api, deployment, test_use_cases,
+                                                                  test_documents):
+    result, review = _escalate_and_find_review(api, "How do I claim the home office allowance?")
+    status, body = _decide(reviewer_api, review["reviewId"], {"action": "approve", "correctedAnswer": CORRECTION})
+    assert status == 200, body
+    assert _answer_in_conversation(api, result)["content"] == CORRECTION   # the user still gets it
+    time.sleep(15)   # time for the feedback loop to have run, had there been anything to add
+    assert api.call("GET", f"/hitl/{review['reviewId']}")[1]["status"] == "APPROVED"
+    with pytest.raises(ClientError) as missing:
+        deployment.session.client("s3").head_object(
+            Bucket=deployment.names.bucket("feedback"), Key=f"corrections/{review['reviewId']}.json")
+    assert missing.value.response["Error"]["Code"] == "404"
 
 
 def test_rejection_finishes_the_review(api, reviewer_api, test_use_cases, test_documents):

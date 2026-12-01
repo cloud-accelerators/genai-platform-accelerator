@@ -529,7 +529,7 @@ def list_corrections(use_case_id: str, start: dict | None) -> dict:
     return {
         "corrections": [{
             "reviewId":   item["reviewId"],
-            "question":   item.get("query", ""),
+            "question":   item.get("knowledgeQuestion") or item.get("query", ""),
             "answer":     item.get("correctedAnswer") or item.get("draftAnswer", ""),
             "reviewedAt": item.get("reviewedAt"),
             "reviewedBy": item.get("reviewedBy"),
@@ -554,6 +554,8 @@ def delete_correction(use_case_id: str, use_case: dict, review_id: str, event: d
         doc_id = correction_document_id(review_id)
         get_vector_store(backend).delete_by_document(
             knowledge_index(use_case, use_case_id), doc_id, chunk_keys=[doc_id])
+    # The saved copy too. The bucket deletes its old version after 90 days
+    get_s3_client().delete_object(Bucket=os.environ["FEEDBACK_BUCKET"], Key=f"corrections/{review_id}.json")
 
     table.update_item(
         Key={"reviewId": review_id},

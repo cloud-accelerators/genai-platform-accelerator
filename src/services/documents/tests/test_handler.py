@@ -13,6 +13,7 @@ from moto import mock_aws
 
 os.environ.update({
     "KNOWLEDGE_BUCKET":             "accelerator-knowledge-test",
+    "FEEDBACK_BUCKET":              "accelerator-feedback-test",
     "INGESTION_TABLE":              "accelerator-ingestion",
     "USE_CASE_REGISTRY_TABLE":      "accelerator-use-case-registry",
     "HITL_TABLE":                   "accelerator-hitl-queue",
@@ -29,6 +30,7 @@ os.environ.update({
 })
 
 BUCKET = os.environ["KNOWLEDGE_BUCKET"]
+FEEDBACK = os.environ["FEEDBACK_BUCKET"]
 
 
 def _ctx():
@@ -60,7 +62,8 @@ def _event(method="GET", use_case="hr", resource="/registry/{useCaseId}/document
 def aws():
     with mock_aws():
         s3 = boto3.client("s3", region_name="eu-west-1")
-        s3.create_bucket(Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": "eu-west-1"})
+        for bucket in (BUCKET, FEEDBACK):
+            s3.create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": "eu-west-1"})
         ddb = boto3.resource("dynamodb", region_name="eu-west-1")
         ddb.create_table(TableName="accelerator-ingestion", BillingMode="PAY_PER_REQUEST",
                          KeySchema=[{"AttributeName": "documentId", "KeyType": "HASH"}],
@@ -263,14 +266,27 @@ def test_lists_the_use_cases_reviewed_answers_newest_first(aws):
                                       "reviewedAt": "2026-11-02T10:00:00", "reviewedBy": "reviewer-1"}
 
 
-def test_deleting_a_reviewed_answer_removes_it_from_the_vector_store(aws, monkeypatch):
+def test_the_listing_shows_the_general_question_that_was_added(aws):
     _, ddb = aws
+    _review(ddb, "r1")
+    ddb.Table("accelerator-hitl-queue").update_item(
+        Key={"reviewId": "r1"}, UpdateExpression="SET knowledgeQuestion = :q",
+        ExpressionAttributeValues={":q": "A general question?"})
+    assert _call(_event(resource=CORRECTIONS))[1]["corrections"][0]["question"] == "A general question?"
+
+
+def test_deleting_a_reviewed_answer_removes_it_from_the_vector_store(aws, monkeypatch):
+    s3, ddb = aws
     import handler
     _review(ddb, "r1")
+    for review_id in ("r1", "r2"):
+        s3.put_object(Bucket=FEEDBACK, Key=f"corrections/{review_id}.json", Body=b"{}")
     store = MagicMock()
     monkeypatch.setattr(handler, "get_vector_store", lambda backend: store)
 
     status, body = _call(_event(method="DELETE", resource=CORRECTIONS + "/{reviewId}", review_id="r1"))
+    # Its saved copy goes too, and no other
+    assert [o["Key"] for o in s3.list_objects_v2(Bucket=FEEDBACK)["Contents"]] == ["corrections/r2.json"]
 
     assert status == 200 and body == {"reviewId": "r1", "deleted": True}
     store.delete_by_document.assert_called_once_with("hr", "correction-r1", chunk_keys=["correction-r1"])

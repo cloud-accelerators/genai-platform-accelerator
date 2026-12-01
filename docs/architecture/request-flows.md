@@ -248,7 +248,8 @@ sequenceDiagram
     HRU->>HAPI: GET /hitl/{reviewId}
     HAPI-->>HRU: {query, answer, sources, judgeScore}
     Expert->>HRU: Submit decision (approve with the final answer, or reject)
-    HRU->>HAPI: PUT /hitl/{reviewId} {action, correctedAnswer, reviewerNotes?}
+    HRU->>HAPI: PUT /hitl/{reviewId} {action, correctedAnswer?, reviewerNotes?, knowledgeQuestion?}
+    Note over HAPI: With knowledgeQuestion, checks the question and answer for personal details first. Only then is the answer added to the knowledge base
     HAPI->>SFN: SendTaskSuccess(taskToken, {action, correctedAnswer, reviewerNotes})
     HAPI->>CONV: replace the escalation message: the approved answer, or "couldn't confirm", with the notes
     User->>CONV: sees the decision when the chat app reads the conversation (GET /sessions/{sessionId})
