@@ -991,6 +991,23 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    it('lets every Lambda that has the callback URL send messages', () => {
+      const sends = (Object.values(template.findResources('AWS::IAM::Policy')) as any[])
+        .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('execute-api:ManageConnections'))
+        .flatMap(p => p.Properties.Roles.map((r: { Ref: string }) => r.Ref));
+      const withUrl = (Object.values(template.findResources('AWS::Lambda::Function')) as any[])
+        .filter(fn => fn.Properties.Environment?.Variables?.WS_CALLBACK_URL);
+      expect(withUrl.map(fn => fn.Properties.FunctionName).sort()).toEqual([
+        'accelerator-agent-failure-handler', 'accelerator-async-postprocessor',
+        'accelerator-runtime-router', 'accelerator-runtime-simple-rag',
+      ]);
+      for (const fn of withUrl) {
+        const role = fn.Properties.Role['Fn::GetAtt'][0];
+        expect({ fn: fn.Properties.FunctionName, canSend: sends.includes(role) })
+          .toEqual({ fn: fn.Properties.FunctionName, canSend: true });
+      }
+    });
+
     it('lets only the router read the connections table to check ownership', () => {
       const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
       const routerPolicy = policies.find(p => JSON.stringify(p.Properties.Roles).includes('RuntimeRouterFn'));

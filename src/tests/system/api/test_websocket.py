@@ -1,4 +1,4 @@
-"""The WebSocket API needs a sign-in and pushes results to the caller's own connection."""
+"""The WebSocket API needs a sign-in, pushes results to the caller's own connection, and never streams an answer that can be sent for review."""
 
 import asyncio
 import base64
@@ -61,6 +61,39 @@ def test_result_is_pushed_to_the_callers_connection(deployment, token, test_use_
     args = SimpleNamespace(ws_url=deployment.outputs["WsApiUrl"], api_url=deployment.outputs["ApiEndpoint"],
                            token_file=str(token_file), use_case="system-test", timeout=90)
     assert asyncio.run(websocket_check.check(args)), "no result was pushed to this connection"
+
+
+async def _messages(deployment, token: str, use_case: str) -> tuple[dict, list[dict]]:
+    """Ask with a connection; returns the HTTP response and every message pushed, waiting a little after the result."""
+    async with websockets.connect(f"{deployment.outputs['WsApiUrl'].rstrip('/')}?token={token}") as ws:
+        await ws.send(json.dumps({"action": "whoami"}))
+        connection_id = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))["connectionId"]
+        status, body = await asyncio.to_thread(websocket_check.post_query, deployment.outputs["ApiEndpoint"],
+                                               token, use_case, connection_id)
+        assert status == 200, body
+        messages: list[dict] = []
+        while True:
+            # Everything has been sent by the time the response arrives, so a pause means there's no more
+            try:
+                messages.append(json.loads(await asyncio.wait_for(ws.recv(), timeout=10)))
+            except TimeoutError:
+                return body, messages
+
+
+def test_an_answer_sent_for_review_is_never_streamed(deployment, token, test_use_cases, test_documents):
+    body, messages = asyncio.run(_messages(deployment, token, "system-test-hitl"))
+    assert body["escalated"] is True, body
+    # Only the review message: no part of the draft, and no "done" for one
+    assert messages == [{**body, "status": "ESCALATED"}], messages
+
+
+def test_an_answer_is_streamed_when_human_review_is_off(deployment, token, test_use_cases, test_documents):
+    body, messages = asyncio.run(_messages(deployment, token, "system-test-stream"))
+    assert "escalated" not in body, body
+    assert body["judged"] is True, body   # the judge is on: it's human review being off that allows streaming
+    chunks = [m["text"] for m in messages if m.get("type") == "chunk"]
+    assert chunks and "".join(chunks) == body["answer"], messages
+    assert messages[-2]["type"] == "done" and messages[-1] == body, messages
 
 
 def _audience(token: str) -> str:

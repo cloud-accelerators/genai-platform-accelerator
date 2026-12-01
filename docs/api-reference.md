@@ -196,7 +196,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `similarityThreshold` | number, 0–1 | `similarityThreshold` | How close a question must be to a cached one to use its answer |
 | `enableConversationMemory` | boolean | `enableConversationMemory` | Keep the conversation, so follow-up questions make sense |
 | `maxConversationTurns` | number | `maxConversationTurns` | How many turns of the conversation are kept |
-| `enableStreaming` | boolean | `enableStreaming` | `simple-rag` only: stream the answer over the WebSocket as it's written |
+| `enableStreaming` | boolean | `enableStreaming` | `simple-rag` only: stream the answer over the WebSocket as it's written. Off unless set here, as the deployment's value isn't applied yet. Has no effect while the judge and human review are both on ([streaming](configuration.md#streaming)) |
 | `dailyTokenBudget` | number | no cap | Tokens a day across all the use case's users; `0` means no cap ([cost budgets](guides/building-use-cases.md#cost-budgets)) |
 | `active` | boolean | `true` | `PUT` only: `false` deregisters it, like `DELETE` |
 

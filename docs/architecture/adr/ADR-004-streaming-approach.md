@@ -37,3 +37,29 @@ runtimes). See ADR-013 for the decision not to support streaming in the
 Gateway — incompatible with the Cognito authorizer pattern in use.
 
 **Polling**: Poor UX. The streaming approach is worth the WebSocket complexity.
+
+## Update (01-12-2026): answers that could be sent for review aren't streamed
+
+Each part of an answer was sent for streaming before the judge scored it. If the
+answer then went to human review, the user would already have seen the draft, and
+the WebSocket wasn't told about the review. The stacks also didn't give `simple-rag`
+permission to send WebSocket messages, so every attempt to stream failed before any
+text was sent. It now has the permission, so streaming needs this rule.
+
+The router now turns streaming off for a request when the judge and human review
+are both on for it. It uses the same value to decide whether to escalate, so a
+streamed answer can't be escalated. Once the judge passes the answer, the whole
+answer is sent. If it's escalated, only the review message is sent.
+
+The judge and human review are on by default. A use case can stream by setting its
+own `enableStreaming` to `true` and turning off human review or the judge. Its
+low-scoring answers then go to users, not reviewers. The deployment's
+`enableStreaming` isn't applied yet.
+
+**Rejected:**
+- **Streaming the answer, then taking it back.** The user has already seen it,
+  and a client can keep it.
+- **Holding the parts back, then streaming them once the judge passes.** The wait
+  is just as long, so this only looks like streaming.
+- **Judging the answer as it's written.** The judge needs the whole answer, and
+  earlier parts would already have been sent.

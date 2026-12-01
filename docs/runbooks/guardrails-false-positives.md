@@ -10,7 +10,7 @@ Four more mechanisms are configured in `AcceleratorConfig.guardrail`:
 - **Topic denial** — blocks queries on denied topics (e.g. "legal advice", "medical diagnosis")
 - **PII blocking** — blocks requests containing certain PII types (e.g. credit card numbers)
 - **PII anonymisation** — replaces PII in user questions with placeholders such as `{EMAIL}` before they reach the model. Answers aren't anonymised, because they come from your own documents
-- **Grounding checks** — blocks responses not grounded in the retrieved context
+- **Grounding checks** — meant to block responses not grounded in the retrieved context. They don't run yet, as no runtime gives the guardrail the retrieved passages
 
 ---
 
@@ -145,6 +145,8 @@ Don't mark only the newest message. Personal details in earlier ones would reach
 ---
 
 ## Grounding check false positives
+
+**The guardrail's grounding check doesn't run yet** (`guardrail.enableGrounding` in the [configuration](../configuration.md#guardrails)), so it can't be why an answer was blocked: check the other policies. If an answer went to human review for lack of support, that was the LLM judge ([HITL Queue Management](hitl-queue-management.md)). The rest of this section only applies once the check runs.
 
 The response is being blocked because the grounding check determined it wasn't sufficiently grounded in the retrieved context — but the response is actually correct.
 

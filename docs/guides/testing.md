@@ -77,6 +77,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 
 - Sign-in and its refusals (no token, a tampered token, an unknown use case)
 - The WebSocket API refusing a connection without a sign-in, logging a refused one without its token, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection
+- An answer sent for human review never being streamed, with only the review message sent over the WebSocket, and an answer being streamed when human review is off
 - Each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case
 - Erasing a session deleting its conversation turns and AgentCore Memory events
 - Only the caller who asked being able to read an async answer
