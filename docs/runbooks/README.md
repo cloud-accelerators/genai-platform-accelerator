@@ -33,7 +33,7 @@ What to do when something goes wrong in operation. Each runbook covers the sympt
 
 | Runbook | When to use |
 |---|---|
-| [Guardrails False Positives](guardrails-false-positives.md) | Legitimate queries blocked by topic denial, PII, or grounding checks |
+| [Guardrails False Positives](guardrails-false-positives.md) | Legitimate queries blocked by topic denial, PII or content filters |
 | [Pre-Validation False Positives](pre-validation-false-positives.md) | Comprehend blocking legitimate queries |
 | [Security Incident Response](security-incident-response.md) | API key or Cognito token compromised; suspected prompt injection |
 

@@ -254,15 +254,10 @@ describe('AcceleratorSecurityStack', () => {
       });
     });
 
-    it('grounding checks use the CloudFormation ContextualGroundingPolicyConfig property', () => {
-      template.hasResourceProperties('AWS::Bedrock::Guardrail', {
-        ContextualGroundingPolicyConfig: {
-          FiltersConfig: Match.arrayWith([
-            Match.objectLike({ Type: 'GROUNDING' }),
-            Match.objectLike({ Type: 'RELEVANCE' }),
-          ]),
-        },
-      });
+    it('has no grounding check (ADR-026), and keeps every other policy', () => {
+      const [guardrail] = Object.values(template.findResources('AWS::Bedrock::Guardrail'));
+      expect(Object.keys(guardrail.Properties).filter(key => key.endsWith('PolicyConfig')).sort())
+        .toEqual(['ContentPolicyConfig', 'SensitiveInformationPolicyConfig', 'TopicPolicyConfig']);
     });
   });
 });

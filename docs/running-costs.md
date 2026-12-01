@@ -17,7 +17,7 @@ Most of the bill is per question, and most of that is the AI models. With the de
 |---|---|---|
 | Answer (Claude Sonnet 4.6) | ~$0.01–0.02 | When the answer doesn't come from the cache. Assumes ~2,000 input tokens (instructions, retrieved passages, question) and ~250–600 output tokens |
 | Judge (Claude Haiku 4.5) | ~$0.002–0.005 | With each answer: it reads the question, answer and sources |
-| Bedrock Guardrails | ~$0.002–0.003 | With each answer: content, topic and personal data checks on the question and the answer. The grounding check doesn't run yet ([configuration](configuration.md#guardrails)) |
+| Bedrock Guardrails | ~$0.002–0.003 | With each answer: content, topic and personal data checks on the question and the answer. |
 | Comprehend pre-validation | ~$0.0006 | Every question, cached or not |
 | Semantic cache lookup | Up to ~$0.0006 | Every question that doesn't continue a conversation. The lookup reads every entry in the cache table, up to 5,000, and DynamoDB charges for each one read, so the cost grows with the number of cached answers (24-hour lifetime) |
 

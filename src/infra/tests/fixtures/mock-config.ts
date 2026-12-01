@@ -37,7 +37,6 @@ export const mockConfig: AcceleratorConfig = {
   guardrail: {
     deniedTopics: ['competitor-pricing'],
     competitorNames: ['CompetitorA'],
-    enableGrounding: true,
     piiTypesToBlock: ['US_SOCIAL_SECURITY_NUMBER'],
     piiTypesToAnonymize: ['EMAIL', 'PHONE'],
   },

@@ -43,8 +43,6 @@ export interface GuardrailConfig {
   deniedTopics: string[];
   /** Competitor names the model will not promote. */
   competitorNames: string[];
-  /** Enable grounding and relevance checks (threshold 0.75). */
-  enableGrounding: boolean;
   /** PII types that block the request entirely, e.g. "CREDIT_DEBIT_CARD_NUMBER". */
   piiTypesToBlock: string[];
   /** PII types anonymised in user questions, e.g. "EMAIL". Answers aren't changed: they come from your documents. */
@@ -529,8 +527,11 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   return withRouterModels(config as AcceleratorConfig);
 }
 
-/** Settings that were removed, and what replaced each. */
+/** Settings that were removed, and what replaced each. A dot goes into a section, such as `guardrail`. */
 const REMOVED_SETTINGS: Record<string, string> = {
+  "guardrail.enableGrounding": "the guardrail's grounding check never ran, and a trial of it didn't pass " +
+    "(docs/architecture/adr/ADR-026-no-guardrail-grounding-check.md). Delete the setting: the LLM judge " +
+    "checks answers against their sources, in its default grounded mode",
   goldenDatasetS3Key: "each use case now has its own golden dataset at eval/<useCaseId>/golden-dataset.jsonl " +
     "in the knowledge bucket. Move your dataset there (see docs/runbooks/ragas-evaluation.md) and delete the setting",
   useCases: "use cases are registered at runtime with POST /registry or the admin console, or defined with the " +
@@ -547,7 +548,9 @@ const REMOVED_SETTINGS: Record<string, string> = {
 /** Throws if the config still has a removed setting, which would otherwise be silently ignored. */
 export function checkRemovedSettings(config: object): void {
   for (const [name, replacement] of Object.entries(REMOVED_SETTINGS)) {
-    if (name in config) {
+    const value = name.split(".").reduce<unknown>((section, key) =>
+      (section !== null && typeof section === "object" ? (section as Record<string, unknown>)[key] : undefined), config);
+    if (value !== undefined) {
       throw new Error(`${name} was removed from env.<env>.json: ${replacement}`);
     }
   }

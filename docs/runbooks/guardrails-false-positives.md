@@ -10,7 +10,6 @@ Four more mechanisms are configured in `AcceleratorConfig.guardrail`:
 - **Topic denial** — blocks queries on denied topics (e.g. "legal advice", "medical diagnosis")
 - **PII blocking** — blocks requests containing certain PII types (e.g. credit card numbers)
 - **PII anonymisation** — replaces PII in user questions with placeholders such as `{EMAIL}` before they reach the model. Answers aren't anonymised, because they come from your own documents
-- **Grounding checks** — meant to block responses not grounded in the retrieved context. They don't run yet, as no runtime gives the guardrail the retrieved passages
 
 ---
 
@@ -23,19 +22,17 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-Guardrail block events are logged by `invoke_model` in `utils.py`. Check runtime logs:
+The router logs guardrail blocks for `simple-rag`. For `strands`, `pipeline` and `managed-agent`, run the command again with `${APP}-async-postprocessor` in place of `${APP}-runtime-router`:
 
 ```bash
 aws logs filter-log-events \
   --log-group-name /aws/lambda/${APP}-runtime-router \
-  --filter-pattern "guardrail" \
+  --filter-pattern "guardrail_intervened" \
   --start-time $(( ($(date +%s) - 7200) * 1000 )) \
   | jq '.events[].message | fromjson | select(.level == "WARNING")'
 ```
 
-The log entry includes `stopReason`, which will be one of:
-- `guardrail_intervened` — a content policy was triggered
-- `content_filtered` — grounding check failed
+A `guardrail_intervened` entry means that the guardrail stepped in, and gives the use case. It doesn't say which policy, or why. The guardrail doesn't check answers against their sources, so a lack of support can't be the cause. If an answer went to human review for that, it was the LLM judge ([HITL Queue Management](hitl-queue-management.md)).
 
 To see the specific action taken, check the Bedrock Guardrails CloudWatch metrics in the AWS console under **Amazon Bedrock → Guardrails → {your guardrail} → Metrics**.
 
@@ -141,22 +138,6 @@ A short reply such as "Yes, please" is blocked, but the same text is allowed on 
 - **An agent Lambda of your own** must mark the user's messages itself: see the handler contract in [Building use cases](../guides/building-use-cases.md).
 
 Don't mark only the newest message. Personal details in earlier ones would reach the model unhidden, and an attack in one wouldn't be caught.
-
----
-
-## Grounding check false positives
-
-**The guardrail's grounding check doesn't run yet** (`guardrail.enableGrounding` in the [configuration](../configuration.md#guardrails)), so it can't be why an answer was blocked: check the other policies. If an answer went to human review for lack of support, that was the LLM judge ([HITL Queue Management](hitl-queue-management.md)). The rest of this section only applies once the check runs.
-
-The response is being blocked because the grounding check determined it wasn't sufficiently grounded in the retrieved context — but the response is actually correct.
-
-**Diagnosis:** grounding checks compare the response against the retrieved chunks. If retrieval quality is low (wrong chunks fetched), the response may be correct but appear ungrounded.
-
-**Fix sequence:**
-1. Check what retrieval returns for the affected questions: the `sources` in the response, and the `inbound-rag` log for the chunks. Chunks that don't match the question mean noisy retrieval.
-2. If retrieval quality is genuinely low, fix it first (chunk size, `ragTopK`, index quality).
-3. If retrieval is fine but grounding is still over-triggering, the grounding threshold (currently 0.75) can be adjusted in the Bedrock Guardrails console.
-4. As a last resort, disable grounding for a specific use case via a guardrail override with grounding disabled.
 
 ---
 
