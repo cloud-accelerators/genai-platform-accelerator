@@ -75,7 +75,7 @@ export function addAcceleratorStacks(
     config,
     tags,
     foundationOutputs: foundation.outputs,
-    wafThreatRules: wafThreatRulesEnabled(config, env),
+    wafThreatRules: wafThreatRulesEnabled(config),
   });
   security.addStackDependency(foundation);
 
@@ -111,7 +111,7 @@ export function addAcceleratorStacks(
     foundationOutputs: foundation.outputs,
     securityOutputs: security.outputs,
     knowledgeOutputs: knowledge.outputs,
-    defaultUseCaseEnabled: defaultUseCaseEnabled(config, env),
+    defaultUseCaseEnabled: defaultUseCaseEnabled(config),
   });
   orchestration.addStackDependency(knowledge);
 

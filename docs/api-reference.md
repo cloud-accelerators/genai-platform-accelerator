@@ -66,7 +66,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 
 `POST /query?useCaseId={id}`
 
-The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` field in the body; without one, the question goes to the built-in `default` use case, or is refused with `400` (`useCaseId is required`) where that's off, as it is in `prod` unless it's turned on ([`enableDefaultUseCase`](configuration.md#roles-and-access)).
+The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` field in the body; without one, the question goes to the built-in `default` use case, or is refused with `400` (`useCaseId is required`) where that's off, as it is in production unless it's turned on ([`enableDefaultUseCase`](configuration.md#roles-and-access)).
 
 | Body field | Type | Required | Description |
 |---|---|---|---|

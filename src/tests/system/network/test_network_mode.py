@@ -1,6 +1,12 @@
 """Network: the API and its WAF match the settings (docs/configuration.md#network-mode)."""
 
+import sys
+from pathlib import Path
+
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from accelerator_config import is_production  # noqa: E402
 
 
 def _rest_api(deployment) -> dict:
@@ -52,7 +58,7 @@ def test_waf_has_the_threat_rule_groups_when_they_are_on(deployment):
         pytest.skip("networkMode private leaves WAF to the Landing Zone")
     acl = _waf_acl(deployment)
     assert acl, "no WAF web ACL on the API or its ALB"
-    expected = deployment.config.get("enableWafThreatRules", deployment.env == "prod")
+    expected = deployment.config.get("enableWafThreatRules", is_production(deployment.config))
     names = {rule["Name"] for rule in acl["Rules"]}
     for group in ("AWSManagedRulesKnownBadInputsRuleSet", "AWSManagedRulesAmazonIpReputationList"):
         assert (group in names) == expected, f"{group}: expected {expected}, the web ACL has {sorted(names)}"

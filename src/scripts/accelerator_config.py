@@ -62,6 +62,16 @@ def load_config(env: str) -> dict:
     return config
 
 
+def is_production(config: dict) -> bool:
+    """Whether the deployment gets the production rules: unless its deploymentType is "dev".
+
+    Never decided by the environment name. The same rule as isProduction() in
+    src/infra/lib/config.ts, except that an invalid value, which the CDK app
+    refuses, counts as production here.
+    """
+    return config.get("deploymentType") != "dev"
+
+
 def caller_account(region: str) -> str | None:
     """The account the current AWS credentials are for, or None without working credentials."""
     try:
