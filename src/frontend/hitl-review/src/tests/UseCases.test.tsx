@@ -28,7 +28,7 @@ import {
 // The deployment's defaults, as the registry sends them to administrators
 const DEFAULTS = {
   modelId: 'eu.anthropic.claude-sonnet-4-6', maxTokens: 2048, judgeConfidenceThreshold: 3,
-  judgeGroundingMode: 'grounded', vectorStoreBackend: 's3vectors', enableStreaming: false,
+  judgeGroundingMode: 'grounded', vectorStoreBackend: 's3vectors',
   enableConversationMemory: true, guardrailId: 'gr-123', dailyTokenBudget: 0,
   enableLlmJudge: true, enableSemanticCache: false, enableHitlEscalation: true,
 };
@@ -324,14 +324,26 @@ describe('UseCaseForm: every setting as an input', () => {
   });
 
   it('removes a setting put back to the deployment default', async () => {
-    await edit({ ...HR, judgeGroundingMode: 'coherence', judgeConfidenceThreshold: 4, enableStreaming: true });
+    await edit({ ...HR, judgeGroundingMode: 'coherence', judgeConfidenceThreshold: 4 });
     fireEvent.change(screen.getByLabelText(/judge mode/i), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText(/review threshold/i), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText(/^streaming/i), { target: { value: '' } });
     save();
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', {
-      judgeGroundingMode: null, judgeConfidenceThreshold: null, enableStreaming: null,
+      judgeGroundingMode: null, judgeConfidenceThreshold: null,
     }));
+  });
+
+  it.each([
+    ['on', undefined, true],
+    ['off', true, false],
+  ])('turns streaming %s, with nothing to take from the deployment', async (_, before, after) => {
+    await edit(before === undefined ? HR : { ...HR, enableStreaming: before });
+    const streaming = screen.getByLabelText(/^streaming/i) as HTMLInputElement;
+    await waitFor(() => expect(streaming.checked).toBe(before === true));
+    expect(streaming.type).toBe('checkbox');
+    fireEvent.click(streaming);
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableStreaming: after }));
   });
 
   it('sends numbers as numbers and refuses ones out of range', async () => {
@@ -405,7 +417,6 @@ describe("UseCaseForm: the deployment's defaults", () => {
     expect(optionTexts(/judge mode/i)).toEqual([
       'Grounded: claims must be in the documents', 'Coherence: relevant and sensible, not fact-checked']);
     expect(optionTexts(/vector store/i)).toEqual(['S3 Vectors', 'Bedrock Knowledge Base']);
-    expect(optionTexts(/^streaming/i)).toEqual(['Off', 'On']);
     expect(optionTexts(/conversation memory/i)).toEqual(['On', 'Off']);
   });
 

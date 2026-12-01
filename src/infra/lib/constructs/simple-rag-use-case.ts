@@ -67,6 +67,12 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
   judgePromptVersion?: string;
   /** Whether to serve semantically-similar cached answers. Defaults to true. */
   enableSemanticCache?: boolean;
+  /**
+   * Stream answers over the WebSocket as they're written. Defaults to false. Has no
+   * effect while the judge and human review are both on, as they are by default, so
+   * an answer that could be sent for review is never streamed.
+   */
+  enableStreaming?: boolean;
   /** Daily token budget for this use case across all users. */
   dailyTokenBudget?: number;
   /** Bedrock Guardrail ID to apply on every inference call. */
@@ -132,6 +138,7 @@ export class SimpleRagUseCase extends Construct {
     if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };
     if (props.judgePromptVersion) item["judgePromptVersion"] = { S: props.judgePromptVersion };
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
+    if (props.enableStreaming !== undefined) item["enableStreaming"] = { BOOL: props.enableStreaming };
     if (props.dailyTokenBudget)  item["dailyTokenBudget"]  = { N: String(props.dailyTokenBudget) };
 
     Object.assign(item, listingAttributes(props.useCaseId, props));

@@ -275,8 +275,8 @@ def _effective_flags(use_case: dict, global_flags: dict) -> dict:
         "enableSemanticCache":      _on_for_both("enableSemanticCache", use_case, global_flags),
         "enableLlmJudge":           _on_for_both("enableLlmJudge", use_case, global_flags),
         "enableHitlEscalation":     _on_for_both("enableHitlEscalation", use_case, global_flags),
-        "enableStreaming":           use_case.get("enableStreaming",
-                                    global_flags.get("enableStreaming", False)),
+        # Each use case's own choice: the deployment has no streaming setting
+        "enableStreaming":          use_case.get("enableStreaming") is True,
         "enableConversationMemory": use_case.get("enableConversationMemory",
                                     global_flags.get("enableConversationMemory", True)),
         "maxConversationTurns":     int(use_case.get("maxConversationTurns",

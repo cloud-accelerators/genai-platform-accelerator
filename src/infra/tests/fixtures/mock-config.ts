@@ -26,7 +26,6 @@ export const mockConfig: AcceleratorConfig = {
   enableSemanticCache: true,
   enableLlmJudge: true,
   enableHitlEscalation: true,
-  enableStreaming: true,
   enableConversationMemory: true,
   maxConversationTurns: 20,
 

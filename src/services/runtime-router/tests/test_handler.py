@@ -836,7 +836,7 @@ def test_an_overlong_question_is_refused(monkeypatch):
 @pytest.mark.parametrize("flags", [
     {},
     {"activeModel": "eu.fallback", "fallbackModel": "eu.other", "enableLlmJudge": False,
-     "enableStreaming": True, "enableConversationMemory": False, "enableSemanticCache": False},
+     "enableConversationMemory": False, "enableSemanticCache": False},
 ])
 def test_deployment_defaults_match_what_the_router_gives_a_use_case_without_settings(flags):
     import handler
@@ -846,9 +846,20 @@ def test_deployment_defaults_match_what_the_router_gives_a_use_case_without_sett
     assert shown["modelId"] == used["activeModel"]
     assert shown["fallbackModelId"] == used["fallbackModel"]
     for name in ("maxTokens", "similarityThreshold", "judgeConfidenceThreshold", "maxConversationTurns",
-                 "enableConversationMemory", "enableStreaming", "guardrailId",
+                 "enableConversationMemory", "guardrailId",
                  "enableSemanticCache", "enableLlmJudge", "enableHitlEscalation"):
         assert shown[name] == used[name], name
+
+
+@pytest.mark.parametrize(("use_case", "streams"), [
+    ({}, False), ({"enableStreaming": False}, False), ({"enableStreaming": True}, True),
+])
+@pytest.mark.parametrize("flags", [{}, {"enableStreaming": True}, {"enableStreaming": False}])
+def test_streaming_is_only_the_use_cases_own_choice(flags, use_case, streams):
+    import handler
+    from utils import deployment_defaults
+    assert handler._effective_flags(use_case, flags)["enableStreaming"] is streams
+    assert "enableStreaming" not in deployment_defaults(flags)
 
 
 @pytest.mark.parametrize(("runtime", "carries"), [("pipeline", True), ("strands", False)])

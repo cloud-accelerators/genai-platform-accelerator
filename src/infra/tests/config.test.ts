@@ -139,6 +139,11 @@ describe('checkRemovedSettings', () => {
       .toThrow(/frontendUrls was removed.*app client.*ExampleFrontends/);
   });
 
+  it.each([true, false])('refuses enableStreaming: %s, saying to set it on each use case', (value) => {
+    expect(() => checkRemovedSettings({ enableStreaming: value }))
+      .toThrow(/enableStreaming was removed.*Delete the setting.*set enableStreaming on the use case/);
+  });
+
   it.each([true, false, null])('refuses guardrail.enableGrounding: %s, though it is inside a section', (value) => {
     expect(() => checkRemovedSettings({ guardrail: { deniedTopics: [], enableGrounding: value } }))
       .toThrow(/guardrail\.enableGrounding was removed.*ADR-026.*Delete the setting/);

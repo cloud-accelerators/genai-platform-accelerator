@@ -68,7 +68,7 @@ Use-case schema stored in DynamoDB:
     "maxTokens":                2048,    # longest answer, in tokens
     "maxConversationTurns":     20,      # turns kept in a session's history
     "similarityThreshold":      0.95,    # semantic cache match, 0-1
-    "enableStreaming":          false,   # stream tokens over the WebSocket (simple-rag)
+    "enableStreaming":          false,   # stream tokens over the WebSocket (simple-rag); off when left out
     "enableConversationMemory": true,
     "fallbackModelId":          "...",   # model tried when this use case's model fails
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
