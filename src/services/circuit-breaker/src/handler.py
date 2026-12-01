@@ -6,9 +6,10 @@ The flags come from two AppConfig configuration profiles:
 - circuit-breakers: the settings copied from env.<env>.json. A deploy that
   changes any of them deploys them all again, so it replaces any edit made here
   by hand.
-- incident-switches: enableAI (the kill switch) and modelOverrides. The stack
+- incident-switches: enableAI (the kill switch), modelOverrides and
+  allowUncheckedBudgets (answer questions whose budgets can't be checked). The stack
   creates this profile once with fixed content and never deploys it again, so a
-  switch an operator sets here survives every deploy. Only those two keys are
+  switch an operator sets here survives every deploy. Only those keys are
   read from it; any other key is ignored with a warning. Where the profile sets
   one, it wins over the same key in circuit-breakers.
 
@@ -41,7 +42,7 @@ _appconfig = boto3.client("appconfigdata")
 # Shortest poll interval AppConfig allows, used until it returns its own
 _POLL_INTERVAL_SECS = 15
 # The only keys read from the incident-switches profile
-INCIDENT_SWITCHES = ("enableAI", "modelOverrides")
+INCIDENT_SWITCHES = ("enableAI", "modelOverrides", "allowUncheckedBudgets")
 
 
 class _ProfileReader:
@@ -123,6 +124,8 @@ def _default_flags() -> dict:
         "judgeFallbackModel":   os.environ.get("JUDGE_FALLBACK_MODEL_ID",
                                     os.environ.get("BEDROCK_MODEL_ID", "")),
         "modelOverrides":       {},
+        # Never in the content the stack deploys, which must not change
+        "allowUncheckedBudgets": False,
     }
 
 

@@ -563,6 +563,18 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     });
     budgetBlockedAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
 
+    // ── Budget table errors alarm ────────────────────────────────────────────
+    const budgetTableErrorsAlarm = new cloudwatch.Alarm(this, "BudgetTableErrors", {
+      metric: platformMetric("BudgetTableErrors", cdk.Duration.minutes(5)),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      alarmName: names.name("budget-table-errors"),
+      alarmDescription: "Token budgets can't be checked, so questions are refused unless the override is on, or use can't be recorded",
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    budgetTableErrorsAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
     // ── Dashboard row 3: cost + budget ──────────────────────────────────────
     dashboard.addWidgets(
       new cloudwatch.GraphWidget({

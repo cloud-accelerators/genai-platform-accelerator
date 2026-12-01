@@ -2088,6 +2088,25 @@ def get_vector_store(backend: str | None = None) -> VectorStore:
 
 
 # ── Cost Enforcer ─────────────────────────────────────────────────────────────
+class BudgetUncheckedError(Exception):
+    """A token budget couldn't be checked, so the question must be refused."""
+
+
+def _count_budget_table_error() -> None:
+    """Count BudgetTableErrors in the platform-wide series (service alone), which its alarm watches.
+
+    A single metric, for the reason _count_use_case_model_not_allowed gives.
+    """
+    with single_metric("BudgetTableErrors", MetricUnit.Count, 1,
+                       namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
+        pass
+
+
+def tokens_used(result: dict) -> int:
+    """The tokens a runtime or the judge reports using, whether or not it failed."""
+    return int(result.get("inputTokens") or 0) + int(result.get("outputTokens") or 0)
+
+
 class CostEnforcer:
     """
     Tracks daily token usage and enforces per-user and global budgets.
@@ -2122,9 +2141,13 @@ class CostEnforcer:
         return int(override)
 
     def check_budget(self, user_id: str, global_budget: Any = None,
-                     per_user_budget: Any = None) -> tuple[bool, str]:
+                     per_user_budget: Any = None, allow_unchecked: bool = False) -> tuple[bool, str]:
         """
         Returns (allowed: bool, reason: str).
+
+        Raises BudgetUncheckedError when a budget can't be checked, unless
+        allow_unchecked (the incident override) is on. A budget known to be used
+        up always refuses, even if the other one can't be checked.
 
         Call BEFORE invoking any LLM. global_budget and per_user_budget come from
         the circuit-breaker flags, so they can be raised in AppConfig without a
@@ -2132,6 +2155,7 @@ class CostEnforcer:
         """
         per_user = self._budget(per_user_budget, self._per_user_budget, "perUserDailyTokenBudget")
         global_  = self._budget(global_budget,   self._global_budget,   "globalDailyTokenBudget")
+        unchecked = False
         for key, budget, label in [
             (self._today_key(f"user:{user_id}"), per_user, "user daily"),
             (self._today_key("global"),          global_,  "global daily"),
@@ -2145,13 +2169,19 @@ class CostEnforcer:
                     metrics.add_metric("BudgetExceeded", MetricUnit.Count, 1)
                     return False, f"Your {label} token budget has been reached. Try again tomorrow."
             except Exception:
-                logger.exception("cost_enforcer_check_error")
+                logger.exception("cost_enforcer_check_error", extra=dict(allowed=allow_unchecked))
+                _count_budget_table_error()
+                unchecked = True
+        if unchecked and not allow_unchecked:
+            raise BudgetUncheckedError
         return True, ""
 
-    def check_use_case_budget(self, use_case_id: str, budget: int) -> tuple[bool, str]:
+    def check_use_case_budget(self, use_case_id: str, budget: int,
+                              allow_unchecked: bool = False) -> tuple[bool, str]:
         """Check whether this use case has hit its own daily token ceiling.
 
         Called AFTER the use case is resolved, so separate from check_budget.
+        Raises BudgetUncheckedError as check_budget does.
         """
         if budget <= 0:
             return True, ""
@@ -2166,11 +2196,20 @@ class CostEnforcer:
                 return False, (f"The '{use_case_id}' daily token budget has been reached. "
                                "Try again tomorrow.")
         except Exception:
-            logger.exception("cost_enforcer_use_case_check_error")
+            logger.exception("cost_enforcer_use_case_check_error", extra=dict(allowed=allow_unchecked))
+            _count_budget_table_error()
+            if not allow_unchecked:
+                raise BudgetUncheckedError from None
         return True, ""
 
     def record_usage(self, user_id: str, tokens: int, use_case_id: str = "") -> None:
-        """Atomically increment usage counters after a successful inference."""
+        """Atomically add tokens already used to each budget's counter.
+
+        A counter that can't be updated is logged and counted, never raised:
+        the tokens are already paid for, so the answer is still returned.
+        """
+        if tokens <= 0:
+            return
         ttl  = self._ttl()
         keys = [
             self._today_key(f"user:{user_id}"),
@@ -2188,7 +2227,8 @@ class CostEnforcer:
                     ExpressionAttributeValues={":t": tokens, ":ttl": ttl},
                 )
             except Exception:
-                logger.exception("cost_enforcer_record_error", extra=dict(key=key))
+                logger.exception("cost_enforcer_record_error", extra=dict(key=key, tokens=tokens))
+                _count_budget_table_error()
 
 
 # ── PII scrubbing ─────────────────────────────────────────────────────────────

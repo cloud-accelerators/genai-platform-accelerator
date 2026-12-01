@@ -79,7 +79,8 @@ interface Props extends cdk.StackProps {
 
 /**
  * The incident-switches AppConfig profile as deployed: every switch off. Fixed, so the
- * stack deploys it once and never replaces what an operator sets there.
+ * stack deploys it once and never replaces what an operator sets there. A newer switch,
+ * such as `allowUncheckedBudgets`, is left out: it's off until an operator adds it.
  */
 export const INCIDENT_SWITCHES_CONTENT = { enableAI: true, modelOverrides: {} } as const;
 

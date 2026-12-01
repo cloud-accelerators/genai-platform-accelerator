@@ -22,7 +22,7 @@ A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the
 | Capability | Naive Bedrock Lambda | Accelerator |
 |---|---|---|
 | **Answer quality** | LLM output delivered as-is | LLM-as-Judge scores each answer from documents (1–5) against its sources; answers scored below the use case's confidence threshold go to human review before delivery |
-| **Cost control** | Uncapped — one misconfigured prompt can exhaust a budget | Per-user and per-use-case daily token budgets enforced *before* any LLM spend |
+| **Cost control** | Uncapped — one misconfigured prompt can exhaust a budget | Per-user, per-use-case and overall daily token budgets, checked *before* any model is called. They limit spending but aren't a hard cap: use is counted after each answer, so questions already running can go over |
 | **Repeated queries** | Full LLM round-trip every time | Semantic cache answers a question close to one already answered without calling the answering model, which skips most of the cost and the wait |
 | **Long-running agents** | API Gateway 29 s timeout kills the request | Step Functions async execution returns 202 immediately; client receives result via WebSocket push or polling |
 | **Model failures** | First throttle or outage is a 5xx to the user | Automatic fallback model retry within the invocation; after repeated failures in 15 minutes, requests call that model's fallback first, until it recovers |

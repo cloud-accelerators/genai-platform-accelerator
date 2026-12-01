@@ -227,7 +227,14 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
                    use_case_id: str = "",
                    grounding_mode: str = GROUNDED,
                    model_id: str = "",
-                   fallback_model_id: str = "") -> dict:
+                   fallback_model_id: str = "",
+                   usage: dict | None = None) -> dict:
+    """Score an answer.
+
+    `usage` is filled in with the tokens used as soon as the model answers, so
+    the caller has them even if the verdict can't be read.
+    """
+    usage = {} if usage is None else usage
     has_chunks = bool(context_chunks)
 
     # Anything but coherence is judged as grounded, the stricter mode, so a
@@ -277,6 +284,8 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
         temperature=0.0,
     )
 
+    usage.update({key: int(result["usage"].get(key) or 0) for key in ("inputTokens", "outputTokens")})
+
     try:
         verdict = parse_model_json(result["content"])
     except json.JSONDecodeError:
@@ -322,6 +331,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     request_id = event.get("requestId", "")
     logger.append_keys(request_id=request_id)
     logger.info("judge_start")
+    # Returned with every verdict, to count towards the token budgets
+    usage = {"inputTokens": 0, "outputTokens": 0}
 
     try:
         query          = event.get("query", "")
@@ -341,7 +352,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             logger.info("judge_using_bkb_grounding", extra=dict(chunks=len(context_chunks)))
             metrics.add_metric("JudgeBKBGrounding", MetricUnit.Count, 1)
 
-        return judge_response(
+        verdict = judge_response(
             query                = query,
             answer               = event.get("answer", ""),
             context_chunks       = context_chunks,
@@ -351,9 +362,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
             grounding_mode       = grounding_mode,
             model_id             = model_id,
             fallback_model_id    = fallback_model_id,
+            usage                = usage,
         )
+        # Last, so nothing in the model's own JSON can replace them
+        return {**verdict, **usage}
     except Exception:
         logger.exception("judge_unhandled_error")
         # Fail open with low score — triggers HITL rather than silently passing
         return {"score": 1, "reasoning": "Judge encountered an error.",
-                "unsupportedClaims": [], "passesThreshold": False}
+                "unsupportedClaims": [], "passesThreshold": False, **usage}

@@ -155,7 +155,7 @@ class TestProfileReader:
 
 
 class TestIncidentSwitches:
-    """Only enableAI and modelOverrides are read from the incident-switches profile."""
+    """Only enableAI, modelOverrides and allowUncheckedBudgets are read from the incident-switches profile."""
 
     def _setup(self, monkeypatch, body: bytes):
         import handler
@@ -172,6 +172,17 @@ class TestIncidentSwitches:
         assert handler._get_incident_switches() == {"enableAI": False, "modelOverrides": {}}
         assert client.start_configuration_session.call_args.kwargs[
             "ConfigurationProfileIdentifier"] == "incident"
+
+    def test_reads_the_unchecked_budgets_switch_without_a_warning(self, monkeypatch):
+        handler, _ = self._setup(monkeypatch, b'{"enableAI": true, "allowUncheckedBudgets": true}')
+        warnings = []
+        monkeypatch.setattr(handler.logger, "warning", lambda msg, **kw: warnings.append(msg))
+        assert handler._get_incident_switches()["allowUncheckedBudgets"] is True
+        assert warnings == []
+
+    def test_unchecked_budgets_are_refused_by_default(self):
+        import handler
+        assert handler._default_flags()["allowUncheckedBudgets"] is False
 
     def test_other_keys_are_ignored_with_a_warning(self, monkeypatch):
         handler, _ = self._setup(monkeypatch, b'{"enableAI": true, "perUserDailyTokenBudget": 5}')

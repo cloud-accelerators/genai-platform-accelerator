@@ -809,7 +809,7 @@ The 5-minute `resolve_prompt()` cache means the live use case picks up the new v
 
 ## Cost budgets
 
-The `CostEnforcer` checks three budget tiers on every request before any Bedrock call is made. When any budget is exhausted the request is rejected with HTTP 429 — no tokens are consumed and no Bedrock call is attempted.
+The `CostEnforcer` checks three budget tiers on every request before any model is called. A budget that can't be checked refuses the request with HTTP 503 ([what counts, and what happens then](../configuration.md#cost-controls)). When any budget is exhausted the request is rejected with HTTP 429 — no tokens are consumed and no Bedrock call is attempted.
 
 | Budget | Config key | Scope | Default |
 |---|---|---|---|
@@ -834,7 +834,7 @@ Changes require a redeploy of the Orchestration stack (`npx cdk deploy ${STACK}O
 
 ### Setting a per-use-case budget
 
-A per-use-case budget caps total spend for one use case regardless of which user is making the request. Set or update via the registry API — no redeployment needed:
+A per-use-case budget limits one use case's daily tokens across all its users. Set or update via the registry API — no redeployment needed:
 
 ```bash
 curl -X PUT https://{API_ENDPOINT}/registry/policy-assistant \

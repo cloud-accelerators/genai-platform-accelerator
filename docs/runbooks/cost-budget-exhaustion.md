@@ -8,7 +8,7 @@ The platform enforces three daily token budgets via `CostEnforcer` in `utils.py`
 - **Global** (`globalDailyTokenBudget`) — tokens consumed by all users across all use cases today
 - **Per-use-case** (`dailyTokenBudget` in use case config) — optional, per-use-case ceiling
 
-When any budget is exhausted, the request is rejected with an HTTP 429 and the message *"Your user daily token budget has been reached. Try again tomorrow."*, *"Your global daily token budget has been reached. Try again tomorrow."* or *"The '{useCaseId}' daily token budget has been reached. Try again tomorrow."* Only the budget's own scope is refused: one user, one use case, or, for the global budget, everyone. All budgets reset at UTC midnight. With `api-key`, or a backend calling for many people with one IAM role, everyone behind the key or role is one user ([who counts as a user](../configuration.md#cost-controls)).
+When any budget is exhausted, the request is rejected with an HTTP 429 and the message *"Your user daily token budget has been reached. Try again tomorrow."*, *"Your global daily token budget has been reached. Try again tomorrow."* or *"The '{useCaseId}' daily token budget has been reached. Try again tomorrow."* Only the budget's own scope is refused: one user, one use case, or, for the global budget, everyone. A budget that can't be checked gives a `503` instead ([below](#budgets-cant-be-checked)). All budgets reset at UTC midnight. With `api-key`, or a backend calling for many people with one IAM role, everyone behind the key or role is one user ([who counts as a user](../configuration.md#cost-controls)).
 
 ---
 
@@ -85,7 +85,7 @@ Edit the budgets in `flags.json`, then create a version from it and deploy it:
 ```bash
 VERSION=$(aws appconfig create-hosted-configuration-version --application-id $APP_ID --configuration-profile-id $PROFILE \
   --content-type application/json --content fileb://flags.json new-version.json --query VersionNumber --output text)
-aws appconfig start-deployment --application-id $APP --environment-id $ENV_ID --configuration-profile-id $PROFILE \
+aws appconfig start-deployment --application-id $APP_ID --environment-id $ENV_ID --configuration-profile-id $PROFILE \
   --configuration-version $VERSION --deployment-strategy-id $STRATEGY
 ```
 
@@ -157,6 +157,36 @@ aws cloudwatch describe-alarms \
   --alarm-names ${APP}-budget-blocked-high \
   --query 'MetricAlarms[0].StateValue'
 ```
+
+---
+
+## Budgets can't be checked
+
+The `<appName>-budget-table-errors` alarm fires when the platform can't read or update the `<appName>-cost-budgets` table:
+
+- **A budget can't be read:** the question is refused with a `503`, because the budget might be used up.
+- **Tokens can't be recorded:** the answer is still returned, but the counters are too low, so budgets refuse questions later than they should.
+
+**1. Find out which it is.** The router and `async-postprocessor` log `cost_enforcer_check_error`, `cost_enforcer_use_case_check_error` or `cost_enforcer_record_error`, with the DynamoDB error:
+
+```bash
+for FN in runtime-router async-postprocessor; do
+  aws logs filter-log-events \
+    --log-group-name /aws/lambda/${APP}-${FN} \
+    --filter-pattern "cost_enforcer" \
+    --start-time $(( ($(date +%s) - 3600) * 1000 ))
+done
+```
+
+**2. Fix the cause.** Check for throttling, the Lambdas' permissions on the table and its encryption key, the network path to DynamoDB, and the AWS Health Dashboard for a DynamoDB problem in the Region.
+
+**3. If answering matters more than the budgets until it's fixed, turn on the override.** Follow the [AppConfig steps above](#immediate-relief--emergency-budget-increase) with `PROFILE_NAME=incident-switches`. Add `"allowUncheckedBudgets": true`, and keep the other switches as they are. While it's on:
+
+- **Budgets that can't be checked don't limit anyone.** Watch the Bedrock usage metrics.
+- **Budgets that can be read still refuse questions once they're used up.**
+- **It only helps if the rest of the platform works.** The router also needs DynamoDB for the use case registry, so this doesn't help if all of DynamoDB is down.
+
+**4. Turn it off once the table works again.** Follow the same steps and remove `allowUncheckedBudgets`, as no deploy does this for you. Tokens that couldn't be recorded aren't added later.
 
 ---
 

@@ -253,6 +253,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 # Such as a warning that the step may already have made a change
                 **({"userError": step_result["userError"]} if step_result.get("userError") else {}),
                 "answer": "", "sources": [], "chunks": [],
+                # What the finished steps used, and what this one reports, still counts
+                "inputTokens":  total_input_tokens + int(step_result.get("inputTokens") or 0),
+                "outputTokens": total_output_tokens + int(step_result.get("outputTokens") or 0),
             }
 
         step_answer = step_result.get("answer", "")
