@@ -4,6 +4,8 @@ import json
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 os.environ.update({
     "ASYNC_RESULTS_TABLE":        "accelerator-async-results",
     "METRICS_TABLE":              "accelerator-metrics",
@@ -149,6 +151,20 @@ def test_a_failed_runs_reported_tokens_count(monkeypatch):
     with patch("handler.get_dynamodb_resource"):
         assert handler.handler(event, _ctx())["status"] == "FAILED"
     enforcer.record_usage.assert_called_once_with("user-123", 34, event["useCaseId"])
+
+
+def test_a_crashed_runs_tokens_are_recorded_before_the_execution_fails(monkeypatch):
+    import handler
+    enforcer = MagicMock()
+    monkeypatch.setattr("handler._cost_enforcer", enforcer)
+    event = _base_event(runtimeResult={
+        "error": "detail", "crashed": True, "answer": "", "inputTokens": 30, "outputTokens": 4})
+    with patch("handler.get_dynamodb_resource") as mock_db, pytest.raises(handler.AgentRunCrashedError) as exc:
+        handler.handler(event, _ctx())
+    enforcer.record_usage.assert_called_once_with("user-123", 34, event["useCaseId"])
+    # The state machine's failure handler writes the result and tells the user
+    mock_db.return_value.Table.return_value.put_item.assert_not_called()
+    assert "detail" not in str(exc.value)
 
 
 def test_the_judges_tokens_count_and_are_audited_separately(monkeypatch):

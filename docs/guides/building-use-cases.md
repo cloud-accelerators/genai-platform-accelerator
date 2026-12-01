@@ -222,6 +222,10 @@ Write a Lambda that takes the request and returns the result below, in a folder 
 }
 ```
 
+If the run fails, return `"error"` with an empty answer. Include `inputTokens` and `outputTokens` as well, so what it used still counts towards the budgets.
+
+**Set a turn limit.** The platform can't limit an agent Lambda's turns: `strandsMaxTurns` only applies to the shared container. With Strands, pass a limit when you call the agent, such as `agent(prompt, limits={"turns": 20})`. A turn is one model call and any tools it asks for. At the limit, Strands returns what it has so far instead of raising an error, so return an error when `response.stop_reason == "limit_turns"`. If a tool may already have made a change, don't run the agent again. The [research assistant example](../../src/services/use-cases/research-assistant/src/handler.py), which only searches documents, sets a limit and counts failed runs.
+
 Build `steps` from the messages the agent added while answering, `tool_steps(agent.messages[len(history):])`. The platform caches an answer only when nothing but document search ran (`search_knowledge_base` or `search_documents`), and an answer without `steps` isn't cached, because any tool could have run.
 
 **3. Keep answers to the knowledge base, if they must be**
