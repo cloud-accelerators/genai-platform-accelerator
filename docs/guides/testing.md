@@ -119,7 +119,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 
 - Guardrails blocking a prompt attack and a denied topic
 - Pre-validation refusing a card number, and a card or passport number late in a long question, before anything is stored
-- The judge scoring answers when it's on, and an answer with it off marked as not judged and not escalated
+- The judge scoring answers when it's on, its tokens counting towards the use case's budget and kept apart in the audit record, and an answer with it off marked as not judged and not escalated
 - Human review: escalate, the asker refused a decision on their own question, another reviewer approving, a general question with personal details refused, the correction reaching the feedback loop with only its general question and its saved copy deleted when it's removed, an answer approved without a general question not being added, and reject, with the asker's conversation showing the answer as waiting and then the decision
 - A use case's own daily token budget, set through the registry, refusing questions once used up
 

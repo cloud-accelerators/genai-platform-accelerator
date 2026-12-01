@@ -141,6 +141,38 @@ def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
     assert item["userId"] == "user-123"
 
 
+def test_a_failed_runs_reported_tokens_count(monkeypatch):
+    import handler
+    enforcer = MagicMock()
+    monkeypatch.setattr("handler._cost_enforcer", enforcer)
+    event = _base_event(runtimeResult={"error": "failed", "answer": "", "inputTokens": 30, "outputTokens": 4})
+    with patch("handler.get_dynamodb_resource"):
+        assert handler.handler(event, _ctx())["status"] == "FAILED"
+    enforcer.record_usage.assert_called_once_with("user-123", 34, event["useCaseId"])
+
+
+def test_the_judges_tokens_count_and_are_audited_separately(monkeypatch):
+    import handler
+    enforcer = MagicMock()
+    monkeypatch.setattr("handler._cost_enforcer", enforcer)
+    monkeypatch.setattr("handler._invoke", lambda fn, p: {
+        "score": 5, "reasoning": "ok", "inputTokens": 100, "outputTokens": 50}
+        if "contextChunks" in p else {})
+    event = _base_event()
+    with patch("handler.get_dynamodb_resource"), \
+         patch("handler.write_audit_record") as audit, \
+         patch("handler.ConversationStore"), \
+         patch("handler.AgentCoreMemoryStore") as mock_mem:
+        mock_mem.return_value.is_enabled.return_value = False
+        handler.handler(event, _ctx())
+    runtime = event["runtimeResult"]
+    answer_tokens = runtime.get("inputTokens", 0) + runtime.get("outputTokens", 0)
+    assert [c.args[1] for c in enforcer.record_usage.call_args_list] == [answer_tokens, 150]
+    record = audit.call_args.args[0]
+    assert (record["judgeInputTokens"], record["judgeOutputTokens"]) == (100, 50)
+    assert record["inputTokens"] == runtime.get("inputTokens", 0)
+
+
 def test_a_failure_the_user_must_act_on_is_shown_by_polling_and_push(monkeypatch):
     import handler
     monkeypatch.setattr("handler._cost_enforcer", MagicMock())

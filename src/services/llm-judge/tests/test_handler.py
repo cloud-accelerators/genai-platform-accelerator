@@ -215,3 +215,33 @@ def test_handler_defaults_to_grounded(monkeypatch):
     monkeypatch.setattr(handler, "judge_response", lambda **kw: seen.update(kw) or {"score": 5})
     handler.handler({"query": "q", "answer": "a", "contextChunks": _CHUNKS}, _ctx())
     assert seen["grounding_mode"] == "grounded"
+
+
+# ── The judge's own tokens ────────────────────────────────────────────────────
+
+def _judged(monkeypatch, content: str) -> dict:
+    import handler
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: {
+        "content": content, "usage": {"inputTokens": 100, "outputTokens": 50}, "stopReason": "end_turn"})
+    return handler.handler({"query": "q", "answer": "a", "contextChunks": _CHUNKS}, _ctx())
+
+
+def test_the_verdict_has_the_tokens_the_judge_used(monkeypatch):
+    # Whatever the model's own JSON says
+    result = _judged(monkeypatch, json.dumps({"score": 4, "inputTokens": 0, "outputTokens": -9}))
+    assert (result["score"], result["inputTokens"], result["outputTokens"]) == (4, 100, 50)
+
+
+def test_a_verdict_that_cant_be_read_still_has_its_tokens(monkeypatch):
+    for content in ("not json", "[]", json.dumps({"score": "high"})):
+        result = _judged(monkeypatch, content)
+        assert result["score"] <= 2
+        assert (result["inputTokens"], result["outputTokens"]) == (100, 50), content
+
+
+def test_no_model_call_means_no_tokens(monkeypatch):
+    import handler
+    monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
+    result = handler.handler({"query": "q", "answer": "a", "contextChunks": []}, _ctx())
+    assert (result["score"], result["inputTokens"], result["outputTokens"]) == (1, 0, 0)

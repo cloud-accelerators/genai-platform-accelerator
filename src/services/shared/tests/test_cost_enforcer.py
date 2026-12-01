@@ -84,3 +84,96 @@ def test_invalid_flag_budget_falls_back_to_the_env_budget(bad):
         allowed, _ = enforcer.check_budget("user-a", per_user_budget=bad)
     assert allowed is False  # the env budget of 100 applies
     assert logger.warning.call_args_list[0].args == ("budget_override_invalid",)
+
+
+# ── Budgets that can't be checked, and use that can't be recorded ────────────
+
+def _failing_for(failing: str, used: int = 0):
+    """An enforcer whose table can't read keys containing `failing`; the others have used `used` tokens."""
+    enforcer = _make_enforcer()
+
+    def get_item(Key):
+        if failing in Key["budgetKey"]:
+            raise RuntimeError("DynamoDB is unavailable")
+        return {"Item": {"tokensUsed": used}}
+    enforcer._table.get_item.side_effect = get_item
+    return enforcer
+
+
+@pytest.mark.parametrize("failing", ["user:", "global:"])
+def test_a_budget_that_cant_be_checked_refuses_and_is_counted(failing):
+    from utils import BudgetUncheckedError
+    with patch("utils._count_budget_table_error") as count, pytest.raises(BudgetUncheckedError):
+        _failing_for(failing).check_budget("user-a")
+    count.assert_called_once()
+
+
+@pytest.mark.parametrize("failing", ["user:", "global:"])
+def test_the_override_allows_it_but_still_counts_the_error(failing):
+    with patch("utils._count_budget_table_error") as count:
+        assert _failing_for(failing).check_budget("user-a", allow_unchecked=True) == (True, "")
+    count.assert_called_once()
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_a_used_up_budget_refuses_even_if_the_other_cant_be_checked(override):
+    allowed, reason = _failing_for("user:", used=1000).check_budget("user-a", allow_unchecked=override)
+    assert allowed is False
+    assert "global daily" in reason
+
+
+def test_a_use_case_budget_that_cant_be_checked():
+    from utils import BudgetUncheckedError
+    with patch("utils._count_budget_table_error") as count:
+        with pytest.raises(BudgetUncheckedError):
+            _failing_for("usecase:").check_use_case_budget("hr", 100)
+        assert _failing_for("usecase:").check_use_case_budget("hr", 100, allow_unchecked=True) == (True, "")
+        # With no budget there's nothing to check
+        assert _failing_for("usecase:").check_use_case_budget("hr", 0) == (True, "")
+    assert count.call_count == 2
+
+
+def test_the_override_does_not_lift_a_used_up_use_case_budget():
+    allowed, _ = _failing_for("none", used=100).check_use_case_budget("hr", 100, allow_unchecked=True)
+    assert allowed is False
+
+
+def test_use_that_cant_be_recorded_is_counted_and_the_other_counters_still_updated():
+    enforcer = _make_enforcer()
+    enforcer._table.update_item.side_effect = [RuntimeError("unavailable"), {}, {}]
+    with patch("utils._count_budget_table_error") as count:
+        enforcer.record_usage("user-a", 50, "hr")
+    count.assert_called_once()
+    assert enforcer._table.update_item.call_count == 3
+
+
+def test_no_use_writes_nothing():
+    enforcer = _make_enforcer()
+    enforcer.record_usage("user-a", 0, "hr")
+    enforcer._table.update_item.assert_not_called()
+
+
+def test_the_error_metric_stays_out_of_the_callers_dimensions(capsys):
+    """The alarm watches the service dimension alone; the router adds UseCaseId to its other metrics."""
+    import json
+
+    import utils
+    utils.metrics.add_dimension(name="UseCaseId", value="hr")
+    try:
+        utils._count_budget_table_error()
+    finally:
+        utils.metrics.clear_metrics()
+    emitted = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert "BudgetTableErrors" in emitted
+    assert "UseCaseId" not in emitted
+
+
+@pytest.mark.parametrize(("result", "tokens"), [
+    ({"inputTokens": 10, "outputTokens": 5}, 15),
+    ({"error": "failed", "inputTokens": 10}, 10),
+    ({"inputTokens": None, "outputTokens": None}, 0),
+    ({}, 0),
+])
+def test_tokens_used(result, tokens):
+    from utils import tokens_used
+    assert tokens_used(result) == tokens

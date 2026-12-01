@@ -44,6 +44,7 @@ from utils import (
     metrics,
     runtime_failure_message,
     save_turn,
+    tokens_used,
     tracer,
     used_tools_beyond_search,
     write_audit_record,
@@ -123,13 +124,15 @@ def handler(event: dict, context: LambdaContext) -> dict:
     answer  = runtime_result.get("answer", "")
     sources = runtime_result.get("sources", [])
     chunks  = runtime_result.get("chunks", [])
-    total_tokens = (runtime_result.get("inputTokens", 0) +
-                    runtime_result.get("outputTokens", 0))
 
     logger.append_keys(request_id=request_id, use_case_id=use_case_id, runtime=runtime)
     # Per-use-case metrics, like the router's. quality-exception publishes the
     # platform-wide HitlEscalationCount, so this copy mustn't share its series.
     metrics.add_dimension(name="UseCaseId", value=use_case_id)
+
+    # ── 1. Record token usage ────────────────────────────────────────────────
+    # First, so a failed run's reported tokens count too
+    _cost_enforcer.record_usage(user_id, tokens_used(runtime_result), use_case_id)
 
     if runtime_result.get("error"):
         shown = runtime_failure_message(runtime_result, request_id)
@@ -150,9 +153,6 @@ def handler(event: dict, context: LambdaContext) -> dict:
         logger.warning("guardrail_intervened", extra=dict(use_case_id=use_case_id))
         metrics.add_metric("GuardrailIntervened", MetricUnit.Count, 1)
 
-    # ── 1. Record token usage ────────────────────────────────────────────────
-    _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
-
     # ── 2. Conversation turn ─────────────────────────────────────────────────
     # Saved once the judge has decided whether the answer goes to review
     conv_store = None
@@ -171,6 +171,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     judge_reasoning = "Judge disabled"
     # A "the documents don't say" answer isn't cached (see the router)
     answers_question = True
+    judge_result: dict = {}
 
     if flags["enableLlmJudge"] and not guardrail_intervened:
         with tracer.provider.in_subsegment("llm-judge"):
@@ -190,6 +191,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "knowledgeIndexName": knowledge_index(use_case, use_case_id),
                 "vectorStoreBackend": use_case.get("vectorStoreBackend"),
             })
+        _cost_enforcer.record_usage(user_id, tokens_used(judge_result), use_case_id)
         judged          = True
         judge_score     = judge_result.get("score", 0)
         judge_reasoning = judge_result.get("reasoning", "")
@@ -207,6 +209,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "modelId":    flags["activeModel"],
         "inputTokens":  runtime_result.get("inputTokens", 0),
         "outputTokens": runtime_result.get("outputTokens", 0),
+        "judgeInputTokens":  judge_result.get("inputTokens", 0),
+        "judgeOutputTokens": judge_result.get("outputTokens", 0),
         "startedAt":  started_at,
     }
 

@@ -36,6 +36,7 @@ from utils import (
     MODEL_FLAGS,
     SESSION_ID_PATTERN,
     AgentCoreMemoryStore,
+    BudgetUncheckedError,
     ConversationStore,
     CostEnforcer,
     answer_settings,
@@ -63,6 +64,7 @@ from utils import (
     runtime_failure_message,
     save_turn,
     success,
+    tokens_used,
     tracer,
     write_audit_record,
 )
@@ -371,6 +373,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             return error("AI service is temporarily unavailable.", 503)
 
         # ── 2. Cost Enforcement ──────────────────────────────────────────────
+        # Set during an incident to answer questions whose budgets can't be
+        # checked. Only true counts, so a mistyped value keeps them refused.
+        allow_unchecked = global_flags.get("allowUncheckedBudgets") is True
         with tracer.provider.in_subsegment("cost-check"):
             # Budgets in the AppConfig flags win over the deploy-time env vars,
             # so they can be raised during an incident without a deploy
@@ -378,6 +383,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 user_id,
                 global_budget=global_flags.get("globalDailyTokenBudget"),
                 per_user_budget=global_flags.get("perUserDailyTokenBudget"),
+                allow_unchecked=allow_unchecked,
             )
         if not allowed:
             metrics.add_metric("BudgetBlocked", MetricUnit.Count, 1)
@@ -421,7 +427,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         if uc_budget > 0:
             with tracer.provider.in_subsegment("use-case-budget-check"):
                 uc_allowed, uc_reason = _cost_enforcer.check_use_case_budget(
-                    use_case_id, uc_budget
+                    use_case_id, uc_budget, allow_unchecked=allow_unchecked
                 )
             if not uc_allowed:
                 metrics.add_metric("UseCaseBudgetBlocked", MetricUnit.Count, 1)
@@ -629,14 +635,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 runtime_result = _invoke_runtime(fn_name, runtime_request)
 
         if runtime_result.get("error"):
+            # A failed run's tokens are paid for too, when it reports them
+            _cost_enforcer.record_usage(user_id, tokens_used(runtime_result), use_case_id)
             metrics.add_metric("RuntimeErrors", MetricUnit.Count, 1)
             return internal_error(event, runtime_failure_message(runtime_result, request_id), request_id)
 
         answer  = runtime_result.get("answer", "")
         sources = runtime_result.get("sources", [])
         chunks  = runtime_result.get("chunks", [])
-        total_tokens = (runtime_result.get("inputTokens", 0) +
-                        runtime_result.get("outputTokens", 0))
         # A guardrail block's answer is the blocked message: don't judge,
         # escalate, cache or remember it, or similar questions get the refusal
         guardrail_intervened = bool(runtime_result.get("guardrailIntervened"))
@@ -645,7 +651,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             metrics.add_metric("GuardrailIntervened", MetricUnit.Count, 1)
 
         # ── 8. Record token usage ────────────────────────────────────────────
-        _cost_enforcer.record_usage(user_id, total_tokens, use_case_id)
+        # Before the judge, whose own tokens are recorded after it, so they
+        # still count if the judge can't be called
+        _cost_enforcer.record_usage(user_id, tokens_used(runtime_result), use_case_id)
 
         # The conversation turn is saved once the judge has decided whether the
         # answer goes to review (step 11, or step 13 when it doesn't)
@@ -661,6 +669,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # documents don't say" answer isn't cached, so a document uploaded
         # later is used straight away
         answers_question = True
+        judge_result: dict = {}
 
         if guardrail_intervened:
             judge_reasoning = "Blocked by guardrail"
@@ -681,6 +690,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                     "knowledgeIndexName": knowledge_index(use_case, use_case_id),
                     "vectorStoreBackend": use_case.get("vectorStoreBackend"),
                 })
+            _cost_enforcer.record_usage(user_id, tokens_used(judge_result), use_case_id)
             judged          = True
             judge_score     = judge_result.get("score", 0)
             judge_reasoning = judge_result.get("reasoning", "")
@@ -698,6 +708,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "modelId":    runtime_result.get("modelUsed", flags["activeModel"]),
             "inputTokens":  runtime_result.get("inputTokens", 0),
             "outputTokens": runtime_result.get("outputTokens", 0),
+            "judgeInputTokens":  judge_result.get("inputTokens", 0),
+            "judgeOutputTokens": judge_result.get("outputTokens", 0),
             "startedAt":  started_at,
         }
 
@@ -796,6 +808,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
         return success(sync_payload)
 
+    except BudgetUncheckedError:
+        # 503, not 429: the budget may not be used up. The enforcer logs and counts it
+        return error("Your question can't be answered because its token budget can't be checked. "
+                     "Please try again shortly.", 503)
     except Exception:
         logger.exception("router_unhandled_error")
         metrics.add_metric("UnhandledErrors", MetricUnit.Count, 1)

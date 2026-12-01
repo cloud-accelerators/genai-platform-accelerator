@@ -556,3 +556,22 @@ def test_a_strands_step_gets_an_assertion_for_its_own_use_case():
     # The simple-rag step uses no tools, so gets none
     rag_payload = json.loads(lambda_client.invoke.call_args_list[0].kwargs["Payload"])
     assert "callerAssertion" not in rag_payload
+
+
+def test_a_failed_step_keeps_the_tokens_of_the_steps_before_it_and_its_own():
+    import handler
+    uc_items = {"hr-assistant": _uc_item("hr-assistant"), "it-helpdesk": _uc_item("it-helpdesk")}
+    first = {**_step_result("one"), "inputTokens": 100, "outputTokens": 20}
+    second = {"error": "failed", "answer": "", "inputTokens": 7, "outputTokens": None}
+    results = iter([first, second])
+
+    def invoke(FunctionName, InvocationType, Payload):
+        body = json.dumps(next(results)).encode()
+        return {"Payload": MagicMock(read=lambda: body)}
+    mock_lambda = MagicMock()
+    mock_lambda.invoke.side_effect = invoke
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)), \
+         patch("handler._lambda_client", mock_lambda):
+        result = handler.handler(_base_event(), _ctx())
+    assert result["error"]
+    assert (result["inputTokens"], result["outputTokens"]) == (107, 20)

@@ -117,15 +117,22 @@ class HarnessCallError(Exception):
 
     `fails_over` when the fallback model might succeed, and `acted` when the
     agent had called a tool other than document search, which may have made a
-    change. Starting again would then risk making it twice.
+    change. Starting again would then risk making it twice. `tokens` is what the
+    run is known to have used.
     """
 
-    def __init__(self, message: str, tools: list[str] | None = None):
+    def __init__(self, message: str, tools: list[str] | None = None, usage: dict | None = None):
         super().__init__(message)
+        self.tokens = _add_tokens(usage or {})
         # Stream errors' names start with a lowercase letter
         lowered = message.lower()
         self.fails_over = any(marker.lower() in lowered for marker in _FAILOVER_MARKERS)
         self.acted = _acted(tools or [])
+
+
+def _add_tokens(*usages: dict) -> dict:
+    """The total input and output tokens of several turns or runs."""
+    return {key: sum(int(usage.get(key) or 0) for usage in usages) for key in ("inputTokens", "outputTokens")}
 
 
 def _acted(tools: list[str]) -> bool:
@@ -293,10 +300,10 @@ def fold_stream(stream) -> dict:
             else:
                 for kind in ("runtimeClientError", "validationException", "internalServerException"):
                     if kind in event:
-                        raise HarnessCallError(f"{kind}: {event[kind].get('message', '')}", called())
+                        raise HarnessCallError(f"{kind}: {event[kind].get('message', '')}", called(), usage)
     except ClientError as exc:  # botocore raises stream errors as EventStreamError
         err = exc.response.get("Error", {})
-        raise HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}", called()) from exc
+        raise HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}", called(), usage) from exc
 
     calls = [_call(tu) for tu in tool_uses.values()]
     return {"text": "".join(text), "toolUses": calls, "allToolUses": [_call(tu) for tu in earlier] + calls,
@@ -416,6 +423,8 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
     except HarnessCallError as exc:
         # Tools called in this run's earlier calls count too
         exc.acted = exc.acted or _acted([step["tool"] for step in steps])
+        # And so do their tokens
+        exc.tokens = _add_tokens(tokens, exc.tokens)
         raise
     finally:
         _stop_session(settings["harness_arn"], session_id)
@@ -470,7 +479,8 @@ def _run_with_failover(event: dict, messages: list[dict], settings: dict) -> dic
     """Run the agent, failing over to the fallback model once.
 
     The fallback starts the agent again from the question, so it's never used
-    after a tool that may have made a change.
+    after a tool that may have made a change. The first run's tokens count as
+    well as the fallback's.
     """
     request_id = event.get("requestId", "")
     model_id = event.get("activeModel") or os.environ["BEDROCK_MODEL_ID"]
@@ -483,12 +493,15 @@ def _run_with_failover(event: dict, messages: list[dict], settings: dict) -> dic
         if exc.acted or not exc.fails_over or not fallback or fallback == model_id:
             return _failed(model_id, exc)
         logger.warning("managed_agent_model_failover from=%s to=%s error=%s", model_id, fallback, exc)
+        first_run = exc.tokens
 
     try:
-        return _run_once(event, messages, fallback, _session_id(request_id, 2), settings)
+        result = _run_once(event, messages, fallback, _session_id(request_id, 2), settings)
+        return {**result, **_add_tokens(first_run, result)}
     except HarnessCallError as exc:
         if exc.fails_over:
             _record_model_failure(fallback)
+        exc.tokens = _add_tokens(first_run, exc.tokens)
         return _failed(fallback, exc)
 
 
@@ -496,5 +509,5 @@ def _failed(model_id: str, exc: HarnessCallError) -> dict:
     logger.error("managed_agent_failed model=%s acted=%s error=%s", model_id, exc.acted, exc)
     if exc.acted:
         # userError is shown to the user; error alone only goes to the log
-        return _contract(error=UNFINISHED_ERROR, userError=UNFINISHED_ERROR)
-    return _contract(error=str(exc))
+        return _contract(error=UNFINISHED_ERROR, userError=UNFINISHED_ERROR, **exc.tokens)
+    return _contract(error=str(exc), **exc.tokens)

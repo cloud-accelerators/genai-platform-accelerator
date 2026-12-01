@@ -580,3 +580,38 @@ def test_another_error_after_a_tool_also_warns_and_isnt_counted(ma, monkeypatch,
     _use(ma, monkeypatch, [_then_fails(BOOK, "AccessDeniedException")])
     assert ma.run(_acting_event())["error"] == ma.UNFINISHED_ERROR
     assert ma.failures == []
+
+
+# ── Tokens used by runs that fail ─────────────────────────────────────────────
+
+def _tokens(result):
+    return result["inputTokens"], result["outputTokens"]
+
+
+def test_a_failed_run_reports_every_turn_including_the_one_that_failed(ma, monkeypatch):
+    # tool_stream() uses 20 and 3; the next stream reports 10 and 5, then fails
+    _use(ma, monkeypatch, [tool_stream(), [_usage(), *error_stream("AccessDeniedException")]])
+    result = ma.run(_event())
+    assert result["error"]
+    assert _tokens(result) == (30, 8)
+
+
+def test_the_first_runs_tokens_count_when_the_fallback_answers(ma, monkeypatch):
+    _use(ma, monkeypatch, [tool_stream(), error_stream("ThrottlingException"), answer_stream()])
+    result = ma.run(_event())
+    assert result["answer"] == "The answer."
+    assert _tokens(result) == (30, 8)
+
+
+def test_both_runs_tokens_count_when_the_fallback_fails_too(ma, monkeypatch):
+    _use(ma, monkeypatch, [tool_stream(), error_stream("ThrottlingException"),
+                           tool_stream(), error_stream("ThrottlingException")])
+    result = ma.run(_event())
+    assert result["error"]
+    assert _tokens(result) == (40, 6)
+
+
+def test_a_run_that_reaches_its_limit_reports_its_tokens_once(ma, monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_MAX_ITERATIONS", "2")
+    _use(ma, monkeypatch, [tool_stream(), tool_stream()])
+    assert _tokens(ma.run(_event(fallbackModel=None))) == (40, 6)

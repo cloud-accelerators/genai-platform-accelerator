@@ -138,7 +138,39 @@ def test_budget_check_uses_the_budgets_from_the_flags(monkeypatch):
                         lambda fn, payload: flags if fn == os.environ["CIRCUIT_BREAKER_FN"] else {})
     handler.handler(_api_event("q"), _ctx())
     kwargs = mock_enforcer.check_budget.call_args.kwargs
-    assert kwargs == {"global_budget": 9000000, "per_user_budget": 250000}
+    assert kwargs == {"global_budget": 9000000, "per_user_budget": 250000, "allow_unchecked": False}
+
+@pytest.mark.parametrize(("switch", "allowed"), [
+    (None, False), (False, False), (True, True), ("true", False), (1, False),
+])
+def test_only_true_allows_questions_whose_budgets_cant_be_checked(monkeypatch, switch, allowed):
+    import handler
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.return_value = (False, "blocked")
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    flags = {**_circuit_ok(), **({} if switch is None else {"allowUncheckedBudgets": switch})}
+    monkeypatch.setattr("handler._invoke",
+                        lambda fn, payload: flags if fn == os.environ["CIRCUIT_BREAKER_FN"] else {})
+    handler.handler(_api_event("q"), _ctx())
+    assert mock_enforcer.check_budget.call_args.kwargs["allow_unchecked"] is allowed
+
+
+def test_a_budget_that_cant_be_checked_refuses_the_question_before_anything_else(monkeypatch):
+    import handler
+    from utils import BudgetUncheckedError
+    mock_enforcer = MagicMock()
+    mock_enforcer.check_budget.side_effect = BudgetUncheckedError
+    monkeypatch.setattr("handler._cost_enforcer", mock_enforcer)
+    called = []
+
+    def mock_invoke(fn, payload):
+        called.append(fn)
+        return _circuit_ok()
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+    result = handler.handler(_api_event("q"), _ctx())
+    assert result["statusCode"] == 503
+    assert "can't be checked" in json.loads(result["body"])["error"]
+    assert called == [os.environ["CIRCUIT_BREAKER_FN"]]
 
 # ── Idempotency key ───────────────────────────────────────────────────────────
 
@@ -1038,6 +1070,40 @@ def _setup_sync_with_flags(monkeypatch, flags: dict, **use_case) -> dict:
     monkeypatch.setattr("handler._invoke", invoke)
     monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
     return calls
+
+
+def _ask_and_record(monkeypatch, runtime_result: dict | None = None, judge_result: dict | None = None):
+    """Ask a simple-rag use case; returns the response, the token counts recorded and the audit records."""
+    import handler
+    calls = _setup_sync_with_flags(monkeypatch, {})
+    invoke, run = handler._invoke, handler._invoke_runtime
+    monkeypatch.setattr("handler._invoke", lambda fn, p: (
+        judge_result if judge_result and fn == os.environ["LLM_JUDGE_FN"] else invoke(fn, p)))
+    monkeypatch.setattr("handler._invoke_runtime", lambda fn, p: runtime_result or run(fn, p))
+    enforcer = MagicMock()
+    enforcer.check_budget.return_value = (True, "")
+    enforcer.check_use_case_budget.return_value = (True, "")
+    monkeypatch.setattr("handler._cost_enforcer", enforcer)
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    return result, [c.args[1] for c in enforcer.record_usage.call_args_list], calls["audit"]
+
+
+def test_the_judges_tokens_count_and_are_audited_separately(monkeypatch):
+    result, recorded, audited = _ask_and_record(
+        monkeypatch, {"answer": "25 days.", "sources": [], "chunks": [], "inputTokens": 40, "outputTokens": 2},
+        {"score": 5, "reasoning": "r", "inputTokens": 100, "outputTokens": 50})
+    assert result["statusCode"] == 200
+    assert recorded == [42, 150]
+    assert len(audited) == 1
+    assert (audited[0]["judgeInputTokens"], audited[0]["judgeOutputTokens"]) == (100, 50)
+    assert (audited[0]["inputTokens"], audited[0]["outputTokens"]) == (40, 2)
+
+
+def test_a_failed_runs_reported_tokens_count(monkeypatch):
+    result, recorded, _ = _ask_and_record(
+        monkeypatch, {"error": "failed", "answer": "", "inputTokens": 30, "outputTokens": 4})
+    assert result["statusCode"] == 500
+    assert recorded == [34]
 
 
 def test_a_use_case_whose_model_isnt_allowed_gets_the_standard_models(monkeypatch):

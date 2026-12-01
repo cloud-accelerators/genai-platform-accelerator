@@ -379,6 +379,7 @@ describe('AcceleratorObservabilityStack', () => {
       ['accelerator-high-judge-fail-rate',  'JudgeFailCount',      5],
       ['accelerator-prompt-resolve-failed', 'PromptResolveFailed', 1],
       ['accelerator-budget-blocked-high',   'BudgetBlocked',       10],
+      ['accelerator-budget-table-errors',   'BudgetTableErrors',   1],
     ])('%s watches %s on the service dimension', (alarmName, metricName, threshold) => {
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
         AlarmName:  alarmName,
