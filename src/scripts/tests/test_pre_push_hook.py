@@ -1,4 +1,4 @@
-"""Tests for the pre-push hook: its stale-copy warning, and its copy in CONTRIBUTING.md."""
+"""Tests for the pre-push hook: its warning when the installed copy is out of date."""
 
 import shutil
 import subprocess
@@ -36,11 +36,3 @@ def test_says_nothing_when_the_installed_hook_is_current(tmp_path):
     assert result.returncode == 0
     assert result.stderr == ""
     assert "skipping the verification gate" in result.stdout
-
-
-def test_contributing_shows_the_current_hook():
-    contributing = (REPO / "CONTRIBUTING.md").read_text()
-    marker = "Contents of `src/scripts/hooks/pre-push`:\n\n```bash\n"
-    start = contributing.index(marker) + len(marker)
-    shown = contributing[start:contributing.index("```", start)]
-    assert shown == HOOK.read_text(), "CONTRIBUTING.md's copy of the pre-push hook is out of date"

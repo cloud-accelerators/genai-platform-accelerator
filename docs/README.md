@@ -42,6 +42,7 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 
 **Contributing and feedback**
 - [Status and feedback](../README.md#-status-and-feedback), in the README: how mature it is, and where to report bugs, ask questions and share how it went
-- [CONTRIBUTING.md](../CONTRIBUTING.md): branching, commits, the verification gate and pull requests
+- [CONTRIBUTING.md](../CONTRIBUTING.md): how to make a change, from agreeing it to opening a pull request
+- [Maintainer guide](guides/maintaining.md): running the Roadmap, CI, releases and deploys
 - [SECURITY.md](../SECURITY.md): reporting a vulnerability privately
 - [Licence](../LICENSE): Apache License 2.0

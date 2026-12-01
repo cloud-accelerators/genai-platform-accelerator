@@ -1,6 +1,6 @@
 # Keeps the release PR up to date on every merge to main, and tags and
 # publishes a GitHub Release when that PR is merged. See "Releases" in
-# CONTRIBUTING.md. Config: release-please-config.json.
+# docs/guides/maintaining.md. Config: release-please-config.json.
 name: release-please
 
 on:

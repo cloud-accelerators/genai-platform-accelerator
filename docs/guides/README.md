@@ -25,3 +25,9 @@ How to deploy and test the platform, build on it and run it. Each guide explains
 |---|---|
 | [Alarms and Metrics](alarms-and-metrics.md) | An alarm email arrives, or you want to know what's watched, which metrics each alarm uses, and what's on the dashboard |
 
+**Maintaining the project**
+
+| Guide | Read it when |
+|---|---|
+| [Maintaining the Accelerator](maintaining.md) | Running the Roadmap, making a release, deploying one, or working on CI |
+
