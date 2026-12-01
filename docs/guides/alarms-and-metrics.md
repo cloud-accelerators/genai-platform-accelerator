@@ -31,6 +31,8 @@ An alarm only sees a datapoint whose namespace, metric name and dimensions match
 
 **Per-use-case series** carry `UseCaseId` as well as `service`. The runtime router adds it once it knows the use case, the async post-processor for every result, and the judge and ingestion for `JudgeScore`, `JudgeNoChunks`, `DocumentsIngested`, `DocumentsDeleted` and `ChunksIndexed`. The dashboard graphs them with `SEARCH`, which matches only when its schema lists every dimension: `{GenAIAccelerator,UseCaseId,service}`.
 
+**Failed PII scrubbing:** `PiiScrubFailed` counts each question or answer that `enablePiiScrubbing` couldn't scrub, so its audit record holds `[SCRUB_FAILED]` instead. The runtime router and async post-processor publish it, usually with `UseCaseId`, so add up its series for the total. There's no alarm on it. The Lambda's `pii_scrub_failed` log entry gives the type of error, never the text.
+
 **Per-router series:** `PromptRouterCalls` counts each call a prompt router answered, with `PromptRouter` (the router's name in `promptRouters`) and `InvokedModel` (the model it chose) as well as `service`: `{GenAIAccelerator,InvokedModel,PromptRouter,service}`. See [Intelligent Prompt Routing](intelligent-prompt-routing.md#step-4-check-its-working).
 
 To see which series exist in a deployment:

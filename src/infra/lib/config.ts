@@ -299,7 +299,8 @@ export interface AcceleratorConfig {
    * PII scrubbing — runs Comprehend DetectPiiEntities on every query and answer
    * before writing to the audit log (METRICS_TABLE). Adds ~100–300 ms per audit
    * write. Recommended for regulated industries (GDPR, HIPAA) where audit logs
-   * must not contain identifiable personal data.
+   * must not contain identifiable personal data. A question or answer that
+   * can't be scrubbed is stored as `[SCRUB_FAILED]`, never as it was written.
    */
   enablePiiScrubbing?: boolean;
 
