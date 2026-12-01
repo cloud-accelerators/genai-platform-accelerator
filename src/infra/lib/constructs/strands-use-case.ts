@@ -3,7 +3,6 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
-import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import {
   accessAttributes, JudgeGroundingMode, listingAttributes, registerUseCase, toolAttributes, UseCaseAccessProps,
@@ -254,7 +253,6 @@ export class StrandsUseCase extends Construct {
       timeout:      cdk.Duration.minutes(15),
       memorySize:   1024,
       architecture: lambda.Architecture.ARM_64,
-      logGroupRetention: logs.RetentionDays.ONE_YEAR,
       ...lambdaNetwork(props.vpc, props.securityGroup),
       layers:       [props.powertoolsLayer!, props.sharedUtilsLayer!],
       environment:  {

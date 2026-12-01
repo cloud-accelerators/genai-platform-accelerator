@@ -2,7 +2,6 @@ import * as cdk from "aws-cdk-lib";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import { callerAssertionToolEnv, callerAssertionVerifyStatement } from "../caller-assertion";
 import { exampleToolFunctionName } from "../example-gateway-tools";
@@ -90,7 +89,6 @@ export class ExampleGatewayTool extends Construct {
       architecture: lambda.Architecture.ARM_64,
       timeout: cdk.Duration.seconds(30),
       memorySize: 512,
-      logGroupRetention: logs.RetentionDays.ONE_YEAR,
       ...lambdaNetwork(props.vpc, props.securityGroup),
       code: serviceCode(props.codePath),
       handler: props.handler ?? "src/handler.handler",

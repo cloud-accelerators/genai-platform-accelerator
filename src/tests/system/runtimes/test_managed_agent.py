@@ -116,10 +116,11 @@ def _agentcore_log_group(deployment, runtime_name: str) -> str:
 
 @pytest.mark.agentcore
 @pytest.mark.parametrize("runtime", ["harness_{}_managed_agent", "{}_strands_agent"], ids=["harness", "strands"])
-def test_agent_logs_are_kept_for_90_days(deployment, managed_agent_use_cases, runtime):
+def test_agent_logs_have_the_retention_period(deployment, managed_agent_use_cases, runtime):
     group = _agentcore_log_group(deployment, runtime.format(deployment.names.prefix.replace("-", "_")))
     groups = deployment.session.client("logs").describe_log_groups(logGroupNamePrefix=group)["logGroups"]
-    assert [g.get("retentionInDays") for g in groups if g["logGroupName"] == group] == [90], groups
+    assert [g.get("retentionInDays") for g in groups if g["logGroupName"] == group] == [
+        deployment.config.get("logRetentionDays", 90)], groups
 
 
 @pytest.mark.agentcore

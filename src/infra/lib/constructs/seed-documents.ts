@@ -42,10 +42,10 @@ export class SeedDocuments extends Construct {
     super(scope, id);
 
     // Every upload in a stack runs on one CDK-provided Lambda, so they share
-    // one log group, kept for a year like the platform's own Lambdas
+    // one log group
     const stack = cdk.Stack.of(this);
     const logGroup = (stack.node.tryFindChild(LOG_GROUP_ID) as logs.ILogGroup | undefined)
-      ?? new logs.LogGroup(stack, LOG_GROUP_ID, { retention: logs.RetentionDays.ONE_YEAR });
+      ?? new logs.LogGroup(stack, LOG_GROUP_ID);
 
     // Leave out every file but the ones named
     const exclude = props.files ? ["*", ...props.files.map((file) => `!${file}`)] : undefined;

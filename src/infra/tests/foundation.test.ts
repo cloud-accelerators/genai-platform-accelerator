@@ -54,6 +54,16 @@ describe('AcceleratorFoundationStack', () => {
       template.resourceCountIs('AWS::S3::Bucket', 2);
     });
 
+    it('every bucket deletes old versions after 90 days, then delete markers left on their own', () => {
+      for (const bucket of Object.values(template.findResources('AWS::S3::Bucket'))) {
+        expect(bucket.Properties.LifecycleConfiguration.Rules).toEqual([expect.objectContaining({
+          Status: 'Enabled',
+          NoncurrentVersionExpiration: { NoncurrentDays: 90 },
+          ExpiredObjectDeleteMarker: true,
+        })]);
+      }
+    });
+
     it('every bucket refuses requests not made over HTTPS', () => {
       const policies = Object.values(template.findResources('AWS::S3::BucketPolicy'));
       expect(policies).toHaveLength(2);

@@ -27,7 +27,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, managedAgentSettings, mcpHeaderSecrets } from "../config";
+import { AcceleratorConfig, accessSettings, appName, fallbackModelId, judgeFallbackModelId, logRetentionDays, managedAgentSettings, mcpHeaderSecrets } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -121,7 +121,6 @@ const LAMBDA_DEFAULTS = {
   timeout: cdk.Duration.seconds(30),
   memorySize: 512,
   architecture: lambda.Architecture.ARM_64,
-  logGroupRetention: logs.RetentionDays.ONE_YEAR,
 };
 
 /** Request path: the REST API and its routes, the runtime router, the four runtimes, the registry and ingestion. */
@@ -624,11 +623,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
 
     // AgentCore creates its runtimes' log groups, and keeps their logs forever.
-    // This sets how long they're kept, as long as audit records, on a log group
-    // that already exists too
+    // This sets how long they're kept, on a log group that already exists too
     const agentcoreLogRetention = (id: string, runtimeId: string) => new logs.LogRetention(this, id, {
       logGroupName: `/aws/bedrock-agentcore/runtimes/${runtimeId}-DEFAULT`,
-      retention: logs.RetentionDays.THREE_MONTHS,
+      retention: logRetentionDays(config),
     });
     agentcoreLogRetention("StrandsRuntimeLogRetention", strandsAgentcoreRuntime.agentRuntimeId);
 
@@ -1317,7 +1315,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     //
     const sfnHitlLogGroup = new logs.LogGroup(this, "HitlSfnLogGroup", {
       logGroupName: `/aws/states/${names.name("hitl-workflow")}`,
-      retention: logs.RetentionDays.ONE_YEAR,
     });
 
     // Not safe to repeat once started: each run creates a new review record
@@ -1421,7 +1418,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     //
     const sfnAgentLogGroup = new logs.LogGroup(this, "AgentExecSfnLogGroup", {
       logGroupName: `/aws/states/${names.name("agent-execution")}`,
-      retention: logs.RetentionDays.ONE_YEAR,
     });
 
     // Not safe to repeat once started: it would run the agent twice
@@ -1593,7 +1589,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // role, as the REST API does.
       const wsAccessLogs = new logs.LogGroup(this, "WebSocketAccessLogs", {
         logGroupName: `/${names.prefix}/ws-access`,
-        retention: logs.RetentionDays.ONE_YEAR,
       });
       const field = apigateway.AccessLogField;
 

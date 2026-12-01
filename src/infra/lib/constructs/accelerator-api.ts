@@ -7,7 +7,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
-import { AcceleratorConfig, accessSettings } from "../config";
+import { AcceleratorConfig, accessSettings, logRetentionDays } from "../config";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 
@@ -50,7 +50,6 @@ export class AcceleratorApi extends Construct {
 
     const apiLogGroup = new logs.LogGroup(this, "ApiAccessLogs", {
       logGroupName: `/${names.prefix}/api-access`,
-      retention: logs.RetentionDays.ONE_YEAR,
     });
 
     const executeApiVpcEndpointId = props.executeApiVpcEndpointId;
@@ -110,6 +109,13 @@ export class AcceleratorApi extends Construct {
         allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allowHeaders: ["Content-Type", "Authorization", "X-Idempotency-Key", "X-Api-Key"],
       },
+    });
+
+    // API Gateway creates the execution log group itself and keeps its logs
+    // forever. This sets how long they're kept, whether or not it exists yet
+    new logs.LogRetention(this, "ExecutionLogRetention", {
+      logGroupName: `API-Gateway-Execution-Logs_${api.restApiId}/${api.deploymentStage.stageName}`,
+      retention: logRetentionDays(config),
     });
 
     // Errors API Gateway returns itself (a 401 from the authorizer, a 403 from WAF or

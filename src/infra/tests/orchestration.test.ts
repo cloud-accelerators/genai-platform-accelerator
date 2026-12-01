@@ -933,7 +933,6 @@ describe('AcceleratorOrchestrationStack', () => {
     it('logs who connects, but never the query string, which holds the token', () => {
       template.hasResourceProperties('AWS::Logs::LogGroup', {
         LogGroupName: '/accelerator/ws-access',
-        RetentionInDays: 365,
       });
       const [stage] = Object.values(template.findResources('AWS::ApiGatewayV2::Stage')) as any[];
       expect(JSON.stringify(stage.Properties.AccessLogSettings.DestinationArn)).toContain('WebSocketAccessLogs');

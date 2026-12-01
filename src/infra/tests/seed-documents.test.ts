@@ -48,9 +48,8 @@ describe('SeedDocuments', () => {
       .toEqual(fs.readdirSync(SAMPLE_DOCUMENTS).sort());
   });
 
-  it('shares one log group, kept for a year, across a stack\'s uploads', () => {
+  it('shares one log group across a stack\'s uploads', () => {
     const { template } = build(['hr-policy.txt']);
     template.resourceCountIs('AWS::Logs::LogGroup', 1);
-    template.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 365 });
   });
 });

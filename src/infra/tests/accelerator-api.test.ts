@@ -37,11 +37,12 @@ describe('AcceleratorApi', () => {
       });
     });
 
-    it('API access log group has one-year retention', () => {
-      template.hasResourceProperties('AWS::Logs::LogGroup', {
-        LogGroupName: '/accelerator/api-access',
-        RetentionInDays: 365,
-      });
+    it('has an access log group, and sets how long its execution logs are kept', () => {
+      template.hasResourceProperties('AWS::Logs::LogGroup', { LogGroupName: '/accelerator/api-access' });
+      // API Gateway makes this group, so it isn't in the stack
+      const [retention] = Object.values(template.findResources('Custom::LogRetention'));
+      expect(retention.Properties.RetentionInDays).toBe(90);
+      expect(JSON.stringify(retention.Properties.LogGroupName)).toMatch(/API-Gateway-Execution-Logs_.*AcceleratorApi/);
     });
 
     it('has no VPC-only resource policy, so callers outside the VPC can reach it', () => {

@@ -69,7 +69,7 @@ Add to the appropriate stack in `src/infra/lib/stacks/`:
 
 ```typescript
 const myFn = new AcceleratorFunction(this, "MyFn", {
-  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS (incl. logGroupRetention) + VPC settings (none with serviceNetwork public)
+  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS + VPC settings (none with serviceNetwork public)
   functionName: names.name("{name}"),   // starts with appName (lib/names.ts)
   code: serviceCode("../services/{name}"),           // lib/service-code.ts
   handler: "src/handler.handler",
@@ -80,7 +80,7 @@ const myFn = new AcceleratorFunction(this, "MyFn", {
 fo.someTable.grantReadWriteData(myFn);  // grant only what it needs
 ```
 
-- Use `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function`: it creates the `/aws/lambda/<functionName>` log group with `logGroupRetention`. `functionName` is required
+- Use `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function`: it creates the `/aws/lambda/<functionName>` log group, and `logRetentionDays` in the config sets how long it keeps its logs. `functionName` is required
 - Override `timeout` / `memorySize` only where the workload needs it
 - Use `serviceCode`, not `lambda.Code.fromAsset`: it leaves `tests/` and Python caches out of the package and its fingerprint
 - If the Lambda has a `requirements.txt`, use `serviceCode` with bundling (see "Adding a new Lambda" in `CLAUDE.md`)

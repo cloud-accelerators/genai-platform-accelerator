@@ -6,6 +6,7 @@ import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
 import { AcceleratorConfig, PromptRouterConfig, promptRouterWarnings } from "./config";
+import { cdkHelperLogGroup } from "./log-groups";
 import { ResourceNames } from "./names";
 import { partitionOf } from "./partition";
 
@@ -108,6 +109,7 @@ export class PromptRouters extends Construct {
             resources: [router.arn],
           })]),
           installLatestAwsSdk: false,
+          logGroup: cdkHelperLogGroup(this),
         });
         arn = router.arn;
         models = fields.map((field) => lookup.getResponseField(field));

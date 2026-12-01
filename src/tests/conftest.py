@@ -54,7 +54,7 @@ TEST_MEMBER = "system-test-member@example.com"
 # own, so its one sign-in per run never reuses another user's MFA code
 TEST_FRONTENDS_USER = "system-test-frontends@example.com"
 CORE_STACKS = ["Foundation", "Security", "Knowledge", "Orchestration"]
-ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases", "ExampleFrontends"]
+ALL_STACKS = [*CORE_STACKS, "Observability", "UseCases", "ExampleFrontends", "ExampleTools"]
 POLL_SECONDS = 3
 # Tokens the test user must have left today before a run starts
 MIN_TOKENS_TO_START = 20_000

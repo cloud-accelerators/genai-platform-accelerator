@@ -6,8 +6,6 @@ import { Construct } from "constructs";
 export interface AcceleratorFunctionProps extends Omit<lambda.FunctionProps, "logRetention" | "logGroup"> {
   /** Required, so the log group keeps the name Lambda would give it: `/aws/lambda/<functionName>`. */
   functionName: string;
-  /** How long CloudWatch keeps the function's logs. */
-  logGroupRetention: logs.RetentionDays;
 }
 
 /**
@@ -17,17 +15,15 @@ export interface AcceleratorFunctionProps extends Omit<lambda.FunctionProps, "lo
  * props set `tracing`.
  *
  * Replaces the deprecated `logRetention` prop, which set retention through a
- * custom resource outside the stack. Whether the log group is kept when the
- * stack is deleted comes from `retainLogsOnDelete` (see `lib/log-group-removal.ts`).
+ * custom resource outside the stack. How long its logs are kept, and
+ * whether it outlives its stack, come from config (see `lib/log-groups.ts`).
  */
 export class AcceleratorFunction extends lambda.Function {
   constructor(scope: Construct, id: string, props: AcceleratorFunctionProps) {
-    const { logGroupRetention, ...functionProps } = props;
     const logGroup = new logs.LogGroup(scope, `${id}LogGroup`, {
       logGroupName: `/aws/lambda/${props.functionName}`,
-      retention: logGroupRetention,
     });
     // Active X-Ray tracing, so the Powertools tracer in every handler sends traces
-    super(scope, id, { tracing: lambda.Tracing.ACTIVE, ...functionProps, logGroup });
+    super(scope, id, { tracing: lambda.Tracing.ACTIVE, ...props, logGroup });
   }
 }

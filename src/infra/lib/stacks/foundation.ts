@@ -14,7 +14,18 @@ import { AcceleratorConfig, EMBEDDING_DIMENSIONS, serviceNetwork } from "../conf
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
 import { memoryNamespace, PREFERENCES } from "../agentcore-memory";
+import { cdkHelperLogGroup } from "../log-groups";
 import { hasPromptRouters, PromptRouters } from "../prompt-routers";
+
+/**
+ * Deletes replaced and deleted files' old versions after 90 days, then the
+ * delete markers left on their own, whose names can include a file's name.
+ */
+const OLD_VERSIONS_RULE: s3.LifecycleRule = {
+  id: "archive-old-versions",
+  noncurrentVersionExpiration: cdk.Duration.days(90),
+  expiredObjectDeleteMarker: true,
+};
 
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
@@ -85,9 +96,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       // Refuses any request not made over HTTPS (aws:SecureTransport)
       enforceSSL: true,
-      lifecycleRules: [
-        { id: "archive-old-versions", noncurrentVersionExpiration: cdk.Duration.days(90) },
-      ],
+      lifecycleRules: [OLD_VERSIONS_RULE],
       // The admin console uploads documents from the browser with presigned PUT URLs
       // from the documents API. CORS only lets a page read S3's response; the signed
       // URL is what allows the upload, so any origin is allowed, as on the REST API.
@@ -107,6 +116,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       // Refuses any request not made over HTTPS (aws:SecureTransport)
       enforceSSL: true,
+      lifecycleRules: [OLD_VERSIONS_RULE],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
@@ -327,6 +337,13 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       new s3n.SqsDestination(feedbackQueue),
       { prefix: "corrections/" }
     );
+    // CDK's Lambda that sets up both buckets' notifications takes no log group
+    const notificationsHandler = this.node.children.find(child => child.node.id.startsWith("BucketNotificationsHandler"));
+    const notificationsFn = notificationsHandler?.node.findChild("Resource");
+    if (!(notificationsFn instanceof cdk.CfnResource)) {
+      throw new Error("CDK's bucket notifications Lambda wasn't found, so its logs would be kept forever");
+    }
+    notificationsFn.addPropertyOverride("LoggingConfig", { LogGroup: cdkHelperLogGroup(this).logGroupName });
     new cdk.CfnOutput(this, "FeedbackDlqUrl", {
       value: feedbackDlq.queueUrl,
       exportName: names.name("feedback-dlq-url"),
