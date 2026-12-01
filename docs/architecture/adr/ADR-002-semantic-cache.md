@@ -37,8 +37,9 @@ migration path to **OpenSearch kNN** when the cache grows beyond ~5,000 entries.
 
 ## Migration path
 
-When `accelerator-semantic-cache` scan latency exceeds 300ms (monitor via
-CloudWatch metric `SemanticCacheLookupDuration`):
+When lookups are too slow or cost too much, or skip entries. There's no
+`SemanticCacheLookupDuration` metric, as this ADR used to say: use the cache
+Lambda's `Duration`, the table's read costs and `CacheEntriesSkipped`.
 
 1. Create a `cache-index` in the existing OpenSearch Serverless collection
    with `knn_vector` mapping (same dimension as the knowledge index).
@@ -90,3 +91,34 @@ right in every one of 36 live checks.
 - Cosine similarity computed in Lambda uses Lambda CPU — negligible at low volume,
   adds ~10–20ms per 1000 entries.
 - This is a conscious "build for now, migrate when needed" decision.
+
+## Update (01-12-2026): lookups query an index, and vectors are stored as binary
+
+Each lookup scanned every use case's entries, up to 5,000 in total. Past that, it
+could miss a match with no sign that it had stopped early. This update replaces the
+scans described above:
+
+- **Each lookup queries an index,** `byNamespace`, by use case (`namespace`) and then
+  expiry (`ttl`). It reads only that use case's unexpired entries, latest to expire
+  first. The limit of 5,000 is now for each use case. `CacheEntriesSkipped` counts the
+  lookups that leave entries out, not the entries, because counting those would mean
+  reading them.
+- **The index holds only each entry's keys, vector and embedding model.** A match's
+  answer is read from the table with a consistent read, so questions and answers
+  aren't copied, and an answer that has been deleted isn't served even if it's still
+  in the index. The index can lag behind the table, so a new answer may not be matched
+  straight away.
+- **Vectors are scaled to length 1 and stored as 4-byte floats,** in `vector`, instead
+  of as a list of numbers. For 5,000 vectors of 1,024 numbers on a developer's Mac,
+  reading and comparing them took 0.17 seconds instead of 4.4. Scores differed by less
+  than 0.000001, and DynamoDB would send about 27 MB instead of 99 MB. This used
+  made-up vectors, without DynamoDB or the network, and **wasn't measured on Lambda**.
+  With 512 MB, the Lambda has about a third of a processor, so the old format could
+  have taken about 20 seconds (a rough estimate), close to API Gateway's 29-second limit.
+- **Entries in the old format are skipped** until they expire. Untagged entries no
+  longer count as the current model's.
+
+Deleting a use case still scans the table, as the index could miss a new entry.
+
+**A vector index is still the next step (FR-78).** A lookup's time and cost still grow
+with the use case's entries, and the index adds storage and write costs.

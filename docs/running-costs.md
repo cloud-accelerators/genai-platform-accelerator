@@ -19,7 +19,7 @@ Most of the bill is per question, and most of that is the AI models. With the de
 | Judge (Claude Haiku 4.5) | ~$0.002–0.005 | With each answer: it reads the question, answer and sources |
 | Bedrock Guardrails | ~$0.002–0.003 | With each answer: content, topic and personal data checks on the question and the answer. |
 | Comprehend pre-validation | ~$0.0006 | Every question, cached or not |
-| Semantic cache lookup | Up to ~$0.0006 | Every question that doesn't continue a conversation. The lookup reads every entry in the cache table, up to 5,000, and DynamoDB charges for each one read, so the cost grows with the number of cached answers (24-hour lifetime) |
+| Semantic cache lookup | Up to ~$0.0006 | Every question that doesn't continue a conversation. The lookup reads the vector of each unexpired answer cached for the use case, up to 5,000, and DynamoDB charges for the data read. So the cost grows with the number of answers cached for that use case (24-hour lifetime), not with the whole cache. An estimate from before vectors were stored as binary, which takes less space |
 
 A `managed-agent` use case also pays for its AgentCore Harness session: measured on dev at about $0.0007 a request (0.0022 vCPU-hours and 0.054 GB-hours, at about $0.0895 per vCPU-hour and $0.00945 per GB-hour; check the AgentCore pricing page for your Region). Its agent used about 750 tokens a request in the system tests. The harness costs nothing while no requests run.
 
@@ -54,7 +54,7 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 | Amazon Bedrock (Titan Embeddings) | $2–5 | |
 | Amazon Bedrock (Claude Haiku — judge) | $180–450 | |
 | S3 Vectors | $2–10 | |
-| DynamoDB semantic cache lookups | $50–60 | About 3,000 cached answers at this volume, all read on each lookup |
+| DynamoDB semantic cache lookups | $50–60 | At most: about 3,000 cached answers at this volume, all for one use case. It's less when they're spread over several |
 | DynamoDB (other) + WAF + API Gateway + Lambda | ~$30 | |
 | VPC interface endpoints | ~$44 | Fixed. None with `public` |
 | Bedrock Guardrails + Comprehend pre-validation | $270–360 | |

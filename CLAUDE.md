@@ -137,7 +137,7 @@ POST /query?useCaseId=policy-assistant
 - **Runtime strategy pattern** — simple-rag / strands / managed-agent / pipeline are pluggable, router doesn't care which runs
 - **bedrock-agent was removed (ADR-020)** — Bedrock Agents Classic is in maintenance mode and accounts without its use in the past 12 months can't create agents; `strands` and `managed-agent` (AgentCore Harness, ADR-024) are the agent runtimes. Bedrock Knowledge Bases stay: the `bedrock-agent` / `bedrock-agent-runtime` boto3 clients in ingestion, inbound-rag and llm-judge are for them
 - **Semantic cache scoped per use-case namespace** — HR answers don't pollute contract-review cache
-- **DynamoDB scan for cache** — acceptable at <5k entries; ADR-002 documents migration path to OpenSearch kNN
+- **DynamoDB index query for cache** — each lookup compares up to 5,000 of the use case's unexpired entries (vectors stored as binary), then reads a match's answer from the table; ADR-002 documents the migration path to a vector index
 - **Sentence-boundary chunking by default** — preserves semantic coherence vs fixed word-count
 - **Automatic model failover (ADR-010)** — `invoke_model` / `invoke_model_stream` accept `fallback_model_id`; `choose_models()` in utils (router, each pipeline step, judge) calls a model's fallback first once its failures in the last 15 minutes reach `modelFailoverThreshold`, for every model (a use case's own, the deployment's, the judge's); per-use-case daily token budgets enforced via `CostEnforcer.check_use_case_budget()`
 - **Step Functions for async + HITL (ADR-011)** — agent runtimes return 202 async to bypass 29s API GW timeout; HITL uses WAIT_FOR_TASK_TOKEN pattern so reviewers have 24h without holding a Lambda
@@ -245,7 +245,7 @@ Key values:
 
 | Table | Purpose | Key |
 |---|---|---|
-| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query) |
+| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query); `byNamespace` index (use case, then expiry) with only what a lookup compares |
 | `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
 | `<appName>-hitl-queue` | Pending human reviews | `reviewId` |
 | `<appName>-use-case-registry` | Registered use cases + runtime config; also a deletion record per use case deleted for good (`deletion#{useCaseId}#{startedAt}`) | `useCaseId` |

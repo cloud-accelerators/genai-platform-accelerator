@@ -43,6 +43,18 @@ describe('resource names follow appName', () => {
   });
 });
 
+describe('the semantic cache', () => {
+  it('lets its Lambda query the table\'s index', () => {
+    const { orchestration } = addAcceleratorStacks(createTestApp(), mockConfig, 'test', TEST_ENV);
+    const policies = Object.values(Template.fromStack(orchestration).findResources('AWS::IAM::Policy'))
+      .filter(p => JSON.stringify(p.Properties.Roles).includes('SemanticCacheFn'));
+    const statements = policies.flatMap(p => p.Properties.PolicyDocument.Statement)
+      .filter((s: { Action: unknown }) => JSON.stringify(s.Action).includes('dynamodb:Query'))
+      .map((s: unknown) => JSON.stringify(s));
+    expect(statements.some(s => /SemanticCacheTable[^}]*\}[^}]*\/index\/\*/.test(s))).toBe(true);
+  });
+});
+
 describe('the production rules (deploymentType)', () => {
   const rules = (env: string, overrides: Partial<AcceleratorConfig>) => {
     const stacks = addAcceleratorStacks(

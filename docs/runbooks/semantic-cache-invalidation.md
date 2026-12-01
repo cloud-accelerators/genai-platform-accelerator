@@ -4,7 +4,7 @@
 
 The semantic cache (`<appName>-semantic-cache` DynamoDB table) stores validated answers keyed by a hash of `{namespace}:{query}` with an embedding similarity check on retrieval. Answers are scoped per use case namespace — the HR assistant cache doesn't affect contract review.
 
-The cache is permanent — there is no TTL. A cached answer remains until explicitly removed. This means stale answers can be served to users after a knowledge base update.
+A cached answer can be served for `semanticCacheTtlSeconds` (24 hours by default) from when it's stored, so an out-of-date answer can be served for that long after a knowledge base update. An expired answer is never served, though it can stay in the table for days until DynamoDB deletes it. To stop an answer being served sooner, delete it as below. Every match is read from the table itself, so once an answer is deleted, new lookups can't return it.
 
 ---
 
@@ -13,7 +13,8 @@ The cache is permanent — there is no TTL. A cached answer remains until explic
 - After uploading new or corrected documents to the knowledge base
 - After updating a use case system prompt
 - After a reviewed answer is added to or removed from the knowledge base (an older cached answer may still be served)
-- After changing `embeddingModelId` (all cache entries become invalid — their embeddings are incompatible with new query embeddings)
+
+There's no need to after changing `embeddingModelId`: answers cached with another model are never matched, and expire as usual.
 
 ---
 
@@ -31,21 +32,24 @@ Count cached entries per use case namespace:
 ```bash
 aws dynamodb scan \
   --table-name ${APP}-semantic-cache \
-  --projection-expression "cacheKey, useCaseId, #q, cachedAt" \
-  --expression-attribute-names '{"#q": "query"}' \
-  | jq '.Items | group_by(.useCaseId.S) | map({namespace: .[0].useCaseId.S, count: length})'
+  --projection-expression "namespace" \
+  | jq '.Items | group_by(.namespace.S) | map({namespace: .[0].namespace.S, count: length})'
 ```
+
+The namespace is the use case's ID. The counts include expired entries that DynamoDB hasn't deleted yet.
 
 View specific cached entries for a use case:
 
 ```bash
 aws dynamodb scan \
   --table-name ${APP}-semantic-cache \
-  --filter-expression "useCaseId = :uid" \
-  --expression-attribute-values '{":uid": {"S": "policy-assistant"}}' \
-  --projection-expression "cacheKey, #q, cachedAt" \
-  --expression-attribute-names '{"#q": "query"}'
+  --filter-expression "namespace = :ns" \
+  --expression-attribute-values '{":ns": {"S": "policy-assistant"}}' \
+  --projection-expression "cacheKey, query, #ttl" \
+  --expression-attribute-names '{"#ttl": "ttl"}'
 ```
+
+`ttl` is when the answer expires, in seconds since 1970. This shows users' questions, so treat the output as personal data.
 
 ---
 
@@ -63,8 +67,8 @@ Get all cache keys for the use case:
 ```bash
 KEYS=$(aws dynamodb scan \
   --table-name ${TABLE} \
-  --filter-expression "useCaseId = :uid" \
-  --expression-attribute-values "{\":uid\":{\"S\":\"${USE_CASE_ID}\"}}" \
+  --filter-expression "namespace = :ns" \
+  --expression-attribute-values "{\":ns\":{\"S\":\"${USE_CASE_ID}\"}}" \
   --projection-expression "cacheKey" \
   | jq -r '.Items[].cacheKey.S')
 ```
@@ -72,13 +76,16 @@ KEYS=$(aws dynamodb scan \
 Delete each item:
 
 ```bash
-for key in ${KEYS}; do
-  aws dynamodb delete-item \
-    --table-name ${TABLE} \
-    --key "{\"cacheKey\":{\"S\":\"${key}\"}}"
-  echo "Deleted: ${key}"
+echo "${KEYS}" | while read -r key; do
+  if [ -n "${key}" ]; then
+    aws dynamodb delete-item \
+      --table-name ${TABLE} \
+      --key "{\"cacheKey\":{\"S\":\"${key}\"}}" && echo "Deleted: ${key}"
+  fi
 done
 ```
+
+Then count the entries again to check that they've gone. Questions asked since may have added new ones.
 
 ---
 
@@ -92,16 +99,16 @@ KEYS=$(aws dynamodb scan \
   --projection-expression "cacheKey" \
   | jq -r '.Items[].cacheKey.S')
 
-for key in ${KEYS}; do
-  aws dynamodb delete-item \
-    --table-name ${TABLE} \
-    --key "{\"cacheKey\":{\"S\":\"${key}\"}}"
+echo "${KEYS}" | while read -r key; do
+  if [ -n "${key}" ]; then
+    aws dynamodb delete-item \
+      --table-name ${TABLE} \
+      --key "{\"cacheKey\":{\"S\":\"${key}\"}}" && echo "Deleted: ${key}"
+  fi
 done
-
-echo "Cache cleared"
 ```
 
-For very large caches (> 1,000 items), use AWS CLI's batch-write-item with 25-item batches, or temporarily disable the cache while the table is recreated.
+This deletes one entry at a time, so a large cache takes a while. [Turn the cache off](#disabling-the-cache-temporarily) first if old answers mustn't be served in the meantime.
 
 ---
 
@@ -134,5 +141,7 @@ If the cache exists but is never being hit, likely causes:
 |---|---|---|
 | `similarityThreshold` too high | Check config — default 0.92, legal use cases may be set at 0.97+ | Lower threshold for general use cases |
 | Follow-up questions exempt | Expected — the cache is skipped once the conversation has turns (a cached answer counts as one) | No action needed |
-| Embeddings incompatible | `embeddingModelId` changed since cache was populated | Clear cache and re-populate |
+| Embeddings incompatible | `embeddingModelId` changed recently, so answers cached before that aren't matched | No action needed: new answers fill the cache |
+| Lookups failing | Look for errors in the `<appName>-semantic-cache` log. A failed lookup counts as a miss, so questions are still answered. If the index can't be found, check that the table's `byNamespace` index exists and is `ACTIVE` | Deploy Foundation, which creates the index, before Orchestration |
+| Entries skipped | The `CacheEntriesSkipped` metric, and `cache_entries_skipped` in the log, which names the use case. It has more than 5,000 unexpired answers, so the ones that expire first aren't compared | Lower `semanticCacheTtlSeconds` |
 | Use case has `enableSemanticCache: false` | Check registry entry for the use case | Update registry entry |

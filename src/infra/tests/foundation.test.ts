@@ -95,6 +95,21 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
+    it('semantic cache index has only what a lookup compares, not questions or answers', () => {
+      template.hasResourceProperties('AWS::DynamoDB::Table', {
+        TableName: 'accelerator-semantic-cache',
+        KeySchema: [{ AttributeName: 'cacheKey', KeyType: 'HASH' }],
+        GlobalSecondaryIndexes: [{
+          IndexName: 'byNamespace',
+          KeySchema: [
+            { AttributeName: 'namespace', KeyType: 'HASH' },
+            { AttributeName: 'ttl', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: ['vector', 'embeddingModel'] },
+        }],
+      });
+    });
+
     it('HITL queue table has a byStatus GSI', () => {
       template.hasResourceProperties('AWS::DynamoDB::Table', {
         TableName: 'accelerator-hitl-queue',

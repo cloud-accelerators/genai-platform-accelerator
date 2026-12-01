@@ -35,6 +35,8 @@ An alarm only sees a datapoint whose namespace, metric name and dimensions match
 
 **Reviewed answers:** `KnowledgeRefused` counts answers refused for personal details when a reviewer tried to add them to the knowledge base. `KnowledgeCheckFailed` counts checks Comprehend couldn't make. `CorrectionsSkipped` counts saved corrections that weren't indexed because they have no general question. None has `UseCaseId` or an alarm.
 
+**Skipped cache entries:** `CacheEntriesSkipped` counts semantic cache lookups that skipped entries, because the use case has more than 5,000 unexpired cached answers. It's published with only `service`; the `cache_entries_skipped` log entry names the use case. There's no alarm on it ([what to do](../runbooks/semantic-cache-invalidation.md#cache-not-being-used-zero-hit-rate)).
+
 **Failed memory saves:** `MemorySaveFailed` counts each turn that couldn't be saved to AgentCore Memory, so nothing is learned from it. The runtime router and async post-processor publish it with `UseCaseId`, so add up its series for the total. There's no alarm on it. The Lambda's `agentcore_store_event_error` log entry gives the error.
 
 **Per-router series:** `PromptRouterCalls` counts each call a prompt router answered, with `PromptRouter` (the router's name in `promptRouters`) and `InvokedModel` (the model it chose) as well as `service`: `{GenAIAccelerator,InvokedModel,PromptRouter,service}`. See [Intelligent Prompt Routing](intelligent-prompt-routing.md#step-4-check-its-working).
