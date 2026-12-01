@@ -8,10 +8,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 import boto3
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import logger, metrics, tracer
+from utils import find_pii, logger, metrics, tracer
 
 rekognition = boto3.client("rekognition")
 comprehend  = boto3.client("comprehend")
+
+# Comprehend's names, which aren't always Bedrock Guardrails' (a card number
+# there is CREDIT_DEBIT_CARD_NUMBER). A wrong name never matches, with no error
+HIGH_RISK_PII = {"CREDIT_DEBIT_NUMBER", "SSN", "PASSPORT_NUMBER"}
 
 
 @tracer.capture_method
@@ -33,10 +37,8 @@ def validate_text(query: str) -> dict:
             return {"valid": False, "reason": "unsupported_language",
                     "message": "This service currently supports English and major European languages."}
 
-    pii_resp     = comprehend.detect_pii_entities(Text=query[:5000], LanguageCode="en")
-    high_risk    = [e for e in pii_resp.get("Entities", [])
-                    if e["Type"] in ("CREDIT_DEBIT_CARD_NUMBER", "SSN", "PASSPORT_NUMBER")
-                    and e["Score"] > 0.9]
+    # The whole question: it's all stored and sent to the model
+    high_risk = [e for e in find_pii(query) if e["Type"] in HIGH_RISK_PII and e["Score"] > 0.9]
     if high_risk:
         logger.warning("pii_detected", extra=dict(types=[e["Type"] for e in high_risk]))
         return {"valid": False, "reason": "pii_detected",

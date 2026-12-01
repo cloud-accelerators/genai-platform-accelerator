@@ -8,7 +8,7 @@ Before any AI model sees a question, the runtime router sends it to the `<appNam
 |---|---|---|
 | Length | Shorter than 3 characters, or longer than 10,000 | "Query is too short." / "Query exceeds maximum length." |
 | Language (Amazon Comprehend) | Comprehend is more than 80% sure the question is in a language other than English, German, French, Spanish, Italian, Dutch or Portuguese | "This service currently supports English and major European languages." |
-| Personal data (Amazon Comprehend) | Comprehend is more than 90% sure the question contains a card number, a US Social Security number or a passport number | "Your query contains sensitive personal information. Please remove it and try again." |
+| Personal data (Amazon Comprehend) | Comprehend is more than 90% sure that any part of the question contains a card number, a US Social Security number or a passport number | "Your query contains sensitive personal information. Please remove it and try again." |
 
 The lists and thresholds are in the handler's code (`src/services/pre-validation/src/handler.py`), not settings: changing them means changing the code and deploying the Orchestration stack. The only setting is `enablePreValidation`, which turns all the checks on or off for the deployment.
 
