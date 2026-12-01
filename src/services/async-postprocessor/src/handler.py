@@ -237,7 +237,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             )
 
         write_audit_record({**audit_record, "escalated": True})
-        save_turn(conv_store, memory_store, session_id, user_id, query, answer,
+        save_turn(conv_store, memory_store, session_id, user_id, use_case_id, query, answer,
                   request_id, in_review=True)
         _write_result(request_id, "ESCALATED", user_id,
                       useCaseId=use_case_id, sessionId=session_id or "",
@@ -269,7 +269,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "namespace": use_case_id,
         })
 
-    save_turn(conv_store, memory_store, session_id, user_id, query, answer, request_id)
+    save_turn(conv_store, memory_store, session_id, user_id, use_case_id, query, answer, request_id)
 
     # ── 6. Audit log ─────────────────────────────────────────────────────────
     metrics.add_metric("SuccessfulInference", MetricUnit.Count, 1)

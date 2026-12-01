@@ -528,6 +528,23 @@ def test_cached_answer_is_kept_in_the_conversation(monkeypatch):
     assert audit["cacheHit"] is True
     assert audit["sessionId"] == "new-session" and audit["answer"] == "25 days."
 
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_a_saved_turn_says_which_use_case_its_memories_are_for(monkeypatch, cached):
+    import handler
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    invoke = handler._invoke
+    monkeypatch.setattr("handler._invoke", lambda fn, p: (
+        {"hit": cached, "answer": "25 days.", "sources": []}
+        if fn == os.environ["SEMANTIC_CACHE_FN"] else invoke(fn, p)))
+    memory = MagicMock()
+    memory.retrieve_memories.return_value = []
+    monkeypatch.setattr("handler.AgentCoreMemoryStore", MagicMock(return_value=memory))
+    handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    session_id, _user, use_case_id, question, answer = memory.store_event.call_args.args
+    assert (session_id, use_case_id, question, answer) == ("new-session", "rag-case", "how much leave?", "25 days.")
+
+
 def _cache_test(monkeypatch, judge: dict) -> list:
     """A cache-enabled simple-rag request with the given judge verdict; returns cache stores."""
     import handler
@@ -917,6 +934,8 @@ def _dispatch_with_memories(monkeypatch, runtime: str, memories: list[str]) -> d
     store_cls.new_session_id.return_value = "new-session"
     monkeypatch.setattr("handler.ConversationStore", store_cls)
     assert handler.handler(_api_event("Do they make good pets?", "dogs"), _ctx())["statusCode"] == 202
+    # Only this use case's memories of the user
+    assert memory.retrieve_memories.call_args.args[1:] == ("dogs", "Do they make good pets?")
     return calls["start_sfn"][0][1]
 
 

@@ -469,7 +469,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             # of a new session (conversation_history empty = no prior DynamoDB turns).
             if not conversation_history and memory_store.is_enabled():
                 with tracer.provider.in_subsegment("agentcore-memory-retrieve"):
-                    long_term_memories = memory_store.retrieve_memories(user_id, query)
+                    long_term_memories = memory_store.retrieve_memories(user_id, use_case_id, query)
                 if long_term_memories:
                     metrics.add_metric("AgentCoreMemoriesInjected", MetricUnit.Count,
                                        len(long_term_memories))
@@ -507,7 +507,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 if connection_id and os.environ.get("WS_CALLBACK_URL"):
                     _push_ws_result(connection_id, os.environ["WS_CALLBACK_URL"], cached_payload)
                 # Keep it in the conversation, so a follow-up has the context
-                save_turn(conv_store, memory_store, session_id, user_id,
+                save_turn(conv_store, memory_store, session_id, user_id, use_case_id,
                            query, cache_result["answer"], request_id)
                 return success(cached_payload)
             metrics.add_metric("CacheMissCount", MetricUnit.Count, 1)
@@ -727,7 +727,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 })
             write_audit_record({**audit_record, "escalated": True})
             if keep_turn:
-                save_turn(conv_store, memory_store, session_id, user_id, query, answer,
+                save_turn(conv_store, memory_store, session_id, user_id, use_case_id, query, answer,
                            request_id, in_review=True)
             return success({
                 "requestId": request_id, "useCaseId": use_case_id,
@@ -748,7 +748,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             })
 
         if keep_turn:
-            save_turn(conv_store, memory_store, session_id, user_id, query, answer, request_id)
+            save_turn(conv_store, memory_store, session_id, user_id, use_case_id, query, answer, request_id)
 
         # ── 13. Audit log ─────────────────────────────────────────────────────
         if not guardrail_intervened:

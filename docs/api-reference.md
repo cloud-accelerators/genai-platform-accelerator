@@ -320,7 +320,7 @@ Later questions in the conversation see the new content. To show a decision, a c
 
 ## Erasing a session
 
-`DELETE /sessions/{sessionId}` deletes what the platform keeps about one conversation, for a user's right to erasure (GDPR Article 17): its conversation turns and title, and, when AgentCore Memory is in use, the caller's events in the session and the memories AgentCore extracted from them. AgentCore Memory is filed under the caller's user ID, so a caller can only erase their own.
+`DELETE /sessions/{sessionId}` deletes what the platform keeps about one conversation, for a user's right to erasure (GDPR Article 17): its conversation turns and title, and, when AgentCore Memory is in use, the caller's events in the session and the memories AgentCore extracted from them, whichever use case they're for. AgentCore Memory is filed under the caller's user ID, so a caller can only erase their own.
 
 ```json
 { "deleted": true, "sessionId": "3f2a…", "memoryEventsDeleted": 4, "memoriesDeleted": 2 }

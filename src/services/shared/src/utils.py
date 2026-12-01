@@ -1334,7 +1334,7 @@ def session_summary(record: dict) -> dict:
 
 
 def save_turn(conv_store: "ConversationStore | None", memory_store: "AgentCoreMemoryStore | None",
-              session_id: str | None, user_id: str, query: str, answer: str,
+              session_id: str | None, user_id: str, use_case_id: str, query: str, answer: str,
               request_id: str, in_review: bool = False) -> None:
     """Add a question and its answer to the conversation, when the use case keeps one.
 
@@ -1359,12 +1359,14 @@ def save_turn(conv_store: "ConversationStore | None", memory_store: "AgentCoreMe
         conv_store.append("assistant", ESCALATED_ANSWER if in_review else answer,
                           {"requestId": request_id, "review": REVIEW_PENDING if in_review else None})
     if memory_store and memory_store.is_enabled() and session_id and not in_review:
-        memory_store.store_event(session_id, user_id, query, answer)
+        memory_store.store_event(session_id, user_id, use_case_id, query, answer)
 
 
 # ── AgentCore Memory Store ───────────────────────────────────────────────────
 # The kind of extracted memory passed to runtimes (PREFERENCES in src/infra/lib/agentcore-memory.ts)
 MEMORY_TYPE_FOR_ANSWERS = "preferences"
+# The namespace variable that holds the use case (USE_CASE_KEY in the same file)
+MEMORY_USE_CASE_KEY = "usecase"
 
 
 class AgentCoreMemoryStore:
@@ -1382,9 +1384,11 @@ class AgentCoreMemoryStore:
     and in the sessions Lambda:
       - erase_session() → deletes the caller's events and extracted memories
 
-    Extracted memories are filed per user, then per session, under
+    Extracted memories are filed per user, use case and session, under
     AGENTCORE_MEMORY_NAMESPACE_ROOT (lib/agentcore-memory.ts in the CDK app):
-    <root>/<userId>/<sessionId>/<type>.
+    <root>/<userId>/use-cases/<useCaseId>/<sessionId>/<type>. One use case never
+    sees another's. Older memories, at <root>/<userId>/<sessionId>/<type>, don't
+    say which use case they're from: they're never used, but can be erased.
 
     Requires env vars: AGENTCORE_MEMORY_ID, AGENTCORE_MEMORY_NAMESPACE_ROOT
     """
@@ -1401,16 +1405,37 @@ class AgentCoreMemoryStore:
         return f"{os.environ['AGENTCORE_MEMORY_NAMESPACE_ROOT']}/{user_id}/"
 
     @classmethod
-    def session_namespace(cls, user_id: str, session_id: str) -> str:
-        """Prefix of every memory extracted from one of a user's sessions."""
-        return f"{cls.user_namespace(user_id)}{session_id}/"
+    def use_case_namespace(cls, user_id: str, use_case_id: str) -> str:
+        """Prefix of every memory extracted from a user's sessions with one use case."""
+        return f"{cls.user_namespace(user_id)}use-cases/{use_case_id}/"
+
+    @classmethod
+    def _filed_under(cls, record: dict, user_id: str) -> tuple[str | None, str, str] | None:
+        """The use case (None for an older memory), session and type a user's memory is filed under.
+
+        None if it isn't this user's. The whole path has to match, not just its
+        start: with IAM sign-in a user ID is an ARN, so one user's ID can be the
+        start of another's (user/a and user/a/b).
+        """
+        root = cls.user_namespace(user_id)
+        for namespace in record.get("namespaces", []):
+            if not namespace.startswith(root):
+                continue
+            match namespace[len(root):].strip("/").split("/"):
+                case ["use-cases", use_case_id, session_id, kind]:
+                    return use_case_id, session_id, kind
+                case [session_id, kind]:
+                    return None, session_id, kind
+        return None
 
     @tracer.capture_method
-    def store_event(self, session_id: str, user_id: str,
+    def store_event(self, session_id: str, user_id: str, use_case_id: str,
                     user_msg: str, assistant_msg: str) -> None:
         """Feed a conversation turn into the AgentCore extraction pipeline.
 
-        Fire-and-forget — errors are logged but never raised to the caller.
+        Fire-and-forget: errors are logged and counted, but never raised to the
+        caller. Without the use case, AgentCore would keep the event but extract
+        nothing from it, with no error.
         """
         if not self.is_enabled():
             return
@@ -1424,15 +1449,17 @@ class AgentCoreMemoryStore:
                     {"conversational": {"content": {"text": user_msg},      "role": "USER"}},
                     {"conversational": {"content": {"text": assistant_msg},  "role": "ASSISTANT"}},
                 ],
+                extractionConfig={"namespaceVariables": {MEMORY_USE_CASE_KEY: use_case_id}},
             )
             logger.debug("agentcore_event_stored",
                          extra=dict(session_id=session_id, user_id=user_id))
         except Exception:
             logger.exception("agentcore_store_event_error")
+            metrics.add_metric("MemorySaveFailed", MetricUnit.Count, 1)
 
     @tracer.capture_method
-    def retrieve_memories(self, user_id: str, query: str, top_k: int = 5) -> list[str]:
-        """Retrieve the user's preferences relevant to this query, from all their sessions.
+    def retrieve_memories(self, user_id: str, use_case_id: str, query: str, top_k: int = 5) -> list[str]:
+        """Retrieve the user's preferences relevant to this query, from all their sessions with the use case.
 
         Returns plain-text strings ready for system-prompt injection.
         """
@@ -1441,20 +1468,21 @@ class AgentCoreMemoryStore:
         try:
             response = get_agentcore_client().retrieve_memory_records(
                 memoryId=self._memory_id,
-                # namespacePath matches everything below the user; namespace
+                # namespacePath matches everything below the use case; namespace
                 # matches one exact namespace only, despite the API docs
-                namespacePath=self.user_namespace(user_id),
+                namespacePath=self.use_case_namespace(user_id, use_case_id),
                 searchCriteria={"searchQuery": query, "topK": top_k},
             )
-            # Only preferences reach a runtime: memories of other types filed
-            # before the platform stopped extracting them would restate earlier
-            # answers in place of the use case's documents
-            return [
-                r.get("content", {}).get("text", "")
-                for r in response.get("memoryRecordSummaries", [])
-                if r.get("content", {}).get("text")
-                and any(ns.rstrip("/").endswith(f"/{MEMORY_TYPE_FOR_ANSWERS}") for ns in r.get("namespaces", []))
-            ]
+            # Only this user's preferences with this use case reach a runtime.
+            # Another type of memory would restate earlier answers in place of
+            # the use case's documents
+            memories = []
+            for record in response.get("memoryRecordSummaries", []):
+                text  = record.get("content", {}).get("text")
+                filed = self._filed_under(record, user_id)
+                if text and filed and (filed[0], filed[2]) == (use_case_id, MEMORY_TYPE_FOR_ANSWERS):
+                    memories.append(text)
+            return memories
         except Exception:
             logger.exception("agentcore_retrieve_memories_error")
             return []
@@ -1464,7 +1492,10 @@ class AgentCoreMemoryStore:
         """Delete a user's events in a session and the memories extracted from them.
 
         Only the caller's own data is touched: events are listed by actor, and
-        memories under the caller's namespace. Errors are raised, so an erasure
+        each memory's whole path must be the caller's. Memories are found by
+        session among all the caller's, so it needs no use case: it works again
+        once the conversation is gone, and on older memories filed without one.
+        Errors are raised, so an erasure
         that fails can be retried. AgentCore extracts memories a few minutes after
         each turn, so one still being extracted when this runs isn't deleted.
 
@@ -1488,12 +1519,13 @@ class AgentCoreMemoryStore:
             list_events["nextToken"] = page["nextToken"]
 
         records: list[dict] = []
-        list_records = {"memoryId": self._memory_id,
-                        "namespacePath": self.session_namespace(user_id, session_id)}
+        list_records = {"memoryId": self._memory_id, "namespacePath": self.user_namespace(user_id)}
         while True:
             page = client.list_memory_records(**list_records)
-            records += [{"memoryRecordId": r["memoryRecordId"]}
-                        for r in page.get("memoryRecordSummaries", [])]
+            for record in page.get("memoryRecordSummaries", []):
+                filed = self._filed_under(record, user_id)
+                if filed and filed[1] == session_id:
+                    records.append({"memoryRecordId": record["memoryRecordId"]})
             if not page.get("nextToken"):
                 break
             list_records["nextToken"] = page["nextToken"]

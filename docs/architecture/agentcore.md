@@ -57,9 +57,13 @@ Because the standard agent is this project's image, you own its updates: rebuild
 
 ### Memory
 
-The runtime router saves every turn, whatever the use case's runtime, as an event in AgentCore Memory, filed under the user and the session; the async post-processor does the same for agent and pipeline answers. An answer sent for human review isn't saved, so nothing is learned from a draft nobody has checked. In the background, a few minutes later, AgentCore distils each user's **preferences** from the events, such as their role, how they like answers set out and recurring concerns, and files them under `/accelerator/users/{userId}/{sessionId}/preferences`, kept for 90 days. At the start of each new conversation (a new session) the router retrieves the user's preferences from all their sessions, under `/accelerator/users/{userId}/`, and passes them to the runtime. The Strands agent adds them to its instructions as context about the user, not as a source of facts: it still searches the knowledge base for the answer. An answer given them is personal, so it isn't stored in the semantic cache, which everyone who asks the use case shares.
+The runtime router saves every turn, whatever the use case's runtime, as an event in AgentCore Memory, filed under the user and the session, and marked with the use case; the async post-processor does the same for agent and pipeline answers. An answer sent for human review isn't saved, so nothing is learned from a draft nobody has checked. In the background, a few minutes later, AgentCore distils each user's **preferences** from the events, such as their role, how they like answers set out and recurring concerns, and files them under `/accelerator/users/{userId}/use-cases/{useCaseId}/{sessionId}/preferences`, with a 90-day expiry. At the start of each new conversation (a new session) the router retrieves the user's preferences from all their sessions **with that use case**, under `/accelerator/users/{userId}/use-cases/{useCaseId}/`, and passes them to the runtime. What one use case learns about a user is never given to another. The router checks each memory's whole path, not just its start: with `iam` sign-in a user ID is an ARN, so one user's ID can be the start of another's. The Strands agent adds them to its instructions as context about the user, not as a source of facts: it still searches the knowledge base for the answer. An answer given them is personal, so it isn't stored in the semantic cache, which everyone who asks the use case shares.
 
-Only preferences are extracted. AgentCore can also summarise sessions and extract facts, but those restate earlier answers: an agent given them answers from memory instead of the use case's documents, so the judge can't check the answer against its sources, and the memory goes stale when a document changes. Personal data nothing uses isn't kept either. Summaries and facts filed before the platform stopped extracting them are never passed to a runtime, and expire within 90 days.
+Only preferences are extracted. AgentCore can also summarise sessions and extract facts, but those restate earlier answers: an agent given them answers from memory instead of the use case's documents, so the judge can't check the answer against its sources, and the memory goes stale when a document changes. Personal data nothing uses isn't kept either.
+
+The use case is a custom namespace variable, `usecase`, defined on the memory and sent with each event. If an event doesn't have it, AgentCore keeps the event but extracts nothing from it, with no error. The Lambda runtime's boto3 is too old to send it, so the runtime router and the async post-processor bundle their own. A failed save never fails the answer: it's logged as `agentcore_store_event_error` and counted as `MemorySaveFailed` ([metrics](../guides/alarms-and-metrics.md#dimensions)).
+
+**Events and memories expire separately.** Events are deleted after 90 days. AgentCore keeps extracted memories for good unless their strategy has an expiry of its own, so the stack sets 90 days there too. That only covers memories extracted once it's set.
 
 ```mermaid
 flowchart TB
@@ -67,20 +71,20 @@ flowchart TB
     Turns[("DynamoDB\n{appName}-conversations\nraw turn content · short-term")]
     Events[("AgentCore Memory events\nper user and session")]
     Extract["Preference extraction\nin the background, minutes after each turn"]
-    Prefs[("/accelerator/users/{userId}/{sessionId}/preferences\n90 days")]
+    Prefs[("/accelerator/users/{userId}/use-cases/{useCaseId}/{sessionId}/preferences\n90-day expiry")]
 
     Session <-->|"turn history for the Converse API"| Turns
     Session -->|"each turn"| Events --> Extract --> Prefs
-    Prefs -->|"a new session: the user's preferences from every session"| Session
+    Prefs -->|"a new session: the user's preferences from every session with the use case"| Session
 ```
 
 Memory complements the short-term conversation history in DynamoDB, which holds raw turn content for Bedrock Converse API injection. Memory keeps what's lasting about the user; DynamoDB holds verbatim turns.
 
-Filing memories per session costs some consolidation: a preference stated in two sessions is kept twice, and retrieval's search picks the best matches. In return, a session can be erased exactly. `DELETE /sessions/{sessionId}` deletes the caller's events in the session, listed by the caller's user ID so nobody can erase anyone else's, and every memory under `/accelerator/users/{userId}/{sessionId}/` ([API reference](../api-reference.md)). A memory still being extracted when the request arrives is missed; asking again a few minutes later deletes it. The layout is defined once, in `src/infra/lib/agentcore-memory.ts`.
+Filing memories per session costs some consolidation: a preference stated in two sessions is kept twice, and retrieval's search picks the best matches. In return, a session can be erased exactly. `DELETE /sessions/{sessionId}` deletes the caller's events in the session, listed by the caller's user ID so nobody can erase anyone else's, and every memory filed under the caller and that session ([API reference](../api-reference.md)). It finds them by session among all the caller's memories, checking each whole path. That needs no use case, so a repeated request still works once the conversation is gone, and memories filed without a use case are erased too. A memory still being extracted when the request arrives is missed; asking again a few minutes later deletes it. The layout is defined once, in `src/infra/lib/agentcore-memory.ts`.
 
 ### Identity (WorkloadIdentity)
 
-The Lambdas that call the Runtime (the runtime router and the agent dispatcher) are granted `bedrock-agentcore:InvokeAgentRuntimeForUser` and pass the signed-in caller's ID, so each agent session runs for that user. Long-term memory is kept per user by the platform itself, which files every turn under the user and the session ([Memory](#memory)).
+The Lambdas that call the Runtime (the runtime router and the agent dispatcher) are granted `bedrock-agentcore:InvokeAgentRuntimeForUser` and pass the signed-in caller's ID, so each agent session runs for that user. Long-term memory is kept per user by the platform itself, which keeps each user's memories apart for each use case ([Memory](#memory)).
 
 ---
 

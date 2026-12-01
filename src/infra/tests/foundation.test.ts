@@ -145,13 +145,20 @@ describe('AcceleratorFoundationStack', () => {
   });
 
   describe('AgentCore Memory', () => {
-    it('extracts only user preferences, filed under the user, then the session', () => {
+    it('extracts only user preferences, filed under the user, use case and session, for 90 days', () => {
       const memories = Object.values(template.findResources('AWS::BedrockAgentCore::Memory'));
       expect(memories).toHaveLength(1);
       const strategies = memories[0].Properties.MemoryStrategies as Record<string, unknown>[];
       expect(strategies).toHaveLength(1);
       expect(Object.keys(strategies[0])).toEqual(['UserPreferenceMemoryStrategy']);
-      expect(JSON.stringify(strategies)).toContain('/accelerator/users/{actorId}/{sessionId}/preferences');
+      expect(JSON.stringify(strategies)).toContain(
+        '/accelerator/users/{actorId}/use-cases/{usecase}/{sessionId}/preferences');
+      // Without its definition, AgentCore refuses a template that uses the variable
+      expect(memories[0].Properties.NamespaceKeys).toEqual([{ Key: 'usecase' }]);
+      // Events and extracted memories expire separately; without its own expiry, a memory is kept for good
+      expect(memories[0].Properties.EventExpiryDuration).toBe(90);
+      expect(strategies[0]).toMatchObject({
+        UserPreferenceMemoryStrategy: { RecordExpirySpecification: { RecordExpiryDurationDays: 90 } } });
     });
   });
 

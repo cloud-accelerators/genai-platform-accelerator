@@ -13,7 +13,7 @@ import { Construct } from "constructs";
 import { AcceleratorConfig, EMBEDDING_DIMENSIONS, serviceNetwork } from "../config";
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
-import { memoryNamespace, PREFERENCES } from "../agentcore-memory";
+import { MEMORY_EXPIRY_DAYS, PREFERENCES, USE_CASE_KEY, memoryNamespace } from "../agentcore-memory";
 import { cdkHelperLogGroup } from "../log-groups";
 import { hasPromptRouters, PromptRouters } from "../prompt-routers";
 
@@ -215,13 +215,13 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // restate earlier answers, which would compete with the use case's documents
     // and go stale when they change, and personal data nothing uses isn't kept.
     // Complements ConversationStore (DynamoDB), which holds the raw turns of a
-    // session for the Converse API. Memories are filed per user, then per
-    // session (lib/agentcore-memory.ts), so the router can read a user's
-    // memories and a session can be erased.
+    // session for the Converse API. Memories are filed per user, use case and
+    // session (lib/agentcore-memory.ts), so a use case only gets its own
+    // memories of a user, and a session can be erased.
     const agentcoreMemory = new agentcore.Memory(this, "ConversationMemory", {
       memoryName: names.underscored("conversation_memory"),
       description: "Long-term memory - each user's preferences, from their conversations",
-      expirationDuration: cdk.Duration.days(90),
+      expirationDuration: cdk.Duration.days(MEMORY_EXPIRY_DAYS),
       memoryStrategies: [
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.USER_PREFERENCE, {
           strategyName: names.underscored("user_preference"),
@@ -229,6 +229,16 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         }),
       ],
     });
+    // The construct has no setting for either of these
+    const cfnMemory = agentcoreMemory.node.children.find(
+      (child): child is agentcore.CfnMemory => child instanceof agentcore.CfnMemory);
+    if (!cfnMemory) {
+      throw new Error("CDK's AgentCore Memory resource wasn't found, so its memories would be kept forever");
+    }
+    cfnMemory.namespaceKeys = [{ key: USE_CASE_KEY }];
+    cfnMemory.addPropertyOverride(
+      "MemoryStrategies.0.UserPreferenceMemoryStrategy.RecordExpirySpecification",
+      { RecordExpiryDurationDays: MEMORY_EXPIRY_DAYS });
 
     // Use-case registry: stores runtime config for each registered use case
     const useCaseRegistryTable = new dynamodb.Table(this, "UseCaseRegistryTable", {
