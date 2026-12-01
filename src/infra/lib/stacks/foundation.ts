@@ -131,6 +131,17 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
 
+    // Each use case's entries by expiry, so a lookup reads only its own that haven't
+    // expired. It holds only what a lookup compares, so questions and answers aren't
+    // copied into it. The cache Lambda reads a match's answer from the table.
+    cacheTable.addGlobalSecondaryIndex({
+      indexName: "byNamespace",
+      partitionKey: { name: "namespace", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "ttl", type: dynamodb.AttributeType.NUMBER },
+      projectionType: dynamodb.ProjectionType.INCLUDE,
+      nonKeyAttributes: ["vector", "embeddingModel"],
+    });
+
     // Metrics table: per-request cost + quality tracking
     // TTL of 90 days — prevents unbounded accumulation at DynamoDB Standard pricing.
     // Longer retention, such as an export to S3, isn't built yet.

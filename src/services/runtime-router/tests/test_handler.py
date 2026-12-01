@@ -172,6 +172,19 @@ def test_a_budget_that_cant_be_checked_refuses_the_question_before_anything_else
     assert "can't be checked" in json.loads(result["body"])["error"]
     assert called == [os.environ["CIRCUIT_BREAKER_FN"]]
 
+def test_a_failed_cache_lookup_is_a_miss_and_the_question_is_still_answered(monkeypatch):
+    # Such as while the cache Lambda is deployed before its table's index
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    invoke = handler._invoke
+    monkeypatch.setattr("handler._invoke", lambda fn, p: (
+        {"errorMessage": "The table does not have the specified index", "errorType": "ClientError"}
+        if fn == os.environ["SEMANTIC_CACHE_FN"] and p["action"] == "lookup" else invoke(fn, p)))
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"])["answer"] == "25 days."
+    assert _runtime_payload(calls)
+
 # ── Idempotency key ───────────────────────────────────────────────────────────
 
 class _IdempotencyTable:

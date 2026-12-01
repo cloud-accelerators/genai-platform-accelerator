@@ -128,7 +128,7 @@ Deploy order in production: `Foundation → Security → Knowledge → Orchestra
 
 | Table | Purpose | Key Schema |
 |---|---|---|
-| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` |
+| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` · index `byNamespace` (`namespace`, `ttl`) |
 | `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}` · `sk=timestamp` |
 | `<appName>-hitl-queue` | Pending human reviews | `reviewId` |
 | `<appName>-use-case-registry` | Use case configuration + runtime routing; also a record of each use case deleted for good, under `deletion#{useCaseId}#{startedAt}` | `useCaseId` |

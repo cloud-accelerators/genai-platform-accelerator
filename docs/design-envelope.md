@@ -86,9 +86,9 @@ These are the parameters the platform is designed for. They haven't been load-te
 |---|---|---|
 | Query rate | 20 requests a second sustained, bursts to 100 | About 2,000 active users each asking a question every two minutes. The API stage throttle (100 a second, burst 200) is the ceiling today, hardcoded. See [From users to load](#from-users-to-load) |
 | Active users | 100 – 2,000 | API Gateway + Lambda scale horizontally; the constraint is Bedrock throughput and the account's Lambda concurrency. Registered users can be many more |
-| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own. More use cases also fill the shared semantic cache faster, and each with a golden dataset adds a nightly evaluation run |
+| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own. Each one with a golden dataset also adds a nightly evaluation run. Cached answers for one use case don't slow another's lookups |
 | Document chunks per index | Up to ~500k | S3 Vectors (default) and OpenSearch Serverless both scale past this; with OpenSearch Serverless, cost rises with index size |
-| Semantic cache entries | Up to ~5,000 | O(n) DynamoDB scan — degrades past this; ADR-002 documents migration to kNN |
+| Semantic cache entries | Up to 5,000 unexpired for each use case | Each lookup compares all of them, so it slows down and costs more as they grow. Past 5,000, those that expire first are skipped, and `CacheEntriesSkipped` counts those lookups. Not measured on a deployment at this size. ADR-002 describes moving to a vector index |
 | Conversation turns | Up to 20 (configurable) | Controlled by `maxConversationTurns`; longer histories increase Bedrock input token cost |
 | Global daily token budget (`globalDailyTokenBudget`) | 5,000,000 (configurable) | Enforced by `CostEnforcer`; split across use-cases via `dailyTokenBudget` per use case |
 | Per-user daily token budget (`perUserDailyTokenBudget`) | 100,000 (configurable) | Enforced per `sub` claim; prevents runaway per-user usage |
@@ -169,13 +169,13 @@ Costs are dominated by Bedrock inference, which grows with every question answer
 | S3 Vectors (default) | Pay per GB stored, per request and per query — small at enterprise internal volumes |
 | OpenSearch Serverless (if chosen) | $0.24/OCU-hour (min 2 OCUs = ~$345/month with data) |
 | VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three a default deployment creates, ~$58/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
-| DynamoDB | PAY_PER_REQUEST. Small, except semantic cache lookups: each one reads every cached answer, up to 5,000, so at high volume they cost hundreds of dollars a month (ADR-002 describes moving them to a vector index) |
+| DynamoDB | PAY_PER_REQUEST. Small, except semantic cache lookups: each one reads the vectors of the use case's unexpired cached answers, up to 5,000, so at high volume a busy use case's can cost hundreds of dollars a month (ADR-002 describes moving them to a vector index) |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
 | API Gateway | $3.50/million API calls |
 | CloudWatch metrics | Some metrics carry a use case dimension, so the custom-metric charge grows with each use case |
 | Semantic cache | Each hit skips the model, judge and Guardrails, so a 40% hit rate cuts those costs by about 40% |
 
-A deployment with moderate usage (50,000 questions a day, 40% answered from the cache, `simple-rag` with the default models) runs roughly **$14,000–28,000/month**: about $8,000–18,000 for the answering model, $1,800–4,500 for the judge, $2,700–3,600 for Guardrails and pre-validation, $800–1,000 for cache lookups, and a few hundred dollars for everything else. The answering model is the biggest lever: a cheaper model, a higher cache hit rate or shorter answers lower the total most. Use `globalDailyTokenBudget` to cap spend.
+A deployment with moderate usage (50,000 questions a day, 40% answered from the cache, `simple-rag` with the default models) runs roughly **$14,000–28,000/month**: about $8,000–18,000 for the answering model, $1,800–4,500 for the judge, $2,700–3,600 for Guardrails and pre-validation, up to $800–1,000 for cache lookups (if most questions are for one use case), and a few hundred dollars for everything else. The answering model is the biggest lever: a cheaper model, a higher cache hit rate or shorter answers lower the total most. Use `globalDailyTokenBudget` to limit spending (it isn't a hard cap).
 
 ---
 
