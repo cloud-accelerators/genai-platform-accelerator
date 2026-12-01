@@ -741,7 +741,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: names.name("runtime-router"),
       timeout: cdk.Duration.seconds(60),
       memorySize: 1024,
-      code: serviceCode("../services/runtime-router"),
+      // Its own boto3: the Lambda runtime's is too old for CreateEvent's
+      // extractionConfig, which says which use case a memory is for
+      code: serviceCode("../services/runtime-router", {
+        bundling: {
+          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+          command: ["bash", "-c",
+            "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
+          ],
+        },
+      }),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {
@@ -979,7 +988,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       functionName: names.name("async-postprocessor"),
       timeout: cdk.Duration.minutes(3),
       memorySize: 512,
-      code: serviceCode("../services/async-postprocessor"),
+      // Its own boto3: the Lambda runtime's is too old for CreateEvent's
+      // extractionConfig, which says which use case a memory is for
+      code: serviceCode("../services/async-postprocessor", {
+        bundling: {
+          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+          command: ["bash", "-c",
+            "pip install -r requirements.txt -t /asset-output --quiet && cp -au . /asset-output",
+          ],
+        },
+      }),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
       environment: {

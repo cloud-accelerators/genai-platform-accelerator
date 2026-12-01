@@ -389,6 +389,16 @@ def test_async_real_answer_is_cached_under_its_use_case(monkeypatch):
     assert len(stores) == 1 and stores[0]["namespace"] == "hr-assistant"
 
 
+def test_a_saved_turn_says_which_use_case_its_memories_are_for(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler._cost_enforcer", MagicMock())
+    monkeypatch.setattr("handler._invoke", lambda fn, p: {"score": 5, "reasoning": "ok", "answersQuestion": True})
+    with patch("handler.get_dynamodb_resource"), patch("handler.write_audit_record"), \
+         patch("handler.ConversationStore"), patch("handler.AgentCoreMemoryStore") as mock_mem:
+        handler.handler(_base_event(), _ctx())
+    assert mock_mem.return_value.store_event.call_args.args[2] == "hr-assistant"
+
+
 def test_an_escalated_answer_is_kept_as_waiting_for_review_not_as_the_draft(monkeypatch):
     import handler
     from utils import ESCALATED_ANSWER

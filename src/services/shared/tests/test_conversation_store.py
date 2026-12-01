@@ -225,9 +225,9 @@ def test_save_turn_adds_the_question_and_answer(table):
     store = ConversationStore("s-1")
     store.claim("user-1", "hr-assistant", "How many days leave?")
     memory = _Memory()
-    save_turn(store, memory, "s-1", "user-1", "How many days leave?", "25 days.", "req-1")
+    save_turn(store, memory, "s-1", "user-1", "hr-assistant", "How many days leave?", "25 days.", "req-1")
     assert [t["content"] for t in store.turns()] == ["How many days leave?", "25 days."]
-    assert len(memory.events) == 1
+    assert memory.events == [("s-1", "user-1", "hr-assistant", "How many days leave?", "25 days.")]
 
 
 def test_a_late_answer_after_the_conversation_was_deleted_isnt_saved(table):
@@ -236,7 +236,7 @@ def test_a_late_answer_after_the_conversation_was_deleted_isnt_saved(table):
     store.claim("user-1", "hr-assistant", "How many days leave?")
     store.clear()   # DELETE /sessions/s-1 while an agent was still answering
     memory = _Memory()
-    save_turn(store, memory, "s-1", "user-1", "How many days leave?", "25 days.", "req-1")
+    save_turn(store, memory, "s-1", "user-1", "hr-assistant", "How many days leave?", "25 days.", "req-1")
     assert store.turns() == []
     assert _record(table, "s-1") is None
     assert memory.events == []

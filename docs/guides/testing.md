@@ -94,6 +94,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - With the ExampleTools stack's Gateway as `agentcoreGatewayId`, an agent answering with a tool from it, an agent answering with the `flight-status` tool the UseCases stack adds to it, and an agent whose `allowedTools` doesn't name it unable to use it, both in the Strands container and as managed agents on AgentCore Harness
 - With the ExampleTools stack's mock MCP server in `mcpServers`, an agent answering with a tool from it, an agent whose `allowedTools` doesn't name it unable to use it, and the server refusing a caller without its API key
 - With the example Gateway's `expenses-rates` target, the same server's tool used through the Gateway by an agent in the Strands container and by a managed agent
+- A memory extracted from a conversation being filed under its user, use case and session, not being found for another use case, and being erased with the session, and memories having a 90-day expiry. AgentCore extracts memories in the background, so this can take up to 10 minutes
 - The registry refusing MCP servers for a managed agent
 - The Strands container's and managed-agent harness's logs not holding a question or its answer, and being kept for `logRetentionDays`. Each request's other log lines must arrive first, so a slow log can't pass the test
 - The registry refusing an agent without `allowedTools` or with a tool source the deployment doesn't have

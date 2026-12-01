@@ -40,9 +40,26 @@ def stack_name(config: dict, kind: str, env: str) -> str:
     return f"{pascal}{kind}-{env}"
 
 
-# Where AgentCore Memory files extracted memories: <root>/<userId>/<sessionId>/<type>.
+# Where AgentCore Memory files extracted memories:
+# <root>/<userId>/use-cases/<useCaseId>/<sessionId>/<type>, or for older ones
+# <root>/<userId>/<sessionId>/<type>.
 # Keep in step with MEMORY_NAMESPACE_ROOT in src/infra/lib/agentcore-memory.ts.
 MEMORY_NAMESPACE_ROOT = "/accelerator/users"
+
+
+def memory_session(namespace: str, user_id: str) -> str | None:
+    """The session a memory is filed under, or None if it isn't this user's.
+
+    The whole path has to match, as one user's ID can be the start of another's
+    (see AgentCoreMemoryStore in utils.py, which has the same rule).
+    """
+    root = f"{MEMORY_NAMESPACE_ROOT}/{user_id}/"
+    if not namespace.startswith(root):
+        return None
+    match namespace[len(root):].strip("/").split("/"):
+        case ["use-cases", _, session_id, _] | [session_id, _]:
+            return session_id
+    return None
 
 
 class ResourceNames:

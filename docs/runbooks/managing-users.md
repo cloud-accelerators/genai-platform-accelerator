@@ -182,8 +182,8 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 |---|---|---|
 | Conversation turns and the conversation's title, the start of its first question (`<appName>-conversations`) | Deleted | 7 days after it was last used |
 | AgentCore Memory events: the session's questions and answers | Deleted | 90 days |
-| Memories AgentCore extracted from the session | Deleted | 90 days |
-| A memory AgentCore was still extracting when the request arrived, a few minutes after the last question | Missed; send the request again a few minutes later | 90 days |
+| Memories AgentCore extracted from the session, used only by that use case | Deleted | 90-day expiry. It may start again if AgentCore updates the memory |
+| A memory AgentCore was still extracting when the request arrived, a few minutes after the last question | Missed; send the request again a few minutes later | 90-day expiry, as above |
 | Audit records (`<appName>-metrics`): the question and answer of each request, unless `enablePiiScrubbing` removes the personal data it detects first, or stores `[SCRUB_FAILED]` if it can't check the text | Kept | 90 days |
 | Human reviews of the session's answers (`<appName>-hitl-queue`), with the question and answer | Kept | Until deleted by hand |
 | Cached answers (`<appName>-semantic-cache`), shared by everyone who asks the same thing | Kept | `semanticCacheTtlSeconds`, 24 hours by default |

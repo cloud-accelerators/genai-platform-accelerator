@@ -512,7 +512,7 @@ Caches validated answers by embedding similarity within each use case, so semant
 
 ## Conversation memory
 
-Whether the platform keeps each conversation's history in DynamoDB, so follow-up questions make sense, and how many turns to keep per conversation. Each conversation is its own session, owned by the user who started it, and users can list and reopen theirs ([Conversations](api-reference.md#conversations)). With it on, each turn is also saved to AgentCore Memory, except an answer waiting for human review, which distils each user's preferences for the router to give their later sessions ([AgentCore Memory](architecture/agentcore.md#memory)); there's no separate setting for that.
+Whether the platform keeps each conversation's history in DynamoDB, so follow-up questions make sense, and how many turns to keep per conversation. Each conversation is its own session, owned by the user who started it, and users can list and reopen theirs ([Conversations](api-reference.md#conversations)). With it on, each turn is also saved to AgentCore Memory, except an answer waiting for human review, which distils each user's preferences for the router to give their later sessions with the same use case ([AgentCore Memory](architecture/agentcore.md#memory)); there's no separate setting for that.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|

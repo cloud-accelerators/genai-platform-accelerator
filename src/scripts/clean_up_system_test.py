@@ -47,7 +47,7 @@ import boto3
 from accelerator_config import ConfigError, load_config
 from boto3.dynamodb.conditions import Attr, ConditionBase, Key
 from botocore.exceptions import ClientError
-from resource_names import MEMORY_NAMESPACE_ROOT, ResourceNames
+from resource_names import MEMORY_NAMESPACE_ROOT, ResourceNames, memory_session
 
 # The system tests' use cases: those the tests register for every run, and the
 # one the Knowledge Base test adds where the deployment has a Knowledge Base
@@ -258,19 +258,21 @@ class SystemTestCleanUp:
         if not memory_id:
             return {"events": [], "records": []}
         sessions = {(user, session) for user, session in test_sessions if user}
-        prefixes = {f"{MEMORY_NAMESPACE_ROOT}/{user}/{session}/" for user, session in sessions}
         for user in self.test_users:
             sessions |= {(user, s["sessionId"]) for s in self._pages(
                 self.agentcore.list_sessions, "sessionSummaries", memoryId=memory_id, actorId=user)}
-            prefixes.add(f"{MEMORY_NAMESPACE_ROOT}/{user}/")
 
         events = [(user, session, e["eventId"]) for user, session in sorted(sessions)
                   for e in self._pages(self.agentcore.list_events, "events",
                                        memoryId=memory_id, actorId=user, sessionId=session)]
-        records = sorted({r["memoryRecordId"] for prefix in prefixes
-                          for r in self._pages(self.agentcore.list_memory_records, "memoryRecordSummaries",
-                                               memoryId=memory_id, namespacePath=prefix)})
-        return {"events": events, "records": records}
+        records = set()
+        for user in {user for user, _ in sessions} | set(self.test_users):
+            for record in self._pages(self.agentcore.list_memory_records, "memoryRecordSummaries",
+                                      memoryId=memory_id, namespacePath=f"{MEMORY_NAMESPACE_ROOT}/{user}/"):
+                filed = {memory_session(namespace, user) for namespace in record.get("namespaces", [])} - {None}
+                if filed and (user in self.test_users or any((user, session) in sessions for session in filed)):
+                    records.add(record["memoryRecordId"])
+        return {"events": events, "records": sorted(records)}
 
     # ── Run ──────────────────────────────────────────────────────────────────
 
