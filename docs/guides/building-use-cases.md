@@ -303,7 +303,7 @@ An agent whose tools change something, such as booking, cancelling or deleting, 
 
 **What it doesn't:** an agent's earlier turns reach it as text only, the questions and its answers. The results its tools returned aren't kept, so an ID or price the agent looked up in one turn is gone by the next unless its answer included it.
 
-**Design rules:**
+**Design rules.** These are guidance for whoever builds the use case and its tools. The platform doesn't check or enforce them, so following them is up to you:
 
 1. **Enforce rules in the tool, not the prompt.** Limits, prices and whose records can be changed belong in the tool's code. An instruction such as "ask before booking" is only as reliable as the model following it.
 2. **Prepare, then confirm.** Split an action into two tools: one that works out what it will do, stores it for the user for a few minutes and returns a summary without changing anything, and one that carries out the stored action. The user confirms the summary, and the second tool does exactly that, needing nothing from earlier turns.
