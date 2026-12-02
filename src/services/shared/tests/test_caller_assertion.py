@@ -6,6 +6,7 @@ import os
 import secrets
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -86,7 +87,10 @@ class TestSigning:
 
     def test_a_run_goes_ahead_without_one_when_kms_cant_sign(self, utils, kms):
         kms.fail_signing = True
-        assert "callerAssertion" not in utils.with_caller_assertion(_request(callerAssertion="stale"), 300)
+        with patch.object(utils, "count_platform_wide") as count:
+            assert "callerAssertion" not in utils.with_caller_assertion(_request(callerAssertion="stale"), 300)
+        # Counted where its alarm looks
+        count.assert_called_once_with("CallerAssertionNotSigned")
 
 
 class TestVerifiedCaller:

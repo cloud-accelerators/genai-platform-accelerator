@@ -131,10 +131,12 @@ def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
     monkeypatch.setattr("handler._cost_enforcer", MagicMock())
     event = _base_event(runtimeResult={"error": "Agent timed out", "answer": "",
                                         "sources": [], "chunks": []})
-    with patch("handler.get_dynamodb_resource") as mock_db:
+    with patch("handler.get_dynamodb_resource") as mock_db, patch("handler.count_platform_wide") as count:
         result = handler.handler(event, _ctx())
 
     assert result["status"] == "FAILED"
+    # Counted where its alarm looks, apart from the use case's other metrics
+    count.assert_called_once_with("AsyncAgentFailed")
     item = mock_db.return_value.Table.return_value.put_item.call_args[1]["Item"]
     assert item["status"] == "FAILED"
     # The runtime's own error goes to the log; the caller gets the ID to quote

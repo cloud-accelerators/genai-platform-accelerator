@@ -39,6 +39,16 @@ export const EVAL_SCORE_DROP_LIMIT = 0.1;
 /** The share (0–1) of a run's golden questions that can go unanswered before it alarms. */
 export const EVAL_FAILED_QUESTION_LIMIT = 0.2;
 
+/**
+ * The period of the alarms on once-a-day checks and nightly scores.
+ *
+ * An hour, not a day: with a 1-day period CloudWatch kept re-evaluating the
+ * last datapoint after the metric stopped, so an alarm stayed in ALARM for days
+ * and hid the next problem. An hour lets it go back to OK a few hours later, and
+ * a check that still finds the problem the next day emails again.
+ */
+export const DAILY_CHECK_PERIOD = cdk.Duration.hours(1);
+
 /** CloudWatch dashboards and alarms, the nightly evaluation, and the daily model lifecycle check. */
 export class AcceleratorObservabilityStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: Props) {
@@ -156,6 +166,76 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       alarmDescription: "P99 end-to-end latency is above 30 seconds",
     });
     p99Latency.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // ── Failure alarms ───────────────────────────────────────────────────────
+    // Each fires on the first failure in a period and emails the alert topic.
+    // Resources in other stacks are named, not referenced, so Observability
+    // doesn't lock their exports
+    const alarmOnFailures = (id: string, alarmName: string, metric: cloudwatch.IMetric,
+      threshold: number, alarmDescription: string) => {
+      const alarm = new cloudwatch.Alarm(this, id, {
+        metric, threshold, alarmDescription,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 1,
+        alarmName: names.name(alarmName),
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      alarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+    };
+
+    // The router catches its own errors and answers 500, so its Lambda errors
+    // alarm only sees crashes. This counts every API Lambda, and API Gateway's
+    // own 29-second timeouts
+    alarmOnFailures("Api5xxErrors", "api-5xx", new cloudwatch.Metric({
+      namespace: "AWS/ApiGateway", metricName: "5XXError",
+      dimensionsMap: { ApiName: names.name("api") },
+      statistic: "Sum", period: cdk.Duration.minutes(5),
+    }), 5, "The REST API answered 5 or more requests with a server error (5XX) in 5 minutes. Its access log " +
+      "and the Lambdas' logs give each request's error; see .claude/skills/debug-request/SKILL.md");
+
+    // Runs that ended with an error the agent or pipeline reported; a run that
+    // crashed fails its execution instead, which agent-sfn-failed counts
+    alarmOnFailures("AgentRunsFailed", "agent-runs-failed",
+      platformMetric("AsyncAgentFailed", cdk.Duration.minutes(5)), 1,
+      "An async agent or pipeline run ended with an error, and its caller was told it failed. " +
+      `The ${names.name("async-postprocessor")} Lambda's log has the runtime's error`);
+
+    alarmOnFailures("HitlWorkflowFailed", "hitl-workflow-failed", new cloudwatch.Metric({
+      namespace: "AWS/States", metricName: "ExecutionsFailed",
+      dimensionsMap: {
+        StateMachineArn: `arn:${partitionOf(this)}:states:${this.region}:${this.account}:stateMachine:` +
+          names.name("hitl-workflow"),
+      },
+      statistic: "Sum", period: cdk.Duration.minutes(5),
+    }), 1, "A human review's workflow failed: no reviewer decided in time (ReviewTimeout), the expert couldn't be " +
+      "notified (ReviewFailed), or the review couldn't be saved or its user emailed. The execution's error says " +
+      "which; see docs/runbooks/hitl-queue-management.md (A review workflow failed)");
+
+    // A message stays in a dead-letter queue until someone redrives or deletes
+    // it, so these stay in ALARM until then
+    const dlqAlarm = (id: string, queue: string, runbook: string) =>
+      alarmOnFailures(id, `${queue}-messages`, new cloudwatch.Metric({
+        namespace: "AWS/SQS", metricName: "ApproximateNumberOfMessagesVisible",
+        dimensionsMap: { QueueName: names.name(queue) },
+        statistic: "Maximum", period: cdk.Duration.minutes(5),
+      }), 1, `The ${names.name(queue)} dead-letter queue holds messages that failed 3 times. See ${runbook}`);
+    dlqAlarm("IngestionDlqMessages", "ingestion-dlq", "docs/runbooks/document-ingestion-failures.md");
+    dlqAlarm("FeedbackDlqMessages", "feedback-dlq", "docs/runbooks/feedback-loop-failures.md");
+
+    alarmOnFailures("CallerAssertionNotSigned", "caller-assertion-not-signed",
+      platformMetric("CallerAssertionNotSigned", cdk.Duration.minutes(5)), 1,
+      "KMS couldn't sign a caller assertion, so an agent ran without one and its tools that act for the user " +
+      "refused. The agent-dispatcher or pipeline-executor log has the error");
+
+    alarmOnFailures("PiiScrubFailed", "pii-scrub-failed",
+      platformMetric("PiiScrubFailed", cdk.Duration.minutes(5)), 1,
+      "A question or answer couldn't be scrubbed of personal details, so its audit record holds [SCRUB_FAILED] " +
+      "instead. The Lambda's pii_scrub_failed log entry gives the type of error");
+
+    alarmOnFailures("CacheEntriesSkipped", "cache-entries-skipped",
+      platformMetric("CacheEntriesSkipped", cdk.Duration.hours(1)), 1,
+      "A use case has more than 5,000 unexpired cached answers, so cache lookups skipped some. The " +
+      "cache_entries_skipped log entry names it; see docs/runbooks/semantic-cache-invalidation.md");
 
     // ── Platform health dashboard ───────────────────────────────────────────
     const dashboard = new cloudwatch.Dashboard(this, "PlatformHealthDashboard", {
@@ -316,7 +396,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     // otherwise go unnoticed: its scores are just missing, which the score
     // alarms treat as OK
     const evalErrorsAlarm = new cloudwatch.Alarm(this, "EvalErrorsAlarm", {
-      metric: modelEvalFn.metricErrors({ period: cdk.Duration.days(1), statistic: "Sum" }),
+      metric: modelEvalFn.metricErrors({ period: DAILY_CHECK_PERIOD, statistic: "Sum" }),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
       evaluationPeriods: 1,
@@ -392,7 +472,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     const modelsRetiringAlarm = new cloudwatch.Alarm(this, "ModelsRetiringAlarm", {
       metric: new cloudwatch.Metric({
         namespace: ns, metricName: "ModelsRetiring", dimensionsMap: platformDimensions,
-        statistic: "Maximum", period: cdk.Duration.days(1),
+        statistic: "Maximum", period: DAILY_CHECK_PERIOD,
       }),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
@@ -406,7 +486,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     // Without this, a check that keeps failing would never warn anyone
     const modelLifecycleErrorsAlarm = new cloudwatch.Alarm(this, "ModelLifecycleErrorsAlarm", {
-      metric: modelLifecycleFn.metricErrors({ period: cdk.Duration.days(1), statistic: "Sum" }),
+      metric: modelLifecycleFn.metricErrors({ period: DAILY_CHECK_PERIOD, statistic: "Sum" }),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
       evaluationPeriods: 1,
@@ -421,7 +501,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     const orphanedIndexesAlarm = new cloudwatch.Alarm(this, "OrphanedIndexesAlarm", {
       metric: new cloudwatch.Metric({
         namespace: ns, metricName: "OrphanedIndexes", dimensionsMap: platformDimensions,
-        statistic: "Maximum", period: cdk.Duration.days(1),
+        statistic: "Maximum", period: DAILY_CHECK_PERIOD,
       }),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
@@ -438,7 +518,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       metric: new cloudwatch.Metric({
         namespace: "AWS/Lambda", metricName: "Errors",
         dimensionsMap: { FunctionName: names.name("knowledge-index") },
-        statistic: "Sum", period: cdk.Duration.days(1),
+        statistic: "Sum", period: DAILY_CHECK_PERIOD,
       }),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
@@ -456,7 +536,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     const useCaseModelNotAllowedAlarm = new cloudwatch.Alarm(this, "UseCaseModelNotAllowedAlarm", {
       metric: new cloudwatch.Metric({
         namespace: ns, metricName: "UseCaseModelNotAllowed", dimensionsMap: platformDimensions,
-        statistic: "Sum", period: cdk.Duration.days(1),
+        statistic: "Sum", period: DAILY_CHECK_PERIOD,
       }),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
@@ -548,7 +628,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
           metricName,
           dimensionsMap: { Environment: environment },
           statistic: "Minimum",
-          period: cdk.Duration.hours(24),
+          period: DAILY_CHECK_PERIOD,
         }),
         threshold: evalThresholds[metricName],
         comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
@@ -571,7 +651,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
           metricName,
           dimensionsMap: { Environment: environment },
           statistic: "Maximum",
-          period: cdk.Duration.hours(24),
+          period: DAILY_CHECK_PERIOD,
         }),
         threshold,
         comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,

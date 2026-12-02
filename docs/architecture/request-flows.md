@@ -262,4 +262,4 @@ sequenceDiagram
     SFN-->>SFN: Done (HitlReviewApproved or HitlReviewRejected)
 ```
 
-**Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). There is no heartbeat timeout: nothing sends heartbeats while a reviewer decides, so one would end every review early (an earlier 2-hour heartbeat did, until 03-11-2026).
+**Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). There is no heartbeat timeout: nothing sends heartbeats while a reviewer decides, so one would end every review early (an earlier 2-hour heartbeat did, until 03-11-2026). If the expert can't be notified, it transitions to `HitlReviewFailed` instead. Either way, the `<appName>-hitl-workflow-failed` alarm emails.

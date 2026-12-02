@@ -325,7 +325,7 @@ describe('AcceleratorObservabilityStack', () => {
         MetricName: 'ModelsRetiring',
         Dimensions: [{ Name: 'service', Value: 'accelerator' }],
         Threshold: 1,
-        Period: 86400,
+        Period: 3600,
         AlarmActions: Match.anyValue(),
       });
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
@@ -380,6 +380,10 @@ describe('AcceleratorObservabilityStack', () => {
       ['accelerator-prompt-resolve-failed', 'PromptResolveFailed', 1],
       ['accelerator-budget-blocked-high',   'BudgetBlocked',       10],
       ['accelerator-budget-table-errors',   'BudgetTableErrors',   1],
+      ['accelerator-agent-runs-failed',     'AsyncAgentFailed',    1],
+      ['accelerator-caller-assertion-not-signed', 'CallerAssertionNotSigned', 1],
+      ['accelerator-pii-scrub-failed',      'PiiScrubFailed',      1],
+      ['accelerator-cache-entries-skipped', 'CacheEntriesSkipped', 1],
     ])('%s watches %s on the service dimension', (alarmName, metricName, threshold) => {
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
         AlarmName:  alarmName,
@@ -388,6 +392,51 @@ describe('AcceleratorObservabilityStack', () => {
         Namespace:  'GenAIAccelerator',
         Dimensions: service,
       });
+    });
+
+    it('alarms on server errors from any of the API\'s Lambdas, not just router crashes', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName:  'accelerator-api-5xx',
+        Namespace:  'AWS/ApiGateway',
+        MetricName: '5XXError',
+        Dimensions: [{ Name: 'ApiName', Value: 'accelerator-api' }],
+        Statistic:  'Sum',
+        Threshold:  5,
+        AlarmActions: Match.anyValue(),
+      });
+    });
+
+    it('alarms on human reviews that fail or time out', () => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName:  'accelerator-hitl-workflow-failed',
+        Namespace:  'AWS/States',
+        MetricName: 'ExecutionsFailed',
+        Dimensions: [{ Name: 'StateMachineArn', Value: Match.anyValue() }],
+        Threshold:  1,
+        AlarmActions: Match.anyValue(),
+      });
+      const [alarm] = Object.values(template.findResources('AWS::CloudWatch::Alarm', {
+        Properties: { AlarmName: 'accelerator-hitl-workflow-failed' } }));
+      expect(JSON.stringify(alarm.Properties.Dimensions)).toContain(':stateMachine:accelerator-hitl-workflow');
+    });
+
+    it.each(['ingestion-dlq', 'feedback-dlq'])('alarms while the %s dead-letter queue holds a message', (queue) => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName:  `accelerator-${queue}-messages`,
+        Namespace:  'AWS/SQS',
+        MetricName: 'ApproximateNumberOfMessagesVisible',
+        Dimensions: [{ Name: 'QueueName', Value: `accelerator-${queue}` }],
+        Statistic:  'Maximum',
+        Threshold:  1,
+        ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+        AlarmActions: Match.anyValue(),
+      });
+    });
+
+    it('no alarm has a 1-day period, so each recovers by itself', () => {
+      const periods = Object.values(template.findResources('AWS::CloudWatch::Alarm'))
+        .map(a => [a.Properties.AlarmName, a.Properties.Period]);
+      expect(periods.filter(([, period]) => period > 3600)).toEqual([]);
     });
 
     it('creates accelerator-agent-sfn-failed alarm', () => {

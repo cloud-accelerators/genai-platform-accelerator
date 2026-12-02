@@ -51,7 +51,7 @@ aws logs filter-log-events \
 
 ### Corrections stuck in the dead-letter queue
 
-If the Lambda fails the same correction 3 times (for example it can't read the S3 object, the embedding call fails, or the HITL table update fails), SQS moves the message to `<appName>-feedback-dlq`. Vector store write errors are logged (`correction_index_error`) and counted (`CorrectionIndexErrors`) but do not fail the message.
+If the Lambda fails the same correction 3 times (for example it can't read the S3 object, the embedding call fails, or the HITL table update fails), SQS moves the message to `<appName>-feedback-dlq`, and the `<appName>-feedback-dlq-messages` alarm stays in `ALARM` until the queue is empty. Vector store write errors are logged (`correction_index_error`) and counted (`CorrectionIndexErrors`) but do not fail the message.
 
 **Check:**
 

@@ -1421,6 +1421,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       error: "ReviewTimeout",
       cause: `No expert responded within the ${config.hitlTimeoutHours ?? 24}-hour review window`,
     });
+    // Apart from a timeout, so the execution says which happened; the
+    // notifier's log has the error
+    const hitlFailed = new sfn.Fail(this, "HitlReviewFailed", {
+      error: "ReviewFailed",
+      cause: "The expert couldn't be notified, or the review's task token couldn't be saved",
+    });
 
     const reviewOutcome = new sfn.Choice(this, "ReviewOutcome")
       .when(
@@ -1430,7 +1436,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       .otherwise(notifyUserRejected.next(hitlRejected));
 
     notifyExpertAndWait.addCatch(hitlTimeout, {
-      errors: ["States.Timeout", "States.HeartbeatTimeout", "States.TaskFailed"],
+      errors: ["States.Timeout", "States.HeartbeatTimeout"],
+      resultPath: "$.errorInfo",
+    });
+    notifyExpertAndWait.addCatch(hitlFailed, {
+      errors: ["States.TaskFailed"],
       resultPath: "$.errorInfo",
     });
 
