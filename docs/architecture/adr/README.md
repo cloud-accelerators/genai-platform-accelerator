@@ -12,8 +12,8 @@ Design work that's agreed but waiting to be built, tracked by its requirements. 
 
 | ADR | Decision | Requirements |
 |---|---|---|
-| [ADR&#8209;018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 (Phase D) |
-| [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | FR-88 to FR-99 (Phases B and C) |
+| [ADR&#8209;018](ADR-018-agent-skills.md) | Agent Skills in Strands Runtime | FR-73 |
+| [ADR&#8209;022](ADR-022-use-case-audience.md) | Internal and External Use Cases in One Deployment | FR-88 to FR-99 |
 
 ## Decisions not to do something
 

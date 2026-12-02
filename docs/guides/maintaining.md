@@ -39,7 +39,7 @@ Leave sorting off in these views, so they follow the Roadmap order. When a miles
 | **Public alpha** | Anyone can try it, give feedback and contribute, but it isn't ready for production |
 | **Public beta** | A possible next stage if a team wants to try it with real users in its own AWS account. It depends on feedback from the alpha, and on people having the time and money to do it |
 
-The beta has no planned date and may not happen. Work in its milestone doesn't have to come next: the Roadmap order decides that. Before planning work around a beta, agree with the team who does the work and who pays for it, including any load testing. A Version 1.0 milestone will only be added if there's enough feedback to plan it from. New releases don't depend on either milestone. Milestones don't replace the release gates in [`docs/requirements.md`](../requirements.md#2-phasing--priorities): customer-facing use cases and sensitive data still need the work listed there, whatever the milestone. They aren't release numbers either.
+The beta has no planned date and may not happen. Work in its milestone doesn't have to come next: the Roadmap order decides that. Before planning work around a beta, agree with the team who does the work and who pays for it, including any load testing. A Version 1.0 milestone will only be added if there's enough feedback to plan it from. New releases don't depend on either milestone. Milestones don't replace the release gates in [`docs/requirements.md`](../requirements.md#2-release-gates): customer-facing use cases and sensitive data still need the work listed there, whatever the milestone. They aren't release numbers either.
 
 **Roadmap fields** aren't labels:
 
@@ -47,11 +47,10 @@ The beta has no planned date and may not happen. Work in its milestone doesn't h
 |---|---|
 | **Status** | Todo, In Progress or Done. Todo doesn't mean it's next |
 | **Priority** | How important it is, not its place in the order. Use the criterion's priority if it has its own; otherwise, use the requirement's. Untested options can be left without one |
-| **Size** | A rough estimate (S, M or L), filled in when the work is planned |
+| **Size** | A rough estimate (S, M or L). Every issue in a milestone has one, so the milestone's size is clear; Backlog issues can be left without one until they join a milestone |
 | **FR** | The IDs of the FRs or NFRs the issue delivers or tests. An issue covering too many to list can say "Several" and why |
-| **Phase** | The spec phase of its main requirement, not its place in the order. NFRs don't have a phase |
 
-Leave FR and Phase blank for work that doesn't deliver or test a requirement, such as a publishing task. For a bug, wait until it's clear which requirement it affects.
+Leave FR blank for work that doesn't deliver or test a requirement, such as a publishing task. For a bug, wait until it's clear which requirement it affects.
 
 **Pull requests** link to their issue with `Closes #n` and have no labels, milestone or project of their own. The issue is the record: the PR's Development link closes it, and the Roadmap's "Item closed" workflow sets it to Done. That's why a PR's own fields stay empty.
 
