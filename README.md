@@ -22,12 +22,12 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 
 | Layer | What it provides | Why you want it |
 |---|---|---|
-| **Entry and sign-in** | One REST and WebSocket API for every assistant, behind AWS WAF, with sign-in through Cognito (with MFA) or your own identity provider, or IAM and API keys for other systems. Answers that can't be sent for human review can stream over the WebSocket as they're written | Only approved people and systems can reach any assistant, and there's one front door to secure and monitor instead of one per assistant |
+| **Entry and sign-in** | One REST and WebSocket API for every assistant, behind AWS WAF, with sign-in through Cognito (with MFA) or your own identity provider, or IAM and API keys for other systems. Simple RAG answers that can't be sent for human review can stream over the WebSocket as they're written | Only approved people and systems can reach any assistant, and there's one front door to secure and monitor instead of one per assistant |
 | **Runtime router** | For every request: a check against the user's and the assistant's daily token budget, a semantic cache that answers repeated questions, and the registry that holds each assistant's settings | Budgets are checked before any AI model is called, to limit spending (not a hard cap: questions already running can go over), repeated questions cost almost nothing, and a new assistant is a registration through the API, with no code or redeploy |
 | **Runtimes** | Four ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers and AgentCore Gateway tools), a managed agent (an agent defined only by settings, run on AgentCore Harness, that searches your documents and calls AgentCore Gateway tools) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
-| **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF, Word, HTML and CSV files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), and AgentCore Memory for conversations | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation |
+| **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF, Word, HTML and CSV files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), conversation history, and AgentCore Memory for Strands agents | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation, and Strands agents remember each user across conversations |
 | **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores answers from documents against their sources, and human review for low-scoring answers | Unsafe questions and answers are blocked, doubtful answers from documents go to an expert before the user sees them (no check catches everything), and experts can add approved answers to the assistant's knowledge |
-| **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation that asks each assistant the questions in its golden dataset and scores its answers ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can see what each assistant costs and how its answers are judged, notice when an assistant's answers get worse, and show who asked what |
+| **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation that asks each assistant the questions in its golden dataset and scores its answers ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can limit and see token use, see how each assistant's answers are judged, notice when an assistant's answers get worse, and show who asked what. A report of each assistant's cost is planned |
 
 ### Why a platform
 
@@ -56,9 +56,39 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 ### Models
 
-At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge, each with a fallback that's called first while it keeps failing: point them at any Bedrock-supported model (Titan, Llama, Mistral, Command, or any Claude variant) with a config change and redeploy, or change them in AppConfig without one — no code changes needed. A use case can choose its own model, from the models the deployment allows (`allowedModelIds`).
+At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge, each with a fallback that's called first while it keeps failing: point them at any Bedrock model the Converse API supports (Titan, Llama, Mistral, Command or Claude) with a config change and redeploy, or change them in AppConfig without one — no code changes needed. Reasoning models, which put their reasoning before the answer, don't work yet. A use case can choose its own model, from the models the deployment allows (`allowedModelIds`).
 
 Bedrock retires models over time, and a retired model makes every call fail, so the platform checks every model it uses each day and emails the alert address when one is scheduled for retirement — see [Retirement alerts](docs/runbooks/bedrock-model-access.md#retirement-alerts). Check a model is Active before you switch to it ([Model lifecycle](docs/runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time)).
+
+---
+
+## 🧪 What's been tested
+
+The [system tests](docs/guides/testing.md#system-tests) run against one dev deployment, so they check the options it uses. The other options are built and covered by the unit and CDK tests, but haven't been deployed and checked end to end: expect rough edges, and check them in your own dev account before relying on them. Reports and help with them are especially welcome.
+
+| Label | Meaning |
+|---|---|
+| **Tested on dev** | Deployed to dev, and checked by the system tests whenever a change affects it |
+| **Built, not system-tested** | Built and covered by unit and CDK tests, but not deployed and checked by the system tests |
+| **Design only** | Designed in an ADR, not built yet |
+
+| Option | How far it's tested | Requirement |
+|---|---|---|
+| `networkMode`: `regional-waf` (default) | Tested on dev | FR-31 |
+| `networkMode`: `private`, `private-alb-waf` | Built, not system-tested | FR-31 |
+| `serviceNetwork`: `public` (default) | Tested on dev | FR-40 |
+| `serviceNetwork`: `vpc` | Built, not system-tested since its latest changes | FR-40, FR-101 |
+| `authMode`: `cognito` (default) | Tested on dev | FR-30 |
+| `authMode`: `oidc`, `iam`, `api-key` | Built, not system-tested | FR-30 |
+| `vectorStoreBackend`: `s3vectors` (default), plus a Knowledge Base for the use cases that choose it (`enableBedrockKnowledgeBase`) | Tested on dev | FR-11, FR-12 |
+| `vectorStoreBackend`: `bedrock-kb` or `opensearch`, or an existing Knowledge Base (`bedrockKnowledgeBaseId`) | Built, not system-tested | FR-11 |
+| Runtimes: `simple-rag`, `strands`, `managed-agent`, `pipeline` | Tested on dev | FR-3, FR-4, FR-41, FR-5 |
+| Agent tools through an AgentCore Gateway or MCP servers | Tested on dev | FR-115 |
+| Prompt routers (`promptRouters`) | Built, not system-tested | FR-24 |
+| PII scrubbing in the audit log (`enablePiiScrubbing`) | Built, not system-tested | FR-28 |
+| Production rules (`deploymentType: "prod"`) | Built, not system-tested | FR-2 |
+| Agent Skills for Strands agents ([ADR-018](docs/architecture/adr/ADR-018-agent-skills.md)) | Design only | FR-73 |
+| Customer-facing use cases ([ADR-022](docs/architecture/adr/ADR-022-use-case-audience.md)) | Design only | FR-90 |
 
 ---
 
@@ -80,7 +110,7 @@ The [documentation map](docs/README.md) lists every document, and each folder in
 
 ## 💰 Running costs
 
-A rough guide, not a quote: about $17–101/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$61–146 with `vpc`, plus a NAT or other egress), and ~$1,400–2,800/month for small production at ~5,000 questions a day. Most of it is the AI models, at about $0.015–0.03 for each question they answer. OpenSearch Serverless adds at least ~$350/month, and the nightly evaluation roughly $8–100/month for each use case with a golden dataset, depending on how many questions it has. Token budgets cap spend before any model is called. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
+A rough guide, not a quote: about $17–101/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$61–146 with `vpc`, plus a NAT or other egress), and ~$1,400–2,800/month for small production at ~5,000 questions a day. Most of it is the AI models, at about $0.015–0.03 for each question they answer. OpenSearch Serverless adds at least ~$350/month, and the nightly evaluation roughly $8–100/month for each use case with a golden dataset, depending on how many questions it has. Daily token budgets limit spend: they're checked before any model is called, but questions already running can go over. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
 
 ---
 
@@ -439,7 +469,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ## 🚦 Status and feedback
 
-The accelerator is a public alpha: an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Not every option has been tested on a deployment, and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
+The accelerator is a public alpha: an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Not every option has been tested on a deployment ([what's been tested](#-whats-been-tested)), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 
