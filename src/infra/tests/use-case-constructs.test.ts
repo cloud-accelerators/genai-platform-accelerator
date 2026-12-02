@@ -186,6 +186,58 @@ describe('use case constructs: who may ask them', () => {
   });
 });
 
+describe('use case constructs: knowledge index rules', () => {
+  type RagProps = { knowledgeIndexName?: string; vectorStoreBackend?: 's3vectors' | 'bedrock-kb' };
+  // Each use case in its own stack, as the rules apply across the whole app
+  const app = () => createTestApp();
+  const rag = (scope: cdk.App, useCaseId: string, allowedGroups: string[], props: RagProps = {}) => {
+    const stack = new cdk.Stack(scope, `Stack-${useCaseId}`, { env: TEST_ENV });
+    new SimpleRagUseCase(stack, 'Rag', {
+      useCaseId, displayName: 'R', description: 'd', allowedGroups, ...props,
+      registryTable: new dynamodb.Table(stack, 'Registry', {
+        partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+      }),
+      knowledgeBucket: new s3.Bucket(stack, 'Knowledge'),
+    });
+  };
+
+  it('refuse the default index, named or by the use case ID', () => {
+    expect(() => rag(app(), 'hr-main', ['*'], { knowledgeIndexName: 'accelerator-knowledge' }))
+      .toThrow(/hr-main: the index accelerator-knowledge is reserved/);
+    expect(() => rag(app(), 'accelerator-knowledge', ['*'])).toThrow(/is reserved/);
+  });
+
+  it('refuse sharing an index with a use case other groups may ask, in any stack of the app', () => {
+    const scope = app();
+    rag(scope, 'hr-main', ['hr-staff'], { knowledgeIndexName: 'hr-docs' });
+    expect(() => rag(scope, 'hr-open', ['*'], { knowledgeIndexName: 'hr-docs' }))
+      .toThrow(/hr-open: the index hr-docs is also used by hr-main, which different groups may ask/);
+    expect(() => rag(scope, 'hr-other', ['finance'], { knowledgeIndexName: 'hr-docs' })).toThrow(/also used by hr-main/);
+  });
+
+  it('let use cases with the same groups, in any order, share an index', () => {
+    const scope = app();
+    rag(scope, 'hr-main', ['hr-staff', 'hr-managers'], { knowledgeIndexName: 'hr-docs' });
+    expect(() => rag(scope, 'hr-staging', ['hr-managers', 'hr-staff'], { knowledgeIndexName: 'hr-docs' }))
+      .not.toThrow();
+    rag(scope, 'faq', ['*']);
+    expect(() => rag(scope, 'faq-staging', ['*'], { knowledgeIndexName: 'faq' })).not.toThrow();
+  });
+
+  it('compare only use cases on the same backend, counting an unset one as possibly the same', () => {
+    const scope = app();
+    rag(scope, 'hr-main', ['hr-staff'], { knowledgeIndexName: 'hr-docs', vectorStoreBackend: 's3vectors' });
+    expect(() => rag(scope, 'hr-kb', ['*'], { knowledgeIndexName: 'hr-docs', vectorStoreBackend: 'bedrock-kb' }))
+      .not.toThrow();
+    expect(() => rag(scope, 'hr-default', ['finance'], { knowledgeIndexName: 'hr-docs' })).toThrow(/also used by hr-kb, hr-main/);
+  });
+
+  it('keep each app separate', () => {
+    rag(app(), 'hr-main', ['hr-staff'], { knowledgeIndexName: 'hr-docs' });
+    expect(() => rag(app(), 'hr-open', ['*'], { knowledgeIndexName: 'hr-docs' })).not.toThrow();
+  });
+});
+
 describe('use case constructs: how chat UIs list them', () => {
   it('write suggested questions and userFacing when given, and leave them out otherwise', () => {
     expect(listingAttributes('hr', { suggestedQuestions: ['How much leave?'], userFacing: false })).toEqual({

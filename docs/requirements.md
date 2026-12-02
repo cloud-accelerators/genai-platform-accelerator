@@ -2245,7 +2245,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 - [x] Cache, backend and access are set per use case
 - [x] Long-term memory is stored, retrieved and erased within one use case
-- [x] The registry lets use cases share an index only if they allow the same groups, and a daily check reports any a CDK stack registered that don't
+- [x] The registry and the CDK constructs let use cases share an index only if they allow the same groups, and a daily check reports any that don't
 - [ ] Sign-in, guardrails, rate limits, review routing and data handling per audience (FR-48, FR-52, FR-59, FR-89 to FR-95, FR-98, FR-99)
 
 **Why:** A shared service avoids doubling cost and operations; a separate deployment stays the better choice for regulated or high-load use cases ([ADR-022]).

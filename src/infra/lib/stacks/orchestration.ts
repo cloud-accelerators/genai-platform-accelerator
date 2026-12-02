@@ -38,6 +38,7 @@ import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
 import { KnowledgeOutputs } from "./knowledge";
 import { AcceleratorApi } from "../constructs/accelerator-api";
+import { DEFAULT_KNOWLEDGE_INDEX } from "../constructs/use-case-registry-entry";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 import { lambdaNetwork } from "../lambda-network";
@@ -202,7 +203,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       RAG_TOP_K:                  String(config.ragTopK),
       MAX_TOKENS:                 String(config.maxTokens),
       GUARDRAIL_ID:               so.bedrockGuardrailId,
-      DEFAULT_INDEX:              "accelerator-knowledge",
+      DEFAULT_INDEX:              DEFAULT_KNOWLEDGE_INDEX,
       CONVERSATION_TABLE:         fo.conversationTable.tableName,
       COST_BUDGET_TABLE:          fo.costBudgetTable.tableName,
       INGESTION_TABLE:            fo.ingestionTable.tableName,

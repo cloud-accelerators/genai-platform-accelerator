@@ -1,7 +1,7 @@
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as cr from "aws-cdk-lib/custom-resources";
-import { Construct } from "constructs";
+import { Construct, IConstruct } from "constructs";
 import { cdkHelperLogGroup } from "../log-groups";
 
 /**
@@ -98,12 +98,75 @@ export function toolAttributes(useCaseId: string, allowedTools: string[]): Recor
 }
 
 /**
+ * The knowledge index for questions that name no use case and for files uploaded
+ * outside a use case's folder (`DEFAULT_INDEX`). No registered use case may use it.
+ */
+export const DEFAULT_KNOWLEDGE_INDEX = "accelerator-knowledge";
+
+/** What the index rules compare about a use case registered in this app. */
+interface IndexUser {
+  useCaseId: string;
+  index: string;
+  /** Unset means the deployment's backend, which could be the one another use case names. */
+  backend?: string;
+  /** Who may ask it, sorted, or just `"*"` when it's open, as the registry API compares them. */
+  groups: string;
+}
+
+/** The use cases each app has registered so far, by its root construct. */
+const indexUsers = new WeakMap<IConstruct, IndexUser[]>();
+
+const stringAttribute = (item: Record<string, object>, name: string): string | undefined =>
+  (item[name] as { S?: string } | undefined)?.S;
+
+/**
+ * Applies the registry API's index rules to a use case, against the others
+ * registered in the same CDK app: it can't use the default index, and it can
+ * share an index only with use cases whose `allowedGroups` are the same. Use
+ * cases registered through the API aren't known when the app is synthesised,
+ * so the daily index check covers those.
+ */
+function checkIndexAccess(scope: Construct, useCaseId: string, item: Record<string, object>): void {
+  if ((item.active as { BOOL?: boolean } | undefined)?.BOOL === false) return;
+  // As knowledge_index() in utils: its knowledgeIndexName, or else one named after it
+  const index = stringAttribute(item, "knowledgeIndexName")
+    || (useCaseId === "default" ? DEFAULT_KNOWLEDGE_INDEX : useCaseId);
+  if (index === DEFAULT_KNOWLEDGE_INDEX) {
+    throw new Error(`${useCaseId}: the index ${index} is reserved for questions that name no use case; ` +
+      "choose another knowledgeIndexName");
+  }
+  const allowed = ((item.allowedGroups as { L?: { S: string }[] } | undefined)?.L ?? []).map((g) => g.S);
+  const user: IndexUser = {
+    useCaseId,
+    index,
+    backend: stringAttribute(item, "vectorStoreBackend"),
+    groups: allowed.length === 0 || allowed.includes(EVERY_CALLER) ? EVERY_CALLER : [...new Set(allowed)].sort().join("\n"),
+  };
+  const root = scope.node.root;
+  const registered = indexUsers.get(root) ?? [];
+  const others = registered
+    .filter((u) => u.index === index && (!u.backend || !user.backend || u.backend === user.backend)
+      && u.groups !== user.groups)
+    .map((u) => u.useCaseId)
+    .sort();
+  if (others.length > 0) {
+    throw new Error(`${useCaseId}: the index ${index} is also used by ${others.join(", ")}, which different ` +
+      "groups may ask, so sharing it would let each one's callers read the other's documents. Use cases can " +
+      "share an index only if their allowedGroups are the same");
+  }
+  indexUsers.set(root, [...registered, user]);
+}
+
+/**
  * Registers a use case in the Accelerator registry for as long as its stack exists.
  *
  * On create it writes the record only if none exists, so changes made through
  * the API since aren't overwritten. On update it writes the record again. On
  * delete it removes the record, so deleting the stack leaves no use case that
  * points at resources the stack has removed, and redeploying registers it afresh.
+ *
+ * It refuses, at synth, a use case the registry API would refuse for its ID or
+ * its index (see checkIndexAccess).
  *
  * The custom resource is created as `RegistryEntry` under `scope`, the ID the use
  * case constructs have always used, so existing stacks keep their resources.
@@ -120,6 +183,7 @@ export function registerUseCase(
     throw new Error(`useCaseId "${useCaseId}" must be 3-63 lowercase letters, numbers or hyphens, ` +
       "starting and ending with a letter or number, such as hr-assistant");
   }
+  checkIndexAccess(scope, useCaseId, item);
   const physicalResourceId = cr.PhysicalResourceId.of(`${useCaseId}-registry`);
   return new cr.AwsCustomResource(scope, "RegistryEntry", {
     resourceType: "Custom::AcceleratorUseCaseRegistry",
