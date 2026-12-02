@@ -19,15 +19,15 @@ A throwaway harness on dev (eu-west-2), public and then in the VPC's private sub
 
 | Question | Finding |
 |---|---|
-| Creating a harness | Ready in about 4 minutes in public mode and 9 minutes in a VPC. It creates a hidden AgentCore runtime with a 15-minute idle timeout and an 8-hour lifetime by default |
-| Response time | The first call in a new session took about 6 seconds, and later calls in the same session about 1.6 seconds, in either network mode |
-| One harness for many use cases | Each call can override the model, system prompt, tools, allowed tools, iteration limit and timeout. A system prompt and an `eu.` Sonnet profile given on the call replaced the harness's own |
-| History | The harness keeps a session's messages itself, so a follow-up sends only the new message. Sessions don't see each other's history. A full message list is accepted too |
-| Our own tool | An inline function ends the turn with stop reason `tool_use` and its input. The caller runs it and sends back only the `toolResult` on the same session, and the agent answers from it |
 | Built-in tools | Unless `allowedTools` says otherwise, every call gets `shell`, `read`, `write`, `edit`, `web_fetch`, `subagent`, `retrieve_context` and `todo_write`, at about 2,400 input tokens a call. An inline tool is named `@<name>` in `allowedTools` (its bare name drops it); with `["@search_documents"]` a call took about 600 input tokens |
-| Guardrail | A guardrail in `bedrockModelConfig.additionalParams.guardrailConfig` blocks a denied topic. The stop reason is `guardrail_intervened`, a value boto3's model doesn't list, and the call uses no tokens. `ApplyGuardrail` also works on the text |
+| Creating a harness | Ready in about 4 minutes in public mode and 9 minutes in a VPC. It creates a hidden AgentCore runtime with a 15-minute idle timeout and an 8-hour lifetime by default |
 | Failure | An unknown model raises an event-stream error with code `runtimeClientError`, carrying Bedrock's `ValidationException` text |
+| Guardrail | A guardrail in `bedrockModelConfig.additionalParams.guardrailConfig` blocks a denied topic. The stop reason is `guardrail_intervened`, a value boto3's model doesn't list, and the call uses no tokens. `ApplyGuardrail` also works on the text |
+| History | The harness keeps a session's messages itself, so a follow-up sends only the new message. Sessions don't see each other's history. A full message list is accepted too |
 | Memory | With AgentCore Memory attached, the harness writes the session's turns to it as events, and its role needs `DeleteEvent` as well as `CreateEvent` |
+| One harness for many use cases | Each call can override the model, system prompt, tools, allowed tools, iteration limit and timeout. A system prompt and an `eu.` Sonnet profile given on the call replaced the harness's own |
+| Our own tool | An inline function ends the turn with stop reason `tool_use` and its input. The caller runs it and sends back only the `toolResult` on the same session, and the agent answers from it |
+| Response time | The first call in a new session took about 6 seconds, and later calls in the same session about 1.6 seconds, in either network mode |
 | VPC | Works in private subnets with egress through a NAT. Its security group could be deleted three minutes after the harness, unlike the Strands runtime's, which network interfaces held for up to 8 hours |
 
 Not measured: what a session costs. The harness itself is free, and its microVM is billed like AgentCore Runtime: active CPU, and memory for as long as the session is open, idle time included.

@@ -32,14 +32,14 @@ When an agent run starts, the platform signs a **caller assertion**. This is a J
 
 | Claim | Value |
 |---|---|
-| `iss` | `<appName>` |
 | `aud` | `<appName>-tools` |
-| `sub` | the caller ID, exactly as `caller_id()` gives it |
 | `groups` | the caller's groups that matter to this use case: those in its `allowedGroups`, and the administrator and reviewer groups (`adminGroups`, `reviewerGroups`) |
-| `useCaseId` | the use case being asked; for a pipeline's agent step, that step's use case |
-| `jti` | the request ID |
-| `iat`, `exp` | issued now; expires when the Lambda that signed it reaches its time limit, which the agent run can't outlast |
 | `groupsLeftOut` | `true` only when the groups were left out to fit the header (section 3) |
+| `iat`, `exp` | issued now; expires when the Lambda that signed it reaches its time limit, which the agent run can't outlast |
+| `iss` | `<appName>` |
+| `jti` | the request ID |
+| `sub` | the caller ID, exactly as `caller_id()` gives it |
+| `useCaseId` | the use case being asked; for a pipeline's agent step, that step's use case |
 
 The run is signed by whatever starts it: agent-dispatcher for `strands` and `managed-agent`, and the pipeline executor for a pipeline's agent steps. Both act only on the router's checked input, so the assertion repeats what the router has already verified. The router adds the caller's groups to that input (`callerGroups`), and the signer keeps only the ones listed above: no other group can decide anything for the use case, and leaving the rest out keeps the assertion small for someone in many groups. If KMS can't sign, the run goes ahead without an assertion, and is counted in the `CallerAssertionNotSigned` metric: tools that act for the user then refuse, and every other tool works as before. It names the caller and nothing else: it can't call the platform's API, and a tool can't use it to act as the user anywhere else.
 
@@ -114,15 +114,15 @@ Four questions were checked on dev on 25-11-2026, with the example Gateway's tar
 
 | Alternative | Why not |
 |---|---|
-| The model passes the user ID as a tool argument | Anything in the conversation can change it. A question that claims another user's name would reach their records. |
-| Forward the caller's own sign-in token to tools | `iam` and `api-key` callers have no token. A Cognito or OIDC token can call the platform's API as the user for up to an hour, which is far more than a tool needs. Its audience is the app, not the tools. |
-| The Gateway checks the user's token itself (JWT inbound auth) | A Gateway has one inbound authorizer, and the runtimes reach it with IAM. The runtimes would need the user's token, which has the same problems as forwarding it. |
+| A custom AgentCore Runtime header on the `InvokeHarness` call | It doesn't reach Gateway targets. |
+| A per-request Gateway connection in the container | A new MCP session and tool list for every request costs time for no gain over a per-request header on the shared connection. |
 | A shared secret (HMAC) for the assertion | Every tool that can check it could also forge one. |
 | An `X-Accelerator-Caller` header for `strands`, and baggage only for `managed-agent` | It keeps the assertion out of trace context for `strands`, but every tool would have to check two places, and `managed-agent` has to use baggage anyway. |
 | For `managed-agent`, the dispatcher runs the use case's Gateway tools itself, offering them to the harness as inline tools and calling the Gateway with the assertion | Not needed while the harness passes baggage on. It adds a round trip per tool call and puts the Gateway calls inside the dispatcher's time limit. It remains the fallback if the harness stops passing baggage. |
-| A custom AgentCore Runtime header on the `InvokeHarness` call | It doesn't reach Gateway targets. |
-| The platform's tools check the signature themselves, with the public key from `kms:GetPublicKey` | Saves a KMS call per tool call, but needs the `cryptography` package in the shared utils layer, built with Docker for each processor architecture on every change. Tools outside the platform can still do it. |
-| Put all the caller's groups in the assertion | A caller in many groups, common with Entra ID, would push it past the header limit, and a tool learns nothing from groups that don't decide access to the use case. |
+| Forward the caller's own sign-in token to tools | `iam` and `api-key` callers have no token. A Cognito or OIDC token can call the platform's API as the user for up to an hour, which is far more than a tool needs. Its audience is the app, not the tools. |
 | Keep answers from every agent with Gateway or MCP tools out of the cache | Also loses the cache for answers from documents alone. Deciding per answer is just as safe. |
 | Mark user-specific Gateway targets, and skip the cache only for them | A target someone forgot to mark would leak one user's answers to another. |
-| A per-request Gateway connection in the container | A new MCP session and tool list for every request costs time for no gain over a per-request header on the shared connection. |
+| Put all the caller's groups in the assertion | A caller in many groups, common with Entra ID, would push it past the header limit, and a tool learns nothing from groups that don't decide access to the use case. |
+| The Gateway checks the user's token itself (JWT inbound auth) | A Gateway has one inbound authorizer, and the runtimes reach it with IAM. The runtimes would need the user's token, which has the same problems as forwarding it. |
+| The model passes the user ID as a tool argument | Anything in the conversation can change it. A question that claims another user's name would reach their records. |
+| The platform's tools check the signature themselves, with the public key from `kms:GetPublicKey` | Saves a KMS call per tool call, but needs the `cryptography` package in the shared utils layer, built with Docker for each processor architecture on every change. Tools outside the platform can still do it. |

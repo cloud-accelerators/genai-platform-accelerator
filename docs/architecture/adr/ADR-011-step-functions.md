@@ -158,11 +158,11 @@ For the 29-second timeout problem, the router could fire-and-forget a Lambda inv
 
 | Resource | Type | Purpose |
 |---|---|---|
-| `accelerator-hitl-workflow` | SFN Standard | HITL review orchestration |
-| `accelerator-agent-execution` | SFN Standard | Async agent execution |
-| `accelerator-async-results` | DynamoDB | Polling store for async results |
 | `accelerator-agent-dispatcher` | Lambda | SFN DispatchAgent task |
+| `accelerator-agent-execution` | SFN Standard | Async agent execution |
 | `accelerator-async-postprocessor` | Lambda | SFN PostProcess task |
+| `accelerator-async-results` | DynamoDB | Polling store for async results |
+| `accelerator-hitl-workflow` | SFN Standard | HITL review orchestration |
 | `accelerator-query-status` | Lambda | GET /query/{requestId} |
 
 ---

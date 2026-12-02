@@ -27,8 +27,8 @@ BUCKET=${APP}-knowledge-${ACCOUNT}-${REGION}
 
 | Alarm | Means | Section |
 |---|---|---|
-| `<appName>-orphaned-indexes` | The daily check found an index no registered use case uses | [Orphaned indexes](#orphaned-indexes) |
 | `<appName>-knowledge-index-errors` | A move or the daily check failed | [A move failed or didn't finish](#a-move-failed-or-didnt-finish) |
+| `<appName>-orphaned-indexes` | The daily check found an index no registered use case uses | [Orphaned indexes](#orphaned-indexes) |
 
 Both return to OK on a day with nothing to report.
 
@@ -55,10 +55,10 @@ aws s3vectors list-vectors --vector-bucket-name ${VECTORS} --index-name ${INDEX}
 
 | Where it came from | How to tell | What to do |
 |---|---|---|
-| Documents uploaded to a folder no use case is registered for, such as a typo in `documents/<name>/` | `aws s3 ls s3://${BUCKET}/documents/${INDEX}/` lists files, and no use case has that ID | Register the use case with that ID, which then uses the index; or delete the folder (`aws s3 rm s3://${BUCKET}/documents/${INDEX}/ --recursive`), which removes the passages, then delete the index (step 3) |
-| A use case's index changed before moves existed, or a move failed | The passages' `useCase` is a registered use case that now uses another index | Make sure that use case's documents are in its current index (its Documents page in the admin console shows each as Indexed), then delete the index |
 | A use case deletion that failed | The use case is still in the admin console's Deregistered list, and **Delete permanently** says the last deletion stopped | Delete it again from there, which finishes the job, or delete the index |
+| A use case's index changed before moves existed, or a move failed | The passages' `useCase` is a registered use case that now uses another index | Make sure that use case's documents are in its current index (its Documents page in the admin console shows each as Indexed), then delete the index |
 | An index someone should use | You know which use case it belongs to | Set it as that use case's index name through the API (the console only offers indexes a use case already uses): `PUT /registry/{useCaseId}` with `{"knowledgeIndexName": "<index>"}`. That use case's own documents move into it too |
+| Documents uploaded to a folder no use case is registered for, such as a typo in `documents/<name>/` | `aws s3 ls s3://${BUCKET}/documents/${INDEX}/` lists files, and no use case has that ID | Register the use case with that ID, which then uses the index; or delete the folder (`aws s3 rm s3://${BUCKET}/documents/${INDEX}/ --recursive`), which removes the passages, then delete the index (step 3) |
 
 An orphaned index's passages stay searchable by any use case set to that name later, so don't leave one that holds documents people shouldn't see.
 

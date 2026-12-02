@@ -24,10 +24,10 @@ separately, so a drop points at which half of the pipeline is at fault.
 
 | Metric | Measures | Threshold |
 |---|---|---|
-| Faithfulness | Claims grounded in retrieved context | 0.75 |
 | Answer relevancy | Answer addresses the question | 0.70 |
 | Context precision | Retrieved chunks are useful | 0.65 |
 | Context recall | Context covers ground truth | 0.65 |
+| Faithfulness | Claims grounded in retrieved context | 0.75 |
 
 All metrics computed by prompting the judge model, not the RAGAS Python library.
 This avoids a heavy dependency and works model-agnostically.

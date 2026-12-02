@@ -139,9 +139,9 @@ If the cache exists but is never being hit, likely causes:
 
 | Cause | Check | Fix |
 |---|---|---|
-| `similarityThreshold` too high | Check config — default 0.92, legal use cases may be set at 0.97+ | Lower threshold for general use cases |
-| Follow-up questions exempt | Expected — the cache is skipped once the conversation has turns (a cached answer counts as one) | No action needed |
 | Embeddings incompatible | `embeddingModelId` changed recently, so answers cached before that aren't matched | No action needed: new answers fill the cache |
-| Lookups failing | Look for errors in the `<appName>-semantic-cache` log. A failed lookup counts as a miss, so questions are still answered. If the index can't be found, check that the table's `byNamespace` index exists and is `ACTIVE` | Deploy Foundation, which creates the index, before Orchestration |
 | Entries skipped | The `CacheEntriesSkipped` metric, and `cache_entries_skipped` in the log, which names the use case. It has more than 5,000 unexpired answers, so the ones that expire first aren't compared | Lower `semanticCacheTtlSeconds` |
+| Follow-up questions exempt | Expected — the cache is skipped once the conversation has turns (a cached answer counts as one) | No action needed |
+| Lookups failing | Look for errors in the `<appName>-semantic-cache` log. A failed lookup counts as a miss, so questions are still answered. If the index can't be found, check that the table's `byNamespace` index exists and is `ACTIVE` | Deploy Foundation, which creates the index, before Orchestration |
+| `similarityThreshold` too high | Check config — default 0.92, legal use cases may be set at 0.97+ | Lower threshold for general use cases |
 | Use case has `enableSemanticCache: false` | Check registry entry for the use case | Update registry entry |

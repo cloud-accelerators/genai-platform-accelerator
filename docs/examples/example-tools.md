@@ -42,9 +42,9 @@ The stack creates an AgentCore Gateway with IAM inbound authorization and three 
 
 | Target | Tools | What it shows |
 |---|---|---|
+| `expenses-rates` | The mock MCP server's tools | An MCP server as a Gateway target ([below](#the-example-mcp-server)) |
 | `office-hours` | `get_office_hours`, a Lambda tool | A Gateway tool. It returns deliberately unusual opening hours, so an answer that has them can only have come through the Gateway |
 | `staff-records` | `get_my_staff_number` | A tool that acts for the signed-in user. It checks the platform's caller assertion and gives each user their own made-up staff number ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user)) |
-| `expenses-rates` | The mock MCP server's tools | An MCP server as a Gateway target ([below](#the-example-mcp-server)) |
 
 Agents get it the same way as any Gateway, through `agentcoreGatewayId`, so a dev deployment runs exactly as production does with its own Gateway. The UseCases stack also adds its examples' tools to it, such as the airline's `flight-status` and `my-bookings` ([below](#adding-example-tools-to-the-gateway)).
 

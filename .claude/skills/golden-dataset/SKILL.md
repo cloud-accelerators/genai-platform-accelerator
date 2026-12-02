@@ -153,9 +153,9 @@ faithfulness: an answer that makes no claims isn't scored on it.
 
 | Metric | Alert threshold | Meaning if below |
 |---|---|---|
-| faithfulness | 0.75 | The use case's answers claim things the retrieved passages don't support |
 | answer_relevancy | 0.45 | The answers don't address the question, or say they can't find the answer |
 | context_precision | 0.65 | Retrieval finds mostly unhelpful passages, or ranks the useful ones low |
 | context_recall | 0.65 | The retrieved passages lack what the correct answers need |
+| faithfulness | 0.75 | The use case's answers claim things the retrieved passages don't support |
 
 To adjust thresholds, set `evaluationThresholds` in the env config (see `docs/configuration.md`) and deploy the Observability stack; the Lambda's emails and the alarms both use it.

@@ -14,10 +14,10 @@ platform capabilities that overlap with parts of the Accelerator:
 
 | AgentCore capability | Accelerator equivalent (before this ADR) |
 |---|---|
-| Runtime — serverless container for agents | Lambda functions per runtime |
-| Memory — managed long-term extraction | `ConversationStore` (DynamoDB, raw turns) |
 | Identity — OAuth for agent-to-service auth | None — credentials in env vars |
 | Managed Harness | runtime-router + strategy pattern |
+| Memory — managed long-term extraction | `ConversationStore` (DynamoDB, raw turns) |
+| Runtime — serverless container for agents | Lambda functions per runtime |
 
 Two AgentCore capabilities are in **Preview** and excluded from this ADR:
 - Managed Harness (Preview)
@@ -66,8 +66,8 @@ but produced no cross-session learning.
 
 | Store | What it holds | Used for |
 |---|---|---|
-| `ConversationStore` (DynamoDB) | Raw ordered turns, 7-day TTL | Bedrock Converse API context injection (unchanged) |
 | `AgentCoreMemoryStore` (AgentCore) | Extracted user preferences, summaries, facts | System prompt personalisation across sessions |
+| `ConversationStore` (DynamoDB) | Raw ordered turns, 7-day TTL | Bedrock Converse API context injection (unchanged) |
 
 The router:
 - At session start, calls `retrieve_memories()` → injects extracted memories

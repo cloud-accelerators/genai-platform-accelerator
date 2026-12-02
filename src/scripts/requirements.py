@@ -1,9 +1,12 @@
 """The requirements in docs/requirements.md: filter them, write their summary, and check it.
 
 Each requirement is an entry: a `### FR-n Name` heading, a line with its
-priority, status and area, the requirement, its acceptance criteria as a
-checklist, and why it's needed. The summary table near the top lists them all
-on one line each, and is written from the entries, never edited by hand.
+priority, status and area, a **Description:** of the requirement, its
+acceptance criteria as a checklist under an **Acceptance criteria:** label,
+and why it's needed. The
+summary near the top lists them all, one line each, in a table of functional
+requirements and one of non-functional ones. It's written from the entries,
+never edited by hand.
 
 List requirements, filtered by any mix of status, area and priority:
 
@@ -41,6 +44,8 @@ SUMMARY_END = "<!-- summary:end -->"
 _HEADING = re.compile(r"^### (N?FR)-(\d+) (.+)$")
 _META = re.compile(r"^(?:\*\*Priority:\*\* (\w+) · )?\*\*Status:\*\* ([\w ]+?) · \*\*Area:\*\* (\w+)$")
 _CRITERION = re.compile(r"^- \[([ x])\] (.*)$")
+CRITERIA_LABEL = "**Acceptance criteria:**"
+DESCRIPTION_LABEL = "**Description:** "
 
 
 @dataclass
@@ -66,6 +71,8 @@ class Requirement:
     area: str
     priority: str | None
     criteria: list[Criterion] = field(default_factory=list)
+    labelled: bool = False
+    described: bool = False
 
     @property
     def id(self) -> str:
@@ -95,9 +102,12 @@ def parse(text: str) -> list[Requirement]:
             raise SpecError(f"{heading[1]}-{heading[2]}: the line after its heading must give its priority, status and area")
         priority, status, area = meta[1], meta[2], meta[3]
         req = Requirement(heading[1], int(heading[2]), heading[3], status, area, priority)
+        req.described = i + 4 < len(lines) and lines[i + 4].startswith(DESCRIPTION_LABEL)
         for rest in lines[i + 3:]:
             if rest.startswith("### ") or rest.startswith("## "):
                 break
+            if rest == CRITERIA_LABEL and not req.criteria:
+                req.labelled = True
             criterion = _CRITERION.match(rest)
             if criterion:
                 req.criteria.append(Criterion(criterion[1] == "x", criterion[2]))
@@ -117,8 +127,12 @@ def problems(reqs: list[Requirement]) -> list[str]:
             found.append(f"{r.id}: unknown status {r.status!r}")
         if r.area not in AREAS:
             found.append(f"{r.id}: unknown area {r.area!r}")
+        if not r.described:
+            found.append(f"{r.id}: needs a {DESCRIPTION_LABEL.strip()} paragraph after its status line")
         if r.status == "Merged":
             continue
+        if r.criteria and not r.labelled:
+            found.append(f"{r.id}: its checklist needs the {CRITERIA_LABEL} label above it")
         if r.priority not in PRIORITIES:
             found.append(f"{r.id}: unknown priority {r.priority!r}")
         met = [c for c in r.criteria if c.met]
@@ -132,13 +146,19 @@ def problems(reqs: list[Requirement]) -> list[str]:
     return found
 
 
+SUMMARY_TABLES = (("FR", "Functional requirements"), ("NFR", "Non-functional requirements"))
+
+
 def summary(reqs: list[Requirement]) -> str:
-    """The summary table, one line for each requirement."""
-    rows = ["| ID | Feature | Area | Priority | Status |", "|---|---|---|---|---|"]
-    for r in reqs:
-        rid = r.id.replace("-", "&#8209;")
-        rows.append(f"| [{rid}](#{r.anchor}) | {r.name} | {r.area} | {r.priority or '—'} | {r.status.replace(' ', '&nbsp;')} |")
-    return "\n".join(rows)
+    """The summary: a table of functional requirements, then one of non-functional ones, one line for each."""
+    parts: list[str] = []
+    for kind, title in SUMMARY_TABLES:
+        rows = [f"### {title}", "", "| ID | Feature | Area | Priority | Status |", "|---|---|---|---|---|"]
+        for r in sorted((r for r in reqs if r.kind == kind), key=lambda r: r.number):
+            rid = r.id.replace("-", "&#8209;")
+            rows.append(f"| [{rid}](#{r.anchor}) | {r.name} | {r.area} | {r.priority or '—'} | {r.status.replace(' ', '&nbsp;')} |")
+        parts.append("\n".join(rows))
+    return "\n\n".join(parts)
 
 
 def with_summary(text: str, reqs: list[Requirement]) -> str:

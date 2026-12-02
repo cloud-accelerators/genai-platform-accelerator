@@ -20,9 +20,9 @@ override to `fixed` or `hierarchical` via the registry.
 
 | Strategy | When to use |
 |---|---|
-| `semantic` | General-purpose document Q&A — best quality/cost ratio |
-| `hierarchical` | Long structured documents (policies, manuals) where section context matters |
 | `fixed` | High-volume ingestion where speed matters more than precision |
+| `hierarchical` | Long structured documents (policies, manuals) where section context matters |
+| `semantic` | General-purpose document Q&A — best quality/cost ratio |
 
 ## Trade-offs
 

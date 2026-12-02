@@ -87,8 +87,8 @@ When reviewing prompt test output, check:
 |---|---|
 | Judge score drops from v1 to v2 | The new prompt produces answers that are harder to verify against source chunks |
 | More HITL escalations on test queries | Confidence threshold is too high for the new prompt style, or the prompt is less precise |
-| Sources unchanged but answer quality improves | Good — the prompt is guiding the model better without changing retrieval |
 | Sources change significantly | The prompt is influencing RAG retrieval (via query reformulation) — verify this is intentional |
+| Sources unchanged but answer quality improves | Good — the prompt is guiding the model better without changing retrieval |
 
 ## Promoting a prompt version
 

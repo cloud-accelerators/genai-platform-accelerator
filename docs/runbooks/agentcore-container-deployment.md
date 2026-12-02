@@ -147,10 +147,10 @@ ECR offers two kinds of scanning. Both are account-wide settings, so they belong
 
 | | Basic scanning | Enhanced scanning |
 |---|---|---|
+| Cost | Free | Charged per image scanned and rescanned; see Amazon Inspector pricing |
+| Provided by | Amazon ECR | Amazon Inspector, which must be turned on in the account |
 | What it checks | Operating system packages | Operating system and programming-language packages |
 | When | When an image is pushed, or when you start a scan | When pushed, then continuously as new vulnerabilities are published |
-| Provided by | Amazon ECR | Amazon Inspector, which must be turned on in the account |
-| Cost | Free | Charged per image scanned and rescanned; see Amazon Inspector pricing |
 
 Basic scanning is enough to catch known vulnerabilities in the base image at each deploy. Enhanced scanning also finds new vulnerabilities in images that are already running, without a redeploy; if your organisation uses Amazon Inspector, it's usually turned on centrally.
 

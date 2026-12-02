@@ -20,10 +20,10 @@ The handlers already identify the caller in every mode with `caller_id()` in `ut
 
 | `authMode` | Caller ID today | Group information available |
 |---|---|---|
-| `cognito` | `authorizer.claims.sub` | `cognito:groups` claim in the ID and access tokens, from Cognito user pool groups |
-| `oidc` | `authorizer.sub` (our Lambda authorizer's context) | A groups or roles claim in the token, named differently by each identity provider (`groups` for Okta and Entra ID security groups, `roles` for Entra ID app roles). The authorizer passes on only `sub`, `email` and `name` today |
-| `iam` | `identity.userArn` | None. The caller is an IAM principal |
 | `api-key` | `api-key:{apiKeyId}` | None. Everyone with the key is one caller |
+| `cognito` | `authorizer.claims.sub` | `cognito:groups` claim in the ID and access tokens, from Cognito user pool groups |
+| `iam` | `identity.userArn` | None. The caller is an IAM principal |
+| `oidc` | `authorizer.sub` (our Lambda authorizer's context) | A groups or roles claim in the token, named differently by each identity provider (`groups` for Okta and Entra ID security groups, `roles` for Entra ID app roles). The authorizer passes on only `sub`, `email` and `name` today |
 
 ## Decision
 
@@ -34,8 +34,8 @@ A new `caller_groups(event)` in `utils.py`, next to `caller_id()`, returns the c
 | `authMode` | Where the groups come from |
 |---|---|
 | `cognito` | The `cognito:groups` claim |
-| `oidc` | The claim named by `oidcGroupsClaim` (default `groups`). The OIDC authorizer reads it from the token and passes it on as a JSON string, because an API Gateway authorizer context holds only strings, numbers and booleans |
 | `iam`, `api-key` | `principalGroups` in the deployment config: a map from caller ID to groups, for example `{"arn:aws:iam::111122223333:role/ci-deployer": ["admins"]}`. An assumed-role caller is matched on its role ARN, not its session ARN, so the session name doesn't matter. A caller not in the map has no groups |
+| `oidc` | The claim named by `oidcGroupsClaim` (default `groups`). The OIDC authorizer reads it from the token and passes it on as a JSON string, because an API Gateway authorizer context holds only strings, numbers and booleans |
 
 Groups are plain names. The platform gives two of them a meaning (section 2); every other group is for use case access (section 3). With `oidc`, a group is whatever the identity provider puts in the claim: a name, or with Entra ID security groups an object ID. App roles (`oidcGroupsClaim: "roles"`) are recommended for Entra ID, because a user in more than 200 groups gets no `groups` claim at all.
 
@@ -55,11 +55,11 @@ Each handler checks the role itself with a shared helper (`require_role(event, "
 
 | Route | Who |
 |---|---|
-| `POST`, `PUT`, `DELETE /registry…` | Administrators |
-| `GET /registry`, `GET /registry/{useCaseId}` | Any signed-in caller, but see section 3. Non-administrators get only the fields a client needs (ID, display name, description, runtime); the system prompt, models, thresholds and index names are for administrators |
 | `GET /hitl`, `GET /hitl/{reviewId}`, `PUT /hitl/{reviewId}` | Reviewers and administrators |
-| `PUT`, `GET`, `DELETE /admin/revocations…` | Administrators (section 4) |
+| `GET /registry`, `GET /registry/{useCaseId}` | Any signed-in caller, but see section 3. Non-administrators get only the fields a client needs (ID, display name, description, runtime); the system prompt, models, thresholds and index names are for administrators |
 | `POST /query`, `GET /query/{requestId}`, `DELETE /sessions/{sessionId}` | Any signed-in caller, as today (ownership checks unchanged) |
+| `POST`, `PUT`, `DELETE /registry…` | Administrators |
+| `PUT`, `GET`, `DELETE /admin/revocations…` | Administrators (section 4) |
 
 The registry stores `createdBy` and `updatedBy` (the caller's ID) on every write, and logs each change with the caller, so every change to a use case, its prompt or its `allowedGroups` can be traced to a person.
 
@@ -115,8 +115,8 @@ Disabling a user in Cognito or the identity provider stops them signing in again
 
 | Kind | Effect | Use |
 |---|---|---|
-| Re-sign-in | Refuses tokens issued before the entry's time (the token's `iat`). The user signs in again, or the app renews silently, and gets their current groups. The entry expires on its own once no older token can still be valid | Someone removed from a group must lose that access now |
 | Block | Refuses every request until an administrator removes the entry, and closes the caller's open WebSocket connections | A leaver or a compromised account, alongside disabling them in the identity provider |
+| Re-sign-in | Refuses tokens issued before the entry's time (the token's `iat`). The user signs in again, or the app renews silently, and gets their current groups. The entry expires on its own once no older token can still be valid | Someone removed from a group must lose that access now |
 
 The shared helper every handler calls first checks the list, with a short cache in each Lambda (up to 60 seconds), and refuses the request if the read fails. `iam` callers have no token issue time, so only Block applies to them. With `api-key`, blocking the key blocks every holder; rotating the key is usually the better tool. Administrators manage entries through `PUT`, `GET` and `DELETE /admin/revocations/{callerId}`, which records who added each one. The OIDC authorizer passes on the token's `iat` for this.
 
@@ -132,11 +132,11 @@ The roles and access rules above don't depend on how a caller arrives. What chan
 
 | How the user arrives | Who the platform sees today | Fits this design? |
 |---|---|---|
+| A chat channel (WhatsApp, SMS, Teams, Slack, Amazon Connect chat) through a connector | The connector | No (FR-111) |
 | A mobile or web app sending the user's own token to the platform | The user, with their groups | Yes. For customers, once FR-91 keeps customer and staff sign-ins apart |
+| A phone call through an IVR (for example Amazon Connect with Lex) | The contact flow's Lambda | No (FR-111) |
 | A web app's own server (backend-for-frontend) forwarding the user's token | The user | Yes, as above |
 | An app's or web server's backend calling with its own identity | The backend, as one caller for every user | No (FR-111) |
-| A chat channel (WhatsApp, SMS, Teams, Slack, Amazon Connect chat) through a connector | The connector | No (FR-111) |
-| A phone call through an IVR (for example Amazon Connect with Lex) | The contact flow's Lambda | No (FR-111) |
 
 **The client app makes no access decisions.** Every rule in this ADR is enforced by the platform's Lambdas; hiding a use case in a UI controls nothing, because a signed-in user can call the API directly. An app that sends the user's own token must ask the identity provider for a token meant for the platform's API (its audience), not only for the app. A site with its own sign-in can pass its users through today by issuing its own short-lived tokens and being the deployment's OIDC issuer; the platform then reads the user's ID and groups from those tokens like any other. How each route works for a deployer is in [Security](../../security.md#calling-from-another-website-or-app).
 
@@ -157,10 +157,10 @@ The roles and access rules above don't depend on how a caller arrives. What chan
 | Field | Type | Default | Scope |
 |---|---|---|---|
 | `adminGroups` | list of strings | `["admins"]` | Every mode. Created as Cognito groups with `cognito` |
-| `reviewerGroups` | list of strings | `["reviewers"]` | As above |
-| `userGroups` | list of strings | `[]` (anyone signed in) | Every mode. Recommended with `iam` |
 | `oidcGroupsClaim` | string | `"groups"` | `oidc` |
 | `principalGroups` | map of caller ID to list of strings | `{}` | `iam` and `api-key` |
+| `reviewerGroups` | list of strings | `["reviewers"]` | Every mode. Created as Cognito groups with `cognito` |
+| `userGroups` | list of strings | `[]` (anyone signed in) | Every mode. Recommended with `iam` |
 
 Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCIPAL_GROUPS` (JSON); the OIDC authorizer gets `OIDC_GROUPS_CLAIM`.
 
@@ -185,13 +185,13 @@ Lambdas get them as `ADMIN_GROUPS`, `REVIEWER_GROUPS`, `USER_GROUPS` and `PRINCI
 
 | Question | `allowedGroups` | `allowedTools` |
 |---|---|---|
-| How many fields | One list | One list |
-| Required on new registrations | Yes | Yes, for an agent in the shared container, including when a change moves one there |
 | Everything, on purpose | `["*"]` | `["*"]`: every tool, including tools added later |
+| How many fields | One list | One list |
 | Nothing | Not allowed | `[]`: only the knowledge base search |
-| Use cases registered before it | Open | Every tool, until an administrator sets it |
-| Removable with `null` | No | No |
 | Pipelines | Checked on every step | Each step uses its own |
+| Removable with `null` | No | No |
+| Required on new registrations | Yes | Yes, for an agent in the shared container, including when a change moves one there |
+| Use cases registered before it | Open | Every tool, until an administrator sets it |
 
 - **Entries name a source, not a tool:** `"gateway:<target name>"` for every tool of a target of the deployment's AgentCore Gateway, `"mcp:<server name>"` for a server in `mcpServers`. That matches how tools are added, and a tool added to an allowed target is included with no registry change. Naming single tools was rejected: it breaks silently when a target renames a tool, and grows with every tool.
 - **One field with prefixes**, not separate `gatewayTargets` and `mcpServers` fields. With two, a use case setting only one would leave the other's meaning unclear (every tool, as for an old record, or none), and `["*"]` would need setting twice. The prefixes are the only prefixed values in the registry; they keep a Gateway target and an MCP server of the same name apart.

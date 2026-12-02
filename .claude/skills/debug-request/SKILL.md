@@ -93,11 +93,11 @@ If its status is stuck at `RUNNING`, find the SFN execution for the requestId an
 
 | Symptom | Likely cause | Where to look |
 |---|---|---|
-| 503 | Circuit breaker open | AppConfig console → accelerator app |
-| 429 | Token budget exceeded | `<appName>-cost-budgets` DynamoDB table |
+| 202 but polling never completes | Async SFN execution failed | `<appName>-agent-execution` executions, agent-dispatcher logs |
 | 400 with pii_detected | Comprehend flagged PII | pre-validation Lambda logs |
-| judgeScore=1 | Judge model error or hallucination | llm-judge Lambda logs |
-| `escalated: true` in the response | Judge score below threshold | quality-exception logs, `<appName>-hitl-queue`, `<appName>-hitl-workflow` executions |
+| 429 | Token budget exceeded | `<appName>-cost-budgets` DynamoDB table |
+| 503 | Circuit breaker open | AppConfig console → accelerator app |
 | cached=true but wrong answer | Cache namespace collision | Check useCaseId in request |
 | Empty sources | No docs in the use case's index | Check ingestion table status — use the `troubleshoot-ingestion` skill |
-| 202 but polling never completes | Async SFN execution failed | `<appName>-agent-execution` executions, agent-dispatcher logs |
+| `escalated: true` in the response | Judge score below threshold | quality-exception logs, `<appName>-hitl-queue`, `<appName>-hitl-workflow` executions |
+| judgeScore=1 | Judge model error or hallucination | llm-judge Lambda logs |

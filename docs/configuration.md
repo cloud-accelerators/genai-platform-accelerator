@@ -95,10 +95,10 @@ The Lambdas use the caller's identity for per-user token budgets, conversation s
 
 | | `api-key` | `cognito` | `iam` | `oidc` |
 |---|---|---|---|---|
-| Each caller identified (own budget, own sessions) | No: everyone holding the key is one caller | Yes, per user | Yes, per IAM user or role session: callers on one role with different session names are different callers | Yes, per user |
-| Where the caller's groups come from | `principalGroups` in the config, one set for everyone holding the key | Cognito user pool groups | `principalGroups` in the config | The token claim named by `oidcGroupsClaim` |
-| WebSocket push (with `regional-waf`) | No: clients poll `GET /query/{requestId}` | Yes | Yes | Yes |
 | Browser UIs on the Cognito hosted sign-in page | No | Yes | No | No |
+| Each caller identified (own budget, own sessions) | No: everyone holding the key is one caller | Yes, per user | Yes, per IAM user or role session: callers on one role with different session names are different callers | Yes, per user |
+| WebSocket push (with `regional-waf`) | No: clients poll `GET /query/{requestId}` | Yes | Yes | Yes |
+| Where the caller's groups come from | `principalGroups` in the config, one set for everyone holding the key | Cognito user pool groups | `principalGroups` in the config | The token claim named by `oidcGroupsClaim` |
 
 **With `networkMode: "private-alb-waf"`**, browser users sign in with Cognito at the internal ALB, whatever `authMode` is, and the ALB calls the Lambdas directly. They aren't yet identified individually: every user who comes through the ALB counts as one caller, sharing sessions and budgets. `authMode` still applies to callers that reach the private API Gateway through its VPC endpoint.
 

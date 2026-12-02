@@ -92,13 +92,13 @@ git push -u origin feat/hitl-slack-notifications
 
 | Type | When to use |
 |---|---|
+| `chore` | Tooling that doesn't ship (`.claude/`, `.github/`, lint config). Dependency upgrades that change what's deployed use `fix(deps)` |
+| `docs` | ADRs, README, architecture diagrams only |
 | `feat` | New Lambda, new runtime, new use case, new CDK construct |
 | `fix` | Bug fix in a Lambda handler, CDK config, or stack output |
-| `docs` | ADRs, README, architecture diagrams only |
+| `perf` | Performance improvement (caching, concurrency, memory) |
 | `refactor` | Code change with no external behaviour change |
 | `test` | Adding or fixing tests with no production code change |
-| `chore` | Tooling that doesn't ship (`.claude/`, `.github/`, lint config). Dependency upgrades that change what's deployed use `fix(deps)` |
-| `perf` | Performance improvement (caching, concurrency, memory) |
 
 Examples: `feat/hitl-slack-notifications`, `fix/cache-ttl-write-path`, `docs/adr-012-websocket-push`
 
@@ -162,18 +162,20 @@ These must happen in the **same commit** as the code change, never after:
 
 | What changed | What to update |
 |---|---|
-| New Lambda added | README directory map |
-| New API endpoint | `docs/api-reference.md` endpoint tables |
-| Config field added or changed | Its table in `docs/configuration.md` and `env.example.json`, where an optional field with no default goes in as a commented-out `_<field>` key (plus README Getting Started step 2 if every deployer must set it) |
-| New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in the README's project structure and in `CLAUDE.md` |
-| New CDK stack or stack renamed | README Getting Started deploy steps |
-| Workflow or convention changed | `CONTRIBUTING.md`, or the [maintainer guide](docs/guides/maintaining.md) for releases, CI, deploys and the Roadmap |
-| A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md`, and `Closes #n` for its issue in the PR description |
-| What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
 | A bug found on a deployment fixed | A test that would have caught it |
 | A requirement added, removed or reprioritised | The requirement's entry in `docs/requirements.md`, with its acceptance criteria, then `python src/scripts/requirements.py --write` for the summary |
+| A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md`, and `Closes #n` for its issue in the PR description |
+| Config field added or changed | Its table in `docs/configuration.md` and `env.example.json`, where an optional field with no default goes in as a commented-out `_<field>` key (plus README Getting Started step 2 if every deployer must set it) |
+| New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in the README's project structure and in `CLAUDE.md` |
+| New API endpoint | `docs/api-reference.md` endpoint tables |
+| New CDK stack or stack renamed | README Getting Started deploy steps |
+| New Lambda added | README directory map |
+| What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
+| Workflow or convention changed | `CONTRIBUTING.md`, or the [maintainer guide](docs/guides/maintaining.md) for releases, CI, deploys and the Roadmap |
 
 **Dates.** Write dates in the documentation in UK format, `dd-mm-yyyy` (for example 07-11-2026). Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the hyphens as `&#8209;` (a non-breaking hyphen).
+
+**Tables.** Sort a table's rows alphabetically by its first column, so a reader can find a row without reading them all. Keep the order only where it means something: steps, layers, a lifecycle, a scale such as priority, deploy or reading order, or IDs. A row that sums up the others, such as a total, goes last. Each row stands on its own, never "as above", because a later sort can move what it points to.
 
 **Names.** Stack and resource names start with the deployment's `appName`, and stack names end with its environment, so the documentation never writes the default names as if they were everyone's. Commands use the shell variables `eval "$(python src/scripts/accelerator_config.py dev --shell)"` sets from the config: `${STACK}Orchestration-${ENV}` for a stack, `${APP}-metrics` for a resource, and `${REGION}` and `${ACCOUNT}`. Put that setup before the first command of each doc, and of each section people read on its own. In the text, write the stack's short name ("the Orchestration stack") and `<appName>-metrics` for a resource; in Mermaid diagrams, `{appName}-metrics`. Code samples that only mock a name, such as a test's function name, can keep the literal default.
 
@@ -204,22 +206,22 @@ These must happen in the **same commit** as the code change, never after:
 
 | Scope | What it covers |
 |---|---|
+| `auth` | Cognito / OIDC authorizer |
+| `cache` | Semantic embedding cache |
+| `deps` | Dependency updates |
+| `evaluation` | RAGAS nightly scoring |
 | `foundation` | S3, DynamoDB tables, IAM roles |
-| `security` | WAF, Cognito, API Gateway, Guardrails |
-| `knowledge` | RAG pipeline, ingestion, LLM-judge, HITL |
-| `orchestration` | Runtime router, runtimes, registry, SFN |
-| `observability` | Dashboards, alarms, nightly eval |
-| `runtime-router` | Master request controller Lambda |
-| `simple-rag` | RAG + streaming runtime |
-| `strands` | Strands agent runtime |
-| `pipeline` | Pipeline executor runtime |
+| `hitl` | Human-in-the-loop workflow + notifier |
 | `inbound-rag` | Retrieval from the use case's vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Base) |
 | `ingestion` | S3-triggered chunking + indexing pipeline |
-| `evaluation` | RAGAS nightly scoring |
-| `hitl` | Human-in-the-loop workflow + notifier |
-| `cache` | Semantic embedding cache |
-| `auth` | Cognito / OIDC authorizer |
-| `deps` | Dependency updates |
+| `knowledge` | RAG pipeline, ingestion, LLM-judge, HITL |
+| `observability` | Dashboards, alarms, nightly eval |
+| `orchestration` | Runtime router, runtimes, registry, SFN |
+| `pipeline` | Pipeline executor runtime |
+| `runtime-router` | Master request controller Lambda |
+| `security` | WAF, Cognito, API Gateway, Guardrails |
+| `simple-rag` | RAG + streaming runtime |
+| `strands` | Strands agent runtime |
 
 **Examples:**
 ```
@@ -322,8 +324,8 @@ The verification gate needs no AWS account. A change to what's deployed, or to h
 
 | Change | Test in AWS? |
 |---|---|
-| Docs, unit tests, developer scripts, and refactoring that leaves what's deployed the same | No: the verification gate is enough |
 | A Lambda, a stack, an IAM grant, a setting or anything else that changes what's deployed or how it behaves | Yes |
+| Docs, unit tests, developer scripts, and refactoring that leaves what's deployed the same | No: the verification gate is enough |
 
 - **Use a separate test account, and pay for it yourself.** Never test in an account with real users or data. Deploy your branch as [route A](README.md#route-a-everything-in-a-dev-account) does, and [remove the deployment](docs/guides/deployment.md#removing-a-deployment) when you're done, so it stops costing money.
 - **Run the system tests your change needs** ([what a change needs](docs/guides/testing.md#what-a-change-needs)), adding or updating one where it changes what a deployment does.

@@ -62,10 +62,10 @@ If the fallback fails as well, the request fails. A fallback's failures are coun
 
 | Cause | Signal |
 |---|---|
-| Model throttled by AWS (account quota or capacity) | `ThrottlingException` in the Lambda or container logs |
-| Model in a maintenance window | `ModelNotReadyException` |
 | Bedrock or Regional outage | `ServiceUnavailableException`, other services failing too |
 | Model ID wrong or retired | `ValidationException` or `ResourceNotFoundException`. These aren't counted and don't fail over: fix the setting ([Bedrock model access](bedrock-model-access.md)) |
+| Model in a maintenance window | `ModelNotReadyException` |
+| Model throttled by AWS (account quota or capacity) | `ThrottlingException` in the Lambda or container logs |
 
 ---
 

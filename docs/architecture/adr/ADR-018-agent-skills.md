@@ -19,10 +19,10 @@ As with MCP, only one runtime is a natural fit:
 
 | Runtime | Agent loop | Skills viability |
 |---|---|---|
-| `simple-rag` | None — single Converse API call | Not applicable — nothing decides when to load a skill |
 | `bedrock-agent` | Bedrock Agent orchestration | Not supported natively — would need an action group that returns skill text; no progressive loading |
-| `strands` | Strands SDK agent loop | **Native** — `AgentSkills` plugin |
 | `pipeline` | No loop — sequential step executor | Not applicable — each step's use case can use skills if its runtime does |
+| `simple-rag` | None — single Converse API call | Not applicable — nothing decides when to load a skill |
+| `strands` | Strands SDK agent loop | **Native** — `AgentSkills` plugin |
 
 ## Decision
 

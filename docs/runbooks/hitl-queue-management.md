@@ -72,11 +72,11 @@ A reviewed answer is searched along with the documents, and doesn't take priorit
 
 | The answer | What to do |
 |---|---|
-| Is correct, useful to other people and contains nothing personal, and the documents don't cover it | Add it |
-| Is only for the person who asked, such as how much leave they have left | Approve it without adding it |
+| Is a pipeline's | Approve it without adding it: none of the pipeline's steps search the index it would go into |
 | Is about a lasting change, or something an official document should say | Approve it without adding it, and update the document |
 | Is already in the documents, but wasn't found or was used wrongly | Approve it without adding it. Find out why, such as a document that wasn't indexed ([Document Ingestion Failures](document-ingestion-failures.md)) |
-| Is a pipeline's | Approve it without adding it: none of the pipeline's steps search the index it would go into |
+| Is correct, useful to other people and contains nothing personal, and the documents don't cover it | Add it |
+| Is only for the person who asked, such as how much leave they have left | Approve it without adding it |
 
 **Reviewed answers don't go out of date on their own.** When a policy changes, or the documents start to cover a topic, an administrator should remove the reviewed answers they replace: use **Remove** on the use case's Documents page, or `DELETE /registry/{useCaseId}/corrections/{reviewId}`. Then clear any cached answers that used them ([Semantic Cache Invalidation](semantic-cache-invalidation.md)), or wait for them to expire. If reviewers keep adding answers on one topic, update the documents.
 
@@ -123,10 +123,10 @@ done
 
 | Error | What happened | What to do |
 |---|---|---|
-| `ReviewTimeout` | No reviewer decided within `hitlTimeoutHours` | See [What happens at the 24-hour timeout](#what-happens-at-the-24-hour-timeout) |
-| `ReviewFailed` | The review was saved, but the expert couldn't be notified, or its task token couldn't be saved | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The review is still in the queue and can be decided, as after a timeout: the user isn't emailed. [Resend the notification](#resending-a-missed-notification) only once the cause is fixed |
-| Another error, from `WriteHitlRecord` | The review couldn't be saved, so nobody can review it | Find the error in `/aws/lambda/${APP}-quality-exception`. The user's conversation shows the answer as in review |
 | Another error, from `NotifyUserApproved` or `NotifyUserRejected` | The review was decided, but the user couldn't be emailed | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The decision stands and shows in the user's conversation |
+| Another error, from `WriteHitlRecord` | The review couldn't be saved, so nobody can review it | Find the error in `/aws/lambda/${APP}-quality-exception`. The user's conversation shows the answer as in review |
+| `ReviewFailed` | The review was saved, but the expert couldn't be notified, or its task token couldn't be saved | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The review is still in the queue and can be decided, as after a timeout: the user isn't emailed. [Resend the notification](#resending-a-missed-notification) only once the cause is fixed |
+| `ReviewTimeout` | No reviewer decided within `hitlTimeoutHours` | See [What happens at the 24-hour timeout](#what-happens-at-the-24-hour-timeout) |
 
 ---
 
@@ -136,10 +136,10 @@ If the `<appName>-high-hitl-rate` CloudWatch alarm fires, the judge is escalatin
 
 | Cause | Fix |
 |---|---|
+| Judge model is under-performing | Check `judgeModelId` — Haiku is the default, ensure it has model access |
 | `judgeConfidenceThreshold` is too high | Lower the threshold in config (3 is the recommended default) |
 | Knowledge base is stale or incomplete | Re-ingest updated documents; see [document-ingestion-failures.md](document-ingestion-failures.md) |
 | System prompt is ambiguous | Tighten the system prompt for the affected use case |
-| Judge model is under-performing | Check `judgeModelId` — Haiku is the default, ensure it has model access |
 
 To check which use cases are triggering most escalations, query the metrics table:
 

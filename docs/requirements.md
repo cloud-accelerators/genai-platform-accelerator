@@ -30,7 +30,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ## 3. How to read this document
 
-[4. Summary](#4-summary) lists every requirement on one line, with its area, priority and status. Each ID links to its entry in [5. Functional requirements](#5-functional-requirements) or [6. Non-functional requirements](#6-non-functional-requirements), which has:
+[4. Summary](#4-summary) lists every requirement on one line, with its area, priority and status, in two tables: [functional](#functional-requirements) and [non-functional](#non-functional-requirements). Each ID links to its entry in [5. Functional requirements](#5-functional-requirements) or [6. Non-functional requirements](#6-non-functional-requirements), which has:
 
 | Part | What it holds |
 |---|---|
@@ -38,11 +38,11 @@ This document sets what's needed and how important it is, not the order the work
 | **Priority** | How important it is (scale below) |
 | **Status** | How much of it is built (statuses below) |
 | **Area** | The part of the platform it mostly belongs to, matching the `area:` label on its issues |
-| **Requirement** | What the platform must do, in plain English |
+| **Description** | What the platform must do, in plain English |
 | **Acceptance criteria** | Pass/fail checks: the definition of done. Setting names and endpoints appear only where they help to check a criterion |
 | **Why** | Why it's needed, linking the ADRs behind it |
 
-**Acceptance criteria** are a checklist:
+**Acceptance criteria** are a checklist under that label:
 
 | Mark | Meaning |
 |---|---|
@@ -66,6 +66,8 @@ This document sets what's needed and how important it is, not the order the work
 ## 4. Summary
 
 <!-- summary:start: written by src/scripts/requirements.py --write; edit the entries below instead -->
+### Functional requirements
+
 | ID | Feature | Area | Priority | Status |
 |---|---|---|---|---|
 | [FR&#8209;1](#fr-1-single-query-endpoint) | Single query endpoint | runtimes | Critical | Done |
@@ -195,6 +197,11 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;125](#fr-125-mcp-servers-named-directly-by-managed-agents) | MCP servers named directly by managed agents | runtimes | Low | Not&nbsp;started |
 | [FR&#8209;126](#fr-126-sensitive-input-outside-the-conversation) | Sensitive input outside the conversation | security | Medium | Not&nbsp;started |
 | [FR&#8209;127](#fr-127-bedrock-rag-evaluation) | Bedrock RAG evaluation | quality | Medium | Not&nbsp;started |
+
+### Non-functional requirements
+
+| ID | Feature | Area | Priority | Status |
+|---|---|---|---|---|
 | [NFR&#8209;1](#nfr-1-least-privilege) | Least privilege | security | Critical | Done |
 | [NFR&#8209;2](#nfr-2-protected-entry-point) | Protected entry point | security | Critical | Partial |
 | [NFR&#8209;3](#nfr-3-encryption) | Encryption | security | Critical | Done |
@@ -222,7 +229,9 @@ This document sets what's needed and how important it is, not the order the work
 
 **Priority:** Critical · **Status:** Done · **Area:** runtimes
 
-Must answer every use case through one signed-in endpoint, with the same checks on every question before it reaches the use case's runtime.
+**Description:** Must answer every use case through one signed-in endpoint, with the same checks on every question before it reaches the use case's runtime.
+
+**Acceptance criteria:**
 
 - [x] `POST /query?useCaseId=…` serves every runtime
 - [x] A request that isn't signed in is refused
@@ -234,7 +243,9 @@ Must answer every use case through one signed-in endpoint, with the same checks 
 
 **Priority:** Critical · **Status:** Done · **Area:** runtimes
 
-Must let administrators add, change and retire use cases while the platform runs, checking each against what the deployment supports.
+**Description:** Must let administrators add, change and retire use cases while the platform runs, checking each against what the deployment supports.
+
+**Acceptance criteria:**
 
 - [x] Use cases are registered, changed and deregistered through `/registry`, with no deploy
 - [x] A use case naming a runtime or backend the deployment doesn't have is refused
@@ -248,7 +259,9 @@ Must let administrators add, change and retire use cases while the platform runs
 
 **Priority:** Critical · **Status:** Partial · **Area:** runtimes
 
-Must answer questions from a use case's own documents, using the conversation so far, within the API's time limit.
+**Description:** Must answer questions from a use case's own documents, using the conversation so far, within the API's time limit.
+
+**Acceptance criteria:**
 
 - [x] `simple-rag` answers from the use case's documents, with its sources
 - [x] Follow-up questions see the earlier turns
@@ -261,7 +274,9 @@ Must answer questions from a use case's own documents, using the conversation so
 
 **Priority:** High · **Status:** Done · **Area:** runtimes
 
-Must run agents that work in several steps and use tools, with document search and a long-term memory of each user.
+**Description:** Must run agents that work in several steps and use tools, with document search and a long-term memory of each user.
+
+**Acceptance criteria:**
 
 - [x] `strands` runs in the shared AgentCore Runtime container or a use case's own agent Lambda
 - [x] Tools: knowledge search, MCP servers and AgentCore Gateway
@@ -275,7 +290,9 @@ Must run agents that work in several steps and use tools, with document search a
 
 **Priority:** Medium · **Status:** Done · **Area:** runtimes
 
-Must chain registered use cases in order, each step's answer becoming the next step's context, judging only the final answer.
+**Description:** Must chain registered use cases in order, each step's answer becoming the next step's context, judging only the final answer.
+
+**Acceptance criteria:**
 
 - [x] Each step's answer is passed to the next as context
 - [x] The judge scores the final answer once
@@ -288,7 +305,9 @@ Must chain registered use cases in order, each step's answer becoming the next s
 
 **Priority:** Critical · **Status:** Partial · **Area:** runtimes
 
-Must accept an agent request without waiting for the agent, run it in the background, and let the caller collect the answer.
+**Description:** Must accept an agent request without waiting for the agent, run it in the background, and let the caller collect the answer.
+
+**Acceptance criteria:**
 
 - [x] Agent and pipeline requests return `202` with a `requestId` once the router has checked them, without waiting for the agent
 - [x] They run in a Step Functions workflow
@@ -301,7 +320,9 @@ Must accept an agent request without waiting for the agent, run it in the backgr
 
 **Priority:** High · **Status:** Done · **Area:** runtimes
 
-Must record a failed agent request as failed and tell the caller.
+**Description:** Must record a failed agent request as failed and tell the caller.
+
+**Acceptance criteria:**
 
 - [x] A failed execution is recorded as `FAILED`
 - [x] The caller sees the failure by polling or push
@@ -313,7 +334,9 @@ Must record a failed agent request as failed and tell the caller.
 
 **Priority:** Medium · **Status:** Done · **Area:** runtimes
 
-Must push delayed answers and streamed text to the signed-in caller's own live connection.
+**Description:** Must push delayed answers and streamed text to the signed-in caller's own live connection.
+
+**Acceptance criteria:**
 
 - [x] Async results and streamed tokens are pushed to the caller's WebSocket connection
 - [x] A client is told its `connectionId`
@@ -325,7 +348,9 @@ Must push delayed answers and streamed text to the signed-in caller's own live c
 
 **Priority:** Critical · **Status:** Partial · **Area:** knowledge
 
-Must index any supported document uploaded to a use case's folder, with no other step.
+**Description:** Must index any supported document uploaded to a use case's folder, with no other step.
+
+**Acceptance criteria:**
 
 - [x] PDFs are indexed whether digital, scanned or both, read page by page
 - [x] Word (`.docx`), HTML, CSV, text and Markdown are indexed
@@ -341,7 +366,9 @@ Must index any supported document uploaded to a use case's folder, with no other
 
 **Priority:** High · **Status:** Done · **Area:** knowledge
 
-Must replace a document's old passages when it's uploaded again, remove them when it's deleted, and move them when its use case's index changes.
+**Description:** Must replace a document's old passages when it's uploaded again, remove them when it's deleted, and move them when its use case's index changes.
+
+**Acceptance criteria:**
 
 - [x] Uploading a document again replaces its earlier chunks
 - [x] Deleting a document deletes its chunks
@@ -354,7 +381,9 @@ Must replace a document's old passages when it's uploaded again, remove them whe
 
 **Priority:** Critical · **Status:** Done · **Area:** knowledge
 
-Must store and search documents in S3 Vectors, OpenSearch Serverless or a Bedrock Knowledge Base, chosen by configuration.
+**Description:** Must store and search documents in S3 Vectors, OpenSearch Serverless or a Bedrock Knowledge Base, chosen by configuration.
+
+**Acceptance criteria:**
 
 - [x] S3 Vectors is the default; OpenSearch Serverless and Bedrock Knowledge Bases can be chosen
 - [x] Titan Text Embeddings v1 and v2 and Cohere Embed v3 work with every backend and the semantic cache
@@ -367,7 +396,9 @@ Must store and search documents in S3 Vectors, OpenSearch Serverless or a Bedroc
 
 **Priority:** Medium · **Status:** Done · **Area:** knowledge
 
-Must let each use case use any vector store the deployment created.
+**Description:** Must let each use case use any vector store the deployment created.
+
+**Acceptance criteria:**
 
 - [x] A use case can choose any backend the deployment created ([per-use-case backends](configuration.md#per-use-case-backends))
 - [x] OpenSearch Serverless stays deployment-wide
@@ -378,7 +409,9 @@ Must let each use case use any vector store the deployment created.
 
 **Priority:** High · **Status:** Done · **Area:** runtimes
 
-Must answer a question from a stored answer when it means the same as one already asked of the same use case.
+**Description:** Must answer a question from a stored answer when it means the same as one already asked of the same use case.
+
+**Acceptance criteria:**
 
 - [x] Matches at `similarityThreshold` (default 0.92), within one use case
 - [x] The cache and session rules in the [platform rules](architecture/platform-rules.md#rules) hold
@@ -389,7 +422,9 @@ Must answer a question from a stored answer when it means the same as one alread
 
 **Priority:** High · **Status:** Done · **Area:** runtimes
 
-Must keep each conversation so follow-up questions have context, and give agents a memory of each user across conversations.
+**Description:** Must keep each conversation so follow-up questions have context, and give agents a memory of each user across conversations.
+
+**Acceptance criteria:**
 
 - [x] Earlier turns are used with each follow-up
 - [x] Strands agents remember each user's preferences across sessions (AgentCore Memory)
@@ -401,7 +436,9 @@ Must keep each conversation so follow-up questions have context, and give agents
 
 **Priority:** Critical · **Status:** Partial · **Area:** quality
 
-Must score each answer before it's returned, using a separate, cheaper model, for use cases that have the judge on.
+**Description:** Must score each answer before it's returned, using a separate, cheaper model, for use cases that have the judge on.
+
+**Acceptance criteria:**
 
 - [x] Answers are scored 1–5 before they're returned
 - [x] When the judge and human review are both on, an answer is released only after the judge passes it, and an escalated one is never streamed
@@ -417,7 +454,9 @@ Must score each answer before it's returned, using a separate, cheaper model, fo
 
 **Priority:** Medium · **Status:** Done · **Area:** quality
 
-Must, when the judge checks against a Knowledge Base, use only the use case's own documents.
+**Description:** Must, when the judge checks against a Knowledge Base, use only the use case's own documents.
+
+**Acceptance criteria:**
 
 - [x] Grounding against a Knowledge Base is filtered to the use case's documents ([judge grounding](configuration.md#judge-grounding-source))
 
@@ -427,7 +466,9 @@ Must, when the judge checks against a Knowledge Base, use only the use case's ow
 
 **Priority:** Critical · **Status:** Partial · **Area:** quality
 
-Must send a low-scoring answer to a reviewer, wait for their decision, and use an approved correction to improve later answers.
+**Description:** Must send a low-scoring answer to a reviewer, wait for their decision, and use an approved correction to improve later answers.
+
+**Acceptance criteria:**
 
 - [x] An answer scored below the use case's threshold goes to review
 - [x] The workflow waits up to `hitlTimeoutHours` (default 24) without holding a Lambda
@@ -442,7 +483,9 @@ Must send a low-scoring answer to a reviewer, wait for their decision, and use a
 
 **Priority:** High · **Status:** Done · **Area:** quality
 
-Must tell reviewers about each answer waiting for them, and tell subscribed users the outcome.
+**Description:** Must tell reviewers about each answer waiting for them, and tell subscribed users the outcome.
+
+**Acceptance criteria:**
 
 - [x] Reviewers are emailed about each escalation
 - [x] Outcomes are sent to subscribed users
@@ -453,7 +496,9 @@ Must tell reviewers about each answer waiting for them, and tell subscribed user
 
 **Priority:** Critical · **Status:** Partial · **Area:** security
 
-Must apply the same content safety rules to every question and answer.
+**Description:** Must apply the same content safety rules to every question and answer.
+
+**Acceptance criteria:**
 
 - [x] A Bedrock Guardrail checks every question and answer: denied topics, PII, competitor names and prompt attacks
 - [x] A blocked request gets a refusal, not an answer
@@ -467,7 +512,9 @@ Must apply the same content safety rules to every question and answer.
 
 **Priority:** Medium · **Status:** Done · **Area:** security
 
-Must check a request before any model is called, and turn away unsuitable ones.
+**Description:** Must check a request before any model is called, and turn away unsuitable ones.
+
+**Acceptance criteria:**
 
 - [x] PII and language are detected with Comprehend
 - [x] A request that fails is refused before any model call
@@ -480,7 +527,9 @@ Must check a request before any model is called, and turn away unsuitable ones.
 
 **Priority:** High · **Status:** Partial · **Area:** runtimes
 
-Must enforce daily limits on AI model use, overall, per user and per use case, checking them before any model is called.
+**Description:** Must enforce daily limits on AI model use, overall, per user and per use case, checking them before any model is called.
+
+**Acceptance criteria:**
 
 - [x] Global, per-user and per-use-case daily token budgets are checked before any model call
 - [x] An exhausted budget returns `429`
@@ -498,7 +547,9 @@ Must enforce daily limits on AI model use, overall, per user and per use case, c
 
 **Priority:** High · **Status:** Partial · **Area:** runtimes
 
-Must switch any model the platform calls to its backup after repeated failures, switch back once it recovers, and retry a failed call on the backup.
+**Description:** Must switch any model the platform calls to its backup after repeated failures, switch back once it recovers, and retry a failed call on the backup.
+
+**Acceptance criteria:**
 
 - [x] A use case's own model, the deployment's model and the judge's model all fail over
 - [x] After `modelFailoverThreshold` failures in 15 minutes, the fallback is called first
@@ -512,7 +563,9 @@ Must switch any model the platform calls to its backup after repeated failures, 
 
 **Priority:** Medium · **Status:** Done · **Area:** runtimes
 
-Must let a use case use a versioned, managed prompt, and let a new version be tested before it goes live.
+**Description:** Must let a use case use a versioned, managed prompt, and let a new version be tested before it goes live.
+
+**Acceptance criteria:**
 
 - [x] A use case can use a Bedrock Prompt Management prompt version
 - [x] It falls back to its inline prompt
@@ -524,7 +577,9 @@ Must let a use case use a versioned, managed prompt, and let a new version be te
 
 **Priority:** Low · **Status:** Done · **Area:** runtimes
 
-Must let a deployment define up to three prompt routers in its configuration, and let administrators choose one as the model of a `simple-rag` use case, for the models AWS supports.
+**Description:** Must let a deployment define up to three prompt routers in its configuration, and let administrators choose one as the model of a `simple-rag` use case, for the models AWS supports.
+
+**Acceptance criteria:**
 
 - [x] Up to three named routers in the configuration (`promptRouters`), each created from two models of the same provider or given by ARN; none is used unless a use case chooses it ([guide](guides/intelligent-prompt-routing.md))
 - [x] Use cases save the router's name, not its ARN; a router ARN as a model is refused
@@ -544,7 +599,9 @@ Must let a deployment define up to three prompt routers in its configuration, an
 
 **Priority:** High · **Status:** Partial · **Area:** quality
 
-Must score each use case every night against its own golden dataset, through its own retrieval, prompt and model, and alarm when the scores drop.
+**Description:** Must score each use case every night against its own golden dataset, through its own retrieval, prompt and model, and alarm when the scores drop.
+
+**Acceptance criteria:**
 
 - [x] Each night, every active simple-rag use case with a dataset is asked its questions, with the settings and models a request would get
 - [x] What it retrieves and answers is scored with RAGAS-style metrics; a score below its threshold or a failed run alarms
@@ -565,7 +622,9 @@ Must score each use case every night against its own golden dataset, through its
 
 **Priority:** Medium · **Status:** Done · **Area:** runtimes
 
-Must return the first answer when the same user repeats a request, rather than answering it again.
+**Description:** Must return the first answer when the same user repeats a request, rather than answering it again.
+
+**Acceptance criteria:**
 
 - [x] The same user repeating an `X-Idempotency-Key` within 5 minutes gets the first response
 - [x] Requests with the same key sent at the same time are processed once, including async requests, and the header works in upper or lower case
@@ -576,7 +635,9 @@ Must return the first answer when the same user repeats a request, rather than a
 
 **Priority:** Critical · **Status:** Done · **Area:** security
 
-Must keep a record of every request.
+**Description:** Must keep a record of every request.
+
+**Acceptance criteria:**
 
 - [x] Each record holds the user, use case, question, answer, sources, tokens, judge score, and guardrail and cache outcome
 - [x] Records expire after 90 days
@@ -587,7 +648,9 @@ Must keep a record of every request.
 
 **Priority:** High · **Status:** Done · **Area:** security
 
-Must remove personal details from questions and answers before they're written to the audit log, when switched on.
+**Description:** Must remove personal details from questions and answers before they're written to the audit log, when switched on.
+
+**Acceptance criteria:**
 
 - [x] With `enablePiiScrubbing`, PII is removed before the audit write
 - [x] Text of any length is checked in full. If that fails, the raw text is never stored
@@ -598,7 +661,9 @@ Must remove personal details from questions and answers before they're written t
 
 **Priority:** High · **Status:** Partial · **Area:** security
 
-Must delete everything kept about a user's session when they ask.
+**Description:** Must delete everything kept about a user's session when they ask.
+
+**Acceptance criteria:**
 
 - [x] `DELETE /sessions/{sessionId}` deletes the conversation turns and AgentCore Memory
 - [x] Every log group the deployment makes, and every old version of a file in its buckets, has a retention period
@@ -611,7 +676,9 @@ Must delete everything kept about a user's session when they ask.
 
 **Priority:** Critical · **Status:** Done · **Area:** security
 
-Must check who every caller is, with the sign-in method the deployment chose.
+**Description:** Must check who every caller is, with the sign-in method the deployment chose.
+
+**Acceptance criteria:**
 
 - [x] Cognito with MFA, any OIDC issuer, IAM SigV4 and API keys are supported
 - [x] No route accepts anonymous calls
@@ -622,7 +689,9 @@ Must check who every caller is, with the sign-in method the deployment chose.
 
 **Priority:** Critical · **Status:** Partial · **Area:** infra
 
-Must deploy either as a public Regional API or privately inside the organisation's network, always behind a web firewall.
+**Description:** Must deploy either as a public Regional API or privately inside the organisation's network, always behind a web firewall.
+
+**Acceptance criteria:**
 
 - [x] Regional, `private` and `private-alb-waf` modes deploy
 - [x] AWS WAF is in front in every mode
@@ -635,7 +704,9 @@ Must deploy either as a public Regional API or privately inside the organisation
 
 **Priority:** High · **Status:** Done · **Area:** infra
 
-Must start every resource and stack name with the deployment's chosen name.
+**Description:** Must start every resource and stack name with the deployment's chosen name.
+
+**Acceptance criteria:**
 
 - [x] Every resource and stack name starts with `appName`
 
@@ -645,7 +716,9 @@ Must start every resource and stack name with the deployment's chosen name.
 
 **Priority:** Medium · **Status:** Done · **Area:** frontends
 
-Must provide one working example use case for each runtime.
+**Description:** Must provide one working example use case for each runtime.
+
+**Acceptance criteria:**
 
 - [x] One example per runtime, through the API or the optional UseCases stack ([examples](examples/README.md))
 
@@ -655,7 +728,9 @@ Must provide one working example use case for each runtime.
 
 **Priority:** Low · **Status:** Done · **Area:** frontends
 
-Must provide example chat and reviewer apps that show how to call the API.
+**Description:** Must provide example chat and reviewer apps that show how to call the API.
+
+**Acceptance criteria:**
 
 - [x] A chat UI and an admin console ([example frontends](guides/example-frontends.md))
 - [x] They show sign-in, polling and WebSocket handling
@@ -666,7 +741,9 @@ Must provide example chat and reviewer apps that show how to call the API.
 
 **Priority:** Low · **Status:** Done · **Area:** frontends
 
-Must provide Claude Code skills for the common extension tasks.
+**Description:** Must provide Claude Code skills for the common extension tasks.
+
+**Acceptance criteria:**
 
 - [x] Skills for tasks such as adding a use case, a Lambda or a runtime ([skills](../README.md#-claude-code-skills))
 
@@ -676,7 +753,9 @@ Must provide Claude Code skills for the common extension tasks.
 
 **Priority:** Critical · **Status:** Done · **Area:** security
 
-Must let only reviewers decide reviews and only administrators change use cases, whichever sign-in method is used.
+**Description:** Must let only reviewers decide reviews and only administrators change use cases, whichever sign-in method is used.
+
+**Acceptance criteria:**
 
 - [x] Callers' groups are read the same way in every auth mode
 - [x] `adminGroups` is checked on the registry and `reviewerGroups` on the review API
@@ -691,7 +770,9 @@ Must let only reviewers decide reviews and only administrators change use cases,
 
 **Priority:** High · **Status:** Partial · **Area:** observability
 
-Must warn operators well before a model the platform uses is retired.
+**Description:** Must warn operators well before a model the platform uses is retired.
+
+**Acceptance criteria:**
 
 - [x] A daily check looks up every model in use (the model settings and each use case's model and fallback, through inference profiles and prompt routers) in Bedrock's lifecycle API
 - [x] It emails the alert topic when a model turns Legacy, at set points before its end of life, daily in the last week, and daily for a model it can't find
@@ -706,7 +787,9 @@ Must warn operators well before a model the platform uses is retired.
 
 **Priority:** High · **Status:** Done · **Area:** infra
 
-Must build the agent container and roll it out as part of the normal deploy.
+**Description:** Must build the agent container and roll it out as part of the normal deploy.
+
+**Acceptance criteria:**
 
 - [x] `cdk deploy` builds the Strands image (ARM64) as a CDK asset
 - [x] Images are tagged by content in the bootstrap repository, whose tags are immutable
@@ -718,7 +801,9 @@ Must build the agent container and roll it out as part of the normal deploy.
 
 **Priority:** High · **Status:** Done · **Area:** security
 
-Must delete a session's long-term memories along with its conversation.
+**Description:** Must delete a session's long-term memories along with its conversation.
+
+**Acceptance criteria:**
 
 - [x] `DELETE /sessions/{sessionId}` deletes the caller's AgentCore Memory events in the session and every memory extracted from them
 - [x] Nobody else's memories are touched, even when one user's ID is the start of another's
@@ -730,7 +815,9 @@ Must delete a session's long-term memories along with its conversation.
 
 **Priority:** High · **Status:** Done · **Area:** infra
 
-Must create only the network resources the deployment's settings use, and let a deployment run without a VPC when it needs no private network.
+**Description:** Must create only the network resources the deployment's settings use, and let a deployment run without a VPC when it needs no private network.
+
+**Acceptance criteria:**
 
 - [x] VPC interface endpoints are created only when used
 - [x] `serviceNetwork: "public"`, the default, runs the Lambdas outside any VPC
@@ -741,7 +828,9 @@ Must create only the network resources the deployment's settings use, and let a 
 
 **Priority:** High · **Status:** Done · **Area:** runtimes
 
-Must run agents defined entirely by settings (model, instructions, documents and tools), with no code of their own.
+**Description:** Must run agents defined entirely by settings (model, instructions, documents and tools), with no code of their own.
+
+**Acceptance criteria:**
 
 - [x] One AgentCore Harness per deployment, with each use case's settings passed on every call
 - [x] An adapter in agent-dispatcher runs the document search tool and returns the passages
@@ -759,7 +848,9 @@ Must run agents defined entirely by settings (model, instructions, documents and
 
 **Priority:** High · **Status:** Not started · **Area:** ci
 
-Must run the verification gate on every pull request.
+**Description:** Must run the verification gate on every pull request.
+
+**Acceptance criteria:**
 
 - [ ] CI runs the gate on GitHub's runners for every pull request, as the [maintainer guide](guides/maintaining.md#cicd-pipeline) describes
 
@@ -769,7 +860,9 @@ Must run the verification gate on every pull request.
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must limit how fast clients can open live connections and send messages.
+**Description:** Must limit how fast clients can open live connections and send messages.
+
+**Acceptance criteria:**
 
 - [ ] WebSocket rate and burst limits from new config fields, with conservative defaults
 
@@ -779,7 +872,9 @@ Must limit how fast clients can open live connections and send messages.
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must limit how many requests each user can make per minute.
+**Description:** Must limit how many requests each user can make per minute.
+
+**Acceptance criteria:**
 
 - [ ] A WAF rate-based rule keyed on the token's `sub` claim
 
@@ -789,7 +884,9 @@ Must limit how many requests each user can make per minute.
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must give use cases one standard, secure way to use credentials for systems outside AWS.
+**Description:** Must give use cases one standard, secure way to use credentials for systems outside AWS.
+
+**Acceptance criteria:**
 
 - [ ] `get_secret(name)` in `utils.py`, backed by Secrets Manager
 - [ ] A documented convention for using it
@@ -800,7 +897,9 @@ Must give use cases one standard, secure way to use credentials for systems outs
 
 **Priority:** Medium · **Status:** Not started · **Area:** quality
 
-Must score a candidate model against the golden dataset before it replaces the live one.
+**Description:** Must score a candidate model against the golden dataset before it replaces the live one.
+
+**Acceptance criteria:**
 
 - [ ] An optional `evaluationModelId` is scored alongside the live model
 
@@ -810,7 +909,9 @@ Must score a candidate model against the golden dataset before it replaces the l
 
 **Priority:** Medium · **Status:** Not started · **Area:** observability
 
-Must show estimated spend in money, and alert at a set amount.
+**Description:** Must show estimated spend in money, and alert at a set amount.
+
+**Acceptance criteria:**
 
 - [ ] A dashboard widget shows estimated spend
 - [ ] An AWS Budgets alarm reads `costAlertThresholdUsd` (the field exists, but nothing reads it)
@@ -821,7 +922,9 @@ Must show estimated spend in money, and alert at a set amount.
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must let each use case name its own reviewers, so only they see and decide its reviews, with no bypass for administrators.
+**Description:** Must let each use case name its own reviewers, so only they see and decide its reviews, with no bypass for administrators.
+
+**Acceptance criteria:**
 
 - [ ] A `reviewerGroups` field on the use case, checked on `GET /hitl` and on `GET` and `PUT /hitl/{reviewId}`
 - [ ] `GET /hitl` lists only the reviews the caller may see
@@ -835,7 +938,9 @@ Must let each use case name its own reviewers, so only they see and decide its r
 
 **Priority:** Medium · **Status:** Not started · **Area:** knowledge
 
-Must find passages by exact terms as well as by meaning, and rank them before they reach the model.
+**Description:** Must find passages by exact terms as well as by meaning, and rank them before they reach the model.
+
+**Acceptance criteria:**
 
 - [ ] Keyword (BM25) search alongside vector search
 - [ ] Results reranked with Bedrock Rerank
@@ -846,13 +951,15 @@ Must find passages by exact terms as well as by meaning, and rank them before th
 
 **Status:** Merged · **Area:** infra
 
-Merged into NFR-8. It was a gap in what NFR-8 already promised.
+**Description:** Merged into NFR-8. It was a gap in what NFR-8 already promised.
 
 ### FR-51 Per-use-case chunk settings
 
 **Priority:** Low · **Status:** Not started · **Area:** knowledge
 
-Must let each use case set its own passage size and overlap.
+**Description:** Must let each use case set its own passage size and overlap.
+
+**Acceptance criteria:**
 
 - [ ] `chunkSize` and `chunkOverlap` on the use case, validated by the registry and used by ingestion
 
@@ -862,7 +969,9 @@ Must let each use case set its own passage size and overlap.
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must let different use cases use different content safety rules.
+**Description:** Must let different use cases use different content safety rules.
+
+**Acceptance criteria:**
 
 - [ ] More than one guardrail, chosen per use case
 
@@ -872,7 +981,9 @@ Must let different use cases use different content safety rules.
 
 **Priority:** Low · **Status:** Not started · **Area:** security
 
-Must sign users in through identity providers that support only SAML.
+**Description:** Must sign users in through identity providers that support only SAML.
+
+**Acceptance criteria:**
 
 - [ ] SAML federation through the Cognito app client
 
@@ -882,7 +993,9 @@ Must sign users in through identity providers that support only SAML.
 
 **Priority:** Low · **Status:** Not started · **Area:** knowledge
 
-Must be able to create a Knowledge Base on OpenSearch Serverless, not only use an existing one.
+**Description:** Must be able to create a Knowledge Base on OpenSearch Serverless, not only use an existing one.
+
+**Acceptance criteria:**
 
 - [ ] A store setting, with the vector index, a network policy for Bedrock and a data access policy
 
@@ -892,19 +1005,21 @@ Must be able to create a Knowledge Base on OpenSearch Serverless, not only use a
 
 **Status:** Merged · **Area:** runtimes
 
-Merged into NFR-9. It was a gap in what NFR-9 already promised.
+**Description:** Merged into NFR-9. It was a gap in what NFR-9 already promised.
 
 ### FR-56 Structured judge output
 
 **Status:** Merged · **Area:** quality
 
-Merged into FR-15. It was a gap in what FR-15 already promised.
+**Description:** Merged into FR-15. It was a gap in what FR-15 already promised.
 
 ### FR-57 Data residency controls
 
 **Priority:** Medium · **Status:** Partial · **Area:** security
 
-Must keep data and AI processing in the deployment's chosen jurisdiction, and make audit and knowledge records tamper-proof.
+**Description:** Must keep data and AI processing in the deployment's chosen jurisdiction, and make audit and knowledge records tamper-proof.
+
+**Acceptance criteria:**
 
 - [x] Inference stays in EU Regions ([ADR-017])
 - [ ] The single-Region constraint is documented
@@ -916,7 +1031,9 @@ Must keep data and AI processing in the deployment's chosen jurisdiction, and ma
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must encrypt every store with the organisation's own key when one is configured.
+**Description:** Must encrypt every store with the organisation's own key when one is configured.
+
+**Acceptance criteria:**
 
 - [ ] A `kmsKeyArn` option, applied to every store
 
@@ -926,7 +1043,9 @@ Must encrypt every store with the organisation's own key when one is configured.
 
 **Priority:** High · **Status:** Partial · **Area:** runtimes
 
-Must tell the person who asked a reviewed question the outcome, wherever they're waiting for it.
+**Description:** Must tell the person who asked a reviewed question the outcome, wherever they're waiting for it.
+
+**Acceptance criteria:**
 
 - [x] The outcome is shown in their conversation (FR-118)
 - [ ] `GET /query/{requestId}` returns the decision
@@ -940,7 +1059,9 @@ Must tell the person who asked a reviewed question the outcome, wherever they're
 
 **Priority:** Medium · **Status:** Not started · **Area:** observability
 
-Must define service level targets, alarm on them, and explain what each alarm means.
+**Description:** Must define service level targets, alarm on them, and explain what each alarm means.
+
+**Acceptance criteria:**
 
 - [ ] Service level objectives and indicators defined, separately for internal and external audiences
 - [ ] An alarm on each, with what it means documented
@@ -951,7 +1072,9 @@ Must define service level targets, alarm on them, and explain what each alarm me
 
 **Priority:** Medium · **Status:** Not started · **Area:** observability
 
-Must test the full question path every few minutes, whether or not anyone is using it.
+**Description:** Must test the full question path every few minutes, whether or not anyone is using it.
+
+**Acceptance criteria:**
 
 - [ ] A CloudWatch Synthetics canary on `POST /query` every 5 minutes, against a `canary` use case
 
@@ -961,7 +1084,9 @@ Must test the full question path every few minutes, whether or not anyone is usi
 
 **Priority:** Medium · **Status:** Not started · **Area:** observability
 
-Must notify reviewers in the tools they work in.
+**Description:** Must notify reviewers in the tools they work in.
+
+**Acceptance criteria:**
 
 - [ ] Notifications to Slack, Teams, or ServiceNow and Jira
 
@@ -971,7 +1096,9 @@ Must notify reviewers in the tools they work in.
 
 **Priority:** Medium · **Status:** Not started · **Area:** ci
 
-Must block a prompt change that lowers golden-dataset scores beyond a set threshold.
+**Description:** Must block a prompt change that lowers golden-dataset scores beyond a set threshold.
+
+**Acceptance criteria:**
 
 - [ ] CI (FR-42) runs the `/test-prompt` check and fails below the threshold
 
@@ -981,7 +1108,9 @@ Must block a prompt change that lowers golden-dataset scores beyond a set thresh
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must keep audit records for as long as a regulated deployment requires.
+**Description:** Must keep audit records for as long as a regulated deployment requires.
+
+**Acceptance criteria:**
 
 - [ ] Audit records exported to S3 through DynamoDB Streams
 
@@ -991,7 +1120,9 @@ Must keep audit records for as long as a regulated deployment requires.
 
 **Priority:** Low · **Status:** Not started · **Area:** infra
 
-Must send a new version of the runtime router a share of traffic first, and roll back automatically on errors.
+**Description:** Must send a new version of the runtime router a share of traffic first, and roll back automatically on errors.
+
+**Acceptance criteria:**
 
 - [ ] A `live` alias on the router, with API Gateway pointing at it
 - [ ] CodeDeploy shifts traffic and rolls back on the router's alarms
@@ -1002,7 +1133,9 @@ Must send a new version of the runtime router a share of traffic first, and roll
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must keep failed agent requests so they can be inspected and replayed.
+**Description:** Must keep failed agent requests so they can be inspected and replayed.
+
+**Acceptance criteria:**
 
 - [ ] A dead-letter queue holds each failed request
 
@@ -1012,7 +1145,9 @@ Must keep failed agent requests so they can be inspected and replayed.
 
 **Priority:** Low · **Status:** Not started · **Area:** observability
 
-Must show each agent run's tool calls, with their error rate and speed.
+**Description:** Must show each agent run's tool calls, with their error rate and speed.
+
+**Acceptance criteria:**
 
 - [ ] Dashboard widgets for tool calls per execution, their error rate and latency
 
@@ -1022,7 +1157,9 @@ Must show each agent run's tool calls, with their error rate and speed.
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must provide more than one example agent.
+**Description:** Must provide more than one example agent.
+
+**Acceptance criteria:**
 
 - [ ] Example agent Lambdas besides `research-assistant`
 
@@ -1032,7 +1169,9 @@ Must provide more than one example agent.
 
 **Priority:** Low · **Status:** Not started · **Area:** knowledge
 
-Must extract the content of tables, diagrams and scans before documents are indexed.
+**Description:** Must extract the content of tables, diagrams and scans before documents are indexed.
+
+**Acceptance criteria:**
 
 - [ ] An optional upstream Lambda using Bedrock Data Automation
 
@@ -1042,7 +1181,9 @@ Must extract the content of tables, diagrams and scans before documents are inde
 
 **Priority:** Low · **Status:** Not started · **Area:** quality
 
-Must record which passages support each factual claim in an answer.
+**Description:** Must record which passages support each factual claim in an answer.
+
+**Acceptance criteria:**
 
 - [ ] The source passages of each claim are recorded with the answer
 
@@ -1052,7 +1193,9 @@ Must record which passages support each factual claim in an answer.
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must stream an agent's answer as it's written.
+**Description:** Must stream an agent's answer as it's written.
+
+**Acceptance criteria:**
 
 - [ ] Strands answers streamed, once real usage settles which tokens a client wants
 
@@ -1062,7 +1205,9 @@ Must stream an agent's answer as it's written.
 
 **Priority:** Low · **Status:** Partial · **Area:** infra
 
-Must keep answering when the deployment's Region is unavailable.
+**Description:** Must keep answering when the deployment's Region is unavailable.
+
+**Acceptance criteria:**
 
 - [x] Model calls route across EU Regions ([ADR-017])
 - [ ] DynamoDB global tables, S3 replication and a vector store in a second Region
@@ -1074,7 +1219,9 @@ Must keep answering when the deployment's Region is unavailable.
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must let an agent load procedures when it needs them, instead of carrying them in its prompt.
+**Description:** Must let an agent load procedures when it needs them, instead of carrying them in its prompt.
+
+**Acceptance criteria:**
 
 - [ ] The Strands `AgentSkills` plugin, skills shipped in the image, and a `skills` registry field
 
@@ -1084,7 +1231,9 @@ Must let an agent load procedures when it needs them, instead of carrying them i
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must run agents written in frameworks other than Strands.
+**Description:** Must run agents written in frameworks other than Strands.
+
+**Acceptance criteria:**
 
 - [ ] A `langgraph` runtime on AgentCore Runtime, with an ADR
 
@@ -1094,7 +1243,9 @@ Must run agents written in frameworks other than Strands.
 
 **Priority:** Medium · **Status:** Not started · **Area:** infra
 
-Must let a deployment run with no route to the internet.
+**Description:** Must let a deployment run with no route to the internet.
+
+**Acceptance criteria:**
 
 - [ ] An option, off by default, that creates an endpoint for every service the settings use (AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, the Knowledge Base APIs and Prompt Management, and ECR for the managed-agent harness, which pulls its image from a private repository at the start of each session)
 - [ ] Endpoint availability checked for each service in the deployment Regions
@@ -1105,7 +1256,9 @@ Must let a deployment run with no route to the internet.
 
 **Priority:** High · **Status:** Not started · **Area:** infra
 
-Must show by test that the platform meets its speed and scale targets, and find what limits it first.
+**Description:** Must show by test that the platform meets its speed and scale targets, and find what limits it first.
+
+**Acceptance criteria:**
 
 - [ ] A repeatable load test against a dev deployment with 200 use cases registered
 - [ ] The results are recorded in the [design envelope](design-envelope.md), against NFR-6 and NFR-7
@@ -1117,7 +1270,9 @@ Must show by test that the platform meets its speed and scale targets, and find 
 
 **Priority:** Low · **Status:** Not started · **Area:** infra
 
-Must document and rehearse how to bring the service back after data loss or a bad change.
+**Description:** Must document and rehearse how to bring the service back after data loss or a bad change.
+
+**Acceptance criteria:**
 
 - [ ] A runbook: DynamoDB tables from point-in-time recovery, S3 buckets from earlier versions, vector indexes by re-ingesting
 - [ ] Rehearsed on a deployment
@@ -1128,7 +1283,9 @@ Must document and rehearse how to bring the service back after data loss or a ba
 
 **Priority:** Medium · **Status:** Partial · **Area:** runtimes
 
-Must keep cache lookups fast and cheap however many answers are cached.
+**Description:** Must keep cache lookups fast and cheap however many answers are cached.
+
+**Acceptance criteria:**
 
 - [x] The cache is searched by use case, not a full scan, and lookups that skip entries are counted
 - [ ] Cache lookups go through a vector index (S3 Vectors or OpenSearch Serverless)
@@ -1139,7 +1296,9 @@ Must keep cache lookups fast and cheap however many answers are cached.
 
 **Priority:** Medium · **Status:** Not started · **Area:** knowledge
 
-Must let a deployer add a vector store by implementing one documented interface.
+**Description:** Must let a deployer add a vector store by implementing one documented interface.
+
+**Acceptance criteria:**
 
 - [ ] A written contract for the `VectorStore` interface
 - [ ] A wiring checklist, a guide and an `/add-vector-store` skill
@@ -1152,7 +1311,9 @@ Must let a deployer add a vector store by implementing one documented interface.
 
 **Priority:** Low · **Status:** Not started · **Area:** knowledge
 
-Must support, test and document a Bedrock Knowledge Base on another vector store.
+**Description:** Must support, test and document a Bedrock Knowledge Base on another vector store.
+
+**Acceptance criteria:**
 
 - [ ] One tested on Aurora PostgreSQL with pgvector
 - [ ] Retrieval still filters each use case to its own documents
@@ -1164,7 +1325,9 @@ Must support, test and document a Bedrock Knowledge Base on another vector store
 
 **Priority:** Medium · **Status:** Not started · **Area:** runtimes
 
-Must accept an image with a question, check it before any model call, and pass it to runtimes that can use it.
+**Description:** Must accept an image with a question, check it before any model call, and pass it to runtimes that can use it.
+
+**Acceptance criteria:**
 
 - [ ] An image field on `POST /query`, with size limits and validation
 - [ ] Passed through the router, pre-validation and the runtimes
@@ -1177,13 +1340,15 @@ Must accept an image with a question, check it before any model call, and pass i
 
 **Status:** Merged · **Area:** knowledge
 
-Merged into FR-9. FR-9 already promised to index any PDF.
+**Description:** Merged into FR-9. FR-9 already promised to index any PDF.
 
 ### FR-83 Use case access control
 
 **Priority:** High · **Status:** Done · **Area:** security
 
-Must let administrators limit each use case to the users or groups allowed to use it, on every question, whichever sign-in method is used.
+**Description:** Must let administrators limit each use case to the users or groups allowed to use it, on every question, whichever sign-in method is used.
+
+**Acceptance criteria:**
 
 - [x] Every use case has a required `allowedGroups` (`["*"]` opens it to every signed-in caller)
 - [x] The router checks it before pre-validation and the cache, and on every step of a pipeline
@@ -1196,7 +1361,9 @@ Must let administrators limit each use case to the users or groups allowed to us
 
 **Priority:** Medium · **Status:** Not started · **Area:** quality
 
-Must let a user rate an answer, and report the ratings per use case.
+**Description:** Must let a user rate an answer, and report the ratings per use case.
+
+**Acceptance criteria:**
 
 - [ ] A feedback endpoint (for example `POST /query/{requestId}/feedback`): helpful or not, with an optional comment
 - [ ] The rating is stored with the request's audit record
@@ -1208,7 +1375,9 @@ Must let a user rate an answer, and report the ratings per use case.
 
 **Priority:** Medium · **Status:** Not started · **Area:** infra
 
-Must give every release a documented way to upgrade from the previous one.
+**Description:** Must give every release a documented way to upgrade from the previous one.
+
+**Acceptance criteria:**
 
 - [ ] Each release has deployer notes: what changed, config changes, steps before or after deploying, and any data affected
 - [ ] Breaking changes are flagged with the conventional-commit `!`
@@ -1220,7 +1389,9 @@ Must give every release a documented way to upgrade from the previous one.
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must let a user get a copy of the data held about them.
+**Description:** Must let a user get a copy of the data held about them.
+
+**Acceptance criteria:**
 
 - [ ] An endpoint or operator script collecting their conversation turns, audit records, reviews and AgentCore Memory
 
@@ -1230,7 +1401,9 @@ Must let a user get a copy of the data held about them.
 
 **Priority:** Medium · **Status:** Not started · **Area:** observability
 
-Must report each use case's estimated cost per day and per month.
+**Description:** Must report each use case's estimated cost per day and per month.
+
+**Acceptance criteria:**
 
 - [ ] A dashboard or scheduled export built from the audit records' token counts
 - [ ] Configurable model prices
@@ -1242,7 +1415,9 @@ Must report each use case's estimated cost per day and per month.
 
 **Priority:** High · **Status:** Partial · **Area:** infra
 
-Must make every capacity limit the platform sets configurable, and document the AWS quotas a deployment needs for its expected load.
+**Description:** Must make every capacity limit the platform sets configurable, and document the AWS quotas a deployment needs for its expected load.
+
+**Acceptance criteria:**
 
 - [ ] Config fields for the REST stage throttle, the API-key usage plan and the WAF per-IP limit, with documented defaults
 - [ ] A trusted backend can be exempted or limited separately
@@ -1256,7 +1431,9 @@ Must make every capacity limit the platform sets configurable, and document the 
 
 **Priority:** Medium · **Status:** Not started · **Area:** runtimes
 
-Must limit each use case's requests per minute, separately from each user's.
+**Description:** Must limit each use case's requests per minute, separately from each user's.
+
+**Acceptance criteria:**
 
 - [ ] A per-minute counter per use case, checked by the router with the budgets
 - [ ] Set on the use case
@@ -1268,7 +1445,9 @@ Must limit each use case's requests per minute, separately from each user's.
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must let each use case say who it's for and how sensitive its data is, refuse settings that contradict them, and enforce the controls they need.
+**Description:** Must let each use case say who it's for and how sensitive its data is, refuse settings that contradict them, and enforce the controls they need.
+
+**Acceptance criteria:**
 
 - [ ] Registry fields for audience (`internal`, `external`) and data class (`general`, `personal`, `special-category`), defaulting to `internal` and `general`
 - [ ] A registration whose settings contradict them is refused
@@ -1280,7 +1459,9 @@ Must let each use case say who it's for and how sensitive its data is, refuse se
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must let a deployment trust more than one identity provider, and let each use case name the ones it accepts.
+**Description:** Must let a deployment trust more than one identity provider, and let each use case name the ones it accepts.
+
+**Acceptance criteria:**
 
 - [ ] A list of trusted token issuers, each with its audience and JWKS, checked by the authorizer
 - [ ] An accepted-issuers field on each use case, checked by the router
@@ -1292,7 +1473,9 @@ Must let a deployment trust more than one identity provider, and let each use ca
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must let a use case keep cached answers per user, and refuse a shared cache where answers are personal.
+**Description:** Must let a use case keep cached answers per user, and refuse a shared cache where answers are personal.
+
+**Acceptance criteria:**
 
 - [ ] A cache scope setting: `shared`, `user` or off
 - [ ] Scoped to the user, the user's `sub` is in the key and the lookup filter
@@ -1304,7 +1487,9 @@ Must let a use case keep cached answers per user, and refuse a shared cache wher
 
 **Priority:** High · **Status:** Partial · **Area:** security
 
-Must give an agent's tools a way to act as the signed-in user, so they reach only that user's own records.
+**Description:** Must give an agent's tools a way to act as the signed-in user, so they reach only that user's own records.
+
+**Acceptance criteria:**
 
 - [x] The platform signs a short-lived caller assertion for each agent run, with a KMS key, and sends it to Gateway tools in the `baggage` header ([ADR-025])
 - [x] It reaches tools from both `strands` and `managed-agent` agents
@@ -1321,7 +1506,9 @@ Must give an agent's tools a way to act as the signed-in user, so they reach onl
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must let a deployment accept browser calls only from its own websites, and optionally block automated traffic.
+**Description:** Must let a deployment accept browser calls only from its own websites, and optionally block automated traffic.
+
+**Acceptance criteria:**
 
 - [ ] An allowed-origins config field, defaulting to today's behaviour
 - [ ] An optional AWS WAF Bot Control rule group
@@ -1333,7 +1520,9 @@ Must let a deployment accept browser calls only from its own websites, and optio
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must define, check and document what a deployment needs before it takes highly sensitive data, such as health records.
+**Description:** Must define, check and document what a deployment needs before it takes highly sensitive data, such as health records.
+
+**Acceptance criteria:**
 
 - [ ] Review emails carry no content, only a link to the review
 - [ ] The registry refuses a `special-category` use case without customer-managed keys (FR-58) and audit PII scrubbing ([ADR-022])
@@ -1345,7 +1534,9 @@ Must define, check and document what a deployment needs before it takes highly s
 
 **Priority:** Medium · **Status:** Not started · **Area:** runtimes
 
-Must promise that the API won't change incompatibly within a version, with notice before an old version is removed.
+**Description:** Must promise that the API won't change incompatibly within a version, with notice before an old version is removed.
+
+**Acceptance criteria:**
 
 - [ ] A compatibility and deprecation policy in the [API reference](api-reference.md)
 - [ ] An OpenAPI spec (`docs/openapi.yaml`) with schemas for every request and response
@@ -1358,7 +1549,9 @@ Must promise that the API won't change incompatibly within a version, with notic
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must let a platform administrator hand a set of use cases to a team's own administrators.
+**Description:** Must let a platform administrator hand a set of use cases to a team's own administrators.
+
+**Acceptance criteria:**
 
 - [ ] An owning group on each use case
 - [ ] Checked on every registry change and on the use case's document folder
@@ -1369,7 +1562,9 @@ Must let a platform administrator hand a set of use cases to a team's own admini
 
 **Priority:** Medium · **Status:** Not started · **Area:** frontends
 
-Must let each use case tell its users they're talking to an AI, and mark each answer as AI-generated or reviewed by a person.
+**Description:** Must let each use case tell its users they're talking to an AI, and mark each answer as AI-generated or reviewed by a person.
+
+**Acceptance criteria:**
 
 - [ ] A disclosure text on the use case
 - [ ] Each API response says whether its answer is AI-generated or reviewed
@@ -1381,7 +1576,9 @@ Must let each use case tell its users they're talking to an AI, and mark each an
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must delete everything kept about one user, across every use case, when they ask or close their account.
+**Description:** Must delete everything kept about one user, across every use case, when they ask or close their account.
+
+**Acceptance criteria:**
 
 - [ ] An operator endpoint or script keyed on the user's `sub`, reporting what it deleted
 - [ ] It deletes every session's turns and AgentCore Memory, their reviews, their async results and their per-user cache entries (FR-92)
@@ -1397,13 +1594,15 @@ Must delete everything kept about one user, across every use case, when they ask
 
 **Status:** Merged · **Area:** infra
 
-Merged into FR-31. It was a gap in the network mode FR-31 already promised.
+**Description:** Merged into FR-31. It was a gap in the network mode FR-31 already promised.
 
 ### FR-101 Every Lambda and the AgentCore Runtime in the VPC
 
 **Priority:** High · **Status:** Done · **Area:** infra
 
-Must, when the deployment uses a VPC, run every Lambda and the agent runtime inside it, except the sign-in checks.
+**Description:** Must, when the deployment uses a VPC, run every Lambda and the agent runtime inside it, except the sign-in checks.
+
+**Acceptance criteria:**
 
 - [x] With `serviceNetwork: "vpc"`, every Lambda and the AgentCore Runtime run in the private subnets
 - [x] The authorizers stay outside the VPC
@@ -1414,7 +1613,9 @@ Must, when the deployment uses a VPC, run every Lambda and the agent runtime ins
 
 **Priority:** Medium · **Status:** Done · **Area:** infra
 
-Must let a VPC deployment run its agent runtime on the public network while the Lambdas stay in the VPC.
+**Description:** Must let a VPC deployment run its agent runtime on the public network while the Lambdas stay in the VPC.
+
+**Acceptance criteria:**
 
 - [x] `agentcoreInVpc: false` (default `true`) puts the AgentCore Runtime on the public network
 
@@ -1424,7 +1625,9 @@ Must let a VPC deployment run its agent runtime on the public network while the 
 
 **Priority:** Low · **Status:** Not started · **Area:** infra
 
-Must let each use case choose whether its agent runs inside the private network or on the public one.
+**Description:** Must let each use case choose whether its agent runs inside the private network or on the public one.
+
+**Acceptance criteria:**
 
 - [ ] A second AgentCore Runtime, from the same image, on the other network
 - [ ] A registry field choosing between them, used by the agent dispatcher
@@ -1435,7 +1638,9 @@ Must let each use case choose whether its agent runs inside the private network 
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must let a deployment answer, and judge answers, with a model of its own.
+**Description:** Must let a deployment answer, and judge answers, with a model of its own.
+
+**Acceptance criteria:**
 
 - [ ] A Bedrock-hosted model (Custom Model Import or Marketplace) accepted as `bedrockModelId` or `judgeModelId`, with IAM and a check that it supports Converse, tool use and streaming
 - [ ] Later: a model on the deployment's own endpoint (SageMaker, vLLM), through a model provider interface with an ADR, guarded with ApplyGuardrail
@@ -1447,7 +1652,9 @@ Must let a deployment answer, and judge answers, with a model of its own.
 
 **Priority:** Medium · **Status:** Partial · **Area:** quality
 
-Must check a deployed environment end to end, with tests anyone can run.
+**Description:** Must check a deployed environment end to end, with tests anyone can run.
+
+**Acceptance criteria:**
 
 - [x] System tests cover sign-in, every runtime, ingestion including a scanned PDF, a Knowledge Base use case, guardrails, human review, the WebSocket API, conversation ownership, session erasure, the model lifecycle check, the network shape and the examples ([testing guide](guides/testing.md))
 - [ ] A document that fails to ingest
@@ -1460,7 +1667,9 @@ Must check a deployed environment end to end, with tests anyone can run.
 
 **Priority:** High · **Status:** Not started · **Area:** runtimes
 
-Must give each customer organisation its own daily budget, keep per-person budgets working behind a customer's backend, and warn before a budget runs out.
+**Description:** Must give each customer organisation its own daily budget, keep per-person budgets working behind a customer's backend, and warn before a budget runs out.
+
+**Acceptance criteria:**
 
 - [ ] A customer ID for each caller (a token claim, or a registry record for keys and roles) with its own daily counter
 - [ ] Budgets per tier in the circuit-breaker flags, changeable without a deploy
@@ -1473,7 +1682,9 @@ Must give each customer organisation its own daily budget, keep per-person budge
 
 **Priority:** Medium · **Status:** Not started · **Area:** runtimes
 
-Must let each use case set how long its cached answers last, and clear them when its knowledge changes.
+**Description:** Must let each use case set how long its cached answers last, and clear them when its knowledge changes.
+
+**Acceptance criteria:**
 
 - [ ] A registry field overriding `semanticCacheTtlSeconds`, refused above a maximum (for example 30 days)
 - [ ] Ingestion and the feedback loop clear the use case's cached answers when they finish, once per batch
@@ -1485,7 +1696,9 @@ Must let each use case set how long its cached answers last, and clear them when
 
 **Priority:** Low · **Status:** Not started · **Area:** observability
 
-Must let a deployment send its operator alerts to more than one place.
+**Description:** Must let a deployment send its operator alerts to more than one place.
+
+**Acceptance criteria:**
 
 - [ ] Several email addresses
 - [ ] Chat or ticketing tools, such as Slack
@@ -1497,13 +1710,15 @@ Must let a deployment send its operator alerts to more than one place.
 
 **Status:** Merged · **Area:** quality
 
-Merged into FR-17. FR-17 already promised that an approved correction improves the next answer.
+**Description:** Merged into FR-17. FR-17 already promised that an approved correction improves the next answer.
 
 ### FR-110 Removing access at once
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must let an administrator cut off a caller's access immediately, whichever sign-in method is used.
+**Description:** Must let an administrator cut off a caller's access immediately, whichever sign-in method is used.
+
+**Acceptance criteria:**
 
 - [ ] A revocation table keyed on caller ID, checked first by every handler, with a short cache
 - [ ] Access removed until the caller signs in again, or until an administrator lifts it
@@ -1516,7 +1731,9 @@ Must let an administrator cut off a caller's access immediately, whichever sign-
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must identify the end user when a request comes through an organisation's backend, a chat connector or a phone system.
+**Description:** Must identify the end user when a request comes through an organisation's backend, a chat connector or a phone system.
+
+**Acceptance criteria:**
 
 - [ ] Backends and channels are listed in configuration as identity sources, by IAM principal or machine client
 - [ ] A listed source can state the end user's ID, how they were checked and their groups
@@ -1529,7 +1746,9 @@ Must identify the end user when a request comes through an organisation's backen
 
 **Priority:** High · **Status:** Not started · **Area:** security
 
-Must let a use case require a minimum confidence in who the caller is, and refuse anyone identified more weakly.
+**Description:** Must let a use case require a minimum confidence in who the caller is, and refuse anyone identified more weakly.
+
+**Acceptance criteria:**
 
 - [ ] An assurance level on each identity source (FR-91, FR-111)
 - [ ] A minimum on each use case, checked by the router
@@ -1541,7 +1760,9 @@ Must let a use case require a minimum confidence in who the caller is, and refus
 
 **Priority:** Medium · **Status:** Not started · **Area:** runtimes
 
-Must post an agent's answer to the client's own address when it's ready.
+**Description:** Must post an agent's answer to the client's own address when it's ready.
+
+**Acceptance criteria:**
 
 - [ ] A callback URL accepted with a question to an agent or pipeline
 - [ ] Allowed destinations set in configuration
@@ -1553,7 +1774,9 @@ Must post an agent's answer to the client's own address when it's ready.
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must let one deployment accept callers from more than one sign-in method.
+**Description:** Must let one deployment accept callers from more than one sign-in method.
+
+**Acceptance criteria:**
 
 - [ ] The Lambda authorizer trusts a list of OIDC issuers, each with its own audience and groups claim, or a second REST API with another auth mode fronts the same Lambdas
 - [ ] `caller_id()` keeps callers from different issuers apart
@@ -1564,7 +1787,9 @@ Must let one deployment accept callers from more than one sign-in method.
 
 **Priority:** High · **Status:** Done · **Area:** security
 
-Must let each agent use case use only the tools it names.
+**Description:** Must let each agent use case use only the tools it names.
+
+**Acceptance criteria:**
 
 - [x] `allowedTools` on the use case, required for an agent in the shared container; `["*"]` for every tool
 - [x] Tool names are checked against the deployment
@@ -1576,7 +1801,9 @@ Must let each agent use case use only the tools it names.
 
 **Priority:** Medium · **Status:** Not started · **Area:** runtimes
 
-Must let a use case use its own agent container in place of the shared one.
+**Description:** Must let a use case use its own agent container in place of the shared one.
+
+**Acceptance criteria:**
 
 - [ ] An optional registry field holding the AgentCore Runtime's ARN, used by the router, dispatcher and pipeline steps
 - [ ] The platform's roles may invoke only runtimes named with the deployment's `appName`, and the registry refuses others
@@ -1588,7 +1815,9 @@ Must let a use case use its own agent container in place of the shared one.
 
 **Priority:** High · **Status:** Done · **Area:** security
 
-Must make each conversation its own session, owned by whoever started it, and let callers list, reopen and delete their conversations.
+**Description:** Must make each conversation its own session, owned by whoever started it, and let callers list, reopen and delete their conversations.
+
+**Acceptance criteria:**
 
 - [x] A question without a `sessionId` starts a new session
 - [x] Each session records its owner and use case, checked on every question
@@ -1603,7 +1832,9 @@ Must make each conversation its own session, owned by whoever started it, and le
 
 **Priority:** High · **Status:** Done · **Area:** quality
 
-Must show a reviewer's decision to the person who asked, in their conversation.
+**Description:** Must show a reviewer's decision to the person who asked, in their conversation.
+
+**Acceptance criteria:**
 
 - [x] An answer sent for review is kept in the conversation as what the user was told, marked `PENDING`
 - [x] The decision replaces it with the approved answer, or says it couldn't be confirmed, with the reviewer's notes
@@ -1615,7 +1846,9 @@ Must show a reviewer's decision to the person who asked, in their conversation.
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must let a follow-up question be answered from the cache when it means the same as a question already cached.
+**Description:** Must let a follow-up question be answered from the cache when it means the same as a question already cached.
+
+**Acceptance criteria:**
 
 - [ ] A follow-up is rewritten into a standalone question by a small model with the conversation history, then looked up and stored
 - [ ] An option per use case
@@ -1626,7 +1859,9 @@ Must let a follow-up question be answered from the cache when it means the same 
 
 **Priority:** Medium · **Status:** Done · **Area:** security
 
-Must let an administrator permanently delete a deregistered use case and the data kept for it.
+**Description:** Must let an administrator permanently delete a deregistered use case and the data kept for it.
+
+**Acceptance criteria:**
 
 - [x] Deletes its documents, its index (or its own chunks in a shared one), reviewed answers and correction files, golden dataset and evaluation files, cached answers, ingestion records, and conversations with their AgentCore Memory
 - [x] Keeps review decisions, and audit records and evaluation scores until they expire
@@ -1642,7 +1877,9 @@ Must let an administrator permanently delete a deregistered use case and the dat
 
 **Priority:** High · **Status:** Done · **Area:** security
 
-Must let a deployment list the models its use cases may use, and let an operator redirect one model to another without a deploy.
+**Description:** Must let a deployment list the models its use cases may use, and let an operator redirect one model to another without a deploy.
+
+**Acceptance criteria:**
 
 - [x] `allowedModelIds` in the configuration, seeded into AppConfig; unset allows any model
 - [x] The deployment's own models are always allowed, and synth fails if one is missing
@@ -1658,7 +1895,9 @@ Must let a deployment list the models its use cases may use, and let an operator
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must optionally scan uploaded documents for malware before they're indexed.
+**Description:** Must optionally scan uploaded documents for malware before they're indexed.
+
+**Acceptance criteria:**
 
 - [ ] A config field (default off) turns on GuardDuty Malware Protection for S3 on `documents/`
 - [ ] Ingestion skips an infected file and marks it `FAILED` with the reason
@@ -1670,7 +1909,9 @@ Must optionally scan uploaded documents for malware before they're indexed.
 
 **Priority:** Medium · **Status:** Not started · **Area:** infra
 
-Must deploy into a VPC that reaches AWS services through interface endpoints a Landing Zone shares from a central VPC.
+**Description:** Must deploy into a VPC that reaches AWS services through interface endpoints a Landing Zone shares from a central VPC.
+
+**Acceptance criteria:**
 
 - [ ] An option to use the shared endpoints instead of creating the platform's own
 - [ ] The access the Lambdas and the AgentCore Runtime need through them is documented
@@ -1681,7 +1922,9 @@ Must deploy into a VPC that reaches AWS services through interface endpoints a L
 
 **Priority:** Medium · **Status:** Not started · **Area:** infra
 
-Must let clients in other VPCs or on-premises networks call a private API.
+**Description:** Must let clients in other VPCs or on-premises networks call a private API.
+
+**Acceptance criteria:**
 
 - [ ] A setting listing the address ranges, besides the VPC's own, that may reach the execute-api endpoint and the internal ALB
 - [ ] How those clients resolve the private API's name is documented
@@ -1692,7 +1935,9 @@ Must let clients in other VPCs or on-premises networks call a private API.
 
 **Priority:** Low · **Status:** Not started · **Area:** runtimes
 
-Must let a managed agent use a server in `mcpServers` by its name (`mcp:<server>`), as an agent in the shared container can, without a Gateway.
+**Description:** Must let a managed agent use a server in `mcpServers` by its name (`mcp:<server>`), as an agent in the shared container can, without a Gateway.
+
+**Acceptance criteria:**
 
 - [ ] A spike on dev: the harness's remote MCP tool with the server's headers, how its tools are named, and whether the key appears in the harness's traces
 - [ ] agent-dispatcher passes each named server, with its headers read from Secrets Manager, on every request
@@ -1705,7 +1950,9 @@ Must let a managed agent use a server in `mcpServers` by its name (`mcp:<server>
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-Must let an agent ask the user for sensitive details, such as passport, card or bank details, through a form that sends them straight to the tool that needs them, never through the conversation.
+**Description:** Must let an agent ask the user for sensitive details, such as passport, card or bank details, through a form that sends them straight to the tool that needs them, never through the conversation.
+
+**Acceptance criteria:**
 
 - [ ] A tool can ask for named fields, and the agent's answer tells the client to show a form for them instead of a text box
 - [ ] The client sends the form to a separate authenticated route, which passes the values to that tool for the signed-in caller (with the caller assertion, FR-93) and keeps them nowhere in the platform
@@ -1720,7 +1967,9 @@ Must let an agent ask the user for sensitive details, such as passport, card or 
 
 **Priority:** Medium · **Status:** Not started · **Area:** quality
 
-Must let a deployment score its use cases' answers with Bedrock RAG evaluation, instead of the RAGAS-style checks or alongside them.
+**Description:** Must let a deployment score its use cases' answers with Bedrock RAG evaluation, instead of the RAGAS-style checks or alongside them.
+
+**Acceptance criteria:**
 
 - [ ] A trial on dev confirms that the Region and judge model are supported, compares the scores and cost with the RAGAS-style checks, and records the decision in an ADR
 - [ ] `evaluationMode` offers `"ragas"`, `"bedrock"`, `"both"` and `"disabled"`
@@ -1739,7 +1988,9 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 **Priority:** Critical · **Status:** Done · **Area:** security
 
-Must give every component only the access it uses.
+**Description:** Must give every component only the access it uses.
+
+**Acceptance criteria:**
 
 - [x] Each Lambda has its own role with scoped grants
 - [x] Each component can invoke only the Lambdas its code calls. Agents' own Lambdas are named `<appName>-strands-…`, which the registry requires
@@ -1751,7 +2002,9 @@ Must give every component only the access it uses.
 
 **Priority:** Critical · **Status:** Partial · **Area:** security
 
-Must protect every entry point against common web attacks and too much traffic, and require sign-in.
+**Description:** Must protect every entry point against common web attacks and too much traffic, and require sign-in.
+
+**Acceptance criteria:**
 
 - [x] AWS WAF guards the REST API in every network mode except `private`, which leaves it to the Landing Zone
 - [x] Cognito sign-in uses MFA by default
@@ -1765,7 +2018,9 @@ Must protect every entry point against common web attacks and too much traffic, 
 
 **Priority:** Critical · **Status:** Done · **Area:** security
 
-Must encrypt all data in transit and at rest.
+**Description:** Must encrypt all data in transit and at rest.
+
+**Acceptance criteria:**
 
 - [x] Every store is encrypted at rest
 - [x] The buckets refuse any request not made over HTTPS
@@ -1776,7 +2031,9 @@ Must encrypt all data in transit and at rest.
 
 **Priority:** Critical · **Status:** Done · **Area:** security
 
-Must keep secrets out of the repository.
+**Description:** Must keep secrets out of the repository.
+
+**Acceptance criteria:**
 
 - [x] AWS access is through IAM roles
 - [x] Settings are configuration
@@ -1788,7 +2045,9 @@ Must keep secrets out of the repository.
 
 **Priority:** High · **Status:** Done · **Area:** observability
 
-Must record what the platform does, so operators see failures and can follow a request end to end.
+**Description:** Must record what the platform does, so operators see failures and can follow a request end to end.
+
+**Acceptance criteria:**
 
 - [x] Structured logs, metrics and traces across API Gateway, every Lambda and the workflows
 - [x] Alarms and a dashboard on the platform's own metrics
@@ -1802,7 +2061,9 @@ Must record what the platform does, so operators see failures and can follow a r
 
 **Priority:** High · **Status:** Done · **Area:** runtimes
 
-Must answer immediate questions within 30 seconds, and accept delayed ones without waiting for the answer.
+**Description:** Must answer immediate questions within 30 seconds, and accept delayed ones without waiting for the answer.
+
+**Acceptance criteria:**
 
 - [x] Sync queries have a P99 under 30 seconds, alarmed ([latency targets](design-envelope.md#latency-targets))
 - [x] Async requests are accepted without waiting for the answer
@@ -1813,7 +2074,9 @@ Must answer immediate questions within 30 seconds, and accept delayed ones witho
 
 **Priority:** High · **Status:** Not started · **Area:** infra
 
-Must sustain the planned load across up to 200 use cases within the speed targets.
+**Description:** Must sustain the planned load across up to 200 use cases within the speed targets.
+
+**Acceptance criteria:**
 
 - [ ] 20 requests a second sustained, with bursts to 100, within NFR-6, shown by a load test (FR-76)
 - [ ] Limits configurable and quotas documented (FR-88)
@@ -1825,7 +2088,9 @@ Must sustain the planned load across up to 200 use cases within the speed target
 
 **Priority:** High · **Status:** Partial · **Area:** infra
 
-Must keep working when a model fails, and be recoverable after data is lost or deleted.
+**Description:** Must keep working when a model fails, and be recoverable after data is lost or deleted.
+
+**Acceptance criteria:**
 
 - [x] Models fail over (FR-22)
 - [x] Point-in-time recovery on the semantic cache, metrics, registry and conversations tables
@@ -1839,7 +2104,9 @@ Must keep working when a model fails, and be recoverable after data is lost or d
 
 **Priority:** High · **Status:** Partial · **Area:** runtimes
 
-Must make the model a configuration choice, with no code assuming a model family.
+**Description:** Must make the model a configuration choice, with no code assuming a model family.
+
+**Acceptance criteria:**
 
 - [x] Models are set in configuration and called through the Converse API
 - [ ] **(Medium)** Reasoning models work: `invoke_model` reads the first text block, and streaming handles reasoning deltas
@@ -1850,7 +2117,9 @@ Must make the model a configuration choice, with no code assuming a model family
 
 **Priority:** Medium · **Status:** Done · **Area:** infra
 
-Must deploy to any AWS partition, including GovCloud and China.
+**Description:** Must deploy to any AWS partition, including GovCloud and China.
+
+**Acceptance criteria:**
 
 - [x] No literal `arn:aws:` in the stacks
 
@@ -1860,7 +2129,9 @@ Must deploy to any AWS partition, including GovCloud and China.
 
 **Priority:** High · **Status:** Partial · **Area:** infra
 
-Must keep idle cost low, and make cost grow with use.
+**Description:** Must keep idle cost low, and make cost grow with use.
+
+**Acceptance criteria:**
 
 - [x] Pay-per-use services by default
 - [x] Budgets are checked before any model call
@@ -1876,7 +2147,9 @@ Must keep idle cost low, and make cost grow with use.
 
 **Priority:** Medium · **Status:** Partial · **Area:** security
 
-Must keep data and AI processing in the deployment's chosen jurisdiction.
+**Description:** Must keep data and AI processing in the deployment's chosen jurisdiction.
+
+**Acceptance criteria:**
 
 - [x] Inference stays in EU Regions by default ([ADR-017])
 - [x] Data stays in the deployment's Region
@@ -1888,7 +2161,9 @@ Must keep data and AI processing in the deployment's chosen jurisdiction.
 
 **Priority:** High · **Status:** Done · **Area:** infra
 
-Must let a deployment be built from scratch, checked and torn down with the documented steps.
+**Description:** Must let a deployment be built from scratch, checked and torn down with the documented steps.
+
+**Acceptance criteria:**
 
 - [x] Documented steps deploy, check and tear down a deployment
 - [x] One AWS account per environment
@@ -1900,7 +2175,9 @@ Must let a deployment be built from scratch, checked and torn down with the docu
 
 **Priority:** High · **Status:** Done · **Area:** ci
 
-Must test every Lambda, the CDK stacks and the frontends without AWS credentials.
+**Description:** Must test every Lambda, the CDK stacks and the frontends without AWS credentials.
+
+**Acceptance criteria:**
 
 - [x] All unit tests run with mocks and no credentials
 
@@ -1910,7 +2187,9 @@ Must test every Lambda, the CDK stacks and the frontends without AWS credentials
 
 **Priority:** High · **Status:** Partial · **Area:** ci
 
-Must pass the verification gate before any change lands.
+**Description:** Must pass the verification gate before any change lands.
+
+**Acceptance criteria:**
 
 - [x] Type-check, lint, unit tests and security checks run in the pre-push hook, and the CDK tests build every stack
 - [ ] Enforced by CI (FR-42), which also runs the CDK synth
@@ -1921,7 +2200,9 @@ Must pass the verification gate before any change lands.
 
 **Priority:** High · **Status:** Done · **Area:** ci
 
-Must check dependencies and code for known vulnerabilities.
+**Description:** Must check dependencies and code for known vulnerabilities.
+
+**Acceptance criteria:**
 
 - [x] `pip-audit`, `audit-ci` and `bandit` run in the gate
 - [x] Every accepted advisory is justified
@@ -1932,7 +2213,9 @@ Must check dependencies and code for known vulnerabilities.
 
 **Priority:** Medium · **Status:** Partial · **Area:** quality
 
-Must record every non-obvious structural or technology decision when it's made.
+**Description:** Must record every non-obvious structural or technology decision when it's made.
+
+**Acceptance criteria:**
 
 - [x] Each one is an ADR ([ADRs](architecture/adr/))
 - [ ] **(Low)** The AWS Responsible AI Lens worked through, with what it changes recorded
@@ -1943,7 +2226,9 @@ Must record every non-obvious structural or technology decision when it's made.
 
 **Priority:** Medium · **Status:** Done · **Area:** quality
 
-Must change the docs in the same change as the code they describe.
+**Description:** Must change the docs in the same change as the code they describe.
+
+**Acceptance criteria:**
 
 - [x] [configuration.md](configuration.md) is the single source for config fields
 - [x] The [sync rules](../CONTRIBUTING.md#documentation-sync-rules) are followed
@@ -1954,7 +2239,9 @@ Must change the docs in the same change as the code they describe.
 
 **Priority:** High · **Status:** Partial · **Area:** security
 
-Must serve staff and customer use cases from one deployment without one audience reaching the other's use cases, data or capacity.
+**Description:** Must serve staff and customer use cases from one deployment without one audience reaching the other's use cases, data or capacity.
+
+**Acceptance criteria:**
 
 - [x] Cache, backend and access are set per use case
 - [x] Long-term memory is stored, retrieved and erased within one use case
@@ -1968,13 +2255,13 @@ Must serve staff and customer use cases from one deployment without one audience
 | Topic | Where |
 |---|---|
 | Branching, commits, verification gate, PRs, documentation sync | [CONTRIBUTING](../CONTRIBUTING.md) |
-| Releases, production deploys, and running the Roadmap | [Maintainer guide](guides/maintaining.md) |
-| Open work, its order, and how issues and this document stay in step | [CONTRIBUTING — Requirements and issues](../CONTRIBUTING.md#requirements-and-issues), the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3) |
-| Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
-| Running the tests, and what a change needs | [Testing guide](guides/testing.md) |
-| Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
 | Checking a deployment end to end | [Testing guide — system tests](guides/testing.md#system-tests) |
+| Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
+| Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
+| Open work, its order, and how issues and this document stay in step | [CONTRIBUTING — Requirements and issues](../CONTRIBUTING.md#requirements-and-issues), the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3) |
 | Planned CI/CD | [Maintainer guide — CI/CD pipeline](guides/maintaining.md#cicd-pipeline) |
+| Releases, production deploys, and running the Roadmap | [Maintainer guide](guides/maintaining.md) |
+| Running the tests, and what a change needs | [Testing guide](guides/testing.md) |
 
 ## 8. Explicitly Out of Scope (for now)
 
@@ -1985,8 +2272,8 @@ The design envelope's [What it is not](design-envelope.md#what-it-is-not) and [E
 | Bedrock multi-agent collaboration | Builds on Bedrock Agents Classic, which is in maintenance mode ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Multi-agent work goes through `pipeline` and AgentCore. |
 | Bedrock Prompt Flows runtime | No step-level hooks for the judge, human review or per-step cost tracking ([ADR-015](architecture/adr/ADR-015-prompt-flows-not-adopted.md)). Revisit if AWS adds step-level callbacks. |
 | `bedrock-agent` runtime | Removed: Bedrock Agents Classic is in maintenance mode, and accounts that haven't used it can't create agents ([ADR-020](architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). The `managed-agent` runtime replaces it ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). |
-| Pipeline token streaming | With several steps, what to stream (the last step, every step, or steps with separators) has no settled answer, and the cost outweighs the benefit; results arrive by push or polling ([ADR-013](architecture/adr/ADR-013-pipeline-streaming-not-supported.md)). |
 | Guardrail grounding check | In a trial, it blocked a correct answer about the conversation, and text over its limits returned errors. When it's on, the LLM judge checks answers against their sources in its default mode ([ADR-026](architecture/adr/ADR-026-no-guardrail-grounding-check.md)) |
+| Pipeline token streaming | With several steps, what to stream (the last step, every step, or steps with separators) has no settled answer, and the cost outweighs the benefit; results arrive by push or polling ([ADR-013](architecture/adr/ADR-013-pipeline-streaming-not-supported.md)). |
 
 [ADR-002]: architecture/adr/ADR-002-semantic-cache.md
 [ADR-003]: architecture/adr/ADR-003-chunking-strategy.md

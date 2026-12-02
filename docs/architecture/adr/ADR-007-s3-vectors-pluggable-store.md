@@ -35,8 +35,8 @@ with two implementations:
 
 | Implementation | Class | When to use |
 |---|---|---|
-| OpenSearch Serverless | `OpenSearchVectorStore` | Production, high-volume, strict SLAs |
 | Amazon S3 Vectors | `S3VectorStore` | Dev/test, low-volume, cost-sensitive |
+| OpenSearch Serverless | `OpenSearchVectorStore` | Production, high-volume, strict SLAs |
 
 The active backend is selected via the `VECTOR_STORE_BACKEND` environment variable:
 - `"opensearch"` (default) — no behaviour change from before this ADR

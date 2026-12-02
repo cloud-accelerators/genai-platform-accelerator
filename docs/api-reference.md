@@ -8,9 +8,9 @@ The GenAI Platform Accelerator is a REST API: applications ask use cases questio
 
 | `authMode` | What each request carries |
 |---|---|
+| `api-key` | An API key in `x-api-key` |
 | `cognito` (default), `oidc` | A JWT from Cognito or your identity provider, in `Authorization: Bearer {TOKEN}` |
 | `iam` | A SigV4 signature from the caller's IAM role |
-| `api-key` | An API key in `x-api-key` |
 
 **Roles.** Some routes are for administrators or reviewers only, set by the caller's groups ([Roles and access](configuration.md#roles-and-access)); the Endpoints table says which. Anyone else gets `403`. Every use case also says who may ask it, in its `allowedGroups`: a caller sees and asks only the use cases open to them, and administrators aren't let into the others by their role.
 
@@ -20,28 +20,28 @@ Requests and responses are JSON. To see the API used from a browser, the two [ex
 
 | Method | Path | What it does | Who |
 |---|---|---|---|
-| `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) | Any caller the use case is open to; for a pipeline, open to on every step too |
+| `GET` | `/hitl` | [List the answers waiting for human review](#human-review) | Reviewers and administrators |
+| `GET` | `/hitl/{reviewId}` | Get one review | Reviewers and administrators |
+| `PUT` | `/hitl/{reviewId}` | Approve or reject a review | Reviewers and administrators, except the person who asked |
 | `GET` | `/query/{requestId}` | [Get the answer to an async question](#getting-an-async-answer) (`strands`, `managed-agent`, `pipeline`) | The caller who asked |
+| `POST` | `/query?useCaseId={id}` | [Ask a use case a question](#asking-a-question) | Any caller the use case is open to; for a pipeline, open to on every step too |
 | `GET` | `/registry` | [List the active use cases](#use-case-registry) | Any caller, for the use cases open to them; administrators get every one, with its full settings |
 | `POST` | `/registry` | Register a use case, or replace a deregistered one's settings | Administrators |
 | `GET` | `/registry/{useCaseId}` | Get a use case's settings | Any caller the use case is open to; administrators for any, with its full settings |
 | `PUT` | `/registry/{useCaseId}` | Change a use case's settings | Administrators |
 | `DELETE` | `/registry/{useCaseId}` | Deregister a use case (soft delete) | Administrators |
-| `POST` | `/registry/{useCaseId}/deletion` | [Delete a deregistered use case and its data for good](#use-case-registry), in the background | Administrators |
+| `GET` | `/registry/{useCaseId}/corrections` | List a use case's reviewed answers | Administrators |
+| `DELETE` | `/registry/{useCaseId}/corrections/{reviewId}` | Stop a reviewed answer being used | Administrators |
 | `GET` | `/registry/{useCaseId}/deletion` | A use case's deletions and their progress | Administrators |
+| `POST` | `/registry/{useCaseId}/deletion` | [Delete a deregistered use case and its data for good](#use-case-registry), in the background | Administrators |
 | `GET` | `/registry/{useCaseId}/documents` | [List a use case's documents](#documents-and-reviewed-answers), with whether each is indexed | Administrators |
 | `POST` | `/registry/{useCaseId}/documents` | Get a URL to upload a document to | Administrators |
 | `DELETE` | `/registry/{useCaseId}/documents?name={name}` | Delete a document | Administrators |
-| `GET` | `/registry/{useCaseId}/corrections` | List a use case's reviewed answers | Administrators |
-| `DELETE` | `/registry/{useCaseId}/corrections/{reviewId}` | Stop a reviewed answer being used | Administrators |
 | `GET` | `/registry/{useCaseId}/golden-dataset` | [A use case's golden dataset](#golden-dataset-and-evaluation) and its last evaluation | Administrators |
 | `POST` | `/registry/{useCaseId}/golden-dataset` | Get a URL to upload a new golden dataset to | Administrators |
 | `PUT` | `/registry/{useCaseId}/golden-dataset` | Check the uploaded dataset and put it in place | Administrators |
 | `DELETE` | `/registry/{useCaseId}/golden-dataset` | Delete the golden dataset, so the use case isn't evaluated | Administrators |
 | `POST` | `/registry/{useCaseId}/golden-dataset/run` | Evaluate the use case now, in the background | Administrators |
-| `GET` | `/hitl` | [List the answers waiting for human review](#human-review) | Reviewers and administrators |
-| `GET` | `/hitl/{reviewId}` | Get one review | Reviewers and administrators |
-| `PUT` | `/hitl/{reviewId}` | Approve or reject a review | Reviewers and administrators, except the person who asked |
 | `GET` | `/sessions` | [List the caller's conversations](#conversations) | Any caller, for their own |
 | `GET` | `/sessions/{sessionId}` | Get one conversation with its turns | The session's caller |
 | `DELETE` | `/sessions/{sessionId}` | [Erase a session](#erasing-a-session) (GDPR Article 17) | The session's caller |
@@ -57,8 +57,8 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 | `404` | The use case, request, review, conversation, document or reviewed answer doesn't exist, the conversation is someone else's, or the registry is asked for a use case that isn't open to the caller |
 | `409` | A conflict, such as registering a use case that's already active, or a request with the same `X-Idempotency-Key` still being processed |
 | `429` | A daily token budget is used up |
-| `503` | The platform's AI is switched off, or a token budget can't be checked |
 | `500` | Anything else. The body has a general message and a `requestId` to give whoever runs the platform, who can find the details in the logs. It never holds the error itself. To be able to retry a question safely, send an `X-Idempotency-Key` with it the first time ([retrying a request](#retrying-a-request)) |
+| `503` | The platform's AI is switched off, or a token budget can't be checked |
 
 ---
 
@@ -70,9 +70,9 @@ The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` fie
 
 | Body field | Type | Required | Description |
 |---|---|---|---|
+| `connectionId` | string | No | Push the answer to this WebSocket connection when it's ready (async runtimes). It must be a connection the caller opened ([WebSocket push](guides/building-use-cases.md#real-time-results-websocket-push)) |
 | `query` | string | Yes | The question, up to 10,000 characters |
 | `sessionId` | string | No | Continue a conversation: the `sessionId` from an earlier answer. Without one, the question starts a new conversation and the answer carries its new `sessionId`. A client may also choose its own ID for a new conversation: 1 to 64 letters, digits, hyphens and underscores, starting with a letter or digit. Someone else's session returns `404`, and a session with another use case `400` ([Conversations](#conversations)) |
-| `connectionId` | string | No | Push the answer to this WebSocket connection when it's ready (async runtimes). It must be a connection the caller opened ([WebSocket push](guides/building-use-cases.md#real-time-results-websocket-push)) |
 
 | Header | Description |
 |---|---|
@@ -84,10 +84,10 @@ Header names can be in upper or lower case.
 
 | The first request | What a retry gets |
 |---|---|
+| Failed after it might have started one of those | The same error, for 5 minutes, so nothing is repeated. For an agent or pipeline, poll its `requestId` to see whether it ran. Use a new key only once you're sure it didn't |
+| Failed before it started anything that mustn't happen twice (an agent or pipeline run, or a human review) | A new try |
 | Is still being processed | `409`. Try again shortly with the same key |
 | Succeeded, including an async `202` or an answer sent for human review | The same response, for 5 minutes. For an async request, that has the same `requestId`, so the agent runs only once |
-| Failed before it started anything that mustn't happen twice (an agent or pipeline run, or a human review) | A new try |
-| Failed after it might have started one of those | The same error, for 5 minutes, so nothing is repeated. For an agent or pipeline, poll its `requestId` to see whether it ran. Use a new key only once you're sure it didn't |
 | Was for a different question, use case or `sessionId` | `400`. Use a new key for each request |
 
 If the router crashes, a retry gets `409` until the key expires: just over a minute after the first request at most, or 5 minutes after the router was about to start one of those. Once a key has expired, sending it again counts as a new request.
@@ -169,8 +169,8 @@ Registering, changing and removing use cases. Changes take effect on the next qu
 | `GET /registry/{useCaseId}` | — | `200` with the use case, or `404`, also when it isn't open to the caller, so its existence isn't confirmed. For administrators, with `indexSharedWith` when other use cases search the same knowledge index, and `overMaximum` when a setting is above its maximum |
 | `PUT /registry/{useCaseId}` | Only the fields to change; a field set to `null` is removed, so the deployment's value applies again (not `runtime`, `active`, `pipeline`, `allowedGroups` or `allowedTools`) | `200` with `useCaseId`, `updatedAt` and `updatedBy`, and `indexMove` (`fromIndex`, `fromBackend`, `toIndex`, `toBackend`) when the change gave the use case another index or backend: its documents and reviewed answers are being moved there in the background ([changing a use case's index](guides/building-use-cases.md#knowledge-indexes)). `409` if the use case doesn't exist. `useCaseId` can't be changed. `400` for a change of `runtime` while `modelId` is a prompt router that runtime can't use, unless the same change sets a plain `modelId` or removes it |
 | `DELETE /registry/{useCaseId}` | — | `200` with `active: false`. Nothing is deleted. `PUT /registry/{useCaseId}` with `{"active": true}` re-registers it with its settings; `POST` with the same ID registers it again with new settings, keeping its documents and conversations |
-| `POST /registry/{useCaseId}/deletion` | — | Deletes a deregistered use case and its data for good, in the background: `202` with the deletion's record (below). `404` if there's no such use case. `409` if it's still registered, if one of its reviews is still waiting for a reviewer (decide it, or let it time out, first), or if it's already being deleted. While it runs, and after it fails, the use case can't be changed or registered again (`409`); starting it again after a failure carries on where it stopped |
 | `GET /registry/{useCaseId}/deletion` | — | `200` with `deletions`, the use case's deletions, newest first, each with `deletionId`, `deletedUseCaseId`, `startedAt`, `requestedBy` and `requestedByName`, `status` (`RUNNING`, `COMPLETE` or `FAILED`, with `error`), `steps` (every step in order), `done` (those finished), `counts` (how much each removed), `index`, `backend`, `indexShared`, and `indexSharedWith` (the use cases on the same index when it started, which lose its documents). Kept after the ID is registered again |
+| `POST /registry/{useCaseId}/deletion` | — | Deletes a deregistered use case and its data for good, in the background: `202` with the deletion's record (below). `404` if there's no such use case. `409` if it's still registered, if one of its reviews is still waiting for a reviewer (decide it, or let it time out, first), or if it's already being deleted. While it runs, and after it fails, the use case can't be changed or registered again (`409`); starting it again after a failure carries on where it stopped |
 
 **Deleting a use case for good.** Deregistering only switches a use case off. Deleting it removes, in order: its index in S3 Vectors or OpenSearch Serverless (or, when another use case uses the same index, only its own reviewed answers from it), its documents under `documents/<useCaseId>/` (the ingestion Lambda removes their chunks, or syncs the Knowledge Base, as for any deleted document), its reviewed answers' files, its golden dataset and Bedrock Model Evaluation files (`eval/<useCaseId>/`, `bedrock-eval-input/<useCaseId>/`, `bedrock-eval-results/<useCaseId>/`), its cached answers, its conversations with the AgentCore Memory taken from them, its ingestion records once every document is removed, and its registry record, so its ID can be registered again, starting empty. Its reviews and their decisions are kept, its audit records until they expire, and its evaluation scores in CloudWatch for 15 months. A record of each deletion is kept for good: who started it and when, the use case's settings at the time, and how much of each kind of data went. Administrators only.
 
@@ -182,37 +182,37 @@ Only administrators may register, change or deregister a use case. Administrator
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `useCaseId` | string | — | The use case's ID, such as `policy-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
-| `runtime` | `simple-rag` \| `strands` \| `pipeline` \| `managed-agent` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)). `managed-agent` is refused when the deployment has `managedAgentRuntime: false` |
+| `active` | boolean | `true` | `PUT` only: `false` deregisters it, like `DELETE` |
 | `allowedGroups` | list of group names, or `["*"]` | — | Who may ask it: members of at least one of these groups, or every signed-in caller with `["*"]`, which can't be mixed with groups. Required, so a use case is open only on purpose, and can't be removed. Administrators need one of the groups too. A caller outside them doesn't see it listed, gets `404` fetching it and `403` asking it, and for a pipeline must be allowed on every step as well. Shown only to administrators. |
 | `allowedTools` | list of `gateway:<target name>` and `mcp:<server name>` entries, `["*"]` or `[]` | — | `strands` in the shared container and `managed-agent` only: the tools its agent may use. A `managed-agent` use case takes `gateway:` entries only (`["*"]` is every Gateway tool), and without `allowedTools` has none; it uses an MCP server as a Gateway target, so an `mcp:` entry is refused with `400` saying so. `gateway:<target name>` gives every tool of that target of the deployment's AgentCore Gateway, including tools added to it later; `mcp:<server name>` every tool of that server in `mcpServers`. `["*"]` gives every tool the deployment has, now and later, and can't be mixed with names; `[]` none. The knowledge base search is always available. Required for an agent in the shared container, including when a change moves one there, and can't be removed; each name must exist in the deployment. Shown only to administrators. Pipeline steps use their own ([tools per use case](security.md#tools-per-use-case)) |
-| `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
-| `suggestedQuestions` | list of up to 4 strings, each 1–200 characters | none | Example questions a chat UI offers when a conversation starts |
-| `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
-| `systemPrompt` | string | — | The model's instructions, written inline, up to 20,000 characters |
-| `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
-| `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched. It can't be the default index, `accelerator-knowledge`, or one that an active use case with other `allowedGroups` uses ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
-| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)) |
-| `ragTopK` | whole number, 1–50 | `ragTopK` | How many passages each search returns |
 | `chunkStrategy` | `fixed` \| `semantic` \| `hierarchical` | `defaultChunkStrategy` | How its documents are split when ingested |
-| `modelId` | string | `bedrockModelId` (`activeModel` in AppConfig) | The model that answers. With `allowedModelIds` set, it must be one of them or the request gets `400`, naming the allowed models |
-| `fallbackModelId` | string | `fallbackModelId` (`fallbackModel` in AppConfig) | The model tried when that one fails, and called first while that one keeps failing. Checked against `allowedModelIds` in the same way |
-| `maxTokens` | whole number, 1–8192 | `maxTokens` | The most tokens each model call can write |
-| `guardrailId` | string | the deployment's guardrail | A different Bedrock guardrail |
-| `strandsAgentFunctionName` | string | — | `strands` only: the agent Lambda to run. Its name must start with `<appName>-strands-`, as the platform can't invoke any other, and can end with an alias or version (`:live`). An ARN is refused. Without it, the agent runs in the shared AgentCore container |
-| `pipeline` | list of `{stepId, useCaseId, description}` | — | `pipeline` only: the steps, in order ([building a pipeline](guides/building-use-cases.md#building-a-pipeline-use-case)). Each `useCaseId` must be a registered use case that isn't a pipeline, and each `stepId` unique, or the request gets `400` |
-| `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
-| `judgeGroundingMode` | `grounded` \| `coherence` | `grounded` | How strictly the judge checks answers ([grounding modes](guides/building-use-cases.md#grounding-modes)) |
-| `judgeConfidenceThreshold` | whole number, 1–6 | `judgeConfidenceThreshold` | The lowest score the use case accepts; 6 sends every answer to human review ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
-| `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
-| `judgePromptId`, `judgePromptVersion` | string | —, `"1"` | A [custom judge prompt](guides/building-use-cases.md#per-use-case-judge-prompts) |
-| `enableSemanticCache` | boolean | `true` | Answer repeat questions from the semantic cache |
-| `similarityThreshold` | number, 0–1 | `similarityThreshold` | How close a question must be to a cached one to use its answer |
-| `enableConversationMemory` | boolean | `enableConversationMemory` | Keep the conversation, so follow-up questions make sense |
-| `maxConversationTurns` | whole number, 1–50 | `maxConversationTurns` | How many turns of the conversation are kept |
-| `enableStreaming` | boolean | `false` | `simple-rag` only: stream the answer over the WebSocket as it's written. Has no effect while the judge and human review are both on ([streaming](configuration.md#streaming)) |
 | `dailyTokenBudget` | number | no cap | Tokens a day across all the use case's users; `0` means no cap ([cost budgets](guides/building-use-cases.md#cost-budgets)) |
-| `active` | boolean | `true` | `PUT` only: `false` deregisters it, like `DELETE` |
+| `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
+| `enableConversationMemory` | boolean | `enableConversationMemory` | Keep the conversation, so follow-up questions make sense |
+| `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
+| `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
+| `enableSemanticCache` | boolean | `true` | Answer repeat questions from the semantic cache |
+| `enableStreaming` | boolean | `false` | `simple-rag` only: stream the answer over the WebSocket as it's written. Has no effect while the judge and human review are both on ([streaming](configuration.md#streaming)) |
+| `fallbackModelId` | string | `fallbackModelId` (`fallbackModel` in AppConfig) | The model tried when that one fails, and called first while that one keeps failing. Checked against `allowedModelIds` in the same way |
+| `guardrailId` | string | the deployment's guardrail | A different Bedrock guardrail |
+| `judgeConfidenceThreshold` | whole number, 1–6 | `judgeConfidenceThreshold` | The lowest score the use case accepts; 6 sends every answer to human review ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
+| `judgeGroundingMode` | `grounded` \| `coherence` | `grounded` | How strictly the judge checks answers ([grounding modes](guides/building-use-cases.md#grounding-modes)) |
+| `judgePromptId`, `judgePromptVersion` | string | —, `"1"` | A [custom judge prompt](guides/building-use-cases.md#per-use-case-judge-prompts) |
+| `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched. It can't be the default index, `accelerator-knowledge`, or one that an active use case with other `allowedGroups` uses ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
+| `maxConversationTurns` | whole number, 1–50 | `maxConversationTurns` | How many turns of the conversation are kept |
+| `maxTokens` | whole number, 1–8192 | `maxTokens` | The most tokens each model call can write |
+| `modelId` | string | `bedrockModelId` (`activeModel` in AppConfig) | The model that answers. With `allowedModelIds` set, it must be one of them or the request gets `400`, naming the allowed models |
+| `pipeline` | list of `{stepId, useCaseId, description}` | — | `pipeline` only: the steps, in order ([building a pipeline](guides/building-use-cases.md#building-a-pipeline-use-case)). Each `useCaseId` must be a registered use case that isn't a pipeline, and each `stepId` unique, or the request gets `400` |
+| `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
+| `ragTopK` | whole number, 1–50 | `ragTopK` | How many passages each search returns |
+| `runtime` | `simple-rag` \| `strands` \| `pipeline` \| `managed-agent` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)). `managed-agent` is refused when the deployment has `managedAgentRuntime: false` |
+| `similarityThreshold` | number, 0–1 | `similarityThreshold` | How close a question must be to a cached one to use its answer |
+| `strandsAgentFunctionName` | string | — | `strands` only: the agent Lambda to run. Its name must start with `<appName>-strands-`, as the platform can't invoke any other, and can end with an alias or version (`:live`). An ARN is refused. Without it, the agent runs in the shared AgentCore container |
+| `suggestedQuestions` | list of up to 4 strings, each 1–200 characters | none | Example questions a chat UI offers when a conversation starts |
+| `systemPrompt` | string | — | The model's instructions, written inline, up to 20,000 characters |
+| `useCaseId` | string | — | The use case's ID, such as `policy-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
+| `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
+| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)) |
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case.
 
@@ -220,11 +220,11 @@ Only administrators may register, change or deregister a use case. Administrator
 
 | Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `managed-agent` | `pipeline` |
 |---|---|---|---|---|---|
-| `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
-| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
-| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
-| `enableStreaming` | Yes | No: answers arrive whole | No | No | No |
 | `allowedTools` | No | Yes | No: its tools are in its code | Yes, `gateway:` entries and `["*"]` only | No: each step uses its own |
+| `enableStreaming` | Yes | No: answers arrive whole | No | No | No |
+| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
+| `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
+| `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
 
 ---
 
@@ -234,11 +234,11 @@ For administrators: the documents a use case answers from, in its folder of the 
 
 | Request | Body | Returns |
 |---|---|---|
+| `GET /registry/{useCaseId}/corrections` | — | `200` with `corrections`, newest first, up to 100, each with `reviewId`, `question` (the general question that was added), `answer` (the approved answer), `reviewedAt` and `reviewedBy` (the reviewer's caller ID). With `nextToken` when there are more |
+| `DELETE /registry/{useCaseId}/corrections/{reviewId}` | — | `200` with `reviewId` and `deleted: true`. `404` if it isn't one of the use case's reviewed answers, or was already removed |
 | `GET /registry/{useCaseId}/documents` | — | `200` with `documents`, up to 100, each with `name` (its file name in the folder), `size` (bytes), `uploadedAt`, `status`, `chunksIndexed` (how many passages were indexed, or `null`), `completedAt`, `uploadedBy` (who uploaded it through the console or API; `null` for a file copied into the bucket directly, or until ingestion starts on this version) and, when it failed, `errorMessage`. Also `fileTypes`, the extensions an upload can have for the use case's backend, and `maxUploadBytes`. With `nextToken` when there are more: pass it back as `?nextToken=` for the next page |
 | `POST /registry/{useCaseId}/documents` | `fileName`, `size` (bytes) and `contentType` (optional, default `application/octet-stream`) | `201` with `uploadUrl`, `method` (`PUT`), `headers` to send with it (all of them), `expiresIn` (seconds, 900) and `replaces`, `true` when a document of that name is already there. `400` if `fileName` has an extension the use case's vector store doesn't read ([document types](guides/building-use-cases.md#document-types)), or `size` is over 50 MB |
 | `DELETE /registry/{useCaseId}/documents?name={name}` | — | `202` with `name` and `status: "DELETING"`. Ingestion removes it from the index within a minute or two. `404` if there's no such document |
-| `GET /registry/{useCaseId}/corrections` | — | `200` with `corrections`, newest first, up to 100, each with `reviewId`, `question` (the general question that was added), `answer` (the approved answer), `reviewedAt` and `reviewedBy` (the reviewer's caller ID). With `nextToken` when there are more |
-| `DELETE /registry/{useCaseId}/corrections/{reviewId}` | — | `200` with `reviewId` and `deleted: true`. `404` if it isn't one of the use case's reviewed answers, or was already removed |
 
 **Statuses.** `QUEUED` (uploaded, and ingestion hasn't started on this version yet), `PROCESSING`, `COMPLETE` and `FAILED`; for a Bedrock Knowledge Base use case also `SYNCING` and `WAITING_FOR_SYNC` (another sync is running). A failed document's `errorMessage` says why; [Document Ingestion Failures](runbooks/document-ingestion-failures.md) explains each. Reviewed answers saved for a Knowledge Base use case (in the folder's `corrections/`) and Bedrock's `.metadata.json` files aren't listed as documents.
 

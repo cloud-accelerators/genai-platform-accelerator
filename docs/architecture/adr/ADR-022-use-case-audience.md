@@ -20,16 +20,16 @@ The [design envelope](../../design-envelope.md) describes the platform as "desig
 
 | Concern | Today | Problem with mixed audiences |
 |---|---|---|
-| Sign-in | One `authMode`, with one OIDC issuer | Staff sign in through a workforce identity provider, customers through a customer one. A deployment can accept only one |
 | Access to use cases | Any signed-in user can query any use case | A patient could query the HR assistant. FR-83 adds per-use-case groups |
-| Semantic cache | Shared by every user of a use case (the key is use case plus question) | A personal answer can be returned to another user who asks the same question |
-| Per-IP rate limit | AWS WAF blocks an IP after 1,000 requests in 5 minutes, hardcoded | A portal or app backend that calls the API from one IP is blocked at about 3 requests a second, and mobile users behind carrier NAT share IPs |
-| API throttle | 100 requests a second, burst 200, hardcoded on the stage and the API-key usage plan | One ceiling shared by every audience, and not configurable |
-| Capacity | One account-level pool of Lambda concurrency and Bedrock quota | A busy use case can starve the others; there's no per-use-case limit |
-| Browser access | CORS allows any origin | Customer-facing deployments should allow only their own portals |
 | Agent tools | Tools receive the user's ID as text | A tool that reads a user's own records needs to act as that user, with that user's permissions |
-| Data handling | AWS-managed keys, 90-day audit retention, review emails that include the question | Health and other special-category data need customer-managed keys (FR-58), longer retention (FR-64), and no content in email |
+| API throttle | 100 requests a second, burst 200, hardcoded on the stage and the API-key usage plan | One ceiling shared by every audience, and not configurable |
+| Browser access | CORS allows any origin | Customer-facing deployments should allow only their own portals |
+| Capacity | One account-level pool of Lambda concurrency and Bedrock quota | A busy use case can starve the others; there's no per-use-case limit |
 | Client compatibility | Stage `v1`, no stated compatibility promise | Mobile apps stay installed for years and can't be forced to update |
+| Data handling | AWS-managed keys, 90-day audit retention, review emails that include the question | Health and other special-category data need customer-managed keys (FR-58), longer retention (FR-64), and no content in email |
+| Per-IP rate limit | AWS WAF blocks an IP after 1,000 requests in 5 minutes, hardcoded | A portal or app backend that calls the API from one IP is blocked at about 3 requests a second, and mobile users behind carrier NAT share IPs |
+| Semantic cache | Shared by every user of a use case (the key is use case plus question) | A personal answer can be returned to another user who asks the same question |
+| Sign-in | One `authMode`, with one OIDC issuer | Staff sign in through a workforce identity provider, customers through a customer one. A deployment can accept only one |
 
 An escalated answer already gets an immediate holding reply ("Your question has been escalated for expert review…"), so external users aren't left waiting with no answer; the reviewed outcome reaching the asker is FR-59.
 
@@ -54,12 +54,12 @@ The registry refuses a use case whose settings contradict its class, and the rou
 |---|---|---|---|
 | Accepted sign-in | Workforce identity provider(s) | Customer identity provider(s) | As its audience |
 | Access groups (FR-83) | Optional | Required, unless the use case is open to every customer | As its audience |
-| Guardrail | Optional | Required, with prompt-attack filtering on | Required |
-| Semantic cache | Shared within the use case | Shared within the use case | Per user, or off; a shared cache is refused (FR-92) |
-| Rate limits | Deployment defaults | Per-user (FR-44) and per-use-case (FR-89) limits required | As its audience |
-| Review routing | Use case's own reviewers (FR-48) | Required: never the shared address | As its audience |
 | AI disclosure (FR-98) | Optional | Required | As its audience |
 | Deployment baseline | None | None | `special-category` is refused unless the deployment has a customer-managed key (FR-58), audit PII scrubbing on and content-free review emails (FR-95) |
+| Guardrail | Optional | Required, with prompt-attack filtering on | Required |
+| Rate limits | Deployment defaults | Per-user (FR-44) and per-use-case (FR-89) limits required | As its audience |
+| Review routing | Use case's own reviewers (FR-48) | Required: never the shared address | As its audience |
+| Semantic cache | Shared within the use case | Shared within the use case | Per user, or off; a shared cache is refused (FR-92) |
 
 ### 3. One deployment can accept more than one identity provider
 

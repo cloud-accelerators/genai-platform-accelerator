@@ -14,8 +14,8 @@ The container also takes tools from an AgentCore Gateway (`agentcoreGatewayId`),
 
 | You have | Use |
 |---|---|
-| An MCP server that already exists, run by another team or a supplier | `mcpServers`, as this guide describes, or put it behind your Gateway if you have one |
 | A few tools you're building, and only this platform's agents call them | Either. An MCP server keeps them usable by other MCP clients too; a Lambda behind a Gateway is less code |
+| An MCP server that already exists, run by another team or a supplier | `mcpServers`, as this guide describes, or put it behind your Gateway if you have one |
 | Many tools, tools shared with other agents, or tools that need their own credentials held centrally | A Gateway |
 | Tools for `managed-agent` use cases | The server behind your Gateway, as an MCP server target ([below](#managed-agents-and-the-gateway)): those use cases can't name servers in `mcpServers` |
 
@@ -25,11 +25,11 @@ The container also takes tools from an AgentCore Gateway (`agentcoreGatewayId`),
 
 | | What the container does | What your server needs |
 |---|---|---|
-| **Transport** | Connects over streamable HTTP, MCP's current transport, unless the entry says `"transport": "sse"` | Accept MCP messages as `POST` requests to one endpoint, such as `https://…/mcp`. Answering each with one JSON response is enough: the server needs no sessions and no response streaming, so it can run on a Lambda function URL, API Gateway or a container. Answer `GET` with `405` if you don't offer a server-to-client stream |
-| **Protocol** | Sends `initialize`, then `notifications/initialized`, then `tools/list` (following `nextCursor` across pages) and `tools/call` | Answer `initialize` with the protocol version the client asked for (if you support it), `capabilities: { "tools": {} }` and your server's name. Acknowledge notifications with `202` and no body |
 | **Authentication** | Sends the entry's `headers` on every request, reading `{ "secret": … }` values from Secrets Manager | Check a key or token in a header. The container can't sign requests with SigV4 or run an OAuth flow to an MCP server; a server that needs either belongs behind a Gateway |
-| **Reachability** | Calls the URL from where the AgentCore Runtime runs | Be reachable from there: over the internet with `agentcoreInVpc: false`, or through the VPC's egress (a NAT, or a route to a private endpoint) with `agentcoreInVpc: true` |
 | **Availability** | Reads the tools at startup, then every 5 minutes, or every 30 seconds while it has none. A server it can't reach gives its agents no tools until a later try works, and the container starts anyway | Nothing special, but agents notice an outage: their tools disappear until the server is back |
+| **Protocol** | Sends `initialize`, then `notifications/initialized`, then `tools/list` (following `nextCursor` across pages) and `tools/call` | Answer `initialize` with the protocol version the client asked for (if you support it), `capabilities: { "tools": {} }` and your server's name. Acknowledge notifications with `202` and no body |
+| **Reachability** | Calls the URL from where the AgentCore Runtime runs | Be reachable from there: over the internet with `agentcoreInVpc: false`, or through the VPC's egress (a NAT, or a route to a private endpoint) with `agentcoreInVpc: true` |
+| **Transport** | Connects over streamable HTTP, MCP's current transport, unless the entry says `"transport": "sse"` | Accept MCP messages as `POST` requests to one endpoint, such as `https://…/mcp`. Answering each with one JSON response is enough: the server needs no sessions and no response streaming, so it can run on a Lambda function URL, API Gateway or a container. Answer `GET` with `405` if you don't offer a server-to-client stream |
 
 A server written with an MCP SDK in stateless mode, such as the Python SDK's `FastMCP` with `stateless_http=True` and `json_response=True`, meets all of this. So does a handful of JSON-RPC methods written by hand: there's nothing more to it.
 

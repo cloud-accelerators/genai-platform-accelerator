@@ -25,9 +25,9 @@ Introduce a `networkMode` configuration parameter with three values:
 
 | Value | Topology |
 |---|---|
-| `regional-waf` | REGIONAL API Gateway + WAF WebACL on the API stage (no `sourceVpce` resource policy; see the 02-11-2026 update under Consequences) |
 | `private` | PRIVATE API Gateway + no WAF + `sourceVpce` resource policy |
 | `private-alb-waf` | PRIVATE API Gateway + internal ALB + WAF on ALB + Cognito OIDC at ALB listener |
+| `regional-waf` | REGIONAL API Gateway + WAF WebACL on the API stage (no `sourceVpce` resource policy; see the 02-11-2026 update under Consequences) |
 
 The two private modes enforce a `StringNotEquals aws:sourceVpce` DENY on the API Gateway resource policy, so those APIs are reachable only through the VPC endpoint. `regional-waf` is reachable from outside the VPC and relies on WAF and the authorizer; deployments that must not be reachable from the internet use a private mode.
 

@@ -10,8 +10,8 @@ Each part of the platform's contract is defined in one place:
 |---|---|
 | API: endpoints, request and response shapes, async and WebSocket behaviour, idempotency | [API reference](../api-reference.md) |
 | Deployment configuration: every `AcceleratorConfig` field, its default and the mode comparisons | [Configuration](../configuration.md) |
-| Use case registry fields and the runtime contract | [Building use cases](../guides/building-use-cases.md), [Runtimes](../guides/choosing-a-runtime.md) |
 | Stores and their keys | [Architecture overview](README.md) (DynamoDB tables) |
+| Use case registry fields and the runtime contract | [Building use cases](../guides/building-use-cases.md), [Runtimes](../guides/choosing-a-runtime.md) |
 
 Boundary rules:
 
@@ -51,13 +51,13 @@ Boundary rules:
 
 | Action | State change | Side effects |
 |---|---|---|
-| Register a use case | Registry record created; with a deregistered one's ID, its record replaced with the new settings | None; usable at once. A reused ID brings back the old one's documents, reviewed answers, conversations and cached answers |
-| Deregister a use case | Record marked inactive | Nothing is deleted; re-registering it (`PUT` with `active: true`) restores it as it was |
-| Delete a use case for good | A deletion record created and its progress recorded; finally the use case's registry record deleted | Its index (or its own chunks in a shared one), documents, reviewed answers' files, golden dataset and evaluation files, cached answers, conversations with their AgentCore Memory and ingestion records deleted; reviews and audit records kept, and evaluation scores until CloudWatch expires them |
-| Upload a document | Ingestion record `PROCESSING` → `COMPLETE` or `FAILED` | Earlier chunks of the same document are replaced; a Knowledge Base document waits for a sync |
-| Ask a question (sync) | Audit record written; without a `sessionId`, a new session record owned by the caller; conversation turn added; answer cached if it qualifies | Token usage counted against the budgets; metrics and traces emitted |
-| Ask a question (async) | Async result `RUNNING` → `COMPLETED`, `ESCALATED` or `FAILED` | The same as sync, run by the agent-execution workflow; the result is pushed to the caller's WebSocket connection if given |
 | Answer escalated | Review record `PENDING`; human review workflow waiting | Expert notification email |
+| Ask a question (async) | Async result `RUNNING` → `COMPLETED`, `ESCALATED` or `FAILED` | The same as sync, run by the agent-execution workflow; the result is pushed to the caller's WebSocket connection if given |
+| Ask a question (sync) | Audit record written; without a `sessionId`, a new session record owned by the caller; conversation turn added; answer cached if it qualifies | Token usage counted against the budgets; metrics and traces emitted |
+| Delete a session | The session's record and conversation turns, and the caller's AgentCore Memory events and extracted memories for it, deleted | Audit records and reviews of its answers stay ([what an erasure request deletes](../runbooks/managing-users.md#what-an-erasure-request-deletes)) |
+| Delete a use case for good | A deletion record created and its progress recorded; finally the use case's registry record deleted | Its index (or its own chunks in a shared one), documents, reviewed answers' files, golden dataset and evaluation files, cached answers, conversations with their AgentCore Memory and ingestion records deleted; reviews and audit records kept, and evaluation scores until CloudWatch expires them |
+| Deregister a use case | Record marked inactive | Nothing is deleted; re-registering it (`PUT` with `active: true`) restores it as it was |
+| Register a use case | Registry record created; with a deregistered one's ID, its record replaced with the new settings | None; usable at once. A reused ID brings back the old one's documents, reviewed answers, conversations and cached answers |
 | Review approved | Review `APPROVED`; workflow `SUCCEEDED`; the asker's conversation shows the approved answer | Outcome notification to subscribed users. If the reviewer chose to add the answer, it's saved and indexed into the use case's knowledge with its general question, and the review becomes `RESOLVED` |
 | Review rejected | Review `RESOLVED`; workflow `SUCCEEDED`; the asker's conversation says the answer couldn't be confirmed, with the reviewer's notes | Outcome notification; no correction |
-| Delete a session | The session's record and conversation turns, and the caller's AgentCore Memory events and extracted memories for it, deleted | Audit records and reviews of its answers stay ([what an erasure request deletes](../runbooks/managing-users.md#what-an-erasure-request-deletes)) |
+| Upload a document | Ingestion record `PROCESSING` → `COMPLETE` or `FAILED` | Earlier chunks of the same document are replaced; a Knowledge Base document waits for a sync |

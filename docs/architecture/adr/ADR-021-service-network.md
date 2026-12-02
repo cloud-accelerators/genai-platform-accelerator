@@ -30,11 +30,11 @@ For a `regional-waf` deployment, the VPC buys little: the API is public behind A
 | Endpoint | Created when |
 |---|---|
 | Bedrock Runtime | Always, while the Lambdas are in the VPC |
-| Textract | Always, while the Lambdas are in the VPC (ingestion extracts text from PDFs) |
-| Rekognition | Image input is on (FR-81); until it's built, never |
 | Comprehend | `enablePreValidation` or `enablePiiScrubbing` is on |
 | `execute-api` | `networkMode` is `private` or `private-alb-waf` |
 | OpenSearch Serverless | Unchanged: when it's the backend |
+| Rekognition | Image input is on (FR-81); until it's built, never |
+| Textract | Always, while the Lambdas are in the VPC (ingestion extracts text from PDFs) |
 
 The S3 and DynamoDB gateway endpoints stay, since they're free.
 
