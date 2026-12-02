@@ -18,7 +18,7 @@ Agreed work is always an issue, not a draft item on the Roadmap. Drafts aren't i
 | `bug`, `documentation`, `help wanted`, `good first issue` | GitHub's usual meanings |
 | `no-spec-change` | Closing this issue isn't expected to change the spec, such as research, a spike, a publishing task or a retest |
 | `requirement` | Work on a requirement in the spec (set by the Requirement work form) |
-| `untested-path` | A built option that isn't system-tested yet; reports and help with these are especially welcome |
+| `untested-path` | A built option that isn't system-tested yet; reports and help with these are especially welcome. Close the issue once the option passes the [system tests](testing.md#system-tests) on a deployment: the [open ones](../../../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path) are the only record of what's untested, so the docs need no change |
 
 **Using the Roadmap:** row order shows what to work on next, from top to bottom. Within a milestone, start with the first issue that's ready. Skip parent issues that only group other work. Maintainers decide the order, and it isn't just by priority: some work has to wait for other issues. The repository's Issues page doesn't show this order. Each view shows some or all of the same items, not copies, so an issue can be in more than one view:
 
@@ -29,6 +29,7 @@ Agreed work is always an issue, not a draft item on the Roadmap. Drafts aren't i
 | **Bugs** | Unfinished issues with the `bug` label, whether or not they're in a milestone |
 | **Help wanted** | Unfinished work contributors can pick up, wherever else it appears |
 | **Public alpha** and **Public beta** | Unfinished work in that milestone |
+| **Untested paths** | Built options not yet system-tested on a deployment: unfinished issues with the `untested-path` label |
 
 Leave sorting off in these views, so they follow the Roadmap order. When a milestone is added, add a view for it too.
 
