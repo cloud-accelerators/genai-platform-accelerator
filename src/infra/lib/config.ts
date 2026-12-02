@@ -89,11 +89,12 @@ export interface AcceleratorConfig {
   /** Resource tags applied to all stacks. `Environment` is added automatically, and `Project` defaults to `appName`. */
   tags: Record<string, string>;
   /**
-   * Where the platform's Lambdas run (ADR-021). `vpc` (default): in the private
-   * subnets of `vpcId`, reaching AWS services through VPC endpoints and the VPC's
-   * NAT. `public`: outside any VPC, reaching AWS services over their public
-   * endpoints, with no VPC, security group or endpoints; refused with the private
-   * network modes and the `opensearch` backend. Doesn't change how clients reach the API.
+   * Where the platform's Lambdas run (ADR-021). `public` (default): outside any
+   * VPC, reaching AWS services over their public endpoints, with no VPC, security
+   * group or endpoints; refused with the private network modes and the `opensearch`
+   * backend, which need `vpc`. `vpc`: in the private subnets of `vpcId`, reaching
+   * AWS services through VPC endpoints and the VPC's NAT. Doesn't change how
+   * clients reach the API.
    */
   serviceNetwork?: "vpc" | "public";
   /**
@@ -1159,7 +1160,7 @@ export function appName(config: Pick<AcceleratorConfig, "appName">): string {
 }
 
 /**
- * The deployment's `serviceNetwork`, or the default `vpc`; throws for a
+ * The deployment's `serviceNetwork`, or the default `public`; throws for a
  * combination that needs a VPC it won't have, or a `vpc` deployment whose
  * VPC settings are missing or don't match.
  */
@@ -1167,23 +1168,23 @@ export function serviceNetwork(
   config: Pick<AcceleratorConfig, "serviceNetwork" | "networkMode" | "vectorStoreBackend" | "agentcoreInVpc"
     | "vpcId" | "vpcCidrBlock" | "privateSubnetIds" | "availabilityZones" | "privateSubnetRouteTableIds">,
 ): "vpc" | "public" {
-  const network = config.serviceNetwork ?? "vpc";
+  const network = config.serviceNetwork ?? "public";
   if (network !== "vpc" && network !== "public") {
     throw new Error(`serviceNetwork must be "vpc" or "public". Got "${network}"`);
   }
   if (network === "vpc") checkVpcSettings(config);
   if (network === "public" && config.networkMode !== "regional-waf") {
     throw new Error(
-      `serviceNetwork "public" needs networkMode "regional-waf": a ${config.networkMode} ` +
-      `API is reachable only inside a VPC`);
+      `serviceNetwork "public", the default, needs networkMode "regional-waf": a ` +
+      `${config.networkMode} API is reachable only inside a VPC. Set serviceNetwork to "vpc"`);
   }
   if (network === "public" && config.vectorStoreBackend === "opensearch") {
     throw new Error(
-      'serviceNetwork "public" can\'t use vectorStoreBackend "opensearch": the collection ' +
-      "is reachable only through its VPC endpoint");
+      'serviceNetwork "public", the default, can\'t use vectorStoreBackend "opensearch": the ' +
+      'collection is reachable only through its VPC endpoint. Set serviceNetwork to "vpc"');
   }
   if (network === "public" && config.agentcoreInVpc === true) {
-    throw new Error('agentcoreInVpc can\'t be true with serviceNetwork "public": there\'s no VPC to run it in');
+    throw new Error('agentcoreInVpc can\'t be true with serviceNetwork "public", the default: there\'s no VPC to run it in');
   }
   return network;
 }

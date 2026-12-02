@@ -5,6 +5,8 @@ export const mockConfig: AcceleratorConfig = {
   // The resource names the tests check start with this
   appName: 'accelerator',
   tags: { Project: 'GenAI-Accelerator', Application: 'GenAI-Platform', Owner: 'platform-team', CostCentre: 'platform-engineering', ManagedBy: 'CDK', DataClassification: 'Internal' },
+  // Tests build the vpc network, which has the most to check; public is tested on its own
+  serviceNetwork: 'vpc',
   vpcId: 'vpc-12345678',
   vpcCidrBlock: '10.0.0.0/16',
   privateSubnetIds: ['subnet-0aaa1111', 'subnet-0bbb2222'],

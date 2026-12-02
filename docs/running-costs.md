@@ -6,8 +6,8 @@ These are rough, illustrative estimates to help you plan, not a quote. Your bill
 
 **Service network.** The biggest fixed cost depends on [`serviceNetwork`](configuration.md#service-network):
 
-- **`public`**: the Lambdas run outside any VPC. No VPC endpoints, and no NAT needed. The cheapest choice for dev.
-- **`vpc`** (the default): VPC interface endpoints are created for the features in use, about $15/month each. With `regional-waf` and pre-validation on that's three (~$44/month): add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off. The private subnets also need a NAT or other egress from your Landing Zone, which isn't counted here: a NAT gateway is about $36/month plus data.
+- **`public`** (the default): the Lambdas run outside any VPC. No VPC endpoints, and no NAT needed. The cheapest choice for dev.
+- **`vpc`**: VPC interface endpoints are created for the features in use, about $15/month each. With `regional-waf` and pre-validation on that's three (~$44/month): add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off. The private subnets also need a NAT or other egress from your Landing Zone, which isn't counted here: a NAT gateway is about $36/month plus data.
 
 ## Cost per question
 
