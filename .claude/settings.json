@@ -13,6 +13,7 @@
     "deny": [
       "Bash(*cdk deploy*)",
       "Bash(*cdk destroy*)",
+      "Bash(*npm run deploy*)",
       "Bash(*teardown_environment.py*--delete*)",
       "Bash(*aws s3 rm*)",
       "Bash(*aws s3 rb*)",
