@@ -168,7 +168,7 @@ Costs are dominated by Bedrock inference, which grows with every question answer
 | Bedrock Guardrails + Comprehend | About $0.002–0.003 per answer for Guardrails, and $0.0006 per question for pre-validation |
 | S3 Vectors (default) | Pay per GB stored, per request and per query — small at enterprise internal volumes |
 | OpenSearch Serverless (if chosen) | $0.24/OCU-hour (min 2 OCUs = ~$345/month with data) |
-| VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three a default deployment creates, ~$58/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
+| VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three created with the other settings at their defaults, ~$58/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
 | DynamoDB | PAY_PER_REQUEST. Small, except semantic cache lookups: each one reads the vectors of the use case's unexpired cached answers, up to 5,000, so at high volume a busy use case's can cost hundreds of dollars a month (ADR-002 describes moving them to a vector index) |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
 | API Gateway | $3.50/million API calls |

@@ -108,7 +108,7 @@ Run every command from the repository root. The [deployment guide](docs/guides/d
 
 Steps 1–4 are the same for everyone. Then there are two ways through:
 
-- **A. Everything, in a dev account.** The platform, the example tools, the example frontends and the example use cases, deployed together and checked by the system tests: steps 1–4, changing `deploymentType` to `"dev"` in step 2, and setting `serviceNetwork` to `"public"` and `agentcoreInVpc` to `false` so no VPC is needed, then [route A](#route-a-everything-in-a-dev-account). The quickest way to see it working.
+- **A. Everything, in a dev account.** The platform, the example tools, the example frontends and the example use cases, deployed together and checked by the system tests: steps 1–4, changing `deploymentType` to `"dev"` in step 2 and keeping the default `serviceNetwork`, `"public"`, so no VPC is needed, then [route A](#route-a-everything-in-a-dev-account). The quickest way to see it working.
 - **B. The platform on its own.** The five platform stacks and a first use case of your own, with the examples added afterwards if you want them: steps 1–9. Use this for anything other than a dev account.
 
 ### 1. Clone
@@ -131,8 +131,8 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `region` | *(optional, default: the Region from your AWS setup — `AWS_REGION` or `aws configure`)* The AWS Region to deploy to; set it to pin this config to one Region. Check the Bedrock models you'll use are available there |
 | `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
 | `deploymentType` | Change `"prod"` to `"dev"` for a dev account ([route A](#route-a-everything-in-a-dev-account)). Anything else keeps `"prod"`, with its stricter rules, including a test environment that mirrors production. The environment's name doesn't matter ([infrastructure](docs/configuration.md#infrastructure)) |
-| `serviceNetwork` | `"public"` for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed, and also set `agentcoreInVpc` to `false`. `"vpc"` (the default) runs them in your VPC's private subnets ([service network](docs/configuration.md#service-network)) |
-| `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only: your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](docs/configuration.md#infrastructure)) |
+| `serviceNetwork` | `"public"` (the default) for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed. `"vpc"` runs them in your VPC's private subnets: set it for the private network modes, OpenSearch Serverless, or where policy keeps service traffic in your VPC ([service network](docs/configuration.md#service-network)) |
+| `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only (remove the leading `_` from each): your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](docs/configuration.md#infrastructure)) |
 | `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
 | `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
 | `alarmEmailAddress` | Where platform alerts go |
@@ -171,7 +171,7 @@ Then check three account settings, as in [once per account and Region](docs/guid
 
 ### Route A: everything in a dev account
 
-For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. This route also assumes step 2 set `serviceNetwork` to `"public"` and `agentcoreInVpc` to `false`. With Docker running:
+For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
 
 1. **Deploy Foundation and the example tools**, an AgentCore Gateway and a mock MCP server, and print the two values the other stacks need from them:
 

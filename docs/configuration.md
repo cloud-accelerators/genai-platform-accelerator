@@ -51,7 +51,7 @@ The runbooks that change these settings, such as [Cost Budget Exhaustion](runboo
 
 ## Infrastructure
 
-Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`, the default ([Service network](#service-network)). The stacks take the VPC from these fields and never look it up, so synth needs no AWS access, and only the subnets you list are used. Synth refuses VPC fields that are missing or don't match each other.
+Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`; the default, `"public"`, needs no VPC ([Service network](#service-network)). The stacks take the VPC from these fields and never look it up, so synth needs no AWS access, and only the subnets you list are used. Synth refuses VPC fields that are missing or don't match each other.
 
 To find the values for your VPC (replace `vpc-0123456789abcdef0` with its ID):
 
@@ -187,13 +187,13 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `serviceNetwork` | enum | `vpc` | Global only (infra) | Run the Lambdas in the VPC's private subnets (`vpc`) or outside any VPC (`public`) |
+| `serviceNetwork` | enum | `public` | Global only (infra) | Run the Lambdas outside any VPC (`public`) or in the VPC's private subnets (`vpc`) |
 | `agentcoreInVpc` | boolean | `true` | Global only (infra) | With `serviceNetwork: "vpc"`, run the Strands agent's AgentCore Runtime in the VPC too. Set `false` to run it on AgentCore's public network while the Lambdas stay in the VPC ([below](#keeping-the-agent-out-of-the-vpc)). Ignored with `public`, where `true` is refused |
 
 | `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
 |---|---|---|---|---|
-| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | Created for the features in use, ~$15/month each (~$44/month by default) | Default. Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC |
-| `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Dev and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
+| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | Created for the features in use, ~$15/month each (~$44/month with the other settings at their defaults) | Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC. Set it explicitly |
+| `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Default. Dev and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
 
 With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
 
@@ -216,7 +216,7 @@ npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusiv
 
 `networkMode` decides how clients reach the API, and `serviceNetwork` how the Lambdas reach AWS services. Four of the six combinations work:
 
-| `networkMode` | With `serviceNetwork: "vpc"` (default) | With `serviceNetwork: "public"` |
+| `networkMode` | With `serviceNetwork: "vpc"` | With `serviceNetwork: "public"` (default) |
 |---|---|---|
 | `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
 | `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |

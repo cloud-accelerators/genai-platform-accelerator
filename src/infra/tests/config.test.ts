@@ -233,11 +233,21 @@ describe('serviceNetwork', () => {
     vpcId: 'vpc-1', vpcCidrBlock: '10.0.0.0/16',
     privateSubnetIds: ['subnet-a', 'subnet-b'], availabilityZones: ['eu-west-1a', 'eu-west-1b'],
     privateSubnetRouteTableIds: ['rtb-a', 'rtb-b'],
-    networkMode: 'regional-waf', vectorStoreBackend: 's3vectors',
+    serviceNetwork: 'vpc', networkMode: 'regional-waf', vectorStoreBackend: 's3vectors',
   };
 
-  it('defaults to vpc', () => {
-    expect(serviceNetwork(base)).toBe('vpc');
+  it('defaults to public, needing no VPC settings', () => {
+    expect(serviceNetwork({ networkMode: 'regional-waf', vectorStoreBackend: 's3vectors' })).toBe('public');
+  });
+
+  it.each(['private', 'private-alb-waf'] as const)('says to set vpc when networkMode %s leaves it unset', (networkMode) => {
+    expect(() => serviceNetwork({ networkMode, vectorStoreBackend: 's3vectors' }))
+      .toThrow(/the default, needs networkMode "regional-waf".*Set serviceNetwork to "vpc"/);
+  });
+
+  it('says to set vpc when the opensearch backend leaves it unset', () => {
+    expect(() => serviceNetwork({ networkMode: 'regional-waf', vectorStoreBackend: 'opensearch' }))
+      .toThrow(/Set serviceNetwork to "vpc"/);
   });
 
   it('needs vpcId with vpc', () => {

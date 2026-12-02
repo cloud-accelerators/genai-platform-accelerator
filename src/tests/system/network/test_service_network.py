@@ -35,7 +35,7 @@ def _leftover(deployment, filters: list[dict]) -> list[dict]:
 
 def _expected_endpoints(config: dict) -> set[str]:
     """The VPC endpoints Foundation creates for these settings."""
-    if config.get("serviceNetwork", "vpc") == "public":
+    if config.get("serviceNetwork", "public") == "public":
         return set()
     services = {"s3", "dynamodb", "bedrock-runtime", "textract"}
     if config.get("enablePreValidation", True) or config.get("enablePiiScrubbing", False):

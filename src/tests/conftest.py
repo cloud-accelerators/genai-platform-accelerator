@@ -83,7 +83,7 @@ class Deployment:
 
     @property
     def service_network(self) -> str:
-        return self.config.get("serviceNetwork", "vpc")
+        return self.config.get("serviceNetwork", "public")
 
     def stack(self, kind: str) -> str:
         return stack_name(self.config, kind, self.env)
