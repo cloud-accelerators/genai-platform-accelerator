@@ -65,6 +65,7 @@ The same index is used throughout:
   - `simple-rag` searches the index for every question and answers from what it finds.
   - A `strands` agent in the shared container has a `search_knowledge_base` tool that searches it. The agent decides when to call it, so it may answer without searching ([the standard agent](../architecture/agentcore.md#the-standard-agent)).
   - A `strands` agent in its own Lambda searches it only if its code does; the platform passes it the index name and backend.
+  - A `managed-agent` has a `search_documents` tool that searches it, and, like a `strands` agent, decides when to call it. Every passage it finds comes back in the answer's sources ([building a `managed-agent` use case](#building-a-managed-agent-use-case)).
   - A `pipeline` has no documents of its own. Each step is a registered use case and searches its own index as its runtime does, so give each step the documents it needs.
 - **Judge grounding.** With `judgeGroundingSource: "bedrock-kb"`, the judge searches only this index ([how the judge chooses its grounding](../configuration.md#judge-grounding-source)).
 - **Corrections.** Answers corrected in human review are written back to it.
