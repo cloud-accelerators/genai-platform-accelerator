@@ -4,7 +4,8 @@ pytest>=8.0.0
 pytest-mock>=3.12.0
 moto[dynamodb,s3,sqs,bedrock]>=5.0.0
 boto3>=1.34.0
-aws-lambda-powertools[all]>=3.38.0
+# The release in the Lambdas' layer (POWERTOOLS_LAYER_VERSION in src/infra/lib/powertools-layer.ts)
+aws-lambda-powertools[all]==3.38.0
 PyJWT[crypto]>=2.8.0
 ruff>=0.9.0
 # Type checking (src/scripts/type_check.py, settings in mypy.ini); the stubs give boto3 clients their types,

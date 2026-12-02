@@ -3,8 +3,10 @@ import { partitionOf } from "./partition";
 
 /**
  * AWS Lambda Powertools for Python (v3, Python 3.12, arm64) layer, published by
- * AWS in account 017000801446. This is the only place to change when upgrading
- * Powertools — bump the version here and redeploy all stacks.
+ * AWS in account 017000801446. To upgrade Powertools, bump the version here,
+ * set the `aws-lambda-powertools` pin in `requirements-dev.txt` to the release
+ * the new layer contains (its description says which), and redeploy all stacks.
+ * Version 41 is Powertools 3.38.0.
  *
  * The account ID applies to the commercial partition. GovCloud and China
  * publish the layer from different accounts, so check the Powertools docs
