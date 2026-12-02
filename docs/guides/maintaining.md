@@ -106,15 +106,17 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 **Where the version lives:** one version for the whole platform, kept in the root `package.json` and `package-lock.json`, `src/infra/package.json`, and the three frontend apps (`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/use-case-chat`). The frontends are private and ship in the same deploy as everything else, so they don't version independently. Python Lambdas have no version field. The list of files is in `release-please-config.json`; add any new `package.json` there.
 
-release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't let anything created with that token start other workflows. So CI doesn't run on the release PR, which only changes versions and the changelog. A release doesn't deploy anything — production deploys are manual (see [Deploying](#deploying)).
+release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't let anything created with that token start other workflows. So CI doesn't run on the release PR, which only changes versions and the changelog. A release doesn't deploy anything (see [Deploying](#deploying)).
 
 ---
 
 ## Deploying
 
-Deploys are manual: a maintainer runs them from their own machine, with AWS credentials for the target account. There are no deploy jobs in CI. Each environment has its own AWS account, so `env.dev.json` and `env.prod.json` point at different accounts, and you switch credentials (`AWS_PROFILE`) along with `--context env=` ([One account per environment](../configuration.md#one-account-per-environment)). Each file's `deploymentType`, not its name, decides whether it gets dev's rules or production's. The [deployment guide](deployment.md) covers a first deploy into an account (bootstrapping, account settings, the steps afterwards), what `cdk deploy` does, and updating a deployment.
+This repository runs CI but doesn't deploy anything, and its workflows have no access to AWS. Each organisation deploys releases to its own AWS accounts, using its own process and approvals ([your own copy](deployment.md#your-own-copy)). If you want automated deployments, set them up in a private repository that you control.
 
-**Dev** — to try a branch in real AWS before merging it. `--all` deploys the three example stacks as well, as a dev deployment should ([route A](../../README.md#route-a-everything-in-a-dev-account)). `cdk diff` shows what will change first:
+Maintainers test changes in their own dev account, deploying from their own machine with AWS credentials for it. The [deployment guide](deployment.md) covers a first deploy into an account (bootstrapping, account settings, the steps afterwards), what `cdk deploy` does, and updating a deployment.
+
+To try a branch in real AWS before merging it: `--all` deploys the three example stacks as well, as a dev deployment should ([route A](../../README.md#route-a-everything-in-a-dev-account)). `cdk diff` shows what will change first:
 
 ```bash
 export AWS_PAGER=""
@@ -123,15 +125,3 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 (cd src/infra && npx cdk deploy --all --context env=${ENV})
 ```
 
-**Production** — deploy only released versions, from the release tag, so production always matches a tagged release. Name the five platform stacks: `--all` would also deploy the example stacks, which never go in production. Switch to the release's tag first (here `v0.8.0`), then back to `main` afterwards:
-
-```bash
-git switch --detach v0.8.0
-export AWS_PAGER=""
-eval "$(python src/scripts/accelerator_config.py prod --shell)"
-(cd src/infra && npx cdk diff ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
-(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
-git switch main
-```
-
-If deploys are automated later, the production deploy has to run as a job inside `release-please.yml`: release tags are created with the built-in `GITHUB_TOKEN`, and GitHub doesn't let those start a separate workflow.

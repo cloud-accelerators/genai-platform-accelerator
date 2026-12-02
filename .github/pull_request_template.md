@@ -10,7 +10,7 @@ Closes #<!-- issue number, or replace this line with "No issue:" and the reason,
 
 ## Validation
 
-<!-- The exact commands run and their real results, such as "pytest src/services: 812 passed". For a change in what a deployment does, the system tests run on dev and their result. -->
+<!-- The exact commands run and their real results, such as "pytest src/services: 812 passed". For a change in what a deployment does, the system tests run in AWS and their results (see "Testing in AWS" in CONTRIBUTING.md). -->
 
 - [ ] `docs/requirements.md`: the criteria this delivers are ticked and the status updated, **or** this changes no requirement
 

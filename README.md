@@ -481,6 +481,10 @@ Feedback is very welcome, all on GitHub:
 
 ## 🤝 Contributing
 
+**Contributing:** fork the repository and open a pull request. If your change affects what's deployed or how it behaves in AWS, test it in your own AWS account and include the results ([testing in AWS](CONTRIBUTING.md#testing-in-aws)).
+
+**Running your own:** use a release in your own AWS accounts. You're responsible for its configuration, deployment, upgrades, security and costs. Keep private configuration in a private repository, not a public fork ([your own copy](docs/guides/deployment.md#your-own-copy)).
+
 Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) takes you from agreeing a change to opening a pull request, including from a fork. To find something to work on, look for issues marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), or see the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's planned and in what order ([how the Roadmap works](docs/guides/maintaining.md#the-roadmap-labels-and-milestones)). Comment on an issue before you start work on it. For anything larger than a fix that doesn't have an issue, open an issue or a discussion first, so the approach can be agreed before you build it.
 
 ---

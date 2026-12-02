@@ -5,7 +5,7 @@ Thank you for your interest in contributing. This guide follows the order you'll
 1. **Before you start:** [agree the change](#before-you-start), and see [how work is tracked](#requirements-and-issues)
 2. **Set up:** [install everything once](#one-time-setup), then [create a branch](#branching-strategy)
 3. **Make the change:** follow the rules for [comments](#comments-and-docstrings) and [docs](#documentation-sync-rules), and check [what not to do](#what-not-to-do)
-4. **Check and send it:** [commit](#conventional-commits), run the [verification gate](#verification-gate), which the [pre-push hook](#pre-push-hook) also runs, then [open a pull request](#pull-request-process)
+4. **Check and send it:** [commit](#conventional-commits), run the [verification gate](#verification-gate), which the [pre-push hook](#pre-push-hook) also runs, [test it in AWS](#testing-in-aws) if it changes what's deployed, then [open a pull request](#pull-request-process)
 
 Releases, deploys, CI and running the Roadmap are in the [maintainer guide](docs/guides/maintaining.md).
 
@@ -86,7 +86,7 @@ git switch -c feat/hitl-slack-notifications
 git push -u origin feat/hitl-slack-notifications
 ```
 
-**Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. The PR title check runs on fork PRs like any other. Deploys are manual and done by maintainers (see [Deploying](docs/guides/maintaining.md#deploying)), so code from a fork never reaches AWS on its own.
+**Contributing from a fork:** if you don't have write access, fork the repository on GitHub, clone your fork, and add this repository as `upstream` (`git remote add upstream <this repository's URL>`). Branch off `upstream/main` using the naming below, then open a PR from your fork's branch into `main` here. The PR title check runs on fork PRs like any other. This repository doesn't deploy anything, so code from a fork never reaches AWS on its own: you test it in your own account ([testing in AWS](#testing-in-aws)).
 
 **Branch naming:** `<type>/<kebab-summary>`
 
@@ -310,14 +310,29 @@ The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update 
 
 ---
 
+## Testing in AWS
+
+The verification gate needs no AWS account. A change to what's deployed, or to how it behaves in AWS, also needs testing on a real deployment:
+
+| Change | Test in AWS? |
+|---|---|
+| Docs, unit tests, developer scripts, and refactoring that leaves what's deployed the same | No: the verification gate is enough |
+| A Lambda, a stack, an IAM grant, a setting or anything else that changes what's deployed or how it behaves | Yes |
+
+- **Use a separate test account, and pay for it yourself.** Never test in an account with real users or data. Deploy your branch as [route A](README.md#route-a-everything-in-a-dev-account) does, and [remove the deployment](docs/guides/deployment.md#removing-a-deployment) when you're done, so it stops costing money.
+- **Run the system tests your change needs** ([what a change needs](docs/guides/testing.md#what-a-change-needs)), adding or updating one where it changes what a deployment does.
+- **Include the results** in the PR's `## Validation`: the commit you tested, the settings that matter (such as `networkMode`, `serviceNetwork` and `authMode`), and which tests passed, failed or were skipped. Leave out account IDs, secrets and personal data.
+
+Your results help, but they don't replace the maintainer's review. A maintainer tests riskier changes, such as IAM, network or data deletion, on their own dev deployment before merging.
+
 ## Pull request process
 
-1. **Open a PR** from your branch (or your fork's branch) into `main`. To test against AWS first, deploy your branch to the dev account (see [Deploying](docs/guides/maintaining.md#deploying))
+1. **Open a PR** from your branch (or your fork's branch) into `main`. If it changes what's deployed, test it in your own AWS account first ([testing in AWS](#testing-in-aws))
 2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](docs/guides/maintaining.md#releases)); the `pr-title` check enforces the format. If it fails, edit the title on the PR page and the check re-runs by itself, with no new commit needed. While the repository is private, a failed check doesn't disable the merge button, so don't merge until it passes
 3. **PR description** starts from the [template](.github/pull_request_template.md) GitHub fills in. It says which issue the PR closes (`Closes #n`, or `No issue:` and the reason), and ticks the box once `docs/requirements.md` is up to date (see [Requirements and issues](#requirements-and-issues)). It must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
    - `## Why` — motivation, tied to an ADR or architecture decision where applicable
-   - `## Validation` — exact commands run and their actual results (e.g. test counts, pass/fail), not just "tests pass". For a change in what a deployment does, include the [system tests](docs/guides/testing.md#system-tests) run on dev and their result
+   - `## Validation` — exact commands run and their actual results (e.g. test counts, pass/fail), not just "tests pass". For a change in what a deployment does, include the [system tests](docs/guides/testing.md#system-tests) you ran in AWS and their results ([testing in AWS](#testing-in-aws))
    - `## Risks / manual checks` — new dependencies, anything deliberately not wired up yet, manual verification steps
 4. **Self-review** the diff before requesting merge — check for hardcoded values, missing env vars, incomplete TODOs
 5. No force-push to `main`
