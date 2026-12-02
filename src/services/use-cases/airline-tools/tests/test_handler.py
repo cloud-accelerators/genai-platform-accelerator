@@ -452,35 +452,35 @@ def test_deletes_everything_held_about_the_user_and_nobody_elses(tables):
 
 def test_the_user_can_give_their_own_name_in_place_of_the_made_up_one(travellers_table):
     holder_id = _ids("user-sam")[0]
-    result = _as("user-sam", "update_my_details", firstName="Ian", lastName="Porter", dateOfBirth="1970-05-06")
-    assert (result["status"], result["name"], result["travellerId"]) == ("Your details updated", "Ian Porter", holder_id)
+    result = _as("user-sam", "update_my_details", firstName="Sam", lastName="Rivera", dateOfBirth="1970-05-06")
+    assert (result["status"], result["name"], result["travellerId"]) == ("Your details updated", "Sam Rivera", holder_id)
     # The made-up passport was for the made-up name
     assert result["passportOnFile"] is False and "check-in" in result["note"]
     holder, child, *rest = _as("user-sam", "get_my_travellers")["travellers"]
-    assert (holder["name"], holder["accountHolder"], rest) == ("Ian Porter", True, [])
+    assert (holder["name"], holder["accountHolder"], rest) == ("Sam Rivera", True, [])
     assert child["passportOnFile"]
     # Their starting bookings, and new ones, show it
-    assert _as("user-sam", "get_my_bookings")["bookings"][0]["passengers"][0]["name"] == "Ian Porter"
+    assert _as("user-sam", "get_my_bookings")["bookings"][0]["passengers"][0]["name"] == "Sam Rivera"
     booked = _as("user-sam", "book_flight", flightNumber="EX404")
-    assert booked["passengers"][0]["name"] == "Ian Porter"
-    assert booked["passportDetailsNeeded"]["travellers"] == ["Ian Porter"]
+    assert booked["passengers"][0]["name"] == "Sam Rivera"
+    assert booked["passportDetailsNeeded"]["travellers"] == ["Sam Rivera"]
     # Giving them again replaces them; only Sam's account changes
-    _as("user-sam", "update_my_details", firstName="Ian", lastName="Porter", dateOfBirth="1970-05-07")
+    _as("user-sam", "update_my_details", firstName="Sam", lastName="Rivera", dateOfBirth="1970-05-07")
     assert len(travellers_table.scan()["Items"]) == 1
-    assert _as("user-alex", "get_my_travellers")["travellers"][0]["name"] != "Ian Porter"
+    assert _as("user-alex", "get_my_travellers")["travellers"][0]["name"] != "Sam Rivera"
 
 
 def test_the_account_holder_must_be_an_adult(travellers_table):
-    result = _as("user-sam", "update_my_details", firstName="Ian", lastName="Porter", dateOfBirth="2015-01-01")
+    result = _as("user-sam", "update_my_details", firstName="Sam", lastName="Rivera", dateOfBirth="2015-01-01")
     assert "16 or over" in result["error"]
-    assert "isn't a name" in _as("user-sam", "update_my_details", firstName="{NAME}", lastName="Porter",
+    assert "isn't a name" in _as("user-sam", "update_my_details", firstName="{NAME}", lastName="Rivera",
                                  dateOfBirth="1970-05-06")["error"]
     assert travellers_table.scan()["Items"] == []
 
 
 def test_deleting_the_users_details_brings_back_the_made_up_name(tables):
     import handler
-    _as("user-sam", "update_my_details", firstName="Ian", lastName="Porter", dateOfBirth="1970-05-06")
+    _as("user-sam", "update_my_details", firstName="Sam", lastName="Rivera", dateOfBirth="1970-05-06")
     assert _as("user-sam", "delete_my_details")["deleted"]["travellers"] == 1
     made_up = handler.starting_travellers("user-sam")[0]
     holder = _as("user-sam", "get_my_travellers")["travellers"][0]
