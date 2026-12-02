@@ -75,13 +75,13 @@ aws lambda get-function-configuration \
   --function-name ${APP}-runtime-router \
   --query 'LastModified'
 
-# Quick check — should get a 400 (no query) not a 500
-aws lambda invoke \
-  --function-name ${APP}-runtime-router \
-  --payload '{"body":"{}","requestContext":{"authorizer":{"claims":{"sub":"deploy-check"}}}}' \
-  --cli-binary-format raw-in-base64-out \
-  deploy-check.json && cat deploy-check.json && rm deploy-check.json
-# Expect a statusCode of 400 and "query is required" in the body
+# Quick check through the API, signed in as the test user (README step 6 sets API and TOKEN);
+# never invoke the router directly with a made-up requestContext, which skips sign-in and WAF
+curl -s -X POST "${API}/query?useCaseId=policy-assistant" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+# Expect a 400 with "query is required", not a 500
 
 # Check CloudWatch for errors in the last 5 minutes (macOS date syntax; on Linux use: date -d '5 minutes ago' +%s000)
 aws logs filter-log-events \

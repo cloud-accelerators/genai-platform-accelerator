@@ -153,6 +153,15 @@ describe('AcceleratorOrchestrationStack', () => {
 
   beforeAll(() => { template = build(); });
 
+  it("gives every Lambda a log group of the stack's, except CDK's log retention Lambda", () => {
+    // That one sets 1 day on the log group Lambda makes for it, the first time
+    // it runs (see logRetentionDays in docs/configuration.md)
+    const missing = Object.entries(template.findResources('AWS::Lambda::Function'))
+      .filter(([id, fn]) => !fn.Properties.LoggingConfig?.LogGroup && !id.startsWith('LogRetentionaae0aa3c'))
+      .map(([id]) => id);
+    expect(missing).toEqual([]);
+  });
+
   describe('HITL notifications', () => {
     test('hitlNotificationEmail is subscribed to the expert topic only', () => {
       const subs = Object.values(template.findResources('AWS::SNS::Subscription'));

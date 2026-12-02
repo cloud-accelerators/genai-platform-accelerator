@@ -73,17 +73,13 @@ The `agentcore` system tests ask the container a question end to end:
 pytest src/tests/system/runtimes/test_agents.py --env ${ENV} -v -rs
 ```
 
-To check by hand, send a request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands", "allowedGroups": ["*"], "allowedTools": []}`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
+To check by hand, send a request through the router to a `strands` use case registered **without** `strandsAgentFunctionName`; a use case with one runs in its own Lambda and never reaches the container. Register one first if you have none, for example `{"useCaseId": "agentcore-check", "runtime": "strands", "allowedGroups": ["*"], "allowedTools": []}`. Ask it through the API, signed in as the test user as in the README's [step 6](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. The Strands runtime is asynchronous, so expect `202` with a `requestId`, not an answer:
 
 ```bash
-aws lambda invoke \
-  --function-name ${APP}-runtime-router \
-  --cli-binary-format raw-in-base64-out \
-  --payload '{
-    "body": "{\"query\": \"test query\", \"useCaseId\": \"agentcore-check\"}",
-    "requestContext": {"authorizer": {"claims": {"sub": "test-user"}}}
-  }' \
-  /tmp/router-response.json && cat /tmp/router-response.json
+curl -X POST "${API}/query?useCaseId=agentcore-check" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "test query"}'
 ```
 
 Then check the result in `<appName>-async-results` (or poll `GET /query/{requestId}`). Its `status` moves from `RUNNING` to `COMPLETED`, with `answer` and `sources`. `FAILED` includes an `error`:
