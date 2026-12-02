@@ -12,7 +12,7 @@ The table compares `simple-rag`, `strands` and `pipeline`. [`managed-agent`](#ma
 
 | | `simple-rag` | `strands` | `pipeline` |
 |---|---|---|---|
-| **Best for** | Document Q&A, policy lookup, content search | Stateful agents needing persistent memory, custom tools, or MCP integrations | Multi-agent orchestration — chain use cases where each step builds on the last |
+| **Best for** | Document Q&A, policy lookup, content search | Agents that need custom Python tools, MCP servers or code of their own | Multi-agent orchestration — chain use cases where each step builds on the last |
 | **Conversation history** | Prior turns read from `<appName>-conversations` DynamoDB via `ConversationStore`, formatted as Bedrock Converse message objects, and prepended to the current query; new turns written back after the response; each conversation is its own session, owned by the caller who started it | Prior turns read from `<appName>-conversations` DynamoDB (same as `simple-rag`) and sent as `conversationHistory`. The standard agent starts from them as its earlier messages ([the standard agent](../architecture/agentcore.md#the-standard-agent)); a dedicated agent Lambda receives them and decides how to use them, as the `research-agent` example does with `history_messages()` from the shared utils | Each step receives the original query, the earlier steps' answers and the conversation's earlier turns, which `simple-rag` steps and steps in the standard agent use as `simple-rag` and `strands` do; the question and final answer are saved to the conversation like any other |
 | **Cost enforcer** | Yes — enforced at the router level before dispatching to any runtime | Yes — enforced at the router level before dispatching to any runtime | Yes — enforced at the router level before dispatching to any runtime |
 | **Deployment model** | Lambda | Lambda **or** AgentCore Runtime container (FastAPI/uvicorn) | SFN + `pipeline-executor` Lambda (delegates to each step's runtime: its Lambda, the shared AgentCore container for a `strands` step without its own agent Lambda, or `agent-dispatcher` for a `managed-agent` step) |
@@ -46,11 +46,9 @@ The table compares `simple-rag`, `strands` and `pipeline`. [`managed-agent`](#ma
 flowchart TD
     A(["New use case"]) --> P{"Multiple use cases\nchained in sequence?"}
     P -->|Yes| PIPELINE["pipeline\n— sequential step execution\n— each step is its own runtime\n— async via Step Functions"]
-    P -->|No| B{"Needs persistent memory\nacross sessions?"}
-    B -->|Yes| STRANDS["strands\n— AgentCore Memory\n— WorkloadIdentity\n— custom Python tools"]
-    B -->|No| D{"Needs multi-step\ntool use or\nopen-ended reasoning?"}
+    P -->|No| D{"Needs multi-step\ntool use or\nopen-ended reasoning?"}
     D -->|Yes| M{"Needs code, tools\nor MCP servers\nof its own?"}
-    M -->|Yes| STRANDS
+    M -->|Yes| STRANDS["strands\n— code and Python tools of its own\n— MCP servers\n— its own agent Lambda, if needed"]
     M -->|No| MANAGED["managed-agent\n— settings only, no code\n— searches its documents\n— runs on AgentCore Harness"]
     D -->|No| SR["simple-rag\n— fastest path\n— Accelerator-owned RAG\n— synchronous response"]
 ```
@@ -101,7 +99,7 @@ runtime-router → SFN StartExecution → 202
 ```
 
 **Choose strands when:**
-- The agent needs to remember preferences, past interactions, or summaries across sessions (AgentCore Memory)
+- The agent needs MCP servers named directly in `mcpServers`, which a managed agent can't use
 - You need a per-user agent identity beyond the Cognito claim (AgentCore WorkloadIdentity)
 - You want to write arbitrary Python tools and wire them into the agent directly in the Strands Lambda
 - The task requires open-ended, multi-step reasoning beyond a single retrieval-generate cycle
