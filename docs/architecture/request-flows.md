@@ -135,7 +135,7 @@ Results are stored in `<appName>-async-results` with a 24-hour TTL. If the judge
 
 ## 3. Asynchronous Query (pipeline)
 
-The same preamble checks run first. The router starts the same Agent Execution SFN used by `strands`, and returns 202. The `DispatchAgent` task (`agent-dispatcher`) sees `runtime = "pipeline"` and invokes `pipeline-executor`, which orchestrates all steps itself, invoking each step's runtime Lambda directly in sequence and passing the prior step's output as context to the next.
+The same preamble checks run first. The router starts the same Agent Execution SFN used by `strands`, and returns 202. The `DispatchAgent` task (`agent-dispatcher`) sees `runtime = "pipeline"` and invokes `pipeline-executor`, which orchestrates all steps itself, running each step on its own runtime in sequence (its runtime Lambda, the shared Strands container, or `agent-dispatcher` for a `managed-agent` step) and passing the prior step's output as context to the next.
 
 ```mermaid
 sequenceDiagram
