@@ -37,67 +37,36 @@ Bedrock models and enterprise users.
 
 ## Directory map
 
-All source code lives under `src/`. Docs, config, and tooling remain at the project root.
+All source code lives under `src/`; docs, config and tooling stay at the root. This is the short version: the README's *Project structure* lists every Lambda, script and doc, and each Lambda's module docstring says what it does.
 
 ```
 src/
-  infra/lib/stacks/       CDK stacks — read these to understand infrastructure
-    foundation.ts         S3 (+ ingestion/feedback SQS queues), DynamoDB tables, OpenSearch Serverless or S3 Vectors (+ Bedrock Knowledge Base for bedrock-kb), ECR, AgentCore Memory
-    security.ts           WAF rules, Cognito, Bedrock Guardrails, AgentCore Identity
-    knowledge.ts          RAG pipeline, LLM-as-Judge, quality exceptions, feedback loop
-    orchestration.ts      REST API + routes, runtime router, 4 runtimes (incl. the managed-agent AgentCore Harness), registry, ingestion, eval
-    observability.ts      CloudWatch dashboard (platform-health), alarms, the nightly evaluation Lambda (model-eval), the daily model lifecycle check, and their schedules
-    use-cases.ts          Example use cases — at least one per runtime; skip or customise for prod
-    example-frontends.ts  The example frontends' own Cognito app client on the platform's user pool (cognito mode only); frontend_config.py reads its client ID; skip for prod
-    example-tools.ts      Example AgentCore Gateway (a Lambda tool, and the mock MCP server as a target) and the mock MCP server; dev and test set agentcoreGatewayId and an mcpServers entry from its outputs; skip for prod
+  infra/lib/stacks/       CDK stacks — read these to understand infrastructure:
+                          foundation (S3, SQS, DynamoDB, vector store + Bedrock KB, ECR, AgentCore Memory),
+                          security (WAF, Cognito, Guardrails, AgentCore Identity),
+                          knowledge (RAG, LLM-as-Judge, HITL escalation, feedback loop),
+                          orchestration (REST API, router, runtimes, registry, ingestion, eval),
+                          observability (dashboard, alarms, nightly eval, model lifecycle check);
+                          optional examples, skipped for prod: use-cases, example-frontends, example-tools
+  infra/lib/config.ts     AcceleratorConfig — every config field
 
-  services/shared/src/utils.py     THE most important file — read this first
-                                  Contains: Logger/Tracer/Metrics, invoke_model,
-                                  invoke_model_stream, get_embedding,
-                                  ConversationStore, CostEnforcer, success/error
+  services/shared/src/utils.py  THE most important file — read this first: Logger/Tracer/Metrics,
+                          invoke_model, invoke_model_stream, get_embedding, ConversationStore,
+                          CostEnforcer, success/error
+  services/runtime-router/      Master controller — entry point for all queries
+  services/runtimes/      simple-rag; strands (AgentCore Runtime container, preferred, or a Strands agent Lambda)
+                          — pipeline runs in services/pipeline-executor/, managed-agent in
+                          services/agent-dispatcher/src/managed_agent.py (AgentCore Harness)
+  services/<lambda>/      One folder per Lambda: src/handler.py and tests/
+  frontend/               Example admin console (hitl-review) and chat UI (use-case-chat)
+  tests/                  Tests against a deployed environment: system/ and optional load/
+  scripts/                Developer utilities
+  eval/                   Golden dataset for RAGAS evaluation
 
-  services/runtime-router/         Master controller — entry point for all queries
-  services/runtimes/simple-rag/    RAG + streaming + conversation history
-  services/runtimes/strands/       Strands runtime — AgentCore Runtime container (preferred) or a Strands agent Lambda
-  services/pipeline-executor/      Sequential multi-agent chaining (pipeline runtime)
-  services/use-case-registry/      CRUD for registered use cases
-  services/ingestion/              S3-triggered chunking + embedding + indexing, or Bedrock KB metadata + sync
-  services/inbound-rag/            kNN retrieval from the use case's backend (OpenSearch Serverless, S3 Vectors or Bedrock KB)
-  services/llm-judge/              LLM-as-Judge validation (Claude Haiku)
-  services/semantic-cache/         Namespace-aware embedding cache
-  services/circuit-breaker/        AppConfig feature flags
-  services/pre-validation/         Comprehend language and PII checks (an image check is built but unused: requests can't carry an image yet)
-  services/quality-exception/      HITL escalation writer (pure DDB write — first SFN state)
-  services/hitl-review-api/        Human reviewer REST API (sends SFN task token on decision)
-  services/hitl-notifier/          Expert + user email notifications (direct invocation, no SQS)
-  services/feedback-loop/          Correction indexer → vector store (OpenSearch Serverless or S3 Vectors), or a document synced into Bedrock KB
-  services/evaluation/             RAGAS-style nightly quality scoring
-  services/example-gateway-tool/   get_office_hours and get_my_staff_number (checks the caller assertion, ADR-025) behind the example AgentCore Gateway (ExampleTools stack; dev and test)
-  services/example-mcp-server/     Mock travel and expenses rates MCP server on a function URL, API key in Secrets Manager (ExampleTools stack; dev and test)
-  services/model-lifecycle/        Daily check that no Bedrock model in use (settings or use case overrides) is being retired
-  services/agent-dispatcher/       SFN DispatchAgent task — starts async agent execution; managed_agent.py runs managed-agent requests on the AgentCore Harness
-  services/async-postprocessor/    SFN PostProcess task — writes result to <appName>-async-results
-  services/query-status/           GET /query/{requestId} — polls <appName>-async-results for async responses
-  services/agent-failure-handler/  SFN catch state — writes FAILED to <appName>-async-results, pushes to WebSocket
-  services/ws-handler/             WebSocket API $connect / $disconnect — tracks connections in <appName>-ws-connections
-  services/documents/              /registry/{useCaseId}/documents, /corrections and /golden-dataset — administrators manage a use case's documents, reviewed answers and golden dataset, and start its evaluation
-  services/use-case-deletion/      POST and GET /registry/{useCaseId}/deletion — deletes a deregistered use case and its data for good, in the background; keeps a deletion record per deletion in the registry table
-  services/knowledge-index/        Moves a use case's documents and reviewed answers when its knowledgeIndexName or vectorStoreBackend changes (started by the registry); daily orphaned-index check emailing the alert topic
-  services/sessions/               GET /sessions, GET and DELETE /sessions/{sessionId} — the caller's own conversations; DELETE is GDPR erasure of turns and AgentCore Memory
-  services/oidc-authorizer/        JWT authorizer (issuer JWKS): the REST API in authMode=oidc, and WebSocket $connect in cognito and oidc
-  services/use-cases/research-assistant/  Example Strands agent Lambda, deployed by the optional use-cases stack
-  services/use-cases/airline-tools/        The airline example's tools on the example Gateway (ExampleGatewayTool construct): flight status and fares, and the signed-in user's bookings, travellers, seat changes, new bookings and cancellations (caller assertion, ADR-025)
-
-  frontend/hitl-review/            Admin console (React/Vite) — human reviews for reviewers, use cases for administrators
-  frontend/use-case-chat/          Example chat UI (React/Vite) — sign in and chat with any registered use case
-  tests/                           Tests against a deployed environment: system/ (api, runtimes, knowledge, checks, operations, network, use_cases) and optional load/
-  scripts/                         Developer utilities (debug_lambda.py, seed_knowledge_base.py, get_test_token.py, clean_up_system_test.py, clean_up_network.py, websocket_check.py, frontend_config.py, teardown_environment.py, type_check.py)
-  eval/                            Golden dataset for RAGAS evaluation
-
-src/infra/config/env.example.json  Infrastructure config (networking, models, thresholds) — copy to env.dev.json to deploy; use cases are NOT defined here
-docs/requirements.md               Requirements spec — what's built, what's still to do (FR-n / NFR-n IDs); open work and its order are GitHub issues + the Roadmap project
-docs/architecture/adr/             ADRs 001–026 (see docs/architecture/adr/)
-docs/architecture/                 Architecture overview, request and data flows (Mermaid), and draw.io diagrams (accelerator-layers.drawio.svg, shown in the README; accelerator-architecture.drawio.svg, shown in the architecture overview)
+src/infra/config/env.example.json  Infrastructure config — copy to env.dev.json to deploy; use cases are NOT defined here
+docs/requirements.md               Requirements spec (FR-n / NFR-n IDs); open work and its order are GitHub issues + the Roadmap project
+docs/architecture/adr/             ADRs 001–026
+docs/architecture/                 Architecture overview, request and data flows, draw.io diagrams
 ```
 
 ## How a request flows

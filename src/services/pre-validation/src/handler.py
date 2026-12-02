@@ -1,4 +1,8 @@
-"""Pre-Validation Lambda — cheap quality gates before any LLM tokens are spent."""
+"""Pre-Validation Lambda — cheap quality gates before any LLM tokens are spent.
+
+Comprehend checks the language and PII. The Rekognition image check is built but
+unused: requests can't carry an image yet.
+"""
 
 import base64
 import os
