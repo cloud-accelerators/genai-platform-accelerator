@@ -304,10 +304,10 @@ python src/scripts/seed_knowledge_base.py \
   --index my-use-case
 ```
 
-**Test a query locally (with real AWS credentials):**
+**Ask a question through the API:** sign in as the test user first, as in the README's step 6, which sets `API` and `TOKEN`. Always go through the API: invoking the router Lambda directly with a made-up `requestContext` skips sign-in, group checks and WAF.
 ```bash
-aws lambda invoke \
-  --function-name ${APP}-runtime-router \
-  --payload '{"body":"{\"query\":\"test\",\"useCaseId\":\"policy-assistant\"}","requestContext":{"authorizer":{"claims":{"sub":"test-user"}}}}' \
-  response.json && cat response.json
+curl -X POST "${API}/query?useCaseId=policy-assistant" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "test"}'
 ```

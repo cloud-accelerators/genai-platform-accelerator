@@ -106,8 +106,23 @@ describe('AcceleratorObservabilityStack', () => {
         .toContain(`:cloudwatch:${TEST_ENV.region}:${TEST_ENV.account}:alarm:accelerator-*`);
     });
 
-    it('still lets EventBridge publish the Bedrock health events', () => {
-      statementFor('events.amazonaws.com');
+    it('lets only the Bedrock health rule publish through EventBridge', () => {
+      const { Condition: condition } = statementFor('events.amazonaws.com');
+      expect(condition.StringEquals['aws:SourceAccount']).toEqual(TEST_ENV.account);
+      const rule = Object.keys(template.findResources('AWS::Events::Rule', {
+        Properties: { Name: 'accelerator-bedrock-health' },
+      }));
+      expect(rule).toHaveLength(1);
+      expect(condition.ArnEquals['aws:SourceArn']).toEqual({ 'Fn::GetAtt': [rule[0], 'Arn'] });
+    });
+
+    it('limits every service that may publish to this account and a source ARN', () => {
+      const services = publishers().filter(s => s.Principal?.Service);
+      expect(services.length).toBeGreaterThan(0);
+      for (const { Condition: condition } of services) {
+        expect(condition?.StringEquals?.['aws:SourceAccount']).toEqual(TEST_ENV.account);
+        expect(condition?.ArnLike?.['aws:SourceArn'] ?? condition?.ArnEquals?.['aws:SourceArn']).toBeDefined();
+      }
     });
 
     it('covers every alarm that emails the topic, by name', () => {

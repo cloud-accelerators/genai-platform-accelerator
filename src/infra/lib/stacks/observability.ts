@@ -64,9 +64,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       displayName: "GenAI Platform Accelerator Platform Alerts",
     });
     alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
-    // The Bedrock health rule below gives the topic a policy of its own, which
-    // replaces SNS's default one. CloudWatch relied on the default, so it needs
-    // its own statement, limited to this deployment's alarms
+    // These statements give the topic a policy of its own, which replaces SNS's
+    // default one. Each service may publish only for this deployment's own
+    // alarms or rules, so no one else in the account can send fake alerts
     alertTopic.addToResourcePolicy(new iam.PolicyStatement({
       sid: "CloudWatchAlarms",
       principals: [new iam.ServicePrincipal("cloudwatch.amazonaws.com")],
@@ -551,12 +551,24 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     // AWS Health events about Bedrock, such as retirement notices, when Health
     // publishes them; they reach EventBridge without a support plan
-    new events.Rule(this, "BedrockHealthRule", {
+    const bedrockHealthRule = new events.Rule(this, "BedrockHealthRule", {
       eventPattern: { source: ["aws.health"], detail: { service: ["BEDROCK"] } },
-      targets: [new targets.SnsTopic(alertTopic)],
+      // Not targets.SnsTopic, which lets every EventBridge rule in the account
+      // publish to the topic; the statement below lets only this one
+      targets: [{ bind: () => ({ arn: alertTopic.topicArn }) }],
       ruleName: names.name("bedrock-health"),
       description: "Sends AWS Health events about Amazon Bedrock to the alert topic",
     });
+    alertTopic.addToResourcePolicy(new iam.PolicyStatement({
+      sid: "EventBridgeRules",
+      principals: [new iam.ServicePrincipal("events.amazonaws.com")],
+      actions: ["sns:Publish"],
+      resources: [alertTopic.topicArn],
+      conditions: {
+        StringEquals: { "aws:SourceAccount": this.account },
+        ArnEquals: { "aws:SourceArn": bedrockHealthRule.ruleArn },
+      },
+    }));
 
     // ── Bedrock Model Invocation Logging ─────────────────────────────────────
     // Logs every Bedrock request and response body to CloudWatch Logs.
