@@ -17,7 +17,7 @@ It helps to include:
 - how to reproduce it, step by step
 - the release or commit, and the settings that matter, such as `authMode`, `networkMode` and `serviceNetwork`
 
-Options that haven't been deployed and system-tested, such as the private network modes and the `oidc`, `iam` and `api-key` auth modes, are the likeliest to have gaps, so reports about them are especially welcome ([how far each option is tested](docs/configuration.md#how-far-each-option-is-tested)).
+Options that haven't been deployed and system-tested, such as the private network modes and the `oidc`, `iam` and `api-key` auth modes, are the likeliest to have gaps, so reports about them are especially welcome (issues labelled [untested-path](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path)).
 
 Don't include real personal data, credentials or anything else secret. If you need to show a token or a key, make one up or redact it.
 
