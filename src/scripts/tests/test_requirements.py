@@ -11,7 +11,9 @@ ENTRIES = """### FR-1 Single query endpoint
 
 **Priority:** Critical · **Status:** Done · **Area:** runtimes
 
-Must answer every use case through one endpoint.
+**Description:** Must answer every use case through one endpoint.
+
+**Acceptance criteria:**
 
 - [x] One endpoint
 - [ ] *(Optional)* A second one
@@ -22,7 +24,9 @@ Must answer every use case through one endpoint.
 
 **Priority:** High · **Status:** Partial · **Area:** runtimes
 
-Must limit use.
+**Description:** Must limit use.
+
+**Acceptance criteria:**
 
 - [x] Checked first
 - [ ] **(Medium)** A hard cap
@@ -33,7 +37,7 @@ Must limit use.
 
 **Status:** Merged · **Area:** infra
 
-Merged into NFR-8.
+**Description:** Merged into NFR-8.
 
 ## 6. Non-functional requirements
 
@@ -41,7 +45,9 @@ Merged into NFR-8.
 
 **Priority:** Critical · **Status:** Not started · **Area:** security
 
-Must give each component only what it uses.
+**Description:** Must give each component only what it uses.
+
+**Acceptance criteria:**
 
 - [ ] Scoped roles
 
@@ -85,6 +91,26 @@ def test_unknown_values_and_repeated_ids_are_problems():
     found = requirements.problems(requirements.parse(wrong))
     assert "FR-50: unknown area 'plumbing'" in found
     assert "FR-1: appears more than once" in found
+
+
+def test_a_checklist_without_its_label_is_a_problem():
+    wrong = ENTRIES.replace("Must limit use.\n\n**Acceptance criteria:**\n\n", "Must limit use.\n\n")
+    found = requirements.problems(requirements.parse(wrong))
+    assert found == ["FR-2: its checklist needs the **Acceptance criteria:** label above it"]
+
+
+def test_an_entry_without_its_description_label_is_a_problem():
+    wrong = ENTRIES.replace("**Description:** Merged into", "Merged into")
+    found = requirements.problems(requirements.parse(wrong))
+    assert found == ["FR-50: needs a **Description:** paragraph after its status line"]
+
+
+def test_summary_has_a_table_for_each_kind():
+    text = requirements.summary(requirements.parse(ENTRIES))
+    functional, non_functional = text.split("### Non-functional requirements")
+    assert functional.startswith("### Functional requirements\n\n| ID |")
+    assert "FR&#8209;50" in functional and "NFR" not in functional
+    assert "NFR&#8209;1" in non_functional and "| [FR" not in non_functional
 
 
 def test_check_fails_until_the_summary_is_written(tmp_path, capsys):
