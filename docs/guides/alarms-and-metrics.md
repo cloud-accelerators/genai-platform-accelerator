@@ -27,7 +27,22 @@ An alarm only sees a datapoint whose namespace, metric name and dimensions match
 | `AWS/Lambda` | Lambda | `FunctionName` |
 | `AWS/States` | Step Functions | `StateMachineArn` |
 
-**The platform-wide series** of a `GenAIAccelerator` metric is the one with `service` alone, and that's the series the alarms watch. A metric an alarm counts across the platform has one publisher there, so nothing is counted twice: `HitlEscalationCount` comes from `quality-exception`, `JudgeFailCount` from `llm-judge`, `CacheHitCount` from `semantic-cache`, `ModelsRetiring` from `model-lifecycle`, and `OrphanedIndexes` from `knowledge-index`. Other copies, such as the runtime router's, carry `UseCaseId`. A few are counted wherever they happen, always in the `service`-only series and never with `UseCaseId`, so nothing is counted twice there either: `UseCaseModelNotAllowed` once per answer wherever the answer's model is chosen (the runtime router, the pipeline executor for each step, and the nightly evaluation), `BudgetTableErrors` wherever a budget is checked or recorded, `PiiScrubFailed` by the runtime router and async post-processor, `CallerAssertionNotSigned` by the agent dispatcher and pipeline executor, and `AsyncAgentFailed` by the async post-processor. Their log entries name the use case.
+**The platform-wide series** of a `GenAIAccelerator` metric is the one with `service` alone, and that's the series the alarms watch. Each metric an alarm counts there is published once per event, so nothing is counted twice. Other copies, such as the runtime router's, carry `UseCaseId`.
+
+| Metric | Published in the platform-wide series by |
+|---|---|
+| `AsyncAgentFailed` | The async post-processor |
+| `BudgetTableErrors` | Whichever Lambda checks or records a budget |
+| `CacheHitCount` | `semantic-cache` |
+| `CallerAssertionNotSigned` | The agent dispatcher and pipeline executor |
+| `HitlEscalationCount` | `quality-exception` |
+| `JudgeFailCount` | `llm-judge` |
+| `ModelsRetiring` | `model-lifecycle` |
+| `OrphanedIndexes` | `knowledge-index` |
+| `PiiScrubFailed` | The runtime router and async post-processor |
+| `UseCaseModelNotAllowed` | Wherever an answer's model is chosen, once per answer: the runtime router, the pipeline executor for each step, and the nightly evaluation |
+
+The metrics counted by more than one Lambda never carry `UseCaseId`; their log entries name the use case.
 
 **Per-use-case series** carry `UseCaseId` as well as `service`. The runtime router adds it once it knows the use case, the async post-processor for every result, and the judge and ingestion for `JudgeScore`, `JudgeNoChunks`, `DocumentsIngested`, `DocumentsDeleted` and `ChunksIndexed`. The dashboard graphs them with `SEARCH`, which matches only when its schema lists every dimension: `{GenAIAccelerator,UseCaseId,service}`.
 

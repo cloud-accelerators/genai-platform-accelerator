@@ -137,7 +137,17 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - A CloudWatch alarm, set to `ALARM` by hand, publishing to the alert topic. It skips if that alarm is already in `ALARM`. It can't check that the email arrived, so check the alert address's inbox
 - Each alarm on a platform failure metric, and each dead-letter queue alarm, going into `ALARM` once its series gets a datapoint or its queue a message, and the API and review workflow alarms naming the deployed API and state machine. An alarm already in `ALARM` is left out
 
-**What it changes:** the lifecycle check makes no model calls; it adds a datapoint to the `ModelsRetiring` metric. The failover test gives `system-test-no-judge` a model of its own for a minute (one Bedrock doesn't have, or a spare from `allowedModelIds`) and records failures against that model ID, so its circuit is open for every use case on it for up to 15 minutes unless the test's clean-up runs; the allowed-models test writes a model that isn't allowed straight into its registry record for one question. Both are put back. The incident-switches test overrides a model ID nothing calls, then puts the profile back. The alarm test sets `<appName>-knowledge-index-errors` to `ALARM`, which **sends one email to the alert address on each run**, saying it's a test, then sets it back to `OK`. The failure alarm tests send no email: they turn each alarm's actions off, put one datapoint on its metric, or one marked message in its dead-letter queue (deleted afterwards), and turn the actions on again once it's in `ALARM`. Those alarms then stay in `ALARM` until the datapoint or message ages out: a few minutes, and up to a few hours for `<appName>-cache-entries-skipped`. Meanwhile a real failure of the same kind doesn't email. The allowed-models test sets off `<appName>-use-case-model-not-allowed`, which emails; it goes back to `OK` by itself a few hours later. The disruptive test turns human review off for every use case for about a minute, then puts the flags back
+**What it changes:**
+
+| Test | What it changes |
+|---|---|
+| Model lifecycle | Makes no model calls; adds a datapoint to the `ModelsRetiring` metric |
+| Model failover | Gives `system-test-no-judge` a model of its own for a minute (one Bedrock doesn't have, or a spare from `allowedModelIds`), and records failures against that model ID. Its circuit is open for every use case on it for up to 15 minutes unless the test's clean-up runs. The model is put back |
+| Allowed models | Writes a model that isn't allowed straight into the use case's registry record for one question, then puts it back. This sets off `<appName>-use-case-model-not-allowed`, which **emails**, and goes back to `OK` by itself a few hours later |
+| Incident switches | Overrides a model ID nothing calls, then puts the profile back |
+| Alarm email | Sets `<appName>-knowledge-index-errors` to `ALARM`, which **sends one email to the alert address on each run**, saying it's a test, then sets it back to `OK` |
+| Failure alarms | Sends no email. Turns each alarm's actions off, puts one datapoint on its metric, or one marked message in its dead-letter queue (deleted afterwards), and turns the actions on again once it's in `ALARM`. The alarm then stays in `ALARM` until the datapoint or message ages out: a few minutes, or up to a few hours for `<appName>-cache-entries-skipped`. Meanwhile a real failure of the same kind doesn't email |
+| Disruptive (`-m disruptive`) | Turns human review off for every use case for about a minute, then puts the flags back |
 
 #### `network/`
 
