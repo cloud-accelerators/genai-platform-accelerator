@@ -82,10 +82,10 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 
 | `authMode` value | Mechanism | WebSocket `$connect` | When to use |
 |---|---|---|---|
-| `cognito` | Cognito JWT — `CognitoUserPoolsAuthorizer` | The same Cognito ID token, in the `token` query parameter | New deployments with no existing IdP |
-| `oidc` | Lambda Authorizer validating any OIDC JWT via JWKS | The same token, in the `token` query parameter | Existing IdP: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
-| `iam` | SigV4-signed requests | SigV4-signed connection request | AWS-native M2M — other Lambdas, ECS, CI pipelines |
 | `api-key` | API Gateway usage plans + API keys | No WebSocket API: an API key identifies no individual user, so clients poll | Partner integrations, simple M2M without AWS credentials |
+| `cognito` | Cognito JWT — `CognitoUserPoolsAuthorizer` | The same Cognito ID token, in the `token` query parameter | New deployments with no existing IdP |
+| `iam` | SigV4-signed requests | SigV4-signed connection request | AWS-native M2M — other Lambdas, ECS, CI pipelines |
+| `oidc` | Lambda Authorizer validating any OIDC JWT via JWKS | The same token, in the `token` query parameter | Existing IdP: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
 
 **Browser UIs in `cognito` mode** sign users in on the Cognito hosted sign-in page, at the Security stack's `CognitoHostedUiDomain`. Each UI has its own app client on the user pool, holding the addresses Cognito may send a signed-in user back to. The platform doesn't list them: whoever builds a UI creates its app client, in their own stack or the console, and the REST API and WebSocket `$connect` accept an ID token from any app client of the pool. Adding a UI needs no platform setting or redeploy. The example frontends' app client is in the optional ExampleFrontends stack ([Example frontends](guides/example-frontends.md)). The platform's own app client, the `UserPoolClientId` output, is for programs that sign in with a password (SRP), such as the system tests, and has no sign-in page.
 
@@ -93,12 +93,12 @@ Which mechanism the API Gateway uses to authenticate callers — Cognito for new
 
 The Lambdas use the caller's identity for per-user token budgets, conversation sessions, session deletion and WebSocket connection ownership, and the caller's groups for [roles and access](#roles-and-access), so what a mode can identify decides what works:
 
-| | `cognito` | `oidc` | `iam` | `api-key` |
+| | `api-key` | `cognito` | `iam` | `oidc` |
 |---|---|---|---|---|
-| Each caller identified (own budget, own sessions) | Yes, per user | Yes, per user | Yes, per IAM user or role session: callers on one role with different session names are different callers | No: everyone holding the key is one caller |
-| Where the caller's groups come from | Cognito user pool groups | The token claim named by `oidcGroupsClaim` | `principalGroups` in the config | `principalGroups` in the config, one set for everyone holding the key |
-| WebSocket push (with `regional-waf`) | Yes | Yes | Yes | No: clients poll `GET /query/{requestId}` |
-| Browser UIs on the Cognito hosted sign-in page | Yes | No | No | No |
+| Each caller identified (own budget, own sessions) | No: everyone holding the key is one caller | Yes, per user | Yes, per IAM user or role session: callers on one role with different session names are different callers | Yes, per user |
+| Where the caller's groups come from | `principalGroups` in the config, one set for everyone holding the key | Cognito user pool groups | `principalGroups` in the config | The token claim named by `oidcGroupsClaim` |
+| WebSocket push (with `regional-waf`) | No: clients poll `GET /query/{requestId}` | Yes | Yes | Yes |
+| Browser UIs on the Cognito hosted sign-in page | No | Yes | No | No |
 
 **With `networkMode: "private-alb-waf"`**, browser users sign in with Cognito at the internal ALB, whatever `authMode` is, and the ALB calls the Lambdas directly. They aren't yet identified individually: every user who comes through the ALB counts as one caller, sharing sessions and budgets. `authMode` still applies to callers that reach the private API Gateway through its VPC endpoint.
 
@@ -263,11 +263,11 @@ The guardrail masks the types in `piiTypesToAnonymize` only in what the user typ
 
 | Runtime | How the user's messages are masked |
 |---|---|
-| `simple-rag` | Sent to the model as guarded content, which the guardrail checks and masks |
-| `strands`, in the shared container | The same |
-| `strands`, in an agent Lambda | Decided by the agent's code. `history_messages()` and `user_content()` in the shared utils mark them for the guardrail, as the example research assistant does |
 | `managed-agent` | Masked with the guardrail before they're sent to the AgentCore Harness. Its answer is checked once the Harness has finished ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)) |
 | `pipeline` | Each step masks as its own runtime does |
+| `simple-rag` | Sent to the model as guarded content, which the guardrail checks and masks |
+| `strands`, in an agent Lambda | Decided by the agent's code. `history_messages()` and `user_content()` in the shared utils mark them for the guardrail, as the example research assistant does |
+| `strands`, in the shared container | The same |
 
 **Stored copies aren't masked.** The conversation, the audit record (unless `enablePiiScrubbing` is on), human reviews, async results and Step Functions history keep the question as the user typed it ([where each is kept, and for how long](runbooks/managing-users.md#what-an-erasure-request-deletes)). Masking text once and storing only the masked text is planned (see the [requirements](requirements.md)).
 
@@ -360,8 +360,8 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 
 | Mode | How it works | Circular dependency | Best for |
 |---|---|---|---|
-| `retrieved-chunks` (default) | Judge uses the chunks already fetched during generation | Yes | Most deployments; sufficient when retrieval quality is high |
 | `bedrock-kb` | Judge independently calls BKB `Retrieve` | No | High-stakes use cases (legal, compliance) where independent fact-checking matters |
+| `retrieved-chunks` (default) | Judge uses the chunks already fetched during generation | Yes | Most deployments; sufficient when retrieval quality is high |
 
 **Required fields when `judgeGroundingSource = "bedrock-kb"`:**
 
@@ -536,9 +536,9 @@ How the API Gateway is exposed — regional with WAF, fully private, or private 
 
 | `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
 |---|---|---|---|---|
-| `regional-waf` | REGIONAL | On the REST API stage (not the WebSocket API) | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
 | `private` | PRIVATE | None (LZ handles it) | No — clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
 | `private-alb-waf` | PRIVATE | On internal ALB | No — clients poll `GET /query/{requestId}` | Fully private + WAF required |
+| `regional-waf` | REGIONAL | On the REST API stage (not the WebSocket API) | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
 
 The private modes also create the execute-api VPC endpoint (~$15/month), which `regional-waf` doesn't need.
 
@@ -601,8 +601,8 @@ Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](
 
 | `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
 |---|---|---|---|---|
-| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | Created for the features in use, ~$15/month each (~$44/month with the other settings at their defaults) | Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC. Set it explicitly |
 | `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Default. Dev and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
+| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | Created for the features in use, ~$15/month each (~$44/month with the other settings at their defaults) | Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC. Set it explicitly |
 
 With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
 
@@ -627,9 +627,9 @@ npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusiv
 
 | `networkMode` | With `serviceNetwork: "vpc"` | With `serviceNetwork: "public"` (default) |
 |---|---|---|
-| `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
 | `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |
 | `private-alb-waf` | As `private`, plus AWS WAF and Cognito sign-in on an internal ALB. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually | Refused at synth |
+| `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
 
 WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge Bases and S3 Vectors work in every combination.
 
@@ -692,9 +692,9 @@ Streaming needs a WebSocket connection, so it only happens when the deployment h
 
 | Backend | Cost model | Query latency | Chunking control | Best for |
 |---|---|---|---|---|
-| `s3vectors` (default) | Per-request + per-GB stored, no cluster | ~50–200ms | Full (fixed/semantic/hierarchical) | Most deployments — no minimum cost, scales to zero |
-| `opensearch` | Always-on OCU pricing (~$350/month minimum) | ~10–50ms | Full (fixed/semantic/hierarchical) | High query volume, large document sets, sub-50ms p99 required |
 | `bedrock-kb` | Per-request retrieval + managed storage | ~100–300ms | Managed by BKB (configured in KB console) | Fully managed pipeline — BKB handles chunking, embedding, indexing from S3 |
+| `opensearch` | Always-on OCU pricing (~$350/month minimum) | ~10–50ms | Full (fixed/semantic/hierarchical) | High query volume, large document sets, sub-50ms p99 required |
+| `s3vectors` (default) | Per-request + per-GB stored, no cluster | ~50–200ms | Full (fixed/semantic/hierarchical) | Most deployments — no minimum cost, scales to zero |
 
 **Bedrock Knowledge Bases (`bedrock-kb`) trade-offs:**
 - Ingestion is managed: for each upload the Lambda writes a metadata file beside the document, syncs the data source and waits for the sync; BKB chunks, embeds and indexes
@@ -746,9 +746,9 @@ A use case can store its documents in a different backend from the deployment's 
 
 | Deployment | Use cases can choose |
 |---|---|
-| `s3vectors` | `s3vectors`; plus `bedrock-kb` with `enableBedrockKnowledgeBase: true` |
-| `bedrock-kb`, Knowledge Base created by the stack | `bedrock-kb` or `s3vectors` (the Knowledge Base's bucket) |
 | `bedrock-kb`, existing Knowledge Base | `bedrock-kb` |
+| `bedrock-kb`, Knowledge Base created by the stack | `bedrock-kb` or `s3vectors` (the Knowledge Base's bucket) |
 | `opensearch` | `opensearch`; plus `bedrock-kb` and `s3vectors` with `enableBedrockKnowledgeBase: true` |
+| `s3vectors` | `s3vectors`; plus `bedrock-kb` with `enableBedrockKnowledgeBase: true` |
 
 OpenSearch Serverless can only be the deployment's backend, because the collection costs about $350/month whether one use case uses it or all of them. Changing a use case's backend moves its documents to the new one, in the background ([changing a use case's index](guides/building-use-cases.md#knowledge-indexes)). Agent runtimes that call `inbound-rag` directly (Strands tools) don't send the use case's backend, so they search the deployment's.
