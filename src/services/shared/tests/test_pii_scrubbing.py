@@ -89,9 +89,9 @@ def test_scrub_failure_never_returns_or_logs_the_text():
     from utils import scrub_pii
     client = _fake_comprehend(fail_on_call=1)
     with patch("utils.get_comprehend_client", return_value=client), \
-         patch("utils.metrics") as mock_metrics, patch("utils.logger") as mock_logger:
+         patch("utils.count_platform_wide") as count, patch("utils.logger") as mock_logger:
         assert scrub_pii("My name is Alice") == "[SCRUB_FAILED]"
-    assert mock_metrics.add_metric.call_args.args[0] == "PiiScrubFailed"
+    count.assert_called_once_with("PiiScrubFailed")
     # The error's own message holds the text, so neither it nor a traceback is logged
     assert "Alice" not in str(mock_logger.mock_calls)
     mock_logger.exception.assert_not_called()

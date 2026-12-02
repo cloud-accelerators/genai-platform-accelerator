@@ -53,6 +53,19 @@ logger  = Logger()
 tracer  = Tracer()
 metrics = Metrics(namespace="GenAIAccelerator")
 
+
+def count_platform_wide(name: str) -> None:
+    """Count one of `name` in its platform-wide series (`service` alone), which its alarm watches.
+
+    A single metric, so it stays out of any UseCaseId dimension the caller has
+    added to its other metrics, as the runtime router and async post-processor
+    do. The caller's log entry names the use case.
+    """
+    with single_metric(name, MetricUnit.Count, 1,
+                       namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
+        pass
+
+
 # ── Retry / backoff ───────────────────────────────────────────────────────────
 # Standard mode adds full jitter to exponential backoff, preventing concurrent
 # Lambda invocations from retrying in lockstep after a throttle.
@@ -533,17 +546,6 @@ def override_model(model_id: str, flags: dict) -> str:
     return model_id
 
 
-def _count_use_case_model_not_allowed() -> None:
-    """Count UseCaseModelNotAllowed in the platform-wide series (service alone), which its alarm watches.
-
-    A single metric, so it stays out of any UseCaseId dimension the caller has
-    added to its other metrics, as the runtime router does.
-    """
-    with single_metric("UseCaseModelNotAllowed", MetricUnit.Count, 1,
-                       namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
-        pass
-
-
 # ── Prompt routers (ADR-016) ──────────────────────────────────────────────────
 # How a use case names one of the deployment's routers as its model
 PROMPT_ROUTER_PREFIX = "prompt-router:"
@@ -643,7 +645,7 @@ def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
                     or (setting == "fallbackModelId" and is_prompt_router(own))):
             logger.warning("use_case_model_not_allowed", extra=dict(
                 use_case_id=use_case.get("useCaseId"), setting=setting, model=own, used=default))
-            _count_use_case_model_not_allowed()
+            count_platform_wide("UseCaseModelNotAllowed")
             own = None
         own_used[setting] = bool(own)
         chosen[setting] = override_model(own or default, flags)
@@ -655,7 +657,7 @@ def resolve_models(use_case: dict, flags: dict) -> tuple[str, str]:
             replacement = fallback if own_used["fallbackModelId"] else override_model(standard["modelId"], flags)
             logger.warning("use_case_prompt_router_unavailable", extra=dict(
                 use_case_id=use_case.get("useCaseId"), model=model, problem=problem, used=replacement))
-            _count_use_case_model_not_allowed()
+            count_platform_wide("UseCaseModelNotAllowed")
             if own_used["fallbackModelId"]:
                 fallback = override_model(standard["fallbackModelId"], flags)
             model = replacement
@@ -2119,16 +2121,6 @@ class BudgetUncheckedError(Exception):
     """A token budget couldn't be checked, so the question must be refused."""
 
 
-def _count_budget_table_error() -> None:
-    """Count BudgetTableErrors in the platform-wide series (service alone), which its alarm watches.
-
-    A single metric, for the reason _count_use_case_model_not_allowed gives.
-    """
-    with single_metric("BudgetTableErrors", MetricUnit.Count, 1,
-                       namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
-        pass
-
-
 def tokens_used(result: dict) -> int:
     """The tokens a runtime or the judge reports using, whether or not it failed."""
     return int(result.get("inputTokens") or 0) + int(result.get("outputTokens") or 0)
@@ -2197,7 +2189,7 @@ class CostEnforcer:
                     return False, f"Your {label} token budget has been reached. Try again tomorrow."
             except Exception:
                 logger.exception("cost_enforcer_check_error", extra=dict(allowed=allow_unchecked))
-                _count_budget_table_error()
+                count_platform_wide("BudgetTableErrors")
                 unchecked = True
         if unchecked and not allow_unchecked:
             raise BudgetUncheckedError
@@ -2224,7 +2216,7 @@ class CostEnforcer:
                                "Try again tomorrow.")
         except Exception:
             logger.exception("cost_enforcer_use_case_check_error", extra=dict(allowed=allow_unchecked))
-            _count_budget_table_error()
+            count_platform_wide("BudgetTableErrors")
             if not allow_unchecked:
                 raise BudgetUncheckedError from None
         return True, ""
@@ -2255,7 +2247,7 @@ class CostEnforcer:
                 )
             except Exception:
                 logger.exception("cost_enforcer_record_error", extra=dict(key=key, tokens=tokens))
-                _count_budget_table_error()
+                count_platform_wide("BudgetTableErrors")
 
 
 # ── PII scrubbing ─────────────────────────────────────────────────────────────
@@ -2321,7 +2313,7 @@ def scrub_pii(text: str) -> str:
     except Exception as exc:
         # Only the error's type: its message and traceback can include the text
         logger.error("pii_scrub_failed", extra=dict(error_type=type(exc).__name__))
-        metrics.add_metric("PiiScrubFailed", MetricUnit.Count, 1)
+        count_platform_wide("PiiScrubFailed")
         return SCRUB_FAILED
 
 
@@ -2636,7 +2628,7 @@ def with_caller_assertion(event: dict, lifetime_seconds: int) -> dict:
         return {**event, "callerAssertion": sign_caller_assertion(event, lifetime_seconds)}
     except ClientError:
         logger.exception("caller_assertion_not_signed")
-        metrics.add_metric("CallerAssertionNotSigned", MetricUnit.Count, 1)
+        count_platform_wide("CallerAssertionNotSigned")
         return {k: v for k, v in event.items() if k != "callerAssertion"}
 
 

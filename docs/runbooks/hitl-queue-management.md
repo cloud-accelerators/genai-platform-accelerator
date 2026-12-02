@@ -86,7 +86,7 @@ A reviewed answer is searched along with the documents, and doesn't take priorit
 
 The review step waits up to `hitlTimeoutHours` (default 24). If no decision is submitted in that time:
 
-- The workflow ends in its `HitlReviewTimeout` state (error `ReviewTimeout`)
+- The workflow ends in its `HitlReviewTimeout` state (error `ReviewTimeout`), and the `<appName>-hitl-workflow-failed` alarm emails
 - The review stays `PENDING` in `<appName>-hitl-queue`, and can still be decided. The admin console marks it **Window passed** in the queue, and says so above the decision
 - The original user is **not emailed**; their conversation shows the answer as still in review
 
@@ -105,6 +105,28 @@ aws dynamodb scan \
 ```
 
 For expired reviews where the user still needs an answer: decide the review so the correction is kept, and return the answer to the user by other means. There is no automated retry.
+
+---
+
+## A review workflow failed
+
+The `<appName>-hitl-workflow-failed` alarm emails when a review's workflow ends without a decision. List the latest failed runs with their error:
+
+```bash
+SM_ARN=$(aws stepfunctions list-state-machines \
+  --query "stateMachines[?name=='${APP}-hitl-workflow'].stateMachineArn" --output text)
+for ARN in $(aws stepfunctions list-executions --state-machine-arn "$SM_ARN" --status-filter FAILED \
+  --max-results 10 --query 'executions[].executionArn' --output text); do
+  aws stepfunctions describe-execution --execution-arn "$ARN" --query '[stopDate,error,cause]' --output text
+done
+```
+
+| Error | What happened | What to do |
+|---|---|---|
+| `ReviewTimeout` | No reviewer decided within `hitlTimeoutHours` | See [What happens at the 24-hour timeout](#what-happens-at-the-24-hour-timeout) |
+| `ReviewFailed` | The review was saved, but the expert couldn't be notified, or its task token couldn't be saved | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The review is still in the queue and can be decided, as after a timeout: the user isn't emailed. [Resend the notification](#resending-a-missed-notification) only once the cause is fixed |
+| Another error, from `WriteHitlRecord` | The review couldn't be saved, so nobody can review it | Find the error in `/aws/lambda/${APP}-quality-exception`. The user's conversation shows the answer as in review |
+| Another error, from `NotifyUserApproved` or `NotifyUserRejected` | The review was decided, but the user couldn't be emailed | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The decision stands and shows in the user's conversation |
 
 ---
 

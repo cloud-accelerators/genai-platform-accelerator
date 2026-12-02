@@ -1217,6 +1217,17 @@ describe('AcceleratorOrchestrationStack Step Functions throttle retries', () => 
     expect(retry).toMatchObject({ IntervalSeconds: 1, BackoffRate: 2, MaxAttempts: 5, JitterStrategy: 'FULL' });
   });
 
+  it('records a failed expert notification apart from a review that timed out', () => {
+    const catches = Object.fromEntries(states.NotifyExpertAndWait.Catch
+      .map((c: any) => [c.Next, c.ErrorEquals]));
+    expect(catches).toEqual({
+      HitlReviewTimeout: ['States.Timeout', 'States.HeartbeatTimeout'],
+      HitlReviewFailed:  ['States.TaskFailed'],
+    });
+    expect(states.HitlReviewTimeout.Error).toBe('ReviewTimeout');
+    expect(states.HitlReviewFailed.Error).toBe('ReviewFailed');
+  });
+
   const TASKS = ['DispatchAgent', 'PostProcess', 'WriteAgentFailure', 'WriteHitlRecord',
     'NotifyExpertAndWait', 'NotifyUserApproved', 'NotifyUserRejected'];
   const AFTER_START = ['Lambda.ClientExecutionTimeoutException', 'Lambda.SdkClientException'];

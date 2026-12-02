@@ -20,6 +20,7 @@ The commands below are for zsh or bash on macOS, with `export AWS_PAGER=""` set 
 - Users report that recently uploaded documents aren't being found
 - RAG responses reference outdated information despite new documents being uploaded
 - Answers still quote a document that was deleted from the bucket
+- The `<appName>-ingestion-dlq-messages` alarm emailed: see [Documents in the dead-letter queue](#documents-in-the-dead-letter-queue)
 
 ---
 
@@ -138,6 +139,30 @@ aws lambda invoke \
 ```
 
 If chunks are returned with the expected source, ingestion succeeded.
+
+---
+
+## Documents in the dead-letter queue
+
+When the Lambda fails the same upload or deletion 3 times, SQS moves its S3 event to `<appName>-ingestion-dlq`, which keeps it for 14 days. The `<appName>-ingestion-dlq-messages` alarm stays in `ALARM` while the queue holds any.
+
+List the documents the queue holds (this hides them from other readers for 30 seconds, and doesn't delete them):
+
+```bash
+DLQ_URL=$(aws sqs get-queue-url --queue-name ${APP}-ingestion-dlq --query QueueUrl --output text)
+aws sqs receive-message --queue-url "$DLQ_URL" --max-number-of-messages 10 --visibility-timeout 30 \
+  --query 'Messages[].Body' --output json \
+  | python3 -c 'import json,sys; [print(r["eventName"], r["s3"]["object"]["key"]) for b in json.load(sys.stdin) or [] for r in json.loads(b).get("Records", [])]'
+```
+
+Find each document's error in the Lambda's log ([Step 2](#step-2--check-lambda-logs-for-the-error)). Once the cause is fixed, move the messages back to `<appName>-ingestion-queue`, which tries each one again:
+
+```bash
+DLQ_ARN=$(aws sqs get-queue-attributes --queue-url "$DLQ_URL" --attribute-names QueueArn --query Attributes.QueueArn --output text)
+aws sqs start-message-move-task --source-arn "$DLQ_ARN"
+```
+
+Or upload the documents again ([Step 3](#step-3--re-trigger-ingestion)) and empty the queue with `aws sqs purge-queue --queue-url "$DLQ_URL"`. The alarm goes back to `OK` within a few minutes of the queue emptying.
 
 ---
 

@@ -35,6 +35,7 @@ from utils import (
     AgentCoreMemoryStore,
     ConversationStore,
     CostEnforcer,
+    count_platform_wide,
     get_dynamodb_resource,
     get_lambda_client,
     get_sfn_client,
@@ -149,7 +150,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         _write_result(request_id, "FAILED", user_id,
                       error=shown,
                       useCaseId=use_case_id, sessionId=session_id or "")
-        metrics.add_metric("AsyncAgentFailed", MetricUnit.Count, 1)
+        count_platform_wide("AsyncAgentFailed")
         if connection_id and ws_callback_url:
             _push_ws_result(connection_id, ws_callback_url,
                             {"requestId": request_id, "status": "FAILED",
