@@ -35,7 +35,7 @@ flowchart LR
 
 Retrieval-Augmented Generation (RAG) is the technique the Accelerator uses to ground LLM responses in your organisation's private knowledge. Rather than relying on what the model learned during training, each query first retrieves the most relevant chunks from your indexed documents, injects them into the prompt alongside the user's question, and then calls Bedrock. The model answers using your content — not general internet knowledge.
 
-The path runs in two contexts: inside `simple-rag` for synchronous queries, and inside `agent-dispatcher → runtime` for async agent runtimes (strands). In both cases the same `inbound-rag` Lambda handles retrieval and the same `llm-judge` Lambda validates the response before it is returned or cached.
+The path runs in two contexts: inside `simple-rag` for synchronous queries, and inside `agent-dispatcher → runtime` for async agent runtimes (`strands` and `managed-agent`). In both cases the same `inbound-rag` Lambda handles retrieval and the same `llm-judge` Lambda validates the response before it is returned or cached.
 
 ```mermaid
 flowchart TB

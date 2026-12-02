@@ -78,7 +78,7 @@ aws dynamodb query \
   --region ${REGION}
 ```
 
-## Async runtimes (strands / pipeline)
+## Async runtimes (strands / managed-agent / pipeline)
 
 These return 202 and run in the `<appName>-agent-execution` state machine. Check the result record:
 ```bash
