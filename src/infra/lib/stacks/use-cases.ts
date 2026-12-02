@@ -524,9 +524,10 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
             required:    ["bookingReference", "seat"],
           },
           {
-            name:        "book_flight",
-            description: "Book travellers on the user's account on a flight. Only after the user has confirmed "
-                         + "the flight, date, fare, travellers and price. Nothing is charged",
+            name:        "quote_booking",
+            description: "Quote a booking of travellers on the user's account on a flight: the flight, date, "
+                         + "fare, each traveller's price and the total. Books nothing; show the user the quote "
+                         + "and ask them to confirm it. A new quote replaces the last, and lasts 15 minutes",
             arguments:   {
               flightNumber: { type: "string", description: "The flight number, such as EX404" },
               travellerIds: { type: "string", description: "The travellers flying, from get_my_travellers, "
@@ -536,6 +537,15 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
                                                             + "one is given if not" },
             },
             required:    ["flightNumber"],
+          },
+          {
+            name:        "confirm_booking",
+            description: "Book the user's latest quote exactly as it was quoted, once they've said yes to it. "
+                         + "Needs nothing else from the conversation. Nothing is charged",
+            arguments:   {
+              quoteReference: { type: "string", description: "The quote's reference, such as QK7QM2B; the "
+                                                             + "latest quote if not given" },
+            },
           },
           {
             name:        "cancel_booking",
@@ -671,10 +681,12 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         "never guesses or memory.",
         "Book for the customer alone unless they name others; check who's on their account with",
         "get_my_travellers, and add a traveller only with the full name and date of birth the customer gives.",
-        "Before you ask the customer to confirm a booking, get its fares from your tools.",
-        "Before booking, cancelling or deleting the customer's details, say exactly what you'll do (for a",
-        "booking: the flight, date, fare, each traveller with their price, and the total) and ask the customer",
-        "to confirm. Do it only once they've said yes to that. Book the fare they ask for.",
+        "To book, get a quote with quote_booking, show the customer the flight, date, fare, each traveller",
+        "with their price, and the total, and ask them to confirm. When they say yes, call confirm_booking",
+        "straight away: it books the quote exactly as shown, so don't look anything up or ask again.",
+        "Book the fare they ask for.",
+        "Before cancelling a booking or deleting the customer's details, say exactly what you'll do and ask",
+        "the customer to confirm, and do it only once they've said yes.",
         "Never ask for, repeat or keep passport numbers or payment details. Passport details are added at",
         "online check-in on the Example Air website: say so whenever a booking needs them.",
         "The account starts with a made-up name for the customer; if they give their own name and date of",

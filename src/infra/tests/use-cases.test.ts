@@ -235,9 +235,12 @@ describe('AcceleratorUseCasesStack', () => {
       });
       const schema = JSON.stringify(t.findResources('AWS::BedrockAgentCore::GatewayTarget', {
         Properties: { Name: 'my-bookings' } }));
-      for (const tool of ['get_my_bookings', 'get_booking', 'change_seat', 'book_flight', 'cancel_booking',
-        'get_my_travellers', 'add_traveller', 'remove_traveller', 'update_my_details', 'delete_my_details',
+      for (const tool of ['get_my_bookings', 'get_booking', 'change_seat', 'quote_booking', 'confirm_booking',
+        'cancel_booking', 'get_my_travellers', 'add_traveller', 'remove_traveller', 'update_my_details',
+        'delete_my_details',
       ]) expect(schema).toContain(tool);
+      // Bookings are made only from a quote the user confirmed
+      expect(schema).not.toContain('book_flight');
       // No tool takes passport details
       expect(schema.toLowerCase()).not.toMatch(/passportnumber|passport_number|nationality/);
       t.hasResourceProperties('AWS::Lambda::Function', {

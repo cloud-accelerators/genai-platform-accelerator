@@ -38,6 +38,7 @@ OTHER_USER = "4f0c2b9e-0000-4000-8000-000000000042"
 BOOKING_TEST_FLIGHT = "EX404"
 FAMILY_TEST_FLIGHT = "EX313"
 CHILD_NAMES = ("Lily", "Tom", "Ava", "Noah", "Isla", "Leo")
+SURNAMES = ("Ellis", "Carter", "Hughes", "Patel", "Okafor", "Novak", "Lindqvist", "Moreau")
 
 
 def _digest(*parts: str) -> str:
@@ -61,6 +62,11 @@ def booking_reference(caller_id: str, flight: str) -> str:
 def holder_id(caller_id: str) -> str:
     """The ID of the account holder's traveller (starting_travellers() in airline-tools)."""
     return "TR" + _digest(caller_id, "holder")[:4].upper()
+
+
+def holder_surname(caller_id: str) -> str:
+    """The made-up surname each account starts with (starting_travellers() in airline-tools)."""
+    return SURNAMES[int(_digest(caller_id, "surname")[:8], 16) % len(SURNAMES)]
 
 
 def starting_child(caller_id: str) -> tuple[str, str]:
@@ -159,8 +165,10 @@ def test_books_and_cancels_only_once_the_user_confirms(api, assistant, bookings_
                                                        no_booking_test_bookings):
     session = uuid.uuid4().hex
     answer = _ask(api, assistant, f"Book me on flight {BOOKING_TEST_FLIGHT} on a Flex fare, please.", session)
-    # It says what it'll book, and the price, then waits for a yes
+    # It says what it'll book, who's travelling and the price, then waits for a yes.
+    # Without the traveller it asks again after the yes (#571)
     assert "139" in answer, answer
+    assert holder_surname(test_user_id) in answer, answer
     assert _made_bookings(bookings_table, test_user_id, BOOKING_TEST_FLIGHT) == [], answer
 
     answer = _ask(api, assistant, "Yes, please book it.", session)

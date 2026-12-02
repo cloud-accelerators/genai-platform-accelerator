@@ -15,7 +15,9 @@ are deliberately unusual, so an answer that has them can only have come from her
   only if it's that user's, and one that isn't gets the same answer as one that
   doesn't exist:
   - `get_my_bookings()`, `get_booking(bookingReference)`
-  - `book_flight(flightNumber, travellerIds?, fare?, seat?)`
+  - `quote_booking(flightNumber, travellerIds?, fare?, seat?)`, which books
+    nothing, then `confirm_booking(quoteReference?)`, which books the caller's
+    latest quote exactly as quoted
   - `change_seat(bookingReference, seat, travellerId?)`
   - `cancel_booking(bookingReference)`
   - `get_my_travellers()`, `add_traveller(firstName, lastName, dateOfBirth)`,
@@ -58,7 +60,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
+from botocore.exceptions import ClientError
 from utils import get_dynamodb_resource, logger, metrics, tracer, verified_caller
 
 FLIGHTS = {
@@ -101,6 +104,9 @@ SEAT = re.compile(r"^([1-9]|[1-3][0-9])[A-F]$")
 NAME = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' -]{0,39}$")
 KEEP_DAYS = 30
 MAX_BOOKINGS = 4
+# A quote is kept this long for the caller to confirm, under this key in the bookings table
+QUOTE_MINUTES = 15
+QUOTE_KEY = "quote"
 MAX_TRAVELLERS = 6
 CANCELLED = "Cancelled"
 NOT_YOURS = "You have no booking {reference}. Your bookings are {references}."
@@ -485,53 +491,110 @@ def _change_seat(caller_id: str, event: dict) -> dict:
             "previousSeat": passenger["seat"], "seat": seat, "status": "Seat changed"}
 
 
-def _book_flight(caller_id: str, event: dict) -> dict:
+def _plan_booking(caller_id: str, event: dict) -> tuple[dict, dict | None]:
+    """Checks a booking against the airline's rules: what it would book, or the error to give."""
     number = _flight_number(event)
     flight = FLIGHTS.get(number)
     if not flight:
-        return {"error": f"No flight {number or '(none given)'}. Known flights: {', '.join(FLIGHTS)}"}
+        return {}, {"error": f"No flight {number or '(none given)'}. Known flights: {', '.join(FLIGHTS)}"}
     if flight["status"] == CANCELLED:
-        return {"error": f"{number} is cancelled, so it can't be booked."}
+        return {}, {"error": f"{number} is cancelled, so it can't be booked."}
     fare = str((event or {}).get("fare") or "Standard").strip().capitalize()
     if fare not in FARE_TYPES:
-        return {"error": f"{fare} isn't a fare: choose Standard or Flex."}
+        return {}, {"error": f"{fare} isn't a fare: choose Standard or Flex."}
 
     travellers = {t["travellerId"]: t for t in _travellers(caller_id)}
     holder = starting_travellers(caller_id)[0]["travellerId"]
     wanted = _traveller_ids((event or {}).get("travellerIds")) or [holder]
     unknown = [i for i in wanted if i not in travellers]
     if unknown:
-        return {"error": f"There's no traveller {', '.join(unknown)} on your account. Your travellers are "
+        return {}, {"error": f"There's no traveller {', '.join(unknown)} on your account. Your travellers are "
                          + ", ".join(f"{t['firstName']} {t['lastName']} ({i})" for i, t in travellers.items())
                          + ". Add a traveller first."}
     if len(set(wanted)) != len(wanted):
-        return {"error": "The same traveller is named twice."}
+        return {}, {"error": "The same traveller is named twice."}
     groups = {i: age_group(travellers[i]["dateOfBirth"], flight["date"]) for i in wanted}
     adults = sum(1 for g in groups.values() if g == ADULT)
     if not adults:
-        return {"error": "Every booking needs an adult (16 or over) travelling."}
+        return {}, {"error": "Every booking needs an adult (16 or over) travelling."}
     if sum(1 for g in groups.values() if g == INFANT) > adults:
-        return {"error": "Each infant travels on an adult's lap, so a booking can't have more infants than adults."}
+        return {}, {"error": "Each infant travels on an adult's lap, so a booking can't have more infants than adults."}
 
     bookings = bookings_of(caller_id)
     for booking in bookings:
         if booking["flightNumber"] == number:
-            return {"error": f"You already have booking {booking['bookingReference']} on {number}."}
+            return {}, {"error": f"You already have booking {booking['bookingReference']} on {number}."}
     if len(bookings) >= MAX_BOOKINGS:
-        return {"error": f"You already have {MAX_BOOKINGS} bookings, the most you can hold at a time. "
+        return {}, {"error": f"You already have {MAX_BOOKINGS} bookings, the most you can hold at a time. "
                          "Cancel one first."}
     seated = [i for i in wanted if groups[i] != INFANT]
     seats = {i: booked_seat(caller_id, number, i) for i in seated}
     if (event or {}).get("seat"):
         if len(seated) != 1:
-            return {"error": "A seat can be chosen when booking for one traveller. Book first, then change "
+            return {}, {"error": "A seat can be chosen when booking for one traveller. Book first, then change "
                              "each traveller's seat."}
         seat, problem = _seat(event)
         if problem:
-            return problem
+            return {}, problem
         seats[seated[0]] = seat
     passengers = [{"travellerId": i, "seat": seats.get(i, "")} for i in wanted]
+    return {"flightNumber": number, "fare": fare, "travellerIds": wanted, "passengers": passengers,
+            "travellers": travellers}, None
 
+
+def _quote_args(event: dict) -> dict:
+    """The arguments a quote keeps, to plan the booking again when it's confirmed."""
+    return {k: str(event[k]) for k in ("flightNumber", "fare", "travellerIds", "seat") if (event or {}).get(k)}
+
+
+def _quote_booking(caller_id: str, event: dict) -> dict:
+    """Works out a booking and keeps it as the caller's quote for QUOTE_MINUTES. Books nothing."""
+    plan, problem = _plan_booking(caller_id, event)
+    if problem:
+        return problem
+    quote = "Q" + _reference(secrets.randbits(48))[2:]
+    now = int(time.time())
+    # One quote per caller: a new one replaces the last
+    _bookings_table().put_item(Item={
+        "callerId": caller_id, "bookingReference": QUOTE_KEY, "quoteReference": quote,
+        "quote": _quote_args(event), "quotedAt": now, "changedAt": now, "ttl": now + QUOTE_MINUTES * 60,
+    })
+    metrics.add_metric("ExampleAirlineQuoted", MetricUnit.Count, 1)
+    shown = _booking(quote, plan["flightNumber"], plan["passengers"], plan["fare"], "Quoted", plan["travellers"])
+    shown.pop("bookingReference")
+    return {"quoteReference": quote, **shown, "status": "Quoted, not booked",
+            "note": f"Nothing is booked yet. Show the customer this quote, with each traveller and the total, "
+                    f"and ask them to confirm. When they say yes, call confirm_booking. The quote lasts "
+                    f"{QUOTE_MINUTES} minutes. {NO_PAYMENT}"}
+
+
+def _confirm_booking(caller_id: str, event: dict) -> dict:
+    """Books the caller's quote exactly as it was quoted, checking the rules again first."""
+    item = _bookings_table().get_item(Key={"callerId": caller_id, "bookingReference": QUOTE_KEY}).get("Item")
+    if not item or int(item.get("ttl", 0)) <= int(time.time()):
+        return {"error": "There's no quote to confirm: quotes last "
+                         f"{QUOTE_MINUTES} minutes. Quote the booking again and ask the customer to confirm it."}
+    given = str((event or {}).get("quoteReference") or "").strip().upper()
+    if given and given != item["quoteReference"]:
+        return {"error": f"Quote {given} has been replaced by quote {item['quoteReference']}. Show the customer "
+                         "the latest quote and ask them to confirm it."}
+    plan, problem = _plan_booking(caller_id, item.get("quote") or {})
+    if problem:
+        return problem
+    # Deleted only if it's still this quote, so a booking is made from it once
+    try:
+        _bookings_table().delete_item(Key={"callerId": caller_id, "bookingReference": QUOTE_KEY},
+                                      ConditionExpression=Attr("quoteReference").eq(item["quoteReference"]))
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+        return {"error": "That quote has already been booked or replaced. Check the customer's bookings."}
+    return _book(caller_id, plan)
+
+
+def _book(caller_id: str, plan: dict) -> dict:
+    number, fare, wanted = plan["flightNumber"], plan["fare"], plan["travellerIds"]
+    passengers, travellers = plan["passengers"], plan["travellers"]
     reference = _reference(secrets.randbits(48))
     now = int(time.time())
     _bookings_table().put_item(Item={
@@ -566,7 +629,7 @@ def _tool_name(context: LambdaContext) -> str:
     return str(custom.get("bedrockAgentCoreToolName", "")).split("___")[-1]
 
 
-USER_TOOLS = ("get_my_bookings", "get_booking", "change_seat", "book_flight", "cancel_booking",
+USER_TOOLS = ("get_my_bookings", "get_booking", "change_seat", "quote_booking", "confirm_booking", "cancel_booking",
               "get_my_travellers", "add_traveller", "remove_traveller", "update_my_details", "delete_my_details")
 
 
@@ -586,7 +649,8 @@ def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
     if tool == "get_booking":
         booking, problem = _own_booking(caller_id, event)
         return problem or booking or {}
-    tools = {"change_seat": _change_seat, "book_flight": _book_flight, "cancel_booking": _cancel_booking,
+    tools = {"change_seat": _change_seat, "quote_booking": _quote_booking, "confirm_booking": _confirm_booking,
+             "cancel_booking": _cancel_booking,
              "add_traveller": _add_traveller, "remove_traveller": _remove_traveller,
              "update_my_details": _update_my_details}
     if tool in tools:
@@ -601,10 +665,24 @@ def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
 @metrics.log_metrics
 def handler(event: dict, context: LambdaContext) -> dict:
     # The Gateway passes the tool's arguments as the event, and its name in the
-    # context. The arguments are never logged: they can hold names and dates of birth
+    # context. Names and dates of birth in the arguments are never logged
     tool = _tool_name(context)
     logger.append_keys(tool=tool)
     metrics.add_metric("ExampleAirlineToolCalled", MetricUnit.Count, 1)
+    result = _call(tool, event, context)
+    # Which tool an agent called, to follow a conversation: the argument names,
+    # and only the values that can't hold personal details
+    arguments = event if isinstance(event, dict) else {}
+    logger.info("airline_tool_called", extra={
+        "arguments": sorted(arguments),
+        **{k: arguments[k] for k in ("flightNumber", "fare", "travellerIds", "bookingReference", "quoteReference")
+           if k in arguments},
+        "refused": isinstance(result, dict) and "error" in result,
+    })
+    return result
+
+
+def _call(tool: str, event: dict, context: LambdaContext) -> dict:
     if tool == "get_flight_status":
         return _flight_status(event)
     if tool == "list_flights":
