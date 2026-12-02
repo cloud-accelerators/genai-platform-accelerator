@@ -345,13 +345,13 @@ genai-platform-accelerator/
 ├── CLAUDE.md                        ← Claude Code reads this automatically
 ├── CONTRIBUTING.md                  ← How to make a change: requirements and issues, branching, code and docs rules, commits, verification gate, PRs
 ├── docs/                            ← README.md is the documentation map
-│   ├── architecture/                ← Overview, request flows, data flows, AgentCore features, draw.io diagrams
+│   ├── architecture/                ← Overview, request flows, data flows, platform rules, AgentCore features, draw.io diagrams
 │   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-026)
 │   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
 │   ├── glossary.md                  ← The terms the docs use, in plain English
-│   ├── requirements.md              ← Requirements, what's built and what's still to do
+│   ├── requirements.md              ← Requirements: a summary of each one's status, then each with its acceptance criteria
 │   ├── running-costs.md             ← Rough monthly costs for dev and small production
 │   ├── security.md                  ← Controls, Landing Zone assumptions, secrets, audit records, gaps
 │   ├── examples/
@@ -398,6 +398,7 @@ genai-platform-accelerator/
     │   ├── frontend_config.py       ← Writes the example UIs' config.js from a deployment's stack outputs
     │   ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
     │   ├── hooks/pre-push           ← The verification gate, run before every push (see CONTRIBUTING)
+    │   ├── requirements.py          ← Lists requirements by status, area or priority, writes the spec's summary, and checks it (part of the gate)
     │   ├── seed_knowledge_base.py   ← Manual KB seeding CLI
     │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete
     │   ├── tests/                   ← Unit tests for the scripts (pytest, mocked AWS clients)
