@@ -33,6 +33,12 @@ interface Props extends cdk.StackProps {
   orchestrationOutputs: OrchestrationOutputs;
 }
 
+/** How far (0–1) a score can fall since a use case's last run of the same golden dataset before it alarms and emails. */
+export const EVAL_SCORE_DROP_LIMIT = 0.1;
+
+/** The share (0–1) of a run's golden questions that can go unanswered before it alarms. */
+export const EVAL_FAILED_QUESTION_LIMIT = 0.2;
+
 /** CloudWatch dashboards and alarms, the nightly evaluation, and the daily model lifecycle check. */
 export class AcceleratorObservabilityStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: Props) {
@@ -247,6 +253,10 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
           faithfulness: thresholds.faithfulness, answer_relevancy: thresholds.answerRelevancy,
           context_precision: thresholds.contextPrecision, context_recall: thresholds.contextRecall,
         }),
+        // The fall since the last run that emails, and the share of failed questions
+        // the alarm watches for; the alarms below use the same
+        EVAL_SCORE_DROP_LIMIT:      String(EVAL_SCORE_DROP_LIMIT),
+        EVAL_FAILED_QUESTION_LIMIT: String(EVAL_FAILED_QUESTION_LIMIT),
         // invoke_model counts Bedrock failures there, and choose_models reads them
         COST_BUDGET_TABLE:   fo.costBudgetTable.tableName,
         KNOWLEDGE_BUCKET:    fo.knowledgeBucket.bucketName,
@@ -550,6 +560,35 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       alarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
     });
 
+    // A score can fall a long way and stay above its threshold. ScoreDrop is the
+    // biggest fall of any score since the use case's last run of the same
+    // dataset; FailedQuestionRatio the share of golden questions left unanswered.
+    // Maximum, so the worst use case that night counts
+    const evalLimitAlarm = (id: string, metricName: string, threshold: number, alarmName: string, description: string) => {
+      const alarm = new cloudwatch.Alarm(this, id, {
+        metric: new cloudwatch.Metric({
+          namespace: evalNs,
+          metricName,
+          dimensionsMap: { Environment: environment },
+          statistic: "Maximum",
+          period: cdk.Duration.hours(24),
+        }),
+        threshold,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 1,
+        alarmName: `${names.name("eval")}-${alarmName}`,
+        alarmDescription: description,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      alarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+    };
+    evalLimitAlarm("EvalAlarmScoreDrop", "ScoreDrop", EVAL_SCORE_DROP_LIMIT, "score-drop",
+      `A use case's RAG evaluation score fell by ${EVAL_SCORE_DROP_LIMIT} or more since its last run ` +
+      "of the same golden dataset. The email names the use case; see docs/runbooks/ragas-evaluation.md");
+    evalLimitAlarm("EvalAlarmFailedQuestions", "FailedQuestionRatio", EVAL_FAILED_QUESTION_LIMIT, "failed-questions",
+      `A use case left ${EVAL_FAILED_QUESTION_LIMIT * 100}% or more of its golden questions unanswered ` +
+      "in its nightly evaluation. The email names the use case; see docs/runbooks/ragas-evaluation.md");
+
     // ── Budget blocked alarm ─────────────────────────────────────────────────
     const budgetBlocked = platformMetric("BudgetBlocked", cdk.Duration.hours(1));
 
@@ -681,6 +720,34 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         ],
         leftYAxis: { min: 0, max: 1 },
         leftAnnotations: [{ value: thresholds.faithfulness, label: "Alarm threshold", color: "#ff0000" }],
+        width: 12, height: 6,
+      }),
+    );
+    dashboard.addWidgets(
+      new cloudwatch.GraphWidget({
+        title: "Biggest score drop since the last run, by Use Case (nightly)",
+        left: [
+          new cloudwatch.MathExpression({
+            expression: `SEARCH('{${EVAL_METRICS_NAMESPACE},Environment,UseCaseId} MetricName="ScoreDrop"', 'Maximum', 86400)`,
+            label: "ScoreDrop",
+            period: cdk.Duration.days(1),
+          }),
+        ],
+        leftYAxis: { min: 0, max: 1 },
+        leftAnnotations: [{ value: EVAL_SCORE_DROP_LIMIT, label: "Alarm threshold", color: "#ff0000" }],
+        width: 12, height: 6,
+      }),
+      new cloudwatch.GraphWidget({
+        title: "Share of golden questions failed, by Use Case (nightly)",
+        left: [
+          new cloudwatch.MathExpression({
+            expression: `SEARCH('{${EVAL_METRICS_NAMESPACE},Environment,UseCaseId} MetricName="FailedQuestionRatio"', 'Maximum', 86400)`,
+            label: "FailedQuestionRatio",
+            period: cdk.Duration.days(1),
+          }),
+        ],
+        leftYAxis: { min: 0, max: 1 },
+        leftAnnotations: [{ value: EVAL_FAILED_QUESTION_LIMIT, label: "Alarm threshold", color: "#ff0000" }],
         width: 12, height: 6,
       }),
     );

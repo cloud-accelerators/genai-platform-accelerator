@@ -23,7 +23,7 @@ from botocore.exceptions import ClientError
 pytestmark = pytest.mark.example_use_cases
 
 NAMESPACE = "GenAIAccelerator/Evaluation"
-METRICS = ["Faithfulness", "AnswerRelevancy", "ContextPrecision", "ContextRecall"]
+METRICS = ["Faithfulness", "AnswerRelevancy", "ContextPrecision", "ContextRecall", "FailedQuestionRatio"]
 SAMPLE_DATASET = Path(__file__).resolve().parents[3] / "eval" / "hr-assistant" / "golden-dataset.jsonl"
 DATASET_KEY = "eval/hr-assistant/golden-dataset.jsonl"
 
@@ -86,6 +86,21 @@ def test_every_metric_is_scored(evaluation):
     assert all(score > 0 for score in scores.values()), f"a metric scored 0: {scores}"
 
 
+def test_the_run_is_compared_with_the_last_run_of_the_dataset(evaluation):
+    """Every run after the first of a dataset has the fall of each score since the one before."""
+    result = evaluation["result"]
+    assert result["failedQuestionRatio"] == 0, result
+    assert result.get("datasetHash"), result
+    drops = result.get("scoreDrops")
+    if drops is None:
+        # The dataset's first run here, or it changed since the last one
+        assert result.get("comparedWith") is None, result
+        return
+    assert result["comparedWith"], result
+    assert set(drops) <= set(result["ragasScores"]), result
+    assert all(0 <= drop <= 1 for drop in drops.values()), drops
+
+
 def test_the_nightly_run_starts_a_run_for_the_use_case(evaluator):
     result = _invoke(evaluator["lambda"], evaluator["function"], {})
     assert result.get("status") == "started", result
@@ -96,7 +111,10 @@ def test_the_nightly_run_starts_a_run_for_the_use_case(evaluator):
 
 
 def test_scores_reach_the_metrics_the_alarms_watch(deployment, evaluation):
-    """The alarms watch each metric with only the Environment dimension."""
+    """The alarms watch each metric with only the Environment dimension.
+
+    ScoreDrop isn't checked: it's published only when there's an earlier run to compare with.
+    """
     cloudwatch = deployment.session.client("cloudwatch")
     dimensions = [{"Name": "Environment", "Value": evaluation["environment"]}]
     queries = [{"Id": f"m{i}", "ReturnData": True, "MetricStat": {

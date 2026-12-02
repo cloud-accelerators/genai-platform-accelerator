@@ -421,6 +421,30 @@ describe('AcceleratorObservabilityStack', () => {
         Environment: { Variables: Match.objectLike({ ENVIRONMENT: 'test' }) },
       });
     });
+
+    it.each([
+      ['score-drop',       'ScoreDrop',           0.1],
+      ['failed-questions', 'FailedQuestionRatio', 0.2],
+    ])('the %s evaluation alarm watches the worst environment-wide value', (name, metricName, threshold) => {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        AlarmName:          `accelerator-eval-${name}`,
+        Namespace:          'GenAIAccelerator/Evaluation',
+        MetricName:         metricName,
+        Dimensions:         [{ Name: 'Environment', Value: 'test' }],
+        Statistic:          'Maximum',
+        Threshold:          threshold,
+        ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+        TreatMissingData:   'notBreaching',
+      });
+    });
+
+    it('evaluation Lambda emails at the limits the drop and failed-question alarms use', () => {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-model-eval',
+        Environment: { Variables: Match.objectLike({
+          EVAL_SCORE_DROP_LIMIT: '0.1', EVAL_FAILED_QUESTION_LIMIT: '0.2' }) },
+      });
+    });
   });
 
   describe('CloudWatch dashboard metrics', () => {

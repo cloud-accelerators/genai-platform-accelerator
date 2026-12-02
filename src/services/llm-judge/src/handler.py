@@ -35,6 +35,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     COHERENCE,
     GROUNDED,
+    DataTags,
     choose_models,
     invoke_model,
     logger,
@@ -271,15 +272,19 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
     else:
         system_prompt = default_prompt
 
+    # The documents, question and answer can hold text anyone wrote, so each goes
+    # in tags it can't imitate, and the rule follows any system prompt, custom ones too
+    tags = DataTags()
     result = invoke_model(
         model_id=model_id or JUDGE_MODEL_ID,
         fallback_model_id=fallback_model_id or JUDGE_FALLBACK_MODEL_ID,
         messages=[{"role": "user", "content":
-            f"SOURCE DOCUMENTS:\n{context_text}\n\n"
-            f"QUESTION ASKED:\n{query}\n\n"
-            f"AI-GENERATED ANSWER TO AUDIT:\n{answer}\n\n"
+            f"The source documents, the question asked and the AI-generated answer to audit:\n\n"
+            f"{tags.wrap('source-documents', context_text)}\n\n"
+            f"{tags.wrap('question', query)}\n\n"
+            f"{tags.wrap('answer-to-audit', answer)}\n\n"
             f"Return your JSON verdict."}],
-        system_prompt=system_prompt,
+        system_prompt=f"{system_prompt}\n\n{tags.rule}",
         max_tokens=512,
         temperature=0.0,
     )

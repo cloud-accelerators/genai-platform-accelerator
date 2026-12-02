@@ -20,15 +20,22 @@ What a run does is set by the EVALUATION_MODE environment variable:
   ragas    — the platform's RAGAS-style metrics (faithfulness, answer relevancy,
              context precision, context recall), computed with the judge model
              (ADR-005). Published to CloudWatch per use case and for the whole
-             environment, which the alarms watch, and emailed when below threshold.
+             environment, which the alarms watch, and emailed when below threshold
+             or fallen since the last run.
   disabled — skips evaluation; the alarms see no data and stay OK.
 
 Golden dataset format (JSONL), one file per use case:
   {"question": "...", "ground_truth": "...", "contexts": ["..."]}
-  ground_truth is needed for context recall; contexts is an optional reference
-  for the person writing the dataset and isn't scored.
+  ground_truth is needed for context precision and context recall, which leave
+  out rows without one; contexts is an optional reference for the person
+  writing the dataset and isn't scored.
+
+Besides the thresholds, a run compares its scores with the use case's last run
+of the same dataset, and publishes the biggest fall (ScoreDrop) and the share
+of questions that got no answer (FailedQuestionRatio), which alarm too.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -56,6 +63,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     EVALUATED_RUNTIMES,
     GOLDEN_DATASET_MAX_QUESTIONS,
+    DataTags,
     answer_settings,
     choose_models,
     evaluation_result_key,
@@ -79,9 +87,18 @@ from utils import (
 
 EVALUATION_MODE = os.environ.get("EVALUATION_MODE", "ragas")
 
-# Alert if a metric drops below these: the deployment's evaluationThresholds,
+# Alert if a metric is below these: the deployment's evaluationThresholds,
 # the same values its CloudWatch alarms use
 THRESHOLDS: dict[str, float] = json.loads(os.environ["EVAL_THRESHOLDS"])
+
+# Alert when a score falls this much (0-1) since the last run of the same
+# dataset, or when this share of the questions gets no answer; the same values
+# the ScoreDrop and FailedQuestionRatio alarms use
+SCORE_DROP_LIMIT = float(os.environ["EVAL_SCORE_DROP_LIMIT"])
+FAILED_QUESTION_LIMIT = float(os.environ["EVAL_FAILED_QUESTION_LIMIT"])
+
+# Metrics that compare with the row's ground_truth, so rows without one aren't scored on them
+GROUND_TRUTH_METRICS = ("context_precision", "context_recall")
 
 METRICS_NAMESPACE = "GenAIAccelerator/Evaluation"
 
@@ -120,6 +137,10 @@ def _passages(contexts: list[str]) -> str:
     return "\n\n".join(f"[{i}] {text[:MAX_PASSAGE_CHARS]}" for i, text in enumerate(contexts, 1))
 
 
+def _numbered(items: list[str]) -> str:
+    return "\n".join(f"{i}. {item}" for i, item in enumerate(items, 1))
+
+
 def _verdicts(reply: str, expected: int) -> list[int] | None:
     """A JSON list of 1/0 verdicts, one per item, or None if the reply isn't one."""
     data = parse_model_json(reply)
@@ -130,7 +151,9 @@ def _verdicts(reply: str, expected: int) -> list[int] | None:
 
 # ── RAGAS-style metrics ───────────────────────────────────────────────────────
 # Each returns a score from 0 to 1, or None when it can't be scored: the judge
-# failed or gave an unreadable reply, or there was nothing to score. None is
+# failed or gave an unreadable reply, or there was nothing to score. Questions,
+# answers and passages go in DataTags, so text in them can't pass as part of
+# the prompt (the same protection as the llm-judge Lambda's). None is
 # left out of the average rather than counted as 0, so a judge outage doesn't
 # look like bad answers. Missing retrieval does score 0: that's a real failure.
 
@@ -141,12 +164,15 @@ def score_faithfulness(judge: Judge, question: str, answer: str, contexts: list[
     checked against the passages. An answer that makes no claims, such as "the
     documents don't cover this", has nothing to check and isn't scored.
     """
+    tags = DataTags()
     try:
         statements = parse_model_json(judge(f"""Split the answer below into short, standalone factual statements, each understandable without the others.
 Leave out sentences that make no factual claim, such as saying the information isn't available, greetings and source citations.
+{tags.rule}
 
-Question: {question}
-Answer: {answer}
+{tags.wrap("question", question)}
+
+{tags.wrap("answer", answer)}
 
 Respond with ONLY a JSON array of strings (an empty array if there are none).""", 1024))
         if not isinstance(statements, list):
@@ -156,14 +182,12 @@ Respond with ONLY a JSON array of strings (an empty array if there are none)."""
             return None
         if not contexts:
             return 0.0
-        numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(statements, 1))
         verdicts = _verdicts(judge(f"""For each numbered statement, decide whether it can be directly inferred from the passages.
+{tags.rule}
 
-Passages:
-{_passages(contexts)}
+{tags.wrap("passages", _passages(contexts))}
 
-Statements:
-{numbered}
+{tags.wrap("statements", _numbered(statements))}
 
 Respond with ONLY a JSON array with one entry per statement, in order: 1 if the passages support it, 0 if not.""", 256), len(statements))
         if verdicts is None:
@@ -182,10 +206,12 @@ def score_answer_relevancy(judge: Judge, question: str, answer: str) -> float | 
     question. An evasive answer ("I don't know") scores 0, so a use case that
     stops finding its documents shows up here too.
     """
+    tags = DataTags()
     try:
         data = parse_model_json(judge(f"""Here is an answer. Write 3 questions it could be replying to, and say whether the answer is noncommittal: evasive, vague, or saying it doesn't know or can't find the information.
+{tags.rule}
 
-Answer: {answer}
+{tags.wrap("answer", answer)}
 
 Respond with ONLY a JSON object: {{"questions": ["...", "...", "..."], "noncommittal": true or false}}""", 256))
         if not isinstance(data, dict):
@@ -215,18 +241,24 @@ def score_context_precision(judge: Judge, question: str, contexts: list[str], re
     As RAGAS does: each passage is judged useful or not for reaching the
     reference answer, and the score is the mean precision at each useful
     passage's rank, so a useful passage ranked first counts for more than one
-    ranked last. Nothing retrieved, or nothing useful, scores 0.
+    ranked last. Needs the row's ground truth as the reference: the use case's
+    own answer would only show whether the passages support it, which
+    faithfulness already scores. Nothing retrieved, or nothing useful, scores 0.
     """
+    if not reference:
+        return None
     if not contexts:
         return 0.0
+    tags = DataTags()
     try:
         verdicts = _verdicts(judge(f"""For each numbered passage, decide whether it was useful in arriving at the reference answer to the question.
+{tags.rule}
 
-Question: {question}
-Reference answer: {reference}
+{tags.wrap("question", question)}
 
-Passages:
-{_passages(contexts)}
+{tags.wrap("reference-answer", reference)}
+
+{tags.wrap("passages", _passages(contexts))}
 
 Respond with ONLY a JSON array with one entry per passage, in order: 1 if useful, 0 if not.""", 128), len(contexts))
         if verdicts is None:
@@ -255,13 +287,14 @@ def score_context_recall(judge: Judge, ground_truth: str, contexts: list[str]) -
         return None
     if not contexts:
         return 0.0
+    tags = DataTags()
     try:
         data = parse_model_json(judge(f"""Split the reference answer into short, standalone statements. For each, decide whether the passages support it.
+{tags.rule}
 
-Passages:
-{_passages(contexts)}
+{tags.wrap("passages", _passages(contexts))}
 
-Reference answer: {ground_truth}
+{tags.wrap("reference-answer", ground_truth)}
 
 Respond with ONLY a JSON array: [{{"statement": "...", "supported": 1 or 0}}, ...]""", 1024))
         if not isinstance(data, list) or not data:
@@ -352,7 +385,7 @@ def evaluate_question(use_case: dict, row: dict, models: tuple[str, str], judge:
     scores = {
         "faithfulness":      score_faithfulness(judge, question, answer, contexts),
         "answer_relevancy":  score_answer_relevancy(judge, question, answer),
-        "context_precision": score_context_precision(judge, question, contexts, ground_truth or answer),
+        "context_precision": score_context_precision(judge, question, contexts, ground_truth),
         "context_recall":    score_context_recall(judge, ground_truth, contexts),
     }
     # Each question's scores, so a drop can be traced to the questions behind it.
@@ -406,17 +439,23 @@ def make_judge(flags: dict) -> tuple[Judge, tuple[str, str]]:
     return judge, (model, fallback)
 
 
-def publish_scores(use_case_id: str, scores: dict[str, float], timestamp: str) -> None:
-    """Each score per use case, for trends, and for the whole environment, which the alarms watch.
+def metric_name(score: str) -> str:
+    """A score's CloudWatch metric name: faithfulness → Faithfulness, answer_relevancy → AnswerRelevancy."""
+    return score.replace("_", " ").title().replace(" ", "")
+
+
+def publish_metrics(use_case_id: str, values: dict[str, float], timestamp: str) -> None:
+    """Each value per use case, for trends, and for the whole environment, which the alarms watch.
 
     The alarms can't list use cases registered at runtime, so they watch the
-    environment series with Minimum: the lowest use case that night counts.
+    environment series: scores with Minimum, so the lowest use case that night
+    counts, and ScoreDrop and FailedQuestionRatio with Maximum, so the worst does.
     """
     cw = boto3.client("cloudwatch")
     environment: DimensionTypeDef = {"Name": "Environment", "Value": os.environ.get("ENVIRONMENT", "dev")}
-    for metric_name, value in scores.items():
+    for name, value in values.items():
         datum: MetricDatumTypeDef = {
-            "MetricName": metric_name.replace("_", " ").title().replace(" ", ""),
+            "MetricName": name,
             "Value":      value,
             "Unit":       "None",
             "Timestamp":  timestamp,
@@ -425,6 +464,56 @@ def publish_scores(use_case_id: str, scores: dict[str, float], timestamp: str) -
             {**datum, "Dimensions": [{"Name": "UseCaseId", "Value": use_case_id}, environment]},
             {**datum, "Dimensions": [environment]},
         ])
+
+
+def dataset_hash(dataset: list[dict]) -> str:
+    """A short hash of the questions a run asked, so a run is compared only with one of the same dataset."""
+    return hashlib.sha256(json.dumps(dataset, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def read_last_result(use_case_id: str) -> dict | None:
+    """The use case's last saved result; None if there isn't one or it can't be read."""
+    try:
+        body = get_s3_client().get_object(Bucket=os.environ["KNOWLEDGE_BUCKET"],
+                                          Key=evaluation_result_key(use_case_id))["Body"].read()
+        last = json.loads(body)
+        return last if isinstance(last, dict) else None
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404"):
+            logger.warning("evaluation_last_result_unread", exc_info=True)
+        return None
+    except Exception:
+        logger.warning("evaluation_last_result_unread", exc_info=True)
+        return None
+
+
+def last_completed(last: dict | None) -> dict | None:
+    """The scores, dataset hash and time of the last completed run.
+
+    A failed run has no scores, so its saved result passes on the completed run
+    before it, and a drop is still caught across a failed night.
+    """
+    if not last:
+        return None
+    if last.get("status") == "completed" and last.get("ragasScores"):
+        return {"ragasScores": last["ragasScores"], "datasetHash": last.get("datasetHash"),
+                "evaluatedAt": last.get("evaluatedAt")}
+    baseline = last.get("lastCompleted")
+    return baseline if isinstance(baseline, dict) else None
+
+
+def score_drops(scores: dict[str, float], baseline: dict | None, digest: str) -> dict[str, float] | None:
+    """How far each score fell since the baseline run, 0 for one that didn't.
+
+    None when there's nothing to compare with: no earlier completed run, or it
+    asked a different dataset, whose scores aren't comparable.
+    """
+    if not baseline or baseline.get("datasetHash") != digest:
+        return None
+    before = baseline.get("ragasScores") or {}
+    drops = {metric: round(max(before[metric] - value, 0.0), 3) for metric, value in scores.items()
+             if isinstance(before.get(metric), (int, float))}
+    return drops or None
 
 
 def evaluate_use_case(use_case_id: str) -> dict:
@@ -455,6 +544,8 @@ def evaluate_use_case(use_case_id: str) -> dict:
                     "datasetSize": len(dataset), "model": models[0]}
     logger.info("evaluation_use_case_start", extra=dict(questions=len(dataset), model=models[0]))
 
+    digest = dataset_hash(dataset)
+    baseline = last_completed(read_last_result(use_case_id))
     judge, judge_pair = make_judge(flags)
     run = run_evaluation(use_case, dataset, models, judge)
     now = datetime.now(UTC).isoformat()
@@ -467,18 +558,34 @@ def evaluate_use_case(use_case_id: str) -> dict:
     if problem:
         # Nothing to score: an error, so the evaluation errors alarm fires
         save_result(use_case_id, {**result, "status": "failed", "error": problem, "evaluatedAt": now,
-                                  "questionsFailed": run["failed"]})
+                                  "questionsFailed": run["failed"], "datasetHash": digest,
+                                  "lastCompleted": baseline})
         raise RuntimeError(problem)
-    unscored = [m for m in THRESHOLDS if m not in run["scores"]]
+    # Context precision and recall need a ground_truth: a dataset with none
+    # can't be scored on them, which isn't a failure
+    with_ground_truth = any(isinstance(row.get("ground_truth"), str) and row["ground_truth"].strip()
+                            for row in dataset)
+    needs_ground_truth = [] if with_ground_truth else [m for m in GROUND_TRUTH_METRICS if m in THRESHOLDS]
+    unscored = [m for m in THRESHOLDS if m not in run["scores"] and m not in needs_ground_truth]
     if unscored:
         logger.error("evaluation_metrics_unscored", extra=dict(metrics=unscored))
-    publish_scores(use_case_id, run["scores"], now)
-    for metric_name, value in run["scores"].items():
-        metrics.add_metric(f"Eval_{metric_name}", MetricUnit.Count, int(value * 100))
+    if needs_ground_truth:
+        logger.info("evaluation_metrics_need_ground_truth", extra=dict(metrics=needs_ground_truth))
+
+    drops = score_drops(run["scores"], baseline, digest)
+    dropped = {k: v for k, v in (drops or {}).items() if v >= SCORE_DROP_LIMIT}
+    failed_ratio = round(run["failed"] / run["questions"], 3)
+    published = {metric_name(k): v for k, v in run["scores"].items()}
+    published["FailedQuestionRatio"] = failed_ratio
+    if drops:
+        published["ScoreDrop"] = max(drops.values())
+    publish_metrics(use_case_id, published, now)
+    for name, value in run["scores"].items():
+        metrics.add_metric(f"Eval_{name}", MetricUnit.Count, int(value * 100))
 
     below = {k: v for k, v in run["scores"].items() if v < THRESHOLDS.get(k, 0.0)}
     alert_topic = os.environ.get("ALERT_TOPIC_ARN", "")
-    if (below or run["failed"] or unscored) and alert_topic:
+    if (below or dropped or run["failed"] or unscored) and alert_topic:
         get_sns_client().publish(
             TopicArn=alert_topic,
             Subject=f"Accelerator evaluation alert — {use_case_id}"[:100],
@@ -488,21 +595,31 @@ def evaluate_use_case(use_case_id: str) -> dict:
                 "scores":          run["scores"],
                 "belowThreshold":  below,
                 "thresholds":      THRESHOLDS,
+                "droppedSinceLastRun": dropped,
+                "lastRunAt":       baseline.get("evaluatedAt") if drops and baseline else None,
+                "scoreDropLimit":  SCORE_DROP_LIMIT,
                 "questions":       run["questions"],
                 "questionsFailed": run["failed"],
+                "failedQuestionRatio": failed_ratio,
                 "unscored":        unscored,
             }, indent=2),
         )
         logger.warning("ragas_alert_sent", extra=dict(
-            failed_metrics=list(below), questions_failed=run["failed"], unscored=unscored))
+            failed_metrics=list(below), dropped=dropped, questions_failed=run["failed"], unscored=unscored))
 
     result.update({
         "ragasScores":      run["scores"],
         "scoredQuestions":  run["scored"],
         "questionsFailed":  run["failed"],
+        "failedQuestionRatio": failed_ratio,
         "guardrailIntervened": run["guardrailIntervened"],
         "unscored":         unscored,
+        "needsGroundTruth": needs_ground_truth,
         "ragasAlerts":      list(below),
+        "scoreDrops":       drops,
+        "droppedSinceLastRun": list(dropped),
+        "comparedWith":     baseline.get("evaluatedAt") if drops and baseline else None,
+        "datasetHash":      digest,
         "ragasEvaluatedAt": now,
         "judgeModel":       judge_pair[0],
     })

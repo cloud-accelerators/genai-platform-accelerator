@@ -24,7 +24,7 @@ The UseCases stack registers each one whose needs the deployment meets, and leav
 
 ## Set them up
 
-**If you took route A in [Getting started](../../README.md#-getting-started)**, everything here is done, and the system tests uploaded the sample golden dataset: skip to [try them](#try-them).
+**If you took route A in [Getting started](../../README.md#-getting-started)**, everything here is done, and the system tests uploaded `hr-assistant`'s sample golden dataset: skip to [try them](#try-them), or upload `hr-quick-answers`' too with step 4.
 
 **If you took route B**, the five platform stacks are deployed. Add the examples in this order, from the repository root in the virtual environment (`dev` is the environment; use yours):
 
@@ -45,13 +45,16 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 
 3. **Optional: the example frontends**, to try the examples in the chat app and manage them in the admin console. With `authMode: "cognito"`, deploy the ExampleFrontends stack and run the apps on your machine: [example frontends](../guides/example-frontends.md).
 
-4. **Optional: the sample golden dataset**, to try the nightly evaluation of `hr-assistant` ([the golden dataset](../guides/deployment.md#the-golden-dataset)). You can also upload it on `hr-assistant`'s **Golden dataset** page in the admin console:
+4. **Optional: the sample golden datasets**, to try the nightly evaluation of `hr-assistant`, and of `hr-quick-answers` if you defined a prompt router ([the golden dataset](../guides/deployment.md#the-golden-dataset)). You can also upload each on its use case's **Golden dataset** page in the admin console:
 
    ```bash
    BUCKET=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Foundation-${ENV} \
      --query "Stacks[0].Outputs[?OutputKey=='KnowledgeBucketName'].OutputValue" --output text)
    aws s3 cp src/eval/hr-assistant/golden-dataset.jsonl s3://${BUCKET}/eval/hr-assistant/golden-dataset.jsonl --region ${REGION}
+   aws s3 cp src/eval/hr-quick-answers/golden-dataset.jsonl s3://${BUCKET}/eval/hr-quick-answers/golden-dataset.jsonl --region ${REGION}
    ```
+
+   The other examples have none: `hr-summarizer` only rewrites another step's answer, so it has no documents to evaluate, and agent and pipeline use cases aren't evaluated yet.
 
 Then [try them](#try-them).
 
