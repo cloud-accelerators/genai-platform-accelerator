@@ -318,8 +318,8 @@ The environment's name doesn't choose its rules. Set `deploymentType` ([above](#
 | Environment | `deploymentType` |
 |---|---|
 | Dev | `"dev"` |
-| Test that mirrors production | `"prod"`, so it's tested under production's rules. Its system tests need `--allow-prod` |
 | Production, whatever it's called (`prod`, `live`) | `"prod"` |
+| Test that mirrors production | `"prod"`, so it's tested under production's rules. Its system tests need `--allow-prod` |
 
 If two environments must share an account and Region, give each its own `appName` (for example `genai-dev` and `genai-prod`); otherwise the second deploy fails on the first resource name the first one already has. The teardown script works the same way: it removes every deployment with the config's `appName` from the account and Region.
 
