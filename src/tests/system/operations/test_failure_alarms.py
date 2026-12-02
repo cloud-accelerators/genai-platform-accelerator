@@ -137,7 +137,7 @@ def test_the_api_alarm_watches_the_deployed_api(deployment):
     alarm = _alarm(deployment, "api-5xx")
     assert (alarm["Namespace"], alarm["MetricName"]) == ("AWS/ApiGateway", "5XXError")
     api_name = {d["Name"]: d["Value"] for d in alarm["Dimensions"]}["ApiName"]
-    assert api_name == deployment.names.rest_api()
+    assert api_name == deployment.names.rest_api
     apis = [api for page in deployment.session.client("apigateway").get_paginator("get_rest_apis").paginate()
             for api in page["items"] if api["name"] == api_name]
     assert len(apis) == 1, f"expected one REST API named {api_name}, found {len(apis)}"
