@@ -51,219 +51,16 @@ The runbooks that change these settings, such as [Cost Budget Exhaustion](runboo
 
 ---
 
-## Infrastructure
+## Alerting
 
-Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`; the default, `"public"`, needs no VPC ([Service network](#service-network)). The stacks take the VPC from these fields and never look it up, so synth needs no AWS access, and only the subnets you list are used. Synth refuses VPC fields that are missing or don't match each other.
+Email addresses for CloudWatch alarm notifications and HITL review requests — both are required for the platform to function correctly in production.
 
-To find the values for your VPC (replace `vpc-0123456789abcdef0` with its ID):
-
-```bash
-export AWS_PAGER=""
-aws ec2 describe-vpcs --vpc-ids vpc-0123456789abcdef0 --query 'Vpcs[0].CidrBlock' --output text
-aws ec2 describe-route-tables --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'RouteTables[].{routeTable:RouteTableId,subnets:Associations[].SubnetId,egress:Routes[?NatGatewayId||InstanceId||TransitGatewayId].DestinationCidrBlock}'
-aws ec2 describe-subnets --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'Subnets[].[SubnetId,AvailabilityZone]' --output text
-```
-
-A private subnet's route table is the one with an `egress` route listed, through a NAT or a transit gateway; a subnet with no association of its own uses the VPC's main route table.
-
-**Transit gateways.** The subnets only need a route out to the internet, so egress through a transit gateway to a central NAT or firewall works as well as a NAT in the VPC. A firewall must allow the AWS services the platform calls. Two Landing Zone patterns aren't supported yet:
-
-- **Shared interface endpoints.** The Foundation stack creates its own interface endpoints with private DNS on: `bedrock-runtime` and `textract` always, and others for the features in use, such as `execute-api` with a private network mode. If the VPC already resolves those services' names through private hosted zones shared from a central endpoints VPC, the Foundation deploy fails with a conflicting DNS domain error.
-- **Private API callers outside the VPC.** With `networkMode` `private` or `private-alb-waf`, the execute-api endpoint and the ALB accept HTTPS only from `vpcCidrBlock`. Clients in other VPCs or on-premises, coming in over the transit gateway, are refused.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `appName` | string | No (default `genai-accelerator`) | The name of this deployment. Every resource name starts with it (`<appName>-metrics`, `<appName>-runtime-router`, `<appName>-knowledge-<account>-<region>`; `<appName>_…` where AWS allows no hyphens, such as AgentCore), it is the default `Project` tag (a `Project` in `tags` wins), and it names the AWS AppConfig application that holds the circuit-breaker flags. 2–20 characters: lowercase letters, numbers and hyphens, starting with a letter and not ending in a hyphen; the limit keeps bucket and load balancer names within AWS limits. Two deployments in the same account and Region need different values. **Choose it before the first deploy:** changing it later makes CloudFormation replace every named resource, and the kept tables and buckets stay behind under the old name with their data. To change it, run `teardown_environment.py` with the old value, then deploy with the new one. It also starts the default Cognito domain prefix (`<appName>-<account>`), which must not contain `aws`, `amazon` or `cognito`. |
-| `availabilityZones` | string[] | With `serviceNetwork: "vpc"` | The Availability Zone of each subnet, in the same order (e.g. `["eu-west-1a","eu-west-1b"]`) |
-| `deploymentType` | enum | No (default `prod`) | Which rules the deployment gets: `dev` or `prod`. Any other value fails before anything is deployed. **Only `dev` relaxes the rules**: with `prod`, or when it's left out, the WAF rule groups are required ([`enableWafThreatRules`](#network-mode)), the default use case is off unless its own setting turns it on ([`enableDefaultUseCase`](#roles-and-access)), and the system tests need `--allow-prod`. The environment name (`--context env=`) never decides this, so an environment called `live` gets the production rules. A test environment that mirrors production sets `prod`. |
-| `logRetentionDays` | number | No (default `90`) | How many days CloudWatch keeps the logs of every log group the deployment makes, including those API Gateway and AgentCore create for it. Use a period CloudWatch offers, such as `30`, `90`, `180` or `365`: any other value fails before anything is deployed, with a list of the periods, and logs can't be kept forever. **Shortening it permanently deletes logs older than the new period**, including access logs. If you need them for longer, set a longer period or export them before you deploy. CDK's own log retention Lambda is the exception: it keeps its logs for 1 day. Step Functions history, X-Ray traces and audit records have their own periods ([what's kept, and for how long](runbooks/managing-users.md#what-an-erasure-request-deletes)) |
-| `privateSubnetIds` | string[] | With `serviceNetwork: "vpc"` | At least two private subnets, in different Availability Zones, each with a route to the internet through a NAT or a transit gateway ([Transit gateways](#infrastructure)). The Lambdas, the AgentCore Runtime, the interface VPC endpoints and the ALB go in these subnets only |
-| `privateSubnetRouteTableIds` | string[] | With `serviceNetwork: "vpc"` | The route table of each subnet, in the same order. The S3 and DynamoDB gateway endpoints are added to them |
-| `region` | string | No (default: your AWS setup's Region) | The AWS Region to deploy into. Left out, it's the Region from your AWS setup: `AWS_REGION`, then `AWS_DEFAULT_REGION`, then your profile's `region` (`aws configure`). Set it to pin the config to one Region, whatever your setup says. The scripts and system tests use the same Region; `aws` commands in these docs without `--region` use your AWS setup's, so add `--region` to them if you set a different one here. Check the Bedrock models you'll use are available there |
-| `retainLogsOnDelete` | boolean | No (default `false`) | Keep CloudWatch log groups when their stack is deleted. With `false`, every log group the stacks create (Lambda, Step Functions, API access, Bedrock invocation logs) is deleted with its stack, so a failed first deploy or a destroy and redeploy doesn't fail on a log group that already exists. Set `true` in production to keep logs after a stack is deleted; a retried first deploy then needs any leftover log groups deleted first. Log groups that AgentCore creates itself aren't managed by the stacks and are always kept. |
-| `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Project` names the deployment for cost reports and defaults to `appName`, so set it here only to use a different value; add `Application` too only if your tagging policy needs the workload's ID from an application inventory as well, and remove keys your organisation doesn't use. `Environment` is always added from the environment you deploy (`--context env=`), overriding any value here. Other keys have no defaults. See the Tags section below for `Backup` setup requirements. |
-| `vpcCidrBlock` | string | With `serviceNetwork: "vpc"` | The VPC's IPv4 CIDR block (e.g. `10.0.0.0/16`). The VPC endpoints, and the ALB in `private-alb-waf`, accept HTTPS from it |
-| `vpcId` | string | With `serviceNetwork: "vpc"` | VPC ID from your Landing Zone |
-
-### One account per environment
-
-Deploy each environment (dev, test, prod) to its own AWS account, as a Landing Zone sets up. The environment you deploy (`--context env=dev`) picks the config file and goes into the stack names (`<Stack>Foundation-dev`, where `<Stack>` is the `appName` in PascalCase: `GenaiAcceleratorFoundation-dev` by default), but not into resource names: `<appName>-metrics` and `<appName>-knowledge-<account>-<region>` are the same for every environment. Separate accounts keep each environment's data, IAM, quotas and costs apart, and keep a dev change from touching prod.
-
-The environment's name doesn't choose its rules. Set `deploymentType` ([above](#infrastructure)) in each config file:
-
-| Environment | `deploymentType` |
-|---|---|
-| Dev | `"dev"` |
-| Test that mirrors production | `"prod"`, so it's tested under production's rules. Its system tests need `--allow-prod` |
-| Production, whatever it's called (`prod`, `live`) | `"prod"` |
-
-If two environments must share an account and Region, give each its own `appName` (for example `genai-dev` and `genai-prod`); otherwise the second deploy fails on the first resource name the first one already has. The teardown script works the same way: it removes every deployment with the config's `appName` from the account and Region.
-
-### Activating cost allocation tags
-
-Tags are applied at deploy time but don't appear in Cost Explorer until activated in AWS Billing.
-
-1. Deploy the stack first — a tag must exist on at least one resource before AWS will offer it for activation
-2. Open **AWS Billing → Cost allocation tags → User-defined** in the target account
-3. Select and activate: `Project`, `CostCentre`, `CriticalityLevel`, `DataClassification`, `Environment`, `Owner`, `Team`
-4. Allow up to 24 hours for tags to appear in Cost Explorer
-
-> `ManagedBy` is informational; there is no cost-analysis value in activating it. Activation is forward-only — historical spend before activation is not retroactively attributed.
-
-### Enabling backup protection (`Backup` tag)
-
-The `Backup=enabled` tag is a **convention, not a trigger**. CDK applies the tag to every resource in every stack, but nothing backs those resources up until you create an AWS Backup Plan that targets it.
-
-To wire up backup protection after deploying:
-
-1. Open **AWS Backup → Backup plans → Create backup plan**
-2. Choose **Build a new plan**, name it (e.g. `<appName>-daily`)
-3. Add a rule: daily schedule, 35-day retention (adjust to your RPO/RTO requirements)
-4. Under **Resource assignment**, choose **Tag-based** and add: key `Backup`, value `enabled`
-5. Save — AWS Backup will discover and protect all matching DynamoDB tables, S3 buckets, and other supported resources automatically
-
-AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (replayed from the table). The DynamoDB tables (`<appName>-conversations`, `<appName>-semantic-cache`, `<appName>-use-case-registry`, etc.) and the knowledge S3 bucket are the resources worth protecting.
+| Field | Type | Required | Scope | Description |
+|---|---|---|---|---|
+| `alarmEmailAddress` | string | Yes | Global | Email address subscribed to CloudWatch alarm notifications when the Observability stack deploys. Confirm the subscription email afterwards |
+| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `<appName>-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
 
 ---
-
-## Models
-
-Which Bedrock models the platform uses for inference, judgment, embedding, and failover, plus the threshold at which a failing model is switched to its fallback. The answer and judge models are also in AppConfig, where they can be changed without a deploy ([Changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)).
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `allowedModelIds` | string[] | none: any model | Global | The models a use case may choose as its `modelId` or `fallbackModelId`: model IDs, inference profile IDs or custom model ARNs. Each router in `promptRouters` is added for you, as `prompt-router:<name>`, with its models and its `fallbackModelId`; synth refuses a router or router ARN listed here. Must include `bedrockModelId`, `fallbackModelId`, `judgeModelId` and `judgeFallbackModelId`, or synth fails. The registry refuses any other model, and the admin console offers only these. A use case whose model is later taken off the list answers with the deployment's models instead, with a warning in the logs, and the daily model check emails its name. IAM enforces it too: every platform role, and every agent Lambda built with `StrandsUseCase`, may call only these models and `embeddingModelId`, so an agent's own code can't call another. List the models behind an application inference profile as well as its ARN, and the models behind a router in `promptRouters` given by `arn`, which aren't known until Foundation deploys (synth warns). **To add a model, change this list and deploy**: IAM is built from it at deploy time. The copy in AppConfig can only narrow it, for example to stop a model being chosen during an incident; a model added there alone is ignored, with a warning in the logs, because IAM wouldn't let it be called. A service control policy in your Landing Zone that denies a model wins over this list: the registry accepts the model, but every call to it fails with `AccessDeniedException`, so keep the list within what your SCPs allow |
-| `bedrockModelId` | string | `eu.anthropic.claude-sonnet-4-6` | Global → per-use-case (`modelId`) | Primary LLM for inference. May be a model ID, a cross-Region inference profile ID (current Claude models require one — `eu.*` keeps inference in EU Regions, `global.*` can route worldwide), or a custom model ARN. Used by every runtime, except agents in their own Lambda (`strandsAgentFunctionName`), which choose their own model. **Not a prompt router:** routing is chosen per `simple-rag` use case, as its `modelId` ([Intelligent Prompt Routing](guides/intelligent-prompt-routing.md#routing-is-chosen-per-use-case), [ADR-016](architecture/adr/ADR-016-intelligent-prompt-routing.md)). |
-| `embeddingModelId` | string | `amazon.titan-embed-text-v2:0` | Global only | One of `amazon.titan-embed-text-v2:0`, `amazon.titan-embed-text-v1`, `cohere.embed-english-v3` or `cohere.embed-multilingual-v3`; synth fails on any other. Every stored vector and cached answer records it, and searches only compare with the same model's, so changing it means re-ingesting every document and reviewed answer ([Changing the embedding model](runbooks/bedrock-model-access.md#changing-the-embedding-model)) |
-| `fallbackModelId` | string | `judgeModelId` | Global → per-use-case | Model retried automatically when the primary is throttled or unavailable. Must be a model or inference profile ID, never a prompt router (synth refuses one), so that when a use case's router fails, the fallback skips routing entirely. |
-| `judgeFallbackModelId` | string | `bedrockModelId` | Global | Model the judge retries on when `judgeModelId` is throttled or unavailable, and calls first while `judgeModelId` keeps failing. A model or inference profile ID |
-| `judgeModelId` | string | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Global | Model used by LLM-as-Judge |
-| `modelFailoverThreshold` | number | `5` | Global | Failed calls of a model in the last 15 minutes before its fallback is called first, for every request that would use it: a use case's own model, the deployment's or the judge's. It switches back by itself once the failures stop ([runbook](runbooks/circuit-breaker-failover.md)). |
-| `promptRouters` | object | none: no routers | Global → per-use-case (`modelId`) | Up to three Intelligent Prompt Routing routers, keyed by a name of 1–20 lowercase letters, numbers and hyphens. None is used by default: an administrator chooses one as a `simple-rag` use case's `modelId`, as `prompt-router:<name>`. Each router is either created by the Foundation stack from `defaultModelId`, `alternateModelId` (two models or inference profile IDs from the same provider) and `responseQualityDifference` (a percentage, 0–100 in steps of 5), or an existing router given by `arn` (in the deployment's account and Region). Either may set `fallbackModelId`, the plain model its use cases fall back to when they have none of their own. Changing a created router's settings replaces it on the next deploy, and use cases keep working, because they save its name. A use case whose router is removed or switched off answers with its fallback model, else the deployment's. See the table below and [Intelligent Prompt Routing](guides/intelligent-prompt-routing.md). |
-
-Each entry of `promptRouters`:
-
-| Field | Type | Default | Description |
-|---|---|---|---|
-| `alternateModelId` | string | none | The other model, from the same provider as `defaultModelId` |
-| `arn` | string | none | ARN of a router that already exists in the deployment's account and Region (`prompt-router/…` or AWS's `default-prompt-router/…`), instead of a model pair. Foundation reads its models when it deploys, so a missing router fails the deploy. With `allowedModelIds` set, list its models there too |
-| `defaultModelId` | string | none | The model the router uses unless it expects the other to answer clearly better (AWS's *fallback model* of a router). A model or inference profile ID, not an ARN. With `alternateModelId` and `responseQualityDifference`, instead of `arn` |
-| `fallbackModelId` | string | none: the deployment's | The plain model tried when the router fails, for use cases on this router without their own `fallbackModelId`. Never a router |
-| `responseQualityDifference` | number | none | How much better, in percent, the alternate model's answer must be expected to be before the router chooses it: 0–100 in steps of 5 (Bedrock refuses other values). Higher keeps more questions on the default model |
-
-The routers' ARNs, models and fallbacks are written by name to the SSM parameter `/<appName>-prompt-routers`, which the Lambdas read at runtime, so a router replaced with a new ARN needs only the Foundation deploy.
-
-> **Model lifecycle:** these defaults were current on 30-09-2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
-
----
-
-## Network mode
-
-How the API Gateway is exposed — regional with WAF, fully private, or private behind an internal ALB — determined by your Landing Zone's network topology.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
-| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Prefix of the Cognito hosted sign-in domain, which browser UIs use in `cognito` mode and the ALB in `private-alb-waf` (default `<appName>-{account}`). With `cognitoUserPoolId`, the existing pool's own domain prefix: required for `private-alb-waf`, and for browser UIs to sign in |
-| `enableBotControl` | boolean | `false` | Global only (infra) | Add AWS WAF Bot Control (common level) to the WAF ACL. A paid add-on (about $10/month plus per-request charges) aimed at browser traffic. When on, its `CategoryHttpLibrary` rule counts instead of blocking, so programmatic clients such as `curl`, SDKs and backend services still get through. Without it, the WAF still applies the common rule set, a per-IP rate limit and, when they're on, the rule groups below |
-| `enableWafThreatRules` | boolean | `true` with `deploymentType: "prod"`, `false` with `"dev"` | Global only (infra) | Add two AWS managed rule groups to the WAF ACL: known bad inputs (requests that match known exploits, such as Log4j) and Amazon's IP reputation list (addresses linked to malicious activity). About $2/month for both. Production needs them: unless `deploymentType` is `"dev"`, `false` fails before anything is deployed. A question that quotes an exploit can be blocked with a `403`. They protect the REST API, not the WebSocket API, and have no effect with `networkMode: "private"`, where the ACL isn't attached to anything |
-| `networkMode` | enum | `regional-waf` | Global only (infra) | API Gateway topology |
-
-| `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
-|---|---|---|---|---|
-| `regional-waf` | REGIONAL | On the REST API stage (not the WebSocket API) | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
-| `private` | PRIVATE | None (LZ handles it) | No — clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
-| `private-alb-waf` | PRIVATE | On internal ALB | No — clients poll `GET /query/{requestId}` | Fully private + WAF required |
-
-The private modes also create the execute-api VPC endpoint (~$15/month), which `regional-waf` doesn't need.
-
-The WebSocket API (pushed async results and streamed tokens) isn't created in the private modes because API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it would be the deployment's one internet-facing endpoint. See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale. For how each mode combines with `serviceNetwork`, see [Choosing a combination](#choosing-a-combination).
-
-In `regional-waf`, AWS WAF protects the REST API but not the WebSocket API, which is reachable from the internet. What protects it is the `$connect` sign-in (the same JWT or SigV4 signing as the REST API), the router only pushing results to the caller's own connection, and its one client route, `$default`, which only replies with the connection ID. WAF's rate-based rules don't cover connection attempts. The stack sets no throttling on the WebSocket stage, so only API Gateway's account-wide limit applies. Each connection, message and disconnection is recorded in the `/<appName>/ws-access` log group for `logRetentionDays`, with the IP address, status and connection ID but never the sign-in token.
-
----
-
-## Service network
-
-Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](architecture/adr/ADR-021-service-network.md)). It doesn't change how clients reach the API: that's `networkMode`.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `agentcoreInVpc` | boolean | `true` | Global only (infra) | With `serviceNetwork: "vpc"`, run the Strands agent's AgentCore Runtime in the VPC too. Set `false` to run it on AgentCore's public network while the Lambdas stay in the VPC ([below](#keeping-the-agent-out-of-the-vpc)). Ignored with `public`, where `true` is refused |
-| `serviceNetwork` | enum | `public` | Global only (infra) | Run the Lambdas outside any VPC (`public`) or in the VPC's private subnets (`vpc`) |
-
-| `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
-|---|---|---|---|---|
-| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | Created for the features in use, ~$15/month each (~$44/month with the other settings at their defaults) | Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC. Set it explicitly |
-| `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Default. Dev and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
-
-With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
-
-### Keeping the agent out of the VPC
-
-`agentcoreInVpc: false` runs the AgentCore Runtime on AgentCore's public network while every Lambda stays in the VPC. Its traffic to AWS services then uses their public endpoints (TLS, IAM-signed). It applies to the whole deployment: every use case that runs on the shared AgentCore Runtime gets the same network, while Strands use cases with their own agent Lambda follow `serviceNetwork`. Turn it off when:
-
-- AgentCore doesn't support the Availability Zone of one of your subnets, so the Orchestration deploy fails on the Runtime
-- the agent's tools are on the internet, such as public MCP servers or an AgentCore Gateway (an AWS endpoint reached over the internet), so its traffic would leave through the NAT anyway.
-
-The [managed-agent harness](#managed-agent-runtime) follows the same setting.
-
-Changing it on a live deployment updates the Runtime and the harness in place. From `false` to `true`, deploy Foundation with Orchestration, since Foundation only exports the AgentCore security group once a stack uses it:
-
-```bash
-npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
-```
-
-### Choosing a combination
-
-`networkMode` decides how clients reach the API, and `serviceNetwork` how the Lambdas reach AWS services. Four of the six combinations work:
-
-| `networkMode` | With `serviceNetwork: "vpc"` | With `serviceNetwork: "public"` (default) |
-|---|---|---|
-| `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
-| `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |
-| `private-alb-waf` | As `private`, plus AWS WAF and Cognito sign-in on an internal ALB. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually | Refused at synth |
-
-WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge Bases and S3 Vectors work in every combination.
-
-Typical choices:
-
-| Scenario | `networkMode` | `serviceNetwork` | Why |
-|---|---|---|---|
-| Trying it out, a dev account, or no Landing Zone VPC | `regional-waf` | `public` | Lowest cost: no VPC endpoints or NAT, and deletions don't wait for network interfaces |
-| Staff or customer app used over the internet, where policy keeps service traffic in your VPC | `regional-waf` | `vpc` | Clients reach the API directly; the Lambdas reach AWS through your VPC endpoints and egress |
-| Internal tool used only from your corporate network (VPN, Direct Connect or Transit Gateway into the VPC), with WAF handled by your network | `private` | `vpc` | The API has no internet-facing endpoint |
-| As above, where WAF must sit in front of the API | `private-alb-waf` | `vpc` | The internal ALB carries the WAF and Cognito sign-in |
-| High-throughput retrieval on OpenSearch Serverless | any | `vpc` | The collection is reachable only through its VPC endpoint |
-
-### Switching an existing deployment
-
-Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
-
-```bash
-export AWS_PAGER=""
-eval "$(python src/scripts/accelerator_config.py dev --shell)"
-```
-
-**From `vpc` to `public`:** Foundation stops creating the security groups that the Knowledge, Orchestration, Observability, UseCases and ExampleTools stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those stacks on their own first (leave out the example stacks you don't have), which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the Lambdas' security group and the endpoints:
-
-```bash
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} ${STACK}UseCases-${ENV} ${STACK}ExampleTools-${ENV} --exclusively --context env=${ENV}
-npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
-```
-
-Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for up to about an hour, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group while AWS still holds Lambda's network interfaces in it. The deployment already works on `"public"` meanwhile. If AWS hasn't deleted them by then, CloudFormation gives up, the stack still ends `UPDATE_COMPLETE`, and the group is left behind. Foundation also keeps the AgentCore Runtime's security group on purpose, because AgentCore can hold its interfaces for up to 8 hours. So once Foundation's update has finished, run the network clean-up, which deletes detached Lambda interfaces and then each group nothing holds:
-
-The first command lists what was left behind; the second deletes it:
-
-```bash
-python src/scripts/clean_up_network.py ${ENV}
-python src/scripts/clean_up_network.py ${ENV} --delete
-```
-
-Run it again later for the AgentCore Runtime's group. Don't skip it: until the Lambdas' group is gone, switching back to `vpc` fails, because the group's name is taken. The network system tests flag both groups. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds a group.
-
-**From `public` to `vpc`:** set the VPC fields and deploy the stacks as usual ([updating a deployment](guides/deployment.md#updating-a-deployment)). Foundation deploys first and creates what the other stacks need.
 
 ## Auth mode
 
@@ -355,103 +152,201 @@ No group name may be `*`, which is kept for use cases open to every signed-in ca
 
 ---
 
-## Vector store (retrieval backend)
+## Capacity
 
-`vectorStoreBackend` sets the deployment's backend. Ingestion, retrieval (`inbound-rag`) and the feedback loop all use it, unless a use case chooses another (see [Per-use-case backends](#per-use-case-backends) below).
+How the account's Lambda concurrency is shared between questions and document ingestion. The other limits, such as API throttling, can't be configured yet ([requirements](requirements.md)).
 
-| Backend | Cost model | Query latency | Chunking control | Best for |
+| Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `s3vectors` (default) | Per-request + per-GB stored, no cluster | ~50–200ms | Full (fixed/semantic/hierarchical) | Most deployments — no minimum cost, scales to zero |
-| `opensearch` | Always-on OCU pricing (~$350/month minimum) | ~10–50ms | Full (fixed/semantic/hierarchical) | High query volume, large document sets, sub-50ms p99 required |
-| `bedrock-kb` | Per-request retrieval + managed storage | ~100–300ms | Managed by BKB (configured in KB console) | Fully managed pipeline — BKB handles chunking, embedding, indexing from S3 |
+| `ingestionMaxConcurrency` | number | `5` | Global only (infra) | The most documents ingested at once, 2–1,000. The rest wait in the queue, so a burst of uploads takes less of the Lambda concurrency that questions need, but large uploads take longer. The default is a judgement, not measured |
+| `routerReservedConcurrency` | number | — (none reserved) | Global only (infra) | Lambda concurrency kept for the runtime router, 1–10,000. **It's also the most the router can use:** beyond it, questions fail with a `500` and need to be sent again |
 
-**Bedrock Knowledge Bases (`bedrock-kb`) trade-offs:**
-- Ingestion is managed: for each upload the Lambda writes a metadata file beside the document, syncs the data source and waits for the sync; BKB chunks, embeds and indexes
-- Custom chunk strategies (`fixed`, `semantic`, `hierarchical`) are not available
-- No local embedding call at query time — BKB's own kNN search is used
-- **When to use:** zero infrastructure to manage, need BKB native integrations (Confluence, SharePoint, web crawl)
-- **When to stick with s3vectors/opensearch:** custom chunking, per-use-case embedding model control, custom document-level invalidation on re-upload or delete
+**`ingestionMaxConcurrency` doesn't reserve anything for questions.** It only limits the ingestion Lambda's main queue. An account with a low quota can still run out of concurrency, so raise the quota first ([From users to load](design-envelope.md#from-users-to-load)).
 
-**Turning it on** takes one field. The Foundation stack then creates the Knowledge Base:
+**Before setting `routerReservedConcurrency`:**
 
-```json
-{
-  "vectorStoreBackend": "bedrock-kb"
-}
+- **Check your quota.** AWS needs [100 left unreserved](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html) in the account and Region, after every function's reservation. If there isn't enough, the deploy fails, so an account with a quota of about 100 or less can't use it.
+- **Allow for your busiest time.** A sync question uses the router until it's answered, so the router needs about as much concurrency as questions being answered at once.
+- **It only covers the router.** The runtimes, retrieval, the judge and everything else share what's left, so reserving more for the router leaves less for them.
+
+---
+
+## Conversation memory
+
+Whether the platform keeps each conversation's history in DynamoDB, so follow-up questions make sense, and how many turns to keep per conversation. Each conversation is its own session, owned by the user who started it, and users can list and reopen theirs ([Conversations](api-reference.md#conversations)). With it on, each turn is also saved to AgentCore Memory, except an answer waiting for human review, which distils each user's preferences for the router to give their later sessions with the same use case ([AgentCore Memory](architecture/agentcore.md#memory)); there's no separate setting for that.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enableConversationMemory` | boolean | `true` | Global → per-use-case | Maintain multi-turn session history in DynamoDB |
+| `maxConversationTurns` | number | `20` | Global → per-use-case | Maximum turns retained per session before oldest are pruned, 1–50 ([how to change it](#changing-answer-settings), [maximums](#maximums)) |
+
+---
+
+## Cost controls
+
+Daily token budgets at global, per-user, and per-use-case level. A day is a UTC day: each counter starts again at midnight UTC, which isn't midnight local time in every Region or season. There's no spend alarm yet: `costAlertThresholdUsd` is reserved for a planned dollar-threshold alarm.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until the alarm is built |
+| `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)); a deploy can undo that ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
+| `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day. Can be raised in AppConfig without a deploy, like `globalDailyTokenBudget` |
+| *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
+
+**Who counts as a user.** The per-user budget follows the caller's identity, which depends on `authMode` ([What each mode supports](#what-each-mode-supports)): with `cognito` or `oidc` each person who signs in has their own budget, with `iam` each IAM role or user, and with `api-key` everyone holding a key shares one. So when an application's backend calls the API for many people with one key or role, they all share one per-user budget: raise `perUserDailyTokenBudget` to suit it, and rely on the per-use-case and global budgets. Budgets for each customer organisation, and per-person budgets behind one backend, aren't built yet ([requirements](requirements.md)).
+
+**What a refusal covers.** Each budget refuses only its own scope with a `429`: a user who reaches theirs is refused until midnight UTC while everyone else carries on; a use case's budget refuses that use case for everyone; the global budget refuses every request. A request is checked before any model call and counted after it, so the request that crosses a budget still completes, and requests running at the same time can each take it a little further over. Nothing warns before a budget runs out yet. So budgets limit spending, but aren't a hard cap.
+
+**What counts.** The tokens the answering model and the judge report, including those from failed agent and pipeline runs, and from an agent's first try before its fallback model. Every token counts the same, whichever model used it. An agent Lambda's failed run only counts if the Lambda returns its token counts. A run that crashes or times out before it reports its tokens isn't counted. Embeddings, guardrail checks, the nightly evaluation and AgentCore Memory's own model use aren't counted.
+
+**If a budget can't be checked,** because DynamoDB returns an error, the question is refused with a `503`, not a `429`. Operators can allow these questions during an incident with `allowUncheckedBudgets` ([incident switches](#incident-switches)). If tokens can't be recorded after an answer, the answer is still returned, but the counters are too low. The `<appName>-budget-table-errors` alarm covers both.
+
+<a id="changing-answer-settings"></a>**Changing `ragTopK`, `maxTokens` and `maxConversationTurns`.** A use case's own value overrides the deployment's.
+
+- **For the deployment:** change the value in `env.<env>.json`. For `ragTopK` or `maxTokens`, deploy Knowledge, Orchestration and Observability. For `maxConversationTurns`, deploy Orchestration. They can't be changed in AppConfig.
+- **For one use case:** use the admin console or `PUT /registry/{useCaseId}` ([API reference](api-reference.md#use-case-registry)). There's no deploy, and the change applies from the next question. To go back to the deployment's value, use **Reset** in the console, or send `null`.
+- **For a use case defined in CDK:** `SimpleRagUseCase` takes `ragTopK`. **If it's left out, the construct saves 5**, so the use case doesn't follow the deployment's value. None of the constructs takes `maxTokens` or `maxConversationTurns`. If a later deploy changes a use case's record, it writes the whole record again, so **it replaces changes made in the console or API**, including any settings the construct doesn't take.
+
+| Setting | Name in the console | Section |
+|---|---|---|
+| `maxConversationTurns` | Turns kept | Cache and memory, when conversation memory is on |
+| `maxTokens` | Max answer length (tokens) | Model |
+| `ragTopK` | Passages per search | Knowledge Base |
+
+A pipeline's steps use their own `ragTopK` and `maxTokens`, but the pipeline's `maxConversationTurns`. An agent in its own Lambda uses `ragTopK` and `maxTokens` only if its code does ([which runtimes use each setting](api-reference.md#use-case-registry)).
+
+<a id="maximums"></a>**Maximums.** `ragTopK` can be at most 50, `maxTokens` 8,192 for each model call, and `maxConversationTurns` 50, so one question can't use far more tokens than expected. They're fixed limits, not settings, and apply to the deployment and to each use case. They don't limit an agent's total tokens, as it can call the model several times.
+
+- **Deployment:** synth stops if a value is above its maximum.
+- **Use cases:** the registry refuses a new value above its maximum, and synth stops if a `SimpleRagUseCase` has a `ragTopK` above 50.
+- **Use cases already above a maximum** keep working, and can be changed without lowering that value. Administrators see which settings are too high in `GET /registry` (`overMaximum`) and the admin console.
+
+**Sizing.** What a question costs depends mostly on how much text it sends the model: the retrieved chunks (`ragTopK` × `chunkSize`), the conversation history and the answer. With the defaults, answering a simple-rag question over real documents takes roughly 3,000–5,000 tokens. The judge reads its own instructions, the passages, the question and the answer, so with it on, allow for 2 to 2.5 times that: roughly 6,000–12,500 tokens. This is a rough guide: in one test question with short passages, the answer used 872 tokens and the judge 1,208, about 2.4 times the answer alone. The default 100,000 per user is then about 8–16 questions a day with the judge on, or 20–30 with it off; each pipeline step and each agent tool call adds about as much again, and a cached answer costs nothing. Set `globalDailyTokenBudget` to the questions you expect across everyone in a day times that cost, with headroom, then adjust from real usage in the audit records (`inputTokens` and `outputTokens` for the answer, `judgeInputTokens` and `judgeOutputTokens` for the judge) and the budget counters ([Monitoring usage](guides/building-use-cases.md#monitoring-usage)).
+
+---
+
+## Evaluation
+
+Nightly quality evaluation schedule, whether it runs, and the scores that alarm. Each use case's golden dataset goes at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket; there's no setting for it ([maintaining the golden dataset](runbooks/ragas-evaluation.md#maintaining-the-golden-dataset)). `goldenDatasetS3Key`, which named one dataset for the whole deployment, was removed, and synth stops with an error while it's still set.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
+| `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Long text is checked in overlapping parts. If any part can't be checked, that question or answer is stored as `[SCRUB_FAILED]`, never as it was written, and `PiiScrubFailed` is counted ([metrics](guides/alarms-and-metrics.md#dimensions)). Adds ~100–300 ms per audit write, and more for text over 24,000 characters. Comprehend checks the text as English, so it can miss personal data in other languages. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas, and creates the Comprehend VPC endpoint (~$15/month) if pre-validation hasn't.. |
+| `evaluationMode` | `"ragas"` \| `"disabled"` | `"ragas"` | Global | Whether the nightly evaluation runs: `"ragas"` scores each use case with RAGAS-style metrics, and `"disabled"` turns it off. Synth refuses any other value, including `"bedrock"` and `"both"`, which were removed |
+| `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for the nightly evaluation, which then evaluates every active simple-rag use case with a golden dataset |
+| `evaluationThresholds` | object | `faithfulness` 0.75, `answerRelevancy` 0.45, `contextPrecision` 0.65, `contextRecall` 0.65 | Global | Scores (0–1) below which the RAGAS evaluation alarms and emails, the same for every use case. Set only the metrics you want to change; the others keep their defaults. Answer relevancy's default is low because Titan Text Embeddings v2 scores questions that mean the same thing around 0.5–0.7. Synth refuses an unknown metric or a value outside 0–1. See [RAGAS Evaluation Alerts](runbooks/ragas-evaluation.md#alert-thresholds) |
+
+`"ragas"` asks each use case its golden questions, then scores what it retrieves and answers with the judge model. The scores go to CloudWatch, where the alarms watch them ([what the scores measure](runbooks/ragas-evaluation.md#what-the-scores-measure)). Besides `evaluationThresholds`, a score that falls by 0.1 or more since the use case's last run of the same dataset alarms, and so does a run that leaves 20% or more of its questions unanswered; those limits are fixed ([alert thresholds](runbooks/ragas-evaluation.md#alert-thresholds)). With `"disabled"`, no evaluation runs, and the score alarms stay OK because they have no data.
+
+Scoring the same passages and answers with Amazon Bedrock RAG evaluation is planned but isn't built yet (see the [requirements](requirements.md)).
+
+---
+
+## Guardrails
+
+Topic restrictions, competitor blocking, and PII handling applied to every Bedrock inference call via a managed Bedrock Guardrail resource provisioned by CDK. The guardrail doesn't check answers against their sources ([ADR-026](architecture/adr/ADR-026-no-guardrail-grounding-check.md)): the LLM judge does, when it's on in its default `grounded` mode.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `guardrail.competitorNames` | string[] | `[]` | Global | Competitor names the model will not promote |
+| `guardrail.deniedTopics` | string[] | `[]` | Global | Topics the model will refuse to discuss |
+| `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types anonymised in the user's messages before they reach the model (e.g. `EMAIL`, `NAME`), in every runtime ([what's masked](#what-the-guardrail-masks)). `ADDRESS` isn't in the default list because it also matches place names: "What is the hotel cap in London?" reaches the model as "…in {ADDRESS}?". Add it only for use cases where users would type real postal addresses |
+| `guardrail.piiTypesToBlock` | string[] | see `env.example.json` | Global | Bedrock Guardrails PII types that block the request entirely (e.g. `US_SOCIAL_SECURITY_NUMBER`, `CREDIT_DEBIT_CARD_NUMBER`) |
+| *(use case field)* `guardrailId` | string | — | Per-use-case | Override the global Bedrock guardrail for this use case, in every runtime. Any guardrail in the deployment's account and Region; its `DRAFT` version is used |
+
+**Every runtime uses the guardrail's working draft (`DRAFT`)**, the deployment's and a use case's own, never a published version. A change to a guardrail applies to every question at once, and there's no earlier version to go back to: test changes on a copy, through a use case's `guardrailId`, before changing one in use. Published guardrail versions are planned (see the [requirements](requirements.md)).
+
+### What the guardrail masks
+
+The guardrail masks the types in `piiTypesToAnonymize` only in what the user typed, the question and their earlier messages, before the model sees them. Retrieved documents, tool results and the model's earlier answers aren't checked as user input, so personal details in them reach the model as they are. Answers are checked, but not masked: they're drawn from your own documents, and masking names or places there corrupts them.
+
+| Runtime | How the user's messages are masked |
+|---|---|
+| `simple-rag` | Sent to the model as guarded content, which the guardrail checks and masks |
+| `strands`, in the shared container | The same |
+| `strands`, in an agent Lambda | Decided by the agent's code. `history_messages()` and `user_content()` in the shared utils mark them for the guardrail, as the example research assistant does |
+| `managed-agent` | Masked with the guardrail before they're sent to the AgentCore Harness. Its answer is checked once the Harness has finished ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)) |
+| `pipeline` | Each step masks as its own runtime does |
+
+**Stored copies aren't masked.** The conversation, the audit record (unless `enablePiiScrubbing` is on), human reviews, async results and Step Functions history keep the question as the user typed it ([where each is kept, and for how long](runbooks/managing-users.md#what-an-erasure-request-deletes)). Masking text once and storing only the masked text is planned (see the [requirements](requirements.md)).
+
+**Names in questions.** With `NAME` anonymised, as in the default list, a user's "My name is Sam" reaches the model as "My name is {NAME}", in every runtime and in the earlier turns of a conversation too. Every runtime's instructions say what these masks are, so the model doesn't mistake one for an unfilled template: asked "What's my name?", it says it was hidden for privacy. They also tell it never to write a mask itself, and to use any detail it can see, such as a name a tool returns. The original text is still kept in the conversation and the audit record. A use case that needs to use people's names, such as one that greets users, can have its own guardrail without `NAME` anonymised, through its `guardrailId`; removing `NAME` from this list sends names to the model for every use case.
+
+---
+
+## Infrastructure
+
+Region, tags and the VPC the Lambdas run in. The VPC fields must match your Landing Zone, and are needed only with `serviceNetwork: "vpc"`; the default, `"public"`, needs no VPC ([Service network](#service-network)). The stacks take the VPC from these fields and never look it up, so synth needs no AWS access, and only the subnets you list are used. Synth refuses VPC fields that are missing or don't match each other.
+
+To find the values for your VPC (replace `vpc-0123456789abcdef0` with its ID):
+
+```bash
+export AWS_PAGER=""
+aws ec2 describe-vpcs --vpc-ids vpc-0123456789abcdef0 --query 'Vpcs[0].CidrBlock' --output text
+aws ec2 describe-route-tables --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'RouteTables[].{routeTable:RouteTableId,subnets:Associations[].SubnetId,egress:Routes[?NatGatewayId||InstanceId||TransitGatewayId].DestinationCidrBlock}'
+aws ec2 describe-subnets --filters Name=vpc-id,Values=vpc-0123456789abcdef0 --query 'Subnets[].[SubnetId,AvailabilityZone]' --output text
 ```
 
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
-| `bedrockKnowledgeBaseId` | string | — | Global | Optional. An existing Knowledge Base to use, with `bedrock-kb` or `enableBedrockKnowledgeBase`, instead of creating one. |
-| `enableBedrockKnowledgeBase` | boolean | `false` | Global | Also provide a Knowledge Base when `vectorStoreBackend` is another backend, so individual use cases can choose `bedrock-kb`. |
-| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global → per-use-case (`vectorStoreBackend`) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and with a stack-created Knowledge Base. |
+A private subnet's route table is the one with an `egress` route listed, through a NAT or a transit gateway; a subnet with no association of its own uses the VPC's main route table.
 
-**The Knowledge Base the stack creates** (`<appName>-knowledge-base`) stores its vectors in an `<appName>-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `config.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
+**Transit gateways.** The subnets only need a route out to the internet, so egress through a transit gateway to a central NAT or firewall works as well as a NAT in the VPC. A firewall must allow the AWS services the platform calls. Two Landing Zone patterns aren't supported yet:
 
-**Using an existing Knowledge Base** instead: create it with an S3 data source on `<appName>-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Set both IDs in the config, then deploy.
+- **Shared interface endpoints.** The Foundation stack creates its own interface endpoints with private DNS on: `bedrock-runtime` and `textract` always, and others for the features in use, such as `execute-api` with a private network mode. If the VPC already resolves those services' names through private hosted zones shared from a central endpoints VPC, the Foundation deploy fails with a conflicting DNS domain error.
+- **Private API callers outside the VPC.** With `networkMode` `private` or `private-alb-waf`, the execute-api endpoint and the ALB accept HTTPS only from `vpcCidrBlock`. Clients in other VPCs or on-premises, coming in over the transit gateway, are refused.
 
-**How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `appName` | string | No (default `genai-accelerator`) | The name of this deployment. Every resource name starts with it (`<appName>-metrics`, `<appName>-runtime-router`, `<appName>-knowledge-<account>-<region>`; `<appName>_…` where AWS allows no hyphens, such as AgentCore), it is the default `Project` tag (a `Project` in `tags` wins), and it names the AWS AppConfig application that holds the circuit-breaker flags. 2–20 characters: lowercase letters, numbers and hyphens, starting with a letter and not ending in a hyphen; the limit keeps bucket and load balancer names within AWS limits. Two deployments in the same account and Region need different values. **Choose it before the first deploy:** changing it later makes CloudFormation replace every named resource, and the kept tables and buckets stay behind under the old name with their data. To change it, run `teardown_environment.py` with the old value, then deploy with the new one. It also starts the default Cognito domain prefix (`<appName>-<account>`), which must not contain `aws`, `amazon` or `cognito`. |
+| `availabilityZones` | string[] | With `serviceNetwork: "vpc"` | The Availability Zone of each subnet, in the same order (e.g. `["eu-west-1a","eu-west-1b"]`) |
+| `deploymentType` | enum | No (default `prod`) | Which rules the deployment gets: `dev` or `prod`. Any other value fails before anything is deployed. **Only `dev` relaxes the rules**: with `prod`, or when it's left out, the WAF rule groups are required ([`enableWafThreatRules`](#network-mode)), the default use case is off unless its own setting turns it on ([`enableDefaultUseCase`](#roles-and-access)), and the system tests need `--allow-prod`. The environment name (`--context env=`) never decides this, so an environment called `live` gets the production rules. A test environment that mirrors production sets `prod`. |
+| `logRetentionDays` | number | No (default `90`) | How many days CloudWatch keeps the logs of every log group the deployment makes, including those API Gateway and AgentCore create for it. Use a period CloudWatch offers, such as `30`, `90`, `180` or `365`: any other value fails before anything is deployed, with a list of the periods, and logs can't be kept forever. **Shortening it permanently deletes logs older than the new period**, including access logs. If you need them for longer, set a longer period or export them before you deploy. CDK's own log retention Lambda is the exception: it keeps its logs for 1 day. Step Functions history, X-Ray traces and audit records have their own periods ([what's kept, and for how long](runbooks/managing-users.md#what-an-erasure-request-deletes)) |
+| `privateSubnetIds` | string[] | With `serviceNetwork: "vpc"` | At least two private subnets, in different Availability Zones, each with a route to the internet through a NAT or a transit gateway ([Transit gateways](#infrastructure)). The Lambdas, the AgentCore Runtime, the interface VPC endpoints and the ALB go in these subnets only |
+| `privateSubnetRouteTableIds` | string[] | With `serviceNetwork: "vpc"` | The route table of each subnet, in the same order. The S3 and DynamoDB gateway endpoints are added to them |
+| `region` | string | No (default: your AWS setup's Region) | The AWS Region to deploy into. Left out, it's the Region from your AWS setup: `AWS_REGION`, then `AWS_DEFAULT_REGION`, then your profile's `region` (`aws configure`). Set it to pin the config to one Region, whatever your setup says. The scripts and system tests use the same Region; `aws` commands in these docs without `--region` use your AWS setup's, so add `--region` to them if you set a different one here. Check the Bedrock models you'll use are available there |
+| `retainLogsOnDelete` | boolean | No (default `false`) | Keep CloudWatch log groups when their stack is deleted. With `false`, every log group the stacks create (Lambda, Step Functions, API access, Bedrock invocation logs) is deleted with its stack, so a failed first deploy or a destroy and redeploy doesn't fail on a log group that already exists. Set `true` in production to keep logs after a stack is deleted; a retried first deploy then needs any leftover log groups deleted first. Log groups that AgentCore creates itself aren't managed by the stacks and are always kept. |
+| `tags` | object | Yes | Resource tags applied to all stacks. Recommended keys: `Project`, `Owner`, `CostCentre`, `ManagedBy`, `DataClassification`, `Backup`, `CriticalityLevel`, `Team`. `Project` names the deployment for cost reports and defaults to `appName`, so set it here only to use a different value; add `Application` too only if your tagging policy needs the workload's ID from an application inventory as well, and remove keys your organisation doesn't use. `Environment` is always added from the environment you deploy (`--context env=`), overriding any value here. Other keys have no defaults. See the Tags section below for `Backup` setup requirements. |
+| `vpcCidrBlock` | string | With `serviceNetwork: "vpc"` | The VPC's IPv4 CIDR block (e.g. `10.0.0.0/16`). The VPC endpoints, and the ALB in `private-alb-waf`, accept HTTPS from it |
+| `vpcId` | string | With `serviceNetwork: "vpc"` | VPC ID from your Landing Zone |
 
-**Ingestion status** in `<appName>-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console. Deleting a document deletes its metadata file and syncs again, which removes it from the Knowledge Base: `DELETING`, then `DELETED`.
+### One account per environment
 
-**Human corrections.** When a reviewer adds an approved answer to the knowledge base, the feedback loop saves it as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
+Deploy each environment (dev, test, prod) to its own AWS account, as a Landing Zone sets up. The environment you deploy (`--context env=dev`) picks the config file and goes into the stack names (`<Stack>Foundation-dev`, where `<Stack>` is the `appName` in PascalCase: `GenaiAcceleratorFoundation-dev` by default), but not into resource names: `<appName>-metrics` and `<appName>-knowledge-<account>-<region>` are the same for every environment. Separate accounts keep each environment's data, IAM, quotas and costs apart, and keep a dev change from touching prod.
 
-### Switching to OpenSearch Serverless
+The environment's name doesn't choose its rules. Set `deploymentType` ([above](#infrastructure)) in each config file:
 
-Set `"vectorStoreBackend": "opensearch"` in `env.<env>.json` **before the first deploy**. No code changes are needed. The collection bills a minimum of 2 OCUs (about $350/month) even when idle, so it's only worth it for high query volumes or sub-50 ms retrieval.
-
-Switching an existing deployment is disruptive, so the simplest route is a fresh environment. On an existing one, expect:
-
-- **Cross-stack references block a plain redeploy.** The Knowledge, Orchestration and UseCases stacks import the vector bucket or collection ARN from Foundation, and CloudFormation won't remove an export that's still in use. Destroy those stacks first (`cdk destroy`), then redeploy everything from Foundation.
-- **The old store isn't cleaned up for you.** CloudFormation can only delete the S3 vector bucket once it's empty, and the Accelerator's own indexes are created at runtime, not by CloudFormation. Delete them (`aws s3vectors list-indexes` / `delete-index`) before switching away from `s3vectors`.
-- **Everything has to be re-indexed.** Re-upload documents to trigger ingestion into the new store.
-
-### Per-use-case backends
-
-The design, and the alternatives considered, are in [ADR-019](architecture/adr/ADR-019-bedrock-knowledge-bases-backend.md).
-
-A use case can store its documents in a different backend from the deployment's by setting `vectorStoreBackend` in its registry entry (`POST /registry`, or the `SimpleRagUseCase` construct's prop). Ingestion, retrieval and the feedback loop then use that backend for its documents. It must be a backend the deployment created, and the registry API rejects any other:
-
-| Deployment | Use cases can choose |
+| Environment | `deploymentType` |
 |---|---|
-| `s3vectors` | `s3vectors`; plus `bedrock-kb` with `enableBedrockKnowledgeBase: true` |
-| `bedrock-kb`, Knowledge Base created by the stack | `bedrock-kb` or `s3vectors` (the Knowledge Base's bucket) |
-| `bedrock-kb`, existing Knowledge Base | `bedrock-kb` |
-| `opensearch` | `opensearch`; plus `bedrock-kb` and `s3vectors` with `enableBedrockKnowledgeBase: true` |
+| Dev | `"dev"` |
+| Test that mirrors production | `"prod"`, so it's tested under production's rules. Its system tests need `--allow-prod` |
+| Production, whatever it's called (`prod`, `live`) | `"prod"` |
 
-OpenSearch Serverless can only be the deployment's backend, because the collection costs about $350/month whether one use case uses it or all of them. Changing a use case's backend moves its documents to the new one, in the background ([changing a use case's index](guides/building-use-cases.md#knowledge-indexes)). Agent runtimes that call `inbound-rag` directly (Strands tools) don't send the use case's backend, so they search the deployment's.
+If two environments must share an account and Region, give each its own `appName` (for example `genai-dev` and `genai-prod`); otherwise the second deploy fails on the first resource name the first one already has. The teardown script works the same way: it removes every deployment with the config's `appName` from the account and Region.
 
----
+### Activating cost allocation tags
 
-## RAG and chunking
+Tags are applied at deploy time but don't appear in Cost Explorer until activated in AWS Billing.
 
-Controls how documents are split at ingestion time and how many chunks are retrieved at query time — directly affecting answer quality, cost, and latency.
+1. Deploy the stack first — a tag must exist on at least one resource before AWS will offer it for activation
+2. Open **AWS Billing → Cost allocation tags → User-defined** in the target account
+3. Select and activate: `Project`, `CostCentre`, `CriticalityLevel`, `DataClassification`, `Environment`, `Owner`, `Team`
+4. Allow up to 24 hours for tags to appear in Cost Explorer
 
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `chunkOverlap` | number | `50` | Global | Word overlap between adjacent chunks |
-| `chunkSize` | number | `500` | Global | Target words per chunk during ingestion |
-| `defaultChunkStrategy` | `semantic` \| `hierarchical` \| `fixed` | `semantic` | Global → per-use-case (`chunkStrategy`) | Chunking strategy at ingestion time. Not applicable when `vectorStoreBackend = "bedrock-kb"`. |
-| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens for each model call, 1–8,192 ([how to change it](#changing-answer-settings), [maximums](#maximums)). Set higher for summarisation (such as `8192`), lower for Q&A (such as `512`) to reduce cost |
-| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query, 1–50 ([how to change it](#changing-answer-settings), [maximums](#maximums)) |
-| `similarityThreshold` | number | `0.92` | Global → per-use-case | Minimum cosine similarity for a semantic cache hit. Legal/contract use cases should set `0.97`+ |
+> `ManagedBy` is informational; there is no cost-analysis value in activating it. Activation is forward-only — historical spend before activation is not retroactively attributed.
 
----
+### Enabling backup protection (`Backup` tag)
 
-## Quality and HITL
+The `Backup=enabled` tag is a **convention, not a trigger**. CDK applies the tag to every resource in every stack, but nothing backs those resources up until you create an AWS Backup Plan that targets it.
 
-Pre-validation gates, the judge's confidence threshold, and whether an answer scored below it goes to human review ([which settings to use](guides/building-use-cases.md#which-settings-to-use)).
+To wire up backup protection after deploying:
 
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `enableHighRiskPiiCheck` | boolean | `true` | Global | Have pre-validation refuse a question with a card, passport or US Social Security number ([what turning it off means](runbooks/pre-validation-false-positives.md#turning-off-only-the-personal-data-check)). It's on even when the guardrail handles PII. A change needs a deploy. Has no effect with `enablePreValidation` off. While it's on, each question that gets this far pays Comprehend's charge for finding personal data |
-| `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set `false` for a deployment where nobody reviews answers, such as a dev or test deployment, or an organisation without reviewers: an escalated answer waits in the review queue, and if nobody decides it within `hitlTimeoutHours`, the user never gets one. For a temporary change, turn it off per use case or in AppConfig ([runbook](runbooks/hitl-queue-management.md#disabling-hitl-temporarily)); a deploy can undo an AppConfig change ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
-| `enableLlmJudge` | boolean | `true` | Global switch → per-use-case off | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
-| `enablePreValidation` | boolean | `true` | Global | Run Comprehend's language and PII checks on every request. Questions in languages other than English, German, French, Spanish, Italian, Dutch and Portuguese are refused ([pre-validation](runbooks/pre-validation-false-positives.md)). Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
-| `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
-| `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. A review can still be decided afterwards, but the user isn't told; the admin console marks it **Window passed** (`frontend_config.py` copies the value into its `config.js`) |
-| `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score a use case accepts, a whole number from 1 to 6. An answer scored below it goes to human review; 6, above the top score of 5, sends every answer, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
+1. Open **AWS Backup → Backup plans → Create backup plan**
+2. Choose **Build a new plan**, name it (e.g. `<appName>-daily`)
+3. Add a rule: daily schedule, 35-day retention (adjust to your RPO/RTO requirements)
+4. Under **Resource assignment**, choose **Tag-based** and add: key `Backup`, value `enabled`
+5. Save — AWS Backup will discover and protect all matching DynamoDB tables, S3 buckets, and other supported resources automatically
+
+AWS Backup does not protect Lambda functions (stateless) or DynamoDB Streams (replayed from the table). The DynamoDB tables (`<appName>-conversations`, `<appName>-semantic-cache`, `<appName>-use-case-registry`, etc.) and the knowledge S3 bucket are the resources worth protecting.
 
 ---
 
@@ -503,160 +398,27 @@ Independent grounding helps most with a separate Knowledge Base holding only aut
 
 ---
 
-## Semantic cache
+## Managed-agent runtime
 
-Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold, unless it says any of what was asked isn't in the documents. An honest "the documents don't say", or a partial answer that says so for part of the question, isn't cached, so a document uploaded later is used straight away. Nor is a `strands` agent's answer when the agent was given the user's long-term memories ([AgentCore Memory](architecture/agentcore.md#memory)): the cache is shared by everyone who asks the use case, so it would pass one person's circumstances to another. Those users still get answers other people's questions have cached. Nor is an agent's answer when any tool other than document search ran while it was being produced, including in an agent step of a pipeline: the tool may have acted for that user, such as looking up their bookings, or read live data, so its answer mustn't go to the next person who asks. Each such skip is counted in the `CacheSkippedToolUsed` metric. An agent Lambda that doesn't report the tools it called (`steps`) counts as having used one. Questions later in a conversation skip the cache altogether, because the earlier turns change the right answer. It applies to every runtime: an async use case (`strands`, `managed-agent`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on memory or on live data they get without a tool.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `enableSemanticCache` | boolean | `true` | Global switch → per-use-case off | Cache validated answers by embedding similarity, scoped per use case namespace. Can be changed in AppConfig without a deploy |
-| `semanticCacheTtlSeconds` | number | `86400` | Global | How long a cached answer can be served (seconds), from when it's stored. Lower for fast-changing data (news, market data). `86400` = 24 h. An expired answer is never served; DynamoDB deletes it from the table some time later, often days later. |
-
----
-
-## Conversation memory
-
-Whether the platform keeps each conversation's history in DynamoDB, so follow-up questions make sense, and how many turns to keep per conversation. Each conversation is its own session, owned by the user who started it, and users can list and reopen theirs ([Conversations](api-reference.md#conversations)). With it on, each turn is also saved to AgentCore Memory, except an answer waiting for human review, which distils each user's preferences for the router to give their later sessions with the same use case ([AgentCore Memory](architecture/agentcore.md#memory)); there's no separate setting for that.
+Use cases registered with `runtime: "managed-agent"` run their agent on one AgentCore Harness shared by the whole deployment ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). Each request sets the use case's model and instructions, and agent-dispatcher applies its guardrail to every user message before the agent runs and to the answer before it's returned, so registering one creates no AWS resources. Its agent searches the use case's documents, and can use the tools of the AgentCore Gateway targets its `allowedTools` names (on the `agentcoreGatewayId` Gateway), which the harness calls with its own role. MCP servers aren't supported for it yet, so `allowedTools` can't name `mcp:` entries.
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `enableConversationMemory` | boolean | `true` | Global → per-use-case | Maintain multi-turn session history in DynamoDB |
-| `maxConversationTurns` | number | `20` | Global → per-use-case | Maximum turns retained per session before oldest are pruned, 1–50 ([how to change it](#changing-answer-settings), [maximums](#maximums)) |
+| `managedAgentMaxIterations` | number | `10` | Global only (infra) | The most tool rounds a request may take, 1–50. A request that needs more fails rather than answering |
+| `managedAgentRuntime` | boolean | `true` | Global only (infra) | Deploy the harness. Set `false` in a Region without AgentCore Harness; the registry then refuses `runtime: "managed-agent"` |
+| `managedAgentTimeoutSeconds` | number | `300` | Global only (infra) | The longest a request may run, in seconds, 30–330, so that a request and its retry on the fallback model fit in the 12 minutes agent-dispatcher has |
 
----
+**When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses:
 
-## Streaming
+```bash
+aws bedrock-agentcore-control list-harnesses --region ${REGION} --max-results 1
+```
 
-Whether Bedrock tokens are pushed to the client via WebSocket as they are generated — applies to the `simple-rag` runtime only.
+In a Region with the service, this returns a list, empty or not. Where the service isn't available, it fails with `Could not connect to the endpoint URL`.
 
-Streaming needs a WebSocket connection, so it only happens when the deployment has a WebSocket API (`networkMode: "regional-waf"` with an `authMode` other than `api-key`) and the request includes the caller's `connectionId`. Otherwise `enableStreaming` has no effect and the full answer comes back in the `POST /query` response as normal.
+Turning it off on a deployment that already has `managed-agent` use cases leaves them registered, but their requests then fail. Move each one to another runtime, or delete it, before you deploy with the setting off.
 
-**An answer that could be sent for human review is never streamed.** Once text has been streamed, it can't be taken back. So when the judge (`enableLlmJudge`) and human review (`enableHitlEscalation`) are both on for the use case, nothing is sent until the judge has scored the whole answer. If it passes, the whole answer is sent over the WebSocket. If not, only the review message is sent. Both are on by default. **To stream a use case's answers, set its own `enableStreaming` to `true`, and turn off its human review or its judge.** Low-scoring answers then go to users, not reviewers, and if the judge is off, answers aren't scored at all. The guardrail still checks them.
-
-**Streaming has no deployment setting.** Each use case chooses, and it's off unless the use case sets `enableStreaming` to `true`: in its registry entry ([API reference](api-reference.md)), in the admin console, or with the `SimpleRagUseCase` construct ([props](guides/building-use-cases.md#simpleragusecase)).
-
----
-
-## Capacity
-
-How the account's Lambda concurrency is shared between questions and document ingestion. The other limits, such as API throttling, can't be configured yet ([requirements](requirements.md)).
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `ingestionMaxConcurrency` | number | `5` | Global only (infra) | The most documents ingested at once, 2–1,000. The rest wait in the queue, so a burst of uploads takes less of the Lambda concurrency that questions need, but large uploads take longer. The default is a judgement, not measured |
-| `routerReservedConcurrency` | number | — (none reserved) | Global only (infra) | Lambda concurrency kept for the runtime router, 1–10,000. **It's also the most the router can use:** beyond it, questions fail with a `500` and need to be sent again |
-
-**`ingestionMaxConcurrency` doesn't reserve anything for questions.** It only limits the ingestion Lambda's main queue. An account with a low quota can still run out of concurrency, so raise the quota first ([From users to load](design-envelope.md#from-users-to-load)).
-
-**Before setting `routerReservedConcurrency`:**
-
-- **Check your quota.** AWS needs [100 left unreserved](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html) in the account and Region, after every function's reservation. If there isn't enough, the deploy fails, so an account with a quota of about 100 or less can't use it.
-- **Allow for your busiest time.** A sync question uses the router until it's answered, so the router needs about as much concurrency as questions being answered at once.
-- **It only covers the router.** The runtimes, retrieval, the judge and everything else share what's left, so reserving more for the router leaves less for them.
-
----
-
-## Cost controls
-
-Daily token budgets at global, per-user, and per-use-case level. A day is a UTC day: each counter starts again at midnight UTC, which isn't midnight local time in every Region or season. There's no spend alarm yet: `costAlertThresholdUsd` is reserved for a planned dollar-threshold alarm.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until the alarm is built |
-| `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)); a deploy can undo that ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
-| `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day. Can be raised in AppConfig without a deploy, like `globalDailyTokenBudget` |
-| *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
-
-**Who counts as a user.** The per-user budget follows the caller's identity, which depends on `authMode` ([What each mode supports](#what-each-mode-supports)): with `cognito` or `oidc` each person who signs in has their own budget, with `iam` each IAM role or user, and with `api-key` everyone holding a key shares one. So when an application's backend calls the API for many people with one key or role, they all share one per-user budget: raise `perUserDailyTokenBudget` to suit it, and rely on the per-use-case and global budgets. Budgets for each customer organisation, and per-person budgets behind one backend, aren't built yet ([requirements](requirements.md)).
-
-**What a refusal covers.** Each budget refuses only its own scope with a `429`: a user who reaches theirs is refused until midnight UTC while everyone else carries on; a use case's budget refuses that use case for everyone; the global budget refuses every request. A request is checked before any model call and counted after it, so the request that crosses a budget still completes, and requests running at the same time can each take it a little further over. Nothing warns before a budget runs out yet. So budgets limit spending, but aren't a hard cap.
-
-**What counts.** The tokens the answering model and the judge report, including those from failed agent and pipeline runs, and from an agent's first try before its fallback model. Every token counts the same, whichever model used it. An agent Lambda's failed run only counts if the Lambda returns its token counts. A run that crashes or times out before it reports its tokens isn't counted. Embeddings, guardrail checks, the nightly evaluation and AgentCore Memory's own model use aren't counted.
-
-**If a budget can't be checked,** because DynamoDB returns an error, the question is refused with a `503`, not a `429`. Operators can allow these questions during an incident with `allowUncheckedBudgets` ([incident switches](#incident-switches)). If tokens can't be recorded after an answer, the answer is still returned, but the counters are too low. The `<appName>-budget-table-errors` alarm covers both.
-
-<a id="changing-answer-settings"></a>**Changing `ragTopK`, `maxTokens` and `maxConversationTurns`.** A use case's own value overrides the deployment's.
-
-- **For the deployment:** change the value in `env.<env>.json`. For `ragTopK` or `maxTokens`, deploy Knowledge, Orchestration and Observability. For `maxConversationTurns`, deploy Orchestration. They can't be changed in AppConfig.
-- **For one use case:** use the admin console or `PUT /registry/{useCaseId}` ([API reference](api-reference.md#use-case-registry)). There's no deploy, and the change applies from the next question. To go back to the deployment's value, use **Reset** in the console, or send `null`.
-- **For a use case defined in CDK:** `SimpleRagUseCase` takes `ragTopK`. **If it's left out, the construct saves 5**, so the use case doesn't follow the deployment's value. None of the constructs takes `maxTokens` or `maxConversationTurns`. If a later deploy changes a use case's record, it writes the whole record again, so **it replaces changes made in the console or API**, including any settings the construct doesn't take.
-
-| Setting | Name in the console | Section |
-|---|---|---|
-| `maxConversationTurns` | Turns kept | Cache and memory, when conversation memory is on |
-| `maxTokens` | Max answer length (tokens) | Model |
-| `ragTopK` | Passages per search | Knowledge Base |
-
-A pipeline's steps use their own `ragTopK` and `maxTokens`, but the pipeline's `maxConversationTurns`. An agent in its own Lambda uses `ragTopK` and `maxTokens` only if its code does ([which runtimes use each setting](api-reference.md#use-case-registry)).
-
-<a id="maximums"></a>**Maximums.** `ragTopK` can be at most 50, `maxTokens` 8,192 for each model call, and `maxConversationTurns` 50, so one question can't use far more tokens than expected. They're fixed limits, not settings, and apply to the deployment and to each use case. They don't limit an agent's total tokens, as it can call the model several times.
-
-- **Deployment:** synth stops if a value is above its maximum.
-- **Use cases:** the registry refuses a new value above its maximum, and synth stops if a `SimpleRagUseCase` has a `ragTopK` above 50.
-- **Use cases already above a maximum** keep working, and can be changed without lowering that value. Administrators see which settings are too high in `GET /registry` (`overMaximum`) and the admin console.
-
-**Sizing.** What a question costs depends mostly on how much text it sends the model: the retrieved chunks (`ragTopK` × `chunkSize`), the conversation history and the answer. With the defaults, answering a simple-rag question over real documents takes roughly 3,000–5,000 tokens. The judge reads its own instructions, the passages, the question and the answer, so with it on, allow for 2 to 2.5 times that: roughly 6,000–12,500 tokens. This is a rough guide: in one test question with short passages, the answer used 872 tokens and the judge 1,208, about 2.4 times the answer alone. The default 100,000 per user is then about 8–16 questions a day with the judge on, or 20–30 with it off; each pipeline step and each agent tool call adds about as much again, and a cached answer costs nothing. Set `globalDailyTokenBudget` to the questions you expect across everyone in a day times that cost, with headroom, then adjust from real usage in the audit records (`inputTokens` and `outputTokens` for the answer, `judgeInputTokens` and `judgeOutputTokens` for the judge) and the budget counters ([Monitoring usage](guides/building-use-cases.md#monitoring-usage)).
-
----
-
-## Guardrails
-
-Topic restrictions, competitor blocking, and PII handling applied to every Bedrock inference call via a managed Bedrock Guardrail resource provisioned by CDK. The guardrail doesn't check answers against their sources ([ADR-026](architecture/adr/ADR-026-no-guardrail-grounding-check.md)): the LLM judge does, when it's on in its default `grounded` mode.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `guardrail.competitorNames` | string[] | `[]` | Global | Competitor names the model will not promote |
-| `guardrail.deniedTopics` | string[] | `[]` | Global | Topics the model will refuse to discuss |
-| `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types anonymised in the user's messages before they reach the model (e.g. `EMAIL`, `NAME`), in every runtime ([what's masked](#what-the-guardrail-masks)). `ADDRESS` isn't in the default list because it also matches place names: "What is the hotel cap in London?" reaches the model as "…in {ADDRESS}?". Add it only for use cases where users would type real postal addresses |
-| `guardrail.piiTypesToBlock` | string[] | see `env.example.json` | Global | Bedrock Guardrails PII types that block the request entirely (e.g. `US_SOCIAL_SECURITY_NUMBER`, `CREDIT_DEBIT_CARD_NUMBER`) |
-| *(use case field)* `guardrailId` | string | — | Per-use-case | Override the global Bedrock guardrail for this use case, in every runtime. Any guardrail in the deployment's account and Region; its `DRAFT` version is used |
-
-**Every runtime uses the guardrail's working draft (`DRAFT`)**, the deployment's and a use case's own, never a published version. A change to a guardrail applies to every question at once, and there's no earlier version to go back to: test changes on a copy, through a use case's `guardrailId`, before changing one in use. Published guardrail versions are planned (see the [requirements](requirements.md)).
-
-### What the guardrail masks
-
-The guardrail masks the types in `piiTypesToAnonymize` only in what the user typed, the question and their earlier messages, before the model sees them. Retrieved documents, tool results and the model's earlier answers aren't checked as user input, so personal details in them reach the model as they are. Answers are checked, but not masked: they're drawn from your own documents, and masking names or places there corrupts them.
-
-| Runtime | How the user's messages are masked |
-|---|---|
-| `simple-rag` | Sent to the model as guarded content, which the guardrail checks and masks |
-| `strands`, in the shared container | The same |
-| `strands`, in an agent Lambda | Decided by the agent's code. `history_messages()` and `user_content()` in the shared utils mark them for the guardrail, as the example research assistant does |
-| `managed-agent` | Masked with the guardrail before they're sent to the AgentCore Harness. Its answer is checked once the Harness has finished ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)) |
-| `pipeline` | Each step masks as its own runtime does |
-
-**Stored copies aren't masked.** The conversation, the audit record (unless `enablePiiScrubbing` is on), human reviews, async results and Step Functions history keep the question as the user typed it ([where each is kept, and for how long](runbooks/managing-users.md#what-an-erasure-request-deletes)). Masking text once and storing only the masked text is planned (see the [requirements](requirements.md)).
-
-**Names in questions.** With `NAME` anonymised, as in the default list, a user's "My name is Sam" reaches the model as "My name is {NAME}", in every runtime and in the earlier turns of a conversation too. Every runtime's instructions say what these masks are, so the model doesn't mistake one for an unfilled template: asked "What's my name?", it says it was hidden for privacy. They also tell it never to write a mask itself, and to use any detail it can see, such as a name a tool returns. The original text is still kept in the conversation and the audit record. A use case that needs to use people's names, such as one that greets users, can have its own guardrail without `NAME` anonymised, through its `guardrailId`; removing `NAME` from this list sends names to the model for every use case.
-
----
-
-## Evaluation
-
-Nightly quality evaluation schedule, whether it runs, and the scores that alarm. Each use case's golden dataset goes at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket; there's no setting for it ([maintaining the golden dataset](runbooks/ragas-evaluation.md#maintaining-the-golden-dataset)). `goldenDatasetS3Key`, which named one dataset for the whole deployment, was removed, and synth stops with an error while it's still set.
-
-| Field | Type | Default | Scope | Description |
-|---|---|---|---|---|
-| `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
-| `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Long text is checked in overlapping parts. If any part can't be checked, that question or answer is stored as `[SCRUB_FAILED]`, never as it was written, and `PiiScrubFailed` is counted ([metrics](guides/alarms-and-metrics.md#dimensions)). Adds ~100–300 ms per audit write, and more for text over 24,000 characters. Comprehend checks the text as English, so it can miss personal data in other languages. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas, and creates the Comprehend VPC endpoint (~$15/month) if pre-validation hasn't.. |
-| `evaluationMode` | `"ragas"` \| `"disabled"` | `"ragas"` | Global | Whether the nightly evaluation runs: `"ragas"` scores each use case with RAGAS-style metrics, and `"disabled"` turns it off. Synth refuses any other value, including `"bedrock"` and `"both"`, which were removed |
-| `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for the nightly evaluation, which then evaluates every active simple-rag use case with a golden dataset |
-| `evaluationThresholds` | object | `faithfulness` 0.75, `answerRelevancy` 0.45, `contextPrecision` 0.65, `contextRecall` 0.65 | Global | Scores (0–1) below which the RAGAS evaluation alarms and emails, the same for every use case. Set only the metrics you want to change; the others keep their defaults. Answer relevancy's default is low because Titan Text Embeddings v2 scores questions that mean the same thing around 0.5–0.7. Synth refuses an unknown metric or a value outside 0–1. See [RAGAS Evaluation Alerts](runbooks/ragas-evaluation.md#alert-thresholds) |
-
-`"ragas"` asks each use case its golden questions, then scores what it retrieves and answers with the judge model. The scores go to CloudWatch, where the alarms watch them ([what the scores measure](runbooks/ragas-evaluation.md#what-the-scores-measure)). Besides `evaluationThresholds`, a score that falls by 0.1 or more since the use case's last run of the same dataset alarms, and so does a run that leaves 20% or more of its questions unanswered; those limits are fixed ([alert thresholds](runbooks/ragas-evaluation.md#alert-thresholds)). With `"disabled"`, no evaluation runs, and the score alarms stay OK because they have no data.
-
-Scoring the same passages and answers with Amazon Bedrock RAG evaluation is planned but isn't built yet (see the [requirements](requirements.md)).
-
----
-
-## Alerting
-
-Email addresses for CloudWatch alarm notifications and HITL review requests — both are required for the platform to function correctly in production.
-
-| Field | Type | Required | Scope | Description |
-|---|---|---|---|---|
-| `alarmEmailAddress` | string | Yes | Global | Email address subscribed to CloudWatch alarm notifications when the Observability stack deploys. Confirm the subscription email afterwards |
-| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `<appName>-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
+The harness runs on the same network as the Strands agent: in the VPC with `serviceNetwork: "vpc"` and `agentcoreInVpc: true`, otherwise on AgentCore's public network. In the VPC it pulls its AWS managed container image from a private Amazon ECR repository in the Region at the start of each session, so it needs egress, such as a NAT. The platform gives the harness's role permission to pull that image.
 
 ---
 
@@ -727,24 +489,266 @@ To switch it off, do it in this order:
 
 The other way round, the next Orchestration deploy fails on the trace delivery again while the flag is still `true`.
 
-## Managed-agent runtime
+---
 
-Use cases registered with `runtime: "managed-agent"` run their agent on one AgentCore Harness shared by the whole deployment ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)). Each request sets the use case's model and instructions, and agent-dispatcher applies its guardrail to every user message before the agent runs and to the answer before it's returned, so registering one creates no AWS resources. Its agent searches the use case's documents, and can use the tools of the AgentCore Gateway targets its `allowedTools` names (on the `agentcoreGatewayId` Gateway), which the harness calls with its own role. MCP servers aren't supported for it yet, so `allowedTools` can't name `mcp:` entries.
+## Models
+
+Which Bedrock models the platform uses for inference, judgment, embedding, and failover, plus the threshold at which a failing model is switched to its fallback. The answer and judge models are also in AppConfig, where they can be changed without a deploy ([Changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)).
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `managedAgentMaxIterations` | number | `10` | Global only (infra) | The most tool rounds a request may take, 1–50. A request that needs more fails rather than answering |
-| `managedAgentRuntime` | boolean | `true` | Global only (infra) | Deploy the harness. Set `false` in a Region without AgentCore Harness; the registry then refuses `runtime: "managed-agent"` |
-| `managedAgentTimeoutSeconds` | number | `300` | Global only (infra) | The longest a request may run, in seconds, 30–330, so that a request and its retry on the fallback model fit in the 12 minutes agent-dispatcher has |
+| `allowedModelIds` | string[] | none: any model | Global | The models a use case may choose as its `modelId` or `fallbackModelId`: model IDs, inference profile IDs or custom model ARNs. Each router in `promptRouters` is added for you, as `prompt-router:<name>`, with its models and its `fallbackModelId`; synth refuses a router or router ARN listed here. Must include `bedrockModelId`, `fallbackModelId`, `judgeModelId` and `judgeFallbackModelId`, or synth fails. The registry refuses any other model, and the admin console offers only these. A use case whose model is later taken off the list answers with the deployment's models instead, with a warning in the logs, and the daily model check emails its name. IAM enforces it too: every platform role, and every agent Lambda built with `StrandsUseCase`, may call only these models and `embeddingModelId`, so an agent's own code can't call another. List the models behind an application inference profile as well as its ARN, and the models behind a router in `promptRouters` given by `arn`, which aren't known until Foundation deploys (synth warns). **To add a model, change this list and deploy**: IAM is built from it at deploy time. The copy in AppConfig can only narrow it, for example to stop a model being chosen during an incident; a model added there alone is ignored, with a warning in the logs, because IAM wouldn't let it be called. A service control policy in your Landing Zone that denies a model wins over this list: the registry accepts the model, but every call to it fails with `AccessDeniedException`, so keep the list within what your SCPs allow |
+| `bedrockModelId` | string | `eu.anthropic.claude-sonnet-4-6` | Global → per-use-case (`modelId`) | Primary LLM for inference. May be a model ID, a cross-Region inference profile ID (current Claude models require one — `eu.*` keeps inference in EU Regions, `global.*` can route worldwide), or a custom model ARN. Used by every runtime, except agents in their own Lambda (`strandsAgentFunctionName`), which choose their own model. **Not a prompt router:** routing is chosen per `simple-rag` use case, as its `modelId` ([Intelligent Prompt Routing](guides/intelligent-prompt-routing.md#routing-is-chosen-per-use-case), [ADR-016](architecture/adr/ADR-016-intelligent-prompt-routing.md)). |
+| `embeddingModelId` | string | `amazon.titan-embed-text-v2:0` | Global only | One of `amazon.titan-embed-text-v2:0`, `amazon.titan-embed-text-v1`, `cohere.embed-english-v3` or `cohere.embed-multilingual-v3`; synth fails on any other. Every stored vector and cached answer records it, and searches only compare with the same model's, so changing it means re-ingesting every document and reviewed answer ([Changing the embedding model](runbooks/bedrock-model-access.md#changing-the-embedding-model)) |
+| `fallbackModelId` | string | `judgeModelId` | Global → per-use-case | Model retried automatically when the primary is throttled or unavailable. Must be a model or inference profile ID, never a prompt router (synth refuses one), so that when a use case's router fails, the fallback skips routing entirely. |
+| `judgeFallbackModelId` | string | `bedrockModelId` | Global | Model the judge retries on when `judgeModelId` is throttled or unavailable, and calls first while `judgeModelId` keeps failing. A model or inference profile ID |
+| `judgeModelId` | string | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Global | Model used by LLM-as-Judge |
+| `modelFailoverThreshold` | number | `5` | Global | Failed calls of a model in the last 15 minutes before its fallback is called first, for every request that would use it: a use case's own model, the deployment's or the judge's. It switches back by itself once the failures stop ([runbook](runbooks/circuit-breaker-failover.md)). |
+| `promptRouters` | object | none: no routers | Global → per-use-case (`modelId`) | Up to three Intelligent Prompt Routing routers, keyed by a name of 1–20 lowercase letters, numbers and hyphens. None is used by default: an administrator chooses one as a `simple-rag` use case's `modelId`, as `prompt-router:<name>`. Each router is either created by the Foundation stack from `defaultModelId`, `alternateModelId` (two models or inference profile IDs from the same provider) and `responseQualityDifference` (a percentage, 0–100 in steps of 5), or an existing router given by `arn` (in the deployment's account and Region). Either may set `fallbackModelId`, the plain model its use cases fall back to when they have none of their own. Changing a created router's settings replaces it on the next deploy, and use cases keep working, because they save its name. A use case whose router is removed or switched off answers with its fallback model, else the deployment's. See the table below and [Intelligent Prompt Routing](guides/intelligent-prompt-routing.md). |
 
-**When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses:
+Each entry of `promptRouters`:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `alternateModelId` | string | none | The other model, from the same provider as `defaultModelId` |
+| `arn` | string | none | ARN of a router that already exists in the deployment's account and Region (`prompt-router/…` or AWS's `default-prompt-router/…`), instead of a model pair. Foundation reads its models when it deploys, so a missing router fails the deploy. With `allowedModelIds` set, list its models there too |
+| `defaultModelId` | string | none | The model the router uses unless it expects the other to answer clearly better (AWS's *fallback model* of a router). A model or inference profile ID, not an ARN. With `alternateModelId` and `responseQualityDifference`, instead of `arn` |
+| `fallbackModelId` | string | none: the deployment's | The plain model tried when the router fails, for use cases on this router without their own `fallbackModelId`. Never a router |
+| `responseQualityDifference` | number | none | How much better, in percent, the alternate model's answer must be expected to be before the router chooses it: 0–100 in steps of 5 (Bedrock refuses other values). Higher keeps more questions on the default model |
+
+The routers' ARNs, models and fallbacks are written by name to the SSM parameter `/<appName>-prompt-routers`, which the Lambdas read at runtime, so a router replaced with a new ARN needs only the Foundation deploy.
+
+> **Model lifecycle:** these defaults were current on 30-09-2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
+
+---
+
+## Network mode
+
+How the API Gateway is exposed — regional with WAF, fully private, or private behind an internal ALB — determined by your Landing Zone's network topology.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `albCertificateArn` | string | — | Global only (infra) | ACM certificate ARN for the internal ALB HTTPS listener. Required when `networkMode=private-alb-waf` |
+| `cognitoUserPoolDomainPrefix` | string | auto | Global only (infra) | Prefix of the Cognito hosted sign-in domain, which browser UIs use in `cognito` mode and the ALB in `private-alb-waf` (default `<appName>-{account}`). With `cognitoUserPoolId`, the existing pool's own domain prefix: required for `private-alb-waf`, and for browser UIs to sign in |
+| `enableBotControl` | boolean | `false` | Global only (infra) | Add AWS WAF Bot Control (common level) to the WAF ACL. A paid add-on (about $10/month plus per-request charges) aimed at browser traffic. When on, its `CategoryHttpLibrary` rule counts instead of blocking, so programmatic clients such as `curl`, SDKs and backend services still get through. Without it, the WAF still applies the common rule set, a per-IP rate limit and, when they're on, the rule groups below |
+| `enableWafThreatRules` | boolean | `true` with `deploymentType: "prod"`, `false` with `"dev"` | Global only (infra) | Add two AWS managed rule groups to the WAF ACL: known bad inputs (requests that match known exploits, such as Log4j) and Amazon's IP reputation list (addresses linked to malicious activity). About $2/month for both. Production needs them: unless `deploymentType` is `"dev"`, `false` fails before anything is deployed. A question that quotes an exploit can be blocked with a `403`. They protect the REST API, not the WebSocket API, and have no effect with `networkMode: "private"`, where the ACL isn't attached to anything |
+| `networkMode` | enum | `regional-waf` | Global only (infra) | API Gateway topology |
+
+| `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
+|---|---|---|---|---|
+| `regional-waf` | REGIONAL | On the REST API stage (not the WebSocket API) | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
+| `private` | PRIVATE | None (LZ handles it) | No — clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
+| `private-alb-waf` | PRIVATE | On internal ALB | No — clients poll `GET /query/{requestId}` | Fully private + WAF required |
+
+The private modes also create the execute-api VPC endpoint (~$15/month), which `regional-waf` doesn't need.
+
+The WebSocket API (pushed async results and streamed tokens) isn't created in the private modes because API Gateway can't make a WebSocket API private and AWS WAF can't be attached to one, so it would be the deployment's one internet-facing endpoint. See [ADR-008](architecture/adr/ADR-008-network-mode.md) for full rationale. For how each mode combines with `serviceNetwork`, see [Choosing a combination](#choosing-a-combination).
+
+In `regional-waf`, AWS WAF protects the REST API but not the WebSocket API, which is reachable from the internet. What protects it is the `$connect` sign-in (the same JWT or SigV4 signing as the REST API), the router only pushing results to the caller's own connection, and its one client route, `$default`, which only replies with the connection ID. WAF's rate-based rules don't cover connection attempts. The stack sets no throttling on the WebSocket stage, so only API Gateway's account-wide limit applies. Each connection, message and disconnection is recorded in the `/<appName>/ws-access` log group for `logRetentionDays`, with the IP address, status and connection ID but never the sign-in token.
+
+---
+
+## Quality and HITL
+
+Pre-validation gates, the judge's confidence threshold, and whether an answer scored below it goes to human review ([which settings to use](guides/building-use-cases.md#which-settings-to-use)).
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enableHighRiskPiiCheck` | boolean | `true` | Global | Have pre-validation refuse a question with a card, passport or US Social Security number ([what turning it off means](runbooks/pre-validation-false-positives.md#turning-off-only-the-personal-data-check)). It's on even when the guardrail handles PII. A change needs a deploy. Has no effect with `enablePreValidation` off. While it's on, each question that gets this far pays Comprehend's charge for finding personal data |
+| `enableHitlEscalation` | boolean | `true` | Global switch → per-use-case off | Send answers scored below the confidence threshold to human review. When off, they're delivered anyway, with their score, and not cached ([when an answer goes to human review](guides/building-use-cases.md#when-an-answer-goes-to-human-review)). Set `false` for a deployment where nobody reviews answers, such as a dev or test deployment, or an organisation without reviewers: an escalated answer waits in the review queue, and if nobody decides it within `hitlTimeoutHours`, the user never gets one. For a temporary change, turn it off per use case or in AppConfig ([runbook](runbooks/hitl-queue-management.md#disabling-hitl-temporarily)); a deploy can undo an AppConfig change ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
+| `enableLlmJudge` | boolean | `true` | Global switch → per-use-case off | Have the judge score each answer. Meant for use cases that answer from documents; usually off for agents ([turning the judge on and off](guides/building-use-cases.md#turning-the-judge-on-and-off)). Can be changed in AppConfig without a deploy |
+| `enablePreValidation` | boolean | `true` | Global | Run Comprehend's language and PII checks on every request. Questions in languages other than English, German, French, Spanish, Italian, Dutch and Portuguese are refused ([pre-validation](runbooks/pre-validation-false-positives.md)). Set `false` for internal-only deployments to save 200–500 ms per request. Toggleable at runtime via AppConfig without a CDK redeploy. When on at deploy time, also creates the Comprehend VPC endpoint (~$15/month); if it's off then and turned on later through AppConfig, Comprehend calls leave through the NAT until a deploy with it on. |
+| `hitlReviewUrl` | string | — | Global | URL of your reviewer UI (e.g. a hosted copy of `src/frontend/hitl-review`, or `http://localhost:5173/` for the [local copy](guides/example-frontends.md)). Expert emails link to `{hitlReviewUrl}?reviewId={id}`; when unset they show the review ID only. |
+| `hitlTimeoutHours` | number | `24` | Global | How long the HITL Step Functions state machine waits for a reviewer decision. Align with your support SLA. A review can still be decided afterwards, but the user isn't told; the admin console marks it **Window passed** (`frontend_config.py` copies the value into its `config.js`) |
+| `judgeConfidenceThreshold` | number | `3` | Global → per-use-case | The confidence threshold: the lowest score a use case accepts, a whole number from 1 to 6. An answer scored below it goes to human review; 6, above the top score of 5, sends every answer, when `enableHitlEscalation` is on ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)). Set per use case in the registry or on its CDK construct; the global value changes only on a deploy |
+
+---
+
+## RAG and chunking
+
+Controls how documents are split at ingestion time and how many chunks are retrieved at query time — directly affecting answer quality, cost, and latency.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `chunkOverlap` | number | `50` | Global | Word overlap between adjacent chunks |
+| `chunkSize` | number | `500` | Global | Target words per chunk during ingestion |
+| `defaultChunkStrategy` | `semantic` \| `hierarchical` \| `fixed` | `semantic` | Global → per-use-case (`chunkStrategy`) | Chunking strategy at ingestion time. Not applicable when `vectorStoreBackend = "bedrock-kb"`. |
+| `maxTokens` | number | `2048` | Global → per-use-case | Maximum output tokens for each model call, 1–8,192 ([how to change it](#changing-answer-settings), [maximums](#maximums)). Set higher for summarisation (such as `8192`), lower for Q&A (such as `512`) to reduce cost |
+| `ragTopK` | number | `5` | Global → per-use-case | Number of chunks retrieved from the vector store per query, 1–50 ([how to change it](#changing-answer-settings), [maximums](#maximums)) |
+| `similarityThreshold` | number | `0.92` | Global → per-use-case | Minimum cosine similarity for a semantic cache hit. Legal/contract use cases should set `0.97`+ |
+
+---
+
+## Semantic cache
+
+Caches validated answers by embedding similarity within each use case, so semantically equivalent repeat queries skip Bedrock entirely. A use case is only ever answered from its own cached answers. An answer is cached when the judge scores it at or above the use case's threshold, unless it says any of what was asked isn't in the documents. An honest "the documents don't say", or a partial answer that says so for part of the question, isn't cached, so a document uploaded later is used straight away. Nor is a `strands` agent's answer when the agent was given the user's long-term memories ([AgentCore Memory](architecture/agentcore.md#memory)): the cache is shared by everyone who asks the use case, so it would pass one person's circumstances to another. Those users still get answers other people's questions have cached. Nor is an agent's answer when any tool other than document search ran while it was being produced, including in an agent step of a pipeline: the tool may have acted for that user, such as looking up their bookings, or read live data, so its answer mustn't go to the next person who asks. Each such skip is counted in the `CacheSkippedToolUsed` metric. An agent Lambda that doesn't report the tools it called (`steps`) counts as having used one. Questions later in a conversation skip the cache altogether, because the earlier turns change the right answer. It applies to every runtime: an async use case (`strands`, `managed-agent`, `pipeline`) answered from the cache returns `200` with the answer and `"cached": true` instead of `202`. Turn it off for agents whose answers depend on memory or on live data they get without a tool.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `enableSemanticCache` | boolean | `true` | Global switch → per-use-case off | Cache validated answers by embedding similarity, scoped per use case namespace. Can be changed in AppConfig without a deploy |
+| `semanticCacheTtlSeconds` | number | `86400` | Global | How long a cached answer can be served (seconds), from when it's stored. Lower for fast-changing data (news, market data). `86400` = 24 h. An expired answer is never served; DynamoDB deletes it from the table some time later, often days later. |
+
+---
+
+## Service network
+
+Where the platform's Lambdas run, and so how they reach AWS services ([ADR-021](architecture/adr/ADR-021-service-network.md)). It doesn't change how clients reach the API: that's `networkMode`.
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `agentcoreInVpc` | boolean | `true` | Global only (infra) | With `serviceNetwork: "vpc"`, run the Strands agent's AgentCore Runtime in the VPC too. Set `false` to run it on AgentCore's public network while the Lambdas stay in the VPC ([below](#keeping-the-agent-out-of-the-vpc)). Ignored with `public`, where `true` is refused |
+| `serviceNetwork` | enum | `public` | Global only (infra) | Run the Lambdas outside any VPC (`public`) or in the VPC's private subnets (`vpc`) |
+
+| `serviceNetwork` value | Lambdas run | Needs | VPC endpoints | When to use |
+|---|---|---|---|---|
+| `vpc` | Every Lambda and the AgentCore Runtime (unless `agentcoreInVpc` is `false`), except the authorizers, in the private subnets of `vpcId`. The Lambdas share one security group; the AgentCore Runtime has its own | A VPC with private subnets and a NAT or other egress: `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | Created for the features in use, ~$15/month each (~$44/month with the other settings at their defaults) | Required by the private network modes and the `opensearch` backend, and where policy keeps service traffic inside your VPC. Set it explicitly |
+| `public` | Outside any VPC | No VPC, so the three VPC fields can be left out | None | Default. Dev and other `regional-waf` deployments with no private-network requirement. No endpoint or NAT cost, and deploys and deletions don't wait for Lambda to release network interfaces |
+
+With `public`, Lambda traffic to AWS services goes over the services' public endpoints instead of through your VPC. It's still TLS and IAM-signed, but if your organisation requires that traffic to stay in the VPC, keep `vpc`. Synth refuses `public` with `networkMode` `private` or `private-alb-waf`, whose API is reachable only inside a VPC, and with `vectorStoreBackend: "opensearch"`, whose collection is reachable only through its VPC endpoint. The authorizers (the WebSocket `$connect` authorizer, and the REST API's in `oidc` mode) run outside the VPC with either setting: they handle only tokens, and fetch the identity provider's signing keys from the internet ([ADR-009](architecture/adr/ADR-009-pluggable-auth.md)). So do the small helper functions CDK adds for custom resources.
+
+### Keeping the agent out of the VPC
+
+`agentcoreInVpc: false` runs the AgentCore Runtime on AgentCore's public network while every Lambda stays in the VPC. Its traffic to AWS services then uses their public endpoints (TLS, IAM-signed). It applies to the whole deployment: every use case that runs on the shared AgentCore Runtime gets the same network, while Strands use cases with their own agent Lambda follow `serviceNetwork`. Turn it off when:
+
+- AgentCore doesn't support the Availability Zone of one of your subnets, so the Orchestration deploy fails on the Runtime
+- the agent's tools are on the internet, such as public MCP servers or an AgentCore Gateway (an AWS endpoint reached over the internet), so its traffic would leave through the NAT anyway.
+
+The [managed-agent harness](#managed-agent-runtime) follows the same setting.
+
+Changing it on a live deployment updates the Runtime and the harness in place. From `false` to `true`, deploy Foundation with Orchestration, since Foundation only exports the AgentCore security group once a stack uses it:
 
 ```bash
-aws bedrock-agentcore-control list-harnesses --region ${REGION} --max-results 1
+npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
 ```
 
-In a Region with the service, this returns a list, empty or not. Where the service isn't available, it fails with `Could not connect to the endpoint URL`.
+### Choosing a combination
 
-Turning it off on a deployment that already has `managed-agent` use cases leaves them registered, but their requests then fail. Move each one to another runtime, or delete it, before you deploy with the setting off.
+`networkMode` decides how clients reach the API, and `serviceNetwork` how the Lambdas reach AWS services. Four of the six combinations work:
 
-The harness runs on the same network as the Strands agent: in the VPC with `serviceNetwork: "vpc"` and `agentcoreInVpc: true`, otherwise on AgentCore's public network. In the VPC it pulls its AWS managed container image from a private Amazon ECR repository in the Region at the start of each session, so it needs egress, such as a NAT. The platform gives the harness's role permission to pull that image.
+| `networkMode` | With `serviceNetwork: "vpc"` | With `serviceNetwork: "public"` (default) |
+|---|---|---|
+| `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
+| `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |
+| `private-alb-waf` | As `private`, plus AWS WAF and Cognito sign-in on an internal ALB. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually | Refused at synth |
+
+WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge Bases and S3 Vectors work in every combination.
+
+Typical choices:
+
+| Scenario | `networkMode` | `serviceNetwork` | Why |
+|---|---|---|---|
+| Trying it out, a dev account, or no Landing Zone VPC | `regional-waf` | `public` | Lowest cost: no VPC endpoints or NAT, and deletions don't wait for network interfaces |
+| Staff or customer app used over the internet, where policy keeps service traffic in your VPC | `regional-waf` | `vpc` | Clients reach the API directly; the Lambdas reach AWS through your VPC endpoints and egress |
+| Internal tool used only from your corporate network (VPN, Direct Connect or Transit Gateway into the VPC), with WAF handled by your network | `private` | `vpc` | The API has no internet-facing endpoint |
+| As above, where WAF must sit in front of the API | `private-alb-waf` | `vpc` | The internal ALB carries the WAF and Cognito sign-in |
+| High-throughput retrieval on OpenSearch Serverless | any | `vpc` | The collection is reachable only through its VPC endpoint |
+
+### Switching an existing deployment
+
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
+**From `vpc` to `public`:** Foundation stops creating the security groups that the Knowledge, Orchestration, Observability, UseCases and ExampleTools stacks import, and CloudFormation can't remove an export while another stack uses it. Deploy those stacks on their own first (leave out the example stacks you don't have), which moves their Lambdas and the AgentCore Runtime out of the VPC, then Foundation, which deletes the Lambdas' security group and the endpoints:
+
+```bash
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} ${STACK}UseCases-${ENV} ${STACK}ExampleTools-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
+```
+
+Foundation's update can then sit in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` for up to about an hour, with `resource sg-… has a dependent object` in its events: CloudFormation can't delete the Lambdas' security group while AWS still holds Lambda's network interfaces in it. The deployment already works on `"public"` meanwhile. If AWS hasn't deleted them by then, CloudFormation gives up, the stack still ends `UPDATE_COMPLETE`, and the group is left behind. Foundation also keeps the AgentCore Runtime's security group on purpose, because AgentCore can hold its interfaces for up to 8 hours. So once Foundation's update has finished, run the network clean-up, which deletes detached Lambda interfaces and then each group nothing holds:
+
+The first command lists what was left behind; the second deletes it:
+
+```bash
+python src/scripts/clean_up_network.py ${ENV}
+python src/scripts/clean_up_network.py ${ENV} --delete
+```
+
+Run it again later for the AgentCore Runtime's group. Don't skip it: until the Lambdas' group is gone, switching back to `vpc` fails, because the group's name is taken. The network system tests flag both groups. [Teardown and Network Clean-up Failures](runbooks/teardown-failures.md) says how to check what holds a group.
+
+**From `public` to `vpc`:** set the VPC fields and deploy the stacks as usual ([updating a deployment](guides/deployment.md#updating-a-deployment)). Foundation deploys first and creates what the other stacks need.
+
+---
+
+## Streaming
+
+Whether Bedrock tokens are pushed to the client via WebSocket as they are generated — applies to the `simple-rag` runtime only.
+
+Streaming needs a WebSocket connection, so it only happens when the deployment has a WebSocket API (`networkMode: "regional-waf"` with an `authMode` other than `api-key`) and the request includes the caller's `connectionId`. Otherwise `enableStreaming` has no effect and the full answer comes back in the `POST /query` response as normal.
+
+**An answer that could be sent for human review is never streamed.** Once text has been streamed, it can't be taken back. So when the judge (`enableLlmJudge`) and human review (`enableHitlEscalation`) are both on for the use case, nothing is sent until the judge has scored the whole answer. If it passes, the whole answer is sent over the WebSocket. If not, only the review message is sent. Both are on by default. **To stream a use case's answers, set its own `enableStreaming` to `true`, and turn off its human review or its judge.** Low-scoring answers then go to users, not reviewers, and if the judge is off, answers aren't scored at all. The guardrail still checks them.
+
+**Streaming has no deployment setting.** Each use case chooses, and it's off unless the use case sets `enableStreaming` to `true`: in its registry entry ([API reference](api-reference.md)), in the admin console, or with the `SimpleRagUseCase` construct ([props](guides/building-use-cases.md#simpleragusecase)).
+
+---
+
+## Vector store (retrieval backend)
+
+`vectorStoreBackend` sets the deployment's backend. Ingestion, retrieval (`inbound-rag`) and the feedback loop all use it, unless a use case chooses another (see [Per-use-case backends](#per-use-case-backends) below).
+
+| Backend | Cost model | Query latency | Chunking control | Best for |
+|---|---|---|---|---|
+| `s3vectors` (default) | Per-request + per-GB stored, no cluster | ~50–200ms | Full (fixed/semantic/hierarchical) | Most deployments — no minimum cost, scales to zero |
+| `opensearch` | Always-on OCU pricing (~$350/month minimum) | ~10–50ms | Full (fixed/semantic/hierarchical) | High query volume, large document sets, sub-50ms p99 required |
+| `bedrock-kb` | Per-request retrieval + managed storage | ~100–300ms | Managed by BKB (configured in KB console) | Fully managed pipeline — BKB handles chunking, embedding, indexing from S3 |
+
+**Bedrock Knowledge Bases (`bedrock-kb`) trade-offs:**
+- Ingestion is managed: for each upload the Lambda writes a metadata file beside the document, syncs the data source and waits for the sync; BKB chunks, embeds and indexes
+- Custom chunk strategies (`fixed`, `semantic`, `hierarchical`) are not available
+- No local embedding call at query time — BKB's own kNN search is used
+- **When to use:** zero infrastructure to manage, need BKB native integrations (Confluence, SharePoint, web crawl)
+- **When to stick with s3vectors/opensearch:** custom chunking, per-use-case embedding model control, custom document-level invalidation on re-upload or delete
+
+**Turning it on** takes one field. The Foundation stack then creates the Knowledge Base:
+
+```json
+{
+  "vectorStoreBackend": "bedrock-kb"
+}
+```
+
+| Field | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `bedrockKnowledgeBaseDataSourceId` | string | — | Global | Required with `bedrockKnowledgeBaseId`: its data source pointing at the accelerator-knowledge S3 bucket. |
+| `bedrockKnowledgeBaseId` | string | — | Global | Optional. An existing Knowledge Base to use, with `bedrock-kb` or `enableBedrockKnowledgeBase`, instead of creating one. |
+| `enableBedrockKnowledgeBase` | boolean | `false` | Global | Also provide a Knowledge Base when `vectorStoreBackend` is another backend, so individual use cases can choose `bedrock-kb`. |
+| `vectorStoreBackend` | `opensearch` \| `s3vectors` \| `bedrock-kb` | `s3vectors` | Global → per-use-case (`vectorStoreBackend`) | Pluggable vector store backend. Changing after initial deploy requires re-ingesting all documents. The OpenSearch Serverless collection (and its VPC endpoint) is only created for `opensearch`. The S3 vector bucket is created for `s3vectors`, and with a stack-created Knowledge Base. |
+
+**The Knowledge Base the stack creates** (`<appName>-knowledge-base`) stores its vectors in an `<appName>-bedrock-kb` index in the accelerator's S3 Vectors bucket, embeds with `embeddingModelId`, and syncs the knowledge bucket's `documents/` prefix with Bedrock's default chunking. The index's vector size comes from the embedding model; the supported models are listed in `EMBEDDING_DIMENSIONS` in `config.ts`. Deploy Foundation first, then Knowledge and Orchestration, which pick up its IDs. Because the S3 Vectors bucket exists in both modes, switching between `s3vectors` and `bedrock-kb` doesn't delete it. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two with `--exclusively` before Foundation (see [CDK deploy failures](runbooks/cdk-deploy-failures.md)).
+
+**Using an existing Knowledge Base** instead: create it with an S3 data source on `<appName>-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Set both IDs in the config, then deploy.
+
+**How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
+
+**Ingestion status** in `<appName>-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console. Deleting a document deletes its metadata file and syncs again, which removes it from the Knowledge Base: `DELETING`, then `DELETED`.
+
+**Human corrections.** When a reviewer adds an approved answer to the knowledge base, the feedback loop saves it as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
+
+### Switching to OpenSearch Serverless
+
+Set `"vectorStoreBackend": "opensearch"` in `env.<env>.json` **before the first deploy**. No code changes are needed. The collection bills a minimum of 2 OCUs (about $350/month) even when idle, so it's only worth it for high query volumes or sub-50 ms retrieval.
+
+Switching an existing deployment is disruptive, so the simplest route is a fresh environment. On an existing one, expect:
+
+- **Cross-stack references block a plain redeploy.** The Knowledge, Orchestration and UseCases stacks import the vector bucket or collection ARN from Foundation, and CloudFormation won't remove an export that's still in use. Destroy those stacks first (`cdk destroy`), then redeploy everything from Foundation.
+- **The old store isn't cleaned up for you.** CloudFormation can only delete the S3 vector bucket once it's empty, and the Accelerator's own indexes are created at runtime, not by CloudFormation. Delete them (`aws s3vectors list-indexes` / `delete-index`) before switching away from `s3vectors`.
+- **Everything has to be re-indexed.** Re-upload documents to trigger ingestion into the new store.
+
+### Per-use-case backends
+
+The design, and the alternatives considered, are in [ADR-019](architecture/adr/ADR-019-bedrock-knowledge-bases-backend.md).
+
+A use case can store its documents in a different backend from the deployment's by setting `vectorStoreBackend` in its registry entry (`POST /registry`, or the `SimpleRagUseCase` construct's prop). Ingestion, retrieval and the feedback loop then use that backend for its documents. It must be a backend the deployment created, and the registry API rejects any other:
+
+| Deployment | Use cases can choose |
+|---|---|
+| `s3vectors` | `s3vectors`; plus `bedrock-kb` with `enableBedrockKnowledgeBase: true` |
+| `bedrock-kb`, Knowledge Base created by the stack | `bedrock-kb` or `s3vectors` (the Knowledge Base's bucket) |
+| `bedrock-kb`, existing Knowledge Base | `bedrock-kb` |
+| `opensearch` | `opensearch`; plus `bedrock-kb` and `s3vectors` with `enableBedrockKnowledgeBase: true` |
+
+OpenSearch Serverless can only be the deployment's backend, because the collection costs about $350/month whether one use case uses it or all of them. Changing a use case's backend moves its documents to the new one, in the background ([changing a use case's index](guides/building-use-cases.md#knowledge-indexes)). Agent runtimes that call `inbound-rag` directly (Strands tools) don't send the use case's backend, so they search the deployment's.
