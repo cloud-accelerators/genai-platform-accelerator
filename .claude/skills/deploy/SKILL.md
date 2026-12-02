@@ -5,7 +5,7 @@ description: Guide a safe CDK deployment of Accelerator changes — verification
 
 Guide a safe deployment of Accelerator changes.
 
-Deploys are manual and run from the maintainer's machine (see "Deploying" in `docs/guides/maintaining.md`). `cdk deploy` is denied in `.claude/settings.json`, so give the user the commands to run rather than running them.
+Deploys are manual and run from the maintainer's machine (see "Deploying" in `docs/guides/maintaining.md`). `cdk deploy` and `npm run deploy` are denied in `.claude/settings.json`, so give the user the commands to run rather than running them.
 
 ## Pre-flight checklist
 
