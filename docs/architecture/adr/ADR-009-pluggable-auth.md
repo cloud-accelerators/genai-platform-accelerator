@@ -19,10 +19,10 @@ Introduce an `authMode` configuration parameter that selects the API Gateway aut
 
 | `authMode` | Authorizer type | Best for |
 |---|---|---|
-| `cognito` (default) | Native `CognitoUserPoolsAuthorizer` | New deployments with no existing IdP |
-| `oidc` | Lambda `TokenAuthorizer` validating any OIDC-compliant JWT | Enterprises with Okta / Entra ID / Auth0 / Ping already in place |
-| `iam` | API Gateway IAM auth (SigV4) | AWS-native M2M — other Lambdas, ECS, Step Functions, CI pipelines |
 | `api-key` | API Gateway usage plans + API keys | Partner integrations, simple M2M without AWS credentials |
+| `cognito` (default) | Native `CognitoUserPoolsAuthorizer` | New deployments with no existing IdP |
+| `iam` | API Gateway IAM auth (SigV4) | AWS-native M2M — other Lambdas, ECS, Step Functions, CI pipelines |
+| `oidc` | Lambda `TokenAuthorizer` validating any OIDC-compliant JWT | Enterprises with Okta / Entra ID / Auth0 / Ping already in place |
 
 All four modes are wired at the API Gateway method level. The application Lambda handlers are unaffected — they remain identical regardless of auth mode.
 

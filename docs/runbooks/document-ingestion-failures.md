@@ -73,15 +73,15 @@ Common errors and what they mean:
 
 | Error | Cause | Fix |
 |---|---|---|
-| `Unsupported file type: .<ext>` | The ingestion Lambda doesn't read this type | Convert to a type it reads (PDF, Word `.docx`, HTML, CSV, text or Markdown; see [Building use cases](../guides/building-use-cases.md#document-types)) and upload again |
-| `textract_still_running` (warning) | Textract was still reading a long scanned PDF when the Lambda's time ran out. The document stays `PROCESSING` | Nothing to do: SQS retries it and the retry picks up the same Textract job. After three tries it goes to the dead-letter queue; split the PDF and upload the parts |
-| `Textract couldn't read <key>: <reason>` | Textract failed on a scanned PDF, for example a corrupt or password-protected file | Fix the PDF and upload it again |
-| `InvalidJobIdException` from `GetDocumentTextDetection` | Textract didn't recognise the job it had just started, even after up to a minute of retries (`textract_job_not_recognised_yet` in the logs), or it stopped recognising the job later | Nothing to do at first: SQS retries the document, and Textract normally returns the same job. If it goes to the dead-letter queue, upload the file again |
-| `EmbeddingError` | Titan embedding model unavailable | Check model access; see [bedrock-model-access.md](bedrock-model-access.md) |
-| `OpenSearch connection refused` | OpenSearch Serverless collection not active | Check collection status in AWS console |
-| `Lambda timeout` | Document too large | Split into smaller files (< 50 pages recommended) |
 | `AccessDeniedException` | The ingestion Lambda's role is missing a permission for the backend | Each Lambda has its own role. Check the `<appName>-ingestion` role has `s3vectors:*` on the vector bucket, `aoss:APIAccessAll` on the collection, or `bedrock:StartIngestionJob` on the Knowledge Base, as the backend needs; redeploy Orchestration if not |
+| `EmbeddingError` | Titan embedding model unavailable | Check model access; see [bedrock-model-access.md](bedrock-model-access.md) |
+| `InvalidJobIdException` from `GetDocumentTextDetection` | Textract didn't recognise the job it had just started, even after up to a minute of retries (`textract_job_not_recognised_yet` in the logs), or it stopped recognising the job later | Nothing to do at first: SQS retries the document, and Textract normally returns the same job. If it goes to the dead-letter queue, upload the file again |
 | `Knowledge Base sync <jobId> FAILED: <reasons>` | Bedrock's sync of the data source failed | See [Bedrock Knowledge Base use cases](#bedrock-knowledge-base-use-cases) |
+| `Lambda timeout` | Document too large | Split into smaller files (< 50 pages recommended) |
+| `OpenSearch connection refused` | OpenSearch Serverless collection not active | Check collection status in AWS console |
+| `Textract couldn't read <key>: <reason>` | Textract failed on a scanned PDF, for example a corrupt or password-protected file | Fix the PDF and upload it again |
+| `textract_still_running` (warning) | Textract was still reading a long scanned PDF when the Lambda's time ran out. The document stays `PROCESSING` | Nothing to do: SQS retries it and the retry picks up the same Textract job. After three tries it goes to the dead-letter queue; split the PDF and upload the parts |
+| `Unsupported file type: .<ext>` | The ingestion Lambda doesn't read this type | Convert to a type it reads (PDF, Word `.docx`, HTML, CSV, text or Markdown; see [Building use cases](../guides/building-use-cases.md#document-types)) and upload again |
 
 ---
 
@@ -172,10 +172,10 @@ For a use case on the Knowledge Base, the ingestion record goes `PROCESSING` →
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `WAITING_FOR_SYNC` | Bedrock runs one sync per data source at a time, and another sync ran for the Lambda's whole run | Nothing; SQS retries the document. If it ends in the dead-letter queue, upload the file again |
-| Stays `SYNCING` | The sync outlasted the Lambda (about 9 minutes) | Check the job, below. When it completes, the document is searchable even though the record still says `SYNCING` |
-| `FAILED` with `Knowledge Base sync … FAILED` | Bedrock couldn't sync, for example the Knowledge Base role can't read the bucket | Check the job's `failureReasons`, below |
 | `COMPLETE` but the document is never returned | Its `.metadata.json` is missing or has a different `indexName`, so retrieval's filter excludes it | Check the metadata file, below; upload the document again under `documents/<useCaseId>/` |
+| `FAILED` with `Knowledge Base sync … FAILED` | Bedrock couldn't sync, for example the Knowledge Base role can't read the bucket | Check the job's `failureReasons`, below |
+| Stays `SYNCING` | The sync outlasted the Lambda (about 9 minutes) | Check the job, below. When it completes, the document is searchable even though the record still says `SYNCING` |
+| `WAITING_FOR_SYNC` | Bedrock runs one sync per data source at a time, and another sync ran for the Lambda's whole run | Nothing; SQS retries the document. If it ends in the dead-letter queue, upload the file again |
 
 Check a sync job. The Knowledge Base ID is the Foundation stack's `KnowledgeBaseId` output (use your configured `bedrockKnowledgeBaseId` instead if the stack didn't create one). Set `JOB_ID` to the record's `bkbJobId` from step 1, and `ENV` to your environment:
 
@@ -215,10 +215,10 @@ aws dynamodb scan \
 
 | Record shows | Cause | Fix |
 |---|---|---|
-| Still `COMPLETE` | The removal event failed and is being retried, or it ended in the dead-letter queue (`IngestionDlqUrl`) | Check the Lambda logs for `removal_start` and the error after it (step 2). Once the cause is fixed, upload the file again and delete it again |
 | `DELETED` with `chunksDeleted` 0 | The chunks weren't in the index the record names, for example the index was deleted, or the document was indexed before ingestion recorded `indexName` | Find the chunks by `documentId` (step 4) and delete them, or upload and delete the file again |
-| Stays `DELETING` | The Knowledge Base sync outlasted the Lambda | Check the job (above). When it completes, the document is gone even though the record still says `DELETING` |
 | No change, and the log shows `removal_skipped_document_exists` | The file exists again: it was uploaded again after the delete, or only an old version was deleted | Nothing; delete the current version to remove the document |
+| Stays `DELETING` | The Knowledge Base sync outlasted the Lambda | Check the job (above). When it completes, the document is gone even though the record still says `DELETING` |
+| Still `COMPLETE` | The removal event failed and is being retried, or it ended in the dead-letter queue (`IngestionDlqUrl`) | Check the Lambda logs for `removal_start` and the error after it (step 2). Once the cause is fixed, upload the file again and delete it again |
 
 Removal events and uploads go through the same queue and can be handled out of order. A delete whose file has been uploaded again is skipped, and an upload whose file has been deleted since is skipped, so the bucket decides.
 

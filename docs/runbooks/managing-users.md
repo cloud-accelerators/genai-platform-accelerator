@@ -180,23 +180,23 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 
 | Data | After `DELETE /sessions/{sessionId}` | Otherwise kept for |
 |---|---|---|
-| Conversation turns and the conversation's title, the start of its first question (`<appName>-conversations`) | Deleted | 7 days after it was last used |
-| AgentCore Memory events: the session's questions and answers | Deleted | 90 days |
-| Memories AgentCore extracted from the session, used only by that use case | Deleted | 90-day expiry. It may start again if AgentCore updates the memory |
 | A memory AgentCore was still extracting when the request arrived, a few minutes after the last question | Missed; send the request again a few minutes later | 90-day expiry, as above |
-| Audit records (`<appName>-metrics`): the question and answer of each request, unless `enablePiiScrubbing` removes the personal data it detects first, or stores `[SCRUB_FAILED]` if it can't check the text | Kept | 90 days |
-| Human reviews of the session's answers (`<appName>-hitl-queue`), with the question and answer | Kept | Until deleted by hand |
-| Reviewed answers added to the knowledge base, and their saved copies in the feedback bucket. They hold the reviewer's general question and the approved answer, not the user's question, but the reviewer could have missed a personal detail | Kept | Until removed ([removing every copy](feedback-loop-failures.md#removing-every-copy-of-a-correction)) |
-| Cached answers (`<appName>-semantic-cache`), shared by everyone who asks the same thing | Kept | `semanticCacheTtlSeconds`, 24 hours by default |
-| Async results of agent and pipeline answers | Kept | 24 hours |
-| Lambda logs and Step Functions error logs. They can hold user IDs, and error messages can include part of a question or answer. The platform doesn't log whole questions or answers, and Step Functions leaves inputs and outputs out | Kept | `logRetentionDays`, 90 days by default |
-| REST and WebSocket API logs. The access logs hold IP addresses, and the REST API's execution logs are set not to record full requests and responses | Kept | `logRetentionDays`, 90 days by default |
-| Bedrock invocation logs, only with `enableInvocationLogging`: **every prompt and answer in full** | Kept | `logRetentionDays`, 90 days by default |
-| X-Ray traces. An error's message can include part of a question or answer | Kept | 30 days |
-| Step Functions history of agent requests and human reviews, with the question and answer | Kept | 90 days after the run ends |
-| Point-in-time recovery copies of the conversations, audit record and cache tables. Deleted items can be restored from them, so repeat any erasures after a restore | Kept | 35 days |
-| Old versions of replaced or deleted files in the knowledge and feedback buckets | Kept | 90 days after the file is replaced or deleted. S3 can take a little longer to remove them |
 | AgentCore logs: the Strands container's and the managed-agent harness's. They're set not to hold questions or answers, but logs from before that setting can | Kept | `logRetentionDays`, 90 days by default |
+| AgentCore Memory events: the session's questions and answers | Deleted | 90 days |
+| Async results of agent and pipeline answers | Kept | 24 hours |
+| Audit records (`<appName>-metrics`): the question and answer of each request, unless `enablePiiScrubbing` removes the personal data it detects first, or stores `[SCRUB_FAILED]` if it can't check the text | Kept | 90 days |
+| Bedrock invocation logs, only with `enableInvocationLogging`: **every prompt and answer in full** | Kept | `logRetentionDays`, 90 days by default |
+| Cached answers (`<appName>-semantic-cache`), shared by everyone who asks the same thing | Kept | `semanticCacheTtlSeconds`, 24 hours by default |
+| Conversation turns and the conversation's title, the start of its first question (`<appName>-conversations`) | Deleted | 7 days after it was last used |
+| Human reviews of the session's answers (`<appName>-hitl-queue`), with the question and answer | Kept | Until deleted by hand |
+| Lambda logs and Step Functions error logs. They can hold user IDs, and error messages can include part of a question or answer. The platform doesn't log whole questions or answers, and Step Functions leaves inputs and outputs out | Kept | `logRetentionDays`, 90 days by default |
+| Memories AgentCore extracted from the session, used only by that use case | Deleted | 90-day expiry. It may start again if AgentCore updates the memory |
+| Old versions of replaced or deleted files in the knowledge and feedback buckets | Kept | 90 days after the file is replaced or deleted. S3 can take a little longer to remove them |
+| Point-in-time recovery copies of the conversations, audit record and cache tables. Deleted items can be restored from them, so repeat any erasures after a restore | Kept | 35 days |
+| REST and WebSocket API logs. The access logs hold IP addresses, and the REST API's execution logs are set not to record full requests and responses | Kept | `logRetentionDays`, 90 days by default |
+| Reviewed answers added to the knowledge base, and their saved copies in the feedback bucket. They hold the reviewer's general question and the approved answer, not the user's question, but the reviewer could have missed a personal detail | Kept | Until removed ([removing every copy](feedback-loop-failures.md#removing-every-copy-of-a-correction)) |
+| Step Functions history of agent requests and human reviews, with the question and answer | Kept | 90 days after the run ends |
+| X-Ray traces. An error's message can include part of a question or answer | Kept | 30 days |
 
 ### Data a use case's tools hold
 

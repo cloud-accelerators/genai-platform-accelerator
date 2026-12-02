@@ -87,12 +87,12 @@ codes once the SDK has given up, and switch to the model named in `FALLBACK_MODE
 
 | Error code | Meaning |
 |---|---|
-| `ThrottlingException` | Account quota or model capacity limit hit |
-| `ModelNotReadyException` | Model is loading / not yet warm |
 | `ModelErrorException` | Model returned an error response |
-| `ServiceUnavailableException` | Bedrock service degradation |
-| `ModelTimeoutException` | Model took too long to respond |
+| `ModelNotReadyException` | Model is loading / not yet warm |
 | `ModelStreamErrorException` | The model failed while streaming its answer (added 30-11-2026) |
+| `ModelTimeoutException` | Model took too long to respond |
+| `ServiceUnavailableException` | Bedrock service degradation |
+| `ThrottlingException` | Account quota or model capacity limit hit |
 
 Before calling the fallback, a random sleep in `[0, 1.0]` seconds is applied (full
 jitter).  This additional spread reduces collision between Lambda instances that all

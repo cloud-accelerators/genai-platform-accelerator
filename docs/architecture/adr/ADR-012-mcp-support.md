@@ -15,10 +15,10 @@ The Accelerator has four runtimes. Only one is a natural fit for MCP:
 
 | Runtime | Tool loop | MCP viability |
 |---|---|---|
-| `simple-rag` | None — single Converse API call | Not applicable — no agent loop |
 | `bedrock-agent` | Bedrock Agent Action Groups | Indirect only — would need a Lambda wrapper per MCP server; no protocol benefit |
-| `strands` | Strands SDK agent loop | **Native** — SDK handles MCP protocol, tools surface identically to Lambda-backed tools |
 | `pipeline` | No loop — sequential step executor | Not applicable — delegates to each step's runtime |
+| `simple-rag` | None — single Converse API call | Not applicable — no agent loop |
+| `strands` | Strands SDK agent loop | **Native** — SDK handles MCP protocol, tools surface identically to Lambda-backed tools |
 
 ## Decision
 

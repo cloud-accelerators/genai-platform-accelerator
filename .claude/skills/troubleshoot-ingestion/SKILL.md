@@ -136,14 +136,14 @@ The document must be uploaded to `documents/{USE_CASE_ID}/` — the prefix deter
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Status=FAILED, errorMessage contains "pypdf" | PDF has no extractable text (scanned) | Textract fallback should handle it — check the ingestion Lambda's role has the Textract permission |
-| Status=FAILED, errorMessage contains "Unsupported file type" | File extension not .pdf/.txt/.md/.docx | Convert or rename the file |
+| Messages in `<appName>-ingestion-dlq` | Same document failed 3 times | Fix the cause from the FAILED record, then re-trigger below |
+| No ingestion record at all | S3 prefix wrong — not under `documents/` | Re-upload to `s3://.../documents/{USE_CASE_ID}/filename` |
+| OpenSearch connection timeout | VPC routing issue | Check Lambda security group has outbound to OpenSearch collection endpoint |
+| Status stuck at PROCESSING | Lambda timeout (>10 min for large PDF) | Check file size — split large PDFs or increase Lambda timeout in CDK |
 | Status=COMPLETE but chunksIndexed=0 | File was empty or all chunks < 50 chars | Check source document content |
 | Status=COMPLETE but queries return no results | Wrong index name | Check use-case registry knowledgeIndexName matches the vector store index |
-| No ingestion record at all | S3 prefix wrong — not under `documents/` | Re-upload to `s3://.../documents/{USE_CASE_ID}/filename` |
-| Status stuck at PROCESSING | Lambda timeout (>10 min for large PDF) | Check file size — split large PDFs or increase Lambda timeout in CDK |
-| OpenSearch connection timeout | VPC routing issue | Check Lambda security group has outbound to OpenSearch collection endpoint |
-| Messages in `<appName>-ingestion-dlq` | Same document failed 3 times | Fix the cause from the FAILED record, then re-trigger below |
+| Status=FAILED, errorMessage contains "pypdf" | PDF has no extractable text (scanned) | Textract fallback should handle it — check the ingestion Lambda's role has the Textract permission |
+| Status=FAILED, errorMessage contains "Unsupported file type" | File extension not .pdf/.txt/.md/.docx | Convert or rename the file |
 
 ## Re-trigger ingestion manually
 

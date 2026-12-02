@@ -51,6 +51,6 @@ Use **AWS CDK in TypeScript**.
 
 | Option | Why not chosen |
 |--------|---------------|
-| Terraform | No native Bedrock Guardrail or AppConfig L1 providers at time of writing |
-| SAM | Too narrow for a full multi-service platform |
 | CDK (Python) | TypeScript provides better IDE support and type inference for CDK constructs |
+| SAM | Too narrow for a full multi-service platform |
+| Terraform | No native Bedrock Guardrail or AppConfig L1 providers at time of writing |

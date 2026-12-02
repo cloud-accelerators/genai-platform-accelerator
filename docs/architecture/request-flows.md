@@ -4,10 +4,10 @@ Two kinds of path, depending on the runtime configured for a use case: `simple-r
 
 | Runtime | Path | Response |
 |---|---|---|
-| `simple-rag` | Sync — runs inline within the Lambda invocation | 200 with answer |
-| `strands` | Async — delegates to Step Functions, which runs the agent in the shared Strands container on AgentCore Runtime, or in its own Lambda | 202 + `requestId`; WebSocket push or client polls |
 | `managed-agent` | Async — the same path as `strands`, with the dispatcher running the agent on the deployment's AgentCore Harness | 202 + `requestId`; WebSocket push or client polls |
 | `pipeline` | Async — delegates to Step Functions; steps run sequentially | 202 + `requestId`; WebSocket push or client polls |
+| `simple-rag` | Sync — runs inline within the Lambda invocation | 200 with answer |
+| `strands` | Async — delegates to Step Functions, which runs the agent in the shared Strands container on AgentCore Runtime, or in its own Lambda | 202 + `requestId`; WebSocket push or client polls |
 
 ---
 
@@ -196,12 +196,12 @@ Both delivery methods are supported simultaneously — the Accelerator decides w
 
 | | WebSocket push | Polling |
 |---|---|---|
-| **How to activate** | Include `"connectionId"` in `POST /query` body | Omit `connectionId` — poll `GET /query/{requestId}` |
 | **Best for** | Interactive UI — user is waiting at a screen | Server-side caller — batch job, cron, backend service |
-| **Latency** | Result delivered instantly on completion | Artificial delay equal to polling interval |
-| **Overhead** | None after connection is open | One Lambda invocation + DDB read per poll tick |
 | **Connection management** | Client must handle WebSocket reconnection | No persistent connection required |
 | **Fallback** | If connection drops, result is still in DDB | Always works |
+| **How to activate** | Include `"connectionId"` in `POST /query` body | Omit `connectionId` — poll `GET /query/{requestId}` |
+| **Latency** | Result delivered instantly on completion | Artificial delay equal to polling interval |
+| **Overhead** | None after connection is open | One Lambda invocation + DDB read per poll tick |
 
 **Use WebSocket push** when a user is sitting at a screen waiting for an answer. Open a WebSocket connection before (or immediately after) submitting the query, pass the `connectionId` in the request body, and the result arrives the instant `async-postprocessor` finishes — no polling overhead, no artificial delay.
 

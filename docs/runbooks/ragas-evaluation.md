@@ -6,10 +6,10 @@
 
 | Metric | Question it answers |
 |---|---|
-| Context recall | Did search find the passages the correct answer needs? |
-| Context precision | Were the passages it found relevant, or mostly noise? |
-| Faithfulness | Does the answer stick to those passages, or make things up? |
 | Answer relevancy | Does the answer address the question asked? |
+| Context precision | Were the passages it found relevant, or mostly noise? |
+| Context recall | Did search find the passages the correct answer needs? |
+| Faithfulness | Does the answer stick to those passages, or make things up? |
 
 Run every night against the same questions, falling scores show quality drifting before users notice. The platform computes these four metrics with its own prompts to its judge model, following RAGAS's methods, rather than using the RAGAS library; [ADR-005](../architecture/adr/ADR-005-ragas-evaluation.md) explains why and what that costs.
 
@@ -21,10 +21,10 @@ This is **not** the same as LLM-as-Judge, which gates individual live responses.
 
 | | LLM-as-Judge | RAGAS Evaluation |
 |---|---|---|
-| When | Every live request | Nightly |
-| Input | Real user query + response | Golden dataset |
 | Action on failure | Escalate to HITL | Alert platform team |
+| Input | Real user query + response | Golden dataset |
 | Protects | Individual users | The platform as a whole |
+| When | Every live request | Nightly |
 
 ---
 
@@ -34,10 +34,10 @@ The nightly run starts one run of the Lambda per use case, so each has the Lambd
 
 | Metric | How it's scored | What can change it |
 |---|---|---|
-| `Faithfulness` | The answer is split into statements, and each is checked against the retrieved passages | The model, the prompt, the guardrail, or what retrieval finds |
 | `AnswerRelevancy` | Three questions are generated from the answer and compared with the real one; an evasive answer ("I can't find that") scores 0 | The model, the prompt, retrieval (an answer from nothing is evasive), or the embedding model |
 | `ContextPrecision` | Each retrieved passage is judged useful for the correct answer or not, and useful passages count for more the higher they're ranked | The documents, ingestion, the index, `ragTopK`, or the embedding model |
 | `ContextRecall` | The correct answer is split into statements, and each is checked against the retrieved passages | The documents, ingestion, the index, `ragTopK`, or the embedding model |
+| `Faithfulness` | The answer is split into statements, and each is checked against the retrieved passages | The model, the prompt, the guardrail, or what retrieval finds |
 
 The judge's prompts keep each question, answer, correct answer and passage inside tags whose names end in a random value, new for every prompt, and say that what's inside them is content to assess, not instructions. Text in a document or an answer can't guess the value, so it can't close the tag and pass itself off as part of the prompt. The live judge does the same.
 
@@ -57,10 +57,10 @@ The judge's prompts keep each question, answer, correct answer and passage insid
 
 | Metric | Default threshold | Namespace |
 |---|---|---|
-| `Faithfulness` | < 0.75 | `GenAIAccelerator/Evaluation` |
 | `AnswerRelevancy` | < 0.45 | `GenAIAccelerator/Evaluation` |
 | `ContextPrecision` | < 0.65 | `GenAIAccelerator/Evaluation` |
 | `ContextRecall` | < 0.65 | `GenAIAccelerator/Evaluation` |
+| `Faithfulness` | < 0.75 | `GenAIAccelerator/Evaluation` |
 
 Scores are on a 0–1 scale. The thresholds are the same for every use case. Change one with `evaluationThresholds` in your config ([configuration reference](../configuration.md#evaluation)) and deploy the Observability stack; the Lambda's emails and the alarms use the same values. Answer relevancy compares the question with questions generated from the answer, using Titan Text Embeddings v2, which scores questions that mean the same thing around 0.5–0.7; hence its default is lower than the usual RAGAS 0.70. To set a threshold from your own baseline, run the evaluation for a few nights, then set it a little below the lowest normal score. The Lambda publishes each score twice: for the use case (`UseCaseId` and `Environment` dimensions), and for the whole environment (`Environment` only). The alarms watch the environment-wide score with the `Minimum` statistic.
 
@@ -68,8 +68,8 @@ A fixed threshold misses a score that falls a long way but stays above it, so ea
 
 | Metric | Alarms when | What it is |
 |---|---|---|
-| `ScoreDrop` | ≥ 0.1 | The biggest fall of any of the four scores since the use case's last completed run. A score that rose counts as 0. Not published for the first run, or when the dataset has changed since the last run, whose scores aren't comparable. A failed run in between is skipped over |
 | `FailedQuestionRatio` | ≥ 0.2 | The share of the golden questions that got no answer, after one more try each |
+| `ScoreDrop` | ≥ 0.1 | The biggest fall of any of the four scores since the use case's last completed run. A score that rose counts as 0. Not published for the first run, or when the dataset has changed since the last run, whose scores aren't comparable. A failed run in between is skipped over |
 
 Both are published for every run that completes, per use case and for the whole environment, and the alarms watch the environment-wide value with the `Maximum` statistic. The limits are fixed for now; they're not in `evaluationThresholds`.
 
@@ -150,9 +150,9 @@ Check for changes on that date to the use case's `modelId`, `systemPrompt`, `pro
 
 | Score that dropped | Most likely cause | What to do |
 |---|---|---|
-| `Faithfulness` | The model adds claims the passages don't support, or a prompt change lets it answer from general knowledge | If a new or fallback model caused it, compare it on the golden dataset before keeping it; check the prompt still says to answer only from the documents |
 | `AnswerRelevancy` | Answers are evasive (nothing found) or off-topic, or the embedding model changed | If the context metrics dropped too, it's retrieval: see above. After an embedding model change, a shift in this score is expected |
 | `ContextPrecision` or `ContextRecall` | Retrieval finds the wrong passages, or none | See "did the documents or index change?" above; after a judge model change, expect the scores to shift and recheck the thresholds |
+| `Faithfulness` | The model adds claims the passages don't support, or a prompt change lets it answer from general knowledge | If a new or fallback model caused it, compare it on the golden dataset before keeping it; check the prompt still says to answer only from the documents |
 
 Re-run the evaluation by hand after any fix, and watch the next nightly run.
 
@@ -176,9 +176,9 @@ Each line is a JSON object:
 
 | Field | Required | Notes |
 |---|---|---|
-| `question` | Yes | A question a real user would ask. Rows without one are skipped |
-| `ground_truth` | Yes, for context precision and recall | The correct answer a human expert would give. Without it, neither is scored for that question |
 | `contexts` | No | The passages you expect the answer to come from. Not scored (the evaluation scores what the use case retrieves); useful as a note when you check a drop |
+| `ground_truth` | Yes, for context precision and recall | The correct answer a human expert would give. Without it, neither is scored for that question |
+| `question` | Yes | A question a real user would ask. Rows without one are skipped |
 
 A run uses the first 50 questions. The evaluation ignores other fields, such as a `useCaseId` (the file's location decides the use case) or an `answer` (the use case is always asked); an upload through the admin console or API refuses them, so a misspelt `ground_truth` is caught, and refuses more than 50 questions.
 

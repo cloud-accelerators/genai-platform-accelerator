@@ -97,10 +97,10 @@ Routing applies only to runtimes that invoke Bedrock through `invoke_model` / `i
 
 | Runtime | Routing supported? | Notes |
 |---|---|---|
-| `simple-rag` | ✅ Yes | Fully supported — `modelUsed` is propagated to the audit log |
-| `pipeline` | ✅ Yes | Each pipeline step is a `simple-rag` invocation; orchestrator audit log records the resolved model |
-| `strands` | ✗ Not applicable | The Strands SDK drives its own Bedrock invocations inside the AgentCore container; `invoke_model` is not in the call path |
 | `managed-agent` | ✗ Not applicable | The AgentCore Harness runs its own agent loop and model calls ([ADR-024](ADR-024-managed-agent-runtime.md)) |
+| `pipeline` | ✅ Yes | Each pipeline step is a `simple-rag` invocation; orchestrator audit log records the resolved model |
+| `simple-rag` | ✅ Yes | Fully supported — `modelUsed` is propagated to the audit log |
+| `strands` | ✗ Not applicable | The Strands SDK drives its own Bedrock invocations inside the AgentCore container; `invoke_model` is not in the call path |
 
 The `bedrock-agent` runtime that was in this table was removed ([ADR-020](ADR-020-bedrock-agent-runtime-legacy.md)).
 
@@ -153,11 +153,11 @@ Either kind may also set `fallbackModelId` (see below).
 
 | Problem | Caught by |
 |---|---|
-| More than three routers, a duplicate or invalid name, both or neither of the model pair and `arn`, a missing or repeated model, models of different families, `responseQualityDifference` not 0–100 in steps of 5, an `arn` that isn't a prompt router in the account and Region, a router as `fallbackModelId` | Synth fails |
 | A model not on the Accelerator's list of models known to support routing, or a Region or partition without prompt routing | Synth warns (AWS's list changes faster than the code) |
 | A pair AWS doesn't support for routing, or a model not offered in the Region | Deploy fails when the router is created |
-| An `arn` router that doesn't exist | Saving a use case on it, and the daily model check |
 | A router model turning Legacy or nearing end of life | The daily model check |
+| An `arn` router that doesn't exist | Saving a use case on it, and the daily model check |
+| More than three routers, a duplicate or invalid name, both or neither of the model pair and `arn`, a missing or repeated model, models of different families, `responseQualityDifference` not 0–100 in steps of 5, an `arn` that isn't a prompt router in the account and Region, a router as `fallbackModelId` | Synth fails |
 
 **Observability.** `PromptRoutingResolved` counts every routed call, so it says little. A metric with the router and the model that answered as dimensions shows the split between the two models, with a dashboard widget.
 

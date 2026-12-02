@@ -49,10 +49,10 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 
 | Who | What it gives you | Start with |
 |---|---|---|
-| Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then [route A in Getting started](#route-a-everything-in-a-dev-account) |
-| Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/README.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |
 | Architects and security reviewers | The design decisions and their trade-offs, the security controls, and what your Landing Zone must provide | [Architecture](docs/architecture/README.md), [Security](docs/security.md), the [ADRs](docs/architecture/adr/README.md) |
 | Engineers learning GenAI on AWS | Real patterns, end to end: retrieval-augmented answers, agents on AgentCore, guardrails, evaluation and human review, deployable to a dev account | [Route A in Getting started](#route-a-everything-in-a-dev-account), then [Architecture](docs/architecture/README.md) |
+| Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then [route A in Getting started](#route-a-everything-in-a-dev-account) |
+| Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/README.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |
 
 ### Models
 
@@ -128,16 +128,16 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 | Field | What to put |
 |---|---|
-| `region` | *(optional, default: the Region from your AWS setup — `AWS_REGION` or `aws configure`)* The AWS Region to deploy to; set it to pin this config to one Region. Check the Bedrock models you'll use are available there |
-| `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
-| `deploymentType` | Change `"prod"` to `"dev"` for a dev account ([route A](#route-a-everything-in-a-dev-account)). Anything else keeps `"prod"`, with its stricter rules, including a test environment that mirrors production. The environment's name doesn't matter ([infrastructure](docs/configuration.md#infrastructure)) |
-| `serviceNetwork` | `"public"` (the default) for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed. `"vpc"` runs them in your VPC's private subnets: set it for the private network modes, OpenSearch Serverless, or where policy keeps service traffic in your VPC ([service network](docs/configuration.md#service-network)) |
-| `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only (remove the leading `_` from each): your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](docs/configuration.md#infrastructure)) |
-| `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
-| `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
 | `alarmEmailAddress` | Where platform alerts go |
+| `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
+| `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
+| `deploymentType` | Change `"prod"` to `"dev"` for a dev account ([route A](#route-a-everything-in-a-dev-account)). Anything else keeps `"prod"`, with its stricter rules, including a test environment that mirrors production. The environment's name doesn't matter ([infrastructure](docs/configuration.md#infrastructure)) |
 | `hitlNotificationEmail` | Where human review requests go |
 | `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
+| `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
+| `region` | *(optional, default: the Region from your AWS setup — `AWS_REGION` or `aws configure`)* The AWS Region to deploy to; set it to pin this config to one Region. Check the Bedrock models you'll use are available there |
+| `serviceNetwork` | `"public"` (the default) for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed. `"vpc"` runs them in your VPC's private subnets: set it for the private network modes, OpenSearch Serverless, or where policy keeps service traffic in your VPC ([service network](docs/configuration.md#service-network)) |
+| `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only (remove the leading `_` from each): your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](docs/configuration.md#infrastructure)) |
 
 `env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). The example tools' two fields, `agentcoreGatewayId` and `mcpServers`, come later, from the ExampleTools stack's outputs ([route A](#route-a-everything-in-a-dev-account), or step 9). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
 

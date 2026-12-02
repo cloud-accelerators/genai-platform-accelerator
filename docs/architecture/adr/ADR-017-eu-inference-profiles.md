@@ -27,9 +27,9 @@ The Accelerator is aimed at enterprise deployments on an existing Landing Zone, 
 | Config field | Default |
 |---|---|
 | `bedrockModelId` | `eu.anthropic.claude-sonnet-4-6` |
-| `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` |
-| `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` |
 | `embeddingModelId` | `amazon.titan-embed-text-v2:0` (unchanged — callable in-Region) |
+| `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` |
+| `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` |
 
 The same profile IDs are used for the hard-coded fallbacks in handlers and CDK constructs, so a missing environment variable can't reintroduce a retired model.
 

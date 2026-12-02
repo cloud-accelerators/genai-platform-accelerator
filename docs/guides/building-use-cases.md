@@ -8,9 +8,9 @@ This guide covers everything from choosing the right runtime to building, deploy
 
 | Approach | When to use |
 |---|---|
+| **Admin console** (the HITL and Admin Portal, the example app in `src/frontend/hitl-review`: Use cases tab) | Trying settings by hand: a form with every setting, the deployment's defaults shown, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
 | **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases |
 | **REST API** (`POST /registry`) | Quick iteration, runtime updates, registering agents built outside CDK |
-| **Admin console** (the HITL and Admin Portal, the example app in `src/frontend/hitl-review`: Use cases tab) | Trying settings by hand: a form with every setting, the deployment's defaults shown, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
 
 All three write to the same DynamoDB registry table and are interchangeable. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist. Every field a use case can have is listed in the [API reference](../api-reference.md#use-case-registry).
 
@@ -73,9 +73,9 @@ What an index is depends on the use case's [vector store backend](../configurati
 
 | Backend | What the index is | How it's created |
 |---|---|---|
-| `s3vectors` | An index in the deployment's S3 Vectors bucket | On the first document, sized to `embeddingModelId` |
-| `opensearch` | An index in the deployment's OpenSearch Serverless collection | On the first document, with a kNN mapping sized to `embeddingModelId` |
 | `bedrock-kb` | A label, not a separate index. Every use case shares one Knowledge Base, and each document's `.metadata.json` file records its `indexName` | Ingestion writes the metadata file; searches filter on it |
+| `opensearch` | An index in the deployment's OpenSearch Serverless collection | On the first document, with a kNN mapping sized to `embeddingModelId` |
+| `s3vectors` | An index in the deployment's S3 Vectors bucket | On the first document, sized to `embeddingModelId` |
 
 Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. Every valid `useCaseId` is also a valid index name, except `default` and `accelerator-knowledge`. **The default index, `accelerator-knowledge`, is reserved** for the built-in `default` use case ([`enableDefaultUseCase`](../configuration.md#roles-and-access)) and files uploaded outside a use case's folder, so the registry refuses any use case that would use it.
 
@@ -135,14 +135,14 @@ The ingestion Lambda triggers automatically on upload — it chunks, embeds (Tit
 
 | Type | OpenSearch Serverless or S3 Vectors | Bedrock Knowledge Base |
 |---|---|---|
-| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF | Read |
-| Word (`.docx`) | Its paragraphs | Read |
-| Older Word (`.doc`) | Not read: save it as `.docx` | Read |
-| HTML (`.html`) | The page's readable text, without its scripts and styles | Read |
-| HTML (`.htm`) | As `.html` | Not read: rename it `.html` |
 | CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas | Read |
 | Excel (`.xls`, `.xlsx`) | Not read: save the sheet as CSV | Read |
+| HTML (`.htm`) | As `.html` | Not read: rename it `.html` |
+| HTML (`.html`) | The page's readable text, without its scripts and styles | Read |
+| Older Word (`.doc`) | Not read: save it as `.docx` | Read |
+| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF | Read |
 | Text and Markdown (`.txt`, `.md`) | As UTF-8 text | Read |
+| Word (`.docx`) | Its paragraphs | Read |
 
 The admin console's **Upload** offers only the types the use case's vector store reads, and the documents API refuses any other, as it does a file over 50 MB. A file of another type copied straight to the bucket fails to ingest, with `Unsupported file type`. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. For the `bedrock-kb` backend, ingestion starts a Knowledge Base sync instead of indexing the file itself. Check ingestion status in the `<appName>-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
 
@@ -162,8 +162,8 @@ Do not speculate, infer, or use general knowledge — only what is in the provid
 
 | Approach | When to use |
 |---|---|
-| Inline `systemPrompt` in registry | Simple prompts, getting started, no versioning needed |
 | Bedrock Prompt Management (`promptId`) | Production use cases — versioned, variable substitution, update without code deploy |
+| Inline `systemPrompt` in registry | Simple prompts, getting started, no versioning needed |
 
 **4. Register the use case**
 
@@ -366,9 +366,9 @@ The judge, human review and cache props are the same as on the other constructs 
 
 | Prop | Type | Description |
 |---|---|---|
+| `description` | string | Injected as `Your task for this step:` |
 | `stepId` | string | Unique step identifier (shown in context headers to later steps) |
 | `useCaseId` | string | Must be an already-registered non-pipeline use case |
-| `description` | string | Injected as `Your task for this step:` |
 
 ### REST API registration
 
@@ -432,14 +432,14 @@ Key props:
 
 | Prop | Type | Description |
 |---|---|---|
-| `useCaseId` | string | The use case's ID, such as `policy-assistant`: lowercase letters, numbers and hyphens ([naming](#use-case-naming-and-identity)). Can't be changed |
+| `enableStreaming` | boolean | [Stream answers](#streaming-tokens-simple-rag) over the WebSocket as they're written. Off by default, and has no effect while the judge and human review are both on |
 | `knowledgeIndexName` | string | The use case's [knowledge index](#knowledge-indexes). Defaults to `useCaseId` |
-| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
-| `systemPrompt` | string | Inline prompt — use for dev/test |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
 | `ragTopK` | number | Passages each search returns, 1–50. If it's left out, the construct saves 5, so the use case doesn't follow the deployment's value ([changing these values](../configuration.md#changing-answer-settings)) |
-| `enableStreaming` | boolean | [Stream answers](#streaming-tokens-simple-rag) over the WebSocket as they're written. Off by default, and has no effect while the judge and human review are both on |
 | `seedDocumentsPath` | string | Local directory, relative to `src/infra`, whose files are uploaded to the use case's folder, `documents/<useCaseId>/`, at deploy time. Other files in the folder are never deleted, deleting the stack leaves the documents in place, and a later deploy uploads a file again only when it has changed. For a `strands` or `managed-agent` use case, or to upload only some of a directory's files, use the `SeedDocuments` construct, as the UseCases stack does for its sample documents |
+| `systemPrompt` | string | Inline prompt — use for dev/test |
+| `useCaseId` | string | The use case's ID, such as `policy-assistant`: lowercase letters, numbers and hyphens ([naming](#use-case-naming-and-identity)). Can't be changed |
+| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
 
 The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props). So are `suggestedQuestions`, up to 4 example questions a chat app offers, and `userFacing`, `false` to keep a use case people don't ask directly, such as a pipeline step, out of chat apps' lists.
 
@@ -506,12 +506,12 @@ All three constructs take the same props for the judge, human review and the sem
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `enableLlmJudge` | boolean | `true` | Have the judge score each answer. Turn it off for agents that use more than their knowledge base ([which settings to use](#which-settings-to-use)) |
-| `judgeGroundingMode` | `"grounded"` \| `"coherence"` | `"grounded"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers |
-| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–6: an answer scored below it goes to human review; 6 sends every answer |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the confidence threshold to human review ([when an answer goes to human review](#when-an-answer-goes-to-human-review)) |
-| `judgePromptId`, `judgePromptVersion` | string | — | A [custom judge prompt](#per-use-case-judge-prompts) in Bedrock Prompt Management |
+| `enableLlmJudge` | boolean | `true` | Have the judge score each answer. Turn it off for agents that use more than their knowledge base ([which settings to use](#which-settings-to-use)) |
 | `enableSemanticCache` | boolean | `true`; `false` on `StrandsUseCase` | Answer repeat questions from the [semantic cache](../configuration.md#semantic-cache). An agent's answer that used any tool other than document search, or shaped by the user's long-term memories, is never cached. Turn it off when answers depend on live data the agent gets without a tool |
+| `judgeConfidenceThreshold` | number | `3` | The [confidence threshold](#confidence-thresholds), 1–6: an answer scored below it goes to human review; 6 sends every answer |
+| `judgeGroundingMode` | `"grounded"` \| `"coherence"` | `"grounded"` | The [grounding mode](#grounding-modes): how strictly the judge checks answers |
+| `judgePromptId`, `judgePromptVersion` | string | — | A [custom judge prompt](#per-use-case-judge-prompts) in Bedrock Prompt Management |
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case ([configuration](../configuration.md#quality-and-hitl)).
 
@@ -647,13 +647,13 @@ The judge is a second AI model that scores each answer from 1 to 5 before it's d
 
 | Use case | Judge (`enableLlmJudge`) | Grounding mode (`judgeGroundingMode`) | Confidence threshold (`judgeConfidenceThreshold`) | Why |
 |---|---|---|---|---|
+| `pipeline` whose steps all answer from documents | On | `grounded`, or `coherence` if the last step rewrites the answer | 3–4 | The answer is checked against every step's documents, with the pipeline's own settings |
+| `pipeline` with an agent step that uses more than its knowledge base | Off | — | — | As for that agent on its own, and the judge never sees a middle step's answer. As there, `coherence` is the alternative |
 | `simple-rag` answering from documents (e.g. HR, policy) | On | `grounded` | 4 | Every claim can be checked against the documents retrieval found |
 | `simple-rag` in a regulated area (e.g. legal, compliance) | On | `grounded` | 5 | Only fully supported answers reach the user; the rest go to human review |
 | `simple-rag` that also draws on the model's own knowledge (e.g. general Q&A) | On | `coherence` | 3 | Not every claim can come from documents, so the judge checks the answer is relevant and consistent |
-| `strands` agent whose only source is its knowledge base search | On | `grounded` | 3 | Its search results reach the judge, so its answers can be checked |
 | `strands` agent that uses other tools, live data or the model's own knowledge | Off | — | — | In `grounded` mode, facts from its other tools never reach the judge, so a correct answer is scored as unsupported and sent to human review, and any action the agent took has already happened before the judge reads the answer. To keep a check that its answers are relevant and consistent, turn the judge on with `coherence` instead |
-| `pipeline` whose steps all answer from documents | On | `grounded`, or `coherence` if the last step rewrites the answer | 3–4 | The answer is checked against every step's documents, with the pipeline's own settings |
-| `pipeline` with an agent step that uses more than its knowledge base | Off | — | — | As for that agent on its own, and the judge never sees a middle step's answer. As there, `coherence` is the alternative |
+| `strands` agent whose only source is its knowledge base search | On | `grounded` | 3 | Its search results reach the judge, so its answers can be checked |
 
 Whether an agent does the right thing belongs in the agent's own design and testing, including approval steps in its framework if it changes other systems. How a pipeline is judged is covered in [building a `pipeline` use case](#building-a-pipeline-use-case). The sections below explain each setting.
 
@@ -684,8 +684,8 @@ The grounding mode (`judgeGroundingMode`) decides how strictly the judge checks 
 
 | Grounding mode | What the judge checks | Use when |
 |---|---|---|
-| `grounded` (default) | Every claim must be in the documents retrieval found, and the answer must address the question. An answer with no documents behind it, such as one from an agent that never searched, scores 1 and goes to human review | Answers must come from documents only |
 | `coherence` | The answer is relevant, consistent and free of obvious errors. Claims aren't checked against documents | The use case is meant to draw on the model's own knowledge (e.g. a coding assistant, general Q&A) |
+| `grounded` (default) | Every claim must be in the documents retrieval found, and the answer must address the question. An answer with no documents behind it, such as one from an agent that never searched, scores 1 and goes to human review | Answers must come from documents only |
 
 The grounding mode decides *whether* answers must come from documents. *Which* documents the judge checks them against is the deployment-wide `judgeGroundingSource` ([Judge grounding source](../configuration.md#judge-grounding-source)): by default the documents retrieval found, or an independent Knowledge Base search, which always uses `grounded`.
 
@@ -728,8 +728,8 @@ The user is then told an expert will review the answer, instead of getting it. T
 
 | Setting | Per use case | For the whole deployment |
 |---|---|---|
-| `judgeConfidenceThreshold` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `judgeConfidenceThreshold` in `env.<env>.json`, applied on the next deploy: the default for use cases that don't set their own |
 | `enableHitlEscalation` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `enableHitlEscalation` in `env.<env>.json`, or in AppConfig to change it straight away. It's a master switch: off turns human review off for every use case. Set it to `false` in `env.<env>.json` for a deployment where nobody reviews answers ([why](../configuration.md#quality-and-hitl)) |
+| `judgeConfidenceThreshold` | When registering it, with `PUT /registry/{useCaseId}`, or on its CDK construct | `judgeConfidenceThreshold` in `env.<env>.json`, applied on the next deploy: the default for use cases that don't set their own |
 
 ### Per-use-case judge prompts
 
@@ -751,8 +751,8 @@ A custom judge prompt must return the same JSON as the default ones: `reasoning`
 
 | Approach | Best for |
 |---|---|
-| Inline `systemPrompt` | Getting started, simple prompts, no versioning needed |
 | Bedrock Prompt Management (`promptId` + `promptVersion`) | Production — versioned, testable, updateable without any code or infrastructure change |
+| Inline `systemPrompt` | Getting started, simple prompts, no versioning needed |
 
 ### CDK-managed prompts
 
@@ -794,10 +794,10 @@ const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
 | Variable | Value |
 |---|---|
 | `{{date}}` | Today's date (YYYY-MM-DD UTC) |
-| `{{userName}}` | Authenticated user's sub / IAM principal ID |
-| `{{useCaseId}}` | Use case ID (e.g. `policy-assistant`) |
-| `{{sessionId}}` | Conversation session ID |
 | `{{language}}` | BCP-47 language code detected by Comprehend |
+| `{{sessionId}}` | Conversation session ID |
+| `{{useCaseId}}` | Use case ID (e.g. `policy-assistant`) |
+| `{{userName}}` | Authenticated user's sub / IAM principal ID |
 
 ### Testing a prompt version before promoting
 
@@ -819,8 +819,8 @@ The `CostEnforcer` checks three budget tiers on every request before any model i
 | Budget | Config key | Scope | Default |
 |---|---|---|---|
 | Global | `globalDailyTokenBudget` | All users, all use cases combined | 5,000,000 |
-| Per-user | `perUserDailyTokenBudget` | One user across all use cases | 100,000 |
 | Per-use-case | `dailyTokenBudget` (registry field) | All users for one use case | None |
+| Per-user | `perUserDailyTokenBudget` | One user across all use cases | 100,000 |
 
 All three budgets reset at UTC midnight.
 
@@ -856,8 +856,8 @@ Budget counters live in the `<appName>-cost-budgets` DynamoDB table, keyed by sc
 | Budget key | Scope |
 |---|---|
 | `global:{date}` | Platform-wide daily total |
-| `user:{userId}:{date}` | Per-user daily total |
 | `usecase:{useCaseId}:{date}` | Per-use-case daily total |
+| `user:{userId}:{date}` | Per-user daily total |
 
 See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) for investigation and remediation steps when users hit 429 errors.
 
@@ -867,15 +867,15 @@ See the [Cost Budget Exhaustion runbook](../runbooks/cost-budget-exhaustion.md) 
 
 | What changed | How to update | Requires redeploy? |
 |---|---|---|
-| System prompt text | Bump `promptVersion` in Bedrock Prompt Management, update registry via `PUT` | No |
+| Add / remove a pipeline step | `PUT /registry/{useCaseId}` with updated `pipeline` array | No |
+| Any setting | The admin console's Use cases tab, or `PUT /registry/{useCaseId}` with only the fields to change; a field set to `null` goes back to the deployment's value. For a use case defined in CDK, a later deploy that changes its record replaces these changes | No |
+| Confidence threshold | `PUT /registry/{useCaseId}` with new `judgeConfidenceThreshold` | No |
 | Judge prompt | Bump version in Bedrock Prompt Management, update `judgePromptVersion` in registry | No |
 | Knowledge base documents | Upload new or changed docs to S3, or delete old ones — ingestion is automatic | No |
-| Confidence threshold | `PUT /registry/{useCaseId}` with new `judgeConfidenceThreshold` | No |
-| Any setting | The admin console's Use cases tab, or `PUT /registry/{useCaseId}` with only the fields to change; a field set to `null` goes back to the deployment's value. For a use case defined in CDK, a later deploy that changes its record replaces these changes | No |
 | New Lambda runtime code (Strands) | Deploy new Lambda version, update alias, update `strandsAgentFunctionName` in registry | Lambda only (not CDK stacks) |
 | New runtime type | Requires CDK changes | Yes |
-| Add / remove a pipeline step | `PUT /registry/{useCaseId}` with updated `pipeline` array | No |
 | Switch a `simple-rag` use case to Intelligent Prompt Routing | `PUT /registry/{useCaseId}` with `modelId` set to `prompt-router:<name>`, or the admin console. The router must be in `promptRouters` first. See [Intelligent Prompt Routing](intelligent-prompt-routing.md) | Only to define a new router (`promptRouters`) |
+| System prompt text | Bump `promptVersion` in Bedrock Prompt Management, update registry via `PUT` | No |
 
 ## Removing a use case
 

@@ -24,16 +24,16 @@ Bedrock models and enterprise users.
 
 | Layer | Technology |
 |---|---|
+| Agent identity | Amazon Bedrock AgentCore Identity (WorkloadIdentity) |
+| Agent runtime | Amazon Bedrock AgentCore Runtime (Strands agents) |
+| Auth | Amazon Cognito + AWS WAF |
+| Cache | DynamoDB (embedding cosine similarity) |
 | Infrastructure | AWS CDK v2 (TypeScript) — 5 stacks, plus three optional example stacks (use cases, an example AgentCore Gateway, and the example frontends' Cognito app client) |
 | Lambda runtime | Python 3.12 + AWS Lambda Powertools |
-| Agent runtime | Amazon Bedrock AgentCore Runtime (Strands agents) |
-| Long-term memory | Amazon Bedrock AgentCore Memory |
-| Agent identity | Amazon Bedrock AgentCore Identity (WorkloadIdentity) |
 | LLM | Amazon Bedrock (Converse API — model-agnostic) |
-| Vector store | S3 Vectors (default) or OpenSearch Serverless, or Amazon Bedrock Knowledge Bases (`vectorStoreBackend`) |
-| Cache | DynamoDB (embedding cosine similarity) |
-| Auth | Amazon Cognito + AWS WAF |
+| Long-term memory | Amazon Bedrock AgentCore Memory |
 | Observability | CloudWatch EMF + X-Ray |
+| Vector store | S3 Vectors (default) or OpenSearch Serverless, or Amazon Bedrock Knowledge Bases (`vectorStoreBackend`) |
 
 ## Directory map
 
@@ -197,31 +197,31 @@ Key values:
 
 | Key | What it controls |
 |---|---|
+| `allowedModelIds` | Models use cases may choose (registry refuses others; unset = any); `resolve_models()` in utils falls back to the default models for one no longer allowed |
+| `bedrockModelId` | Primary LLM for inference |
 | `deploymentType` | `dev` or `prod` rules (missing = `prod`; anything else fails synth); never decide this from the environment name, use `isProduction(config)` |
 | `enableWafThreatRules` | WAF known bad inputs and IP reputation rule groups: optional in dev, required in production |
-| `logRetentionDays` | Days every log group keeps its logs (default: 90); shortening it deletes older logs |
-| `bedrockModelId` | Primary LLM for inference |
-| `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku); fallback `judgeFallbackModelId` (default: `bedrockModelId`) |
-| `similarityThreshold` | Cache hit threshold 0–1 (default: 0.92) |
-| `judgeConfidenceThreshold` | Min score 1–6 before HITL (default: 3; 6 sends every answer to review) |
 | `fallbackModelId` | Retried on a failed call; called first while `bedrockModelId` keeps failing |
-| `modelFailoverThreshold` | Failures of a model in 15 minutes before its fallback is called first |
-| `allowedModelIds` | Models use cases may choose (registry refuses others; unset = any); `resolve_models()` in utils falls back to the default models for one no longer allowed |
-| `promptRouters` | Up to 3 named Intelligent Prompt Routing routers (Foundation creates them, or `arn`); a `simple-rag` use case chooses one as `modelId: "prompt-router:<name>"`, resolved to the ARN at runtime from SSM (`prompt_routers()` in utils), never a deployment, fallback or judge model (ADR-016) |
 | `guardrail` | Topic deny, PII handling, competitor blocking |
+| `judgeConfidenceThreshold` | Min score 1–6 before HITL (default: 3; 6 sends every answer to review) |
+| `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku); fallback `judgeFallbackModelId` (default: `bedrockModelId`) |
+| `logRetentionDays` | Days every log group keeps its logs (default: 90); shortening it deletes older logs |
+| `modelFailoverThreshold` | Failures of a model in 15 minutes before its fallback is called first |
+| `promptRouters` | Up to 3 named Intelligent Prompt Routing routers (Foundation creates them, or `arn`); a `simple-rag` use case chooses one as `modelId: "prompt-router:<name>"`, resolved to the ARN at runtime from SSM (`prompt_routers()` in utils), never a deployment, fallback or judge model (ADR-016) |
+| `similarityThreshold` | Cache hit threshold 0–1 (default: 0.92) |
 
 ## DynamoDB tables
 
 | Table | Purpose | Key |
 |---|---|---|
-| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query); `byNamespace` index (use case, then expiry) with only what a lookup compares |
-| `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
-| `<appName>-hitl-queue` | Pending human reviews | `reviewId` |
-| `<appName>-use-case-registry` | Registered use cases + runtime config; also a deletion record per use case deleted for good (`deletion#{useCaseId}#{startedAt}`) | `useCaseId` |
+| `<appName>-async-results` | Async agent execution results (TTL 24h) | `requestId` |
 | `<appName>-conversations` | Conversations: one session each, its owner's record at `turnIndex` -1, then its turns; `byUser` index lists a caller's | `sessionId` + `turnIndex` |
 | `<appName>-cost-budgets` | Daily token usage counters; also model failure counters in 5-minute slots (`model-failure:{modelId}:{slot}`) for the circuit | `budgetKey` (date- or slot-scoped) |
+| `<appName>-hitl-queue` | Pending human reviews | `reviewId` |
 | `<appName>-ingestion` | Document ingestion status | `documentId` |
-| `<appName>-async-results` | Async agent execution results (TTL 24h) | `requestId` |
+| `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
+| `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query); `byNamespace` index (use case, then expiry) with only what a lookup compares |
+| `<appName>-use-case-registry` | Registered use cases + runtime config; also a deletion record per use case deleted for good (`deletion#{useCaseId}#{startedAt}`) | `useCaseId` |
 | `<appName>-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |
 
 ## Adding a new Lambda

@@ -14,8 +14,8 @@ A prompt router is only ever the model of an individual `simple-rag` use case, w
 
 | Where | Prompt router allowed? | Why |
 |---|---|---|
-| A `simple-rag` use case's `modelId` | ✅ Yes, as `prompt-router:<name>` | Its answers go through `invoke_model`, which records the model Bedrock actually used |
 | A `pipeline` use case's `simple-rag` step | ✅ Yes, set on that step's use case | Each step is a `simple-rag` call |
+| A `simple-rag` use case's `modelId` | ✅ Yes, as `prompt-router:<name>` | Its answers go through `invoke_model`, which records the model Bedrock actually used |
 | A `strands` or `managed-agent` use case's `modelId` | ✗ No | The agent makes its own model calls and doesn't go through the router |
 | `bedrockModelId` (the deployment's model) | ✗ No | It's also the model of every use case that ignores routers (`strands`, `managed-agent`), and of evaluation. A router there would also move every use case without its own model onto the router's models |
 | `fallbackModelId`, per use case, per router or the deployment's | ✗ No | The fallback is there for when the router fails, so it must skip routing: a plain model or inference profile ID |
@@ -182,8 +182,8 @@ Each such answer logs `use_case_prompt_router_unavailable`, with the reason and 
 | Where | What it shows |
 |---|---|
 | The `<appName>-use-case-model-not-allowed` alarm | Emails the alert topic the first day a use case is answered with another model than its own ([Alarms and metrics](alarms-and-metrics.md)) |
-| The daily model check's email | Every day while there are any: each use case, its router and why it can't be used |
 | The admin console | The use case list flags it, and the use case's form says the router can't be used and which model answers instead |
+| The daily model check's email | Every day while there are any: each use case, its router and why it can't be used |
 
 To fix it, choose a configured router or a plain model for the use case, or put the router back in `promptRouters` (or AppConfig's `allowedModelIds`) and deploy.
 
@@ -193,12 +193,12 @@ To fix it, choose a configured router or a plain model for the use case, or put 
 
 | Problem | Caught by |
 |---|---|
-| More than three routers, a duplicate or invalid name, an unknown setting, both or neither of the model pair and `arn`, a missing or repeated model, models from different providers, a model given as an ARN, `responseQualityDifference` not 0–100 in steps of 5, an `arn` that isn't a prompt router in the deployment's Region, a router as any deployment model or fallback, a router listed in `allowedModelIds` | Synth fails |
 | A model not on the Accelerator's list of models known to support routing, a Region not known to offer routing, a router brought by `arn` while `allowedModelIds` is set (list its models) | Synth warns |
 | A pair AWS doesn't support for routing, a model not offered in the Region, an `arn` in another account (synth, when the account is known) or that doesn't exist | Foundation deploy fails |
 | A router used where it isn't allowed, a name that isn't configured, a router switched off | The registry, when the use case is saved |
-| A use case left on a router that was removed or switched off | The `use-case-model-not-allowed` alarm, the daily model check's email and the admin console |
 | A router's model turning Legacy or nearing end of life, a router brought by `arn` that was deleted | The daily model check |
+| A use case left on a router that was removed or switched off | The `use-case-model-not-allowed` alarm, the daily model check's email and the admin console |
+| More than three routers, a duplicate or invalid name, an unknown setting, both or neither of the model pair and `arn`, a missing or repeated model, models from different providers, a model given as an ARN, `responseQualityDifference` not 0–100 in steps of 5, an `arn` that isn't a prompt router in the deployment's Region, a router as any deployment model or fallback, a router listed in `allowedModelIds` | Synth fails |
 
 ---
 

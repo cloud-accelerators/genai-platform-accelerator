@@ -89,12 +89,12 @@ Retries the platform controls back off exponentially with random jitter, so call
 
 | Where | Retried | Back-off | Not retried, and why |
 |---|---|---|---|
-| Model calls (Bedrock) | Throttling and service errors | 3 attempts with full jitter (boto3 standard mode), then up to 1 s of jitter and the fallback model; after repeated failures in 15 minutes, every request calls that model's fallback first | — |
-| Calls to a runtime: the router, agent dispatcher, pipeline executor and nightly evaluation calling a runtime Lambda or the AgentCore Runtime, and the simple-rag runtime calling `inbound-rag` | Throttling only (`TooManyRequestsException`, `ThrottlingException`), counted by the `RuntimeInvokeThrottled` metric | 5 attempts, waiting 0.5, 1, 2 and 4 s, each plus a random extra of up to half again: 7.5 to 11 s in all | Timeouts and other errors: the run may already have started, and an agent run must never start twice |
-| Step Functions Lambda tasks (agent execution and human review) | Throttling (`Lambda.TooManyRequestsException`) and Lambda's service errors | Full jitter: a random wait of up to 1, 2, 4, 8 and 16 s for throttles (at most about 30 s), and up to 2, 4, 8, 16, 32 and 64 s for service errors | Errors from the task's own code go to the failure step, which records the request as `FAILED`. The agent dispatch, post-processing and review-record tasks don't retry client timeouts or SDK errors, which can follow a started run: repeating them could run the agent twice or open a second review |
-| Other AWS calls from the Lambdas (DynamoDB, S3, retrieval and the judge) | Throttling and transient errors | boto3's default retries, with jitter | — |
 | A golden question in the nightly evaluation | A question the use case didn't answer, such as one still throttled after the retries above | Once, after the other questions, one at a time | A second failure counts as a failed question, in the run's result and email |
+| Calls to a runtime: the router, agent dispatcher, pipeline executor and nightly evaluation calling a runtime Lambda or the AgentCore Runtime, and the simple-rag runtime calling `inbound-rag` | Throttling only (`TooManyRequestsException`, `ThrottlingException`), counted by the `RuntimeInvokeThrottled` metric | 5 attempts, waiting 0.5, 1, 2 and 4 s, each plus a random extra of up to half again: 7.5 to 11 s in all | Timeouts and other errors: the run may already have started, and an agent run must never start twice |
 | Document ingestion and the feedback loop (SQS) | Any failure | The message reappears after the queue's fixed visibility timeout, without back-off | After 3 attempts it moves to the queue's dead-letter queue |
+| Model calls (Bedrock) | Throttling and service errors | 3 attempts with full jitter (boto3 standard mode), then up to 1 s of jitter and the fallback model; after repeated failures in 15 minutes, every request calls that model's fallback first | — |
+| Other AWS calls from the Lambdas (DynamoDB, S3, retrieval and the judge) | Throttling and transient errors | boto3's default retries, with jitter | — |
+| Step Functions Lambda tasks (agent execution and human review) | Throttling (`Lambda.TooManyRequestsException`) and Lambda's service errors | Full jitter: a random wait of up to 1, 2, 4, 8 and 16 s for throttles (at most about 30 s), and up to 2, 4, 8, 16, 32 and 64 s for service errors | Errors from the task's own code go to the failure step, which records the request as `FAILED`. The agent dispatch, post-processing and review-record tasks don't retry client timeouts or SDK errors, which can follow a started run: repeating them could run the agent twice or open a second review |
 | The API itself (API Gateway) | Nothing on the server | — | If the router can't start, for example at the account's Lambda concurrency quota, the client gets `500`. Clients should retry `429` and `5xx` with exponential back-off and jitter, sending the same `X-Idempotency-Key` with every try, including the first, so that a retry isn't answered or run twice. If a retry gets `409`, the first request is still being processed, so try again shortly. Some `500`s are repeated on purpose ([retrying a request](../api-reference.md#retrying-a-request)) |
 
 Retries cover brief bursts. Sustained load beyond the account's quotas still fails requests, so size the quotas for it ([From users to load](../design-envelope.md#from-users-to-load)).
@@ -141,13 +141,13 @@ flowchart TB
 
 | | S3 Vectors (default) | OpenSearch Serverless | Bedrock Knowledge Base |
 |---|---|---|---|
-| **Cost model** | Per GB stored + per query — no floor | ~$350/month minimum (OCU floor) | No floor: the Knowledge Base the stack creates stores its vectors in S3 Vectors; Bedrock charges for embedding during syncs |
 | **Best for** | Most deployments; dev/test, low-volume, cost-sensitive | Production, high-volume, strict SLAs | Managed ingestion with no chunking to tune; Bedrock data source integrations |
-| **Chunking** | Accelerator: fixed, semantic or hierarchical | Accelerator: fixed, semantic or hierarchical | Bedrock's default chunking |
-| **Per use case** | Yes | No — deployment-wide only | Yes |
-| **Max top-K** | 100 | Unlimited | 100 |
-| **Distance metrics** | cosine, euclidean | cosine, dot product, L2 | cosine (the stack-created index) |
 | **CDK support** | L1 only (`CfnResource`, CDK ≥ 2.259.0) | L2 constructs | L1 (`CfnKnowledgeBase`, `CfnDataSource`) |
+| **Chunking** | Accelerator: fixed, semantic or hierarchical | Accelerator: fixed, semantic or hierarchical | Bedrock's default chunking |
+| **Cost model** | Per GB stored + per query — no floor | ~$350/month minimum (OCU floor) | No floor: the Knowledge Base the stack creates stores its vectors in S3 Vectors; Bedrock charges for embedding during syncs |
+| **Distance metrics** | cosine, euclidean | cosine, dot product, L2 | cosine (the stack-created index) |
+| **Max top-K** | 100 | Unlimited | 100 |
+| **Per use case** | Yes | No — deployment-wide only | Yes |
 
 See [ADR-007](adr/ADR-007-s3-vectors-pluggable-store.md) for the stale-chunk deletion strategy and metadata layout, and [ADR-019](adr/ADR-019-bedrock-knowledge-bases-backend.md) for the Knowledge Base design.
 

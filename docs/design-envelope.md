@@ -30,14 +30,14 @@ One deployment can serve the organisation's own staff and its customers side by 
 
 | Not designed for | Why / alternative |
 |---|---|
+| ETL / data lake pipelines | Bring your own ingestion pipeline to the S3 landing zone |
 | Fine-tuning or pre-training models | Bedrock Custom Model Jobs or SageMaker serve this |
 | Frontend / UX | The platform is a pure REST API — you bring the UI or client application |
-| Real-time streaming data ingestion | Document ingestion is S3-triggered batch only |
-| Multi-region active-active | Single-region; no cross-region DR built in |
-| ETL / data lake pipelines | Bring your own ingestion pipeline to the S3 landing zone |
 | Hyperscale consumer workloads | Designed for an organisation's staff and customers within the [scale envelope](#scale-envelope). Customer-facing use cases are in scope ([Who it serves](#who-it-serves)); tens of thousands of requests a second need a different design (multi-Region, provisioned model throughput, no synchronous Lambda chain) |
-| Replacing your compliance/governance layer | The platform delegates to your Landing Zone for network controls, CloudTrail, AWS Config, and SCPs |
 | Multi-cloud | AWS-native (Bedrock, S3 Vectors or OpenSearch Serverless, DynamoDB, Cognito) |
+| Multi-region active-active | Single-region; no cross-region DR built in |
+| Real-time streaming data ingestion | Document ingestion is S3-triggered batch only |
+| Replacing your compliance/governance layer | The platform delegates to your Landing Zone for network controls, CloudTrail, AWS Config, and SCPs |
 
 ---
 
@@ -47,26 +47,26 @@ Each use case has an audience: **internal** (the organisation's staff) or **exte
 
 | | Internal use case | External use case |
 |---|---|---|
+| Data in answers | Usually general | General, personal, or special-category (such as health) |
 | Example | HR assistant: staff ask about leave and policy, from the intranet | Patient assistant: a healthcare provider's patients ask about services and their own appointments, from its portal and mobile app |
 | Users | Hundreds to thousands of staff, signed in through the workforce identity provider | Many more registered users, signed in through a customer identity provider, but few active at once |
-| Data in answers | Usually general | General, personal, or special-category (such as health) |
 | What it needs | Access limited to the right staff groups | Its own sign-in, rate limits that can't be shared out by IP, a guardrail, a per-user cache for personal answers, and for health data the controls in [Regulated data](security.md#regulated-data) |
 
 [ADR-022](architecture/adr/ADR-022-use-case-audience.md) (Proposed) makes the audience and data class something each use case declares, with the platform applying the controls each needs. Until it's built, an external use case can run only with care. Each remaining gap below is tracked in the [requirements](requirements.md):
 
 | Needed for external use cases | Today |
 |---|---|
-| Only allowed users reach a use case | Built: each use case's `allowedGroups` says which groups can ask it ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)) |
+| A customer closing their account has all their data erased | Only one session at a time can be deleted |
+| Agent tools read only the signed-in user's own records | Built: tools get a caller assertion the platform signs, naming the user ([ADR-025](architecture/adr/ADR-025-caller-identity-for-tools.md)) |
 | Customers and staff sign in through different identity providers | One identity provider per deployment |
+| Escalations go only to that use case's reviewers | Every escalation goes to one reviewer address |
+| Mobile apps keep working across releases | No stated API compatibility rule |
+| Only allowed users reach a use case | Built: each use case's `allowedGroups` says which groups can ask it ([ADR-023](architecture/adr/ADR-023-roles-and-use-case-access.md)) |
+| Only the deployment's own web origins | CORS allows any origin |
 | Personal answers aren't shared | The semantic cache is shared by every user of a use case, though an answer that used an agent's tool is never cached; turn the cache off for personal use cases |
 | Rate limits per user and per use case | Per-IP only, hardcoded at 1,000 requests in 5 minutes, which blocks a portal backend that calls from one IP |
-| Only the deployment's own web origins | CORS allows any origin |
-| Agent tools read only the signed-in user's own records | Built: tools get a caller assertion the platform signs, naming the user ([ADR-025](architecture/adr/ADR-025-caller-identity-for-tools.md)) |
-| Mobile apps keep working across releases | No stated API compatibility rule |
-| Escalations go only to that use case's reviewers | Every escalation goes to one reviewer address |
 | The user gets their reviewed answer | The decision shows in the user's conversation (`GET /sessions/{sessionId}`, as the example chat app shows it); only users an administrator subscribed are emailed |
 | Users are told they're talking to an AI | No disclosure text or AI-generated flag in the response |
-| A customer closing their account has all their data erased | Only one session at a time can be deleted |
 
 ### When to use a separate deployment
 
@@ -84,17 +84,17 @@ These are the parameters the platform is designed for. They haven't been load-te
 
 | Dimension | Design target | Notes |
 |---|---|---|
-| Query rate | 20 requests a second sustained, bursts to 100 | About 2,000 active users each asking a question every two minutes. The API stage throttle (100 a second, burst 200) is the ceiling today, hardcoded. See [From users to load](#from-users-to-load) |
 | Active users | 100 – 2,000 | API Gateway + Lambda scale horizontally; the constraint is Bedrock throughput and the account's Lambda concurrency. Registered users can be many more |
-| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own. Each one with a golden dataset also adds a nightly evaluation run. Cached answers for one use case don't slow another's lookups |
-| Document chunks per index | Up to ~500k | S3 Vectors (default) and OpenSearch Serverless both scale past this; with OpenSearch Serverless, cost rises with index size |
-| Semantic cache entries | Up to 5,000 unexpired for each use case | Each lookup compares all of them, so it slows down and costs more as they grow. Past 5,000, those that expire first are skipped, and `CacheEntriesSkipped` counts those lookups. Not measured on a deployment at this size. ADR-002 describes moving to a vector index |
 | Conversation turns | Up to 20 (configurable) | Controlled by `maxConversationTurns`; longer histories increase Bedrock input token cost |
+| Document chunks per index | Up to ~500k | S3 Vectors (default) and OpenSearch Serverless both scale past this; with OpenSearch Serverless, cost rises with index size |
 | Global daily token budget (`globalDailyTokenBudget`) | 5,000,000 (configurable) | Enforced by `CostEnforcer`; split across use-cases via `dailyTokenBudget` per use case |
-| Per-user daily token budget (`perUserDailyTokenBudget`) | 100,000 (configurable) | Enforced per `sub` claim; prevents runaway per-user usage |
-| Max output tokens per response | 2,048 (configurable) | `maxTokens` in config; increase for long-form generation use cases |
 | HITL reviewer window | 24 hours (configurable) | Step Functions `WAIT_FOR_TASK_TOKEN` timeout, set by `hitlTimeoutHours`; a change needs a deploy |
 | Ingestion document size | Up to 50 MB per S3 object | Lambda memory 1,024 MB; larger files need chunked pre-processing |
+| Max output tokens per response | 2,048 (configurable) | `maxTokens` in config; increase for long-form generation use cases |
+| Per-user daily token budget (`perUserDailyTokenBudget`) | 100,000 (configurable) | Enforced per `sub` claim; prevents runaway per-user usage |
+| Query rate | 20 requests a second sustained, bursts to 100 | About 2,000 active users each asking a question every two minutes. The API stage throttle (100 a second, burst 200) is the ceiling today, hardcoded. See [From users to load](#from-users-to-load) |
+| Semantic cache entries | Up to 5,000 unexpired for each use case | Each lookup compares all of them, so it slows down and costs more as they grow. Past 5,000, those that expire first are skipped, and `CacheEntriesSkipped` counts those lookups. Not measured on a deployment at this size. ADR-002 describes moving to a vector index |
+| Use cases registered | Up to 200 | Each query reads its use case by key, so the count doesn't slow queries. The limit is running them: each needs an owner, documents, a golden dataset and reviewers, and past a few dozen teams need to administer their own. Each one with a golden dataset also adds a nightly evaluation run. Cached answers for one use case don't slow another's lookups |
 
 ### From users to load
 
@@ -120,11 +120,11 @@ Tokens per answer depend on the prompt, the retrieved chunks, the conversation h
 
 | Path | Target | Alarm threshold |
 |---|---|---|
+| Pre-validation (Comprehend) | < 2s | Included in the simple-RAG P99 |
+| Semantic cache hit | < 200ms (DynamoDB read) | Not separately alarmed |
 | Simple-RAG (sync, non-streaming) | P99 < 30s | CloudWatch alarm at 30s |
 | Simple-RAG streaming, when the judge or human review is off (first token) | < 5s | Not separately alarmed |
 | Strands, managed agent and pipeline (async) | Returns 202 once the router has made its checks, without waiting for the agent; result available within 15s – 5 min | Alarm on failed executions (a step that times out ends the execution as failed) |
-| Semantic cache hit | < 200ms (DynamoDB read) | Not separately alarmed |
-| Pre-validation (Comprehend) | < 2s | Included in P99 above |
 
 Latency is dominated by Bedrock inference time. Enabling semantic caching (default: on) eliminates Bedrock latency entirely for cache hits.
 
@@ -136,11 +136,11 @@ The platform inherits the availability of its constituent services:
 
 | Component | AWS SLA |
 |---|---|
-| API Gateway | 99.95% |
-| Lambda | 99.95% |
-| DynamoDB | 99.999% |
-| OpenSearch Serverless (if chosen) | 99.9% |
 | Amazon Bedrock | 99.9% |
+| API Gateway | 99.95% |
+| DynamoDB | 99.999% |
+| Lambda | 99.95% |
+| OpenSearch Serverless (if chosen) | 99.9% |
 
 The default vector store, S3 Vectors, isn't listed; check its current SLA.
 
@@ -164,16 +164,16 @@ Costs are dominated by Bedrock inference, which grows with every question answer
 
 | Component | Typical cost driver |
 |---|---|
-| Bedrock inference | Model rate × input/output tokens: about $0.01–0.02 per answer with the default Claude Sonnet 4.6, plus $0.002–0.005 for the Claude Haiku 4.5 judge. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) |
+| API Gateway | $3.50/million API calls |
 | Bedrock Guardrails + Comprehend | About $0.002–0.003 per answer for Guardrails, and $0.0006 per question for pre-validation |
-| S3 Vectors (default) | Pay per GB stored, per request and per query — small at enterprise internal volumes |
-| OpenSearch Serverless (if chosen) | $0.24/OCU-hour (min 2 OCUs = ~$345/month with data) |
-| VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three created with the other settings at their defaults, ~$58/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
+| Bedrock inference | Model rate × input/output tokens: about $0.01–0.02 per answer with the default Claude Sonnet 4.6, plus $0.002–0.005 for the Claude Haiku 4.5 judge. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) |
+| CloudWatch metrics | Some metrics carry a use case dimension, so the custom-metric charge grows with each use case |
 | DynamoDB | PAY_PER_REQUEST. Small, except semantic cache lookups: each one reads the vectors of the use case's unexpired cached answers, up to 5,000, so at high volume a busy use case's can cost hundreds of dollars a month (ADR-002 describes moving them to a vector index) |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
-| API Gateway | $3.50/million API calls |
-| CloudWatch metrics | Some metrics carry a use case dimension, so the custom-metric charge grows with each use case |
+| OpenSearch Serverless (if chosen) | $0.24/OCU-hour (min 2 OCUs = ~$345/month with data) |
+| S3 Vectors (default) | Pay per GB stored, per request and per query — small at enterprise internal volumes |
 | Semantic cache | Each hit skips the model, judge and Guardrails, so a 40% hit rate cuts those costs by about 40% |
+| VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$44/month for the three created with the other settings at their defaults, ~$58/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
 
 A deployment with moderate usage (50,000 questions a day, 40% answered from the cache, `simple-rag` with the default models) runs roughly **$14,000–28,000/month**: about $8,000–18,000 for the answering model, $1,800–4,500 for the judge, $2,700–3,600 for Guardrails and pre-validation, up to $800–1,000 for cache lookups (if most questions are for one use case), and a few hundred dollars for everything else. The answering model is the biggest lever: a cheaper model, a higher cache hit rate or shorter answers lower the total most. Use `globalDailyTokenBudget` to limit spending (it isn't a hard cap).
 
@@ -185,15 +185,15 @@ You must have the following before deploying:
 
 | Pre-requisite | Notes |
 |---|---|
+| A machine to deploy from | Node.js, Python, the AWS CLI and Docker, running: the deploy builds some Lambda packages and the Strands agent's container image in Docker ([deployment guide](guides/deployment.md#before-you-start)) |
+| Amazon Bedrock region | Not all Bedrock models are available in all regions — verify model availability before choosing a region |
+| API Gateway CloudWatch Logs role | An account-wide setting, once per Region; Landing Zones often set it already. Without it, the Orchestration deploy fails ([deployment guide](guides/deployment.md#api-gateway-cloudwatch-logs-role)) |
 | AWS Landing Zone | An existing VPC with private subnets and NAT (or equivalent egress), unless the deployment uses `serviceNetwork: "public"`, which needs no VPC and is allowed only with `regional-waf` and without OpenSearch Serverless |
-| Lambda and Bedrock quotas | Lambda concurrent executions and Bedrock tokens and requests per minute big enough for the expected load — see [From users to load](#from-users-to-load). Raise them through Service Quotas |
 | Bedrock model access | Models are enabled on first call, but Claude needs Anthropic's one-time use-case form and an admin with AWS Marketplace permissions to make that first call. Check the configured models are still Active — see [Bedrock Model Access](runbooks/bedrock-model-access.md) |
 | CDK bootstrap | `cdk bootstrap aws://{account}/{region}` in the target account |
-| API Gateway CloudWatch Logs role | An account-wide setting, once per Region; Landing Zones often set it already. Without it, the Orchestration deploy fails ([deployment guide](guides/deployment.md#api-gateway-cloudwatch-logs-role)) |
-| A machine to deploy from | Node.js, Python, the AWS CLI and Docker, running: the deploy builds some Lambda packages and the Strands agent's container image in Docker ([deployment guide](guides/deployment.md#before-you-start)) |
 | Cognito or OIDC IdP | Required for `cognito` (default) or `oidc` auth modes |
 | Email addresses for alerts and reviews | `alarmEmailAddress` and `hitlNotificationEmail` receive SNS subscription emails to confirm after the first deploy; no SES setup is needed |
-| Amazon Bedrock region | Not all Bedrock models are available in all regions — verify model availability before choosing a region |
+| Lambda and Bedrock quotas | Lambda concurrent executions and Bedrock tokens and requests per minute big enough for the expected load — see [From users to load](#from-users-to-load). Raise them through Service Quotas |
 
 Optional pre-requisites (features degrade gracefully without them):
 

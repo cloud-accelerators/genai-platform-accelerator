@@ -18,11 +18,11 @@ Unit tests are fast and catch logic errors. System tests catch what only a real 
 
 | Code | Tests | Run |
 |---|---|---|
-| Lambdas | `src/services/<lambda>/tests/` | `cd src/services && pytest .` |
-| Shared utilities | `src/services/shared/tests/` | as above |
 | CDK stacks and constructs | `src/infra/tests/` | `cd src/infra && npm test` |
 | Developer scripts | `src/scripts/tests/` | `pytest src/scripts/tests` |
 | Example frontends | `src/frontend/<app>/src/tests/` | `npm run test:hitl-review`, `npm run test:use-case-chat` |
+| Lambdas | `src/services/<lambda>/tests/` | `cd src/services && pytest .` |
+| Shared utilities | `src/services/shared/tests/` | `cd src/services && pytest .` |
 
 Run the Python tests with the repository's virtual environment active (`source .venv/bin/activate`, once per shell), after installing the test dependencies once with `pip install -r requirements-dev.txt`. Run the frontend tests from the repository root, after `npm ci` there. To run one Lambda's tests, name its folder: `cd src/services && pytest runtime-router/tests/`.
 
@@ -62,11 +62,11 @@ Run them all after every deploy; together they take a few minutes. Run one folde
 | Folder | What it checks | Time and cost | Changes the deployment? |
 |---|---|---|---|
 | `api/` | Sign-in, sessions, async answers, input checks, the WAF and roles | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
-| `runtimes/` | Every runtime answering, agents' tools, caller identity and prompt routers | About a minute | Yes, for the run |
-| `knowledge/` | Ingestion of every document type, documents and golden datasets, Knowledge Bases and index moves | About a minute, plus up to five for the index move; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
 | `checks/` | Pre-validation, guardrails, the judge, human review and a use case's token budget | About a minute | Yes, for the run |
-| `operations/` | The model lifecycle check, model failover, allowed models, AppConfig switches, alarm emails, the failure alarms, and how long logs and old file versions are kept | A few minutes; the failover test asks two questions, the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig, the alarm email test up to 90 seconds for its result, the failure alarms up to 5 minutes, and the dead-letter queue alarms up to 20, since SQS can take 15 minutes to publish an empty queue's metrics again. The disruptive test takes about two minutes and asks a few questions | Yes, briefly: see below |
+| `knowledge/` | Ingestion of every document type, documents and golden datasets, Knowledge Bases and index moves | About a minute, plus up to five for the index move; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
 | `network/` | The network matches `serviceNetwork`, `agentcoreInVpc` and `networkMode` | Seconds; free | No, it only reads |
+| `operations/` | The model lifecycle check, model failover, allowed models, AppConfig switches, alarm emails, the failure alarms, and how long logs and old file versions are kept | A few minutes; the failover test asks two questions, the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig, the alarm email test up to 90 seconds for its result, the failure alarms up to 5 minutes, and the dead-letter queue alarms up to 20, since SQS can take 15 minutes to publish an empty queue's metrics again. The disruptive test takes about two minutes and asks a few questions | Yes, briefly: see below |
+| `runtimes/` | Every runtime answering, agents' tools, caller identity and prompt routers | About a minute | Yes, for the run |
 | `use_cases/` | The example use cases, the airline example, deleting a use case, and the nightly evaluation | About three minutes; the evaluation runs twice (once in the background), each about 40 model and embedding calls, a few cents, outside the test user's budget | Yes, briefly: see below |
 
 The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, which count against the test user's [token budget](#the-token-budget), and cost a few cents in model calls.
@@ -141,13 +141,13 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 
 | Test | What it changes |
 |---|---|
-| Model lifecycle | Makes no model calls; adds a datapoint to the `ModelsRetiring` metric |
-| Model failover | Gives `system-test-no-judge` a model of its own for a minute (one Bedrock doesn't have, or a spare from `allowedModelIds`), and records failures against that model ID. Its circuit is open for every use case on it for up to 15 minutes unless the test's clean-up runs. The model is put back |
-| Allowed models | Writes a model that isn't allowed straight into the use case's registry record for one question, then puts it back. This sets off `<appName>-use-case-model-not-allowed`, which **emails**, and goes back to `OK` by itself a few hours later |
-| Incident switches | Overrides a model ID nothing calls, then puts the profile back |
 | Alarm email | Sets `<appName>-knowledge-index-errors` to `ALARM`, which **sends one email to the alert address on each run**, saying it's a test, then sets it back to `OK` |
-| Failure alarms | Sends no email. Turns each alarm's actions off, puts one datapoint on its metric, or one marked message in its dead-letter queue (deleted afterwards), and turns the actions on again once it's in `ALARM`. The alarm then stays in `ALARM` until the datapoint or message ages out: a few minutes, or up to a few hours for `<appName>-cache-entries-skipped`. Meanwhile a real failure of the same kind doesn't email |
+| Allowed models | Writes a model that isn't allowed straight into the use case's registry record for one question, then puts it back. This sets off `<appName>-use-case-model-not-allowed`, which **emails**, and goes back to `OK` by itself a few hours later |
 | Disruptive (`-m disruptive`) | Turns human review off for every use case for about a minute, then puts the flags back |
+| Failure alarms | Sends no email. Turns each alarm's actions off, puts one datapoint on its metric, or one marked message in its dead-letter queue (deleted afterwards), and turns the actions on again once it's in `ALARM`. The alarm then stays in `ALARM` until the datapoint or message ages out: a few minutes, or up to a few hours for `<appName>-cache-entries-skipped`. Meanwhile a real failure of the same kind doesn't email |
+| Incident switches | Overrides a model ID nothing calls, then puts the profile back |
+| Model failover | Gives `system-test-no-judge` a model of its own for a minute (one Bedrock doesn't have, or a spare from `allowedModelIds`), and records failures against that model ID. Its circuit is open for every use case on it for up to 15 minutes unless the test's clean-up runs. The model is put back |
+| Model lifecycle | Makes no model calls; adds a datapoint to the `ModelsRetiring` metric |
 
 #### `network/`
 
@@ -225,17 +225,17 @@ Tests that ask questions register their own use cases, `system-test`, `system-te
 
 | Left by a run | After the run |
 |---|---|
-| The test use cases' registry records | Deleted |
-| Records of their deletions, which `system-test-delete` leaves on every run | Deleted, so they don't pile up. A real use case's deletion records are kept for good |
-| Their documents in `documents/system-test/` and `documents/system-test-kb/`, with any Knowledge Base metadata files, and the `system-test` S3 Vectors index | Deleted |
-| Their chunks in a Bedrock Knowledge Base | Removed at the sync the clean-up starts |
-| Ingestion status records for those documents | Deleted |
+| Async results from agent and pipeline requests | Expire after 24 hours |
 | Audit records, conversations (their records and turns) and cached answers from their requests | Deleted |
 | Human reviews their requests opened, and correction files | Deleted; pending reviews' workflows are stopped first |
-| Async results from agent and pipeline requests | Expire after 24 hours |
-| The test user's AgentCore Memory: events and extracted memories, from every session | Deleted. AgentCore extracts memories a few minutes after each question, often after the run's clean-up, so the next run's clean-up deletes those |
+| Ingestion status records for those documents | Deleted |
 | Lambda logs, X-Ray traces and Step Functions history | Kept for their retention periods |
+| Records of their deletions, which `system-test-delete` leaves on every run | Deleted, so they don't pile up. A real use case's deletion records are kept for good |
+| The test use cases' registry records | Deleted |
 | The test user and its files in `~/.accelerator` | Kept, so the next run doesn't set up MFA again |
+| The test user's AgentCore Memory: events and extracted memories, from every session | Deleted. AgentCore extracts memories a few minutes after each question, often after the run's clean-up, so the next run's clean-up deletes those |
+| Their chunks in a Bedrock Knowledge Base | Removed at the sync the clean-up starts |
+| Their documents in `documents/system-test/` and `documents/system-test-kb/`, with any Knowledge Base metadata files, and the `system-test` S3 Vectors index | Deleted |
 
 **To keep what a run created,** for example to look into a failure, add `--keep`:
 
@@ -278,16 +278,16 @@ Tests for a feature a deployment doesn't have skip themselves, saying why (shown
 | Marker | Meaning |
 |---|---|
 | `agentcore` | Needs the Strands container on AgentCore Runtime |
-| `websocket` | Needs the WebSocket API; skipped with `networkMode` other than `regional-waf`, or `authMode: "api-key"` |
-| `knowledge_base` | Needs a Bedrock Knowledge Base: `vectorStoreBackend: "bedrock-kb"`, `enableBedrockKnowledgeBase: true` or `bedrockKnowledgeBaseId` |
-| `example_frontends` | Needs the ExampleFrontends stack (`authMode: "cognito"`): a test user signs in through its app client ([example frontends](example-frontends.md)) |
-| `example_use_cases` | Needs the UseCases stack. Waits for its sample documents to be indexed, and uploads one to any of its document folders that's empty |
-| `example_gateway` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`: the tests check the configured Gateway has its `office-hours` target ([the example Gateway](../examples/example-tools.md#the-example-gateway)) |
-| `example_mcp_server` | Needs the ExampleTools stack's mock MCP server as an `mcpServers` entry named `expenses-rates` ([the example MCP server](../examples/example-tools.md#the-example-mcp-server)) |
-| `example_gateway_mcp` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `expenses-rates` MCP server target ([the example MCP server](../examples/example-tools.md#the-example-mcp-server)) |
-| `example_gateway_staff` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `staff-records` target, which checks the caller assertion ([the example Gateway](../examples/example-tools.md#the-example-gateway)) |
 | `costly` | Sends many requests; runs only with `-m costly` |
 | `disruptive` | Changes the live deployment for a moment; runs only with `-m disruptive` |
+| `example_frontends` | Needs the ExampleFrontends stack (`authMode: "cognito"`): a test user signs in through its app client ([example frontends](example-frontends.md)) |
+| `example_gateway` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`: the tests check the configured Gateway has its `office-hours` target ([the example Gateway](../examples/example-tools.md#the-example-gateway)) |
+| `example_gateway_mcp` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `expenses-rates` MCP server target ([the example MCP server](../examples/example-tools.md#the-example-mcp-server)) |
+| `example_gateway_staff` | Needs the ExampleTools stack's Gateway as `agentcoreGatewayId`, with its `staff-records` target, which checks the caller assertion ([the example Gateway](../examples/example-tools.md#the-example-gateway)) |
+| `example_mcp_server` | Needs the ExampleTools stack's mock MCP server as an `mcpServers` entry named `expenses-rates` ([the example MCP server](../examples/example-tools.md#the-example-mcp-server)) |
+| `example_use_cases` | Needs the UseCases stack. Waits for its sample documents to be indexed, and uploads one to any of its document folders that's empty |
+| `knowledge_base` | Needs a Bedrock Knowledge Base: `vectorStoreBackend: "bedrock-kb"`, `enableBedrockKnowledgeBase: true` or `bedrockKnowledgeBaseId` |
+| `websocket` | Needs the WebSocket API; skipped with `networkMode` other than `regional-waf`, or `authMode: "api-key"` |
 
 ### When one fails
 
@@ -295,23 +295,23 @@ Each test is named for what it proves, and each file's docstring says what it ch
 
 | Symptom | Likely cause | Where to look |
 |---|---|---|
-| `403 {"message":"Forbidden"}`, and nothing in `/<appName>/api-access` | WAF blocked the request | WAF sampled requests ([CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden)) |
-| `403` that is in the access log | API resource policy or a missing route | Same runbook section |
 | `401 Unauthorized` | The test user's token is for another user pool, for example after a teardown and redeploy | Delete the test user's local files ([above](#test-data-and-clean-up)) so the next run creates it again |
-| Ingestion `FAILED` | See the record's `errorMessage` | `<appName>-ingestion` log; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
-| `500 "Simple RAG runtime failed"` | Usually a Bedrock permission or model access | `<appName>-runtime-simple-rag` log; [Bedrock Model Access](../runbooks/bedrock-model-access.md) for Marketplace errors |
-| `500 "Runtime <appName>-runtime-simple-rag failed"` | The runtime Lambda stopped with an unhandled error, such as a missing permission | `<appName>-runtime-simple-rag` log, the error at the end of the request |
+| `403` that is in the access log | API resource policy or a missing route | [CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden) |
+| `403 {"message":"Forbidden"}`, and nothing in `/<appName>/api-access` | WAF blocked the request | WAF sampled requests ([CDK Deploy Failures](../runbooks/cdk-deploy-failures.md#the-api-returns-403-messageforbidden)) |
 | `500 "An internal error occurred."` | The router failed | `<appName>-runtime-router` log, `router_unhandled_error` |
-| `escalated: true` on `system-test` | The judge scored below the threshold or failed | `<appName>-llm-judge` log; the review's `judgeReasoning` says which |
-| Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `<appName>-hitl-review-api` log, `hitl_review_not_applied` |
+| `500 "Runtime <appName>-runtime-simple-rag failed"` | The runtime Lambda stopped with an unhandled error, such as a missing permission | `<appName>-runtime-simple-rag` log, the error at the end of the request |
+| `500 "Simple RAG runtime failed"` | Usually a Bedrock permission or model access | `<appName>-runtime-simple-rag` log; [Bedrock Model Access](../runbooks/bedrock-model-access.md) for Marketplace errors |
 | A guardrail test gets an ordinary answer | The guardrail didn't block it | The guardrail's filters and denied topics in the Security stack ([Guardrails False Positives](../runbooks/guardrails-false-positives.md) covers the other direction) |
-| Knowledge Base ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
-| Knowledge Base document `COMPLETE` but never in `sources` | Its `.metadata.json` is missing or names another `indexName`, so retrieval's filter excludes it | The metadata file beside the document under `documents/system-test-kb/` |
-| No pushed result in a WebSocket test | The router didn't accept the connection as the caller's, or the push failed | `<appName>-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
+| An agent or pipeline test times out while `RUNNING` | The agent is still running, or the workflow failed before writing a result | The `<appName>-agent-execution` execution in the Step Functions console |
+| An agent test ends `ESCALATED` | The judge scored below the confidence threshold; with `judgeGroundingMode: "grounded"` an answer without retrieved chunks always does | The review's `judgeReasoning` in `<appName>-hitl-queue`; the container log shows whether `search_knowledge_base` ran |
 | An agent test ends `FAILED` with `Agent execution failed` | The dispatcher or post-processor failed, often a missing permission, or the container returned an error | The `<appName>-agent-execution` execution's failed step in the Step Functions console; the `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-…` log group |
 | An agent test ends `FAILED` with `Runtime … failed` or `AgentCore Runtime returned no result` | The runtime stopped with an unhandled error | `<appName>-agent-dispatcher` log (or `<appName>-async-postprocessor`, as `agent_run_crashed`, for an error in the Strands container), then the runtime's or container's log. If the image changed in the last few minutes, see [sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update) |
-| An agent test ends `ESCALATED` | The judge scored below the confidence threshold; with `judgeGroundingMode: "grounded"` an answer without retrieved chunks always does | The review's `judgeReasoning` in `<appName>-hitl-queue`; the container log shows whether `search_knowledge_base` ran |
-| An agent or pipeline test times out while `RUNNING` | The agent is still running, or the workflow failed before writing a result | The `<appName>-agent-execution` execution in the Step Functions console |
+| `escalated: true` on `system-test` | The judge scored below the threshold or failed | `<appName>-llm-judge` log; the review's `judgeReasoning` says which |
+| Ingestion `FAILED` | See the record's `errorMessage` | `<appName>-ingestion` log; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
+| Knowledge Base document `COMPLETE` but never in `sources` | Its `.metadata.json` is missing or names another `indexName`, so retrieval's filter excludes it | The metadata file beside the document under `documents/system-test-kb/` |
+| Knowledge Base ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
+| No pushed result in a WebSocket test | The router didn't accept the connection as the caller's, or the push failed | `<appName>-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
+| Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `<appName>-hitl-review-api` log, `hitl_review_not_applied` |
 
 By folder:
 

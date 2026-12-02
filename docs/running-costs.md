@@ -31,17 +31,17 @@ An answer from the semantic cache skips the model, the judge and Guardrails, so 
 
 | Service | Est. monthly cost | Notes |
 |---|---|---|
+| Amazon Bedrock (Claude Haiku — judge) | $1–15 | One judge call per answer |
 | Amazon Bedrock (Claude Sonnet) | $5–60 | ~500–3,000 questions/month |
 | Amazon Bedrock (Titan Embeddings) | <$1 | Ingestion + cache lookups |
-| Amazon Bedrock (Claude Haiku — judge) | $1–15 | One judge call per answer |
-| S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
-| DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
-| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add $1 each (checked 01-12-2026) for the known bad inputs and IP reputation rule groups (`enableWafThreatRules`, always on unless `deploymentType` is `"dev"`), and ~$10 if you turn on Bot Control (`enableBotControl`). From 01-02-2027, [AWS's new WAF pricing](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-waf-introduces-simplified-pricing/) includes both groups but changes other WAF charges too, so check the price again |
-| VPC interface endpoints | $0 or ~$44 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
-| Bedrock Guardrails + Comprehend pre-validation | $1–10 | |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
+| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add $1 each (checked 01-12-2026) for the known bad inputs and IP reputation rule groups (`enableWafThreatRules`, always on unless `deploymentType` is `"dev"`), and ~$10 if you turn on Bot Control (`enableBotControl`). From 01-02-2027, [AWS's new WAF pricing](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-waf-introduces-simplified-pricing/) includes both groups but changes other WAF charges too, so check the price again |
+| Bedrock Guardrails + Comprehend pre-validation | $1–10 | |
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
+| DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
 | KMS (caller assertion key) | ~$1 | One key. Signing for each agent run, and checking in each tool that acts for the user, cost $0.03 per 10,000 |
+| S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
+| VPC interface endpoints | $0 or ~$44 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
 | **Total** | **~$17–101/month with `public`, ~$61–146 with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
 
 ## Small production (S3 Vectors, ~5,000 questions/day, `vpc`)
@@ -50,16 +50,16 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 
 | Service | Est. monthly cost | Notes |
 |---|---|---|
+| Amazon Bedrock (Claude Haiku — judge) | $180–450 | |
 | Amazon Bedrock (Claude Sonnet) | $800–1,800 | Highly dependent on how much is retrieved and how long answers are |
 | Amazon Bedrock (Titan Embeddings) | $2–5 | |
-| Amazon Bedrock (Claude Haiku — judge) | $180–450 | |
-| S3 Vectors | $2–10 | |
-| DynamoDB semantic cache lookups | $50–60 | At most: about 3,000 cached answers at this volume, all for one use case. It's less when they're spread over several |
-| DynamoDB (other) + WAF + API Gateway + Lambda | ~$30 | |
-| VPC interface endpoints | ~$44 | Fixed. None with `public` |
 | Bedrock Guardrails + Comprehend pre-validation | $270–360 | |
 | CloudWatch | $5–15 | |
+| DynamoDB (other) + WAF + API Gateway + Lambda | ~$30 | |
+| DynamoDB semantic cache lookups | $50–60 | At most: about 3,000 cached answers at this volume, all for one use case. It's less when they're spread over several |
 | KMS (caller assertion key) | ~$1–2 | The key, and a signature for each agent run |
+| S3 Vectors | $2–10 | |
+| VPC interface endpoints | ~$44 | Fixed. None with `public` |
 | **Total** | **~$1,400–2,800/month** | Most of it is the answering model: a cheaper model, a higher cache hit rate or shorter answers lower it most |
 
 Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.

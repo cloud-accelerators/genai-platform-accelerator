@@ -14,21 +14,21 @@ Agreed work is always an issue, not a draft item on the Roadmap. Drafts aren't i
 
 | Label | Meaning |
 |---|---|
-| `requirement` | Work on a requirement in the spec (set by the Requirement work form) |
-| `no-spec-change` | Closing this issue isn't expected to change the spec, such as research, a spike, a publishing task or a retest |
-| `untested-path` | A built option that isn't system-tested yet; reports and help with these are especially welcome |
 | `area: infra`, `area: runtimes`, `area: knowledge`, `area: quality`, `area: security`, `area: observability`, `area: frontends`, `area: ci` | The part of the platform it touches |
 | `bug`, `documentation`, `help wanted`, `good first issue` | GitHub's usual meanings |
+| `no-spec-change` | Closing this issue isn't expected to change the spec, such as research, a spike, a publishing task or a retest |
+| `requirement` | Work on a requirement in the spec (set by the Requirement work form) |
+| `untested-path` | A built option that isn't system-tested yet; reports and help with these are especially welcome |
 
 **Using the Roadmap:** row order shows what to work on next, from top to bottom. Within a milestone, start with the first issue that's ready. Skip parent issues that only group other work. Maintainers decide the order, and it isn't just by priority: some work has to wait for other issues. The repository's Issues page doesn't show this order. Each view shows some or all of the same items, not copies, so an issue can be in more than one view:
 
 | View | What it shows |
 |---|---|
 | **All work** | Everything on the Roadmap, including finished work |
-| **Public alpha** and **Public beta** | Unfinished work in that milestone |
 | **Backlog** | Agreed, unfinished work without a milestone. Being here doesn't mean it's about to start |
-| **Help wanted** | Unfinished work contributors can pick up, wherever else it appears |
 | **Bugs** | Unfinished issues with the `bug` label, whether or not they're in a milestone |
+| **Help wanted** | Unfinished work contributors can pick up, wherever else it appears |
+| **Public alpha** and **Public beta** | Unfinished work in that milestone |
 
 Leave sorting off in these views, so they follow the Roadmap order. When a milestone is added, add a view for it too.
 
@@ -45,10 +45,10 @@ The beta has no planned date and may not happen. Work in its milestone doesn't h
 
 | Field | How to use it |
 |---|---|
-| **Status** | Todo, In Progress or Done. Todo doesn't mean it's next |
+| **FR** | The IDs of the FRs or NFRs the issue delivers or tests. An issue covering too many to list can say "Several" and why |
 | **Priority** | How important it is, not its place in the order. Use the criterion's priority if it has its own; otherwise, use the requirement's. Untested options can be left without one |
 | **Size** | A rough estimate (S, M or L). Every issue in a milestone has one, so the milestone's size is clear; Backlog issues can be left without one until they join a milestone |
-| **FR** | The IDs of the FRs or NFRs the issue delivers or tests. An issue covering too many to list can say "Several" and why |
+| **Status** | Todo, In Progress or Done. Todo doesn't mean it's next |
 
 Leave FR blank for work that doesn't deliver or test a requirement, such as a publishing task. For a bug, wait until it's clear which requirement it affects.
 
@@ -70,9 +70,9 @@ Leave FR blank for work that doesn't deliver or test a requirement, such as a pu
 | Job | What it does |
 |---|---|
 | `lint` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` + `python src/scripts/type_check.py` (mypy) |
-| `test` | `pytest src/services/` and `pytest src/scripts/tests/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
 | `security` | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit`, plus [Semgrep](https://semgrep.dev) (static analysis of the TypeScript and Python) and [gitleaks](https://github.com/gitleaks/gitleaks) (secrets committed by mistake) |
 | `synth` | `cdk synth --context env=ci` against the example config, with [cdk-nag](https://github.com/cdklabs/cdk-nag) `AwsSolutionsChecks` applied — any unsuppressed finding fails the job |
+| `test` | `pytest src/services/` and `pytest src/scripts/tests/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
 
 - **Docs-only changes:** a PR that only touches `docs/**` or `*.md` files skips these jobs, but the workflow still reports a passing result, so the check never sits waiting
 - **cdk-nag suppressions:** a finding that's intentional is suppressed in code with `NagSuppressions`, next to the resource, with a written reason. The suppressions double as a record of the platform's deliberate security trade-offs

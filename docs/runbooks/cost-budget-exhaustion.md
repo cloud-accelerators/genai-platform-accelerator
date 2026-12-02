@@ -34,9 +34,9 @@ The log entry includes `key`, `used`, and `budget` fields. The key format tells 
 
 | Key pattern | Budget type |
 |---|---|
-| `user:{userId}:{date}` | Per-user |
 | `global:{date}` | Global |
 | `usecase:{useCaseId}:{date}` | Per-use-case |
+| `user:{userId}:{date}` | Per-user |
 
 To check current usage directly:
 

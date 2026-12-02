@@ -62,10 +62,10 @@ flowchart TD
 
 | Option | Why rejected |
 |---|---|
+| Long-polling (`query-status` holds the connection) | Lambda cannot hold open an API Gateway connection beyond 29 s; does not solve the problem |
 | Polling only (prior state) | Wasteful and adds artificial latency for interactive clients |
 | SNS notification | Good for human notification (email, mobile push); not suitable for programmatic clients waiting on a response in a UI |
 | SQS | Pull model — no better than polling; adds a queue to manage |
-| Long-polling (`query-status` holds the connection) | Lambda cannot hold open an API Gateway connection beyond 29 s; does not solve the problem |
 
 ---
 

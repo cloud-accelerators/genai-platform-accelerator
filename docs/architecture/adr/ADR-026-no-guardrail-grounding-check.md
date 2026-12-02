@@ -21,11 +21,11 @@ The trial used the development guardrail, on the Classic tier, and made-up text.
 
 | Rule | Result |
 |---|---|
-| No correct answer is blocked, and repeated checks agree | **Not met.** Six correct fixed answers, each checked twice, were allowed, with the same scores both times (0.95 or higher). They included a follow-up, two that said when the documents didn't cover something, and a friendly reply. **But a correct answer about the conversation was blocked** (below) |
 | Most made-up facts are caught | Met. All four were caught, with grounding scores of 0.00 to 0.25. Reported separately: both answers that didn't address the question were caught, with relevance scores of 0.00 to 0.01 |
-| Text over the limits is handled safely | **Not met without more code.** A question over 1,000 characters (`ApplyGuardrail` and Converse), an answer over 5,000 and passages over 100,000 (both `ApplyGuardrail` only) each returned a `ValidationException`. In Converse, that fails the whole request. The platform accepts 10,000-character questions, and its answers can be longer than 5,000 |
-| Personal details and attacks are still caught | Partly shown. The attack was blocked with and without the labels. Email was still masked with them, but the trial didn't show that both addresses were |
 | Names in the passages aren't masked | Met. A name and an email address were left as they were |
+| No correct answer is blocked, and repeated checks agree | **Not met.** Six correct fixed answers, each checked twice, were allowed, with the same scores both times (0.95 or higher). They included a follow-up, two that said when the documents didn't cover something, and a friendly reply. **But a correct answer about the conversation was blocked** (below) |
+| Personal details and attacks are still caught | Partly shown. The attack was blocked with and without the labels. Email was still masked with them, but the trial didn't show that both addresses were |
+| Text over the limits is handled safely | **Not met without more code.** A question over 1,000 characters (`ApplyGuardrail` and Converse), an answer over 5,000 and passages over 100,000 (both `ApplyGuardrail` only) each returned a `ValidationException`. In Converse, that fails the whole request. The platform accepts 10,000-character questions, and its answers can be longer than 5,000 |
 
 **The correct answer that was blocked.** A user gave an email address in an earlier message and another in their question, then asked what their addresses were. The answer listed both, masked. It was allowed without the labels. With them, it was blocked, scoring 0.47 for grounding and 0.09 for relevance, and the user got a refusal. The answer came from the conversation, so the passages couldn't support it. AWS says the Classic tier doesn't support conversational use.
 

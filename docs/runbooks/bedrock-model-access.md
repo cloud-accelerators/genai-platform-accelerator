@@ -13,10 +13,10 @@ A failed model call surfaces as a 500 error to the user with no helpful explanat
 | Config field | Default | Purpose |
 |---|---|---|
 | `bedrockModelId` | `eu.anthropic.claude-sonnet-4-6` | Primary inference |
-| `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | LLM-as-Judge |
+| `embeddingModelId` | `amazon.titan-embed-text-v2:0` | Embeddings (cache + ingestion) |
 | `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Answers when `bedrockModelId` is throttled or keeps failing |
 | `judgeFallbackModelId` | `bedrockModelId` | Judges when `judgeModelId` is throttled or keeps failing |
-| `embeddingModelId` | `amazon.titan-embed-text-v2:0` | Embeddings (cache + ingestion) |
+| `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | LLM-as-Judge |
 
 The defaults are set in `src/infra/config/env.example.json`. Your deployed values are in `src/infra/config/env.<env>.json`.
 
@@ -55,8 +55,8 @@ Current Claude models can't be called by their bare model ID from most Regions, 
 | Profile prefix | Where requests are processed | Example |
 |---|---|---|
 | `eu.` | EU Regions only — keeps data in the EU | `eu.anthropic.claude-sonnet-4-6` |
-| `us.`, `au.`, `jp.` | Within that geography | `us.anthropic.claude-sonnet-4-6` |
 | `global.` | Any Region worldwide — no data residency | `global.anthropic.claude-sonnet-5-5` |
+| `us.`, `au.`, `jp.` | Within that geography | `us.anthropic.claude-sonnet-4-6` |
 
 Newer models sometimes launch with a `global.` profile only, and get a geography's profile later. Choosing a `global.` profile means accepting that prompts may be processed outside your geography. On 18-11-2026, Claude Sonnet 5.5, Haiku 5.5 and Opus 5.5 all had `eu.` profiles in eu-west-2.
 
@@ -90,10 +90,10 @@ A model counts as a problem when Bedrock has marked it Legacy or given it an end
 
 | Email | When |
 |---|---|
-| From the Lambda, naming the model, its Legacy, extended-access and end-of-life dates, the Regions and the settings or use cases that use it | The day a model turns Legacy; 180, 120, 90, 60, 30 and 14 days before its end of life, and for a prompt router 270 days before as well, naming the use cases on it; every day of the last week and after it; every day a model or router can't be found |
-| The `<appName>-models-retiring` alarm | The first day any model has a problem, including the first run after a deploy, so a model that's already Legacy is reported straight away. It returns to OK when no model has one |
-| The `<appName>-model-lifecycle-errors` alarm | The check itself failed, so models aren't being checked |
 | AWS Health events about Amazon Bedrock | Whenever AWS Health publishes one. AWS doesn't document a Health event for model retirements, so the daily check is what to rely on |
+| From the Lambda, naming the model, its Legacy, extended-access and end-of-life dates, the Regions and the settings or use cases that use it | The day a model turns Legacy; 180, 120, 90, 60, 30 and 14 days before its end of life, and for a prompt router 270 days before as well, naming the use cases on it; every day of the last week and after it; every day a model or router can't be found |
+| The `<appName>-model-lifecycle-errors` alarm | The check itself failed, so models aren't being checked |
+| The `<appName>-models-retiring` alarm | The first day any model has a problem, including the first run after a deploy, so a model that's already Legacy is reported straight away. It returns to OK when no model has one |
 
 **A prompt router** is warned about earlier because replacing it takes longer: change its models in `promptRouters` and deploy Foundation, and Bedrock may not yet offer a newer pair that can route. Its use cases keep its name, so they move to the new router without a change. If no pair is available, move its use cases to a plain model in the admin console first. At end of life, calls through the router fail and model failover answers with each use case's fallback model. See [Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md#retirement).
 

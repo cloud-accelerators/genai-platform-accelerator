@@ -87,10 +87,10 @@ The Lambda read and embedded the correction but failed to write it to the vector
 
 | Backend | Error | Cause | Fix |
 |---|---|---|---|
-| S3 Vectors | `AccessDeniedException` | Lambda role missing the `S3Vectors` statement | Redeploy the Knowledge stack; the statement is added when `vectorStoreBackend` is `s3vectors` |
-| S3 Vectors | `ValidationException` on dimension | The index was created with a different embedding model | Recreate the index, or set `embeddingModelId` back to the model that created it |
 | OpenSearch Serverless | `ConnectionError` / `TransportError` | Collection unreachable | Check VPC security groups allow Lambda → AOSS endpoint |
 | OpenSearch Serverless | `AuthorizationException` | Lambda role missing from the data access policy | Add the Lambda role ARN to the AOSS data access policy for the affected index |
+| S3 Vectors | `AccessDeniedException` | Lambda role missing the `S3Vectors` statement | Redeploy the Knowledge stack; the statement is added when `vectorStoreBackend` is `s3vectors` |
+| S3 Vectors | `ValidationException` on dimension | The index was created with a different embedding model | Recreate the index, or set `embeddingModelId` back to the model that created it |
 
 **Re-run the Lambda against a correction file:**
 
