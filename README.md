@@ -62,36 +62,6 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 ---
 
-## 🧪 What's been tested
-
-The [system tests](docs/guides/testing.md#system-tests) run against one dev deployment, so they check the options it uses. The other options are built and covered by the unit and CDK tests, but haven't been deployed and checked end to end: expect rough edges, and check them in your own dev account before relying on them. Reports and help with them are especially welcome.
-
-| Label | Meaning |
-|---|---|
-| **Tested on dev** | Deployed to dev, and checked by the system tests whenever a change affects it |
-| **Built, not system-tested** | Built and covered by unit and CDK tests, but not deployed and checked by the system tests |
-| **Design only** | Designed in an ADR, not built yet |
-
-| Option | How far it's tested | Requirement |
-|---|---|---|
-| `networkMode`: `regional-waf` (default) | Tested on dev | FR-31 |
-| `networkMode`: `private`, `private-alb-waf` | Built, not system-tested | FR-31 |
-| `serviceNetwork`: `public` (default) | Tested on dev | FR-40 |
-| `serviceNetwork`: `vpc` | Built, not system-tested since its latest changes | FR-40, FR-101 |
-| `authMode`: `cognito` (default) | Tested on dev | FR-30 |
-| `authMode`: `oidc`, `iam`, `api-key` | Built, not system-tested | FR-30 |
-| `vectorStoreBackend`: `s3vectors` (default), plus a Knowledge Base for the use cases that choose it (`enableBedrockKnowledgeBase`) | Tested on dev | FR-11, FR-12 |
-| `vectorStoreBackend`: `bedrock-kb` or `opensearch`, or an existing Knowledge Base (`bedrockKnowledgeBaseId`) | Built, not system-tested | FR-11 |
-| Runtimes: `simple-rag`, `strands`, `managed-agent`, `pipeline` | Tested on dev | FR-3, FR-4, FR-41, FR-5 |
-| Agent tools through an AgentCore Gateway or MCP servers | Tested on dev | FR-115 |
-| Prompt routers (`promptRouters`) | Built, not system-tested | FR-24 |
-| PII scrubbing in the audit log (`enablePiiScrubbing`) | Built, not system-tested | FR-28 |
-| Production rules (`deploymentType: "prod"`) | Built, not system-tested | FR-2 |
-| Agent Skills for Strands agents ([ADR-018](docs/architecture/adr/ADR-018-agent-skills.md)) | Design only | FR-73 |
-| Customer-facing use cases ([ADR-022](docs/architecture/adr/ADR-022-use-case-audience.md)) | Design only | FR-90 |
-
----
-
 ## 📚 Documentation
 
 | I want to… | Start with |
@@ -470,7 +440,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ## 🚦 Status and feedback
 
-The accelerator is a public alpha: an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Not every option has been tested on a deployment ([what's been tested](#-whats-been-tested)), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
+The accelerator is a public alpha: an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Not every option has been tested on a deployment ([how far each option is tested](docs/configuration.md#how-far-each-option-is-tested)), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 
