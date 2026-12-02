@@ -46,11 +46,9 @@ The table compares `simple-rag`, `strands` and `pipeline`. [`managed-agent`](#ma
 flowchart TD
     A(["New use case"]) --> P{"Multiple use cases\nchained in sequence?"}
     P -->|Yes| PIPELINE["pipeline\n— sequential step execution\n— each step is its own runtime\n— async via Step Functions"]
-    P -->|No| B{"Needs persistent memory\nacross sessions?"}
-    B -->|Yes| STRANDS["strands\n— AgentCore Memory\n— WorkloadIdentity\n— custom Python tools"]
-    B -->|No| D{"Needs multi-step\ntool use or\nopen-ended reasoning?"}
+    P -->|No| D{"Needs multi-step\ntool use or\nopen-ended reasoning?"}
     D -->|Yes| M{"Needs code, tools\nor MCP servers\nof its own?"}
-    M -->|Yes| STRANDS
+    M -->|Yes| STRANDS["strands\n— code and Python tools of its own\n— MCP servers\n— its own agent Lambda, if needed"]
     M -->|No| MANAGED["managed-agent\n— settings only, no code\n— searches its documents\n— runs on AgentCore Harness"]
     D -->|No| SR["simple-rag\n— fastest path\n— Accelerator-owned RAG\n— synchronous response"]
 ```
@@ -101,7 +99,7 @@ runtime-router → SFN StartExecution → 202
 ```
 
 **Choose strands when:**
-- The agent needs to remember preferences, past interactions, or summaries across sessions (AgentCore Memory)
+- The agent needs MCP servers named directly in `mcpServers`, which a managed agent can't use
 - You need a per-user agent identity beyond the Cognito claim (AgentCore WorkloadIdentity)
 - You want to write arbitrary Python tools and wire them into the agent directly in the Strands Lambda
 - The task requires open-ended, multi-step reasoning beyond a single retrieval-generate cycle

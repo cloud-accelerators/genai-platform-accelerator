@@ -17,7 +17,7 @@ flowchart LR
     end
 
     VS[("S3 Vectors or OpenSearch Serverless\nthe use case's index\n(knowledgeIndexName)")]
-    DDB[("DynamoDB\naccelerator-ingestion\nstatus per documentId")]
+    DDB[("DynamoDB\n{appName}-ingestion\nstatus per documentId")]
 
     Upload -->|"S3 ObjectCreated → SQS"| Extract
     Extract --> Chunk --> Embed
@@ -72,8 +72,9 @@ flowchart TB
     KNN -->|"chunks + metadata"| Prompt
     Q --> Prompt
     Prompt --> Bedrock --> LJ
-    LJ -->|"score ≥ threshold"| CStore & Audit
-    CStore & Audit --> Answer
+    LJ --> Audit
+    LJ -->|"score ≥ threshold"| CStore
+    CStore --> Answer
     LJ -->|"score < threshold"| HITL
 ```
 

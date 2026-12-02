@@ -157,7 +157,7 @@ sequenceDiagram
     C->>GW: POST /query {query, useCaseId}
     GW->>RR: invoke
     RR->>SFN: StartExecution({requestId, query, runtime: "pipeline", useCaseConfig})
-    RR-->>GW: {requestId, status: "PENDING"}
+    RR-->>GW: {requestId, sessionId, status: "running"}
     GW-->>C: 202 Accepted
 
     SFN->>AD: DispatchAgent task

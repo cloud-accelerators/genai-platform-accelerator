@@ -158,7 +158,7 @@ sequenceDiagram
     G-->>A: orders___get_order_status, x_amz_bedrock_agentcore_search
     C->>R: POST /query
     R->>A: Invoke the agent
-    A->>M: The question, the instructions and every tool
+    A->>M: The question, the instructions and the tools its use case allows
     M-->>A: Call orders___get_order_status, order = 1234
     A->>G: MCP tools/call, signed with the runtime role
     G->>G: Check the caller may invoke it (bedrock-agentcore:InvokeGateway)
