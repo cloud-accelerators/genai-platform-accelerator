@@ -43,7 +43,7 @@ Without one, each team that builds an assistant has to rebuild the same things: 
 - The actual use cases — system prompts, knowledge bases, evaluation datasets
 - Your own integrations (data sources, auth providers, downstream systems)
 - Production hardening for your specific scale and compliance requirements
-- Before a customer-facing use case: the extra controls in [ADR-022](docs/architecture/adr/ADR-022-use-case-audience.md), such as a customer sign-in kept apart from staff sign-in, caching per user, telling users they're talking to AI, and erasing all of a user's data. They're designed but not built yet; the [requirements](docs/requirements.md#2-phasing--priorities) list them
+- Before a customer-facing use case: the extra controls in [ADR-022](docs/architecture/adr/ADR-022-use-case-audience.md), such as a customer sign-in kept apart from staff sign-in, caching per user, telling users they're talking to AI, and erasing all of a user's data. They're designed but not built yet; the [requirements](docs/requirements.md#2-release-gates) list them
 
 **Who it's for:**
 
