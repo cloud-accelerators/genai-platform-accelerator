@@ -62,6 +62,12 @@ def _as(user_id, tool, **arguments):
     return handler.handler(arguments, ctx)
 
 
+def _book(user_id, **arguments):
+    """Quote a booking and confirm it, as an agent does once the user says yes: the quote's error if it has one."""
+    quote = _as(user_id, "quote_booking", **arguments)
+    return quote if "error" in quote else _as(user_id, "confirm_booking")
+
+
 # ── flight-status: the same for everyone ──────────────────────────────────────
 
 def test_gives_a_flights_status():
@@ -187,8 +193,8 @@ def test_refuses_a_seat_the_aircraft_doesnt_have(bookings_table, seat):
     assert "isn't a seat" in _as("user-sam", "change_seat", bookingReference=reference, seat=seat)["error"]
 
 
-@pytest.mark.parametrize("tool", ["get_my_bookings", "get_booking", "change_seat", "book_flight", "cancel_booking",
-                                  "get_my_travellers", "add_traveller", "remove_traveller", "update_my_details",
+@pytest.mark.parametrize("tool", ["get_my_bookings", "get_booking", "change_seat", "quote_booking",
+                                  "confirm_booking", "cancel_booking", "get_my_travellers", "add_traveller", "remove_traveller", "update_my_details",
                                   "delete_my_details"])
 def test_refuses_without_a_caller_assertion(bookings_table, tool):
     result = _as(None, tool, userId="user-sam", bookingReference="EX123456", seat="1A", flightNumber="EX404",
@@ -200,7 +206,7 @@ def test_refuses_without_a_caller_assertion(bookings_table, tool):
 # ── booking and cancelling ────────────────────────────────────────────────────
 
 def test_books_a_flight_and_lists_it_with_the_starting_bookings(bookings_table):
-    result = _as("user-sam", "book_flight", flightNumber="ex 404", fare="flex", seat="7c")
+    result = _book("user-sam", flightNumber="ex 404", fare="flex", seat="7c")
     assert (result["status"], result["flightNumber"], result["seat"]) == ("Booked", "EX404", "7C")
     assert (result["fare"], result["farePrice"], result["gate"]) == ("Flex", "£139", "A7")
     assert result["bookingReference"].startswith("EX") and "nothing is charged" in result["note"]
@@ -215,14 +221,14 @@ def test_books_a_flight_and_lists_it_with_the_starting_bookings(bookings_table):
 
 def test_a_booking_gets_a_seat_and_the_standard_fare_unless_given(bookings_table):
     import handler
-    result = _as("user-sam", "book_flight", flightNumber="EX313")
+    result = _book("user-sam", flightNumber="EX313")
     assert (result["fare"], result["farePrice"]) == ("Standard", "£67")
     holder = handler.starting_travellers("user-sam")[0]["travellerId"]
     assert result["seat"] == handler.booked_seat("user-sam", "EX313", holder)
 
 
 def test_cant_book_a_cancelled_flight(bookings_table):
-    assert "is cancelled" in _as("user-sam", "book_flight", flightNumber="EX303")["error"]
+    assert "is cancelled" in _book("user-sam", flightNumber="EX303")["error"]
     assert bookings_table.scan()["Items"] == []
 
 
@@ -233,33 +239,33 @@ def test_cant_book_a_cancelled_flight(bookings_table):
     ({"flightNumber": "EX404", "seat": "40A"}, "isn't a seat"),
 ])
 def test_refuses_a_booking_it_cant_make(bookings_table, arguments, problem):
-    assert problem in _as("user-sam", "book_flight", **arguments)["error"]
+    assert problem in _book("user-sam", **arguments)["error"]
     assert bookings_table.scan()["Items"] == []
 
 
 def test_cant_book_a_flight_twice(bookings_table):
     import handler
-    first = _as("user-sam", "book_flight", flightNumber="EX404")
-    assert first["bookingReference"] in _as("user-sam", "book_flight", flightNumber="EX404")["error"]
+    first = _book("user-sam", flightNumber="EX404")
+    assert first["bookingReference"] in _book("user-sam", flightNumber="EX404")["error"]
     # A starting booking counts too
     starting = handler.booking_reference("user-sam", "EX101")
-    assert starting in _as("user-sam", "book_flight", flightNumber="EX101")["error"]
+    assert starting in _book("user-sam", flightNumber="EX101")["error"]
     # Another user can book the same flight
-    assert _as("user-alex", "book_flight", flightNumber="EX404")["status"] == "Booked"
+    assert _book("user-alex", flightNumber="EX404")["status"] == "Booked"
 
 
 def test_holds_at_most_four_bookings(bookings_table):
     for flight in ("EX313", "EX404"):
-        assert _as("user-sam", "book_flight", flightNumber=flight)["status"] == "Booked"
-    assert "the most you can hold" in _as("user-sam", "book_flight", flightNumber="EX505")["error"]
+        assert _book("user-sam", flightNumber=flight)["status"] == "Booked"
+    assert "the most you can hold" in _book("user-sam", flightNumber="EX505")["error"]
     reference = _as("user-sam", "get_my_bookings")["bookings"][0]["bookingReference"]
     _as("user-sam", "cancel_booking", bookingReference=reference)
     # Cancelling one makes room for another
-    assert _as("user-sam", "book_flight", flightNumber="EX505")["status"] == "Booked"
+    assert _book("user-sam", flightNumber="EX505")["status"] == "Booked"
 
 
 def test_cancels_a_booking_the_user_made(bookings_table):
-    reference = _as("user-sam", "book_flight", flightNumber="EX505")["bookingReference"]
+    reference = _book("user-sam", flightNumber="EX505")["bookingReference"]
     result = _as("user-sam", "cancel_booking", bookingReference=reference)
     assert result["status"] == "Booking cancelled" and "nothing is charged" in result["note"]
     assert [b["flightNumber"] for b in _as("user-sam", "get_my_bookings")["bookings"]] == ["EX101", "EX202"]
@@ -267,7 +273,7 @@ def test_cancels_a_booking_the_user_made(bookings_table):
     assert "is cancelled" in _as("user-sam", "change_seat", bookingReference=reference, seat="3A")["error"]
     assert "is cancelled" in _as("user-sam", "cancel_booking", bookingReference=reference)["error"]
     # The flight can be booked again
-    assert _as("user-sam", "book_flight", flightNumber="EX505")["status"] == "Booked"
+    assert _book("user-sam", flightNumber="EX505")["status"] == "Booked"
 
 
 def test_cancels_a_starting_booking_keeping_a_seat_change(bookings_table):
@@ -281,7 +287,7 @@ def test_cancels_a_starting_booking_keeping_a_seat_change(bookings_table):
 
 
 def test_a_seat_change_on_a_booking_the_user_made_keeps_the_booking(bookings_table):
-    reference = _as("user-sam", "book_flight", flightNumber="EX404", fare="Flex")["bookingReference"]
+    reference = _book("user-sam", flightNumber="EX404", fare="Flex")["bookingReference"]
     assert _as("user-sam", "change_seat", bookingReference=reference, seat="12A")["seat"] == "12A"
     booking = _as("user-sam", "get_booking", bookingReference=reference)
     assert (booking["flightNumber"], booking["fare"], booking["seat"]) == ("EX404", "Flex", "12A")
@@ -289,7 +295,7 @@ def test_a_seat_change_on_a_booking_the_user_made_keeps_the_booking(bookings_tab
 
 def test_cant_cancel_another_users_booking(bookings_table):
     import handler
-    alexs = _as("user-alex", "book_flight", flightNumber="EX404")["bookingReference"]
+    alexs = _book("user-alex", flightNumber="EX404")["bookingReference"]
     for theirs in (alexs, handler.booking_reference("user-alex", "EX101")):
         assert "You have no booking" in _as("user-sam", "cancel_booking", bookingReference=theirs)["error"]
     assert len(_as("user-alex", "get_my_bookings")["bookings"]) == 3
@@ -361,7 +367,7 @@ def test_wont_add_the_same_traveller_twice_or_more_than_six(tables):
 def test_books_for_travellers_on_the_account_with_their_age_groups_and_prices(bookings_table):
     holder, child = _ids("user-sam")
     infant = _as("user-sam", "add_traveller", firstName="Mia", lastName="Ray", dateOfBirth="2026-01-01")["travellerId"]
-    result = _as("user-sam", "book_flight", flightNumber="EX404", fare="Flex",
+    result = _book("user-sam", flightNumber="EX404", fare="Flex",
                  travellerIds=f"{holder}, {child.lower()}, {infant}")
     groups = {p["travellerId"]: (p["ageGroup"], p["price"]) for p in result["passengers"]}
     assert groups == {holder: ("adult", "£139"), child: ("child", "£104"), infant: ("infant", "£25")}
@@ -373,7 +379,7 @@ def test_books_for_travellers_on_the_account_with_their_age_groups_and_prices(bo
 
 
 def test_a_booking_for_the_holder_alone_needs_no_passport_details(bookings_table):
-    assert "passportDetailsNeeded" not in _as("user-sam", "book_flight", flightNumber="EX313")
+    assert "passportDetailsNeeded" not in _book("user-sam", flightNumber="EX313")
 
 
 @pytest.mark.parametrize("who, problem", [
@@ -388,13 +394,13 @@ def test_refuses_a_booking_the_rules_dont_allow(bookings_table, who, problem):
     infant = _as("user-sam", "add_traveller", firstName="Mia", lastName="Ray", dateOfBirth="2026-01-01")["travellerId"]
     second = _as("user-sam", "add_traveller", firstName="Leo", lastName="Ray", dateOfBirth="2026-02-01")["travellerId"]
     ids = [{"HOLDER": holder, "INFANT2": second}.get(i, i) for i in who(child, infant)]
-    assert problem in _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=",".join(ids))["error"]
+    assert problem in _book("user-sam", flightNumber="EX404", travellerIds=",".join(ids))["error"]
     assert bookings_table.scan()["Items"] == []
 
 
 def test_cant_book_another_users_traveller(bookings_table):
     alexs_child = _ids("user-alex")[1]
-    error = _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=f"{_ids('user-sam')[0]},{alexs_child}")
+    error = _book("user-sam", flightNumber="EX404", travellerIds=f"{_ids('user-sam')[0]},{alexs_child}")
     assert alexs_child in error["error"] and "Your travellers are" in error["error"]
     # Only Sam's own travellers are named
     import handler
@@ -403,13 +409,13 @@ def test_cant_book_another_users_traveller(bookings_table):
 
 def test_a_seat_can_be_chosen_only_when_booking_one_traveller(bookings_table):
     holder, child = _ids("user-sam")
-    assert "Book first" in _as("user-sam", "book_flight", flightNumber="EX404", seat="3A",
+    assert "Book first" in _book("user-sam", flightNumber="EX404", seat="3A",
                                travellerIds=f"{holder},{child}")["error"]
 
 
 def test_changes_one_passengers_seat_on_a_booking_for_several(bookings_table):
     holder, child = _ids("user-sam")
-    reference = _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=f"{holder},{child}")["bookingReference"]
+    reference = _book("user-sam", flightNumber="EX404", travellerIds=f"{holder},{child}")["bookingReference"]
     assert "say whose seat" in _as("user-sam", "change_seat", bookingReference=reference, seat="3A")["error"]
     result = _as("user-sam", "change_seat", bookingReference=reference, seat="3A", travellerId=child)
     assert (result["seat"], result["status"]) == ("3A", "Seat changed")
@@ -423,7 +429,7 @@ def test_removes_an_added_traveller_but_not_a_starting_one_or_one_booked(tables)
     holder, _ = _ids("user-sam")
     added = _as("user-sam", "add_traveller", firstName="Anna", lastName="Smith", dateOfBirth="1988-02-14")["travellerId"]
     assert "can't be removed" in _as("user-sam", "remove_traveller", travellerId=holder)["error"]
-    reference = _as("user-sam", "book_flight", flightNumber="EX404", travellerIds=f"{holder},{added}")["bookingReference"]
+    reference = _book("user-sam", flightNumber="EX404", travellerIds=f"{holder},{added}")["bookingReference"]
     assert reference in _as("user-sam", "remove_traveller", travellerId=added)["error"]
     _as("user-sam", "cancel_booking", bookingReference=reference)
     assert _as("user-sam", "remove_traveller", travellerId=added)["status"] == "Traveller removed"
@@ -437,7 +443,7 @@ def test_deletes_everything_held_about_the_user_and_nobody_elses(tables):
     import handler
     for user in ("user-sam", "user-alex"):
         _as(user, "add_traveller", firstName="Anna", lastName="Smith", dateOfBirth="1988-02-14")
-        _as(user, "book_flight", flightNumber="EX404")
+        _book(user, flightNumber="EX404")
         _as(user, "change_seat", bookingReference=handler.booking_reference(user, "EX101"), seat="5B")
     result = _as("user-sam", "delete_my_details")
     assert result["deleted"] == {"bookingsAndChanges": 2, "travellers": 1}
@@ -461,7 +467,7 @@ def test_the_user_can_give_their_own_name_in_place_of_the_made_up_one(travellers
     assert child["passportOnFile"]
     # Their starting bookings, and new ones, show it
     assert _as("user-sam", "get_my_bookings")["bookings"][0]["passengers"][0]["name"] == "Sam Rivera"
-    booked = _as("user-sam", "book_flight", flightNumber="EX404")
+    booked = _book("user-sam", flightNumber="EX404")
     assert booked["passengers"][0]["name"] == "Sam Rivera"
     assert booked["passportDetailsNeeded"]["travellers"] == ["Sam Rivera"]
     # Giving them again replaces them; only Sam's account changes
@@ -485,3 +491,67 @@ def test_deleting_the_users_details_brings_back_the_made_up_name(tables):
     made_up = handler.starting_travellers("user-sam")[0]
     holder = _as("user-sam", "get_my_travellers")["travellers"][0]
     assert holder["name"] == f"{made_up['firstName']} {made_up['lastName']}" and holder["passportOnFile"]
+
+
+# ── Quotes: a booking is made only from one ───────────────────────────────────
+
+def test_a_quote_books_nothing_and_gives_the_prices(bookings_table):
+    holder, child = _ids("user-sam")
+    quote = _as("user-sam", "quote_booking", flightNumber="EX313", travellerIds=f"{holder},{child}")
+    assert quote["status"] == "Quoted, not booked" and quote["quoteReference"].startswith("Q")
+    assert quote["totalPrice"] == "£117" and len(quote["passengers"]) == 2
+    assert "confirm_booking" in quote["note"]
+    # Kept as the user's quote, not shown as a booking
+    assert all(b["flightNumber"] != "EX313" for b in _as("user-sam", "get_my_bookings")["bookings"])
+    assert [i["bookingReference"] for i in bookings_table.scan()["Items"]] == ["quote"]
+
+
+def test_confirming_books_the_quote_exactly_and_only_once(tables):
+    holder, child = _ids("user-sam")
+    quote = _as("user-sam", "quote_booking", flightNumber="EX313", travellerIds=f"{holder},{child}", fare="flex")
+    booked = _as("user-sam", "confirm_booking")
+    assert booked["status"] == "Booked" and booked["fare"] == "Flex"
+    assert [p["travellerId"] for p in booked["passengers"]] == [holder, child]
+    assert booked["totalPrice"] == quote["totalPrice"]
+    # A second yes finds no quote, so nothing is booked twice
+    assert "no quote to confirm" in _as("user-sam", "confirm_booking")["error"]
+    assert sum(1 for b in _as("user-sam", "get_my_bookings")["bookings"] if b["flightNumber"] == "EX313") == 1
+
+
+def test_confirming_with_no_quote_books_nothing(bookings_table):
+    assert "no quote to confirm" in _as("user-sam", "confirm_booking")["error"]
+    assert bookings_table.scan()["Items"] == []
+
+
+def test_a_new_quote_replaces_the_last(tables):
+    first = _as("user-sam", "quote_booking", flightNumber="EX404")["quoteReference"]
+    second = _as("user-sam", "quote_booking", flightNumber="EX313")["quoteReference"]
+    assert "has been replaced" in _as("user-sam", "confirm_booking", quoteReference=first)["error"]
+    assert _as("user-sam", "confirm_booking", quoteReference=second.lower())["flightNumber"] == "EX313"
+
+
+def test_a_quote_expires(tables, monkeypatch):
+    import handler
+    _as("user-sam", "quote_booking", flightNumber="EX404")
+    later = handler.time.time() + handler.QUOTE_MINUTES * 60 + 1
+    monkeypatch.setattr(handler.time, "time", lambda: later)
+    assert "no quote to confirm" in _as("user-sam", "confirm_booking")["error"]
+
+
+def test_confirming_checks_the_rules_again(tables):
+    holder, _ = _ids("user-sam")
+    added = _as("user-sam", "add_traveller", firstName="Anna", lastName="Smith", dateOfBirth="1988-02-14")["travellerId"]
+    _as("user-sam", "quote_booking", flightNumber="EX404", travellerIds=f"{holder},{added}")
+    _as("user-sam", "remove_traveller", travellerId=added)
+    assert "no traveller" in _as("user-sam", "confirm_booking")["error"]
+
+
+def test_a_quote_is_the_users_own(tables):
+    _as("user-sam", "quote_booking", flightNumber="EX404")
+    assert "no quote to confirm" in _as("user-alex", "confirm_booking")["error"]
+
+
+def test_deleting_the_users_details_deletes_their_quote(bookings_table):
+    _as("user-sam", "quote_booking", flightNumber="EX404")
+    _as("user-sam", "delete_my_details")
+    assert bookings_table.scan()["Items"] == []
