@@ -27,6 +27,10 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
 done
 if [ "$unknown" -eq 0 ] && ! printf '%s' "$changed" | grep -v -E '^$|^docs/|\.md$' >/dev/null; then
   echo "▶ No code changes in this push — skipping the verification gate."
+  # The spec's summary is written from its entries, so check it whenever the spec changes
+  if printf '%s' "$changed" | grep -qx 'docs/requirements.md'; then
+    python3 src/scripts/requirements.py --check
+  fi
   exit 0
 fi
 
@@ -48,6 +52,7 @@ pytest src/scripts/tests -q --tb=short -p no:cacheprovider
 (cd src/infra && npm test --silent)
 (cd src/frontend/hitl-review && npm test --silent && npm run build --silent)
 (cd src/frontend/use-case-chat && npm test --silent && npm run build --silent)
+python src/scripts/requirements.py --check
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
 pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip

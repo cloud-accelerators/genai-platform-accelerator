@@ -1,10 +1,10 @@
 # GenAI Platform Accelerator — Requirements Specification
 
-What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, ticks its acceptance criteria and updates its status in the same change. This document's history is in git (`git log -p docs/requirements.md`). How to read the requirement tables, including the ✅ and ☐ marks, is at the start of [7. Functional Requirements](#how-to-read-the-requirement-tables). Terms such as runtime, judge and knowledge index are explained in the [glossary](glossary.md).
+What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, ticks its acceptance criteria and updates its status in the same change. This document's history is in git (`git log -p docs/requirements.md`). [3. How to read this document](#3-how-to-read-this-document) explains each entry, and [4. Summary](#4-summary) lists every requirement with its status. The rules requests follow and what each action changes are in [Platform rules and state changes](architecture/platform-rules.md). Terms such as runtime, judge and knowledge index are explained in the [glossary](glossary.md).
 
-**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-128. Its section is the area it mostly belongs to, matching the `area:` label on its issues, so moving it to another section moves its row, not its ID. A removed requirement moves to [10. Explicitly Out of Scope](#10-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its row stays, marked Merged.
+**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-128. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
 
-**Order.** Rows in every table are in ID order, so a new requirement is the last row of its section's table. A change of priority doesn't move a row. [2. Release gates](#2-release-gates) says what a deployment needs before real users.
+**Order.** Entries are in ID order, functional then non-functional, so a new requirement goes last in its list. A change of priority or area doesn't move it. [2. Release gates](#2-release-gates) says what a deployment needs before real users.
 
 **Open work.** This document says what each requirement is and how far it's built. Who's working on what, and in what order, is in GitHub Issues and the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3). Each issue links to its requirement by ID and doesn't restate it. [Requirements and issues](../CONTRIBUTING.md#requirements-and-issues) explains how the two are kept in step.
 
@@ -28,107 +28,29 @@ Some requirements must be met before a deployment takes on more risk, whatever t
 
 This document sets what's needed and how important it is, not the order the work is done in. The order, and which work belongs to each milestone (Public alpha, Public beta and later releases), are on the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3).
 
-## 3. User Flow Requirements
+## 3. How to read this document
 
-The flows are drawn as sequence diagrams in [Request flows](architecture/request-flows.md) (sync query, async query, human review) and [Data flows](architecture/data-flows.md) (ingestion, retrieval, nightly evaluation). In outline:
+[4. Summary](#4-summary) lists every requirement on one line, with its area, priority and status. Each ID links to its entry in [5. Functional requirements](#5-functional-requirements) or [6. Non-functional requirements](#6-non-functional-requirements), which has:
 
-**FR-Flow1 — Register a use case.** An administrator registers a use case through `POST /registry`; it's usable at once, with no deploy. Deregistering keeps the record, inactive; re-registering it (`PUT` with `active: true`) restores it as it was.
-
-**FR-Flow2 — Add knowledge.** Documents uploaded to `documents/{useCaseId}/` in the knowledge bucket are chunked, embedded and indexed into the use case's backend, or synced into the Knowledge Base, with no other step.
-
-**FR-Flow3 — Ask a question (sync).** A signed-in user sends `POST /query?useCaseId=…`. The router applies the circuit breaker, budgets, pre-validation, registry lookup and cache; the runtime retrieves and answers; the judge scores the answer; the user gets the answer, its sources and the score.
-
-**FR-Flow4 — Ask an agent (async).** For `strands` and `pipeline`, the user gets `202` and a `requestId` without waiting for the agent, then polls `GET /query/{requestId}` or receives the result on their WebSocket connection.
-
-**FR-Flow5 — Human review.** An answer scored below the threshold is escalated: the user is told an expert will review it, and the reviewers are notified. A reviewer approves, optionally with a corrected answer, or rejects. They can also choose to add an approved answer to the use case's knowledge, with a general version of the question. The user sees the decision in their conversation: the approved answer, or that it couldn't be confirmed, with the reviewer's notes.
-
-**FR-Flow6 — Find and erase conversations.** A user lists their conversations with `GET /sessions`, reopens one with `GET /sessions/{sessionId}` to carry on, and deletes one with `DELETE /sessions/{sessionId}`.
-
-## 4. Data Contract & Public Boundary
-
-Each part of the contract has one home, and this document doesn't repeat it:
-
-| Contract | Defined in |
+| Part | What it holds |
 |---|---|
-| API: endpoints, request and response shapes, async and WebSocket behaviour, idempotency | [API reference](api-reference.md) |
-| Deployment configuration: every `AcceleratorConfig` field, its default and the mode comparisons | [Configuration](configuration.md) |
-| Use case registry fields and the runtime contract | [Building use cases](guides/building-use-cases.md), [Runtimes](guides/choosing-a-runtime.md) |
-| Stores and their keys | [Architecture overview](architecture/README.md) (DynamoDB tables) |
-
-Boundary rules:
-
-- A use case is data, never code: adding or changing one never needs a deploy. Code is needed only for a new runtime or a use case's own agent Lambda.
-- Every call is authenticated by the deployment's auth mode; there is no anonymous access.
-- A use case's audience and data class decide the controls applied to it; a use case can't be registered with settings its class forbids ([ADR-022]).
-- Every resource name comes from `appName`, and every Lambda reads the names it needs from its environment, with no fallback.
-- Model IDs are configuration; nothing in the code assumes a model family.
-
-## 5. Domain Rules & Validations
-
-### 5.1 Request pipeline
-- The router runs, in order: circuit breaker flags, token budgets, pre-validation, registry lookup, semantic cache, runtime. A request that fails a check gets an error, and no model is called.
-- An inactive or unknown use case is refused.
-
-### 5.2 Answer quality
-- Every answer is judged unless judging is off for the use case. A score below the use case's `judgeConfidenceThreshold` (default 3) escalates it to human review.
-- An answer the guardrail blocked is returned as the guardrail's message, with `guardrailIntervened: true` and no score. It isn't judged, escalated, cached or kept in the conversation, but it is audited.
-- Reviewers have `hitlTimeoutHours` to decide, 24 hours by default (the Step Functions task-token timeout).
-
-### 5.3 Cache and sessions
-- Cached answers are scoped to one use case and matched at `similarityThreshold` (default 0.92); they last 24 hours.
-- The cache is skipped when a conversation has earlier turns, since context changes the right answer.
-- A `strands` answer given the user's long-term memories isn't cached: the cache is shared by everyone who asks the use case, so it would pass one person's circumstances to another.
-- An agent's answer isn't cached if any tool other than document search ran while it was being produced, in any agent step of a pipeline too: the tool may have acted for that user or read live data. An agent Lambda that doesn't report its tool calls (`steps`) counts as having used one.
-- A session is one conversation of one user with one use case: a question without a `sessionId` starts a new one. Only the user who started it can list, read, continue or erase it; to anyone else it's `404`. Turns are kept for 7 days after it was last used, up to `maxConversationTurns` (default 20).
-
-### 5.4 Cost and availability
-- Budgets are checked before any model call, globally, per user and per use case; an exhausted budget returns `429`, and one that can't be checked `503`.
-- Once a model has failed `modelFailoverThreshold` times in the last 15 minutes, its fallback is called first, for every request that would use it, until the failures stop; the standard and judge models in the AppConfig flags can also be changed by hand ([runbook](runbooks/circuit-breaker-failover.md)).
-
-### 5.5 Data retention
-- Audit records expire after 90 days; async results and WebSocket connections after 24 hours.
-- With `enablePiiScrubbing`, the question and answer are scrubbed of PII before the audit write.
-
-## 6. Expected State Changes & Side Effects
-
-| Action | State change | Side effects |
-|---|---|---|
-| Register a use case | Registry record created; with a deregistered one's ID, its record replaced with the new settings | None; usable at once. A reused ID brings back the old one's documents, reviewed answers, conversations and cached answers |
-| Deregister a use case | Record marked inactive | Nothing is deleted; re-registering it (`PUT` with `active: true`) restores it as it was |
-| Delete a use case for good | A deletion record created and its progress recorded; finally the use case's registry record deleted | Its index (or its own chunks in a shared one), documents, reviewed answers' files, golden dataset and evaluation files, cached answers, conversations with their AgentCore Memory and ingestion records deleted; reviews and audit records kept, and evaluation scores until CloudWatch expires them |
-| Upload a document | Ingestion record `PROCESSING` → `COMPLETE` or `FAILED` | Earlier chunks of the same document are replaced; a Knowledge Base document waits for a sync |
-| Ask a question (sync) | Audit record written; without a `sessionId`, a new session record owned by the caller; conversation turn added; answer cached if it qualifies | Token usage counted against the budgets; metrics and traces emitted |
-| Ask a question (async) | Async result `RUNNING` → `COMPLETED`, `ESCALATED` or `FAILED` | The same as sync, run by the agent-execution workflow; the result is pushed to the caller's WebSocket connection if given |
-| Answer escalated | Review record `PENDING`; human review workflow waiting | Expert notification email |
-| Review approved | Review `APPROVED`; workflow `SUCCEEDED`; the asker's conversation shows the approved answer | Outcome notification to subscribed users. If the reviewer chose to add the answer, it's saved and indexed into the use case's knowledge with its general question, and the review becomes `RESOLVED` |
-| Review rejected | Review `RESOLVED`; workflow `SUCCEEDED`; the asker's conversation says the answer couldn't be confirmed, with the reviewer's notes | Outcome notification; no correction |
-| Delete a session | The session's record and conversation turns, and the caller's AgentCore Memory events and extracted memories for it, deleted | Audit records and reviews of its answers stay ([what an erasure request deletes](runbooks/managing-users.md#what-an-erasure-request-deletes)) |
-
-## 7. Functional Requirements
-
-### How to read the requirement tables
-
-Every requirement, functional (FR) or non-functional (NFR), is one row with seven columns:
-
-| Column | What it holds |
-|---|---|
-| **ID** | The permanent ID, FR-n or NFR-n |
-| **Feature** | A short name |
+| **Heading** | The permanent ID, FR-n or NFR-n, and a short name |
 | **Priority** | How important it is (scale below) |
 | **Status** | How much of it is built (statuses below) |
+| **Area** | The part of the platform it mostly belongs to, matching the `area:` label on its issues |
 | **Requirement** | What the platform must do, in plain English |
-| **Acceptance Criteria** | Pass/fail checks: the definition of done. Setting names and endpoints appear here only where they help to check a criterion |
-| **Context** | Why it's needed, linking the ADRs behind it |
+| **Acceptance criteria** | Pass/fail checks: the definition of done. Setting names and endpoints appear only where they help to check a criterion |
+| **Why** | Why it's needed, linking the ADRs behind it |
 
-**Acceptance criteria key:**
+**Acceptance criteria** are a checklist:
 
 | Mark | Meaning |
 |---|---|
-| ✅ | Met: built and on `main` |
-| ☐ | A gap: not met yet. A gap whose priority differs from the requirement's shows its own, such as ☐ **(Low)** |
+| Ticked (`- [x]`) | Met: built and on `main` |
+| Unticked (`- [ ]`) | A gap: not met yet. A gap whose priority differs from the requirement's shows its own, such as **(Low)** |
 | *(Optional)* | Worth doing, but not needed for the requirement to be Done |
 
-**Statuses:** **Done**: every criterion is ticked. **Partial**: some are ticked; the unticked ones are what's missing. **Not started**: none are ticked. **Merged**: found to be a fix to another requirement and folded into it as a gap; the row stays so its ID isn't reused.
+**Statuses:** **Done**: every criterion is ticked, apart from optional ones. **Partial**: some are ticked; the unticked ones are what's missing. **Not started**: none are ticked. **Merged**: found to be a fix to another requirement and folded into it as a gap; the entry stays so its ID isn't reused.
 
 **Priorities:**
 
@@ -139,216 +61,1909 @@ Every requirement, functional (FR) or non-functional (NFR), is one row with seve
 | **Medium** | Adds real value; the platform works without it, noticeably less complete |
 | **Low** | Improves the experience; fine to leave until a deployment needs it |
 
-### Requests and runtimes
+**Filtering:** `python src/scripts/requirements.py` lists requirements by status, area or priority, such as `--status Partial --area security`, and `--gaps` lists the unticked criteria. It also writes the summary from the entries (`--write`): edit an entry, then run it, rather than editing the summary by hand.
 
-The query endpoint, the registry, the four runtimes, async answers, the semantic cache, conversations, budgets and models. Issues for these have the `area: runtimes` label.
+## 4. Summary
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;1 | Single query endpoint | Critical | Done | Must answer every use case through one signed-in endpoint, with the same checks on every question before it reaches the use case's runtime. | ✅ `POST /query?useCaseId=…` serves every runtime<br>✅ A request that isn't signed in is refused<br>✅ The checks run in the order in [5.1](#51-request-pipeline), and a failed check means no model is called | Clients integrate once, and no use case can skip authentication, budgets, guardrails or the audit log by having an entry point of its own. |
-| FR&#8209;2 | Use case registry | Critical | Done | Must let administrators add, change and retire use cases while the platform runs, checking each against what the deployment supports. | ✅ Use cases are registered, changed and deregistered through `/registry`, with no deploy<br>✅ A use case naming a runtime or backend the deployment doesn't have is refused<br>✅ The default index is reserved for the built-in default use case, which is off in production unless it's turned on<br>✅ One setting, `deploymentType`, decides whether a deployment gets dev's rules or production's, never the environment name. Without it, production's apply<br>✅ New values of `ragTopK`, `maxTokens` and `maxConversationTurns` above their maximums are refused; use cases already above one keep working, and administrators see which | A new use case should take minutes, not a release. |
-| FR&#8209;3 | Simple RAG runtime | Critical | Partial | Must answer questions from a use case's own documents, using the conversation so far, within the API's time limit. | ✅ `simple-rag` answers from the use case's documents, with its sources<br>✅ Follow-up questions see the earlier turns<br>✅ The answer can be streamed as it's written, when it can't be sent for human review<br>☐ **(Medium)** Answers arrive within API Gateway's 29-second limit: the router passes the time left to each call it makes, so a slow call ends with an error the user can retry, not a timeout. Needs timing data from load testing (FR-76) | Document Q&A is the most common enterprise use case, and answering from the documents rather than the model's memory is what makes an answer checkable. |
-| FR&#8209;4 | Strands runtime | High | Done | Must run agents that work in several steps and use tools, with document search and a long-term memory of each user. | ✅ `strands` runs in the shared AgentCore Runtime container or a use case's own agent Lambda<br>✅ Tools: knowledge search, MCP servers and AgentCore Gateway<br>✅ MCP servers over streamable HTTP or SSE, with keys kept in Secrets Manager, and their tools re-read every 5 minutes<br>✅ MCP servers checked on dev in a VPC, with the example MCP server<br>✅ Per-user long-term memory ([AgentCore](architecture/agentcore.md)) | Some tasks need several steps across several systems; AgentCore gives agents session isolation and identity without the platform running servers ([ADR-006], [ADR-012]). |
-| FR&#8209;5 | Pipeline runtime | Medium | Done | Must chain registered use cases in order, each step's answer becoming the next step's context, judging only the final answer. | ✅ Each step's answer is passed to the next as context<br>✅ The judge scores the final answer once<br>✅ Each step runs where its use case does, including a `strands` step's agent Lambda or the shared container<br>✅ The registry refuses a step that isn't registered or is itself a pipeline | Many tasks are "retrieve, then reformat" or "draft, then check"; composing existing use cases avoids writing an agent for them. |
-| FR&#8209;6 | Async execution | Critical | Partial | Must accept an agent request without waiting for the agent, run it in the background, and let the caller collect the answer. | ✅ Agent and pipeline requests return `202` with a `requestId` once the router has checked them, without waiting for the agent<br>✅ They run in a Step Functions workflow<br>✅ `GET /query/{requestId}` returns the result<br>☐ **(Low)** Pipeline steps run as Step Functions states, so the pipeline executor isn't held open for the whole pipeline | Agents can take minutes, longer than API Gateway's 29-second limit ([ADR-011]). A Lambda still waits for each run: the agent dispatcher for the agent, and the pipeline executor for every step. |
-| FR&#8209;7 | Async failure handling | High | Done | Must record a failed agent request as failed and tell the caller. | ✅ A failed execution is recorded as `FAILED`<br>✅ The caller sees the failure by polling or push<br>✅ An unexpected error, or a runtime's, gives the caller a general message and a request ID, with the details in the logs. A warning the user must act on, such as that an action may already have been made, is still shown | Otherwise a polling client waits until the result expires, with no answer and no error. |
-| FR&#8209;8 | WebSocket push | Medium | Done | Must push delayed answers and streamed text to the signed-in caller's own live connection. | ✅ Async results and streamed tokens are pushed to the caller's WebSocket connection<br>✅ A client is told its `connectionId`<br>✅ Results go only to the caller's own connection | Polling adds delay and load, and push gives a chat UI live answers; delivering only to the caller stops results reaching other users ([ADR-014]). |
-| FR&#8209;13 | Semantic cache | High | Done | Must answer a question from a stored answer when it means the same as one already asked of the same use case. | ✅ Matches at `similarityThreshold` (default 0.92), within one use case<br>✅ The rules in [5.3](#53-cache-and-sessions) hold | Repeat questions are common, and a cached answer costs no tokens and returns in milliseconds; scoping it to the use case stops one domain's answers reaching another ([ADR-002]). |
-| FR&#8209;14 | Conversation memory | High | Done | Must keep each conversation so follow-up questions have context, and give agents a memory of each user across conversations. | ✅ Earlier turns are used with each follow-up<br>✅ Strands agents remember each user's preferences across sessions (AgentCore Memory)<br>✅ A use case only uses what it learned about a user itself, never what another use case or user's conversations taught it, and extracted memories have an expiry | Users ask follow-ups ("and for part-time staff?") that make no sense on their own. |
-| FR&#8209;21 | Token budgets | High | Partial | Must enforce daily limits on AI model use, overall, per user and per use case, checking them before any model is called. | ✅ Global, per-user and per-use-case daily token budgets are checked before any model call<br>✅ An exhausted budget returns `429`<br>✅ Budgets change without a deploy<br>✅ A question is refused with a `503` when a budget can't be checked, with an override for incidents; failing to check a budget or record use raises an alarm<br>✅ The judge's reported tokens count towards every budget<br>✅ Tokens reported by failed agent runs, and by first attempts before a fallback, count towards every budget. A run that crashes or times out before reporting its tokens can't be counted<br>✅ An agent run in the shared Strands container stops when it reaches its step limit. Agent Lambdas run their own loops, so they set their own<br>☐ **(Medium)** A budget is a hard cap: tokens are reserved before a question runs, and each user has a limit on questions in progress. Until then, questions already running can go over<br>☐ **(Low)** Each use case gets a default share of the global budget unless it sets its own. Existing use cases over it keep working, and administrators see which | Without limits, one user, a runaway loop or a popular use case can run up an unbounded bill. |
-| FR&#8209;22 | Model failover | High | Partial | Must switch any model the platform calls to its backup after repeated failures, switch back once it recovers, and retry a failed call on the backup. | ✅ A use case's own model, the deployment's model and the judge's model all fail over<br>✅ After `modelFailoverThreshold` failures in 15 minutes, the fallback is called first<br>✅ The model is used again once the failures stop<br>✅ The judge's models can be changed in AppConfig with no deploy<br>☐ **(Low)** Agent Lambdas are passed `fallbackModel`, the example agent retries once on it, and the handler contract says to use both | Throttling or an outage of one model shouldn't take every use case down ([ADR-010]). |
-| FR&#8209;23 | Prompt management | Medium | Done | Must let a use case use a versioned, managed prompt, and let a new version be tested before it goes live. | ✅ A use case can use a Bedrock Prompt Management prompt version<br>✅ It falls back to its inline prompt<br>✅ A new version can be tested through a staging use case (`/test-prompt`) | Prompts change more often than code; versions give review, rollback and a test step without a deploy. |
-| FR&#8209;24 | Intelligent prompt routing | Low | Done | Must let a deployment define up to three prompt routers in its configuration, and let administrators choose one as the model of a `simple-rag` use case, for the models AWS supports. | ✅ Up to three named routers in the configuration (`promptRouters`), each created from two models of the same provider or given by ARN; none is used unless a use case chooses it ([guide](guides/intelligent-prompt-routing.md))<br>✅ Use cases save the router's name, not its ARN; a router ARN as a model is refused<br>✅ Each router, and the models behind it, is an allowed model automatically (a router given by ARN: its models are listed by the deployer, as they aren't known at synth)<br>✅ The registry and admin console offer a router only as the model of a `simple-rag` use case: never as a fallback model, a judge model or the deployment's model<br>✅ An optional fallback model per router, used by its use cases that don't set their own<br>✅ Taking a router, or either of its models, off the allowed models in AppConfig switches the router off<br>✅ A use case whose router is removed or switched off keeps answering, with its fallback model or the deployment's, and an alarm, the daily model check's email and the admin console say so<br>✅ Retirement of a router's model alerts early (270 days before end of life) and names the use cases on that router, which fall back to their fallback model at end of life<br>✅ A metric shows which of a router's models answered<br>✅ When a router is configured, the example use cases include a `simple-rag` use case that uses it<br>✅ The documentation says which check catches an invalid router: synth, deploy, saving a use case or the daily model check | Sending simple prompts to a cheaper model cuts cost without changing any use case, and a router defined in configuration is chosen deliberately, per use case, rather than pasted in as an ARN ([ADR-016]). |
-| FR&#8209;26 | Idempotent queries | Medium | Done | Must return the first answer when the same user repeats a request, rather than answering it again. | ✅ The same user repeating an `X-Idempotency-Key` within 5 minutes gets the first response<br>✅ Requests with the same key sent at the same time are processed once, including async requests, and the header works in upper or lower case | A client retrying after a timeout shouldn't pay for the same answer twice, or audit it twice. |
-| FR&#8209;41 | Managed-agent runtime | High | Done | Must run agents defined entirely by settings (model, instructions, documents and tools), with no code of their own. | ✅ One AgentCore Harness per deployment, with each use case's settings passed on every call<br>✅ An adapter in agent-dispatcher runs the document search tool and returns the passages<br>✅ Built-in tools are never allowed<br>✅ Registry support<br>✅ Console support, and an example<br>✅ Gateway tools (`gateway:<target>`, or `["*"]` for every Gateway tool), which the harness calls itself<br>✅ MCP servers through the Gateway, as its MCP server targets (checked on dev with the example MCP server); not named directly (`mcp:`), which FR-125 would add<br>✅ Checked on dev in eu-west-2, public<br>✅ Checked on dev in a VPC, with the harness in it too | Many agents need no custom code, and teams moving off Bedrock Agents, now in maintenance mode, need a configuration-driven equivalent ([ADR-020]; designed in [ADR-024]). |
-| FR&#8209;55 | ~~Reasoning-model support~~ | — | Merged | Merged into NFR-9. | — | It was a gap in what NFR-9 already promised. |
-| FR&#8209;59 | Review outcomes for the asker | High | Partial | Must tell the person who asked a reviewed question the outcome, wherever they're waiting for it. | ✅ The outcome is shown in their conversation (FR-118)<br>☐ `GET /query/{requestId}` returns the decision<br>☐ The decision is pushed to the asker's WebSocket connection, if open<br>☐ The user is emailed directly<br>☐ A short ADR | Clients that poll or listen, rather than read the conversation, never learn the outcome; staff can chase a reviewer, but an external user can't. |
-| FR&#8209;66 | Dead-letter queue for failed agent requests | Low | Not&nbsp;started | Must keep failed agent requests so they can be inspected and replayed. | ☐ A dead-letter queue holds each failed request | A failure is recorded and alarmed (FR-7), but the request itself is lost. |
-| FR&#8209;68 | More Strands agent examples | Low | Not&nbsp;started | Must provide more than one example agent. | ☐ Example agent Lambdas besides `research-assistant` | One example shows the shape; several show the common tool patterns. |
-| FR&#8209;71 | Strands token streaming | Low | Not&nbsp;started | Must stream an agent's answer as it's written. | ☐ Strands answers streamed, once real usage settles which tokens a client wants | Agents are the slowest runtime, so they'd gain most ([ADR-004], [ADR-013]). |
-| FR&#8209;73 | Agent Skills for Strands | Low | Not&nbsp;started | Must let an agent load procedures when it needs them, instead of carrying them in its prompt. | ☐ The Strands `AgentSkills` plugin, skills shipped in the image, and a `skills` registry field | Long procedures in a system prompt cost tokens on every call and crowd out context ([ADR-018], Proposed). |
-| FR&#8209;74 | Bring your own agent framework | Low | Not&nbsp;started | Must run agents written in frameworks other than Strands. | ☐ A `langgraph` runtime on AgentCore Runtime, with an ADR | Teams with LangChain or LangGraph agents shouldn't have to rewrite them; meanwhile, call them from a Strands tool. Revisit after the first deploy, or when a deployer asks. |
-| FR&#8209;78 | Semantic cache beyond ~5,000 entries | Medium | Partial | Must keep cache lookups fast and cheap however many answers are cached. | ✅ The cache is searched by use case, not a full scan, and lookups that skip entries are counted<br>☐ Cache lookups go through a vector index (S3 Vectors or OpenSearch Serverless) | Each lookup compares up to 5,000 of the use case's cached answers, so it slows down and costs more as they grow. Past that, some are skipped, which a busy use case can reach within a day ([ADR-002]). |
-| FR&#8209;81 | Image input in questions | Medium | Not&nbsp;started | Must accept an image with a question, check it before any model call, and pass it to runtimes that can use it. | ☐ An image field on `POST /query`, with size limits and validation<br>☐ Passed through the router, pre-validation and the runtimes<br>☐ An ADR choosing Rekognition or Guardrails image filters for moderation<br>☐ Pre-validation's role granted the chosen moderation call, and its VPC endpoint created, only then | Many questions come with a screenshot, photo or form, and the default model accepts images. |
-| FR&#8209;89 | Per-use-case request limits | Medium | Not&nbsp;started | Must limit each use case's requests per minute, separately from each user's. | ☐ A per-minute counter per use case, checked by the router with the budgets<br>☐ Set on the use case<br>☐ *(Optional)* A share of model throughput per use case | A busy or misbehaving use case slows every other, and daily budgets don't stop a burst. |
-| FR&#8209;96 | API compatibility for long-lived clients | Medium | Not&nbsp;started | Must promise that the API won't change incompatibly within a version, with notice before an old version is removed. | ☐ A compatibility and deprecation policy in the [API reference](api-reference.md)<br>☐ An OpenAPI spec (`docs/openapi.yaml`) with schemas for every request and response<br>☐ Tests that every route in the stacks is in the spec, and that handler responses match its schemas<br>☐ *(Optional)* API Gateway request validators built from the schemas | Mobile apps stay installed for years and can't be forced to update, so a breaking change breaks every old copy. Related to FR-85. |
-| FR&#8209;104 | Private and custom models | Low | Not&nbsp;started | Must let a deployment answer, and judge answers, with a model of its own. | ☐ A Bedrock-hosted model (Custom Model Import or Marketplace) accepted as `bedrockModelId` or `judgeModelId`, with IAM and a check that it supports Converse, tool use and streaming<br>☐ Later: a model on the deployment's own endpoint (SageMaker, vLLM), through a model provider interface with an ADR, guarded with ApplyGuardrail<br>☐ Last: a model outside AWS | Some organisations can't send data to a third-party model, or need one they fine-tuned. Training a model stays out of scope. |
-| FR&#8209;106 | Budgets for each customer | High | Not&nbsp;started | Must give each customer organisation its own daily budget, keep per-person budgets working behind a customer's backend, and warn before a budget runs out. | ☐ A customer ID for each caller (a token claim, or a registry record for keys and roles) with its own daily counter<br>☐ Budgets per tier in the circuit-breaker flags, changeable without a deploy<br>☐ An end-user ID header, trusted only from named backends, used by `caller_id()`<br>☐ A metric and alarm when a budget passes a set share | One busy customer can use up a use case's or the whole platform's budget, and behind one backend all of a customer's users share one budget ([ADR-022]). |
-| FR&#8209;107 | Cache freshness per use case | Medium | Not&nbsp;started | Must let each use case set how long its cached answers last, and clear them when its knowledge changes. | ☐ A registry field overriding `semanticCacheTtlSeconds`, refused above a maximum (for example 30 days)<br>☐ Ingestion and the feedback loop clear the use case's cached answers when they finish, once per batch<br>☐ *(Optional)* An admin call to clear a use case's cache | A policy answer can last a week, one built on daily figures an hour; and today a changed document's old answer is served until it expires. Answers that never expire aren't offered (FR-78). Related to FR-92. |
-| FR&#8209;113 | Callback delivery of async answers | Medium | Not&nbsp;started | Must post an agent's answer to the client's own address when it's ready. | ☐ A callback URL accepted with a question to an agent or pipeline<br>☐ Allowed destinations set in configuration<br>☐ Each call signed so the receiver can check it came from the platform | Chat connectors and phone systems are servers, not browsers, and WebSocket push or polling suits them poorly. |
-| FR&#8209;116 | Bring your own agent container | Medium | Not&nbsp;started | Must let a use case use its own agent container in place of the shared one. | ☐ An optional registry field holding the AgentCore Runtime's ARN, used by the router, dispatcher and pipeline steps<br>☐ The platform's roles may invoke only runtimes named with the deployment's `appName`, and the registry refuses others<br>☐ A request and response contract, with an example | An agent that needs its own code, libraries, role or framework can only run as a Lambda today. It's the natural home for agents in other frameworks (FR-74). |
-| FR&#8209;119 | Cache hits for follow-up questions | Low | Not&nbsp;started | Must let a follow-up question be answered from the cache when it means the same as a question already cached. | ☐ A follow-up is rewritten into a standalone question by a small model with the conversation history, then looked up and stored<br>☐ An option per use case | Follow-ups never hit the cache today, because their meaning depends on earlier turns. Builds on FR-13. |
-| FR&#8209;125 | MCP servers named directly by managed agents | Low | Not&nbsp;started | Must let a managed agent use a server in `mcpServers` by its name (`mcp:<server>`), as an agent in the shared container can, without a Gateway. | ☐ A spike on dev: the harness's remote MCP tool with the server's headers, how its tools are named, and whether the key appears in the harness's traces<br>☐ agent-dispatcher passes each named server, with its headers read from Secrets Manager, on every request<br>☐ The registry and the admin console accept `mcp:` for a managed agent<br>☐ A system test with the example MCP server | Managed agents already use MCP servers through the AgentCore Gateway, which holds the server's key and offers OAuth and signed requests too ([ADR-024]). Naming a server directly would save setting up a Gateway, at the cost of the key passing through every request; build it when a deployment needs managed agents with MCP servers but no Gateway. |
+<!-- summary:start: written by src/scripts/requirements.py --write; edit the entries below instead -->
+| ID | Feature | Area | Priority | Status |
+|---|---|---|---|---|
+| [FR&#8209;1](#fr-1-single-query-endpoint) | Single query endpoint | runtimes | Critical | Done |
+| [FR&#8209;2](#fr-2-use-case-registry) | Use case registry | runtimes | Critical | Done |
+| [FR&#8209;3](#fr-3-simple-rag-runtime) | Simple RAG runtime | runtimes | Critical | Partial |
+| [FR&#8209;4](#fr-4-strands-runtime) | Strands runtime | runtimes | High | Done |
+| [FR&#8209;5](#fr-5-pipeline-runtime) | Pipeline runtime | runtimes | Medium | Done |
+| [FR&#8209;6](#fr-6-async-execution) | Async execution | runtimes | Critical | Partial |
+| [FR&#8209;7](#fr-7-async-failure-handling) | Async failure handling | runtimes | High | Done |
+| [FR&#8209;8](#fr-8-websocket-push) | WebSocket push | runtimes | Medium | Done |
+| [FR&#8209;9](#fr-9-document-ingestion) | Document ingestion | knowledge | Critical | Partial |
+| [FR&#8209;10](#fr-10-stale-chunk-clean-up) | Stale chunk clean-up | knowledge | High | Done |
+| [FR&#8209;11](#fr-11-pluggable-vector-stores) | Pluggable vector stores | knowledge | Critical | Done |
+| [FR&#8209;12](#fr-12-per-use-case-backend) | Per-use-case backend | knowledge | Medium | Done |
+| [FR&#8209;13](#fr-13-semantic-cache) | Semantic cache | runtimes | High | Done |
+| [FR&#8209;14](#fr-14-conversation-memory) | Conversation memory | runtimes | High | Done |
+| [FR&#8209;15](#fr-15-llm-as-judge) | LLM-as-Judge | quality | Critical | Partial |
+| [FR&#8209;16](#fr-16-use-case-scoped-judge-grounding) | Use-case-scoped judge grounding | quality | Medium | Done |
+| [FR&#8209;17](#fr-17-human-review) | Human review | quality | Critical | Partial |
+| [FR&#8209;18](#fr-18-review-notifications) | Review notifications | quality | High | Done |
+| [FR&#8209;19](#fr-19-guardrails) | Guardrails | security | Critical | Partial |
+| [FR&#8209;20](#fr-20-pre-validation) | Pre-validation | security | Medium | Done |
+| [FR&#8209;21](#fr-21-token-budgets) | Token budgets | runtimes | High | Partial |
+| [FR&#8209;22](#fr-22-model-failover) | Model failover | runtimes | High | Partial |
+| [FR&#8209;23](#fr-23-prompt-management) | Prompt management | runtimes | Medium | Done |
+| [FR&#8209;24](#fr-24-intelligent-prompt-routing) | Intelligent prompt routing | runtimes | Low | Done |
+| [FR&#8209;25](#fr-25-nightly-evaluation) | Nightly evaluation | quality | High | Partial |
+| [FR&#8209;26](#fr-26-idempotent-queries) | Idempotent queries | runtimes | Medium | Done |
+| [FR&#8209;27](#fr-27-audit-log) | Audit log | security | Critical | Done |
+| [FR&#8209;28](#fr-28-pii-scrubbing-in-the-audit-log) | PII scrubbing in the audit log | security | High | Done |
+| [FR&#8209;29](#fr-29-session-erasure) | Session erasure | security | High | Partial |
+| [FR&#8209;30](#fr-30-auth-modes) | Auth modes | security | Critical | Done |
+| [FR&#8209;31](#fr-31-network-modes) | Network modes | infra | Critical | Partial |
+| [FR&#8209;32](#fr-32-per-deployment-naming) | Per-deployment naming | infra | High | Done |
+| [FR&#8209;33](#fr-33-example-use-cases) | Example use cases | frontends | Medium | Done |
+| [FR&#8209;34](#fr-34-example-frontends) | Example frontends | frontends | Low | Done |
+| [FR&#8209;35](#fr-35-claude-code-skills) | Claude Code skills | frontends | Low | Done |
+| [FR&#8209;36](#fr-36-reviewer-and-admin-roles) | Reviewer and admin roles | security | Critical | Done |
+| [FR&#8209;37](#fr-37-model-lifecycle-alerts) | Model lifecycle alerts | observability | High | Partial |
+| [FR&#8209;38](#fr-38-build-the-strands-container-in-cdk) | Build the Strands container in CDK | infra | High | Done |
+| [FR&#8209;39](#fr-39-erase-agentcore-memory-with-a-session) | Erase AgentCore Memory with a session | security | High | Done |
+| [FR&#8209;40](#fr-40-conditional-vpc-endpoints-and-a-public-service-network) | Conditional VPC endpoints and a public service network | infra | High | Done |
+| [FR&#8209;41](#fr-41-managed-agent-runtime) | Managed-agent runtime | runtimes | High | Done |
+| [FR&#8209;42](#fr-42-ci-pipeline) | CI pipeline | ci | High | Not&nbsp;started |
+| [FR&#8209;43](#fr-43-websocket-api-throttling) | WebSocket API throttling | security | High | Not&nbsp;started |
+| [FR&#8209;44](#fr-44-per-user-request-rate-limiting) | Per-user request rate limiting | security | High | Not&nbsp;started |
+| [FR&#8209;45](#fr-45-external-credentials-pattern) | External credentials pattern | security | Medium | Not&nbsp;started |
+| [FR&#8209;46](#fr-46-evaluation-model-comparison) | Evaluation model comparison | quality | Medium | Not&nbsp;started |
+| [FR&#8209;47](#fr-47-cost-dashboard) | Cost dashboard | observability | Medium | Not&nbsp;started |
+| [FR&#8209;48](#fr-48-per-use-case-reviewers) | Per-use-case reviewers | security | High | Not&nbsp;started |
+| [FR&#8209;49](#fr-49-hybrid-search-and-reranking) | Hybrid search and reranking | knowledge | Medium | Not&nbsp;started |
+| [FR&#8209;50](#fr-50-point-in-time-recovery-on-the-review-queue) | Point-in-time recovery on the review queue | infra | — | Merged |
+| [FR&#8209;51](#fr-51-per-use-case-chunk-settings) | Per-use-case chunk settings | knowledge | Low | Not&nbsp;started |
+| [FR&#8209;52](#fr-52-several-guardrails) | Several guardrails | security | Medium | Not&nbsp;started |
+| [FR&#8209;53](#fr-53-saml-identity-providers) | SAML identity providers | security | Low | Not&nbsp;started |
+| [FR&#8209;54](#fr-54-knowledge-base-on-opensearch-serverless) | Knowledge Base on OpenSearch Serverless | knowledge | Low | Not&nbsp;started |
+| [FR&#8209;55](#fr-55-reasoning-model-support) | Reasoning-model support | runtimes | — | Merged |
+| [FR&#8209;56](#fr-56-structured-judge-output) | Structured judge output | quality | — | Merged |
+| [FR&#8209;57](#fr-57-data-residency-controls) | Data residency controls | security | Medium | Partial |
+| [FR&#8209;58](#fr-58-customer-managed-kms-keys) | Customer-managed KMS keys | security | Medium | Not&nbsp;started |
+| [FR&#8209;59](#fr-59-review-outcomes-for-the-asker) | Review outcomes for the asker | runtimes | High | Partial |
+| [FR&#8209;60](#fr-60-slos-and-slis) | SLOs and SLIs | observability | Medium | Not&nbsp;started |
+| [FR&#8209;61](#fr-61-synthetic-canary) | Synthetic canary | observability | Medium | Not&nbsp;started |
+| [FR&#8209;62](#fr-62-review-notification-channels) | Review notification channels | observability | Medium | Not&nbsp;started |
+| [FR&#8209;63](#fr-63-prompt-regression-testing-in-ci) | Prompt regression testing in CI | ci | Medium | Not&nbsp;started |
+| [FR&#8209;64](#fr-64-long-term-audit-retention) | Long-term audit retention | security | Medium | Not&nbsp;started |
+| [FR&#8209;65](#fr-65-lambda-aliases-and-canary-deploys) | Lambda aliases and canary deploys | infra | Low | Not&nbsp;started |
+| [FR&#8209;66](#fr-66-dead-letter-queue-for-failed-agent-requests) | Dead-letter queue for failed agent requests | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;67](#fr-67-agent-tool-call-observability) | Agent tool-call observability | observability | Low | Not&nbsp;started |
+| [FR&#8209;68](#fr-68-more-strands-agent-examples) | More Strands agent examples | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;69](#fr-69-bedrock-data-automation-pre-processing) | Bedrock Data Automation pre-processing | knowledge | Low | Not&nbsp;started |
+| [FR&#8209;70](#fr-70-claim-level-provenance) | Claim-level provenance | quality | Low | Not&nbsp;started |
+| [FR&#8209;71](#fr-71-strands-token-streaming) | Strands token streaming | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;72](#fr-72-cross-region-disaster-recovery) | Cross-Region disaster recovery | infra | Low | Partial |
+| [FR&#8209;73](#fr-73-agent-skills-for-strands) | Agent Skills for Strands | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;74](#fr-74-bring-your-own-agent-framework) | Bring your own agent framework | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;75](#fr-75-private-deployment-with-no-internet-egress) | Private deployment with no internet egress | infra | Medium | Not&nbsp;started |
+| [FR&#8209;76](#fr-76-load-test-against-the-scale-envelope) | Load test against the scale envelope | infra | High | Not&nbsp;started |
+| [FR&#8209;77](#fr-77-restore-procedure) | Restore procedure | infra | Low | Not&nbsp;started |
+| [FR&#8209;78](#fr-78-semantic-cache-beyond-5000-entries) | Semantic cache beyond ~5,000 entries | runtimes | Medium | Partial |
+| [FR&#8209;79](#fr-79-pluggable-vector-store-extension-point) | Pluggable vector store extension point | knowledge | Medium | Not&nbsp;started |
+| [FR&#8209;80](#fr-80-other-vector-stores-through-a-bedrock-knowledge-base) | Other vector stores through a Bedrock Knowledge Base | knowledge | Low | Not&nbsp;started |
+| [FR&#8209;81](#fr-81-image-input-in-questions) | Image input in questions | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;82](#fr-82-multi-page-scanned-pdfs) | Multi-page scanned PDFs | knowledge | — | Merged |
+| [FR&#8209;83](#fr-83-use-case-access-control) | Use case access control | security | High | Done |
+| [FR&#8209;84](#fr-84-end-user-feedback) | End-user feedback | quality | Medium | Not&nbsp;started |
+| [FR&#8209;85](#fr-85-upgrading-a-deployment) | Upgrading a deployment | infra | Medium | Not&nbsp;started |
+| [FR&#8209;86](#fr-86-users-access-to-their-own-data) | Users' access to their own data | security | Medium | Not&nbsp;started |
+| [FR&#8209;87](#fr-87-cost-per-use-case) | Cost per use case | observability | Medium | Not&nbsp;started |
+| [FR&#8209;88](#fr-88-capacity-settings-and-service-quotas) | Capacity settings and service quotas | infra | High | Partial |
+| [FR&#8209;89](#fr-89-per-use-case-request-limits) | Per-use-case request limits | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;90](#fr-90-use-case-audience-and-data-class) | Use case audience and data class | security | High | Not&nbsp;started |
+| [FR&#8209;91](#fr-91-several-identity-providers-in-one-deployment) | Several identity providers in one deployment | security | High | Not&nbsp;started |
+| [FR&#8209;92](#fr-92-per-user-semantic-cache) | Per-user semantic cache | security | High | Not&nbsp;started |
+| [FR&#8209;93](#fr-93-agent-tools-acting-as-the-signed-in-user) | Agent tools acting as the signed-in user | security | High | Partial |
+| [FR&#8209;94](#fr-94-hardening-for-public-clients) | Hardening for public clients | security | Medium | Not&nbsp;started |
+| [FR&#8209;95](#fr-95-special-category-data-baseline) | Special-category data baseline | security | Medium | Not&nbsp;started |
+| [FR&#8209;96](#fr-96-api-compatibility-for-long-lived-clients) | API compatibility for long-lived clients | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;97](#fr-97-delegated-use-case-administration) | Delegated use case administration | security | Medium | Not&nbsp;started |
+| [FR&#8209;98](#fr-98-ai-disclosure) | AI disclosure | frontends | Medium | Not&nbsp;started |
+| [FR&#8209;99](#fr-99-erasing-all-of-a-users-data) | Erasing all of a user's data | security | High | Not&nbsp;started |
+| [FR&#8209;100](#fr-100-caller-identity-behind-the-internal-alb) | Caller identity behind the internal ALB | infra | — | Merged |
+| [FR&#8209;101](#fr-101-every-lambda-and-the-agentcore-runtime-in-the-vpc) | Every Lambda and the AgentCore Runtime in the VPC | infra | High | Done |
+| [FR&#8209;102](#fr-102-keeping-the-agentcore-runtime-out-of-the-vpc) | Keeping the AgentCore Runtime out of the VPC | infra | Medium | Done |
+| [FR&#8209;103](#fr-103-each-use-case-choosing-its-agents-network) | Each use case choosing its agent's network | infra | Low | Not&nbsp;started |
+| [FR&#8209;104](#fr-104-private-and-custom-models) | Private and custom models | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;105](#fr-105-system-tests-against-a-deployed-environment) | System tests against a deployed environment | quality | Medium | Partial |
+| [FR&#8209;106](#fr-106-budgets-for-each-customer) | Budgets for each customer | runtimes | High | Not&nbsp;started |
+| [FR&#8209;107](#fr-107-cache-freshness-per-use-case) | Cache freshness per use case | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;108](#fr-108-alert-routing) | Alert routing | observability | Low | Not&nbsp;started |
+| [FR&#8209;109](#fr-109-corrections-to-a-pipelines-answers) | Corrections to a pipeline's answers | quality | — | Merged |
+| [FR&#8209;110](#fr-110-removing-access-at-once) | Removing access at once | security | High | Not&nbsp;started |
+| [FR&#8209;111](#fr-111-callers-through-a-trusted-backend-or-channel) | Callers through a trusted backend or channel | security | High | Not&nbsp;started |
+| [FR&#8209;112](#fr-112-minimum-assurance-per-use-case) | Minimum assurance per use case | security | High | Not&nbsp;started |
+| [FR&#8209;113](#fr-113-callback-delivery-of-async-answers) | Callback delivery of async answers | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;114](#fr-114-more-than-one-sign-in-method-per-deployment) | More than one sign-in method per deployment | security | Medium | Not&nbsp;started |
+| [FR&#8209;115](#fr-115-tools-per-use-case) | Tools per use case | security | High | Done |
+| [FR&#8209;116](#fr-116-bring-your-own-agent-container) | Bring your own agent container | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;117](#fr-117-conversations-owned-and-listed-per-caller) | Conversations owned and listed per caller | security | High | Done |
+| [FR&#8209;118](#fr-118-review-decisions-in-the-askers-conversation) | Review decisions in the asker's conversation | quality | High | Done |
+| [FR&#8209;119](#fr-119-cache-hits-for-follow-up-questions) | Cache hits for follow-up questions | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;120](#fr-120-deleting-a-use-case-and-its-data) | Deleting a use case and its data | security | Medium | Done |
+| [FR&#8209;121](#fr-121-allowed-models) | Allowed models | security | High | Done |
+| [FR&#8209;122](#fr-122-malware-scanning-of-uploaded-documents) | Malware scanning of uploaded documents | security | Medium | Not&nbsp;started |
+| [FR&#8209;123](#fr-123-a-landing-zones-shared-vpc-endpoints) | A Landing Zone's shared VPC endpoints | infra | Medium | Not&nbsp;started |
+| [FR&#8209;124](#fr-124-private-api-callers-from-other-networks) | Private API callers from other networks | infra | Medium | Not&nbsp;started |
+| [FR&#8209;125](#fr-125-mcp-servers-named-directly-by-managed-agents) | MCP servers named directly by managed agents | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;126](#fr-126-sensitive-input-outside-the-conversation) | Sensitive input outside the conversation | security | Medium | Not&nbsp;started |
+| [FR&#8209;127](#fr-127-bedrock-rag-evaluation) | Bedrock RAG evaluation | quality | Medium | Not&nbsp;started |
+| [NFR&#8209;1](#nfr-1-least-privilege) | Least privilege | security | Critical | Done |
+| [NFR&#8209;2](#nfr-2-protected-entry-point) | Protected entry point | security | Critical | Partial |
+| [NFR&#8209;3](#nfr-3-encryption) | Encryption | security | Critical | Done |
+| [NFR&#8209;4](#nfr-4-no-secrets-in-code-or-config) | No secrets in code or config | security | Critical | Done |
+| [NFR&#8209;5](#nfr-5-observability) | Observability | observability | High | Done |
+| [NFR&#8209;6](#nfr-6-latency) | Latency | runtimes | High | Done |
+| [NFR&#8209;7](#nfr-7-scale) | Scale | infra | High | Not&nbsp;started |
+| [NFR&#8209;8](#nfr-8-availability-and-recovery) | Availability and recovery | infra | High | Partial |
+| [NFR&#8209;9](#nfr-9-model-portability) | Model portability | runtimes | High | Partial |
+| [NFR&#8209;10](#nfr-10-partition-portability) | Partition portability | infra | Medium | Done |
+| [NFR&#8209;11](#nfr-11-cost-proportionate-to-use) | Cost proportionate to use | infra | High | Partial |
+| [NFR&#8209;12](#nfr-12-data-residency) | Data residency | security | Medium | Partial |
+| [NFR&#8209;13](#nfr-13-repeatable-deployment) | Repeatable deployment | infra | High | Done |
+| [NFR&#8209;14](#nfr-14-testable-without-aws) | Testable without AWS | ci | High | Done |
+| [NFR&#8209;15](#nfr-15-verification-gate) | Verification gate | ci | High | Partial |
+| [NFR&#8209;16](#nfr-16-supply-chain-checks) | Supply-chain checks | ci | High | Done |
+| [NFR&#8209;17](#nfr-17-decisions-documented) | Decisions documented | quality | Medium | Partial |
+| [NFR&#8209;18](#nfr-18-docs-in-sync) | Docs in sync | quality | Medium | Done |
+| [NFR&#8209;19](#nfr-19-mixed-audiences) | Mixed audiences | security | High | Partial |
+<!-- summary:end -->
 
-### Knowledge and retrieval
+## 5. Functional requirements
 
-Ingesting documents, vector stores and searching them. Issues for these have the `area: knowledge` label.
+### FR-1 Single query endpoint
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;9 | Document ingestion | Critical | Partial | Must index any supported document uploaded to a use case's folder, with no other step. | ✅ PDFs are indexed whether digital, scanned or both, read page by page<br>✅ Word (`.docx`), HTML, CSV, text and Markdown are indexed<br>✅ A document too short to split is kept whole<br>✅ Chunks split at sentence boundaries by default, or by the use case's strategy<br>✅ An upload through the admin console or API records who uploaded it<br>☐ **(Low)** Image files (`.png`, `.jpg`) are indexed, read with Textract like scanned pages<br>☐ **(Low)** An upload through the console or API resumes after a dropped connection (files are at most 50 MB) | Knowledge goes stale unless updating it is as easy as copying a file; sentence-boundary chunks keep meaning together, which improves retrieval ([ADR-003]). Knowledge Base use cases are parsed by Bedrock instead. |
-| FR&#8209;10 | Stale chunk clean-up | High | Done | Must replace a document's old passages when it's uploaded again, remove them when it's deleted, and move them when its use case's index changes. | ✅ Uploading a document again replaces its earlier chunks<br>✅ Deleting a document deletes its chunks<br>✅ Changing a use case's index or backend moves its documents and reviewed answers to the new one, and deletes the old index if no other use case uses it<br>✅ Indexes no registered use case uses are reported daily | Old chunks would be retrieved alongside the new version and give contradictory answers, and a deleted document would still be quoted. |
-| FR&#8209;11 | Pluggable vector stores | Critical | Done | Must store and search documents in S3 Vectors, OpenSearch Serverless or a Bedrock Knowledge Base, chosen by configuration. | ✅ S3 Vectors is the default; OpenSearch Serverless and Bedrock Knowledge Bases can be chosen<br>✅ Titan Text Embeddings v1 and v2 and Cohere Embed v3 work with every backend and the semantic cache<br>✅ Synth refuses any other embedding model<br>✅ Every stored vector and cached answer records its embedding model, and searches compare only the current model's | Needs differ: S3 Vectors is pay-per-use for small deployments, OpenSearch Serverless suits large indexes, and a Knowledge Base gives AWS-managed parsing and sync ([ADR-007], [ADR-019]). |
-| FR&#8209;12 | Per-use-case backend | Medium | Done | Must let each use case use any vector store the deployment created. | ✅ A use case can choose any backend the deployment created ([per-use-case backends](configuration.md#per-use-case-backends))<br>✅ OpenSearch Serverless stays deployment-wide | One deployment can serve a use case that needs a Knowledge Base alongside others on the cheaper default; an OpenSearch Serverless collection has a fixed cost ([ADR-019]). |
-| FR&#8209;49 | Hybrid search and reranking | Medium | Not&nbsp;started | Must find passages by exact terms as well as by meaning, and rank them before they reach the model. | ☐ Keyword (BM25) search alongside vector search<br>☐ Results reranked with Bedrock Rerank | Vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful passages. |
-| FR&#8209;51 | Per-use-case chunk settings | Low | Not&nbsp;started | Must let each use case set its own passage size and overlap. | ☐ `chunkSize` and `chunkOverlap` on the use case, validated by the registry and used by ingestion | Short FAQs and long contracts split best at different sizes. |
-| FR&#8209;54 | Knowledge Base on OpenSearch Serverless | Low | Not&nbsp;started | Must be able to create a Knowledge Base on OpenSearch Serverless, not only use an existing one. | ☐ A store setting, with the vector index, a network policy for Bedrock and a data access policy | A deployment already on OpenSearch Serverless may want a single store. Low because S3 Vectors gives the same managed pipeline without the ~$350/month collection. |
-| FR&#8209;69 | Bedrock Data Automation pre-processing | Low | Not&nbsp;started | Must extract the content of tables, diagrams and scans before documents are indexed. | ☐ An optional upstream Lambda using Bedrock Data Automation | Text extraction loses tables and images, so their content can't be retrieved. Not needed for Knowledge Base use cases. |
-| FR&#8209;79 | Pluggable vector store extension point | Medium | Not&nbsp;started | Must let a deployer add a vector store by implementing one documented interface. | ☐ A written contract for the `VectorStore` interface<br>☐ A wiring checklist, a guide and an `/add-vector-store` skill<br>☐ Conformance tests every backend must pass<br>☐ Registering a backend is one change | Some organisations must use a particular store, and a Knowledge Base (FR-80) doesn't suit everyone ([ADR-007]). The platform still ships only S3 Vectors and OpenSearch Serverless. |
-| FR&#8209;80 | Other vector stores through a Bedrock Knowledge Base | Low | Not&nbsp;started | Must support, test and document a Bedrock Knowledge Base on another vector store. | ☐ One tested on Aurora PostgreSQL with pgvector<br>☐ Retrieval still filters each use case to its own documents<br>☐ The setup is documented | It's the no-code route to pgvector, Pinecone, Redis Enterprise, MongoDB Atlas or Neptune Analytics, and should be a known, supported setup ([ADR-019]). |
-| FR&#8209;82 | ~~Multi-page scanned PDFs~~ | — | Merged | Merged into FR-9. | — | FR-9 already promised to index any PDF. |
+**Priority:** Critical · **Status:** Done · **Area:** runtimes
 
-### Answer quality and review
+Must answer every use case through one signed-in endpoint, with the same checks on every question before it reaches the use case's runtime.
 
-The judge, human review, evaluation and feedback. Issues for these have the `area: quality` label.
+- [x] `POST /query?useCaseId=…` serves every runtime
+- [x] A request that isn't signed in is refused
+- [x] The checks run in the order in the [platform rules](architecture/platform-rules.md#rules), and a failed check means no model is called
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;15 | LLM-as-Judge | Critical | Partial | Must score each answer before it's returned, using a separate, cheaper model, for use cases that have the judge on. | ✅ Answers are scored 1–5 before they're returned<br>✅ When the judge and human review are both on, an answer is released only after the judge passes it, and an escalated one is never streamed<br>✅ In the default `grounded` mode, the judge checks that the claims are in the sources and that the answer addresses the question<br>✅ The judge uses a different model from the answer<br>✅ The judge's prompt keeps the content it marks inside delimiters the content can't imitate<br>☐ **(Medium)** A verdict with invalid JSON never breaks the judge: forced tool use with a JSON schema where the model supports it, the current parser as the fallback<br>☐ **(Medium)** The judge's input is checked for prompt attacks before it's scored | Models can answer confidently without support from the sources, or from the sources without answering the question; scoring each answer lets a doubtful one go to a person instead of the user. |
-| FR&#8209;16 | Use-case-scoped judge grounding | Medium | Done | Must, when the judge checks against a Knowledge Base, use only the use case's own documents. | ✅ Grounding against a Knowledge Base is filtered to the use case's documents ([judge grounding](configuration.md#judge-grounding-source)) | Other use cases' documents could pass an answer that its own sources don't support. |
-| FR&#8209;17 | Human review | Critical | Partial | Must send a low-scoring answer to a reviewer, wait for their decision, and use an approved correction to improve later answers. | ✅ An answer scored below the use case's threshold goes to review<br>✅ The workflow waits up to `hitlTimeoutHours` (default 24) without holding a Lambda<br>✅ A reviewer approves, optionally with a correction, or rejects<br>✅ A reviewer can add an approved answer to the use case's knowledge. It's off by default<br>✅ Only a redacted, general version of the question is indexed with it, never the user's own. The question is refused if personal details are found in it, and the answer if high-risk ones are<br>☐ **(Low)** A correction to a pipeline's answer is saved where one of its steps will find it | Some answers need a person to vouch for them, and each correction improves the next answer to the same question ([ADR-011]). |
-| FR&#8209;18 | Review notifications | High | Done | Must tell reviewers about each answer waiting for them, and tell subscribed users the outcome. | ✅ Reviewers are emailed about each escalation<br>✅ Outcomes are sent to subscribed users | A review queue nobody knows about isn't reviewed within the 24 hours. |
-| FR&#8209;25 | Nightly evaluation | High | Partial | Must score each use case every night against its own golden dataset, through its own retrieval, prompt and model, and alarm when the scores drop. | ✅ Each night, every active simple-rag use case with a dataset is asked its questions, with the settings and models a request would get<br>✅ What it retrieves and answers is scored with RAGAS-style metrics; a score below its threshold or a failed run alarms<br>✅ The nightly evaluation alarms when a score drops against the last run, and on the failed-question ratio<br>✅ Context precision is scored only for rows with a ground_truth<br>✅ Evaluation spends no token budget, uses no cache and opens no reviews<br>✅ Administrators upload a dataset (checked line by line), see its last scores and start a run from the admin console or `/registry/{useCaseId}/golden-dataset`<br>✅ The dashboard counts the use cases without a dataset<br>✅ `evaluationMode` offers only evaluations that test the use case itself<br>☐ Agent and pipeline use cases are evaluated: their runtimes return the passages they used<br>☐ **(Low)** The nightly runs are spread out so they don't compete with live traffic for Lambda concurrency (with FR-88)<br>☐ **(Low)** Each dataset upload has its own holding key, and uploads never checked expire<br>☐ *(Optional)* Use cases without a dataset are scored on faithfulness and relevancy from a sample of their real questions | Answer quality drifts as documents, prompts and models change, and nobody notices until users complain ([ADR-005]). The RAGAS library is offered only for a concrete need, such as a deployer that must report standard RAGAS scores. |
-| FR&#8209;46 | Evaluation model comparison | Medium | Not&nbsp;started | Must score a candidate model against the golden dataset before it replaces the live one. | ☐ An optional `evaluationModelId` is scored alongside the live model | Switching models is untested until users see the answers; a staging use case with a copy of the dataset is the manual workaround. |
-| FR&#8209;56 | ~~Structured judge output~~ | — | Merged | Merged into FR-15. | — | It was a gap in what FR-15 already promised. |
-| FR&#8209;70 | Claim-level provenance | Low | Not&nbsp;started | Must record which passages support each factual claim in an answer. | ☐ The source passages of each claim are recorded with the answer | A regulated use case may have to show the source of each statement, not just the answer's sources. |
-| FR&#8209;84 | End-user feedback | Medium | Not&nbsp;started | Must let a user rate an answer, and report the ratings per use case. | ☐ A feedback endpoint (for example `POST /query/{requestId}/feedback`): helpful or not, with an optional comment<br>☐ The rating is stored with the request's audit record<br>☐ A metric and a dashboard widget per use case | The judge can't spot an answer that's grounded but unhelpful; ratings are the cheapest signal, and low-rated answers are candidates for review and the golden dataset. |
-| FR&#8209;105 | System tests against a deployed environment | Medium | Partial | Must check a deployed environment end to end, with tests anyone can run. | ✅ System tests cover sign-in, every runtime, ingestion including a scanned PDF, a Knowledge Base use case, guardrails, human review, the WebSocket API, conversation ownership, session erasure, the model lifecycle check, the network shape and the examples ([testing guide](guides/testing.md))<br>☐ A document that fails to ingest<br>☐ Throttling forced on purpose, once the Lambda quota allows<br>☐ `oidc` mode signed in through a real identity provider, such as Entra ID | Unit tests mock AWS, and permissions, networking, quotas and model behaviour only show in a real deployment. Load testing is FR-76. |
-| FR&#8209;109 | ~~Corrections to a pipeline's answers~~ | — | Merged | Merged into FR-17. | — | FR-17 already promised that an approved correction improves the next answer. |
-| FR&#8209;118 | Review decisions in the asker's conversation | High | Done | Must show a reviewer's decision to the person who asked, in their conversation. | ✅ An answer sent for review is kept in the conversation as what the user was told, marked `PENDING`<br>✅ The decision replaces it with the approved answer, or says it couldn't be confirmed, with the reviewer's notes<br>✅ Clients read it with `GET /sessions/{sessionId}`; the example chat app checks every 30 seconds while an answer waits | The decision only reached users by email, if subscribed, and follow-up questions built on the unchecked draft. It isn't pushed by WebSocket, because a review can outlast any connection. |
-| FR&#8209;127 | Bedrock RAG evaluation | Medium | Not&nbsp;started | Must let a deployment score its use cases' answers with Bedrock RAG evaluation, instead of the RAGAS-style checks or alongside them. | ☐ A trial on dev confirms that the Region and judge model are supported, compares the scores and cost with the RAGAS-style checks, and records the decision in an ADR<br>☐ `evaluationMode` offers `"ragas"`, `"bedrock"`, `"both"` and `"disabled"`<br>☐ Bedrock scores the passages each use case found and the answers it gave, with any vector store<br>☐ Bedrock's scores go to CloudWatch, with their own thresholds and alarms<br>☐ An alarm fires if a job can't start, fails or doesn't finish<br>☐ A system test runs a Bedrock evaluation and checks its scores | A managed alternative to the platform's own scoring prompts. The first Bedrock option tested the model rather than the use case, so it was removed ([ADR-005]). It starts with simple-rag use cases, like FR-25; if the trial doesn't show a benefit, this moves to Explicitly Out of Scope. |
+**Why:** Clients integrate once, and no use case can skip authentication, budgets, guardrails or the audit log by having an entry point of its own.
 
-### Security, access and privacy
+### FR-2 Use case registry
 
-Sign-in, roles and access, guardrails, audit, personal data and erasure. Issues for these have the `area: security` label.
+**Priority:** Critical · **Status:** Done · **Area:** runtimes
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;19 | Guardrails | Critical | Partial | Must apply the same content safety rules to every question and answer. | ✅ A Bedrock Guardrail checks every question and answer: denied topics, PII, competitor names and prompt attacks<br>✅ A blocked request gets a refusal, not an answer<br>✅ Personal details in the user's messages are masked before any runtime's model sees them<br>☐ **(Medium)** Guardrails are used at a published version, not the working draft, so a change can be tested first and rolled back<br>☐ **(Medium)** Personal details are masked once, and only the masked text is sent on and stored | Content policy has to hold for every use case and model, whatever the system prompt says. |
-| FR&#8209;20 | Pre-validation | Medium | Done | Must check a request before any model is called, and turn away unsuitable ones. | ✅ PII and language are detected with Comprehend<br>✅ A request that fails is refused before any model call<br>✅ A card, passport or US Social Security number anywhere in a question is refused when Comprehend is more than 90% sure of it<br>✅ That check is a setting, on by default even when the guardrail handles PII | Refusing an unsuitable request before inference avoids paying for it, and stops PII reaching the model. Checking images is part of image input (FR-81): pre-validation has an image check, but no request can carry an image yet. |
-| FR&#8209;27 | Audit log | Critical | Done | Must keep a record of every request. | ✅ Each record holds the user, use case, question, answer, sources, tokens, judge score, and guardrail and cache outcome<br>✅ Records expire after 90 days | An organisation must be able to show what the system said, to whom, and on what basis. Longer retention is FR-64; tamper-proof records are FR-57. |
-| FR&#8209;28 | PII scrubbing in the audit log | High | Done | Must remove personal details from questions and answers before they're written to the audit log, when switched on. | ✅ With `enablePiiScrubbing`, PII is removed before the audit write<br>✅ Text of any length is checked in full. If that fails, the raw text is never stored | The audit log is kept for 90 days and read by operators; it shouldn't become a store of personal data. |
-| FR&#8209;29 | Session erasure | High | Partial | Must delete everything kept about a user's session when they ask. | ✅ `DELETE /sessions/{sessionId}` deletes the conversation turns and AgentCore Memory<br>✅ Every log group the deployment makes, and every old version of a file in its buckets, has a retention period<br>☐ The session's audit records are deleted within GDPR's month (they last 90 days)<br>☐ Reviews of its answers are deleted (they're kept with no expiry) | Users have a legal right to erasure (GDPR Article 17). |
-| FR&#8209;30 | Auth modes | Critical | Done | Must check who every caller is, with the sign-in method the deployment chose. | ✅ Cognito with MFA, any OIDC issuer, IAM SigV4 and API keys are supported<br>✅ No route accepts anonymous calls | An enterprise already has an identity provider, and services need to sign in without a person ([ADR-009]). |
-| FR&#8209;36 | Reviewer and admin roles | Critical | Done | Must let only reviewers decide reviews and only administrators change use cases, whichever sign-in method is used. | ✅ Callers' groups are read the same way in every auth mode<br>✅ `adminGroups` is checked on the registry and `reviewerGroups` on the review API<br>✅ Non-administrators see only a use case's public fields<br>✅ An optional `userGroups` limits who may use the platform at all (session erasure excepted)<br>✅ Registry changes record `createdBy` and `updatedBy`<br>✅ No one, administrators included, decides a review of their own question | Without roles any signed-in user could approve their own escalated answer, which then feeds the knowledge base, or rewrite a system prompt ([ADR-023]). |
-| FR&#8209;39 | Erase AgentCore Memory with a session | High | Done | Must delete a session's long-term memories along with its conversation. | ✅ `DELETE /sessions/{sessionId}` deletes the caller's AgentCore Memory events in the session and every memory extracted from them<br>✅ Nobody else's memories are touched, even when one user's ID is the start of another's<br>✅ Sending the request again deletes a memory that was still being extracted the first time | Erasure is incomplete while the memories remain, and they have a 90-day expiry, longer than the month GDPR allows. |
-| FR&#8209;43 | WebSocket API throttling | High | Not&nbsp;started | Must limit how fast clients can open live connections and send messages. | ☐ WebSocket rate and burst limits from new config fields, with conservative defaults | The WebSocket API can't have AWS WAF, so a flood of connection attempts could use up the account-wide API Gateway limit it shares with the REST API. |
-| FR&#8209;44 | Per-user request rate limiting | High | Not&nbsp;started | Must limit how many requests each user can make per minute. | ☐ A WAF rate-based rule keyed on the token's `sub` claim | Daily budgets don't stop a burst that uses up the model quota for everyone else; customers are many, unknown and can't be told to stop ([ADR-022]). |
-| FR&#8209;45 | External credentials pattern | Medium | Not&nbsp;started | Must give use cases one standard, secure way to use credentials for systems outside AWS. | ☐ `get_secret(name)` in `utils.py`, backed by Secrets Manager<br>☐ A documented convention for using it | Without one, each integration invents its own, and secrets end up in environment variables or code. |
-| FR&#8209;48 | Per-use-case reviewers | High | Not&nbsp;started | Must let each use case name its own reviewers, so only they see and decide its reviews, with no bypass for administrators. | ☐ A `reviewerGroups` field on the use case, checked on `GET /hitl` and on `GET` and `PUT /hitl/{reviewId}`<br>☐ `GET /hitl` lists only the reviews the caller may see<br>☐ A use case without it falls back to the deployment's `reviewerGroups`<br>☐ Administrators outside the groups are refused<br>☐ Review emails are routed per use case (an SNS filter on `useCaseId`) | HR, legal and finance answers need different experts, and reviews hold real users' questions; with mixed audiences, a patient's question would reach the HR reviewers ([ADR-022], [ADR-023]). |
-| FR&#8209;52 | Several guardrails | Medium | Not&nbsp;started | Must let different use cases use different content safety rules. | ☐ More than one guardrail, chosen per use case | Domains need different policies; external use cases need prompt-attack filtering, and a lighter guardrail for internal ones would cut one of the largest costs per question ([ADR-022]). |
-| FR&#8209;53 | SAML identity providers | Low | Not&nbsp;started | Must sign users in through identity providers that support only SAML. | ☐ SAML federation through the Cognito app client | Some enterprises' identity providers don't support OIDC. |
-| FR&#8209;57 | Data residency controls | Medium | Partial | Must keep data and AI processing in the deployment's chosen jurisdiction, and make audit and knowledge records tamper-proof. | ✅ Inference stays in EU Regions ([ADR-017])<br>☐ The single-Region constraint is documented<br>☐ S3 Object Lock in compliance mode on the knowledge bucket and on the bucket FR-64 exports audit records to | EU and regulated deployments must show where data is processed and that records can't be altered. |
-| FR&#8209;58 | Customer-managed KMS keys | Medium | Not&nbsp;started | Must encrypt every store with the organisation's own key when one is configured. | ☐ A `kmsKeyArn` option, applied to every store | HIPAA, FedRAMP and some GDPR positions require the organisation to control the keys. |
-| FR&#8209;64 | Long-term audit retention | Medium | Not&nbsp;started | Must keep audit records for as long as a regulated deployment requires. | ☐ Audit records exported to S3 through DynamoDB Streams | They expire after 90 days, shorter than many retention rules. |
-| FR&#8209;83 | Use case access control | High | Done | Must let administrators limit each use case to the users or groups allowed to use it, on every question, whichever sign-in method is used. | ✅ Every use case has a required `allowedGroups` (`["*"]` opens it to every signed-in caller)<br>✅ The router checks it before pre-validation and the cache, and on every step of a pipeline<br>✅ The registry lists only the use cases a caller may ask<br>✅ Administrators get no bypass | Otherwise anyone with an account can ask the HR, legal or finance assistant and get answers from documents meant for others ([ADR-023]). |
-| FR&#8209;86 | Users' access to their own data | Medium | Not&nbsp;started | Must let a user get a copy of the data held about them. | ☐ An endpoint or operator script collecting their conversation turns, audit records, reviews and AgentCore Memory | GDPR Article 15 gives users a right of access, to be answered within a month. |
-| FR&#8209;90 | Use case audience and data class | High | Not&nbsp;started | Must let each use case say who it's for and how sensitive its data is, refuse settings that contradict them, and enforce the controls they need. | ☐ Registry fields for audience (`internal`, `external`) and data class (`general`, `personal`, `special-category`), defaulting to `internal` and `general`<br>☐ A registration whose settings contradict them is refused<br>☐ [ADR-022]'s control table is enforced on every query | Staff and customer use cases sit side by side, and left to memory, mistakes like a shared cache on personal answers are easy to make and hard to notice ([ADR-022]). Builds on FR-83, FR-91 and FR-92. |
-| FR&#8209;91 | Several identity providers in one deployment | High | Not&nbsp;started | Must let a deployment trust more than one identity provider, and let each use case name the ones it accepts. | ☐ A list of trusted token issuers, each with its audience and JWKS, checked by the authorizer<br>☐ An accepted-issuers field on each use case, checked by the router<br>☐ Administrator and reviewer groups count only from the issuers named for them | Staff and customers sign in through different providers, and a customer's token must never reach an internal use case ([ADR-023]). Design it with FR-111. |
-| FR&#8209;92 | Per-user semantic cache | High | Not&nbsp;started | Must let a use case keep cached answers per user, and refuse a shared cache where answers are personal. | ☐ A cache scope setting: `shared`, `user` or off<br>☐ Scoped to the user, the user's `sub` is in the key and the lookup filter<br>☐ A shared cache is refused on `personal` and `special-category` use cases | A personal answer ("when is my next appointment?") can be served to another user who asks the same thing. Answers shaped by an agent's long-term memories are already kept out. |
-| FR&#8209;93 | Agent tools acting as the signed-in user | High | Partial | Must give an agent's tools a way to act as the signed-in user, so they reach only that user's own records. | ✅ The platform signs a short-lived caller assertion for each agent run, with a KMS key, and sends it to Gateway tools in the `baggage` header ([ADR-025])<br>✅ It reaches tools from both `strands` and `managed-agent` agents<br>✅ `verified_caller()` in `utils.py` checks it for a Lambda tool<br>✅ An answer that used any tool other than document search isn't stored in the semantic cache<br>✅ An example tool<br>✅ System tests: one user can't reach another's data, even by claiming to be them in the question, and a missing or forged assertion is refused (unit tests cover an expired one)<br>✅ Only agent-dispatcher's and the pipeline executor's roles can sign a caller assertion: the key's policy denies everyone else<br>☐ **(Medium)** Each Gateway target gets an assertion with its own audience, so a tool can't pass on one meant for another | Personal use cases need the user's own records, and a tool running with the agent's credentials can see everyone's. The model can't be trusted to say who the user is, since anything in the conversation can steer it. Related to FR-45. |
-| FR&#8209;94 | Hardening for public clients | Medium | Not&nbsp;started | Must let a deployment accept browser calls only from its own websites, and optionally block automated traffic. | ☐ An allowed-origins config field, defaulting to today's behaviour<br>☐ An optional AWS WAF Bot Control rule group<br>☐ Mobile sign-in with authorization code and PKCE documented | CORS allows any origin, which suits internal tools but not a customer-facing service, and external use cases attract bots and scraping. |
-| FR&#8209;95 | Special-category data baseline | Medium | Not&nbsp;started | Must define, check and document what a deployment needs before it takes highly sensitive data, such as health records. | ☐ Review emails carry no content, only a link to the review<br>☐ The registry refuses a `special-category` use case without customer-managed keys (FR-58) and audit PII scrubbing ([ADR-022])<br>☐ A guide covering HIPAA-eligible services, the AWS BAA, retention (FR-64) and clinical safety (DCB0129, DCB0160) | Health data reaches conversations, the audit log, the cache, reviews and review emails, and UK GDPR Article 9, HIPAA and the NHS DSP Toolkit expect it protected throughout. The compliance posture stays the deployer's. |
-| FR&#8209;97 | Delegated use case administration | Medium | Not&nbsp;started | Must let a platform administrator hand a set of use cases to a team's own administrators. | ☐ An owning group on each use case<br>☐ Checked on every registry change and on the use case's document folder | With hundreds of use cases across staff and customer services, each team has to run its own. Builds on FR-36 and FR-83. |
-| FR&#8209;99 | Erasing all of a user's data | High | Not&nbsp;started | Must delete everything kept about one user, across every use case, when they ask or close their account. | ☐ An operator endpoint or script keyed on the user's `sub`, reporting what it deleted<br>☐ It deletes every session's turns and AgentCore Memory, their reviews, their async results and their per-user cache entries (FR-92)<br>☐ Audit records are anonymised or kept under a documented retention rule<br>☐ Decided: whether deleting a use case also removes its users' reviews, audit records, async results, pipeline turns and memories still being extracted<br>☐ Tools that keep personal data of their own (FR-93) can be told to delete a user's: the erasure calls each registered tool's erase action with the user's `sub`, and reports which confirmed<br>☐ Question text is kept out of Step Functions execution history (kept by AWS for 90 days, and can't be deleted), such as by passing a reference to it instead<br>☐ Documented: deleted data stays in point-in-time recovery backups for up to 35 days | GDPR Article 17 covers all of a user's data, not one conversation at a time, and closing a customer's account is a routine request. Agent tools can keep personal data the platform doesn't know about, which no platform deletion reaches today ([data a use case's tools hold](runbooks/managing-users.md#data-a-use-cases-tools-hold)). Related to FR-39 and FR-86. |
-| FR&#8209;110 | Removing access at once | High | Not&nbsp;started | Must let an administrator cut off a caller's access immediately, whichever sign-in method is used. | ☐ A revocation table keyed on caller ID, checked first by every handler, with a short cache<br>☐ Access removed until the caller signs in again, or until an administrator lifts it<br>☐ Administrator routes to manage it<br>☐ The OIDC authorizer passes on the token's issue time | After a group change, or disabling someone in the identity provider, tokens they hold keep working until they expire, up to an hour with Cognito ([ADR-023]). |
-| FR&#8209;111 | Callers through a trusted backend or channel | High | Not&nbsp;started | Must identify the end user when a request comes through an organisation's backend, a chat connector or a phone system. | ☐ Backends and channels are listed in configuration as identity sources, by IAM principal or machine client<br>☐ A listed source can state the end user's ID, how they were checked and their groups<br>☐ `caller_id()` and `caller_groups()` accept that only from a listed source<br>☐ An ADR, written with FR-91 | These call with their own identity, so every end user counts as one caller: one budget and rate limit, shared history, and no per-user access control ([ADR-023]). |
-| FR&#8209;112 | Minimum assurance per use case | High | Not&nbsp;started | Must let a use case require a minimum confidence in who the caller is, and refuse anyone identified more weakly. | ☐ An assurance level on each identity source (FR-91, FR-111)<br>☐ A minimum on each use case, checked by the router<br>☐ [ADR-022]'s data classes set the floor for personal and special-category use cases | A bare phone number can be reassigned, taken over or faked, so it mustn't be enough for answers about a person's own records. |
-| FR&#8209;114 | More than one sign-in method per deployment | Medium | Not&nbsp;started | Must let one deployment accept callers from more than one sign-in method. | ☐ The Lambda authorizer trusts a list of OIDC issuers, each with its own audience and groups claim, or a second REST API with another auth mode fronts the same Lambdas<br>☐ `caller_id()` keeps callers from different issuers apart | Staff and customers often sign in through different providers, and a second deployment shares no registry, knowledge, budgets or review queue. Builds on FR-36 and FR-91. |
-| FR&#8209;115 | Tools per use case | High | Done | Must let each agent use case use only the tools it names. | ✅ `allowedTools` on the use case, required for an agent in the shared container; `["*"]` for every tool<br>✅ Tool names are checked against the deployment<br>✅ Agents registered before it keep every tool until an administrator sets it | Otherwise a tool added for one use case, such as one that reads HR records, is open to the users of every other, bypassing use case access control (FR-83) ([ADR-023]). |
-| FR&#8209;117 | Conversations owned and listed per caller | High | Done | Must make each conversation its own session, owned by whoever started it, and let callers list, reopen and delete their conversations. | ✅ A question without a `sessionId` starts a new session<br>✅ Each session records its owner and use case, checked on every question<br>✅ `GET /sessions` lists the caller's conversations, most recent first, and `GET /sessions/{sessionId}` returns one<br>✅ Someone else's session is `404` on every route<br>✅ A session can't move to another use case<br>✅ The example chat app lists, reopens and deletes conversations | "New conversation" didn't start a fresh one, the router accepted any session ID without checking whose it was, and nothing let a user find a past conversation. |
-| FR&#8209;120 | Deleting a use case and its data | Medium | Done | Must let an administrator permanently delete a deregistered use case and the data kept for it. | ✅ Deletes its documents, its index (or its own chunks in a shared one), reviewed answers and correction files, golden dataset and evaluation files, cached answers, ingestion records, and conversations with their AgentCore Memory<br>✅ Keeps review decisions, and audit records and evaluation scores until they expire<br>✅ Refused while one of its reviews is waiting for a reviewer<br>✅ A permanent record of who deleted it and when; its ID can be registered again, starting empty<br>✅ Runs in the background with progress (`POST` and `GET /registry/{useCaseId}/deletion`); the console asks for the ID to be typed to confirm<br>✅ Names the other use cases on a shared index, which lose its documents, before and after the deletion<br>✅ Two use cases on one index deleted at the same time don't each keep the index for the other | Deregistering never removes data: it costs money, keeps personal data with no purpose (GDPR storage limitation), and a use case registered with the same ID silently inherits the old documents. |
-| FR&#8209;121 | Allowed models | High | Done | Must let a deployment list the models its use cases may use, and let an operator redirect one model to another without a deploy. | ✅ `allowedModelIds` in the configuration, seeded into AppConfig; unset allows any model<br>✅ The deployment's own models are always allowed, and synth fails if one is missing<br>✅ The registry refuses a model or fallback that isn't allowed with `400`; the admin console offers only allowed models<br>✅ A use case whose model is taken off the list answers with the default models, with a warning, the `UseCaseModelNotAllowed` metric and an email from the daily model check<br>✅ `modelOverrides` in AppConfig replaces a model for every request, and no deploy undoes it: it's in a profile of its own, with the kill switch, that the stack deploys only once<br>✅ IAM limits every platform role and every `StrandsUseCase` agent Lambda to the allowed models and the embedding model<br>✅ AppConfig can only narrow the deployed list | Costs, data-handling approval and quality checks are known only for the models the deployment chose. A service control policy that denies a model still wins, and the platform can't see it. |
-| FR&#8209;122 | Malware scanning of uploaded documents | Medium | Not&nbsp;started | Must optionally scan uploaded documents for malware before they're indexed. | ☐ A config field (default off) turns on GuardDuty Malware Protection for S3 on `documents/`<br>☐ Ingestion skips an infected file and marks it `FAILED` with the reason<br>☐ An alarm on each detection, and the console shows it | Ingestion parses every file, and people open them from the bucket, so an infected file spreads from there. Text written to steer the model is a different risk ([security](security.md)). |
-| FR&#8209;126 | Sensitive input outside the conversation | Medium | Not&nbsp;started | Must let an agent ask the user for sensitive details, such as passport, card or bank details, through a form that sends them straight to the tool that needs them, never through the conversation. | ☐ A tool can ask for named fields, and the agent's answer tells the client to show a form for them instead of a text box<br>☐ The client sends the form to a separate authenticated route, which passes the values to that tool for the signed-in caller (with the caller assertion, FR-93) and keeps them nowhere in the platform<br>☐ The conversation, audit record, AgentCore Memory, logs, Step Functions history and reviews record only that the details were given, such as "passport details added for Anna Smith", never the values<br>☐ Pre-validation and guardrails still refuse such values typed into the conversation<br>☐ The example chat app shows the form<br>☐ An ADR for the design | Anything typed into a conversation is stored as typed in several places, each needing protection and erasure, and pre-validation refuses passport, card and social security numbers, so today a use case can't take them at all. Real services collect identity and payment details through forms that go straight to the system that needs them. Related to FR-93, FR-95, FR-99 and [ADR-022](architecture/adr/ADR-022-use-case-audience.md). |
+Must let administrators add, change and retire use cases while the platform runs, checking each against what the deployment supports.
 
-### Infrastructure and networking
+- [x] Use cases are registered, changed and deregistered through `/registry`, with no deploy
+- [x] A use case naming a runtime or backend the deployment doesn't have is refused
+- [x] The default index is reserved for the built-in default use case, which is off in production unless it's turned on
+- [x] One setting, `deploymentType`, decides whether a deployment gets dev's rules or production's, never the environment name. Without it, production's apply
+- [x] New values of `ragTopK`, `maxTokens` and `maxConversationTurns` above their maximums are refused; use cases already above one keep working, and administrators see which
 
-Deploying, networks, capacity, upgrades and recovery. Issues for these have the `area: infra` label.
+**Why:** A new use case should take minutes, not a release.
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;31 | Network modes | Critical | Partial | Must deploy either as a public Regional API or privately inside the organisation's network, always behind a web firewall. | ✅ Regional, `private` and `private-alb-waf` modes deploy<br>✅ AWS WAF is in front in every mode<br>☐ **(High)** Behind the `private-alb-waf` internal ALB, each user is identified: `caller_id()` reads and verifies the ALB's signed `x-amzn-oidc-data` header<br>☐ **(High)** `private-alb-waf` is tested end to end on a deployment | Some organisations forbid internet-facing endpoints, and others need browser access without a VPN ([ADR-008]). Behind the ALB, every user counts as one caller today, sharing sessions and budgets. |
-| FR&#8209;32 | Per-deployment naming | High | Done | Must start every resource and stack name with the deployment's chosen name. | ✅ Every resource and stack name starts with `appName` | Names must follow the organisation's naming standard and never collide with other workloads in the account. |
-| FR&#8209;38 | Build the Strands container in CDK | High | Done | Must build the agent container and roll it out as part of the normal deploy. | ✅ `cdk deploy` builds the Strands image (ARM64) as a CDK asset<br>✅ Images are tagged by content in the bootstrap repository, whose tags are immutable<br>✅ A deploy with new agent code rolls it out | A manual push between stacks was easy to get wrong, the mutable `latest` tag didn't roll out new code, and the old repository failed Security Hub ECR.2. |
-| FR&#8209;40 | Conditional VPC endpoints and a public service network | High | Done | Must create only the network resources the deployment's settings use, and let a deployment run without a VPC when it needs no private network. | ✅ VPC interface endpoints are created only when used<br>✅ `serviceNetwork: "public"`, the default, runs the Lambdas outside any VPC | Each endpoint costs about $15/month idle, and Lambda network interfaces make a failed deploy or a deletion wait 10–40 minutes ([ADR-021]). |
-| FR&#8209;50 | ~~Point-in-time recovery on the review queue~~ | — | Merged | Merged into NFR-8. | — | It was a gap in what NFR-8 already promised. |
-| FR&#8209;65 | Lambda aliases and canary deploys | Low | Not&nbsp;started | Must send a new version of the runtime router a share of traffic first, and roll back automatically on errors. | ☐ A `live` alias on the router, with API Gateway pointing at it<br>☐ CodeDeploy shifts traffic and rolls back on the router's alarms | Every deploy switches all traffic at once, so a bad change reaches every user, and rolling back means deploying again. |
-| FR&#8209;72 | Cross-Region disaster recovery | Low | Partial | Must keep answering when the deployment's Region is unavailable. | ✅ Model calls route across EU Regions ([ADR-017])<br>☐ DynamoDB global tables, S3 replication and a vector store in a second Region<br>☐ Route 53 failover | A Regional outage stops every use case. |
-| FR&#8209;75 | Private deployment with no internet egress | Medium | Not&nbsp;started | Must let a deployment run with no route to the internet. | ☐ An option, off by default, that creates an endpoint for every service the settings use (AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, the Knowledge Base APIs and Prompt Management, and ECR for the managed-agent harness, which pulls its image from a private repository at the start of each session)<br>☐ Endpoint availability checked for each service in the deployment Regions | Some organisations forbid internet egress, and even a `private` deployment needs a NAT today. Pulls against FR-40: each interface endpoint costs about $15/month. |
-| FR&#8209;76 | Load test against the scale envelope | High | Not&nbsp;started | Must show by test that the platform meets its speed and scale targets, and find what limits it first. | ☐ A repeatable load test against a dev deployment with 200 use cases registered<br>☐ The results are recorded in the [design envelope](design-envelope.md), against NFR-6 and NFR-7<br>☐ The first limit reached is named | The targets have never been measured. The likely first limits are Bedrock quotas, Lambda concurrency and the cache's scan (FR-78), and they should be found before real users find them. |
-| FR&#8209;77 | Restore procedure | Low | Not&nbsp;started | Must document and rehearse how to bring the service back after data loss or a bad change. | ☐ A runbook: DynamoDB tables from point-in-time recovery, S3 buckets from earlier versions, vector indexes by re-ingesting<br>☐ Rehearsed on a deployment | Point-in-time recovery restores into a new table, so getting back to service takes steps nobody has written down, and an untried recovery can't be relied on. |
-| FR&#8209;85 | Upgrading a deployment | Medium | Not&nbsp;started | Must give every release a documented way to upgrade from the previous one. | ☐ Each release has deployer notes: what changed, config changes, steps before or after deploying, and any data affected<br>☐ Breaking changes are flagged with the conventional-commit `!`<br>☐ Each upgrade is tested on dev before release | Some changes replace named resources and lose their data, and the CHANGELOG lists commits, not steps. |
-| FR&#8209;88 | Capacity settings and service quotas | High | Partial | Must make every capacity limit the platform sets configurable, and document the AWS quotas a deployment needs for its expected load. | ☐ Config fields for the REST stage throttle, the API-key usage plan and the WAF per-IP limit, with documented defaults<br>☐ A trusted backend can be exempted or limited separately<br>☐ The quotas a deployment needs, with the load arithmetic, are in the [design envelope](design-envelope.md)'s prerequisites<br>✅ Document ingestion has a concurrency limit, which is a setting<br>✅ The runtime router's reserved concurrency is a setting, off by default | The API limits are hardcoded: a backend calling from one IP is blocked at about 3 requests a second, and Lambda and Bedrock quotas run out before the API does, as unexplained throttling. Quota increases are self-serve. |
-| FR&#8209;100 | ~~Caller identity behind the internal ALB~~ | — | Merged | Merged into FR-31. | — | It was a gap in the network mode FR-31 already promised. |
-| FR&#8209;101 | Every Lambda and the AgentCore Runtime in the VPC | High | Done | Must, when the deployment uses a VPC, run every Lambda and the agent runtime inside it, except the sign-in checks. | ✅ With `serviceNetwork: "vpc"`, every Lambda and the AgentCore Runtime run in the private subnets<br>✅ The authorizers stay outside the VPC | VPC mode is chosen to keep service traffic off public endpoints, and some Lambdas couldn't reach OpenSearch Serverless from outside it. The authorizers handle only tokens and fetch signing keys from the internet ([ADR-009], [ADR-021]). |
-| FR&#8209;102 | Keeping the AgentCore Runtime out of the VPC | Medium | Done | Must let a VPC deployment run its agent runtime on the public network while the Lambdas stay in the VPC. | ✅ `agentcoreInVpc: false` (default `true`) puts the AgentCore Runtime on the public network | AgentCore accepts only some Availability Zones, can hold the security group for up to 8 hours after a teardown, and an agent whose tools are on the internet gains little from the VPC ([ADR-021]). |
-| FR&#8209;103 | Each use case choosing its agent's network | Low | Not&nbsp;started | Must let each use case choose whether its agent runs inside the private network or on the public one. | ☐ A second AgentCore Runtime, from the same image, on the other network<br>☐ A registry field choosing between them, used by the agent dispatcher | One shared Runtime gives every use case the same network. Build it only when a deployment needs both. |
-| FR&#8209;123 | A Landing Zone's shared VPC endpoints | Medium | Not&nbsp;started | Must deploy into a VPC that reaches AWS services through interface endpoints a Landing Zone shares from a central VPC. | ☐ An option to use the shared endpoints instead of creating the platform's own<br>☐ The access the Lambdas and the AgentCore Runtime need through them is documented | Many Landing Zones keep interface endpoints in one VPC and share their DNS with the others over a transit gateway. The platform's own endpoints, with private DNS on, conflict with that DNS, so the Foundation deploy fails. Shared endpoints would also cost the deployment nothing, against about $15/month for each of its own (FR-40, FR-75). |
-| FR&#8209;124 | Private API callers from other networks | Medium | Not&nbsp;started | Must let clients in other VPCs or on-premises networks call a private API. | ☐ A setting listing the address ranges, besides the VPC's own, that may reach the execute-api endpoint and the internal ALB<br>☐ How those clients resolve the private API's name is documented | In `private` and `private-alb-waf` both accept HTTPS only from the VPC's own range, so staff coming in over a transit gateway, VPN or Direct Connect are refused, though that's how most staff reach a private API. |
+### FR-3 Simple RAG runtime
 
-### Observability and cost
+**Priority:** Critical · **Status:** Partial · **Area:** runtimes
 
-Alarms, dashboards, model lifecycle alerts and reporting what things cost. Issues for these have the `area: observability` label.
+Must answer questions from a use case's own documents, using the conversation so far, within the API's time limit.
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;37 | Model lifecycle alerts | High | Partial | Must warn operators well before a model the platform uses is retired. | ✅ A daily check looks up every model in use (the model settings and each use case's model and fallback, through inference profiles and prompt routers) in Bedrock's lifecycle API<br>✅ It emails the alert topic when a model turns Legacy, at set points before its end of life, daily in the last week, and daily for a model it can't find<br>✅ An alarm fires the first day a problem appears<br>✅ AWS Health events about Bedrock go to the alert topic<br>✅ A prompt router is followed to both of its models and its default model, each through its inference profile, and is also reminded about 270 days before end of life, naming the use cases on it<br>☐ **(Low)** The embedding model of an existing Knowledge Base (`bedrockKnowledgeBaseId`) is checked too | A retired model makes every call fail: Claude 3 Haiku's end of life on 10-09-2026 broke the default judge, despite 6 months' notice that nobody saw. |
-| FR&#8209;47 | Cost dashboard | Medium | Not&nbsp;started | Must show estimated spend in money, and alert at a set amount. | ☐ A dashboard widget shows estimated spend<br>☐ An AWS Budgets alarm reads `costAlertThresholdUsd` (the field exists, but nothing reads it) | Token counts don't tell a budget holder what the platform costs. |
-| FR&#8209;60 | SLOs and SLIs | Medium | Not&nbsp;started | Must define service level targets, alarm on them, and explain what each alarm means. | ☐ Service level objectives and indicators defined, separately for internal and external audiences<br>☐ An alarm on each, with what it means documented | Thresholds set by instinct alert for nothing or miss real problems, and customer-facing use cases often have targets promised to customers ([ADR-022]). |
-| FR&#8209;61 | Synthetic canary | Medium | Not&nbsp;started | Must test the full question path every few minutes, whether or not anyone is using it. | ☐ A CloudWatch Synthetics canary on `POST /query` every 5 minutes, against a `canary` use case | Alarms only see real traffic, so with none an outage goes unnoticed until the first user hits it. |
-| FR&#8209;62 | Review notification channels | Medium | Not&nbsp;started | Must notify reviewers in the tools they work in. | ☐ Notifications to Slack, Teams, or ServiceNow and Jira | Email is easy to miss within a 24-hour window. |
-| FR&#8209;67 | Agent tool-call observability | Low | Not&nbsp;started | Must show each agent run's tool calls, with their error rate and speed. | ☐ Dashboard widgets for tool calls per execution, their error rate and latency | When an agent is slow or wrong the cause is usually a tool, and traces alone are slow to read. |
-| FR&#8209;87 | Cost per use case | Medium | Not&nbsp;started | Must report each use case's estimated cost per day and per month. | ☐ A dashboard or scheduled export built from the audit records' token counts<br>☐ Configurable model prices<br>☐ Each use case calls models through its own Bedrock application inference profile, tagged for cost allocation | A shared platform is usually paid for by the teams that use it. FR-47 is the alarm on total spend. |
-| FR&#8209;108 | Alert routing | Low | Not&nbsp;started | Must let a deployment send its operator alerts to more than one place. | ☐ Several email addresses<br>☐ Chat or ticketing tools, such as Slack<br>☐ *(Optional)* Different recipients for different kinds of alert | Every alert goes to the one address in `alarmEmailAddress`. |
+- [x] `simple-rag` answers from the use case's documents, with its sources
+- [x] Follow-up questions see the earlier turns
+- [x] The answer can be streamed as it's written, when it can't be sent for human review
+- [ ] **(Medium)** Answers arrive within API Gateway's 29-second limit: the router passes the time left to each call it makes, so a slow call ends with an error the user can retry, not a timeout. Needs timing data from load testing (FR-76)
 
-### Frontends and examples
+**Why:** Document Q&A is the most common enterprise use case, and answering from the documents rather than the model's memory is what makes an answer checkable.
 
-The example apps, use cases and skills, and what users are shown. Issues for these have the `area: frontends` label.
+### FR-4 Strands runtime
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;33 | Example use cases | Medium | Done | Must provide one working example use case for each runtime. | ✅ One example per runtime, through the API or the optional UseCases stack ([examples](examples/README.md)) | A new team learns the platform fastest from something that runs. |
-| FR&#8209;34 | Example frontends | Low | Done | Must provide example chat and reviewer apps that show how to call the API. | ✅ A chat UI and an admin console ([example frontends](guides/example-frontends.md))<br>✅ They show sign-in, polling and WebSocket handling | The platform is an API; the examples are references, not production UIs. |
-| FR&#8209;35 | Claude Code skills | Low | Done | Must provide Claude Code skills for the common extension tasks. | ✅ Skills for tasks such as adding a use case, a Lambda or a runtime ([skills](../README.md#-claude-code-skills)) | They carry the conventions, so extensions follow the patterns without explaining the codebase each time. |
-| FR&#8209;98 | AI disclosure | Medium | Not&nbsp;started | Must let each use case tell its users they're talking to an AI, and mark each answer as AI-generated or reviewed by a person. | ☐ A disclosure text on the use case<br>☐ Each API response says whether its answer is AI-generated or reviewed<br>☐ Both are shown in the example chat UI | The EU AI Act (Article 50) requires that people are told when they're interacting with an AI system; meeting it is the deployer's duty, but the client needs the platform to say what each answer is. |
+**Priority:** High · **Status:** Done · **Area:** runtimes
 
-### CI
+Must run agents that work in several steps and use tools, with document search and a long-term memory of each user.
 
-Checks run automatically on every change. Issues for these have the `area: ci` label.
+- [x] `strands` runs in the shared AgentCore Runtime container or a use case's own agent Lambda
+- [x] Tools: knowledge search, MCP servers and AgentCore Gateway
+- [x] MCP servers over streamable HTTP or SSE, with keys kept in Secrets Manager, and their tools re-read every 5 minutes
+- [x] MCP servers checked on dev in a VPC, with the example MCP server
+- [x] Per-user long-term memory ([AgentCore](architecture/agentcore.md))
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| FR&#8209;42 | CI pipeline | High | Not&nbsp;started | Must run the verification gate on every pull request. | ☐ CI runs the gate on GitHub's runners for every pull request, as the [maintainer guide](guides/maintaining.md#cicd-pipeline) describes | The pre-push hook only protects machines that have it installed; outside contributions and prompt regression testing (FR-63) need a gate nobody can skip. |
-| FR&#8209;63 | Prompt regression testing in CI | Medium | Not&nbsp;started | Must block a prompt change that lowers golden-dataset scores beyond a set threshold. | ☐ CI (FR-42) runs the `/test-prompt` check and fails below the threshold | One prompt edit can quietly make every answer of a use case worse. |
+**Why:** Some tasks need several steps across several systems; AgentCore gives agents session isolation and identity without the platform running servers ([ADR-006], [ADR-012]).
 
-## 8. Non-Functional Requirements
+### FR-5 Pipeline runtime
 
-Columns, acceptance criteria key, statuses and priorities as in [How to read the requirement tables](#how-to-read-the-requirement-tables). The targets and limits behind these are in the [design envelope](design-envelope.md).
+**Priority:** Medium · **Status:** Done · **Area:** runtimes
 
-| ID | Feature | Priority | Status | Requirement | Acceptance Criteria | Context |
-|---|---|---|---|---|---|---|
-| NFR&#8209;1 | Least privilege | Critical | Done | Must give every component only the access it uses. | ✅ Each Lambda has its own role with scoped grants<br>✅ Each component can invoke only the Lambdas its code calls. Agents' own Lambdas are named `<appName>-strands-…`, which the registry requires<br>✅ Bedrock access is limited to the configured models and inference profiles | A compromised or faulty component should be able to reach as little as possible. |
-| NFR&#8209;2 | Protected entry point | Critical | Partial | Must protect every entry point against common web attacks and too much traffic, and require sign-in. | ✅ AWS WAF guards the REST API in every network mode except `private`, which leaves it to the Landing Zone<br>✅ Cognito sign-in uses MFA by default<br>✅ The WAF's 8 KB body limit is counted, not blocked; each route limits its own fields, with a `400` that says why<br>✅ The WAF includes AWS's known bad inputs and IP reputation rule groups: optional in dev, required in production, where turning them off fails the deployment<br>☐ The WebSocket API is protected and throttled (FR-43) | The API is the platform's attack surface, and every request it accepts costs money. |
-| NFR&#8209;3 | Encryption | Critical | Done | Must encrypt all data in transit and at rest. | ✅ Every store is encrypted at rest<br>✅ The buckets refuse any request not made over HTTPS | Conversations, documents and audit records are confidential. Customer-managed keys are FR-58. |
-| NFR&#8209;4 | No secrets in code or config | Critical | Done | Must keep secrets out of the repository. | ✅ AWS access is through IAM roles<br>✅ Settings are configuration<br>✅ `env.<env>.json` is never committed | Anything committed can leak, and stays in the history. |
-| NFR&#8209;5 | Observability | High | Done | Must record what the platform does, so operators see failures and can follow a request end to end. | ✅ Structured logs, metrics and traces across API Gateway, every Lambda and the workflows<br>✅ Alarms and a dashboard on the platform's own metrics<br>✅ A forced alarm's email action succeeds on a deployment<br>✅ Alarms on failed agent runs, server errors from the API, each dead-letter queue's depth, review failures and timeouts, and unsigned caller assertions<br>✅ Alarms on daily checks and nightly scores go back to OK by themselves | Operators must be alerted before users report a problem. |
-| NFR&#8209;6 | Latency | High | Done | Must answer immediate questions within 30 seconds, and accept delayed ones without waiting for the answer. | ✅ Sync queries have a P99 under 30 seconds, alarmed ([latency targets](design-envelope.md#latency-targets))<br>✅ Async requests are accepted without waiting for the answer | API Gateway cuts off a request at 29 seconds, and users give up on slow answers. |
-| NFR&#8209;7 | Scale | High | Partial | Must sustain the planned load across up to 200 use cases within the speed targets. | ☐ 20 requests a second sustained, with bursts to 100, within NFR-6, shown by a load test (FR-76)<br>☐ Limits configurable and quotas documented (FR-88)<br>☐ Cache lookups don't degrade past ~5,000 entries (FR-78) | That's about 2,000 active users each asking a question every two minutes ([scale envelope](design-envelope.md#scale-envelope)); requests a second can be tested, "concurrent users" can't. Hyperscale consumer workloads need a different design. |
-| NFR&#8209;8 | Availability and recovery | High | Partial | Must keep working when a model fails, and be recoverable after data is lost or deleted. | ✅ Models fail over (FR-22)<br>✅ Point-in-time recovery on the semantic cache, metrics, registry and conversations tables<br>☐ **(Medium)** Point-in-time recovery on the review queue (and consider the ingestion table)<br>☐ A written restore procedure (FR-77)<br>☐ A second Region (FR-72) | One model's outage or one mistaken delete shouldn't stop or lose the service; the review queue holds decisions nobody can recreate. |
-| NFR&#8209;9 | Model portability | High | Partial | Must make the model a configuration choice, with no code assuming a model family. | ✅ Models are set in configuration and called through the Converse API<br>☐ **(Medium)** Reasoning models work: `invoke_model` reads the first text block, and streaming handles reasoning deltas | Models are retired and better ones arrive; changing one should be a config change. |
-| NFR&#8209;10 | Partition portability | Medium | Done | Must deploy to any AWS partition, including GovCloud and China. | ✅ No literal `arn:aws:` in the stacks | Public-sector and China deployments need them. |
-| NFR&#8209;11 | Cost proportionate to use | High | Partial | Must keep idle cost low, and make cost grow with use. | ✅ Pay-per-use services by default<br>✅ Budgets are checked before any model call<br>✅ `serviceNetwork: "public"`, the default, removes the VPC endpoints (FR-40)<br>✅ The AgentCore Runtime's idle timeout is set explicitly, so a change to AWS's default can't change its cost<br>☐ The `vpc` network's idle cost reduced: its endpoints cost about $44/month, plus OpenSearch Serverless if chosen ([running costs](running-costs.md))<br>☐ **(Low)** Each question is embedded once per request, and the embedding reused by the cache and retrieval<br>☐ **(Low)** Lambda memory sizes measured before any is reduced | A dev or low-traffic deployment shouldn't cost much while nobody uses it. |
-| NFR&#8209;12 | Data residency | Medium | Partial | Must keep data and AI processing in the deployment's chosen jurisdiction. | ✅ Inference stays in EU Regions by default ([ADR-017])<br>✅ Data stays in the deployment's Region<br>☐ Object Lock and residency documentation (FR-57) | EU and regulated deployments must show where data is processed. |
-| NFR&#8209;13 | Repeatable deployment | High | Done | Must let a deployment be built from scratch, checked and torn down with the documented steps. | ✅ Documented steps deploy, check and tear down a deployment<br>✅ One AWS account per environment<br>✅ The deploy builds the Strands image (FR-38) | Environments must be reproducible, and separate accounts keep a mistake in dev away from production. |
-| NFR&#8209;14 | Testable without AWS | High | Done | Must test every Lambda, the CDK stacks and the frontends without AWS credentials. | ✅ All unit tests run with mocks and no credentials | Tests must run on any machine and in CI, quickly and at no cost. |
-| NFR&#8209;15 | Verification gate | High | Partial | Must pass the verification gate before any change lands. | ✅ Type-check, lint, unit tests and security checks run in the pre-push hook, and the CDK tests build every stack<br>☐ Enforced by CI (FR-42), which also runs the CDK synth | A problem caught before merge costs far less than one found in a deployment. |
-| NFR&#8209;16 | Supply-chain checks | High | Done | Must check dependencies and code for known vulnerabilities. | ✅ `pip-audit`, `audit-ci` and `bandit` run in the gate<br>✅ Every accepted advisory is justified | Most vulnerabilities arrive through dependencies. |
-| NFR&#8209;17 | Decisions documented | Medium | Partial | Must record every non-obvious structural or technology decision when it's made. | ✅ Each one is an ADR ([ADRs](architecture/adr/))<br>☐ **(Low)** The AWS Responsible AI Lens worked through, with what it changes recorded | Later maintainers need the reasons, not just the result. |
-| NFR&#8209;18 | Docs in sync | Medium | Done | Must change the docs in the same change as the code they describe. | ✅ [configuration.md](configuration.md) is the single source for config fields<br>✅ The [sync rules](../CONTRIBUTING.md#documentation-sync-rules) are followed | Deployers act on the docs, and stale docs cause failed deploys. |
-| NFR&#8209;19 | Mixed audiences | High | Partial | Must serve staff and customer use cases from one deployment without one audience reaching the other's use cases, data or capacity. | ✅ Cache, backend and access are set per use case<br>✅ Long-term memory is stored, retrieved and erased within one use case<br>✅ The registry lets use cases share an index only if they allow the same groups, and a daily check reports any a CDK stack registered that don't<br>☐ Sign-in, guardrails, rate limits, review routing and data handling per audience (FR-48, FR-52, FR-59, FR-89 to FR-95, FR-98, FR-99) | A shared service avoids doubling cost and operations; a separate deployment stays the better choice for regulated or high-load use cases ([ADR-022]). |
+Must chain registered use cases in order, each step's answer becoming the next step's context, judging only the final answer.
 
-## 9. Ways of Working, Testing, Deployment and Git
+- [x] Each step's answer is passed to the next as context
+- [x] The judge scores the final answer once
+- [x] Each step runs where its use case does, including a `strands` step's agent Lambda or the shared container
+- [x] The registry refuses a step that isn't registered or is itself a pipeline
+
+**Why:** Many tasks are "retrieve, then reformat" or "draft, then check"; composing existing use cases avoids writing an agent for them.
+
+### FR-6 Async execution
+
+**Priority:** Critical · **Status:** Partial · **Area:** runtimes
+
+Must accept an agent request without waiting for the agent, run it in the background, and let the caller collect the answer.
+
+- [x] Agent and pipeline requests return `202` with a `requestId` once the router has checked them, without waiting for the agent
+- [x] They run in a Step Functions workflow
+- [x] `GET /query/{requestId}` returns the result
+- [ ] **(Low)** Pipeline steps run as Step Functions states, so the pipeline executor isn't held open for the whole pipeline
+
+**Why:** Agents can take minutes, longer than API Gateway's 29-second limit ([ADR-011]). A Lambda still waits for each run: the agent dispatcher for the agent, and the pipeline executor for every step.
+
+### FR-7 Async failure handling
+
+**Priority:** High · **Status:** Done · **Area:** runtimes
+
+Must record a failed agent request as failed and tell the caller.
+
+- [x] A failed execution is recorded as `FAILED`
+- [x] The caller sees the failure by polling or push
+- [x] An unexpected error, or a runtime's, gives the caller a general message and a request ID, with the details in the logs. A warning the user must act on, such as that an action may already have been made, is still shown
+
+**Why:** Otherwise a polling client waits until the result expires, with no answer and no error.
+
+### FR-8 WebSocket push
+
+**Priority:** Medium · **Status:** Done · **Area:** runtimes
+
+Must push delayed answers and streamed text to the signed-in caller's own live connection.
+
+- [x] Async results and streamed tokens are pushed to the caller's WebSocket connection
+- [x] A client is told its `connectionId`
+- [x] Results go only to the caller's own connection
+
+**Why:** Polling adds delay and load, and push gives a chat UI live answers; delivering only to the caller stops results reaching other users ([ADR-014]).
+
+### FR-9 Document ingestion
+
+**Priority:** Critical · **Status:** Partial · **Area:** knowledge
+
+Must index any supported document uploaded to a use case's folder, with no other step.
+
+- [x] PDFs are indexed whether digital, scanned or both, read page by page
+- [x] Word (`.docx`), HTML, CSV, text and Markdown are indexed
+- [x] A document too short to split is kept whole
+- [x] Chunks split at sentence boundaries by default, or by the use case's strategy
+- [x] An upload through the admin console or API records who uploaded it
+- [ ] **(Low)** Image files (`.png`, `.jpg`) are indexed, read with Textract like scanned pages
+- [ ] **(Low)** An upload through the console or API resumes after a dropped connection (files are at most 50 MB)
+
+**Why:** Knowledge goes stale unless updating it is as easy as copying a file; sentence-boundary chunks keep meaning together, which improves retrieval ([ADR-003]). Knowledge Base use cases are parsed by Bedrock instead.
+
+### FR-10 Stale chunk clean-up
+
+**Priority:** High · **Status:** Done · **Area:** knowledge
+
+Must replace a document's old passages when it's uploaded again, remove them when it's deleted, and move them when its use case's index changes.
+
+- [x] Uploading a document again replaces its earlier chunks
+- [x] Deleting a document deletes its chunks
+- [x] Changing a use case's index or backend moves its documents and reviewed answers to the new one, and deletes the old index if no other use case uses it
+- [x] Indexes no registered use case uses are reported daily
+
+**Why:** Old chunks would be retrieved alongside the new version and give contradictory answers, and a deleted document would still be quoted.
+
+### FR-11 Pluggable vector stores
+
+**Priority:** Critical · **Status:** Done · **Area:** knowledge
+
+Must store and search documents in S3 Vectors, OpenSearch Serverless or a Bedrock Knowledge Base, chosen by configuration.
+
+- [x] S3 Vectors is the default; OpenSearch Serverless and Bedrock Knowledge Bases can be chosen
+- [x] Titan Text Embeddings v1 and v2 and Cohere Embed v3 work with every backend and the semantic cache
+- [x] Synth refuses any other embedding model
+- [x] Every stored vector and cached answer records its embedding model, and searches compare only the current model's
+
+**Why:** Needs differ: S3 Vectors is pay-per-use for small deployments, OpenSearch Serverless suits large indexes, and a Knowledge Base gives AWS-managed parsing and sync ([ADR-007], [ADR-019]).
+
+### FR-12 Per-use-case backend
+
+**Priority:** Medium · **Status:** Done · **Area:** knowledge
+
+Must let each use case use any vector store the deployment created.
+
+- [x] A use case can choose any backend the deployment created ([per-use-case backends](configuration.md#per-use-case-backends))
+- [x] OpenSearch Serverless stays deployment-wide
+
+**Why:** One deployment can serve a use case that needs a Knowledge Base alongside others on the cheaper default; an OpenSearch Serverless collection has a fixed cost ([ADR-019]).
+
+### FR-13 Semantic cache
+
+**Priority:** High · **Status:** Done · **Area:** runtimes
+
+Must answer a question from a stored answer when it means the same as one already asked of the same use case.
+
+- [x] Matches at `similarityThreshold` (default 0.92), within one use case
+- [x] The cache and session rules in the [platform rules](architecture/platform-rules.md#rules) hold
+
+**Why:** Repeat questions are common, and a cached answer costs no tokens and returns in milliseconds; scoping it to the use case stops one domain's answers reaching another ([ADR-002]).
+
+### FR-14 Conversation memory
+
+**Priority:** High · **Status:** Done · **Area:** runtimes
+
+Must keep each conversation so follow-up questions have context, and give agents a memory of each user across conversations.
+
+- [x] Earlier turns are used with each follow-up
+- [x] Strands agents remember each user's preferences across sessions (AgentCore Memory)
+- [x] A use case only uses what it learned about a user itself, never what another use case or user's conversations taught it, and extracted memories have an expiry
+
+**Why:** Users ask follow-ups ("and for part-time staff?") that make no sense on their own.
+
+### FR-15 LLM-as-Judge
+
+**Priority:** Critical · **Status:** Partial · **Area:** quality
+
+Must score each answer before it's returned, using a separate, cheaper model, for use cases that have the judge on.
+
+- [x] Answers are scored 1–5 before they're returned
+- [x] When the judge and human review are both on, an answer is released only after the judge passes it, and an escalated one is never streamed
+- [x] In the default `grounded` mode, the judge checks that the claims are in the sources and that the answer addresses the question
+- [x] The judge uses a different model from the answer
+- [x] The judge's prompt keeps the content it marks inside delimiters the content can't imitate
+- [ ] **(Medium)** A verdict with invalid JSON never breaks the judge: forced tool use with a JSON schema where the model supports it, the current parser as the fallback
+- [ ] **(Medium)** The judge's input is checked for prompt attacks before it's scored
+
+**Why:** Models can answer confidently without support from the sources, or from the sources without answering the question; scoring each answer lets a doubtful one go to a person instead of the user.
+
+### FR-16 Use-case-scoped judge grounding
+
+**Priority:** Medium · **Status:** Done · **Area:** quality
+
+Must, when the judge checks against a Knowledge Base, use only the use case's own documents.
+
+- [x] Grounding against a Knowledge Base is filtered to the use case's documents ([judge grounding](configuration.md#judge-grounding-source))
+
+**Why:** Other use cases' documents could pass an answer that its own sources don't support.
+
+### FR-17 Human review
+
+**Priority:** Critical · **Status:** Partial · **Area:** quality
+
+Must send a low-scoring answer to a reviewer, wait for their decision, and use an approved correction to improve later answers.
+
+- [x] An answer scored below the use case's threshold goes to review
+- [x] The workflow waits up to `hitlTimeoutHours` (default 24) without holding a Lambda
+- [x] A reviewer approves, optionally with a correction, or rejects
+- [x] A reviewer can add an approved answer to the use case's knowledge. It's off by default
+- [x] Only a redacted, general version of the question is indexed with it, never the user's own. The question is refused if personal details are found in it, and the answer if high-risk ones are
+- [ ] **(Low)** A correction to a pipeline's answer is saved where one of its steps will find it
+
+**Why:** Some answers need a person to vouch for them, and each correction improves the next answer to the same question ([ADR-011]).
+
+### FR-18 Review notifications
+
+**Priority:** High · **Status:** Done · **Area:** quality
+
+Must tell reviewers about each answer waiting for them, and tell subscribed users the outcome.
+
+- [x] Reviewers are emailed about each escalation
+- [x] Outcomes are sent to subscribed users
+
+**Why:** A review queue nobody knows about isn't reviewed within the 24 hours.
+
+### FR-19 Guardrails
+
+**Priority:** Critical · **Status:** Partial · **Area:** security
+
+Must apply the same content safety rules to every question and answer.
+
+- [x] A Bedrock Guardrail checks every question and answer: denied topics, PII, competitor names and prompt attacks
+- [x] A blocked request gets a refusal, not an answer
+- [x] Personal details in the user's messages are masked before any runtime's model sees them
+- [ ] **(Medium)** Guardrails are used at a published version, not the working draft, so a change can be tested first and rolled back
+- [ ] **(Medium)** Personal details are masked once, and only the masked text is sent on and stored
+
+**Why:** Content policy has to hold for every use case and model, whatever the system prompt says.
+
+### FR-20 Pre-validation
+
+**Priority:** Medium · **Status:** Done · **Area:** security
+
+Must check a request before any model is called, and turn away unsuitable ones.
+
+- [x] PII and language are detected with Comprehend
+- [x] A request that fails is refused before any model call
+- [x] A card, passport or US Social Security number anywhere in a question is refused when Comprehend is more than 90% sure of it
+- [x] That check is a setting, on by default even when the guardrail handles PII
+
+**Why:** Refusing an unsuitable request before inference avoids paying for it, and stops PII reaching the model. Checking images is part of image input (FR-81): pre-validation has an image check, but no request can carry an image yet.
+
+### FR-21 Token budgets
+
+**Priority:** High · **Status:** Partial · **Area:** runtimes
+
+Must enforce daily limits on AI model use, overall, per user and per use case, checking them before any model is called.
+
+- [x] Global, per-user and per-use-case daily token budgets are checked before any model call
+- [x] An exhausted budget returns `429`
+- [x] Budgets change without a deploy
+- [x] A question is refused with a `503` when a budget can't be checked, with an override for incidents; failing to check a budget or record use raises an alarm
+- [x] The judge's reported tokens count towards every budget
+- [x] Tokens reported by failed agent runs, and by first attempts before a fallback, count towards every budget. A run that crashes or times out before reporting its tokens can't be counted
+- [x] An agent run in the shared Strands container stops when it reaches its step limit. Agent Lambdas run their own loops, so they set their own
+- [ ] **(Medium)** A budget is a hard cap: tokens are reserved before a question runs, and each user has a limit on questions in progress. Until then, questions already running can go over
+- [ ] **(Low)** Each use case gets a default share of the global budget unless it sets its own. Existing use cases over it keep working, and administrators see which
+
+**Why:** Without limits, one user, a runaway loop or a popular use case can run up an unbounded bill.
+
+### FR-22 Model failover
+
+**Priority:** High · **Status:** Partial · **Area:** runtimes
+
+Must switch any model the platform calls to its backup after repeated failures, switch back once it recovers, and retry a failed call on the backup.
+
+- [x] A use case's own model, the deployment's model and the judge's model all fail over
+- [x] After `modelFailoverThreshold` failures in 15 minutes, the fallback is called first
+- [x] The model is used again once the failures stop
+- [x] The judge's models can be changed in AppConfig with no deploy
+- [ ] **(Low)** Agent Lambdas are passed `fallbackModel`, the example agent retries once on it, and the handler contract says to use both
+
+**Why:** Throttling or an outage of one model shouldn't take every use case down ([ADR-010]).
+
+### FR-23 Prompt management
+
+**Priority:** Medium · **Status:** Done · **Area:** runtimes
+
+Must let a use case use a versioned, managed prompt, and let a new version be tested before it goes live.
+
+- [x] A use case can use a Bedrock Prompt Management prompt version
+- [x] It falls back to its inline prompt
+- [x] A new version can be tested through a staging use case (`/test-prompt`)
+
+**Why:** Prompts change more often than code; versions give review, rollback and a test step without a deploy.
+
+### FR-24 Intelligent prompt routing
+
+**Priority:** Low · **Status:** Done · **Area:** runtimes
+
+Must let a deployment define up to three prompt routers in its configuration, and let administrators choose one as the model of a `simple-rag` use case, for the models AWS supports.
+
+- [x] Up to three named routers in the configuration (`promptRouters`), each created from two models of the same provider or given by ARN; none is used unless a use case chooses it ([guide](guides/intelligent-prompt-routing.md))
+- [x] Use cases save the router's name, not its ARN; a router ARN as a model is refused
+- [x] Each router, and the models behind it, is an allowed model automatically (a router given by ARN: its models are listed by the deployer, as they aren't known at synth)
+- [x] The registry and admin console offer a router only as the model of a `simple-rag` use case: never as a fallback model, a judge model or the deployment's model
+- [x] An optional fallback model per router, used by its use cases that don't set their own
+- [x] Taking a router, or either of its models, off the allowed models in AppConfig switches the router off
+- [x] A use case whose router is removed or switched off keeps answering, with its fallback model or the deployment's, and an alarm, the daily model check's email and the admin console say so
+- [x] Retirement of a router's model alerts early (270 days before end of life) and names the use cases on that router, which fall back to their fallback model at end of life
+- [x] A metric shows which of a router's models answered
+- [x] When a router is configured, the example use cases include a `simple-rag` use case that uses it
+- [x] The documentation says which check catches an invalid router: synth, deploy, saving a use case or the daily model check
+
+**Why:** Sending simple prompts to a cheaper model cuts cost without changing any use case, and a router defined in configuration is chosen deliberately, per use case, rather than pasted in as an ARN ([ADR-016]).
+
+### FR-25 Nightly evaluation
+
+**Priority:** High · **Status:** Partial · **Area:** quality
+
+Must score each use case every night against its own golden dataset, through its own retrieval, prompt and model, and alarm when the scores drop.
+
+- [x] Each night, every active simple-rag use case with a dataset is asked its questions, with the settings and models a request would get
+- [x] What it retrieves and answers is scored with RAGAS-style metrics; a score below its threshold or a failed run alarms
+- [x] The nightly evaluation alarms when a score drops against the last run, and on the failed-question ratio
+- [x] Context precision is scored only for rows with a ground_truth
+- [x] Evaluation spends no token budget, uses no cache and opens no reviews
+- [x] Administrators upload a dataset (checked line by line), see its last scores and start a run from the admin console or `/registry/{useCaseId}/golden-dataset`
+- [x] The dashboard counts the use cases without a dataset
+- [x] `evaluationMode` offers only evaluations that test the use case itself
+- [ ] Agent and pipeline use cases are evaluated: their runtimes return the passages they used
+- [ ] **(Low)** The nightly runs are spread out so they don't compete with live traffic for Lambda concurrency (with FR-88)
+- [ ] **(Low)** Each dataset upload has its own holding key, and uploads never checked expire
+- [ ] *(Optional)* Use cases without a dataset are scored on faithfulness and relevancy from a sample of their real questions
+
+**Why:** Answer quality drifts as documents, prompts and models change, and nobody notices until users complain ([ADR-005]). The RAGAS library is offered only for a concrete need, such as a deployer that must report standard RAGAS scores.
+
+### FR-26 Idempotent queries
+
+**Priority:** Medium · **Status:** Done · **Area:** runtimes
+
+Must return the first answer when the same user repeats a request, rather than answering it again.
+
+- [x] The same user repeating an `X-Idempotency-Key` within 5 minutes gets the first response
+- [x] Requests with the same key sent at the same time are processed once, including async requests, and the header works in upper or lower case
+
+**Why:** A client retrying after a timeout shouldn't pay for the same answer twice, or audit it twice.
+
+### FR-27 Audit log
+
+**Priority:** Critical · **Status:** Done · **Area:** security
+
+Must keep a record of every request.
+
+- [x] Each record holds the user, use case, question, answer, sources, tokens, judge score, and guardrail and cache outcome
+- [x] Records expire after 90 days
+
+**Why:** An organisation must be able to show what the system said, to whom, and on what basis. Longer retention is FR-64; tamper-proof records are FR-57.
+
+### FR-28 PII scrubbing in the audit log
+
+**Priority:** High · **Status:** Done · **Area:** security
+
+Must remove personal details from questions and answers before they're written to the audit log, when switched on.
+
+- [x] With `enablePiiScrubbing`, PII is removed before the audit write
+- [x] Text of any length is checked in full. If that fails, the raw text is never stored
+
+**Why:** The audit log is kept for 90 days and read by operators; it shouldn't become a store of personal data.
+
+### FR-29 Session erasure
+
+**Priority:** High · **Status:** Partial · **Area:** security
+
+Must delete everything kept about a user's session when they ask.
+
+- [x] `DELETE /sessions/{sessionId}` deletes the conversation turns and AgentCore Memory
+- [x] Every log group the deployment makes, and every old version of a file in its buckets, has a retention period
+- [ ] The session's audit records are deleted within GDPR's month (they last 90 days)
+- [ ] Reviews of its answers are deleted (they're kept with no expiry)
+
+**Why:** Users have a legal right to erasure (GDPR Article 17).
+
+### FR-30 Auth modes
+
+**Priority:** Critical · **Status:** Done · **Area:** security
+
+Must check who every caller is, with the sign-in method the deployment chose.
+
+- [x] Cognito with MFA, any OIDC issuer, IAM SigV4 and API keys are supported
+- [x] No route accepts anonymous calls
+
+**Why:** An enterprise already has an identity provider, and services need to sign in without a person ([ADR-009]).
+
+### FR-31 Network modes
+
+**Priority:** Critical · **Status:** Partial · **Area:** infra
+
+Must deploy either as a public Regional API or privately inside the organisation's network, always behind a web firewall.
+
+- [x] Regional, `private` and `private-alb-waf` modes deploy
+- [x] AWS WAF is in front in every mode
+- [ ] **(High)** Behind the `private-alb-waf` internal ALB, each user is identified: `caller_id()` reads and verifies the ALB's signed `x-amzn-oidc-data` header
+- [ ] **(High)** `private-alb-waf` is tested end to end on a deployment
+
+**Why:** Some organisations forbid internet-facing endpoints, and others need browser access without a VPN ([ADR-008]). Behind the ALB, every user counts as one caller today, sharing sessions and budgets.
+
+### FR-32 Per-deployment naming
+
+**Priority:** High · **Status:** Done · **Area:** infra
+
+Must start every resource and stack name with the deployment's chosen name.
+
+- [x] Every resource and stack name starts with `appName`
+
+**Why:** Names must follow the organisation's naming standard and never collide with other workloads in the account.
+
+### FR-33 Example use cases
+
+**Priority:** Medium · **Status:** Done · **Area:** frontends
+
+Must provide one working example use case for each runtime.
+
+- [x] One example per runtime, through the API or the optional UseCases stack ([examples](examples/README.md))
+
+**Why:** A new team learns the platform fastest from something that runs.
+
+### FR-34 Example frontends
+
+**Priority:** Low · **Status:** Done · **Area:** frontends
+
+Must provide example chat and reviewer apps that show how to call the API.
+
+- [x] A chat UI and an admin console ([example frontends](guides/example-frontends.md))
+- [x] They show sign-in, polling and WebSocket handling
+
+**Why:** The platform is an API; the examples are references, not production UIs.
+
+### FR-35 Claude Code skills
+
+**Priority:** Low · **Status:** Done · **Area:** frontends
+
+Must provide Claude Code skills for the common extension tasks.
+
+- [x] Skills for tasks such as adding a use case, a Lambda or a runtime ([skills](../README.md#-claude-code-skills))
+
+**Why:** They carry the conventions, so extensions follow the patterns without explaining the codebase each time.
+
+### FR-36 Reviewer and admin roles
+
+**Priority:** Critical · **Status:** Done · **Area:** security
+
+Must let only reviewers decide reviews and only administrators change use cases, whichever sign-in method is used.
+
+- [x] Callers' groups are read the same way in every auth mode
+- [x] `adminGroups` is checked on the registry and `reviewerGroups` on the review API
+- [x] Non-administrators see only a use case's public fields
+- [x] An optional `userGroups` limits who may use the platform at all (session erasure excepted)
+- [x] Registry changes record `createdBy` and `updatedBy`
+- [x] No one, administrators included, decides a review of their own question
+
+**Why:** Without roles any signed-in user could approve their own escalated answer, which then feeds the knowledge base, or rewrite a system prompt ([ADR-023]).
+
+### FR-37 Model lifecycle alerts
+
+**Priority:** High · **Status:** Partial · **Area:** observability
+
+Must warn operators well before a model the platform uses is retired.
+
+- [x] A daily check looks up every model in use (the model settings and each use case's model and fallback, through inference profiles and prompt routers) in Bedrock's lifecycle API
+- [x] It emails the alert topic when a model turns Legacy, at set points before its end of life, daily in the last week, and daily for a model it can't find
+- [x] An alarm fires the first day a problem appears
+- [x] AWS Health events about Bedrock go to the alert topic
+- [x] A prompt router is followed to both of its models and its default model, each through its inference profile, and is also reminded about 270 days before end of life, naming the use cases on it
+- [ ] **(Low)** The embedding model of an existing Knowledge Base (`bedrockKnowledgeBaseId`) is checked too
+
+**Why:** A retired model makes every call fail: Claude 3 Haiku's end of life on 10-09-2026 broke the default judge, despite 6 months' notice that nobody saw.
+
+### FR-38 Build the Strands container in CDK
+
+**Priority:** High · **Status:** Done · **Area:** infra
+
+Must build the agent container and roll it out as part of the normal deploy.
+
+- [x] `cdk deploy` builds the Strands image (ARM64) as a CDK asset
+- [x] Images are tagged by content in the bootstrap repository, whose tags are immutable
+- [x] A deploy with new agent code rolls it out
+
+**Why:** A manual push between stacks was easy to get wrong, the mutable `latest` tag didn't roll out new code, and the old repository failed Security Hub ECR.2.
+
+### FR-39 Erase AgentCore Memory with a session
+
+**Priority:** High · **Status:** Done · **Area:** security
+
+Must delete a session's long-term memories along with its conversation.
+
+- [x] `DELETE /sessions/{sessionId}` deletes the caller's AgentCore Memory events in the session and every memory extracted from them
+- [x] Nobody else's memories are touched, even when one user's ID is the start of another's
+- [x] Sending the request again deletes a memory that was still being extracted the first time
+
+**Why:** Erasure is incomplete while the memories remain, and they have a 90-day expiry, longer than the month GDPR allows.
+
+### FR-40 Conditional VPC endpoints and a public service network
+
+**Priority:** High · **Status:** Done · **Area:** infra
+
+Must create only the network resources the deployment's settings use, and let a deployment run without a VPC when it needs no private network.
+
+- [x] VPC interface endpoints are created only when used
+- [x] `serviceNetwork: "public"`, the default, runs the Lambdas outside any VPC
+
+**Why:** Each endpoint costs about $15/month idle, and Lambda network interfaces make a failed deploy or a deletion wait 10–40 minutes ([ADR-021]).
+
+### FR-41 Managed-agent runtime
+
+**Priority:** High · **Status:** Done · **Area:** runtimes
+
+Must run agents defined entirely by settings (model, instructions, documents and tools), with no code of their own.
+
+- [x] One AgentCore Harness per deployment, with each use case's settings passed on every call
+- [x] An adapter in agent-dispatcher runs the document search tool and returns the passages
+- [x] Built-in tools are never allowed
+- [x] Registry support
+- [x] Console support, and an example
+- [x] Gateway tools (`gateway:<target>`, or `["*"]` for every Gateway tool), which the harness calls itself
+- [x] MCP servers through the Gateway, as its MCP server targets (checked on dev with the example MCP server); not named directly (`mcp:`), which FR-125 would add
+- [x] Checked on dev in eu-west-2, public
+- [x] Checked on dev in a VPC, with the harness in it too
+
+**Why:** Many agents need no custom code, and teams moving off Bedrock Agents, now in maintenance mode, need a configuration-driven equivalent ([ADR-020]; designed in [ADR-024]).
+
+### FR-42 CI pipeline
+
+**Priority:** High · **Status:** Not started · **Area:** ci
+
+Must run the verification gate on every pull request.
+
+- [ ] CI runs the gate on GitHub's runners for every pull request, as the [maintainer guide](guides/maintaining.md#cicd-pipeline) describes
+
+**Why:** The pre-push hook only protects machines that have it installed; outside contributions and prompt regression testing (FR-63) need a gate nobody can skip.
+
+### FR-43 WebSocket API throttling
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must limit how fast clients can open live connections and send messages.
+
+- [ ] WebSocket rate and burst limits from new config fields, with conservative defaults
+
+**Why:** The WebSocket API can't have AWS WAF, so a flood of connection attempts could use up the account-wide API Gateway limit it shares with the REST API.
+
+### FR-44 Per-user request rate limiting
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must limit how many requests each user can make per minute.
+
+- [ ] A WAF rate-based rule keyed on the token's `sub` claim
+
+**Why:** Daily budgets don't stop a burst that uses up the model quota for everyone else; customers are many, unknown and can't be told to stop ([ADR-022]).
+
+### FR-45 External credentials pattern
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must give use cases one standard, secure way to use credentials for systems outside AWS.
+
+- [ ] `get_secret(name)` in `utils.py`, backed by Secrets Manager
+- [ ] A documented convention for using it
+
+**Why:** Without one, each integration invents its own, and secrets end up in environment variables or code.
+
+### FR-46 Evaluation model comparison
+
+**Priority:** Medium · **Status:** Not started · **Area:** quality
+
+Must score a candidate model against the golden dataset before it replaces the live one.
+
+- [ ] An optional `evaluationModelId` is scored alongside the live model
+
+**Why:** Switching models is untested until users see the answers; a staging use case with a copy of the dataset is the manual workaround.
+
+### FR-47 Cost dashboard
+
+**Priority:** Medium · **Status:** Not started · **Area:** observability
+
+Must show estimated spend in money, and alert at a set amount.
+
+- [ ] A dashboard widget shows estimated spend
+- [ ] An AWS Budgets alarm reads `costAlertThresholdUsd` (the field exists, but nothing reads it)
+
+**Why:** Token counts don't tell a budget holder what the platform costs.
+
+### FR-48 Per-use-case reviewers
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must let each use case name its own reviewers, so only they see and decide its reviews, with no bypass for administrators.
+
+- [ ] A `reviewerGroups` field on the use case, checked on `GET /hitl` and on `GET` and `PUT /hitl/{reviewId}`
+- [ ] `GET /hitl` lists only the reviews the caller may see
+- [ ] A use case without it falls back to the deployment's `reviewerGroups`
+- [ ] Administrators outside the groups are refused
+- [ ] Review emails are routed per use case (an SNS filter on `useCaseId`)
+
+**Why:** HR, legal and finance answers need different experts, and reviews hold real users' questions; with mixed audiences, a patient's question would reach the HR reviewers ([ADR-022], [ADR-023]).
+
+### FR-49 Hybrid search and reranking
+
+**Priority:** Medium · **Status:** Not started · **Area:** knowledge
+
+Must find passages by exact terms as well as by meaning, and rank them before they reach the model.
+
+- [ ] Keyword (BM25) search alongside vector search
+- [ ] Results reranked with Bedrock Rerank
+
+**Why:** Vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful passages.
+
+### FR-50 Point-in-time recovery on the review queue
+
+**Status:** Merged · **Area:** infra
+
+Merged into NFR-8. It was a gap in what NFR-8 already promised.
+
+### FR-51 Per-use-case chunk settings
+
+**Priority:** Low · **Status:** Not started · **Area:** knowledge
+
+Must let each use case set its own passage size and overlap.
+
+- [ ] `chunkSize` and `chunkOverlap` on the use case, validated by the registry and used by ingestion
+
+**Why:** Short FAQs and long contracts split best at different sizes.
+
+### FR-52 Several guardrails
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must let different use cases use different content safety rules.
+
+- [ ] More than one guardrail, chosen per use case
+
+**Why:** Domains need different policies; external use cases need prompt-attack filtering, and a lighter guardrail for internal ones would cut one of the largest costs per question ([ADR-022]).
+
+### FR-53 SAML identity providers
+
+**Priority:** Low · **Status:** Not started · **Area:** security
+
+Must sign users in through identity providers that support only SAML.
+
+- [ ] SAML federation through the Cognito app client
+
+**Why:** Some enterprises' identity providers don't support OIDC.
+
+### FR-54 Knowledge Base on OpenSearch Serverless
+
+**Priority:** Low · **Status:** Not started · **Area:** knowledge
+
+Must be able to create a Knowledge Base on OpenSearch Serverless, not only use an existing one.
+
+- [ ] A store setting, with the vector index, a network policy for Bedrock and a data access policy
+
+**Why:** A deployment already on OpenSearch Serverless may want a single store. Low because S3 Vectors gives the same managed pipeline without the ~$350/month collection.
+
+### FR-55 Reasoning-model support
+
+**Status:** Merged · **Area:** runtimes
+
+Merged into NFR-9. It was a gap in what NFR-9 already promised.
+
+### FR-56 Structured judge output
+
+**Status:** Merged · **Area:** quality
+
+Merged into FR-15. It was a gap in what FR-15 already promised.
+
+### FR-57 Data residency controls
+
+**Priority:** Medium · **Status:** Partial · **Area:** security
+
+Must keep data and AI processing in the deployment's chosen jurisdiction, and make audit and knowledge records tamper-proof.
+
+- [x] Inference stays in EU Regions ([ADR-017])
+- [ ] The single-Region constraint is documented
+- [ ] S3 Object Lock in compliance mode on the knowledge bucket and on the bucket FR-64 exports audit records to
+
+**Why:** EU and regulated deployments must show where data is processed and that records can't be altered.
+
+### FR-58 Customer-managed KMS keys
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must encrypt every store with the organisation's own key when one is configured.
+
+- [ ] A `kmsKeyArn` option, applied to every store
+
+**Why:** HIPAA, FedRAMP and some GDPR positions require the organisation to control the keys.
+
+### FR-59 Review outcomes for the asker
+
+**Priority:** High · **Status:** Partial · **Area:** runtimes
+
+Must tell the person who asked a reviewed question the outcome, wherever they're waiting for it.
+
+- [x] The outcome is shown in their conversation (FR-118)
+- [ ] `GET /query/{requestId}` returns the decision
+- [ ] The decision is pushed to the asker's WebSocket connection, if open
+- [ ] The user is emailed directly
+- [ ] A short ADR
+
+**Why:** Clients that poll or listen, rather than read the conversation, never learn the outcome; staff can chase a reviewer, but an external user can't.
+
+### FR-60 SLOs and SLIs
+
+**Priority:** Medium · **Status:** Not started · **Area:** observability
+
+Must define service level targets, alarm on them, and explain what each alarm means.
+
+- [ ] Service level objectives and indicators defined, separately for internal and external audiences
+- [ ] An alarm on each, with what it means documented
+
+**Why:** Thresholds set by instinct alert for nothing or miss real problems, and customer-facing use cases often have targets promised to customers ([ADR-022]).
+
+### FR-61 Synthetic canary
+
+**Priority:** Medium · **Status:** Not started · **Area:** observability
+
+Must test the full question path every few minutes, whether or not anyone is using it.
+
+- [ ] A CloudWatch Synthetics canary on `POST /query` every 5 minutes, against a `canary` use case
+
+**Why:** Alarms only see real traffic, so with none an outage goes unnoticed until the first user hits it.
+
+### FR-62 Review notification channels
+
+**Priority:** Medium · **Status:** Not started · **Area:** observability
+
+Must notify reviewers in the tools they work in.
+
+- [ ] Notifications to Slack, Teams, or ServiceNow and Jira
+
+**Why:** Email is easy to miss within a 24-hour window.
+
+### FR-63 Prompt regression testing in CI
+
+**Priority:** Medium · **Status:** Not started · **Area:** ci
+
+Must block a prompt change that lowers golden-dataset scores beyond a set threshold.
+
+- [ ] CI (FR-42) runs the `/test-prompt` check and fails below the threshold
+
+**Why:** One prompt edit can quietly make every answer of a use case worse.
+
+### FR-64 Long-term audit retention
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must keep audit records for as long as a regulated deployment requires.
+
+- [ ] Audit records exported to S3 through DynamoDB Streams
+
+**Why:** They expire after 90 days, shorter than many retention rules.
+
+### FR-65 Lambda aliases and canary deploys
+
+**Priority:** Low · **Status:** Not started · **Area:** infra
+
+Must send a new version of the runtime router a share of traffic first, and roll back automatically on errors.
+
+- [ ] A `live` alias on the router, with API Gateway pointing at it
+- [ ] CodeDeploy shifts traffic and rolls back on the router's alarms
+
+**Why:** Every deploy switches all traffic at once, so a bad change reaches every user, and rolling back means deploying again.
+
+### FR-66 Dead-letter queue for failed agent requests
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must keep failed agent requests so they can be inspected and replayed.
+
+- [ ] A dead-letter queue holds each failed request
+
+**Why:** A failure is recorded and alarmed (FR-7), but the request itself is lost.
+
+### FR-67 Agent tool-call observability
+
+**Priority:** Low · **Status:** Not started · **Area:** observability
+
+Must show each agent run's tool calls, with their error rate and speed.
+
+- [ ] Dashboard widgets for tool calls per execution, their error rate and latency
+
+**Why:** When an agent is slow or wrong the cause is usually a tool, and traces alone are slow to read.
+
+### FR-68 More Strands agent examples
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must provide more than one example agent.
+
+- [ ] Example agent Lambdas besides `research-assistant`
+
+**Why:** One example shows the shape; several show the common tool patterns.
+
+### FR-69 Bedrock Data Automation pre-processing
+
+**Priority:** Low · **Status:** Not started · **Area:** knowledge
+
+Must extract the content of tables, diagrams and scans before documents are indexed.
+
+- [ ] An optional upstream Lambda using Bedrock Data Automation
+
+**Why:** Text extraction loses tables and images, so their content can't be retrieved. Not needed for Knowledge Base use cases.
+
+### FR-70 Claim-level provenance
+
+**Priority:** Low · **Status:** Not started · **Area:** quality
+
+Must record which passages support each factual claim in an answer.
+
+- [ ] The source passages of each claim are recorded with the answer
+
+**Why:** A regulated use case may have to show the source of each statement, not just the answer's sources.
+
+### FR-71 Strands token streaming
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must stream an agent's answer as it's written.
+
+- [ ] Strands answers streamed, once real usage settles which tokens a client wants
+
+**Why:** Agents are the slowest runtime, so they'd gain most ([ADR-004], [ADR-013]).
+
+### FR-72 Cross-Region disaster recovery
+
+**Priority:** Low · **Status:** Partial · **Area:** infra
+
+Must keep answering when the deployment's Region is unavailable.
+
+- [x] Model calls route across EU Regions ([ADR-017])
+- [ ] DynamoDB global tables, S3 replication and a vector store in a second Region
+- [ ] Route 53 failover
+
+**Why:** A Regional outage stops every use case.
+
+### FR-73 Agent Skills for Strands
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must let an agent load procedures when it needs them, instead of carrying them in its prompt.
+
+- [ ] The Strands `AgentSkills` plugin, skills shipped in the image, and a `skills` registry field
+
+**Why:** Long procedures in a system prompt cost tokens on every call and crowd out context ([ADR-018], Proposed).
+
+### FR-74 Bring your own agent framework
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must run agents written in frameworks other than Strands.
+
+- [ ] A `langgraph` runtime on AgentCore Runtime, with an ADR
+
+**Why:** Teams with LangChain or LangGraph agents shouldn't have to rewrite them; meanwhile, call them from a Strands tool. Revisit after the first deploy, or when a deployer asks.
+
+### FR-75 Private deployment with no internet egress
+
+**Priority:** Medium · **Status:** Not started · **Area:** infra
+
+Must let a deployment run with no route to the internet.
+
+- [ ] An option, off by default, that creates an endpoint for every service the settings use (AppConfig, SNS, Step Functions, S3 Vectors, AgentCore, the Knowledge Base APIs and Prompt Management, and ECR for the managed-agent harness, which pulls its image from a private repository at the start of each session)
+- [ ] Endpoint availability checked for each service in the deployment Regions
+
+**Why:** Some organisations forbid internet egress, and even a `private` deployment needs a NAT today. Pulls against FR-40: each interface endpoint costs about $15/month.
+
+### FR-76 Load test against the scale envelope
+
+**Priority:** High · **Status:** Not started · **Area:** infra
+
+Must show by test that the platform meets its speed and scale targets, and find what limits it first.
+
+- [ ] A repeatable load test against a dev deployment with 200 use cases registered
+- [ ] The results are recorded in the [design envelope](design-envelope.md), against NFR-6 and NFR-7
+- [ ] The first limit reached is named
+
+**Why:** The targets have never been measured. The likely first limits are Bedrock quotas, Lambda concurrency and the cache's scan (FR-78), and they should be found before real users find them.
+
+### FR-77 Restore procedure
+
+**Priority:** Low · **Status:** Not started · **Area:** infra
+
+Must document and rehearse how to bring the service back after data loss or a bad change.
+
+- [ ] A runbook: DynamoDB tables from point-in-time recovery, S3 buckets from earlier versions, vector indexes by re-ingesting
+- [ ] Rehearsed on a deployment
+
+**Why:** Point-in-time recovery restores into a new table, so getting back to service takes steps nobody has written down, and an untried recovery can't be relied on.
+
+### FR-78 Semantic cache beyond ~5,000 entries
+
+**Priority:** Medium · **Status:** Partial · **Area:** runtimes
+
+Must keep cache lookups fast and cheap however many answers are cached.
+
+- [x] The cache is searched by use case, not a full scan, and lookups that skip entries are counted
+- [ ] Cache lookups go through a vector index (S3 Vectors or OpenSearch Serverless)
+
+**Why:** Each lookup compares up to 5,000 of the use case's cached answers, so it slows down and costs more as they grow. Past that, some are skipped, which a busy use case can reach within a day ([ADR-002]).
+
+### FR-79 Pluggable vector store extension point
+
+**Priority:** Medium · **Status:** Not started · **Area:** knowledge
+
+Must let a deployer add a vector store by implementing one documented interface.
+
+- [ ] A written contract for the `VectorStore` interface
+- [ ] A wiring checklist, a guide and an `/add-vector-store` skill
+- [ ] Conformance tests every backend must pass
+- [ ] Registering a backend is one change
+
+**Why:** Some organisations must use a particular store, and a Knowledge Base (FR-80) doesn't suit everyone ([ADR-007]). The platform still ships only S3 Vectors and OpenSearch Serverless.
+
+### FR-80 Other vector stores through a Bedrock Knowledge Base
+
+**Priority:** Low · **Status:** Not started · **Area:** knowledge
+
+Must support, test and document a Bedrock Knowledge Base on another vector store.
+
+- [ ] One tested on Aurora PostgreSQL with pgvector
+- [ ] Retrieval still filters each use case to its own documents
+- [ ] The setup is documented
+
+**Why:** It's the no-code route to pgvector, Pinecone, Redis Enterprise, MongoDB Atlas or Neptune Analytics, and should be a known, supported setup ([ADR-019]).
+
+### FR-81 Image input in questions
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+Must accept an image with a question, check it before any model call, and pass it to runtimes that can use it.
+
+- [ ] An image field on `POST /query`, with size limits and validation
+- [ ] Passed through the router, pre-validation and the runtimes
+- [ ] An ADR choosing Rekognition or Guardrails image filters for moderation
+- [ ] Pre-validation's role granted the chosen moderation call, and its VPC endpoint created, only then
+
+**Why:** Many questions come with a screenshot, photo or form, and the default model accepts images.
+
+### FR-82 Multi-page scanned PDFs
+
+**Status:** Merged · **Area:** knowledge
+
+Merged into FR-9. FR-9 already promised to index any PDF.
+
+### FR-83 Use case access control
+
+**Priority:** High · **Status:** Done · **Area:** security
+
+Must let administrators limit each use case to the users or groups allowed to use it, on every question, whichever sign-in method is used.
+
+- [x] Every use case has a required `allowedGroups` (`["*"]` opens it to every signed-in caller)
+- [x] The router checks it before pre-validation and the cache, and on every step of a pipeline
+- [x] The registry lists only the use cases a caller may ask
+- [x] Administrators get no bypass
+
+**Why:** Otherwise anyone with an account can ask the HR, legal or finance assistant and get answers from documents meant for others ([ADR-023]).
+
+### FR-84 End-user feedback
+
+**Priority:** Medium · **Status:** Not started · **Area:** quality
+
+Must let a user rate an answer, and report the ratings per use case.
+
+- [ ] A feedback endpoint (for example `POST /query/{requestId}/feedback`): helpful or not, with an optional comment
+- [ ] The rating is stored with the request's audit record
+- [ ] A metric and a dashboard widget per use case
+
+**Why:** The judge can't spot an answer that's grounded but unhelpful; ratings are the cheapest signal, and low-rated answers are candidates for review and the golden dataset.
+
+### FR-85 Upgrading a deployment
+
+**Priority:** Medium · **Status:** Not started · **Area:** infra
+
+Must give every release a documented way to upgrade from the previous one.
+
+- [ ] Each release has deployer notes: what changed, config changes, steps before or after deploying, and any data affected
+- [ ] Breaking changes are flagged with the conventional-commit `!`
+- [ ] Each upgrade is tested on dev before release
+
+**Why:** Some changes replace named resources and lose their data, and the CHANGELOG lists commits, not steps.
+
+### FR-86 Users' access to their own data
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must let a user get a copy of the data held about them.
+
+- [ ] An endpoint or operator script collecting their conversation turns, audit records, reviews and AgentCore Memory
+
+**Why:** GDPR Article 15 gives users a right of access, to be answered within a month.
+
+### FR-87 Cost per use case
+
+**Priority:** Medium · **Status:** Not started · **Area:** observability
+
+Must report each use case's estimated cost per day and per month.
+
+- [ ] A dashboard or scheduled export built from the audit records' token counts
+- [ ] Configurable model prices
+- [ ] Each use case calls models through its own Bedrock application inference profile, tagged for cost allocation
+
+**Why:** A shared platform is usually paid for by the teams that use it. FR-47 is the alarm on total spend.
+
+### FR-88 Capacity settings and service quotas
+
+**Priority:** High · **Status:** Partial · **Area:** infra
+
+Must make every capacity limit the platform sets configurable, and document the AWS quotas a deployment needs for its expected load.
+
+- [ ] Config fields for the REST stage throttle, the API-key usage plan and the WAF per-IP limit, with documented defaults
+- [ ] A trusted backend can be exempted or limited separately
+- [ ] The quotas a deployment needs, with the load arithmetic, are in the [design envelope](design-envelope.md)'s prerequisites
+- [x] Document ingestion has a concurrency limit, which is a setting
+- [x] The runtime router's reserved concurrency is a setting, off by default
+
+**Why:** The API limits are hardcoded: a backend calling from one IP is blocked at about 3 requests a second, and Lambda and Bedrock quotas run out before the API does, as unexplained throttling. Quota increases are self-serve.
+
+### FR-89 Per-use-case request limits
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+Must limit each use case's requests per minute, separately from each user's.
+
+- [ ] A per-minute counter per use case, checked by the router with the budgets
+- [ ] Set on the use case
+- [ ] *(Optional)* A share of model throughput per use case
+
+**Why:** A busy or misbehaving use case slows every other, and daily budgets don't stop a burst.
+
+### FR-90 Use case audience and data class
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must let each use case say who it's for and how sensitive its data is, refuse settings that contradict them, and enforce the controls they need.
+
+- [ ] Registry fields for audience (`internal`, `external`) and data class (`general`, `personal`, `special-category`), defaulting to `internal` and `general`
+- [ ] A registration whose settings contradict them is refused
+- [ ] [ADR-022]'s control table is enforced on every query
+
+**Why:** Staff and customer use cases sit side by side, and left to memory, mistakes like a shared cache on personal answers are easy to make and hard to notice ([ADR-022]). Builds on FR-83, FR-91 and FR-92.
+
+### FR-91 Several identity providers in one deployment
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must let a deployment trust more than one identity provider, and let each use case name the ones it accepts.
+
+- [ ] A list of trusted token issuers, each with its audience and JWKS, checked by the authorizer
+- [ ] An accepted-issuers field on each use case, checked by the router
+- [ ] Administrator and reviewer groups count only from the issuers named for them
+
+**Why:** Staff and customers sign in through different providers, and a customer's token must never reach an internal use case ([ADR-023]). Design it with FR-111.
+
+### FR-92 Per-user semantic cache
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must let a use case keep cached answers per user, and refuse a shared cache where answers are personal.
+
+- [ ] A cache scope setting: `shared`, `user` or off
+- [ ] Scoped to the user, the user's `sub` is in the key and the lookup filter
+- [ ] A shared cache is refused on `personal` and `special-category` use cases
+
+**Why:** A personal answer ("when is my next appointment?") can be served to another user who asks the same thing. Answers shaped by an agent's long-term memories are already kept out.
+
+### FR-93 Agent tools acting as the signed-in user
+
+**Priority:** High · **Status:** Partial · **Area:** security
+
+Must give an agent's tools a way to act as the signed-in user, so they reach only that user's own records.
+
+- [x] The platform signs a short-lived caller assertion for each agent run, with a KMS key, and sends it to Gateway tools in the `baggage` header ([ADR-025])
+- [x] It reaches tools from both `strands` and `managed-agent` agents
+- [x] `verified_caller()` in `utils.py` checks it for a Lambda tool
+- [x] An answer that used any tool other than document search isn't stored in the semantic cache
+- [x] An example tool
+- [x] System tests: one user can't reach another's data, even by claiming to be them in the question, and a missing or forged assertion is refused (unit tests cover an expired one)
+- [x] Only agent-dispatcher's and the pipeline executor's roles can sign a caller assertion: the key's policy denies everyone else
+- [ ] **(Medium)** Each Gateway target gets an assertion with its own audience, so a tool can't pass on one meant for another
+
+**Why:** Personal use cases need the user's own records, and a tool running with the agent's credentials can see everyone's. The model can't be trusted to say who the user is, since anything in the conversation can steer it. Related to FR-45.
+
+### FR-94 Hardening for public clients
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must let a deployment accept browser calls only from its own websites, and optionally block automated traffic.
+
+- [ ] An allowed-origins config field, defaulting to today's behaviour
+- [ ] An optional AWS WAF Bot Control rule group
+- [ ] Mobile sign-in with authorization code and PKCE documented
+
+**Why:** CORS allows any origin, which suits internal tools but not a customer-facing service, and external use cases attract bots and scraping.
+
+### FR-95 Special-category data baseline
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must define, check and document what a deployment needs before it takes highly sensitive data, such as health records.
+
+- [ ] Review emails carry no content, only a link to the review
+- [ ] The registry refuses a `special-category` use case without customer-managed keys (FR-58) and audit PII scrubbing ([ADR-022])
+- [ ] A guide covering HIPAA-eligible services, the AWS BAA, retention (FR-64) and clinical safety (DCB0129, DCB0160)
+
+**Why:** Health data reaches conversations, the audit log, the cache, reviews and review emails, and UK GDPR Article 9, HIPAA and the NHS DSP Toolkit expect it protected throughout. The compliance posture stays the deployer's.
+
+### FR-96 API compatibility for long-lived clients
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+Must promise that the API won't change incompatibly within a version, with notice before an old version is removed.
+
+- [ ] A compatibility and deprecation policy in the [API reference](api-reference.md)
+- [ ] An OpenAPI spec (`docs/openapi.yaml`) with schemas for every request and response
+- [ ] Tests that every route in the stacks is in the spec, and that handler responses match its schemas
+- [ ] *(Optional)* API Gateway request validators built from the schemas
+
+**Why:** Mobile apps stay installed for years and can't be forced to update, so a breaking change breaks every old copy. Related to FR-85.
+
+### FR-97 Delegated use case administration
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must let a platform administrator hand a set of use cases to a team's own administrators.
+
+- [ ] An owning group on each use case
+- [ ] Checked on every registry change and on the use case's document folder
+
+**Why:** With hundreds of use cases across staff and customer services, each team has to run its own. Builds on FR-36 and FR-83.
+
+### FR-98 AI disclosure
+
+**Priority:** Medium · **Status:** Not started · **Area:** frontends
+
+Must let each use case tell its users they're talking to an AI, and mark each answer as AI-generated or reviewed by a person.
+
+- [ ] A disclosure text on the use case
+- [ ] Each API response says whether its answer is AI-generated or reviewed
+- [ ] Both are shown in the example chat UI
+
+**Why:** The EU AI Act (Article 50) requires that people are told when they're interacting with an AI system; meeting it is the deployer's duty, but the client needs the platform to say what each answer is.
+
+### FR-99 Erasing all of a user's data
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must delete everything kept about one user, across every use case, when they ask or close their account.
+
+- [ ] An operator endpoint or script keyed on the user's `sub`, reporting what it deleted
+- [ ] It deletes every session's turns and AgentCore Memory, their reviews, their async results and their per-user cache entries (FR-92)
+- [ ] Audit records are anonymised or kept under a documented retention rule
+- [ ] Decided: whether deleting a use case also removes its users' reviews, audit records, async results, pipeline turns and memories still being extracted
+- [ ] Tools that keep personal data of their own (FR-93) can be told to delete a user's: the erasure calls each registered tool's erase action with the user's `sub`, and reports which confirmed
+- [ ] Question text is kept out of Step Functions execution history (kept by AWS for 90 days, and can't be deleted), such as by passing a reference to it instead
+- [ ] Documented: deleted data stays in point-in-time recovery backups for up to 35 days
+
+**Why:** GDPR Article 17 covers all of a user's data, not one conversation at a time, and closing a customer's account is a routine request. Agent tools can keep personal data the platform doesn't know about, which no platform deletion reaches today ([data a use case's tools hold](runbooks/managing-users.md#data-a-use-cases-tools-hold)). Related to FR-39 and FR-86.
+
+### FR-100 Caller identity behind the internal ALB
+
+**Status:** Merged · **Area:** infra
+
+Merged into FR-31. It was a gap in the network mode FR-31 already promised.
+
+### FR-101 Every Lambda and the AgentCore Runtime in the VPC
+
+**Priority:** High · **Status:** Done · **Area:** infra
+
+Must, when the deployment uses a VPC, run every Lambda and the agent runtime inside it, except the sign-in checks.
+
+- [x] With `serviceNetwork: "vpc"`, every Lambda and the AgentCore Runtime run in the private subnets
+- [x] The authorizers stay outside the VPC
+
+**Why:** VPC mode is chosen to keep service traffic off public endpoints, and some Lambdas couldn't reach OpenSearch Serverless from outside it. The authorizers handle only tokens and fetch signing keys from the internet ([ADR-009], [ADR-021]).
+
+### FR-102 Keeping the AgentCore Runtime out of the VPC
+
+**Priority:** Medium · **Status:** Done · **Area:** infra
+
+Must let a VPC deployment run its agent runtime on the public network while the Lambdas stay in the VPC.
+
+- [x] `agentcoreInVpc: false` (default `true`) puts the AgentCore Runtime on the public network
+
+**Why:** AgentCore accepts only some Availability Zones, can hold the security group for up to 8 hours after a teardown, and an agent whose tools are on the internet gains little from the VPC ([ADR-021]).
+
+### FR-103 Each use case choosing its agent's network
+
+**Priority:** Low · **Status:** Not started · **Area:** infra
+
+Must let each use case choose whether its agent runs inside the private network or on the public one.
+
+- [ ] A second AgentCore Runtime, from the same image, on the other network
+- [ ] A registry field choosing between them, used by the agent dispatcher
+
+**Why:** One shared Runtime gives every use case the same network. Build it only when a deployment needs both.
+
+### FR-104 Private and custom models
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must let a deployment answer, and judge answers, with a model of its own.
+
+- [ ] A Bedrock-hosted model (Custom Model Import or Marketplace) accepted as `bedrockModelId` or `judgeModelId`, with IAM and a check that it supports Converse, tool use and streaming
+- [ ] Later: a model on the deployment's own endpoint (SageMaker, vLLM), through a model provider interface with an ADR, guarded with ApplyGuardrail
+- [ ] Last: a model outside AWS
+
+**Why:** Some organisations can't send data to a third-party model, or need one they fine-tuned. Training a model stays out of scope.
+
+### FR-105 System tests against a deployed environment
+
+**Priority:** Medium · **Status:** Partial · **Area:** quality
+
+Must check a deployed environment end to end, with tests anyone can run.
+
+- [x] System tests cover sign-in, every runtime, ingestion including a scanned PDF, a Knowledge Base use case, guardrails, human review, the WebSocket API, conversation ownership, session erasure, the model lifecycle check, the network shape and the examples ([testing guide](guides/testing.md))
+- [ ] A document that fails to ingest
+- [ ] Throttling forced on purpose, once the Lambda quota allows
+- [ ] `oidc` mode signed in through a real identity provider, such as Entra ID
+
+**Why:** Unit tests mock AWS, and permissions, networking, quotas and model behaviour only show in a real deployment. Load testing is FR-76.
+
+### FR-106 Budgets for each customer
+
+**Priority:** High · **Status:** Not started · **Area:** runtimes
+
+Must give each customer organisation its own daily budget, keep per-person budgets working behind a customer's backend, and warn before a budget runs out.
+
+- [ ] A customer ID for each caller (a token claim, or a registry record for keys and roles) with its own daily counter
+- [ ] Budgets per tier in the circuit-breaker flags, changeable without a deploy
+- [ ] An end-user ID header, trusted only from named backends, used by `caller_id()`
+- [ ] A metric and alarm when a budget passes a set share
+
+**Why:** One busy customer can use up a use case's or the whole platform's budget, and behind one backend all of a customer's users share one budget ([ADR-022]).
+
+### FR-107 Cache freshness per use case
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+Must let each use case set how long its cached answers last, and clear them when its knowledge changes.
+
+- [ ] A registry field overriding `semanticCacheTtlSeconds`, refused above a maximum (for example 30 days)
+- [ ] Ingestion and the feedback loop clear the use case's cached answers when they finish, once per batch
+- [ ] *(Optional)* An admin call to clear a use case's cache
+
+**Why:** A policy answer can last a week, one built on daily figures an hour; and today a changed document's old answer is served until it expires. Answers that never expire aren't offered (FR-78). Related to FR-92.
+
+### FR-108 Alert routing
+
+**Priority:** Low · **Status:** Not started · **Area:** observability
+
+Must let a deployment send its operator alerts to more than one place.
+
+- [ ] Several email addresses
+- [ ] Chat or ticketing tools, such as Slack
+- [ ] *(Optional)* Different recipients for different kinds of alert
+
+**Why:** Every alert goes to the one address in `alarmEmailAddress`.
+
+### FR-109 Corrections to a pipeline's answers
+
+**Status:** Merged · **Area:** quality
+
+Merged into FR-17. FR-17 already promised that an approved correction improves the next answer.
+
+### FR-110 Removing access at once
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must let an administrator cut off a caller's access immediately, whichever sign-in method is used.
+
+- [ ] A revocation table keyed on caller ID, checked first by every handler, with a short cache
+- [ ] Access removed until the caller signs in again, or until an administrator lifts it
+- [ ] Administrator routes to manage it
+- [ ] The OIDC authorizer passes on the token's issue time
+
+**Why:** After a group change, or disabling someone in the identity provider, tokens they hold keep working until they expire, up to an hour with Cognito ([ADR-023]).
+
+### FR-111 Callers through a trusted backend or channel
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must identify the end user when a request comes through an organisation's backend, a chat connector or a phone system.
+
+- [ ] Backends and channels are listed in configuration as identity sources, by IAM principal or machine client
+- [ ] A listed source can state the end user's ID, how they were checked and their groups
+- [ ] `caller_id()` and `caller_groups()` accept that only from a listed source
+- [ ] An ADR, written with FR-91
+
+**Why:** These call with their own identity, so every end user counts as one caller: one budget and rate limit, shared history, and no per-user access control ([ADR-023]).
+
+### FR-112 Minimum assurance per use case
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+Must let a use case require a minimum confidence in who the caller is, and refuse anyone identified more weakly.
+
+- [ ] An assurance level on each identity source (FR-91, FR-111)
+- [ ] A minimum on each use case, checked by the router
+- [ ] [ADR-022]'s data classes set the floor for personal and special-category use cases
+
+**Why:** A bare phone number can be reassigned, taken over or faked, so it mustn't be enough for answers about a person's own records.
+
+### FR-113 Callback delivery of async answers
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+Must post an agent's answer to the client's own address when it's ready.
+
+- [ ] A callback URL accepted with a question to an agent or pipeline
+- [ ] Allowed destinations set in configuration
+- [ ] Each call signed so the receiver can check it came from the platform
+
+**Why:** Chat connectors and phone systems are servers, not browsers, and WebSocket push or polling suits them poorly.
+
+### FR-114 More than one sign-in method per deployment
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must let one deployment accept callers from more than one sign-in method.
+
+- [ ] The Lambda authorizer trusts a list of OIDC issuers, each with its own audience and groups claim, or a second REST API with another auth mode fronts the same Lambdas
+- [ ] `caller_id()` keeps callers from different issuers apart
+
+**Why:** Staff and customers often sign in through different providers, and a second deployment shares no registry, knowledge, budgets or review queue. Builds on FR-36 and FR-91.
+
+### FR-115 Tools per use case
+
+**Priority:** High · **Status:** Done · **Area:** security
+
+Must let each agent use case use only the tools it names.
+
+- [x] `allowedTools` on the use case, required for an agent in the shared container; `["*"]` for every tool
+- [x] Tool names are checked against the deployment
+- [x] Agents registered before it keep every tool until an administrator sets it
+
+**Why:** Otherwise a tool added for one use case, such as one that reads HR records, is open to the users of every other, bypassing use case access control (FR-83) ([ADR-023]).
+
+### FR-116 Bring your own agent container
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+Must let a use case use its own agent container in place of the shared one.
+
+- [ ] An optional registry field holding the AgentCore Runtime's ARN, used by the router, dispatcher and pipeline steps
+- [ ] The platform's roles may invoke only runtimes named with the deployment's `appName`, and the registry refuses others
+- [ ] A request and response contract, with an example
+
+**Why:** An agent that needs its own code, libraries, role or framework can only run as a Lambda today. It's the natural home for agents in other frameworks (FR-74).
+
+### FR-117 Conversations owned and listed per caller
+
+**Priority:** High · **Status:** Done · **Area:** security
+
+Must make each conversation its own session, owned by whoever started it, and let callers list, reopen and delete their conversations.
+
+- [x] A question without a `sessionId` starts a new session
+- [x] Each session records its owner and use case, checked on every question
+- [x] `GET /sessions` lists the caller's conversations, most recent first, and `GET /sessions/{sessionId}` returns one
+- [x] Someone else's session is `404` on every route
+- [x] A session can't move to another use case
+- [x] The example chat app lists, reopens and deletes conversations
+
+**Why:** "New conversation" didn't start a fresh one, the router accepted any session ID without checking whose it was, and nothing let a user find a past conversation.
+
+### FR-118 Review decisions in the asker's conversation
+
+**Priority:** High · **Status:** Done · **Area:** quality
+
+Must show a reviewer's decision to the person who asked, in their conversation.
+
+- [x] An answer sent for review is kept in the conversation as what the user was told, marked `PENDING`
+- [x] The decision replaces it with the approved answer, or says it couldn't be confirmed, with the reviewer's notes
+- [x] Clients read it with `GET /sessions/{sessionId}`; the example chat app checks every 30 seconds while an answer waits
+
+**Why:** The decision only reached users by email, if subscribed, and follow-up questions built on the unchecked draft. It isn't pushed by WebSocket, because a review can outlast any connection.
+
+### FR-119 Cache hits for follow-up questions
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must let a follow-up question be answered from the cache when it means the same as a question already cached.
+
+- [ ] A follow-up is rewritten into a standalone question by a small model with the conversation history, then looked up and stored
+- [ ] An option per use case
+
+**Why:** Follow-ups never hit the cache today, because their meaning depends on earlier turns. Builds on FR-13.
+
+### FR-120 Deleting a use case and its data
+
+**Priority:** Medium · **Status:** Done · **Area:** security
+
+Must let an administrator permanently delete a deregistered use case and the data kept for it.
+
+- [x] Deletes its documents, its index (or its own chunks in a shared one), reviewed answers and correction files, golden dataset and evaluation files, cached answers, ingestion records, and conversations with their AgentCore Memory
+- [x] Keeps review decisions, and audit records and evaluation scores until they expire
+- [x] Refused while one of its reviews is waiting for a reviewer
+- [x] A permanent record of who deleted it and when; its ID can be registered again, starting empty
+- [x] Runs in the background with progress (`POST` and `GET /registry/{useCaseId}/deletion`); the console asks for the ID to be typed to confirm
+- [x] Names the other use cases on a shared index, which lose its documents, before and after the deletion
+- [x] Two use cases on one index deleted at the same time don't each keep the index for the other
+
+**Why:** Deregistering never removes data: it costs money, keeps personal data with no purpose (GDPR storage limitation), and a use case registered with the same ID silently inherits the old documents.
+
+### FR-121 Allowed models
+
+**Priority:** High · **Status:** Done · **Area:** security
+
+Must let a deployment list the models its use cases may use, and let an operator redirect one model to another without a deploy.
+
+- [x] `allowedModelIds` in the configuration, seeded into AppConfig; unset allows any model
+- [x] The deployment's own models are always allowed, and synth fails if one is missing
+- [x] The registry refuses a model or fallback that isn't allowed with `400`; the admin console offers only allowed models
+- [x] A use case whose model is taken off the list answers with the default models, with a warning, the `UseCaseModelNotAllowed` metric and an email from the daily model check
+- [x] `modelOverrides` in AppConfig replaces a model for every request, and no deploy undoes it: it's in a profile of its own, with the kill switch, that the stack deploys only once
+- [x] IAM limits every platform role and every `StrandsUseCase` agent Lambda to the allowed models and the embedding model
+- [x] AppConfig can only narrow the deployed list
+
+**Why:** Costs, data-handling approval and quality checks are known only for the models the deployment chose. A service control policy that denies a model still wins, and the platform can't see it.
+
+### FR-122 Malware scanning of uploaded documents
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must optionally scan uploaded documents for malware before they're indexed.
+
+- [ ] A config field (default off) turns on GuardDuty Malware Protection for S3 on `documents/`
+- [ ] Ingestion skips an infected file and marks it `FAILED` with the reason
+- [ ] An alarm on each detection, and the console shows it
+
+**Why:** Ingestion parses every file, and people open them from the bucket, so an infected file spreads from there. Text written to steer the model is a different risk ([security](security.md)).
+
+### FR-123 A Landing Zone's shared VPC endpoints
+
+**Priority:** Medium · **Status:** Not started · **Area:** infra
+
+Must deploy into a VPC that reaches AWS services through interface endpoints a Landing Zone shares from a central VPC.
+
+- [ ] An option to use the shared endpoints instead of creating the platform's own
+- [ ] The access the Lambdas and the AgentCore Runtime need through them is documented
+
+**Why:** Many Landing Zones keep interface endpoints in one VPC and share their DNS with the others over a transit gateway. The platform's own endpoints, with private DNS on, conflict with that DNS, so the Foundation deploy fails. Shared endpoints would also cost the deployment nothing, against about $15/month for each of its own (FR-40, FR-75).
+
+### FR-124 Private API callers from other networks
+
+**Priority:** Medium · **Status:** Not started · **Area:** infra
+
+Must let clients in other VPCs or on-premises networks call a private API.
+
+- [ ] A setting listing the address ranges, besides the VPC's own, that may reach the execute-api endpoint and the internal ALB
+- [ ] How those clients resolve the private API's name is documented
+
+**Why:** In `private` and `private-alb-waf` both accept HTTPS only from the VPC's own range, so staff coming in over a transit gateway, VPN or Direct Connect are refused, though that's how most staff reach a private API.
+
+### FR-125 MCP servers named directly by managed agents
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+Must let a managed agent use a server in `mcpServers` by its name (`mcp:<server>`), as an agent in the shared container can, without a Gateway.
+
+- [ ] A spike on dev: the harness's remote MCP tool with the server's headers, how its tools are named, and whether the key appears in the harness's traces
+- [ ] agent-dispatcher passes each named server, with its headers read from Secrets Manager, on every request
+- [ ] The registry and the admin console accept `mcp:` for a managed agent
+- [ ] A system test with the example MCP server
+
+**Why:** Managed agents already use MCP servers through the AgentCore Gateway, which holds the server's key and offers OAuth and signed requests too ([ADR-024]). Naming a server directly would save setting up a Gateway, at the cost of the key passing through every request; build it when a deployment needs managed agents with MCP servers but no Gateway.
+
+### FR-126 Sensitive input outside the conversation
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+Must let an agent ask the user for sensitive details, such as passport, card or bank details, through a form that sends them straight to the tool that needs them, never through the conversation.
+
+- [ ] A tool can ask for named fields, and the agent's answer tells the client to show a form for them instead of a text box
+- [ ] The client sends the form to a separate authenticated route, which passes the values to that tool for the signed-in caller (with the caller assertion, FR-93) and keeps them nowhere in the platform
+- [ ] The conversation, audit record, AgentCore Memory, logs, Step Functions history and reviews record only that the details were given, such as "passport details added for Anna Smith", never the values
+- [ ] Pre-validation and guardrails still refuse such values typed into the conversation
+- [ ] The example chat app shows the form
+- [ ] An ADR for the design
+
+**Why:** Anything typed into a conversation is stored as typed in several places, each needing protection and erasure, and pre-validation refuses passport, card and social security numbers, so today a use case can't take them at all. Real services collect identity and payment details through forms that go straight to the system that needs them. Related to FR-93, FR-95, FR-99 and [ADR-022](architecture/adr/ADR-022-use-case-audience.md).
+
+### FR-127 Bedrock RAG evaluation
+
+**Priority:** Medium · **Status:** Not started · **Area:** quality
+
+Must let a deployment score its use cases' answers with Bedrock RAG evaluation, instead of the RAGAS-style checks or alongside them.
+
+- [ ] A trial on dev confirms that the Region and judge model are supported, compares the scores and cost with the RAGAS-style checks, and records the decision in an ADR
+- [ ] `evaluationMode` offers `"ragas"`, `"bedrock"`, `"both"` and `"disabled"`
+- [ ] Bedrock scores the passages each use case found and the answers it gave, with any vector store
+- [ ] Bedrock's scores go to CloudWatch, with their own thresholds and alarms
+- [ ] An alarm fires if a job can't start, fails or doesn't finish
+- [ ] A system test runs a Bedrock evaluation and checks its scores
+
+**Why:** A managed alternative to the platform's own scoring prompts. The first Bedrock option tested the model rather than the use case, so it was removed ([ADR-005]). It starts with simple-rag use cases, like FR-25; if the trial doesn't show a benefit, this moves to Explicitly Out of Scope.
+
+## 6. Non-functional requirements
+
+The targets and limits behind these are in the [design envelope](design-envelope.md).
+
+### NFR-1 Least privilege
+
+**Priority:** Critical · **Status:** Done · **Area:** security
+
+Must give every component only the access it uses.
+
+- [x] Each Lambda has its own role with scoped grants
+- [x] Each component can invoke only the Lambdas its code calls. Agents' own Lambdas are named `<appName>-strands-…`, which the registry requires
+- [x] Bedrock access is limited to the configured models and inference profiles
+
+**Why:** A compromised or faulty component should be able to reach as little as possible.
+
+### NFR-2 Protected entry point
+
+**Priority:** Critical · **Status:** Partial · **Area:** security
+
+Must protect every entry point against common web attacks and too much traffic, and require sign-in.
+
+- [x] AWS WAF guards the REST API in every network mode except `private`, which leaves it to the Landing Zone
+- [x] Cognito sign-in uses MFA by default
+- [x] The WAF's 8 KB body limit is counted, not blocked; each route limits its own fields, with a `400` that says why
+- [x] The WAF includes AWS's known bad inputs and IP reputation rule groups: optional in dev, required in production, where turning them off fails the deployment
+- [ ] The WebSocket API is protected and throttled (FR-43)
+
+**Why:** The API is the platform's attack surface, and every request it accepts costs money.
+
+### NFR-3 Encryption
+
+**Priority:** Critical · **Status:** Done · **Area:** security
+
+Must encrypt all data in transit and at rest.
+
+- [x] Every store is encrypted at rest
+- [x] The buckets refuse any request not made over HTTPS
+
+**Why:** Conversations, documents and audit records are confidential. Customer-managed keys are FR-58.
+
+### NFR-4 No secrets in code or config
+
+**Priority:** Critical · **Status:** Done · **Area:** security
+
+Must keep secrets out of the repository.
+
+- [x] AWS access is through IAM roles
+- [x] Settings are configuration
+- [x] `env.<env>.json` is never committed
+
+**Why:** Anything committed can leak, and stays in the history.
+
+### NFR-5 Observability
+
+**Priority:** High · **Status:** Done · **Area:** observability
+
+Must record what the platform does, so operators see failures and can follow a request end to end.
+
+- [x] Structured logs, metrics and traces across API Gateway, every Lambda and the workflows
+- [x] Alarms and a dashboard on the platform's own metrics
+- [x] A forced alarm's email action succeeds on a deployment
+- [x] Alarms on failed agent runs, server errors from the API, each dead-letter queue's depth, review failures and timeouts, and unsigned caller assertions
+- [x] Alarms on daily checks and nightly scores go back to OK by themselves
+
+**Why:** Operators must be alerted before users report a problem.
+
+### NFR-6 Latency
+
+**Priority:** High · **Status:** Done · **Area:** runtimes
+
+Must answer immediate questions within 30 seconds, and accept delayed ones without waiting for the answer.
+
+- [x] Sync queries have a P99 under 30 seconds, alarmed ([latency targets](design-envelope.md#latency-targets))
+- [x] Async requests are accepted without waiting for the answer
+
+**Why:** API Gateway cuts off a request at 29 seconds, and users give up on slow answers.
+
+### NFR-7 Scale
+
+**Priority:** High · **Status:** Not started · **Area:** infra
+
+Must sustain the planned load across up to 200 use cases within the speed targets.
+
+- [ ] 20 requests a second sustained, with bursts to 100, within NFR-6, shown by a load test (FR-76)
+- [ ] Limits configurable and quotas documented (FR-88)
+- [ ] Cache lookups don't degrade past ~5,000 entries (FR-78)
+
+**Why:** That's about 2,000 active users each asking a question every two minutes ([scale envelope](design-envelope.md#scale-envelope)); requests a second can be tested, "concurrent users" can't. Hyperscale consumer workloads need a different design.
+
+### NFR-8 Availability and recovery
+
+**Priority:** High · **Status:** Partial · **Area:** infra
+
+Must keep working when a model fails, and be recoverable after data is lost or deleted.
+
+- [x] Models fail over (FR-22)
+- [x] Point-in-time recovery on the semantic cache, metrics, registry and conversations tables
+- [ ] **(Medium)** Point-in-time recovery on the review queue (and consider the ingestion table)
+- [ ] A written restore procedure (FR-77)
+- [ ] A second Region (FR-72)
+
+**Why:** One model's outage or one mistaken delete shouldn't stop or lose the service; the review queue holds decisions nobody can recreate.
+
+### NFR-9 Model portability
+
+**Priority:** High · **Status:** Partial · **Area:** runtimes
+
+Must make the model a configuration choice, with no code assuming a model family.
+
+- [x] Models are set in configuration and called through the Converse API
+- [ ] **(Medium)** Reasoning models work: `invoke_model` reads the first text block, and streaming handles reasoning deltas
+
+**Why:** Models are retired and better ones arrive; changing one should be a config change.
+
+### NFR-10 Partition portability
+
+**Priority:** Medium · **Status:** Done · **Area:** infra
+
+Must deploy to any AWS partition, including GovCloud and China.
+
+- [x] No literal `arn:aws:` in the stacks
+
+**Why:** Public-sector and China deployments need them.
+
+### NFR-11 Cost proportionate to use
+
+**Priority:** High · **Status:** Partial · **Area:** infra
+
+Must keep idle cost low, and make cost grow with use.
+
+- [x] Pay-per-use services by default
+- [x] Budgets are checked before any model call
+- [x] `serviceNetwork: "public"`, the default, removes the VPC endpoints (FR-40)
+- [x] The AgentCore Runtime's idle timeout is set explicitly, so a change to AWS's default can't change its cost
+- [ ] The `vpc` network's idle cost reduced: its endpoints cost about $44/month, plus OpenSearch Serverless if chosen ([running costs](running-costs.md))
+- [ ] **(Low)** Each question is embedded once per request, and the embedding reused by the cache and retrieval
+- [ ] **(Low)** Lambda memory sizes measured before any is reduced
+
+**Why:** A dev or low-traffic deployment shouldn't cost much while nobody uses it.
+
+### NFR-12 Data residency
+
+**Priority:** Medium · **Status:** Partial · **Area:** security
+
+Must keep data and AI processing in the deployment's chosen jurisdiction.
+
+- [x] Inference stays in EU Regions by default ([ADR-017])
+- [x] Data stays in the deployment's Region
+- [ ] Object Lock and residency documentation (FR-57)
+
+**Why:** EU and regulated deployments must show where data is processed.
+
+### NFR-13 Repeatable deployment
+
+**Priority:** High · **Status:** Done · **Area:** infra
+
+Must let a deployment be built from scratch, checked and torn down with the documented steps.
+
+- [x] Documented steps deploy, check and tear down a deployment
+- [x] One AWS account per environment
+- [x] The deploy builds the Strands image (FR-38)
+
+**Why:** Environments must be reproducible, and separate accounts keep a mistake in dev away from production.
+
+### NFR-14 Testable without AWS
+
+**Priority:** High · **Status:** Done · **Area:** ci
+
+Must test every Lambda, the CDK stacks and the frontends without AWS credentials.
+
+- [x] All unit tests run with mocks and no credentials
+
+**Why:** Tests must run on any machine and in CI, quickly and at no cost.
+
+### NFR-15 Verification gate
+
+**Priority:** High · **Status:** Partial · **Area:** ci
+
+Must pass the verification gate before any change lands.
+
+- [x] Type-check, lint, unit tests and security checks run in the pre-push hook, and the CDK tests build every stack
+- [ ] Enforced by CI (FR-42), which also runs the CDK synth
+
+**Why:** A problem caught before merge costs far less than one found in a deployment.
+
+### NFR-16 Supply-chain checks
+
+**Priority:** High · **Status:** Done · **Area:** ci
+
+Must check dependencies and code for known vulnerabilities.
+
+- [x] `pip-audit`, `audit-ci` and `bandit` run in the gate
+- [x] Every accepted advisory is justified
+
+**Why:** Most vulnerabilities arrive through dependencies.
+
+### NFR-17 Decisions documented
+
+**Priority:** Medium · **Status:** Partial · **Area:** quality
+
+Must record every non-obvious structural or technology decision when it's made.
+
+- [x] Each one is an ADR ([ADRs](architecture/adr/))
+- [ ] **(Low)** The AWS Responsible AI Lens worked through, with what it changes recorded
+
+**Why:** Later maintainers need the reasons, not just the result.
+
+### NFR-18 Docs in sync
+
+**Priority:** Medium · **Status:** Done · **Area:** quality
+
+Must change the docs in the same change as the code they describe.
+
+- [x] [configuration.md](configuration.md) is the single source for config fields
+- [x] The [sync rules](../CONTRIBUTING.md#documentation-sync-rules) are followed
+
+**Why:** Deployers act on the docs, and stale docs cause failed deploys.
+
+### NFR-19 Mixed audiences
+
+**Priority:** High · **Status:** Partial · **Area:** security
+
+Must serve staff and customer use cases from one deployment without one audience reaching the other's use cases, data or capacity.
+
+- [x] Cache, backend and access are set per use case
+- [x] Long-term memory is stored, retrieved and erased within one use case
+- [x] The registry lets use cases share an index only if they allow the same groups, and a daily check reports any a CDK stack registered that don't
+- [ ] Sign-in, guardrails, rate limits, review routing and data handling per audience (FR-48, FR-52, FR-59, FR-89 to FR-95, FR-98, FR-99)
+
+**Why:** A shared service avoids doubling cost and operations; a separate deployment stays the better choice for regulated or high-load use cases ([ADR-022]).
+
+## 7. Ways of Working, Testing, Deployment and Git
 
 | Topic | Where |
 |---|---|
@@ -361,7 +1976,7 @@ Columns, acceptance criteria key, statuses and priorities as in [How to read the
 | Checking a deployment end to end | [Testing guide — system tests](guides/testing.md#system-tests) |
 | Planned CI/CD | [Maintainer guide — CI/CD pipeline](guides/maintaining.md#cicd-pipeline) |
 
-## 10. Explicitly Out of Scope (for now)
+## 8. Explicitly Out of Scope (for now)
 
 The design envelope's [What it is not](design-envelope.md#what-it-is-not) and [Explicitly out of scope](design-envelope.md#explicitly-out-of-scope) lists hold the standing exclusions: fine-tuning, a production frontend, real-time streaming ingestion, multi-cloud and so on. These items were considered and dropped:
 

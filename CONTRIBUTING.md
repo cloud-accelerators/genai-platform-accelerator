@@ -26,18 +26,18 @@ For a bug, a documentation problem or a small fix, open an [issue](../../issues/
 | Step | Where |
 |---|---|
 | An idea or a feature request | A [discussion](../../discussions) in Ideas |
-| Agreed, and not in the spec yet | A maintainer's PR adds its row to `docs/requirements.md`, with the next free ID and its acceptance criteria |
+| Agreed, and not in the spec yet | A maintainer's PR adds its entry to `docs/requirements.md`, with the next free ID and its acceptance criteria, and writes the summary again (`python src/scripts/requirements.py --write`) |
 | Agreed, and in the spec | A maintainer opens a **Requirement work** issue titled `FR-n: …` or `NFR-n: …` and adds it to the Roadmap. An issue can cover closely related criteria if one PR can deliver them. It can be short until work is about to start, but one marked `help wanted` needs enough detail for someone to begin |
 | Needed for a milestone | The issue is added to that milestone. Without one, it stays in the Backlog |
 | Work is about to start | Its approach is planned. Work too big for one PR is split into sub-issues, with the criteria divided between them |
 | Work starts | Its status on the Roadmap changes to In Progress |
 | The work is delivered | The PR says `Closes #n` *and* ticks the criteria and updates the status in `docs/requirements.md`, in the same PR |
-| Dropped | Its row moves to *Explicitly Out of Scope* in the spec, and the issue is closed as *not planned* |
+| Dropped | Its entry moves to *Explicitly Out of Scope* in the spec, and the issue is closed as *not planned* |
 | A bug is found | A bug issue is opened. If it shows that a ticked criterion isn't met, the criterion is also unticked and the requirement's status goes back to Partial |
 
 A PR that changes no requirement, such as a typo fix, a test or a dependency bump, needs no issue. It says `No issue:` and why. Work that needs planning or tracking, such as a publishing task or a retest, can still have an issue.
 
-**Keeping issues and the spec in step:** every unticked criterion is covered by an open issue, or by work on another requirement that its row names. The exception is work that depends on a trial: the trial gets an issue first, and the rest get theirs if it goes ahead. An ID in an issue's title or in the FR field doesn't show which criteria it covers, so check its *Acceptance criteria covered* section. When a PR adds an unticked criterion, a maintainer opens an issue for it or adds it to an existing one. When a requirement's priority changes, a maintainer checks its issues' Roadmap fields too.
+**Keeping issues and the spec in step:** every unticked criterion is covered by an open issue, or by work on another requirement that its entry names. The exception is work that depends on a trial: the trial gets an issue first, and the rest get theirs if it goes ahead. An ID in an issue's title or in the FR field doesn't show which criteria it covers, so check its *Acceptance criteria covered* section. When a PR adds an unticked criterion, a maintainer opens an issue for it or adds it to an existing one. When a requirement's priority changes, a maintainer checks its issues' Roadmap fields too.
 
 **Finding something to work on:** look for issues labelled `help wanted` or `good first issue`. Help is most wanted with the options that haven't been deployed and system-tested yet ([what's been tested](README.md#-whats-been-tested)): trying one in your own dev account and reporting how it went, or adding the system tests it needs, are valuable contributions. The Roadmap's order shows what maintainers plan to do next, not only what's most important. The [maintainer guide](docs/guides/maintaining.md#the-roadmap-labels-and-milestones) explains the labels, views, milestones and fields.
 
@@ -171,7 +171,7 @@ These must happen in the **same commit** as the code change, never after:
 | A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md`, and `Closes #n` for its issue in the PR description |
 | What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
 | A bug found on a deployment fixed | A test that would have caught it |
-| A requirement added, removed or reprioritised | The requirement's row in `docs/requirements.md`, with its acceptance criteria |
+| A requirement added, removed or reprioritised | The requirement's entry in `docs/requirements.md`, with its acceptance criteria, then `python src/scripts/requirements.py --write` for the summary |
 
 **Dates.** Write dates in the documentation in UK format, `dd-mm-yyyy` (for example 07-11-2026). Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the hyphens as `&#8209;` (a non-breaking hyphen).
 
@@ -283,7 +283,13 @@ cp src/infra/config/env.example.json src/infra/config/env.ci.json
 (cd src/infra && npx cdk synth --context env=ci)
 ```
 
-8. Security checks:
+8. The requirements spec: its statuses agree with their criteria, and its summary matches the entries ([requirements and issues](#requirements-and-issues)):
+
+```bash
+python src/scripts/requirements.py --check
+```
+
+9. Security checks:
 
 ```bash
 bandit -r src/services/ -ll --quiet
@@ -298,13 +304,13 @@ The gate runs unit tests only. System tests need AWS and a deployment, so they r
 
 **Step 7 is for CI.** The pre-push hook runs every step except the CDK synth, which the planned CI pipeline's `synth` job will run with cdk-nag ([CI/CD pipeline](docs/guides/maintaining.md#cicd-pipeline)). Until then, the CDK unit tests (step 5) are what build every stack on each push, from the test config rather than `env.example.json`.
 
-All eight gates must pass, step 7 once CI runs it. Do not use `--no-verify` unless you understand exactly why the gate fails and have a plan to fix it in the next commit.
+All nine gates must pass, step 7 once CI runs it. Do not use `--no-verify` unless you understand exactly why the gate fails and have a plan to fix it in the next commit.
 
 ---
 
 ## Pre-push hook
 
-Install once per clone (see one-time setup above). The hook runs the verification gate, except the CDK synth (step 7), before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook and the [verification gate](#verification-gate) together.
+Install once per clone (see one-time setup above). The hook runs the verification gate, except the CDK synth (step 7), before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI, and only checks the requirements spec (step 8) if the push changes it. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook and the [verification gate](#verification-gate) together.
 
 The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update when `src/scripts/hooks/pre-push` changes. After pulling a change to that file, run the `cp` command from one-time setup again. The hook checks this itself: when your installed copy differs from the file in the working tree, every push starts with a warning and the command to update it. On a branch that changes the hook, the warning is expected until you install the new version.
 
