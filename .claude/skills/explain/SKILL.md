@@ -22,7 +22,7 @@ Provide either:
 5. Pre-validation — Comprehend (language, PII); the image check (Rekognition) is built but unused, since requests can't carry an image yet. Then the use case's own daily token budget
 6. Conversation history load — DynamoDB ConversationStore (skipped if no sessionId); long-term memories from AgentCore Memory when enabled
 7. Semantic cache lookup — embedding cosine similarity (skipped for multi-turn)
-8. Runtime dispatch (models chosen first: use case's or AppConfig's, fallback first if `choose_models` finds the model's circuit open) → simple-rag runs sync; strands | pipeline return 202 and run in the `<appName>-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `<appName>-async-results`
+8. Runtime dispatch (models chosen first: use case's or AppConfig's, fallback first if `choose_models` finds the model's circuit open) → simple-rag runs sync; strands | managed-agent | pipeline return 202 and run in the `<appName>-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `<appName>-async-results`
 9. Cost usage recording — atomic ADD to DynamoDB counters
 10. Conversation turn save — append user + assistant turn to DynamoDB
 11. LLM-as-Judge — Claude Haiku validates response against source chunks (scores 1–5)
