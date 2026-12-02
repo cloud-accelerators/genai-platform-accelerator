@@ -51,6 +51,7 @@ The model chooses tools from their names, descriptions and input schemas alone, 
 
 ## Securing it
 
+- **In production, don't rely on the key alone.** On a public URL, anyone who gets the key can call every tool. Keep the server off the internet too: give it a private endpoint the Runtime reaches through the VPC (`agentcoreInVpc: true`), or require IAM authorization wherever the caller can sign its requests. A public URL with a key, like the [example MCP server](../examples/example-tools.md#the-example-mcp-server), is for dev and test.
 - **Keep the key in Secrets Manager**, in the deployment's account and Region, and name it in the entry: `"headers": { "x-api-key": { "secret": "<name>" } }`. The secret holds the whole header value, so for `Authorization` that's `Bearer <token>`. Orchestration lets the container read only the secrets named in `mcpServers`.
 - **Compare keys in constant time** on the server (`hmac.compare_digest` in Python), and refuse a missing or wrong key with `401` before doing anything else.
 - **Rotating the key:** have the server accept the old and the new key for a few minutes. The container keeps using the key it connected with until it next reconnects ([after rotating a key](../runbooks/agentcore-container-deployment.md#mcp-server-secrets)).

@@ -110,7 +110,7 @@ In production, add tools to your own Gateway, in the console, with the API or in
 
 ## The example MCP server
 
-The stack also runs a mock MCP server: a Lambda behind a public function URL that speaks streamable HTTP, with three travel and expenses tools from fixed tables, `get_daily_allowance`, `convert_currency` and `get_mileage_rate`. Callers send an API key, which the stack generates in the Secrets Manager secret `<appName>-example-mcp-server-api-key`. It stands in for an MCP server that another team or a supplier runs, so agents reach it exactly as they'd reach yours. Its rates are made up: don't use them for real claims.
+The stack also runs a mock MCP server: a Lambda behind a public function URL that speaks streamable HTTP, with three travel and expenses tools from fixed tables, `get_daily_allowance`, `convert_currency` and `get_mileage_rate`. Callers send an API key, which the stack generates in the Secrets Manager secret `<appName>-example-mcp-server-api-key`. It stands in for an MCP server that another team or a supplier runs, so agents reach it exactly as they'd reach yours. Its rates are made up: don't use them for real claims. A public URL with only a key is fine for a mock, not for a production server ([securing it](../guides/connecting-an-mcp-server.md#securing-it)).
 
 Its `ExampleMcpServerConfig` output is a ready-made `mcpServers` entry, named `expenses-rates`, with the key as a secret header ([deploying them](#deploying-them)). The UseCases stack registers `expenses-assistant` only when that entry is there.
 

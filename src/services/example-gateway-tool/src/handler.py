@@ -56,6 +56,9 @@ def _office_hours(event: dict) -> dict:
 def _my_staff_number(context: LambdaContext) -> dict:
     # Whose number comes only from the signed assertion: anything in the
     # arguments, such as a name or ID the user claimed, is ignored
+    # This example accepts an assertion for any use case. A production tool whose
+    # target other use cases could be given passes the ones it serves, so it refuses
+    # the rest: verified_caller(context, use_case_ids=["my-use-case"])
     caller = verified_caller(context)
     if not caller:
         metrics.add_metric("ExampleGatewayToolRefused", MetricUnit.Count, 1)

@@ -11,7 +11,9 @@ is a POST of one JSON-RPC message, answered with a single JSON response, so it
 needs no session and no response streaming, and runs on a plain Lambda. Callers
 send the API key from the stack's secret, either in an `x-api-key` header (the
 shared AgentCore container) or as `Authorization: Bearer <key>` (the example
-AgentCore Gateway, which can't send a key without a prefix).
+AgentCore Gateway, which can't send a key without a prefix). A public URL with
+only a key suits a mock; a production server also needs a private endpoint or
+IAM authorization, so a leaked key alone can't reach it.
 
 Three tools, all from fixed tables, deliberately unlike real rates so an answer
 that contains them can only have come from this server:

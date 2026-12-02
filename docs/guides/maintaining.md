@@ -53,6 +53,8 @@ The beta has no planned date and may not happen. Work in its milestone doesn't h
 
 Leave FR and Phase blank for work that doesn't deliver or test a requirement, such as a publishing task. For a bug, wait until it's clear which requirement it affects.
 
+**Pull requests** link to their issue with `Closes #n` and have no labels, milestone or project of their own. The issue is the record: the PR's Development link closes it, and the Roadmap's "Item closed" workflow sets it to Done. That's why a PR's own fields stay empty.
+
 ---
 
 ## CI/CD pipeline
