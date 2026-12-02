@@ -148,6 +148,7 @@ For the 29-second timeout problem, the router could fire-and-forget a Lambda inv
 
 - **Standard Workflow cost:** $0.025 per 1,000 state transitions. For HITL, ~5 transitions per review. For agent execution, ~3 transitions per request. At typical enterprise volumes (thousands/month) this is negligible.
 - **Polling for async agents:** clients must implement a polling loop against `GET /query/{requestId}`. A future ADR can add WebSocket push once the pattern is validated.
+- **A Lambda still waits for each agent run:** only human review waits without one. agent-dispatcher runs for as long as the agent does, and the pipeline executor for the whole pipeline, so a long run is paid for while it waits (up to 12 and 14 minutes).
 - **Increased cold-start surface:** two new Lambdas (agent-dispatcher, async-postprocessor) add cold-start latency to the agent execution path. Mitigated by provisioned concurrency if needed.
 - **New DynamoDB table:** `accelerator-async-results` stores in-flight and completed async results with 24 h TTL. Adds one table to the foundation.
 

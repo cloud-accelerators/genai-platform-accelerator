@@ -45,7 +45,7 @@ sequenceDiagram
     PV-->>RR: safe (Comprehend language and PII checks passed) — or 400
     RR->>CE: check_use_case_budget(useCaseId, date)
     CE-->>RR: OK — or 429 if the use case's daily budget is used up
-    RR->>DDB: the session: check it's the caller's, or start a new one; load its turns (conversations)
+    RR->>DDB: the session: check it's the caller's, or start a new one, and load its turns (conversations)
     DDB-->>RR: earlier turns (none in a new conversation)
     RR->>SC: lookup(useCaseId:hash(query))
     SC-->>RR: cache miss

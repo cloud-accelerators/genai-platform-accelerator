@@ -573,6 +573,9 @@ USER_TOOLS = ("get_my_bookings", "get_booking", "change_seat", "book_flight", "c
 def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
     # Who the user is comes only from the signed assertion: a user, customer or
     # name in the arguments is ignored
+    # This example accepts an assertion for any use case. A production tool whose
+    # target other use cases could be given passes the ones it serves, so it refuses
+    # the rest: verified_caller(context, use_case_ids=["my-use-case"])
     caller = verified_caller(context)
     if not caller:
         metrics.add_metric("ExampleAirlineToolRefused", MetricUnit.Count, 1)
