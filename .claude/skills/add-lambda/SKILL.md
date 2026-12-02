@@ -14,7 +14,7 @@ Scaffold a new Lambda function following Accelerator conventions.
    - `src/services/{name}/tests/test_handler.py`
    - `src/services/{name}/requirements.txt` — **only** if the Lambda needs packages beyond the Powertools layer and the Lambda runtime (`aws-lambda-powertools`, `boto3` and `botocore` are already provided — never list them)
 3. Add the Lambda to the appropriate CDK stack in `src/infra/lib/stacks/`
-4. Add the Lambda to the directory map in `README.md` (and in `CLAUDE.md`)
+4. Add the Lambda to the directory map in `README.md`
 
 ## handler.py template to follow
 
