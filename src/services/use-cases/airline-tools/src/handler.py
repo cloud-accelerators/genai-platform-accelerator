@@ -601,10 +601,23 @@ def _for_the_user(tool: str, event: dict, context: LambdaContext) -> dict:
 @metrics.log_metrics
 def handler(event: dict, context: LambdaContext) -> dict:
     # The Gateway passes the tool's arguments as the event, and its name in the
-    # context. The arguments are never logged: they can hold names and dates of birth
+    # context. Names and dates of birth in the arguments are never logged
     tool = _tool_name(context)
     logger.append_keys(tool=tool)
     metrics.add_metric("ExampleAirlineToolCalled", MetricUnit.Count, 1)
+    result = _call(tool, event, context)
+    # Which tool an agent called, to follow a conversation: the argument names,
+    # and only the values that can't hold personal details
+    arguments = event if isinstance(event, dict) else {}
+    logger.info("airline_tool_called", extra={
+        "arguments": sorted(arguments),
+        **{k: arguments[k] for k in ("flightNumber", "fare", "travellerIds", "bookingReference") if k in arguments},
+        "refused": isinstance(result, dict) and "error" in result,
+    })
+    return result
+
+
+def _call(tool: str, event: dict, context: LambdaContext) -> dict:
     if tool == "get_flight_status":
         return _flight_status(event)
     if tool == "list_flights":
