@@ -58,6 +58,7 @@ Written up on 10-11-2026; the decision above was recorded with only its first re
 
 - **Update (10-11-2026):** as built, the evaluation doesn't retrieve or ask the use cases. It answers each golden-dataset question from the dataset's own `contexts` with a generic prompt, so context precision and recall score the dataset, not retrieval, and a drop can't point at retrieval as this ADR intends. It also reads one dataset for the whole deployment. Scoring each use case's own retrieval and answers is FR-25's gap in the requirements; the amendment below builds it.
 - **Update (10-11-2026):** the thresholds are now a setting, `evaluationThresholds`, used by both the Lambda's emails and the alarms. Answer relevancy's default is 0.45, not 0.70: it compares Titan Text Embeddings v2 vectors, which score questions that mean the same thing around 0.5–0.7, so 0.70 alarmed on every run.
+- **Update (02-12-2026):** fixed thresholds missed a score that fell a long way but stayed above them. Each run now also compares its scores with the use case's last completed run of the same dataset and alarms on a fall of 0.1 or more (`ScoreDrop`), and alarms when 20% or more of the questions get no answer (`FailedQuestionRatio`). Context precision is scored only against a row's `ground_truth`: judged against the use case's own answer, it only repeated faithfulness. The judge's prompts keep questions, answers and passages inside tags whose names end in a random value, so text in them can't pass as part of the prompt.
 
 ## Amendment (18-11-2026): evaluate each use case
 

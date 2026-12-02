@@ -155,7 +155,7 @@ See [ADR-007](adr/ADR-007-s3-vectors-pluggable-store.md) for the stale-chunk del
 
 ## Evaluation Pipeline
 
-Runs nightly via an EventBridge schedule, in the Observability stack's `model-eval` Lambda. The nightly run finds every active simple-rag use case with a golden dataset at `eval/{useCaseId}/golden-dataset.jsonl` and starts one run of the Lambda for each. A run asks the use case each question through the simple-rag runtime, invoked directly with the settings the router would give it, so it spends no token budget, uses no cache and opens no reviews. The judge model then scores four RAGAS-style metrics on the passages retrieved and the answer: faithfulness, answer relevancy, context precision and context recall. It publishes the scores to CloudWatch, per use case and for the whole environment, where alarms fire when one drops below its `evaluationThresholds` value, and emails that use case's scores ([what the scores measure](../runbooks/ragas-evaluation.md#what-the-scores-measure)).
+Runs nightly via an EventBridge schedule, in the Observability stack's `model-eval` Lambda. The nightly run finds every active simple-rag use case with a golden dataset at `eval/{useCaseId}/golden-dataset.jsonl` and starts one run of the Lambda for each. A run asks the use case each question through the simple-rag runtime, invoked directly with the settings the router would give it, so it spends no token budget, uses no cache and opens no reviews. The judge model then scores four RAGAS-style metrics on the passages retrieved and the answer: faithfulness, answer relevancy, context precision and context recall. It publishes the scores to CloudWatch, per use case and for the whole environment, where alarms fire when one is below its `evaluationThresholds` value or has fallen by 0.1 or more since the use case's last run of the same dataset, or when 20% or more of the questions got no answer, and emails that use case's scores ([what the scores measure](../runbooks/ragas-evaluation.md#what-the-scores-measure)).
 
 ```mermaid
 flowchart LR
@@ -176,7 +176,7 @@ flowchart LR
     REG --> evaluation
     GD --> evaluation
     Ask --> Score --> Emit --> CW
-    Score -->|below threshold| SNS
+    Score -->|below threshold or fallen| SNS
     CW -->|alarm| SNS
 ```
 

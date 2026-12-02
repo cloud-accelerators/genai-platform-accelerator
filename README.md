@@ -337,7 +337,7 @@ genai-platform-accelerator/
 ├── release-please-config.json       ← Which files carry the version; current version in .release-please-manifest.json
 │
 └── src/                             ← All source code lives here
-    ├── eval/hr-assistant/golden-dataset.jsonl  ← Sample golden dataset for hr-assistant's nightly RAGAS evaluation
+    ├── eval/                        ← Sample golden datasets for the nightly RAGAS evaluation: hr-assistant and hr-quick-answers
     │
     ├── frontend/
     │   ├── hitl-review/             ← Example React admin console, the HITL and Admin Portal: reviews, use cases and their documents (not production — shows how to call /hitl and /registry)
