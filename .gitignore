@@ -33,6 +33,9 @@ src/frontend/*/public/config.js
 # AWS
 .aws-sam/
 samconfig.toml
+# Results saved by the docs' `aws lambda invoke` commands
+/eval-result.json
+/response.json
 
 # IDE
 .vscode/
