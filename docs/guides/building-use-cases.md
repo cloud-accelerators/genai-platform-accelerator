@@ -291,6 +291,28 @@ In CDK, use the `ManagedAgentUseCase` construct ([below](#managedagentusecase)).
 
 ---
 
+## Agents that act
+
+An agent whose tools change something, such as booking, cancelling or deleting, needs more care than one that only answers. The model follows its instructions most of the time, not every time, and the same question can take a different path on each run.
+
+**What the platform does for you:**
+
+- Tools learn who the user is only from the platform's signed caller assertion, never from the conversation ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user))
+- An answer that used any tool other than document search isn't cached
+- In the shared AgentCore container, a run that fails after a tool acted isn't tried again on the fallback model, and `strandsMaxTurns` stops an agent that keeps calling tools
+
+**What it doesn't:** an agent's earlier turns reach it as text only, the questions and its answers. The results its tools returned aren't kept, so an ID or price the agent looked up in one turn is gone by the next unless its answer included it.
+
+**Design rules:**
+
+1. **Enforce rules in the tool, not the prompt.** Limits, prices and whose records can be changed belong in the tool's code. An instruction such as "ask before booking" is only as reliable as the model following it.
+2. **Prepare, then confirm.** Split an action into two tools: one that works out what it will do, stores it for the user for a few minutes and returns a summary without changing anything, and one that carries out the stored action. The user confirms the summary, and the second tool does exactly that, needing nothing from earlier turns.
+3. **Put in the answer what the next turn needs.** Where an action can't be split, the agent's answer must hold every detail the next turn will act on, since its tool results won't be there.
+4. **Log each tool call.** Log the tool's name and the arguments that can't hold personal details. Without it, you can't tell what an agent did from its answers alone.
+5. **Test over several runs.** One passing run proves little. Run the system tests for a multi-turn flow several times in a row before trusting a change ([testing guide](testing.md)).
+
+---
+
 ## Building a `pipeline` use case
 
 A pipeline chains multiple use cases sequentially. Each step receives the original query plus the accumulated output from previous steps as context.
