@@ -106,10 +106,10 @@ The Lambdas use the caller's identity for per-user token budgets, conversation s
 
 | Scenario | `authMode` | Why |
 |---|---|---|
+| An outside partner's system with no AWS credentials | `api-key` | The simplest to hand over, but everyone using a key is one caller, with one budget and shared sessions |
+| Another AWS workload calling the API: a Lambda, an ECS service or a CI pipeline | `iam` | Requests are signed with the workload's IAM role, so there's no secret to store or rotate. Any principal allowed to invoke the API counts as signed in, including roles with broad permissions such as AdministratorAccess, so also set `userGroups` and list the allowed roles in `principalGroups` |
 | Staff or customers signing in to a web app, with no identity provider to reuse | `cognito` | The stacks create the user pool, and the example frontends work with it |
 | Staff who already sign in with Entra ID, Okta, Auth0, Ping or Keycloak, including SAML providers through their OIDC endpoint | `oidc` | Users keep one sign-in, and the IdP stays where accounts are managed |
-| Another AWS workload calling the API: a Lambda, an ECS service or a CI pipeline | `iam` | Requests are signed with the workload's IAM role, so there's no secret to store or rotate. Any principal allowed to invoke the API counts as signed in, including roles with broad permissions such as AdministratorAccess, so also set `userGroups` and list the allowed roles in `principalGroups` |
-| An outside partner's system with no AWS credentials | `api-key` | The simplest to hand over, but everyone using a key is one caller, with one budget and shared sessions |
 
 **SAML enterprises:** SAML is not used directly for API authentication — use `authMode=oidc` instead. Every major SAML IdP (Okta, Entra ID, Ping, Keycloak) also exposes an OIDC endpoint; the OIDC authorizer validates those tokens without any SAML assertions reaching the Accelerator.
 
@@ -378,14 +378,14 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 
 | Situation | The judge checks the answer against |
 |---|---|
-| `judgeGroundingSource` is `retrieved-chunks` (default) | The chunks retrieval found for the answer |
-| `judgeKnowledgeBaseId` is a separate Knowledge Base | That Knowledge Base, unfiltered: it holds no use case's documents |
-| `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `bedrock-kb` | The Knowledge Base, filtered to the use case's `knowledgeIndexName` |
-| `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `s3vectors` or `opensearch` | The chunks retrieval found: the use case's documents in the Knowledge Base have no metadata, so they can't be picked out |
-| `judgeKnowledgeBaseId` is the deployment's own, and the filtered search finds nothing (documents not synced yet) | The chunks retrieval found |
-| The Knowledge Base search fails | The chunks retrieval found |
 | A `pipeline` use case, with `judgeKnowledgeBaseId` a separate Knowledge Base | That Knowledge Base, unfiltered, searched with the user's question: not what the steps retrieved |
 | A `pipeline` use case, with `judgeKnowledgeBaseId` the deployment's own | Usually the chunks every step retrieved, combined: the search is filtered to the pipeline's own `knowledgeIndexName`, which holds no documents unless some were uploaded for the pipeline itself |
+| `judgeGroundingSource` is `retrieved-chunks` (default) | The chunks retrieval found for the answer |
+| `judgeKnowledgeBaseId` is a separate Knowledge Base | That Knowledge Base, unfiltered: it holds no use case's documents |
+| `judgeKnowledgeBaseId` is the deployment's own, and the filtered search finds nothing (documents not synced yet) | The chunks retrieval found |
+| `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `bedrock-kb` | The Knowledge Base, filtered to the use case's `knowledgeIndexName` |
+| `judgeKnowledgeBaseId` is the deployment's own, and the use case is on `s3vectors` or `opensearch` | The chunks retrieval found: the use case's documents in the Knowledge Base have no metadata, so they can't be picked out |
+| The Knowledge Base search fails | The chunks retrieval found |
 
 Each fallback is logged by `<appName>-llm-judge` (`judge_kb_grounding_skipped` with the reason, or `judge_bkb_grounding_failed`) and counted in the `JudgeBKBGroundingSkipped` or `JudgeBKBGroundingFailed` metric; grounding that did come from the Knowledge Base is counted in `JudgeBKBGrounding`. Without the fallbacks, a use case not on the Knowledge Base would have every answer scored 1 and sent to human review.
 
@@ -637,11 +637,11 @@ Typical choices:
 
 | Scenario | `networkMode` | `serviceNetwork` | Why |
 |---|---|---|---|
-| Trying it out, a dev account, or no Landing Zone VPC | `regional-waf` | `public` | Lowest cost: no VPC endpoints or NAT, and deletions don't wait for network interfaces |
-| Staff or customer app used over the internet, where policy keeps service traffic in your VPC | `regional-waf` | `vpc` | Clients reach the API directly; the Lambdas reach AWS through your VPC endpoints and egress |
-| Internal tool used only from your corporate network (VPN, Direct Connect or Transit Gateway into the VPC), with WAF handled by your network | `private` | `vpc` | The API has no internet-facing endpoint |
-| As above, where WAF must sit in front of the API | `private-alb-waf` | `vpc` | The internal ALB carries the WAF and Cognito sign-in |
 | High-throughput retrieval on OpenSearch Serverless | any | `vpc` | The collection is reachable only through its VPC endpoint |
+| Internal tool used only from your corporate network (VPN, Direct Connect or Transit Gateway into the VPC), with WAF handled by your network | `private` | `vpc` | The API has no internet-facing endpoint |
+| Internal tool used only from your corporate network, where WAF must sit in front of the API | `private-alb-waf` | `vpc` | The internal ALB carries the WAF and Cognito sign-in |
+| Staff or customer app used over the internet, where policy keeps service traffic in your VPC | `regional-waf` | `vpc` | Clients reach the API directly; the Lambdas reach AWS through your VPC endpoints and egress |
+| Trying it out, a dev account, or no Landing Zone VPC | `regional-waf` | `public` | Lowest cost: no VPC endpoints or NAT, and deletions don't wait for network interfaces |
 
 ### Switching an existing deployment
 
