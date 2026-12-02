@@ -2,7 +2,7 @@
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, ticks its acceptance criteria and updates its status in the same change. This document's history is in git (`git log -p docs/requirements.md`). [3. How to read this document](#3-how-to-read-this-document) explains each entry, and [4. Summary](#4-summary) lists every requirement with its status. The rules requests follow and what each action changes are in [Platform rules and state changes](architecture/platform-rules.md). Terms such as runtime, judge and knowledge index are explained in the [glossary](glossary.md).
 
-**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-128. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
+**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-129. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
 
 **Order.** Entries are in ID order, functional then non-functional, so a new requirement goes last in its list. A change of priority or area doesn't move it. [2. Release gates](#2-release-gates) says what a deployment needs before real users.
 
@@ -197,6 +197,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;125](#fr-125-mcp-servers-named-directly-by-managed-agents) | MCP servers named directly by managed agents | runtimes | Low | Not&nbsp;started |
 | [FR&#8209;126](#fr-126-sensitive-input-outside-the-conversation) | Sensitive input outside the conversation | security | Medium | Not&nbsp;started |
 | [FR&#8209;127](#fr-127-bedrock-rag-evaluation) | Bedrock RAG evaluation | quality | Medium | Not&nbsp;started |
+| [FR&#8209;128](#fr-128-agent-tools-that-change-things) | Agent tools that change things | runtimes | Medium | Not&nbsp;started |
 
 ### Non-functional requirements
 
@@ -1145,13 +1146,15 @@ This document sets what's needed and how important it is, not the order the work
 
 **Priority:** Low · **Status:** Not started · **Area:** observability
 
-**Description:** Must show each agent run's tool calls, with their error rate and speed.
+**Description:** Must show and record each agent run's tool calls, with their error rate and speed.
 
 **Acceptance criteria:**
 
 - [ ] Dashboard widgets for tool calls per execution, their error rate and latency
+- [ ] **(Medium)** The runtimes log every tool call an agent makes, with the tool's name and only the argument values that can't hold personal details, so a use case's tools needn't log their own
+- [ ] **(Medium)** Each request's tool calls are kept on its audit record
 
-**Why:** When an agent is slow or wrong the cause is usually a tool, and traces alone are slow to read.
+**Why:** When an agent is slow or wrong the cause is usually a tool, and traces alone are slow to read. An agent's answers don't show which tools it called, so without a log of the calls the cause of a wrong action can only be guessed.
 
 ### FR-68 More Strands agent examples
 
@@ -1979,6 +1982,22 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] A system test runs a Bedrock evaluation and checks its scores
 
 **Why:** A managed alternative to the platform's own scoring prompts. The first Bedrock option tested the model rather than the use case, so it was removed ([ADR-005]). It starts with simple-rag use cases, like FR-25; if the trial doesn't show a benefit, this moves to Explicitly Out of Scope.
+
+### FR-128 Agent tools that change things
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+**Description:** Must give a use case whose agent tools change things, such as booking or deleting, optional help to act only on what the user confirmed, and only once.
+
+**Acceptance criteria:**
+
+- [ ] A use case can mark which of its tools change things, and the platform never runs an agent again after one of them was called, on any agent runtime
+- [ ] A prepare-then-confirm helper in `utils.py`: one tool stores a prepared action for the signed-in user with an expiry, and another carries it out once and deletes it
+- [ ] Each tool call can be given a key made from the request, so a repeated call can't make the same change twice
+- [ ] **(Low)** Per-user limits on how often a marked tool can be called
+- [ ] *(Optional)* An agent's earlier tool calls, their names and inputs but not their results, are kept with its turns, so a follow-up knows what it did
+
+**Why:** The model follows its instructions most of the time, not every time, so a rule such as "ask before booking" is safer in a tool's code than in its prompt, and an agent's tool results aren't kept from one turn to the next. The building guide's "Agents that act" rules are guidance only; this gives use cases ready-made, opt-in ways to follow them, without the platform deciding whether an agent did the right thing. Builds on FR-93.
 
 ## 6. Non-functional requirements
 
