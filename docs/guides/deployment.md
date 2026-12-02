@@ -35,6 +35,19 @@ pip install -r requirements-dev.txt
 
 The repository is one npm workspace: `npm ci` at the root installs the CDK app, including the pinned CDK command-line tool, and both example UIs into a shared `node_modules` at the root. Always install from the root. `npm ci` inside `src/infra` or a frontend folder reinstalls only that folder's packages and removes the rest, so `cdk` then fails with `Cannot find module 'aws-cdk-lib'`. Run CDK as `npx cdk`, which uses the repository's pinned version rather than any you've installed globally.
 
+### Your own copy
+
+This repository doesn't deploy anything to your accounts. You deploy a release yourself, and you're responsible for its configuration, deployment, upgrades, security and costs. Keep your code and configuration in one of these:
+
+| Where | How |
+|---|---|
+| A private copy of the repository | Create a private repository from a release tag. Its copy of `.github/workflows/release-please.yml` would open release PRs and create tags that clash with this repository's, so delete it, or change its tag names |
+| A private deployment repository | Keep only your `env.<env>.json` files and any deploy scripts in it, and check out this repository at a release tag to deploy ([deploying a new release](#deploying-a-new-release)) |
+
+- **Keep your configuration private,** never in a public fork: `env.<env>.json` names your accounts, VPCs and email addresses.
+- **Keep secrets in AWS Secrets Manager,** never in configuration or code. The platform reads the ones it needs from there, such as MCP server keys ([MCP server secrets](../runbooks/agentcore-container-deployment.md#mcp-server-secrets)).
+- **Deploy production only from a release tag,** so it always matches a tagged release. Guidance on upgrading from one release to the next is planned.
+
 ### Your configuration
 
 Copy `src/infra/config/env.example.json` to `env.dev.json` and fill it in (README, Getting started step 2). Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
@@ -246,6 +259,19 @@ In dev and test, add `${STACK}ExampleTools-${ENV}`, `${STACK}ExampleFrontends-${
 - Switching `serviceNetwork` from `vpc` to `public` needs a particular stack order ([switching an existing deployment](../configuration.md#switching-an-existing-deployment)).
 
 Re-run the system tests after any update.
+
+### Deploying a new release
+
+Deploy production only from a release tag, and read the release's [changelog](../../CHANGELOG.md) entry first: a breaking change says what to change in your configuration. Name the five platform stacks: `--all` would also deploy the example stacks, which never go in production. Switch to the release's tag first (here `v0.8.0`), then back to `main` afterwards:
+
+```bash
+git switch --detach v0.8.0
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py prod --shell)"
+(cd src/infra && npx cdk diff ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
+(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
+git switch main
+```
 
 ---
 
