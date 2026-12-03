@@ -108,10 +108,14 @@ Every dependency is pinned to an exact version, so nothing changes until a PR ch
 
 A `fix` title puts the update in the next release; a `chore` title is tooling, so it doesn't.
 
+The groups take minor and patch releases only. A new major version usually needs code changes, so take it by hand in a PR of its own. GitHub Actions are the exception: their major versions come in the `github-actions` group, and CI shows whether a step still works.
+
 - **How often:** change `interval` on every update in the file to `daily`, `weekly` or `monthly`. To stop the PRs, set `open-pull-requests-limit: 0` on each. Dependabot alerts for vulnerable dependencies (the repository's **Security** tab) arrive either way
 - **Before merging:** check that **CI / gate** passed. When CI is off, check out the Dependabot branch and run the [verification gate](../../CONTRIBUTING.md#verification-gate) first
+- **When CI fails:** close the PR rather than fix it on Dependabot's branch, and open an issue for the update that needs code changes. Dependabot doesn't reopen a closed PR, and opens a new one once newer versions are out
+- **After changing `dependabot.yml`:** comment `@dependabot recreate` on each open Dependabot PR, so it's rebuilt with the new settings
 - **A new Lambda with a `requirements.txt`:** add its folder to the Lambdas' `pip` update's `directories`; a test in `src/scripts/tests/` fails until it's there
-- **Not covered:** the Strands container's `requirements.txt` and base image, which are generated and pinned together inside the image ([Updating packages and the base image](../runbooks/agentcore-container-deployment.md#updating-packages-and-the-base-image)). The gate's `pip-audit` and Dependabot alerts still check its packages
+- **Not covered:** the Strands container's `requirements.txt` and base image, which are generated and pinned together inside the image ([Updating packages and the base image](../runbooks/agentcore-container-deployment.md#updating-packages-and-the-base-image)). `requirements-dev.txt` reads that file as a constraint, so the `dev-tools` update lists it in `exclude-paths`, and the Lambdas' update ignores `strands-agents`, which the research assistant Lambda keeps at the container's release. The gate's `pip-audit` and Dependabot alerts still check its packages
 
 ---
 

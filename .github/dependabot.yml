@@ -11,8 +11,16 @@
 # packages the platform ships, so release-please puts them in the next release,
 # and `chore(deps-dev)` or `chore(deps)` for tooling and GitHub Actions.
 #
-# The Strands container's requirements.txt isn't here: it's generated inside
-# its base image, as the AgentCore Container Deployment runbook describes.
+# Only minor and patch releases: a new major version usually needs code
+# changes, so it's taken by hand in its own PR (GitHub Actions excepted, whose
+# major versions rarely change how a step is written). Dependabot alerts still
+# report a vulnerable version whatever the fix needs.
+#
+# The Strands container's requirements.txt isn't updated here: it's generated
+# inside its base image, as the AgentCore Container Deployment runbook
+# describes. requirements-dev.txt reads it as a constraint file, so
+# exclude-paths keeps the dev-tools update out of it, and strands-agents in the
+# research assistant Lambda moves with the container rather than on its own.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -20,6 +28,9 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels: [dependencies]
     commit-message:
       prefix: fix
@@ -46,6 +57,10 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: strands-agents
     labels: [dependencies]
     commit-message:
       prefix: fix
@@ -57,9 +72,14 @@ updates:
   # Development and test tools (requirements-dev.txt)
   - package-ecosystem: pip
     directory: /
+    exclude-paths:
+      - src/services/runtimes/strands/requirements.txt
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels: [dependencies]
     commit-message:
       prefix: chore

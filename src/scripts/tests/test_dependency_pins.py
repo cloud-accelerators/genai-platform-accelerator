@@ -62,6 +62,26 @@ def test_dependabot_updates_every_lambdas_requirements():
     assert listed == wanted
 
 
+
+def dependabot_updates() -> list[dict]:
+    return yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text())["updates"]
+
+
+def test_dependabot_leaves_major_versions_to_a_pr_of_their_own():
+    """A major version usually needs code changes, so it never joins a grouped PR; actions are the exception."""
+    major = {"dependency-name": "*", "update-types": ["version-update:semver-major"]}
+    missing = [u["package-ecosystem"] + " " + u.get("directory", "(Lambdas)") for u in dependabot_updates()
+               if u["package-ecosystem"] != "github-actions" and major not in u.get("ignore", [])]
+    assert missing == []
+
+
+def test_dependabot_leaves_the_strands_container_alone():
+    """requirements-dev.txt reads the container's file as a constraint; it's regenerated in the base image instead."""
+    dev = next(u for u in dependabot_updates() if u["package-ecosystem"] == "pip" and u.get("directory") == "/")
+    assert str(STRANDS.relative_to(REPO)) in dev.get("exclude-paths", [])
+    lambdas = next(u for u in dependabot_updates() if "directories" in u)
+    assert {"dependency-name": "strands-agents"} in lambdas.get("ignore", [])
+
 def test_every_action_is_pinned_to_a_commit():
     """A tag can be moved to other code; a commit SHA can't. Dependabot updates the SHA and its version comment."""
     uses = [line.split("uses:", 1)[1].strip()
