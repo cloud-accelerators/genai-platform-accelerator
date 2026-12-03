@@ -12,7 +12,7 @@ Scaffold a new Lambda function following Accelerator conventions.
    - `src/services/{name}/src/handler.py`
    - `src/services/{name}/tests/conftest.py` (copy from any existing Lambda, e.g. `src/services/semantic-cache/tests/conftest.py`)
    - `src/services/{name}/tests/test_handler.py`
-   - `src/services/{name}/requirements.txt` — **only** if the Lambda needs packages beyond the Powertools layer and the Lambda runtime (`aws-lambda-powertools`, `boto3` and `botocore` are already provided — never list them)
+   - `src/services/{name}/requirements.txt` — **only** if the Lambda needs packages beyond the Powertools layer and the Lambda runtime (`aws-lambda-powertools`, `boto3` and `botocore` are already provided — never list them). Pin each package to an exact version (`==`) and add the folder to the Lambdas' `pip` update's `directories` in `.github/dependabot.yml`
 3. Add the Lambda to the appropriate CDK stack in `src/infra/lib/stacks/`
 4. Add the Lambda to the directory map in `README.md`
 

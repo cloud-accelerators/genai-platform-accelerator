@@ -37,7 +37,7 @@ ENTRIES = """### FR-1 Single query endpoint
 
 **Status:** Merged · **Area:** infra
 
-**Description:** Merged into NFR-8.
+**Description:** Merged into NFR-1.
 
 ## 6. Non-functional requirements
 
@@ -138,3 +138,26 @@ def test_gaps_lists_the_unticked_criteria(tmp_path, capsys):
     spec = _spec(tmp_path)
     requirements.main(["--gaps", "--area", "security", "--spec", str(spec)])
     assert capsys.readouterr().out.strip() == "NFR-1   Scoped roles"
+
+
+def test_an_id_without_an_entry_is_a_problem():
+    reqs = requirements.parse(ENTRIES)
+    found = requirements.unknown_references({"ADR-001.md": "See FR-1, NFR-1 and FR-7; not XFR-9 or FR-1a."}, reqs)
+    assert found == ["ADR-001.md: mentions FR-7, which has no entry"]
+
+
+def test_the_next_free_number_must_be_unused():
+    reqs = requirements.parse(ENTRIES)
+    assert requirements.unknown_references({"spec": "the next free number is FR-51."}, reqs) == []
+    assert requirements.unknown_references({"spec": "the next free number is FR-50."}, reqs) == [
+        "spec: the next free number is FR-50, but FR-50 is taken"]
+
+
+def test_check_reads_the_adrs_next_to_the_spec(tmp_path, capsys):
+    spec = _spec(tmp_path)
+    requirements.main(["--write", "--spec", str(spec)])
+    adrs = tmp_path / "architecture" / "adr"
+    adrs.mkdir(parents=True)
+    (adrs / "ADR-001-x.md").write_text("Delivers FR-99.")
+    assert requirements.main(["--check", "--spec", str(spec)]) == 1
+    assert "ADR-001-x.md: mentions FR-99, which has no entry" in capsys.readouterr().err

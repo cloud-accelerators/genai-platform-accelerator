@@ -1,1 +1,2 @@
-strands-agents>=1.64.0
+# The same release as the Strands container (src/services/runtimes/strands/requirements.txt)
+strands-agents==1.64.0

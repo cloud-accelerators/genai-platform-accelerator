@@ -285,7 +285,7 @@ cp src/infra/config/env.example.json src/infra/config/env.ci.json
 (cd src/infra && npx cdk synth --context env=ci)
 ```
 
-8. The requirements spec: its statuses agree with their criteria, and its summary matches the entries ([requirements and issues](#requirements-and-issues)):
+8. The requirements spec: its statuses agree with their criteria, its summary matches the entries, every FR or NFR ID it or an ADR mentions has an entry, and its next free number isn't taken ([requirements and issues](#requirements-and-issues)):
 
 ```bash
 python src/scripts/requirements.py --check
@@ -297,10 +297,13 @@ python src/scripts/requirements.py --check
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
 pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
+pip-audit $(printf -- '-r %s ' src/services/*/requirements.txt src/services/use-cases/*/requirements.txt)
 (cd src/infra && npm run security:audit)
 ```
 
 `npm run security:audit` runs [audit-ci](https://github.com/IBM/audit-ci) and fails on high or critical advisories in production dependencies. Advisories that can't be fixed yet are allowlisted in `src/infra/audit-ci.jsonc`; each entry needs a comment saying why it's safe and when to remove it.
+
+Every Python requirements file pins exact versions (`==`), so each build installs what was reviewed; a test in `src/scripts/tests/` fails on a range. The last `pip-audit` line checks the packages each Lambda bundles and everything they install. [Dependabot](docs/guides/maintaining.md#dependabot) opens PRs to update the pins.
 
 The gate runs unit tests only. System tests need AWS and a deployment, so they run separately after a deploy ([testing guide](docs/guides/testing.md)).
 
@@ -312,7 +315,7 @@ All nine gates must pass, step 7 once CI runs it. Do not use `--no-verify` unles
 
 ## Pre-push hook
 
-Install once per clone (see one-time setup above). The hook runs the verification gate, except the CDK synth (step 7), before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI, and only checks the requirements spec (step 8) if the push changes it. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook and the [verification gate](#verification-gate) together.
+Install once per clone (see one-time setup above). The hook runs the verification gate, except the CDK synth (step 7), before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI, and only checks the requirements spec (step 8) if the push changes it or an ADR. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook and the [verification gate](#verification-gate) together.
 
 The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update when `src/scripts/hooks/pre-push` changes. After pulling a change to that file, run the `cp` command from one-time setup again. The hook checks this itself: when your installed copy differs from the file in the working tree, every push starts with a warning and the command to update it. On a branch that changes the hook, the warning is expected until you install the new version.
 
