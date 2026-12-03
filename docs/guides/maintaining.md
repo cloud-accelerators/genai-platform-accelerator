@@ -101,6 +101,8 @@ The gate audits dependencies only when a PR changes the area they're in, so an a
 
 - **When it fails:** GitHub notifies whoever last changed the workflow's schedule, by email or on github.com, as their notification settings say. The run's log names each package and advisory. Update the package in a PR, or, if no fix is out yet, allowlist the advisory with a reason (`src/infra/audit-ci.jsonc` for npm)
 - **Running it now:** **Actions** → **Audit** → **Run workflow**
+- **Changing how often:** edit the `cron` line in `audit.yml`, as minute, hour, day of month, month and day of week: `0 6 * * *` is every day at 06:00. Times are UTC, and GitHub can start a scheduled run late when it's busy. Failure notifications go to whoever last changed the line, so make the change yourself. Then update this section and the workflows table
+- **Keeping it in step with the gate:** its audit commands are copies of the gate's. When the gate's `pip-audit` or `npm run security:audit` commands change, change `audit.yml` in the same PR, or the weekly audit checks less than the gate does
 - **pip-audit's version** is read from `requirements-dev.txt`, so Dependabot's `dev-tools` update keeps it in step with the gate
 - **Alongside it:** Dependabot alerts and security updates (**Settings** → **Advanced Security**) report a new advisory as soon as GitHub knows of it, and open a PR to fix it straight away, whatever the `interval` in `dependabot.yml`. They're repository settings, so the weekly audit is the check that runs whether or not they're on
 

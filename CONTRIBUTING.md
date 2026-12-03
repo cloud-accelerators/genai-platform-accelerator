@@ -324,7 +324,7 @@ All nine gates must pass. Do not use `--no-verify` unless you understand exactly
 
 ## Pre-push hook
 
-Install once per clone (see one-time setup above). The hook runs the verification gate before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, as CI does, and only checks the requirements spec (step 8) if the push changes it or an ADR. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook and the [verification gate](#verification-gate) together.
+Install once per clone (see one-time setup above). The hook runs the verification gate before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, as CI does, and only checks the requirements spec (step 8) if the push changes it or an ADR. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook, the [verification gate](#verification-gate) and CI's `.github/workflows/ci.yml` together. A change to the `pip-audit` or `npm run security:audit` commands also goes in `.github/workflows/audit.yml`, the [weekly audit](docs/guides/maintaining.md#weekly-audit), which runs the same commands on `main`.
 
 The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update when `src/scripts/hooks/pre-push` changes. After pulling a change to that file, run the `cp` command from one-time setup again. The hook checks this itself: when your installed copy differs from the file in the working tree, every push starts with a warning and the command to update it. On a branch that changes the hook, the warning is expected until you install the new version.
 
