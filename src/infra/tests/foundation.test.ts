@@ -233,6 +233,14 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
+    it('refuses requests that don\'t use TLS on all four queues', () => {
+      const policies = Object.values(template.findResources('AWS::SQS::QueuePolicy'));
+      const tlsOnly = policies.filter(p => p.Properties.PolicyDocument.Statement.some((s: any) =>
+        s.Effect === 'Deny' && s.Condition?.Bool?.['aws:SecureTransport'] === 'false'));
+      const queues = tlsOnly.flatMap(p => p.Properties.Queues.map((q: any) => q.Ref));
+      expect(queues.sort()).toEqual(Object.keys(template.findResources('AWS::SQS::Queue')).sort());
+    });
+
     it('sends corrections/ object-created events from the feedback bucket to the queue', () => {
       template.hasResourceProperties('Custom::S3BucketNotifications', {
         NotificationConfiguration: {

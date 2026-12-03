@@ -1,6 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import { AcceleratorConfig, defaultUseCaseEnabled, logRetentionDays, stackTags, wafThreatRulesEnabled } from "./config";
 import { LogGroupSettings } from "./log-groups";
+import { acknowledgeCdkHelpers } from "./nag";
 import { resourceNames } from "./names";
 import { AcceleratorExampleFrontendsStack } from "./stacks/example-frontends";
 import { AcceleratorExampleToolsStack } from "./stacks/example-tools";
@@ -139,6 +140,10 @@ export function addAcceleratorStacks(
     orchestrationOutputs: orchestration.outputs,
   });
   useCases.addStackDependency(orchestration);
+
+  for (const stack of [foundation, exampleTools, security, exampleFrontends, knowledge, orchestration, observability, useCases]) {
+    if (stack) acknowledgeCdkHelpers(stack);
+  }
 
   return {
     foundation, exampleTools, security, ...(exampleFrontends ? { exampleFrontends } : {}),

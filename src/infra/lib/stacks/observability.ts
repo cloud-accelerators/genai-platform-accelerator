@@ -23,6 +23,7 @@ import { partitionOf } from "../partition";
 import { lambdaNetwork } from "../lambda-network";
 import { hasPromptRouters, promptRoutersEnv, promptRoutersReadStatement } from "../prompt-routers";
 import { EVAL_METRICS_NAMESPACE, METRICS_NAMESPACE, METRICS_SERVICE, platformDimensions } from "../metrics";
+import { acknowledge } from "../nag";
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -62,6 +63,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     const alertTopic = new sns.Topic(this, "AlertTopic", {
       topicName: names.name("alerts"),
       displayName: "GenAI Platform Accelerator Platform Alerts",
+      enforceSSL: true,
     });
     alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
     // These statements give the topic a policy of its own, which replaces SNS's
@@ -590,6 +592,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
             })],
           }),
         },
+      });
+      acknowledge(invocationLoggingRole, {
+        "AwsSolutions-IAM5": "Writes log streams in its own log group (log-group ARN:*)",
       });
 
       const invocationLogging = new cdk.CfnResource(this, "BedrockInvocationLogging", {

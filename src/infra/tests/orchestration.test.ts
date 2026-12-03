@@ -756,6 +756,25 @@ describe('AcceleratorOrchestrationStack', () => {
         },
       });
     });
+
+    it('limits the circuit breaker\'s AppConfig reads to this deployment\'s application', () => {
+      const statements = Object.values(template.findResources('AWS::IAM::Policy'))
+        .flatMap(p => p.Properties.PolicyDocument.Statement)
+        .filter((s: any) => s.Sid === 'AppConfigAccess');
+      expect(statements).toHaveLength(1);
+      const resources = JSON.stringify(statements[0].Resource);
+      expect(resources).not.toContain('"*"');
+      expect(resources).toContain(':application/');
+      expect(resources).toContain('AppConfigApp');
+    });
+
+    it('refuses publishing to the review topics without TLS', () => {
+      const policies = Object.values(template.findResources('AWS::SNS::TopicPolicy'));
+      const tlsOnly = policies.filter(p => p.Properties.PolicyDocument.Statement.some((s: any) =>
+        s.Effect === 'Deny' && s.Condition?.Bool?.['aws:SecureTransport'] === 'false'));
+      const topics = tlsOnly.flatMap(p => p.Properties.Topics.map((t: any) => t.Ref));
+      expect(topics.sort()).toEqual(Object.keys(template.findResources('AWS::SNS::Topic')).sort());
+    });
   });
 
   describe('Step Functions', () => {

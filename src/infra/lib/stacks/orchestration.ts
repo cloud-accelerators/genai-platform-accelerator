@@ -48,6 +48,7 @@ import { MEMORY_NAMESPACE_ROOT } from "../agentcore-memory";
 import {
   AGENT_DISPATCHER_SIGNER, callerAssertionKeyAlias, nameSignerRole, PIPELINE_EXECUTOR_SIGNER,
 } from "../caller-assertion";
+import { acknowledge } from "../nag";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -168,6 +169,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: "ttl",
       removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+    acknowledge(asyncResultsTable, {
+      "AwsSolutions-DDB3": "Agent results, kept for 24 hours until the client collects them; a lost one can be asked again",
     });
 
     // ── Shared env vars ──────────────────────────────────────────────────────
@@ -358,7 +362,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         "appconfig:GetLatestConfiguration",
         "appconfig:StartConfigurationSession",
       ],
-      resources: ["*"],
+      // This deployment's AppConfig application and everything in it
+      resources: [
+        `arn:${partitionOf(this)}:appconfig:${this.region}:${this.account}:application/${appConfigApp.ref}`,
+        `arn:${partitionOf(this)}:appconfig:${this.region}:${this.account}:application/${appConfigApp.ref}/*`,
+      ],
     }));
 
     // ── Lambda: Pre-Validation ───────────────────────────────────────────────
@@ -504,6 +512,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const agentcoreExecutionRole = new iam.Role(this, "AgentCoreExecutionRole", {
       roleName: names.name("agentcore-execution"),
       assumedBy: new iam.ServicePrincipal("bedrock-agentcore.amazonaws.com"),
+    });
+    acknowledge(agentcoreExecutionRole, {
+      "AwsSolutions-IAM5": "The Strands container's grants: Bedrock models in every Region an inference profile " +
+        "routes to, and this account's prompt routers, guardrails and prompts; its own log groups and workload " +
+        "identities; the configured Gateway's targets; and ECR sign-in, X-Ray and CloudWatch metrics (limited to " +
+        "a namespace), which AWS grants only on *",
     });
     agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
       sid: "BedrockInvoke",
@@ -665,6 +679,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       const harnessRole = new iam.Role(this, "ManagedAgentHarnessRole", {
         roleName: names.name("managed-agent-harness"),
         assumedBy: new iam.ServicePrincipal("bedrock-agentcore.amazonaws.com"),
+      });
+      acknowledge(harnessRole, {
+        "AwsSolutions-IAM5": "The managed agent harness's grants: Bedrock models in every Region an inference " +
+          "profile routes to and this account's prompt routers, the configured Gateway's targets, its own log " +
+          "groups, AgentCore's harness images in AWS's ECR repositories, and ECR sign-in and CloudWatch metrics " +
+          "(limited to a namespace), which AWS grants only on *",
       });
       harnessRole.addToPolicy(new iam.PolicyStatement({
         sid: "BedrockInvoke",
@@ -902,11 +922,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const expertTopic = new sns.Topic(this, "ExpertNotificationTopic", {
       topicName: names.name("hitl-expert"),
       displayName: "Accelerator HITL Expert Review Requests",
+      enforceSSL: true,
     });
     expertTopic.addSubscription(new snsSubscriptions.EmailSubscription(config.hitlNotificationEmail));
     const userTopic = new sns.Topic(this, "UserNotificationTopic", {
       topicName: names.name("hitl-user"),
       displayName: "Accelerator HITL User Notifications",
+      enforceSSL: true,
     });
 
     // ── Lambda: HITL Notifier ─────────────────────────────────────────────────
@@ -1456,6 +1478,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       logs: { destination: sfnHitlLogGroup, level: sfn.LogLevel.ERROR },
       tracingEnabled: true,
     });
+    acknowledge(hitlStateMachine, {
+      "AwsSolutions-SF1": "Logs errors only: logging every event would write users' questions and answers, " +
+        "which pass through the state, to CloudWatch Logs",
+      "AwsSolutions-IAM5": "Invokes its own Lambdas, any version (ARN:*), and Step Functions' log delivery and " +
+        "X-Ray actions, which AWS grants only on *",
+    });
 
     // ── Step Functions: Agent Execution Workflow ──────────────────────────────
     // Runs strands and pipeline executions asynchronously, bypassing the
@@ -1524,6 +1552,12 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       stateMachineType: sfn.StateMachineType.STANDARD,
       logs: { destination: sfnAgentLogGroup, level: sfn.LogLevel.ERROR },
       tracingEnabled: true,
+    });
+    acknowledge(agentExecutionStateMachine, {
+      "AwsSolutions-SF1": "Logs errors only: logging every event would write users' questions and answers, " +
+        "which pass through the state, to CloudWatch Logs",
+      "AwsSolutions-IAM5": "Invokes its own Lambdas, any version (ARN:*), and Step Functions' log delivery and " +
+        "X-Ray actions, which AWS grants only on *",
     });
 
     // ── IAM: Step Functions start permissions (scoped per Lambda) ────────────
@@ -1630,6 +1664,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
           // Two-way: the handler's reply (the connection's ID) goes back to the client
           returnResponse: true,
         },
+      });
+      acknowledge(wsApi, {
+        "AwsSolutions-APIG4": "The authorizer runs on $connect, so only signed-in callers open a connection; " +
+          "$default and $disconnect belong to a connection that's already authorised",
       });
 
       // Access logs only, with these fields: the $connect query string holds the
@@ -1786,6 +1824,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       albSg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(80),  "HTTP redirect from VPC");
       // Needs outbound 443 to reach Cognito OIDC endpoints (and API GW) via NAT/VPC endpoints
       albSg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), "HTTPS outbound");
+      acknowledge(albSg, {
+        "AwsSolutions-EC23": "Inbound only from the VPC's CIDR block, on 443 and on 80 to redirect to HTTPS",
+      });
 
       const alb = new elbv2.ApplicationLoadBalancer(this, "InternalAlb", {
         vpc,
@@ -1794,6 +1835,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         securityGroup: albSg,
         // A load balancer name allows 32 characters, so the suffix is short
         loadBalancerName: names.name("alb"),
+      });
+
+      acknowledge(alb, {
+        "AwsSolutions-ELB2": "No access log bucket: API Gateway behind it keeps an access log of every request, " +
+          "and WAF keeps metrics and sampled requests for what it blocks",
       });
 
       // Attach WAF to the ALB

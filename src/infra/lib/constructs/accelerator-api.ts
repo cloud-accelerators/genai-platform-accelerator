@@ -10,6 +10,7 @@ import { Construct } from "constructs";
 import { AcceleratorConfig, accessSettings, logRetentionDays } from "../config";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
+import { acknowledge } from "../nag";
 
 /** Props for {@link AcceleratorApi}. */
 export interface AcceleratorApiProps {
@@ -110,6 +111,12 @@ export class AcceleratorApi extends Construct {
         allowHeaders: ["Content-Type", "Authorization", "X-Idempotency-Key", "X-Api-Key"],
       },
     });
+    acknowledge(api, {
+      "AwsSolutions-APIG2": "Every handler validates its own request body and returns a 400 the client can act on",
+      "AwsSolutions-IAM4[Policy::arn:<AWS::Partition>:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs]":
+        "API Gateway's account-level role for writing access and execution logs, which CDK creates with this " +
+        "AWS managed policy",
+    });
 
     // API Gateway creates the execution log group itself and keeps its logs
     // forever. This sets how long they're kept, whether or not it exists yet
@@ -136,6 +143,11 @@ export class AcceleratorApi extends Construct {
       new wafv2.CfnWebACLAssociation(this, "WafApiAssociation", {
         resourceArn: `arn:${partitionOf(stack)}:apigateway:${stack.region}::/restapis/${api.restApiId}/stages/${api.deploymentStage.stageName}`,
         webAclArn: props.wafAclArn,
+      });
+    } else {
+      acknowledge(api, {
+        "AwsSolutions-APIG3": "A private API, reachable only through the execute-api VPC endpoint its resource " +
+          "policy names; with private-alb-waf, WAF is on the internal load balancer in front of it",
       });
     }
 
@@ -166,6 +178,9 @@ export class AcceleratorApi extends Construct {
           groupsClaim:     accessSettings(config).oidcGroupsClaim,
         });
         authorizationType = apigateway.AuthorizationType.CUSTOM;
+        acknowledge(api, {
+          "AwsSolutions-COG4": "authMode oidc: a Lambda authorizer checks the identity provider's tokens",
+        });
         authorizer = new apigateway.TokenAuthorizer(this, "OidcAuthorizer", {
           handler: oidcFn,
           authorizerName: names.name("oidc-auth"),
@@ -176,10 +191,17 @@ export class AcceleratorApi extends Construct {
       }
       case "iam":
         authorizationType = apigateway.AuthorizationType.IAM;
+        acknowledge(api, {
+          "AwsSolutions-COG4": "authMode iam: callers sign each request with SigV4, and IAM decides access",
+        });
         break;
       case "api-key": {
         authorizationType = apigateway.AuthorizationType.NONE;
         apiKeyRequired = true;
+        acknowledge(api, {
+          "AwsSolutions-APIG4": "authMode api-key: every method needs an API key, mapped to groups by principalGroups",
+          "AwsSolutions-COG4": "authMode api-key: every method needs an API key, mapped to groups by principalGroups",
+        });
         const usagePlan = api.addUsagePlan("UsagePlan", {
           name: names.name("usage-plan"),
           throttle: { rateLimit: 100, burstLimit: 200 },
