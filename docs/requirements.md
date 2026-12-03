@@ -2229,6 +2229,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 - [x] Every Python requirements file pins exact versions, and `pip-audit` checks each one in the gate
 - [x] GitHub Actions are pinned to commit SHAs
 - [x] Dependabot opens PRs that update the npm, pip and GitHub Actions dependencies
+- [x] The dependencies on `main` are audited every week, so a new advisory is found without waiting for a change
 
 **Why:** Most vulnerabilities arrive through dependencies.
 

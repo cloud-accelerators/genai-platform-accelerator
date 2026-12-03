@@ -63,6 +63,7 @@ Leave FR blank for work that doesn't deliver or test a requirement, such as a pu
 
 | Workflow | Trigger | What it does |
 |---|---|---|
+| `audit` | Mondays at 06:00 UTC, or a manual run | Audits `main`'s dependencies for known vulnerabilities (see [Weekly audit](#weekly-audit)) |
 | `ci` | PR opened, pushed to, reopened or marked ready for review; not drafts | Runs the verification gate (see [CI](#ci)) |
 | `pr-title` | PR opened, title edited, or reopened | Fails if the title isn't `type(scope): subject` with an allowed type and a lowercase subject |
 | `release-please` | Every push to `main`, or a manual run | Opens or updates the release PR; tags and publishes a GitHub Release when it's merged (see [Releases](#releases)) |
@@ -93,6 +94,15 @@ Once the repository is public, GitHub's own code scanning (CodeQL) and secret sc
 - **Synth:** `npm run synth:ci` builds every stack from `src/infra/config/env.ci.json`, committed with fake IDs: production rules with every optional feature that can be on at once, so the checks see the largest footprint. Options that rule each other out, such as the vector store backends and the network and auth modes, are covered by the CDK unit tests
 - **cdk-nag:** the synth applies [cdk-nag](https://github.com/cdklabs/cdk-nag)'s AWS Solutions rules, and any finding that isn't acknowledged fails it. The CDK unit tests (`tests/nag.test.ts`) apply the same rules to the options that can't share `env.ci.json`: each auth mode, network mode and vector store backend, the public service network, and dev rules. Fix a finding where you can. One that's deliberate is acknowledged in code with `acknowledge()` from `src/infra/lib/nag.ts`, next to the resource, with a reason that says why; the reasons double as a record of the platform's security trade-offs. Findings every Lambda shares are acknowledged once in `AcceleratorFunction`, and CDK's own helper resources in `acknowledgeCdkHelpers()`
 - **Pinned tools:** the actions are pinned to commit SHAs, gitleaks to a release and its checksum, and Semgrep to a release; Dependabot updates the actions. Change gitleaks' and Semgrep's versions in the workflow's `env` and in CONTRIBUTING's one-time setup together
+
+### Weekly audit
+
+The gate audits dependencies only when a PR changes the area they're in, so an advisory published after a package was merged would wait for an unrelated change. `audit.yml` runs the gate's `pip-audit` and `npm run security:audit` commands on `main` every Monday, and both run even when the first fails. It takes a few minutes and ignores `CI_ENABLED`.
+
+- **When it fails:** GitHub notifies whoever last changed the workflow's schedule, by email or on github.com, as their notification settings say. The run's log names each package and advisory. Update the package in a PR, or, if no fix is out yet, allowlist the advisory with a reason (`src/infra/audit-ci.jsonc` for npm)
+- **Running it now:** **Actions** → **Audit** → **Run workflow**
+- **pip-audit's version** is read from `requirements-dev.txt`, so Dependabot's `dev-tools` update keeps it in step with the gate
+- **Alongside it:** Dependabot alerts and security updates (**Settings** → **Advanced Security**) report a new advisory as soon as GitHub knows of it, and open a PR to fix it straight away, whatever the `interval` in `dependabot.yml`. They're repository settings, so the weekly audit is the check that runs whether or not they're on
 
 ### Dependabot
 
