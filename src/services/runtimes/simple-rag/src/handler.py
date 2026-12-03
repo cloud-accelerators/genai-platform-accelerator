@@ -209,6 +209,12 @@ def _stream_response(messages, system_prompt, model_id,
     """
     Stream tokens to a WebSocket connection via API Gateway Management API.
 
+    A part that can't be sent, such as when the user closed the page, stops the
+    sending but not the answer: the rest is read from the model and returned,
+    so the router judges, saves and counts it as usual. No `done` follows a
+    failed send, so a client never takes the parts it has for the whole answer;
+    the router's result message, if it gets through, carries all of it.
+
     Returns (full_answer, usage, model_used, stop_reason) for audit logging.
     """
     endpoint = os.environ.get("WS_CALLBACK_URL", "")
@@ -217,6 +223,26 @@ def _stream_response(messages, system_prompt, model_id,
     full_answer   = []
     input_tokens  = 0
     output_tokens = 0
+    sending       = True
+    parts_sent    = 0
+
+    def send(message: dict) -> bool:
+        """Send one message; False, logged and counted, if it couldn't be sent."""
+        nonlocal parts_sent
+        try:
+            apigw.post_to_connection(ConnectionId=connection_id,
+                                     Data=json.dumps(message).encode())
+            parts_sent += message["type"] == "chunk"
+            return True
+        except Exception as exc:
+            # The error's code or type, never its text. Not a model failure, so
+            # it never counts towards failover: the model's stream is untouched
+            code = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code")
+            logger.warning("stream_send_failed", extra=dict(
+                error_type=code or type(exc).__name__, message_type=message["type"],
+                parts_sent=parts_sent))
+            metrics.add_metric("StreamSendFailed", MetricUnit.Count, 1)
+            return False
 
     gen = invoke_model_stream(
         model_id=model_id,
@@ -231,10 +257,8 @@ def _stream_response(messages, system_prompt, model_id,
         while True:
             chunk = next(gen)
             full_answer.append(chunk)
-            apigw.post_to_connection(
-                ConnectionId=connection_id,
-                Data=json.dumps({"type": "chunk", "text": chunk}).encode(),
-            )
+            if sending:
+                sending = send({"type": "chunk", "text": chunk})
     except StopIteration as e:
         usage = e.value or {}
         input_tokens  = usage.get("inputTokens", 0)
@@ -242,12 +266,8 @@ def _stream_response(messages, system_prompt, model_id,
         model_used    = usage.get("modelUsed", model_id)
         stop_reason   = usage.get("stopReason", "")
 
-    # Send completion signal
-    apigw.post_to_connection(
-        ConnectionId=connection_id,
-        Data=json.dumps({"type": "done", "inputTokens": input_tokens,
-                         "outputTokens": output_tokens}).encode(),
-    )
+    if sending:
+        send({"type": "done", "inputTokens": input_tokens, "outputTokens": output_tokens})
 
     return ("".join(full_answer), {"inputTokens": input_tokens, "outputTokens": output_tokens},
             model_used, stop_reason)

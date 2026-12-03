@@ -658,6 +658,8 @@ The last message is the same as the `POST /query` response, and has no `type`. W
 
 If the model fails before any text is sent, the fallback model is tried. If it fails after that, no `done` or `result` message is sent and the `POST /query` request returns an error, so the client should drop the partial answer.
 
+If a part can't be sent, such as when the user refreshes the page or loses their network, no more parts and no `done` are sent. The answer is still finished, judged, saved to the conversation and counted towards the budgets, and the `POST /query` response has all of it. The result message is still sent, in case the connection is still open, as it can be after a throttled send. **So a client should always replace the parts it has with the result message's `answer`,** and never take parts without a `done` for the whole answer. `StreamSendFailed` counts sends that failed ([metrics](alarms-and-metrics.md)).
+
 `strands`, `managed-agent` and `pipeline` do not support token streaming — they push the final result only when execution completes.
 
 ---
