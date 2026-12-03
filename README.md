@@ -309,7 +309,7 @@ genai-platform-accelerator/
 ├── .claude/skills/                  ← Claude Code skills (see below)
 ├── .github/
 │   ├── CODEOWNERS                   ← Maintainers review changes to the requirements
-│   ├── dependabot.yml               ← Monthly PRs that update the npm, pip and GitHub Actions dependencies
+│   ├── dependabot.yml               ← Monthly PRs with minor and patch updates to the npm, pip and GitHub Actions dependencies
 │   ├── ISSUE_TEMPLATE/              ← Issue forms for bugs, documentation problems and requirement work; questions go to Discussions
 │   ├── pull_request_template.md     ← The PR description sections, the issue it closes and the spec check
 │   └── workflows/                   ← CI (the verification gate on every PR), PR title check, release-please (automated releases)
