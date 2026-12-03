@@ -1,5 +1,6 @@
 """Unit tests for Simple RAG Runtime Lambda."""
 
+import json
 import os
 from unittest.mock import MagicMock, patch
 
@@ -260,3 +261,120 @@ def test_instructions_explain_the_guardrail_s_privacy_masks(monkeypatch):
     with patch("handler.invoke_model", return_value=MODEL_RESPONSE) as invoke:
         handler.handler(_event(), _ctx())
     assert invoke.call_args.kwargs["system_prompt"].endswith(PRIVACY_MASK_NOTE)
+
+
+# ── A streamed answer whose parts can't all be sent ──────────────────────────
+
+STREAM_PARTS = ["Employees ", "get ", "25 days."]
+
+
+def _client_error(code: str):
+    from botocore.exceptions import ClientError
+    return ClientError({"Error": {"Code": code, "Message": "connection abc123 is gone"}}, "PostToConnection")
+
+
+def _stream_with_failing_send(monkeypatch, fail_at: int, code: str = "GoneException"):
+    """Stream STREAM_PARTS with every send from message `fail_at` (0-based, the parts then `done`) failing.
+
+    Returns the handler's result, the messages sent, the Bedrock client and the failure counter.
+    """
+    import handler
+    import utils
+    bedrock = MagicMock()
+    bedrock.converse_stream.return_value = {"stream": [
+        *({"contentBlockDelta": {"delta": {"text": p}}} for p in STREAM_PARTS),
+        {"messageStop": {"stopReason": "end_turn"}},
+        {"metadata": {"usage": {"inputTokens": 120, "outputTokens": 30}}}]}
+    monkeypatch.setattr(utils, "get_bedrock_client", lambda: bedrock)
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: RAG_RESPONSE)
+    failures = MagicMock()
+    monkeypatch.setattr(utils, "_record_model_failure", failures)
+
+    sent: list[dict] = []
+    def post_to_connection(ConnectionId, Data):
+        if len(sent) >= fail_at:
+            sent.append({"failed": json.loads(Data)})
+            raise _client_error(code)
+        sent.append(json.loads(Data))
+    apigw = MagicMock()
+    apigw.post_to_connection.side_effect = post_to_connection
+    monkeypatch.setattr("handler.boto3.client", lambda *a, **k: apigw)
+
+    result = handler.handler(_event(streaming=True, conn_id="abc123"), _ctx())
+    return result, sent, bedrock, failures
+
+
+@pytest.mark.parametrize(("fail_at", "parts_delivered"), [
+    (0, 0),   # closed before the first part
+    (1, 1),   # closed partway through
+    (3, 3),   # closed before done: every part arrived
+])
+def test_a_closed_connection_still_returns_the_whole_answer(monkeypatch, fail_at, parts_delivered):
+    result, sent, _, _ = _stream_with_failing_send(monkeypatch, fail_at)
+    assert "error" not in result, result
+    assert result["answer"] == "".join(STREAM_PARTS)
+    # The router needs the tokens to count them towards the budgets
+    assert (result["inputTokens"], result["outputTokens"]) == (120, 30)
+    delivered = [m for m in sent if "failed" not in m]
+    assert [m["text"] for m in delivered] == STREAM_PARTS[:parts_delivered]
+
+
+@pytest.mark.parametrize("fail_at", [0, 1, 3])
+def test_nothing_is_sent_after_a_failed_send(monkeypatch, fail_at):
+    """One try only, and never a done: the client mustn't take its parts for the whole answer."""
+    _, sent, _, _ = _stream_with_failing_send(monkeypatch, fail_at)
+    assert len(sent) == fail_at + 1
+    assert "failed" in sent[-1]
+    assert not any(m.get("type") == "done" for m in sent)
+
+
+def test_a_throttled_send_stops_the_stream_but_not_the_answer(monkeypatch):
+    result, sent, _, _ = _stream_with_failing_send(monkeypatch, 1, code="LimitExceededException")
+    assert result["answer"] == "".join(STREAM_PARTS)
+    assert len(sent) == 2
+
+
+def test_a_failed_send_is_logged_by_type_and_counted(monkeypatch):
+    import handler
+    warnings, added = [], []
+    monkeypatch.setattr(handler.logger, "warning", lambda msg, extra=None: warnings.append((msg, extra)))
+    monkeypatch.setattr(handler.metrics, "add_metric",
+                        lambda name, unit, value: added.append((name, value)))
+    _stream_with_failing_send(monkeypatch, 1)
+    assert warnings == [("stream_send_failed", {"error_type": "GoneException",
+                                                "message_type": "chunk", "parts_sent": 1})]
+    assert "connection abc123 is gone" not in str(warnings)
+    assert ("StreamSendFailed", 1) in added
+
+
+def test_a_send_error_without_a_code_is_logged_by_its_type(monkeypatch):
+    import handler
+    from botocore.exceptions import EndpointConnectionError
+    warnings = []
+    monkeypatch.setattr(handler.logger, "warning", lambda msg, extra=None: warnings.append(extra))
+    apigw = MagicMock()
+    apigw.post_to_connection.side_effect = EndpointConnectionError(endpoint_url="https://example")
+    monkeypatch.setattr("handler.boto3.client", lambda *a, **k: apigw)
+    monkeypatch.setattr("handler.invoke_model_stream", lambda **k: _parts_then_usage())
+    answer, usage, _, _ = handler._stream_response([], "", "m", 100, "", "abc123")
+    assert answer == "".join(STREAM_PARTS) and usage["outputTokens"] == 30
+    assert warnings[0]["error_type"] == "EndpointConnectionError"
+
+
+def _parts_then_usage():
+    yield from STREAM_PARTS
+    return {"inputTokens": 120, "outputTokens": 30, "modelUsed": "m", "stopReason": "end_turn"}
+
+
+def test_a_failed_send_is_not_a_model_failure(monkeypatch):
+    """It mustn't count towards modelFailoverThreshold or switch to the fallback model."""
+    _, _, bedrock, failures = _stream_with_failing_send(monkeypatch, 0)
+    failures.assert_not_called()
+    assert bedrock.converse_stream.call_count == 1
+
+
+def test_every_part_and_done_are_sent_when_nothing_fails(monkeypatch):
+    result, sent, _, _ = _stream_with_failing_send(monkeypatch, 99)
+    assert [m.get("text") for m in sent[:-1]] == STREAM_PARTS
+    assert sent[-1] == {"type": "done", "inputTokens": 120, "outputTokens": 30}
+    assert result["answer"] == "".join(STREAM_PARTS)

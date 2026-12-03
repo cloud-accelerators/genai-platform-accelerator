@@ -52,6 +52,8 @@ The metrics counted by more than one Lambda never carry `UseCaseId`; their log e
 
 **Skipped cache entries:** `CacheEntriesSkipped` counts semantic cache lookups that skipped entries, because the use case has more than 5,000 unexpired cached answers. It's published with only `service`; the `cache_entries_skipped` log entry names the use case. `<appName>-cache-entries-skipped` alarms on it ([what to do](../runbooks/semantic-cache-invalidation.md#cache-not-being-used-zero-hit-rate)).
 
+**Streamed parts that couldn't be sent:** `StreamSendFailed` counts streamed answers whose WebSocket connection refused a part or the `done` message, usually because the user closed the page. `simple-rag` stops sending, finishes the answer and returns it as usual ([streaming tokens](building-use-cases.md#streaming-tokens-simple-rag)). It's published with only `service`, and has no alarm, as a user closing a page isn't a fault. The `stream_send_failed` log entry gives the type of error, never the text.
+
 **Failed memory saves:** `MemorySaveFailed` counts each turn that couldn't be saved to AgentCore Memory, so nothing is learned from it. The runtime router and async post-processor publish it with `UseCaseId`, so add up its series for the total. There's no alarm on it. The Lambda's `agentcore_store_event_error` log entry gives the error.
 
 **Per-router series:** `PromptRouterCalls` counts each call a prompt router answered, with `PromptRouter` (the router's name in `promptRouters`) and `InvokedModel` (the model it chose) as well as `service`: `{GenAIAccelerator,InvokedModel,PromptRouter,service}`. See [Intelligent Prompt Routing](intelligent-prompt-routing.md#step-4-check-its-working).

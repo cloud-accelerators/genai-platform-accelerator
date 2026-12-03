@@ -266,7 +266,7 @@ This document sets what's needed and how important it is, not the order the work
 
 - [x] `simple-rag` answers from the use case's documents, with its sources
 - [x] Follow-up questions see the earlier turns
-- [x] The answer can be streamed as it's written, when it can't be sent for human review
+- [x] The answer can be streamed as it's written, when it can't be sent for human review. If the connection closes partway through, the answer is still finished, judged, saved and counted towards the budgets
 - [ ] **(Medium)** Answers arrive within API Gateway's 29-second limit: the router passes the time left to each call it makes, so a slow call ends with an error the user can retry, not a timeout. Needs timing data from load testing (FR-76)
 
 **Why:** Document Q&A is the most common enterprise use case, and answering from the documents rather than the model's memory is what makes an answer checkable.

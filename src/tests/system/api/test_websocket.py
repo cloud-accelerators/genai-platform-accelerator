@@ -96,6 +96,28 @@ def test_an_answer_is_streamed_when_human_review_is_off(deployment, token, test_
     assert messages[-2]["type"] == "done" and messages[-1] == body, messages
 
 
+def test_a_streamed_answer_is_still_returned_when_its_connection_closes(deployment, token, test_use_cases,
+                                                                       test_documents):
+    """Closing the page partway through an answer mustn't lose it: the HTTP response still has all of it."""
+    async def ask_then_close() -> tuple[int, dict, str]:
+        async with websockets.connect(f"{deployment.outputs['WsApiUrl'].rstrip('/')}?token={token}") as ws:
+            await ws.send(json.dumps({"action": "whoami"}))
+            connection_id = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))["connectionId"]
+            response = asyncio.create_task(asyncio.to_thread(
+                websocket_check.post_query, deployment.outputs["ApiEndpoint"], token,
+                "system-test-stream", connection_id))
+            first = json.loads(await asyncio.wait_for(ws.recv(), timeout=60))
+        # Closed after the first message, while the rest is being written
+        status, body = await response
+        return status, body, first.get("text", "")
+
+    status, body, first_part = asyncio.run(ask_then_close())
+    assert status == 200, body
+    assert first_part and body["answer"].startswith(first_part), (first_part, body)
+    assert len(body["answer"]) > len(first_part), body
+    assert body["judged"] is True, body   # the router's later steps ran
+
+
 def _audience(token: str) -> str:
     payload = token.split(".")[1]
     return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["aud"]
