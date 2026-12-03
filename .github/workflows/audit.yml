@@ -1,0 +1,68 @@
+# Audits main's dependencies once a week for known vulnerabilities, with the
+# same pip-audit and npm audit commands as the verification gate
+# (CONTRIBUTING.md). The gate only audits when a PR changes the area, so an
+# advisory published after a package was merged would otherwise wait for an
+# unrelated change. See "Weekly audit" in docs/guides/maintaining.md.
+#
+# A failed run is the warning: GitHub notifies whoever last changed the
+# schedule below. Run it by hand from Actions → Audit → Run workflow. It
+# ignores CI_ENABLED: a run takes a few minutes a week.
+name: Audit
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays at 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: requirements-dev.txt
+
+      # pip-audit at the release requirements-dev.txt pins, so Dependabot keeps it current
+      - name: pip-audit
+        run: |
+          version=$(sed -n 's/^pip-audit==//p' requirements-dev.txt)
+          audit() { uvx "pip-audit==${version}" "$@"; }
+          audit -r requirements-dev.txt --skip-editable
+          audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
+          # shellcheck disable=SC2046 # one -r per Lambda requirements file, split on purpose
+          audit $(printf -- '-r %s ' src/services/*/requirements.txt src/services/use-cases/*/requirements.txt)
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: "22"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: node-modules
+        if: ${{ !cancelled() }}
+        with:
+          path: |
+            node_modules
+            src/*/node_modules
+            src/frontend/*/node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install npm packages
+        if: ${{ !cancelled() && steps.node-modules.outputs.cache-hit != 'true' }}
+        run: npm ci
+
+      # Runs even when pip-audit failed, so one run reports both
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: (cd src/infra && npm run security:audit)
