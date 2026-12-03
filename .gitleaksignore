@@ -1,0 +1,3 @@
+# Findings gitleaks may ignore, one fingerprint per line, each with a comment saying why.
+# An example WebSocket handshake header in a guide that has since been deleted
+1a2e007d6b5c9ff7e28d4bfbb314b88db89eae29:docs/guides/smoke-test.md:generic-api-key:235

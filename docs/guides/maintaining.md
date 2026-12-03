@@ -59,27 +59,40 @@ Leave FR blank for work that doesn't deliver or test a requirement, such as a pu
 
 ## CI/CD pipeline
 
-**In place now** (`.github/workflows/`):
+**Workflows** (`.github/workflows/`):
 
 | Workflow | Trigger | What it does |
 |---|---|---|
+| `ci` | PR opened, pushed to, reopened or marked ready for review; not drafts | Runs the verification gate (see [CI](#ci)) |
 | `pr-title` | PR opened, title edited, or reopened | Fails if the title isn't `type(scope): subject` with an allowed type and a lowercase subject |
 | `release-please` | Every push to `main`, or a manual run | Opens or updates the release PR; tags and publishes a GitHub Release when it's merged (see [Releases](#releases)) |
 
-**Planned: `.github/workflows/ci-cd.yml`**, which isn't in the repository yet — until it is, the verification gate and pre-push hook are the only code checks. It runs on every PR and every push to `main`, on GitHub's Linux runners, and needs no AWS access or secrets. Jobs run in this order:
-
-| Job | What it does |
-|---|---|
-| `lint` | `tsc --noEmit` + `npm run lint` (ESLint) + `ruff check src/` + `python src/scripts/type_check.py` (mypy) |
-| `security` | `bandit -r src/services/ -ll` + `pip-audit` + `npm run security:audit`, plus [Semgrep](https://semgrep.dev) (static analysis of the TypeScript and Python) and [gitleaks](https://github.com/gitleaks/gitleaks) (secrets committed by mistake) |
-| `synth` | `cdk synth --context env=ci` against the example config, with [cdk-nag](https://github.com/cdklabs/cdk-nag) `AwsSolutionsChecks` applied — any unsuppressed finding fails the job |
-| `test` | `pytest src/services/` and `pytest src/scripts/tests/` + `npm test` (CDK Jest) + frontend `npm test` and `npm run build` |
-
-- **Docs-only changes:** a PR that only touches `docs/**` or `*.md` files skips these jobs, but the workflow still reports a passing result, so the check never sits waiting
-- **cdk-nag suppressions:** a finding that's intentional is suppressed in code with `NagSuppressions`, next to the resource, with a written reason. The suppressions double as a record of the platform's deliberate security trade-offs
-- **Local and CI stay identical:** when `ci-cd.yml` lands, the verification gate and pre-push hook gain the same Semgrep, gitleaks and cdk-nag checks
+Deploys aren't automated: maintainers deploy from their own machine ([Deploying](#deploying)).
 
 Once the repository is public, GitHub's own code scanning (CodeQL) and secret scanning are switched on as an extra layer; they need a paid add-on on private repositories.
+
+### CI
+
+`ci.yml` runs the [verification gate](../../CONTRIBUTING.md#verification-gate) on GitHub's Linux runners, as one job, `gate`: the PR shows the check as **CI / gate**. It needs no AWS access or secrets, and runs the PR's code with a read-only token.
+
+- **Switching it on and off:** the repository variable `CI_ENABLED` (**Settings** → **Secrets and variables** → **Actions** → **Variables**). `true` runs the job; any other value, or no variable, skips it, and the check shows as skipped. A private repository on GitHub's Free plan has 2,000 Actions minutes a month, so CI can be switched off while the repository is private; once it's public, minutes are free and it stays on
+- **Merging:** GitHub can only require a check to pass before merging on a public repository (or a paid plan). Until then, check that **CI / gate** passed before merging. When CI is off, run the gate locally on any branch you didn't push yourself, such as Dependabot's
+- **Each step runs only when the PR changes what it checks.** A change to any other file, such as the workflow, the hook or a root config file, runs every step. A PR that only changes `docs/**` or `*.md` files runs just the spec checks, in seconds:
+
+| Step | Runs when the PR changes |
+|---|---|
+| CDK: `tsc`, ESLint, Jest and `npm run synth:ci` | `src/infra/`, `src/services/` or the npm package files |
+| Frontends: tests and builds | `src/frontend/` or the npm package files |
+| gitleaks (the PR's commits) and Semgrep (the findings the PR adds) | Anything outside `docs/` and `*.md` |
+| npm audit (`npm run security:audit`) | The CDK app or the frontends |
+| Python: ruff, mypy, pytest, bandit and `pip-audit` | `src/services/`, `src/scripts/` or `requirements-dev.txt` |
+| Spec checks | Every PR |
+
+- **Spec checks:** `requirements.py --check`, and `pr_spec_check.py`, which fails a PR whose description closes a requirement issue (titled `FR-n: …` or `NFR-n: …`, or labelled `requirement`) without changing `docs/requirements.md`, unless the issue is labelled `no-spec-change`. It reads the description when the PR is pushed: after editing the description, re-run the job (**Actions** → the run → **Re-run jobs**)
+- **Speed:** a new push cancels the PR's run in progress. uv installs the Python packages, and the npm packages and mypy's results are cached between runs. The job stops after 15 minutes
+- **Synth:** `npm run synth:ci` builds every stack from `src/infra/config/env.ci.json`, committed with fake IDs: production rules with every optional feature that can be on at once, so the checks see the largest footprint. Options that rule each other out, such as the vector store backends and the network and auth modes, are covered by the CDK unit tests
+- **Planned: cdk-nag.** The synth will apply [cdk-nag](https://github.com/cdklabs/cdk-nag) `AwsSolutionsChecks`, and any finding that isn't suppressed fails it. A finding that's intentional is suppressed in code with `NagSuppressions`, next to the resource, with a written reason. The suppressions double as a record of the platform's deliberate security trade-offs
+- **Pinned tools:** the actions are pinned to commit SHAs, gitleaks to a release and its checksum, and Semgrep to a release; Dependabot updates the actions. Change gitleaks' and Semgrep's versions in the workflow's `env` and in CONTRIBUTING's one-time setup together
 
 ### Dependabot
 
@@ -96,7 +109,7 @@ Every dependency is pinned to an exact version, so nothing changes until a PR ch
 A `fix` title puts the update in the next release; a `chore` title is tooling, so it doesn't.
 
 - **How often:** change `interval` on every update in the file to `daily`, `weekly` or `monthly`. To stop the PRs, set `open-pull-requests-limit: 0` on each. Dependabot alerts for vulnerable dependencies (the repository's **Security** tab) arrive either way
-- **Before merging:** until CI runs on pull requests, check out the Dependabot branch and run the [verification gate](../../CONTRIBUTING.md#verification-gate) before merging it
+- **Before merging:** check that **CI / gate** passed. When CI is off, check out the Dependabot branch and run the [verification gate](../../CONTRIBUTING.md#verification-gate) first
 - **A new Lambda with a `requirements.txt`:** add its folder to the Lambdas' `pip` update's `directories`; a test in `src/scripts/tests/` fails until it's there
 - **Not covered:** the Strands container's `requirements.txt` and base image, which are generated and pinned together inside the image ([Updating packages and the base image](../runbooks/agentcore-container-deployment.md#updating-packages-and-the-base-image)). The gate's `pip-audit` and Dependabot alerts still check its packages
 

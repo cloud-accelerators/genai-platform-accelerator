@@ -1,0 +1,9 @@
+# gitleaks settings for the verification gate and CI: the default rules, plus
+# the placeholders in documentation that look like secrets but aren't.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholders in curl examples, such as {AWS_ACCESS_KEY_ID}:{AWS_SECRET_ACCESS_KEY}"
+regexTarget = "match"
+regexes = ['''\{AWS_ACCESS_KEY_ID\}:\{AWS_SECRET_ACCESS_KEY\}''']

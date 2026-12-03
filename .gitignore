@@ -7,6 +7,7 @@ __pycache__/
 
 # CDK
 src/infra/cdk.out/
+src/infra/cdk.out.ci/
 src/infra/*.js
 src/infra/*.d.ts
 !src/infra/bin/*.js
@@ -24,7 +25,6 @@ build/
 src/infra/config/env.dev.json
 src/infra/config/env.prod.json
 src/infra/config/env.staging.json
-src/infra/config/env.ci.json
 .env
 .env.*
 !.env.example

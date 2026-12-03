@@ -59,6 +59,14 @@ Install Python dev dependencies (pytest, ruff, mypy, bandit, pip-audit):
 pip install -r requirements-dev.txt
 ```
 
+Install [gitleaks](https://github.com/gitleaks/gitleaks), which finds secrets committed by mistake, and [Semgrep](https://semgrep.dev), which finds security problems in the Python and TypeScript. On macOS:
+
+```bash
+brew install gitleaks semgrep
+```
+
+Elsewhere, see each tool's install page. CI uses gitleaks 8.30.1 and Semgrep 1.187.0.
+
 Install the pre-push hook (once per clone):
 
 ```bash
@@ -237,7 +245,7 @@ fix(deps): upgrade aws-cdk to 2.170.0
 
 ## Verification gate
 
-Run before every push. It's the only check on the code until the planned CI pipeline exists ([CI/CD pipeline](docs/guides/maintaining.md#cicd-pipeline)), which will run the same checks.
+Run before every push. The pre-push hook runs it for you, and [CI](docs/guides/maintaining.md#cicd-pipeline) runs the same checks on every pull request when it's switched on.
 
 1. TypeScript type-check (CDK stacks):
 
@@ -278,11 +286,10 @@ pytest src/scripts/tests -v --tb=short
 (cd src/frontend/use-case-chat && npm test && npm run build)
 ```
 
-7. CDK synth (validates stacks compile without deploying): CI only, not the pre-push hook:
+7. CDK synth of every stack from `src/infra/config/env.ci.json`: production rules with every optional feature that can be on at once, and fake IDs. It needs no AWS account, and skips building the Lambda packages, so it takes seconds:
 
 ```bash
-cp src/infra/config/env.example.json src/infra/config/env.ci.json
-(cd src/infra && npx cdk synth --context env=ci)
+(cd src/infra && npm run synth:ci)
 ```
 
 8. The requirements spec: its statuses agree with their criteria, its summary matches the entries, every FR or NFR ID it or an ADR mentions has an entry, and its next free number isn't taken ([requirements and issues](#requirements-and-issues)):
@@ -299,23 +306,25 @@ pip-audit -r requirements-dev.txt --skip-editable
 pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
 pip-audit $(printf -- '-r %s ' src/services/*/requirements.txt src/services/use-cases/*/requirements.txt)
 (cd src/infra && npm run security:audit)
+gitleaks git --no-banner --redact --log-opts="origin/main..HEAD" .
+semgrep scan --metrics=off --error --quiet --config p/python --config p/typescript --config p/react
 ```
 
 `npm run security:audit` runs [audit-ci](https://github.com/IBM/audit-ci) and fails on high or critical advisories in production dependencies. Advisories that can't be fixed yet are allowlisted in `src/infra/audit-ci.jsonc`; each entry needs a comment saying why it's safe and when to remove it.
 
 Every Python requirements file pins exact versions (`==`), so each build installs what was reviewed; a test in `src/scripts/tests/` fails on a range. The last `pip-audit` line checks the packages each Lambda bundles and everything they install. [Dependabot](docs/guides/maintaining.md#dependabot) opens PRs to update the pins.
 
+gitleaks checks the commits on your branch, with the settings in `.gitleaks.toml`. A placeholder that looks like a secret goes in its allowlist with a description; a finding in history that can't change goes in `.gitleaksignore` by fingerprint, with a comment. Semgrep downloads its community rules for Python, TypeScript and React, so it needs a network connection. In CI it reports only the findings a PR adds; locally it checks every file.
+
 The gate runs unit tests only. System tests need AWS and a deployment, so they run separately after a deploy ([testing guide](docs/guides/testing.md)).
 
-**Step 7 is for CI.** The pre-push hook runs every step except the CDK synth, which the planned CI pipeline's `synth` job will run with cdk-nag ([CI/CD pipeline](docs/guides/maintaining.md#cicd-pipeline)). Until then, the CDK unit tests (step 5) are what build every stack on each push, from the test config rather than `env.example.json`.
-
-All nine gates must pass, step 7 once CI runs it. Do not use `--no-verify` unless you understand exactly why the gate fails and have a plan to fix it in the next commit.
+All nine gates must pass. Do not use `--no-verify` unless you understand exactly why the gate fails and have a plan to fix it in the next commit.
 
 ---
 
 ## Pre-push hook
 
-Install once per clone (see one-time setup above). The hook runs the verification gate, except the CDK synth (step 7), before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, like the docs-only rule planned for CI, and only checks the requirements spec (step 8) if the push changes it or an ADR. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook and the [verification gate](#verification-gate) together.
+Install once per clone (see one-time setup above). The hook runs the verification gate before any push is allowed, except when every file the push changes is under `docs/` or ends in `.md` — then it skips the gate, as CI does, and only checks the requirements spec (step 8) if the push changes it or an ADR. The hook is [`src/scripts/hooks/pre-push`](src/scripts/hooks/pre-push). When you change a check, update the hook and the [verification gate](#verification-gate) together.
 
 The installed hook is a copy: `.git/hooks/` isn't tracked, so it doesn't update when `src/scripts/hooks/pre-push` changes. After pulling a change to that file, run the `cp` command from one-time setup again. The hook checks this itself: when your installed copy differs from the file in the working tree, every push starts with a warning and the command to update it. On a branch that changes the hook, the warning is expected until you install the new version.
 
