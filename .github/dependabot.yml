@@ -1,0 +1,82 @@
+# Dependabot opens pull requests that move the pinned dependencies to newer
+# releases, one grouped PR per group below (see "Dependabot" in
+# docs/guides/maintaining.md).
+#
+# How often: every update below has its own `interval`; keep them the same.
+#   daily | weekly | monthly
+# To stop the update PRs, set `open-pull-requests-limit: 0` on each update.
+# Security alerts for vulnerable dependencies arrive either way.
+#
+# PR titles follow the repository's convention (pr-title.yml): `fix(deps)` for
+# packages the platform ships, so release-please puts them in the next release,
+# and `chore(deps-dev)` or `chore(deps)` for tooling and GitHub Actions.
+#
+# The Strands container's requirements.txt isn't here: it's generated inside
+# its base image, as the AgentCore Container Deployment runbook describes.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      npm-production:
+        dependency-type: production
+        patterns: ["*"]
+      npm-development:
+        dependency-type: development
+        patterns: ["*"]
+
+  # The packages each Lambda bundles: every folder with a requirements.txt
+  # (a test in src/scripts/tests checks none is missing)
+  - package-ecosystem: pip
+    directories:
+      - /src/services/agent-dispatcher
+      - /src/services/async-postprocessor
+      - /src/services/ingestion
+      - /src/services/oidc-authorizer
+      - /src/services/runtime-router
+      - /src/services/use-cases/research-assistant
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: fix
+      include: scope
+    groups:
+      lambda-packages:
+        patterns: ["*"]
+
+  # Development and test tools (requirements-dev.txt)
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      dev-tools:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]

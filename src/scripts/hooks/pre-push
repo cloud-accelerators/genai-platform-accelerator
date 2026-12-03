@@ -27,8 +27,9 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
 done
 if [ "$unknown" -eq 0 ] && ! printf '%s' "$changed" | grep -v -E '^$|^docs/|\.md$' >/dev/null; then
   echo "▶ No code changes in this push — skipping the verification gate."
-  # The spec's summary is written from its entries, so check it whenever the spec changes
-  if printf '%s' "$changed" | grep -qx 'docs/requirements.md'; then
+  # The spec's summary is written from its entries, and the spec and the ADRs may only
+  # mention requirements that have entries, so check it whenever either changes
+  if printf '%s' "$changed" | grep -qE '^docs/requirements\.md$|^docs/architecture/adr/'; then
     python3 src/scripts/requirements.py --check
   fi
   exit 0
@@ -56,6 +57,7 @@ python src/scripts/requirements.py --check
 bandit -r src/services/ -ll --quiet
 pip-audit -r requirements-dev.txt --skip-editable
 pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
+pip-audit $(printf -- '-r %s ' src/services/*/requirements.txt src/services/use-cases/*/requirements.txt)
 (cd src/infra && npm run security:audit)
 
 echo "✓ All gates passed."

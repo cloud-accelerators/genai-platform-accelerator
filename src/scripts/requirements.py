@@ -20,8 +20,9 @@ After editing an entry, write the summary again:
 
     python src/scripts/requirements.py --write
 
-Check that the summary matches the entries, and that each status agrees with
-its criteria (the verification gate runs this):
+Check that the summary matches the entries, that each status agrees with
+its criteria, and that every requirement ID the spec and the ADRs mention has
+an entry (the verification gate runs this):
 
     python src/scripts/requirements.py --check
 """
@@ -46,6 +47,8 @@ _META = re.compile(r"^(?:\*\*Priority:\*\* (\w+) · )?\*\*Status:\*\* ([\w ]+?) 
 _CRITERION = re.compile(r"^- \[([ x])\] (.*)$")
 CRITERIA_LABEL = "**Acceptance criteria:**"
 DESCRIPTION_LABEL = "**Description:** "
+_REFERENCE = re.compile(r"(?<![\w-])(N?FR)-(\d+)\b")
+_NEXT_FREE = re.compile(r"the next free number is FR-(\d+)")
 
 
 @dataclass
@@ -146,6 +149,26 @@ def problems(reqs: list[Requirement]) -> list[str]:
     return found
 
 
+def unknown_references(texts: dict[str, str], reqs: list[Requirement]) -> list[str]:
+    """IDs the texts mention that have no entry, and a next free number that's already taken.
+
+    `texts` maps a file's name to its text. The spec's next free number is the
+    one ID it may mention without an entry.
+    """
+    known = {r.id for r in reqs}
+    found: list[str] = []
+    for name, text in texts.items():
+        next_free = _NEXT_FREE.search(text)
+        if next_free:
+            taken = max((r.number for r in reqs if r.kind == "FR"), default=0)
+            if int(next_free[1]) <= taken:
+                found.append(f"{name}: the next free number is FR-{next_free[1]}, but FR-{taken} is taken")
+            text = text.replace(next_free[0], "")
+        unknown = sorted({f"{m[1]}-{m[2]}" for m in _REFERENCE.finditer(text)} - known)
+        found.extend(f"{name}: mentions {rid}, which has no entry" for rid in unknown)
+    return found
+
+
 SUMMARY_TABLES = (("FR", "Functional requirements"), ("NFR", "Non-functional requirements"))
 
 
@@ -196,6 +219,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.check:
             found = problems(reqs)
+            texts = {args.spec.name: text}
+            for adr in sorted((args.spec.parent / "architecture" / "adr").glob("*.md")):
+                texts[adr.name] = adr.read_text()
+            found += unknown_references(texts, reqs)
             if with_summary(text, reqs) != text:
                 found.append("the summary doesn't match the entries: run python src/scripts/requirements.py --write")
             for problem in found:

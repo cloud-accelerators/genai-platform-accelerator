@@ -2219,12 +2219,15 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 **Priority:** High · **Status:** Done · **Area:** ci
 
-**Description:** Must check dependencies and code for known vulnerabilities.
+**Description:** Must pin dependencies, keep them up to date, and check them and the code for known vulnerabilities.
 
 **Acceptance criteria:**
 
 - [x] `pip-audit`, `audit-ci` and `bandit` run in the gate
 - [x] Every accepted advisory is justified
+- [x] Every Python requirements file pins exact versions, and `pip-audit` checks each one in the gate
+- [x] GitHub Actions are pinned to commit SHAs
+- [x] Dependabot opens PRs that update the npm, pip and GitHub Actions dependencies
 
 **Why:** Most vulnerabilities arrive through dependencies.
 

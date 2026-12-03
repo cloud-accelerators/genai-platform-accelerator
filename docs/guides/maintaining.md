@@ -79,9 +79,26 @@ Leave FR blank for work that doesn't deliver or test a requirement, such as a pu
 - **cdk-nag suppressions:** a finding that's intentional is suppressed in code with `NagSuppressions`, next to the resource, with a written reason. The suppressions double as a record of the platform's deliberate security trade-offs
 - **Local and CI stay identical:** when `ci-cd.yml` lands, the verification gate and pre-push hook gain the same Semgrep, gitleaks and cdk-nag checks
 
-**Planned: Dependabot** (`.github/dependabot.yml`) checks the npm, pip and GitHub Actions dependencies and opens upgrade PRs. Upgrades to dependencies that ship are titled `fix(deps): …`, so release-please includes them in the next release; GitHub Actions upgrades are tooling and use `chore(deps): …`.
-
 Once the repository is public, GitHub's own code scanning (CodeQL) and secret scanning are switched on as an extra layer; they need a paid add-on on private repositories.
+
+### Dependabot
+
+Every dependency is pinned to an exact version, so nothing changes until a PR changes it. [Dependabot](https://docs.github.com/en/code-security/dependabot) opens those PRs, set up in `.github/dependabot.yml`: once a month, one grouped PR for each of these:
+
+| Group | Covers | PR title |
+|---|---|---|
+| `dev-tools` | `requirements-dev.txt`: the test, lint, type-check and audit tools | `chore(deps): …` |
+| `github-actions` | The actions the workflows use | `chore(deps): …` |
+| `lambda-packages` | Each Lambda's `requirements.txt` | `fix(deps): …` |
+| `npm-development` | The npm workspace's development dependencies | `chore(deps-dev): …` |
+| `npm-production` | The npm workspace's dependencies that ship: the CDK app's and the example UIs' | `fix(deps): …` |
+
+A `fix` title puts the update in the next release; a `chore` title is tooling, so it doesn't.
+
+- **How often:** change `interval` on every update in the file to `daily`, `weekly` or `monthly`. To stop the PRs, set `open-pull-requests-limit: 0` on each. Dependabot alerts for vulnerable dependencies (the repository's **Security** tab) arrive either way
+- **Before merging:** until CI runs on pull requests, check out the Dependabot branch and run the [verification gate](../../CONTRIBUTING.md#verification-gate) before merging it
+- **A new Lambda with a `requirements.txt`:** add its folder to the Lambdas' `pip` update's `directories`; a test in `src/scripts/tests/` fails until it's there
+- **Not covered:** the Strands container's `requirements.txt` and base image, which are generated and pinned together inside the image ([Updating packages and the base image](../runbooks/agentcore-container-deployment.md#updating-packages-and-the-base-image)). The gate's `pip-audit` and Dependabot alerts still check its packages
 
 ---
 

@@ -1,27 +1,31 @@
-# The Strands container's exact versions, so its tests and type check run against what it deploys
+# Exact versions, so every machine and CI run the same checks; Dependabot opens PRs to update them.
+# The Strands container's exact versions, so its tests and type check run against what it deploys.
+# Packages listed below without a version take theirs from it.
 -c src/services/runtimes/strands/requirements.txt
-pytest>=8.0.0
-pytest-mock>=3.12.0
-moto[dynamodb,s3,sqs,bedrock]>=5.0.0
-boto3>=1.34.0
+pytest==9.1.1
+pytest-mock==3.16.0
+moto[dynamodb,s3,sqs,bedrock]==5.2.3
+boto3
 # The release in the Lambdas' layer (POWERTOOLS_LAYER_VERSION in src/infra/lib/powertools-layer.ts)
 aws-lambda-powertools[all]==3.38.0
-PyJWT[crypto]>=2.8.0
-ruff>=0.9.0
+PyJWT[crypto]==2.15.1
+ruff==0.16.9
 # Type checking (src/scripts/type_check.py, settings in mypy.ini); the stubs give boto3 clients their types,
 # one extra for each AWS service the Lambdas and scripts call
-mypy>=1.13.0
-boto3-stubs[apigateway,apigatewaymanagementapi,appconfigdata,bedrock,bedrock-agent,bedrock-agent-runtime,bedrock-agentcore,bedrock-agentcore-control,bedrock-runtime,cloudformation,cloudwatch,cognito-idp,comprehend,dynamodb,ec2,ecr,lambda,logs,rekognition,resourcegroupstaggingapi,s3,s3vectors,secretsmanager,sns,sqs,ssm,stepfunctions,sts,textract]>=1.34.0
-bandit>=1.7.0
-pip-audit>=2.0.0
+mypy==2.4.1
+boto3-stubs[apigateway,apigatewaymanagementapi,appconfigdata,bedrock,bedrock-agent,bedrock-agent-runtime,bedrock-agentcore,bedrock-agentcore-control,bedrock-runtime,cloudformation,cloudwatch,cognito-idp,comprehend,dynamodb,ec2,ecr,lambda,logs,rekognition,resourcegroupstaggingapi,s3,s3vectors,secretsmanager,sns,sqs,ssm,stepfunctions,sts,textract]==1.44.10
+bandit==1.9.4
+pip-audit==2.10.1
 # Test user sign-in for the system tests (src/scripts/get_test_token.py)
-pycognito>=2024.5.1
-pyotp>=2.9.0
+pycognito==2024.5.1
+pyotp==2.10.0
+# Reading .github/dependabot.yml in src/scripts/tests
+PyYAML
 # WebSocket system test (src/scripts/websocket_check.py)
-websockets>=14.0
-strands-agents>=0.1.0
-strands-agents-tools>=0.1.0
-mcp>=1.0.0
-fastapi>=0.115.0
-uvicorn[standard]>=0.32.0
-httpx>=0.27.0
+websockets
+strands-agents
+strands-agents-tools==0.9.0
+mcp
+fastapi
+uvicorn[standard]
+httpx

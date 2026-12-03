@@ -231,7 +231,7 @@ Key values:
 3. Only create `src/services/my-lambda/requirements.txt` if the Lambda needs packages **beyond** what the layer and runtime already provide:
    - `aws-lambda-powertools` → provided by the Powertools Lambda layer — do NOT add
    - `boto3` / `botocore` → provided by the Lambda runtime — do NOT add
-   - Anything else (e.g. `pypdf`, `strands-agents`) → add to `requirements.txt` and enable CDK bundling (see below)
+   - Anything else (e.g. `pypdf`, `strands-agents`) → add to `requirements.txt` at an exact version (`==`), add the folder to the Lambdas' `pip` update in `.github/dependabot.yml`, and enable CDK bundling (see below)
 4. Add to relevant CDK stack in `src/infra/lib/stacks/` with `layers: [powertoolsLayer, sharedUtilsLayer(this)]` (`lib/shared-utils-layer.ts`)
    - If the Lambda has a `requirements.txt`, use `serviceCode` with bundling:
      ```typescript
