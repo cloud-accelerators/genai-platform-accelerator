@@ -129,6 +129,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 | Field | What to put |
 |---|---|
 | `alarmEmailAddress` | Where platform alerts go |
+| `allowedModelIds`, `bedrockModelId`, `fallbackModelId`, `judgeFallbackModelId`, `judgeModelId` | *(outside the EU only)* The example's models are `eu.*` inference profiles, which work only in EU Regions. Change each `eu.` prefix to your geography's, such as `us.` or `apac.`, or to `global.` ([models outside the EU](docs/configuration.md#models-outside-the-eu)) |
 | `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
 | `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
 | `deploymentType` | Change `"prod"` to `"dev"` for a dev account ([route A](#route-a-everything-in-a-dev-account)). Anything else keeps `"prod"`, with its stricter rules, including a test environment that mirrors production. The environment's name doesn't matter ([infrastructure](docs/configuration.md#infrastructure)) |
