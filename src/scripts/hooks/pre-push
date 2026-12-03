@@ -37,6 +37,13 @@ fi
 
 echo "▶ Running pre-push verification gate..."
 
+for tool in gitleaks semgrep; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "✗ $tool isn't installed: see one-time setup in CONTRIBUTING.md (brew install gitleaks semgrep on macOS)." >&2
+    exit 1
+  fi
+done
+
 # Use the project virtualenv if one exists (avoids PEP 668 "externally
 # managed environment" pip errors on Homebrew/system Python).
 if [ -f ".venv/bin/activate" ]; then
@@ -51,6 +58,7 @@ python src/scripts/type_check.py
 (cd src/services && pytest . -q --tb=short)
 pytest src/scripts/tests -q --tb=short -p no:cacheprovider
 (cd src/infra && npm test --silent)
+(cd src/infra && npm run synth:ci --silent)
 (cd src/frontend/hitl-review && npm test --silent && npm run build --silent)
 (cd src/frontend/use-case-chat && npm test --silent && npm run build --silent)
 python src/scripts/requirements.py --check
@@ -59,5 +67,7 @@ pip-audit -r requirements-dev.txt --skip-editable
 pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
 pip-audit $(printf -- '-r %s ' src/services/*/requirements.txt src/services/use-cases/*/requirements.txt)
 (cd src/infra && npm run security:audit)
+gitleaks git --no-banner --redact --log-opts="origin/main..HEAD" .
+semgrep scan --metrics=off --error --quiet --config p/python --config p/typescript --config p/react
 
 echo "✓ All gates passed."

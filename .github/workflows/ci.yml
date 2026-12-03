@@ -1,0 +1,161 @@
+# Runs the verification gate (CONTRIBUTING.md) on every pull request, on
+# GitHub's runners, so a change can't be merged without it. One job, and each
+# step runs only when the PR changes what it checks, to keep Actions minutes
+# down: a docs-only PR finishes in seconds. See "CI/CD pipeline" in
+# docs/guides/maintaining.md.
+#
+# Turn it on or off with the repository variable CI_ENABLED (Settings →
+# Secrets and variables → Actions → Variables): "true" runs it, anything else
+# skips it. pull_request, never pull_request_target: it runs the PR's code,
+# so it gets a read-only token and no secrets.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: gate
+    if: vars.CI_ENABLED == 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      SEMGREP_VERSION: 1.187.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # What the PR changes decides which steps run. A file outside the areas
+      # below (the workflow, the hook, root config) runs everything.
+      - name: Work out what changed
+        id: changed
+        run: |
+          git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
+          cat "$RUNNER_TEMP/changed.txt"
+          has() { grep -qE "$1" "$RUNNER_TEMP/changed.txt"; }
+          code=$(grep -vE '^docs/|\.md$' "$RUNNER_TEMP/changed.txt" || true)
+          other=$(printf '%s\n' "$code" | grep -vE '^$|^src/(services|scripts|infra|frontend)/|^requirements-dev\.txt$|^package(-lock)?\.json$' || true)
+          all=false; [ -n "$other" ] && all=true
+          {
+            echo "code=$([ -n "$code" ] && echo true || echo false)"
+            echo "python=$($all || has '^src/(services|scripts)/|^requirements-dev\.txt$' && echo true || echo false)"
+            echo "infra=$($all || has '^src/(infra|services)/|^package(-lock)?\.json$' && echo true || echo false)"
+            echo "frontend=$($all || has '^src/frontend/|^package(-lock)?\.json$' && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Spec check — the summary, statuses and IDs
+        run: python3 src/scripts/requirements.py --check
+
+      - name: Spec check — closed requirement issues update the spec
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          python3 src/scripts/pr_spec_check.py --body-file "$RUNNER_TEMP/body.md" --changed-files "$RUNNER_TEMP/changed.txt"
+
+      # Secrets committed by mistake, in this PR's commits only
+      - name: gitleaks
+        if: steps.changed.outputs.code == 'true'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="$BASE_SHA..$HEAD_SHA" .
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.changed.outputs.code == 'true'
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: requirements-dev.txt
+
+      # Static analysis, reporting only findings this PR adds
+      - name: Semgrep
+        if: steps.changed.outputs.code == 'true'
+        run: |
+          uvx "semgrep@${SEMGREP_VERSION}" scan --metrics=off --error --quiet \
+            --config p/python --config p/typescript --config p/react \
+            --baseline-commit "$BASE_SHA"
+
+      - name: Install Python dev dependencies
+        if: steps.changed.outputs.python == 'true'
+        run: |
+          uv venv
+          uv pip install -r requirements-dev.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.changed.outputs.python == 'true'
+        with:
+          path: .mypy_cache
+          key: mypy-${{ hashFiles('requirements-dev.txt', 'mypy.ini') }}-${{ github.sha }}
+          restore-keys: mypy-${{ hashFiles('requirements-dev.txt', 'mypy.ini') }}-
+
+      - name: Python — lint, types, tests and audits
+        if: steps.changed.outputs.python == 'true'
+        run: |
+          ruff check src/
+          python src/scripts/type_check.py
+          (cd src/services && pytest . -q --tb=short)
+          pytest src/scripts/tests -q --tb=short -p no:cacheprovider
+          bandit -r src/services/ -ll --quiet
+          pip-audit -r requirements-dev.txt --skip-editable
+          pip-audit -r src/services/runtimes/strands/requirements.txt --no-deps --disable-pip
+          # shellcheck disable=SC2046 # one -r per Lambda requirements file, split on purpose
+          pip-audit $(printf -- '-r %s ' src/services/*/requirements.txt src/services/use-cases/*/requirements.txt)
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changed.outputs.infra == 'true' || steps.changed.outputs.frontend == 'true'
+        with:
+          node-version: "22"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: node-modules
+        if: steps.changed.outputs.infra == 'true' || steps.changed.outputs.frontend == 'true'
+        with:
+          path: |
+            node_modules
+            src/*/node_modules
+            src/frontend/*/node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install npm packages
+        if: (steps.changed.outputs.infra == 'true' || steps.changed.outputs.frontend == 'true') && steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: npm audit
+        if: steps.changed.outputs.infra == 'true' || steps.changed.outputs.frontend == 'true'
+        run: (cd src/infra && npm run security:audit)
+
+      - name: CDK — types, lint, tests and synth
+        if: steps.changed.outputs.infra == 'true'
+        run: |
+          cd src/infra
+          npx tsc --noEmit
+          npm run lint
+          npm test
+          npm run synth:ci
+
+      - name: Frontends — tests and builds
+        if: steps.changed.outputs.frontend == 'true'
+        run: |
+          (cd src/frontend/hitl-review && npm test && npm run build)
+          (cd src/frontend/use-case-chat && npm test && npm run build)
