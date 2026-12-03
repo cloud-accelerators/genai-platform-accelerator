@@ -10,6 +10,8 @@ import { createTestApp } from './fixtures/stack-builder';
 function build(): Template {
   const app = createTestApp();
   const security = new cdk.Stack(app, 'Security');
+  // A template must have a resource, or synth warns; the stack only holds the user pool's stand-in
+  new cdk.CfnWaitConditionHandle(security, 'Placeholder');
   const stack = new AcceleratorExampleFrontendsStack(app, 'TestExampleFrontends', {
     config: mockConfig,
     tags: { Environment: 'test' },

@@ -4,7 +4,7 @@
 -c src/services/runtimes/strands/requirements.txt
 pytest==9.1.1
 pytest-mock==3.16.0
-moto[dynamodb,s3,sqs,bedrock]==5.2.3
+moto[dynamodb,s3,sqs]==5.2.3
 boto3
 # The release in the Lambdas' layer (POWERTOOLS_LAYER_VERSION in src/infra/lib/powertools-layer.ts)
 aws-lambda-powertools[all]==3.38.0
