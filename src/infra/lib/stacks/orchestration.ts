@@ -1436,7 +1436,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       parameters: {
         Bucket: fo.feedbackBucket.bucketName,
         Key: sfn.JsonPath.format("corrections/{}.json", sfn.JsonPath.stringAt("$.hitlRecord.reviewId")),
-        Body: sfn.JsonPath.jsonToString(sfn.JsonPath.objectAt("$.reviewDecision.correction")),
+        // The object itself: Step Functions writes it as JSON. A string (States.JsonToString)
+        // would be written JSON-encoded again, in quotes, and the feedback loop couldn't read it
+        Body: sfn.JsonPath.objectAt("$.reviewDecision.correction"),
         ContentType: "application/json",
       },
       iamResources: [fo.feedbackBucket.arnForObjects("corrections/*")],

@@ -814,6 +814,8 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(outcome[0].Next).toBe('SaveCorrection');
       expect(outcome[1].Next).toBe('NotifyUserApproved');
       expect(states.SaveCorrection.Resource).toContain('aws-sdk:s3:putObject');
+      // The object, which Step Functions writes as JSON; a string would be encoded twice
+      expect(states.SaveCorrection.Parameters['Body.$']).toBe('$.reviewDecision.correction');
       expect(states.SaveCorrection.Next).toBe('NotifyUserApproved');
       expect(states.SaveCorrection.Retry[0].ErrorEquals).toEqual(['States.ALL']);
       expect(states.SaveCorrection.Catch[0].Next).toBe('NotifyUserApprovedCorrectionNotSaved');
