@@ -520,6 +520,18 @@ The routers' ARNs, models and fallbacks are written by name to the SSM parameter
 
 > **Model lifecycle:** these defaults were current on 30-09-2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
 
+### Models outside the EU
+
+The default models are `eu.*` cross-Region inference profiles, which route only between EU Regions, so they work only in a deployment in an EU Region. In any other Region, change the `eu.` prefix of `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId`, every entry in `allowedModelIds` and the models in any `promptRouters`:
+
+| Prefix | Routes between |
+|---|---|
+| `apac.` | Asia Pacific Regions |
+| `global.` | Commercial Regions worldwide |
+| `us.` | US Regions |
+
+Not every model has a profile for every geography: check the [supported Regions and models for inference profiles](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html) before you deploy. `embeddingModelId` is called in your Region without a profile, so it keeps its value. Synth doesn't check the prefix against the Region, so a mismatch shows up as failed questions.
+
 ---
 
 ## Network mode
