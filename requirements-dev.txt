@@ -2,23 +2,23 @@
 # The Strands container's exact versions, so its tests and type check run against what it deploys.
 # Packages listed below without a version take theirs from it.
 -c src/services/runtimes/strands/requirements.txt
-pytest==9.1.1
-pytest-mock==3.16.0
-moto[dynamodb,s3,sqs,bedrock]==5.2.3
+pytest==9.2.0
+pytest-mock==3.17.0
+moto[dynamodb,s3,sqs,bedrock]==5.2.6
 boto3
 # The release in the Lambdas' layer (POWERTOOLS_LAYER_VERSION in src/infra/lib/powertools-layer.ts)
-aws-lambda-powertools[all]==3.38.0
+aws-lambda-powertools[all]==3.41.0
 PyJWT[crypto]==2.15.1
-ruff==0.16.9
+ruff==0.17.6
 # Type checking (src/scripts/type_check.py, settings in mypy.ini); the stubs give boto3 clients their types,
 # one extra for each AWS service the Lambdas and scripts call
 mypy==2.4.1
-boto3-stubs[apigateway,apigatewaymanagementapi,appconfigdata,bedrock,bedrock-agent,bedrock-agent-runtime,bedrock-agentcore,bedrock-agentcore-control,bedrock-runtime,cloudformation,cloudwatch,cognito-idp,comprehend,dynamodb,ec2,ecr,lambda,logs,rekognition,resourcegroupstaggingapi,s3,s3vectors,secretsmanager,sns,sqs,ssm,stepfunctions,sts,textract]==1.44.10
+boto3-stubs[apigateway,apigatewaymanagementapi,appconfigdata,bedrock,bedrock-agent,bedrock-agent-runtime,bedrock-agentcore,bedrock-agentcore-control,bedrock-runtime,cloudformation,cloudwatch,cognito-idp,comprehend,dynamodb,ec2,ecr,lambda,logs,rekognition,resourcegroupstaggingapi,s3,s3vectors,secretsmanager,sns,sqs,ssm,stepfunctions,sts,textract]==1.44.15
 bandit==1.9.4
 pip-audit==2.10.1
 # Test user sign-in for the system tests (src/scripts/get_test_token.py)
 pycognito==2024.5.1
-pyotp==2.10.0
+pyotp==2.12.2
 # Reading .github/dependabot.yml in src/scripts/tests
 PyYAML
 # WebSocket system test (src/scripts/websocket_check.py)
