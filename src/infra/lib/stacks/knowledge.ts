@@ -178,7 +178,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     fo.feedbackBucket.grantRead(feedbackLoopFn);
     fo.knowledgeBucket.grantReadWrite(feedbackLoopFn);
     fo.metricsTable.grantReadWriteData(feedbackLoopFn);
-    fo.hitlTable.grantWriteData(feedbackLoopFn);              // marks the review RESOLVED
+    fo.hitlTable.grantReadWriteData(feedbackLoopFn);          // checks the review is approved, marks it RESOLVED
     fo.useCaseRegistryTable.grantReadData(feedbackLoopFn);    // resolves the use case's index
     if (fo.s3VectorBucketArn) {
       feedbackLoopFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));

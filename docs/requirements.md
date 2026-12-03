@@ -476,6 +476,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] A reviewer approves, optionally with a correction, or rejects
 - [x] A reviewer can add an approved answer to the use case's knowledge. It's off by default
 - [x] Only a redacted, general version of the question is indexed with it, never the user's own. The question is refused if personal details are found in it, and the answer if high-risk ones are
+- [x] An answer is added only once its approval has gone through. A decision that fails, or is later changed, adds nothing
 - [ ] **(Low)** A correction to a pipeline's answer is saved where one of its steps will find it
 
 **Why:** Some answers need a person to vouch for them, and each correction improves the next answer to the same question ([ADR-011]).

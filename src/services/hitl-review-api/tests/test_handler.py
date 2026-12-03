@@ -102,10 +102,11 @@ def test_approve_without_corrected_answer_approves_the_draft():
         result = handler.handler(_event("PUT", review_id="rev-001", body={"action": "approve", "knowledgeQuestion": GENERAL}), _ctx())
 
     assert result["statusCode"] == 200
-    correction = json.loads(mock_s3.return_value.put_object.call_args.kwargs["Body"])
-    assert correction["correctedAnswer"] == "Employees get 25 days."
     output = json.loads(mock_sfn.return_value.send_task_success.call_args.kwargs["output"])
     assert output["correctedAnswer"] == "Employees get 25 days."
+    assert output["correction"]["correctedAnswer"] == "Employees get 25 days."
+    # The workflow saves it, not this Lambda
+    mock_s3.return_value.put_object.assert_not_called()
     # The review records the draft as the approved answer
     saved = [c.kwargs for c in table.update_item.call_args_list
              if c.kwargs.get("UpdateExpression") == "SET correctedAnswer = :answer"]
@@ -127,10 +128,10 @@ def test_approve_with_corrected_answer_uses_it():
         )
 
     assert result["statusCode"] == 200
-    correction = json.loads(mock_s3.return_value.put_object.call_args.kwargs["Body"])
-    assert correction["correctedAnswer"] == "Employees get 28 days."
     output = json.loads(mock_sfn.return_value.send_task_success.call_args.kwargs["output"])
     assert output["correctedAnswer"] == "Employees get 28 days."
+    assert output["correction"]["correctedAnswer"] == "Employees get 28 days."
+    mock_s3.return_value.put_object.assert_not_called()
 
 def test_approve_with_no_answer_at_all_is_refused_and_released():
     import handler
@@ -157,7 +158,7 @@ def test_submit_reject_without_corrected_answer_succeeds():
     assert result["statusCode"] == 200
     assert json.loads(result["body"])["status"] == "REJECTED"
 
-def test_submit_approve_writes_to_s3():
+def test_approving_a_review_with_no_workflow_saves_the_correction_itself():
     import handler
     table = MagicMock()
     table.update_item.return_value = {}
@@ -177,28 +178,77 @@ def test_submit_approve_writes_to_s3():
     call_kwargs = mock_s3_client.put_object.call_args.kwargs
     assert "corrections/rev-001.json" in call_kwargs.get("Key", "")
 
-def test_failed_approval_puts_review_back_to_pending():
+def _approve_failing(sfn_error: str | None = None, s3_error: bool = False, release_fails: bool = False,
+                     item: dict | None = None):
+    """Approve and add to the knowledge base, with the workflow or S3 failing."""
     import handler
     table = MagicMock()
-    table.update_item.return_value = {}
-    table.get_item.return_value = {"Item": {**SAMPLE_ITEM, "taskToken": "token-1"}}
+    # The claim, then putting the review back (the answer needs no second update)
+    table.update_item.side_effect = [{}] + (
+        [RuntimeError("DynamoDB unavailable")] if release_fails else [{}])
+    table.get_item.return_value = {"Item": item or {**SAMPLE_ITEM, "taskToken": "token-1"}}
     with patch("handler.get_dynamodb_resource") as mock_db, \
          patch("handler.get_s3_client") as mock_s3, \
-         patch("handler.get_sfn_client") as mock_sfn:
+         patch("handler.get_sfn_client") as mock_sfn, \
+         patch.object(handler.metrics, "add_metric") as metric:
         mock_db.return_value.Table.return_value = table
-        mock_s3.return_value.put_object.side_effect = ClientError(
-            {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "PutObject")
+        if sfn_error:
+            mock_sfn.return_value.send_task_success.side_effect = ClientError(
+                {"Error": {"Code": sfn_error, "Message": "failed"}}, "SendTaskSuccess")
+        if s3_error:
+            mock_s3.return_value.put_object.side_effect = ClientError(
+                {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "PutObject")
         result = handler.handler(
             _event("PUT", review_id="rev-001",
-                   body={"action": "approve", "correctedAnswer": "Employees get 25 days.",
+                   body={"action": "approve", "correctedAnswer": "Employees get 26 days.",
                          "knowledgeQuestion": GENERAL}),
             _ctx(),
         )
+    return result, table, mock_s3.return_value, mock_sfn.return_value, metric
+
+
+def _released(table: MagicMock) -> bool:
+    last = table.update_item.call_args_list[-1].kwargs
+    return last["ExpressionAttributeValues"].get(":pending") == "PENDING" and "REMOVE" in last["UpdateExpression"]
+
+
+@pytest.mark.parametrize("code", ["ServiceUnavailable", "InvalidToken", "ThrottlingException"])
+def test_an_approval_the_workflow_doesnt_get_adds_nothing_to_the_knowledge_base(code):
+    # The bug in #515: the correction was saved before the workflow was resumed
+    result, table, s3, _, _ = _approve_failing(sfn_error=code)
     assert result["statusCode"] == 500
-    rollback = table.update_item.call_args_list[-1].kwargs
-    assert rollback["ExpressionAttributeValues"][":pending"] == "PENDING"
-    assert "REMOVE" in rollback["UpdateExpression"]
-    mock_sfn.return_value.send_task_success.assert_not_called()
+    assert "nothing was applied" in json.loads(result["body"])["error"]
+    assert _released(table)
+    s3.put_object.assert_not_called()
+
+
+def test_after_the_review_window_a_correction_that_cant_be_saved_puts_the_review_back():
+    result, table, s3, _, _ = _approve_failing(sfn_error="TaskTimedOut", s3_error=True)
+    assert result["statusCode"] == 500
+    s3.put_object.assert_called_once()
+    assert _released(table)
+
+
+def test_a_review_with_no_workflow_whose_correction_cant_be_saved_is_put_back():
+    result, table, _, sfn, _ = _approve_failing(s3_error=True, item=SAMPLE_ITEM)
+    assert result["statusCode"] == 500
+    sfn.send_task_success.assert_not_called()
+    assert _released(table)
+
+
+def test_a_review_that_cant_be_put_back_says_so_and_adds_nothing():
+    result, _, s3, _, metric = _approve_failing(sfn_error="ServiceUnavailable", release_fails=True)
+    assert result["statusCode"] == 500
+    assert "could not be completed or put back" in json.loads(result["body"])["error"]
+    s3.put_object.assert_not_called()
+    assert "HITLReleaseFailed" in [c.args[0] for c in metric.call_args_list]
+
+
+def test_approving_without_adding_sends_no_correction_to_the_workflow():
+    result, _, s3, sfn = _decide_with({"action": "approve"}, {**SAMPLE_ITEM, "taskToken": "token-1"})
+    assert result["statusCode"] == 200
+    assert "correction" not in json.loads(sfn.send_task_success.call_args.kwargs["output"])
+    s3.put_object.assert_not_called()
 
 
 def test_submit_returns_409_for_already_processed():
@@ -257,11 +307,11 @@ def test_approving_without_a_general_question_adds_nothing_but_still_answers_the
 
 
 def test_only_what_indexing_needs_is_saved_never_the_askers_question_or_the_notes():
-    _, table, s3, _ = _decide_with({"action": "approve", "knowledgeQuestion": f"  {GENERAL} ",
-                                    "reviewerNotes": "Anna asked twice"})
-    saved = s3.put_object.call_args.kwargs["Body"]
-    assert "Anna" not in saved
-    assert json.loads(saved) == {"reviewId": "rev-001", "useCaseId": "hr-assistant", "knowledgeQuestion": GENERAL,
+    _, table, _, sfn = _decide_with({"action": "approve", "knowledgeQuestion": f"  {GENERAL} ",
+                                     "reviewerNotes": "Anna asked twice"})
+    saved = json.loads(sfn.send_task_success.call_args.kwargs["output"])["correction"]
+    assert "Anna" not in json.dumps(saved)
+    assert saved == {"reviewId": "rev-001", "useCaseId": "hr-assistant", "knowledgeQuestion": GENERAL,
                                  "correctedAnswer": "Employees get 25 days.", "sources": []}
     assert table.update_item.call_args_list[0].kwargs["ExpressionAttributeValues"][":question"] == GENERAL
 
@@ -380,7 +430,7 @@ def test_decision_resumes_the_workflow_with_its_task_token():
     result, _, s3, sfn = _approve({**SAMPLE_ITEM, "createdAt": _just_now(), "taskToken": "token-1"})
 
     assert result["statusCode"] == 200
-    s3.put_object.assert_called_once()
+    s3.put_object.assert_not_called()           # the workflow saves it once resumed
     assert sfn.send_task_success.call_args.kwargs["taskToken"] == "token-1"
     assert json.loads(sfn.send_task_success.call_args.kwargs["output"])["action"] == "approved"
 

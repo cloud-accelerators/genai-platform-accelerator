@@ -16,6 +16,12 @@ An approved answer is added to the knowledge base only if the reviewer gives a
 general version of the question (knowledgeQuestion). Other users can be shown
 both, so neither the question nor the answer may hold the personal data below.
 The asker's own question is never added.
+
+The answer is saved for the feedback loop only once the approval has gone
+through, so a decision that fails and is tried again never adds one. While the
+review's workflow is waiting, the decision carries the correction and the
+workflow saves it (SaveCorrection). After the review window, or for a review
+with no workflow, this Lambda saves it once the decision is recorded.
 """
 
 import json
@@ -99,8 +105,28 @@ def _age_seconds(item: dict) -> float:
         return float("inf")
 
 
-def _release(table, review_id: str, claimed_status: str) -> None:
-    """Put a claimed review back to PENDING so the decision can be made again."""
+def _release(table, review_id: str, claimed_status: str) -> bool:
+    """Put a claimed review back to PENDING so the decision can be made again.
+
+    Returns False if it couldn't: the review then stays claimed, with nothing
+    sent to its workflow and no answer saved for the knowledge base.
+    """
+    try:
+        _put_back(table, review_id, claimed_status)
+        return True
+    except Exception:
+        logger.exception("hitl_review_not_released", extra=dict(review_id=review_id))
+        metrics.add_metric("HITLReleaseFailed", MetricUnit.Count, 1)
+        return False
+
+
+def _not_released() -> dict:
+    return error("The review could not be completed or put back, so no one can decide it now. Nothing was "
+                 "sent to the user or added to the knowledge base. An administrator can put it back to PENDING.",
+                 500)
+
+
+def _put_back(table, review_id: str, claimed_status: str) -> None:
     table.update_item(
         Key={"reviewId": review_id},
         UpdateExpression=(
@@ -111,6 +137,22 @@ def _release(table, review_id: str, claimed_status: str) -> None:
         ExpressionAttributeValues={":pending": "PENDING", ":now": datetime.now(UTC).isoformat()},
         ConditionExpression=Attr("status").eq(claimed_status),
     )
+
+
+@tracer.capture_method(capture_response=False)
+def _save_correction(correction: dict) -> None:
+    """Save an approved answer for the feedback loop, when no workflow will save it.
+
+    Only once the decision is recorded and nothing can resume: if this fails the
+    review is put back, and deciding again writes the same file.
+    """
+    get_s3_client().put_object(
+        Bucket=os.environ["FEEDBACK_BUCKET"],
+        Key=f"corrections/{correction['reviewId']}.json",
+        Body=json.dumps(correction),
+        ContentType="application/json",
+    )
+    logger.info("correction_written_to_s3", extra=dict(review_id=correction["reviewId"]))
 
 
 @tracer.capture_method
@@ -222,8 +264,9 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
 
     # The conditional update above claims the review, so two reviewers can't both
     # decide it. If anything after it fails, put the review back to PENDING so the
-    # decision can be retried, rather than leaving it APPROVED with no correction
-    # and the workflow waiting for a task token that never comes.
+    # decision can be retried, rather than leaving it APPROVED with the workflow
+    # waiting for a task token that never comes. Nothing is saved for the
+    # knowledge base until the decision has gone through.
     try:
         item = table.get_item(Key={"reviewId": review_id}).get("Item", {})
 
@@ -234,15 +277,18 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
         # without one), so the decision is recorded without resuming anything.
         if not item.get("taskToken") and _age_seconds(item) < _TOKEN_WAIT_SECONDS:
             logger.warning("hitl_review_not_ready", extra=dict(review_id=review_id))
-            _release(table, review_id, new_status)
+            if not _release(table, review_id, new_status):
+                return _not_released()
             return error("This review isn't ready for a decision yet. Try again in a few seconds.", 409)
 
         # Approving without a corrected answer approves the draft as it is
         approved_answer = ""
+        correction: dict | None = None
         if action == "approve":
             approved_answer = (body.get("correctedAnswer") or "").strip() or item.get("draftAnswer", "")
             if not approved_answer:
-                _release(table, review_id, new_status)
+                if not _release(table, review_id, new_status):
+                    return _not_released()
                 return error("The draft answer is empty, so enter a corrected answer to approve.", 400)
             if approved_answer != body.get("correctedAnswer"):
                 table.update_item(Key={"reviewId": review_id},
@@ -257,13 +303,6 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
                     "correctedAnswer":   approved_answer,
                     "sources":           item.get("sources", []),
                 }
-                get_s3_client().put_object(
-                    Bucket=os.environ["FEEDBACK_BUCKET"],
-                    Key=f"corrections/{review_id}.json",
-                    Body=json.dumps(correction),
-                    ContentType="application/json",
-                )
-                logger.info("correction_written_to_s3", extra=dict(review_id=review_id))
             metrics.add_metric("HITLApprovals", MetricUnit.Count, 1)
         else:
             metrics.add_metric("HITLRejections", MetricUnit.Count, 1)
@@ -280,6 +319,8 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
                         "correctedAnswer": approved_answer,
                         "sources":         item.get("sources", []),
                         "reviewerNotes":   body.get("reviewerNotes", ""),
+                        # The workflow saves it once it has the decision
+                        **({"correction": correction} if correction else {}),
                     }),
                 )
                 logger.info("sfn_task_token_sent",
@@ -290,6 +331,8 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
                 # The review window passed, so the workflow ended and the user
                 # won't be told. The decision and any correction still stand.
                 logger.warning("hitl_review_window_expired", extra=dict(review_id=review_id))
+                if correction:
+                    _save_correction(correction)
                 metrics.add_metric("HITLDecidedAfterTimeout", MetricUnit.Count, 1)
                 _show_in_conversation(item, conversation_status, approved_answer, notes)
                 return success({"reviewId": review_id, "status": new_status,
@@ -299,10 +342,13 @@ def submit_correction(table, review_id: str, body: dict, reviewer_id: str) -> di
             logger.warning("no_task_token_found",
                            extra=dict(review_id=review_id,
                                       hint="HITL SFN may not have been started for this item"))
+            if correction:
+                _save_correction(correction)
 
     except Exception:
         logger.exception("hitl_review_not_applied", extra=dict(review_id=review_id, action=action))
-        _release(table, review_id, new_status)
+        if not _release(table, review_id, new_status):
+            return _not_released()
         return error("The review could not be completed and nothing was applied. Try again.", 500)
 
     _show_in_conversation(item, conversation_status, approved_answer, notes)

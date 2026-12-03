@@ -210,7 +210,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       },
       statistic: "Sum", period: cdk.Duration.minutes(5),
     }), 1, "A human review's workflow failed: no reviewer decided in time (ReviewTimeout), the expert couldn't be " +
-      "notified (ReviewFailed), or the review couldn't be saved or its user emailed. The execution's error says " +
+      "notified (ReviewFailed), an approved answer couldn't be saved for the knowledge base (CorrectionNotSaved), or the " +
+      "review couldn't be saved or its user emailed. The execution's error says " +
       "which; see docs/runbooks/hitl-queue-management.md (A review workflow failed)");
 
     // A message stays in a dead-letter queue until someone redrives or deletes

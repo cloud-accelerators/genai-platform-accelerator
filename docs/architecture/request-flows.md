@@ -250,12 +250,13 @@ sequenceDiagram
     Expert->>HRU: Submit decision (approve with the final answer, or reject)
     HRU->>HAPI: PUT /hitl/{reviewId} {action, correctedAnswer?, reviewerNotes?, knowledgeQuestion?}
     Note over HAPI: With knowledgeQuestion, checks the question and answer for personal details first. Only then is the answer added to the knowledge base
-    HAPI->>SFN: SendTaskSuccess(taskToken, {action, correctedAnswer, reviewerNotes})
+    HAPI->>SFN: SendTaskSuccess(taskToken, {action, correctedAnswer, reviewerNotes, correction?})
     HAPI->>CONV: replace the escalation message: the approved answer, or "couldn't confirm", with the notes
     User->>CONV: sees the decision when the chat app reads the conversation (GET /sessions/{sessionId})
 
     Note over SFN: ▶ Resumed
 
+    SFN->>SFN: SaveCorrection — with knowledgeQuestion only: writes corrections/{reviewId}.json for the feedback loop
     SFN->>HN: NotifyUser (outcome)
     HN->>User: Email — approved response or corrected answer (subscribed users only)
 
@@ -263,3 +264,5 @@ sequenceDiagram
 ```
 
 **Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). There is no heartbeat timeout: nothing sends heartbeats while a reviewer decides, so one would end every review early (an earlier 2-hour heartbeat did, until 03-11-2026). If the expert can't be notified, it transitions to `HitlReviewFailed` instead. Either way, the `<appName>-hitl-workflow-failed` alarm emails.
+
+**Adding an answer to the knowledge base:** the answer is saved for the feedback loop only once the approval has gone through, so a decision that fails and is tried again never adds one. While the workflow waits, the decision carries it and `SaveCorrection` writes it; Step Functions retries the write, and if it still fails, the user is told and the run ends in `CorrectionNotSaved`. After the review window, `hitl-review-api` writes it once the decision is recorded. The feedback loop then adds it only if the review is still approved with the same question and answer.

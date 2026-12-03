@@ -313,6 +313,8 @@ The error names the types found, never the text. Matches that Comprehend scores 
 
 Only the general question, the approved answer, its sources and the review and use case IDs are saved. The user's own question stays on the review.
 
+The answer is saved, and then added, only once the approval has gone through. If a decision fails, the response is `500`, nothing is added, and the review goes back to waiting so it can be decided again. The answer is also added only while its review still approves it with the same question and answer.
+
 ### How an added answer is used
 
 Here, the **knowledge base** is whatever the use case searches: S3 Vectors, OpenSearch Serverless or an Amazon Bedrock Knowledge Base. An added answer, called a **reviewed answer**, is saved with its general question. It can help answer later questions from anyone who may ask the use case, including questions its documents don't cover. It doesn't change the documents or train the model.

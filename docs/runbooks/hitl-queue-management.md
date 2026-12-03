@@ -108,6 +108,24 @@ For expired reviews where the user still needs an answer: decide the review so t
 
 ---
 
+## A decision couldn't be put back
+
+When a decision fails, the review goes back to `PENDING` so it can be decided again. If that fails too, the reviewer gets `500` saying no one can decide it now, `<appName>-hitl-review-api` logs `hitl_review_not_released`, and `HITLReleaseFailed` counts it. Nothing was sent to the review's workflow or added to the knowledge base, but the review shows as `APPROVED` or `REJECTED` and has left the queue. Put it back, with the review's ID from the log entry:
+
+```bash
+REVIEW_ID=rev-001
+aws dynamodb update-item --table-name ${APP}-hitl-queue \
+  --key "{\"reviewId\": {\"S\": \"${REVIEW_ID}\"}}" \
+  --update-expression "SET #s = :pending REMOVE reviewedBy, reviewedAt, reviewerNotes, correctedAnswer, knowledgeQuestion" \
+  --condition-expression "#s IN (:approved, :rejected)" \
+  --expression-attribute-names '{"#s": "status"}' \
+  --expression-attribute-values '{":pending": {"S": "PENDING"}, ":approved": {"S": "APPROVED"}, ":rejected": {"S": "REJECTED"}}'
+```
+
+**Expect:** no output. The review is back in the queue and can be decided as usual, while its workflow is still waiting or after the window.
+
+---
+
 ## A review workflow failed
 
 The `<appName>-hitl-workflow-failed` alarm emails when a review's workflow ends without a decision. List the latest failed runs with their error:
@@ -125,6 +143,7 @@ done
 |---|---|---|
 | Another error, from `NotifyUserApproved` or `NotifyUserRejected` | The review was decided, but the user couldn't be emailed | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The decision stands and shows in the user's conversation |
 | Another error, from `WriteHitlRecord` | The review couldn't be saved, so nobody can review it | Find the error in `/aws/lambda/${APP}-quality-exception`. The user's conversation shows the answer as in review |
+| `CorrectionNotSaved` | The review was approved and its user told, but the `SaveCorrection` step couldn't write the answer the reviewer added to the knowledge base, after retries | Find the error in the execution's `SaveCorrection` step. The answer wasn't added. Once the cause is fixed, write the file the step would have written, from the execution's input to `SaveCorrection` (`reviewDecision.correction`), to `corrections/{reviewId}.json` in the feedback bucket ([the flow](feedback-loop-failures.md)) |
 | `ReviewFailed` | The review was saved, but the expert couldn't be notified, or its task token couldn't be saved | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The review is still in the queue and can be decided, as after a timeout: the user isn't emailed. [Resend the notification](#resending-a-missed-notification) only once the cause is fixed |
 | `ReviewTimeout` | No reviewer decided within `hitlTimeoutHours` | See [What happens at the 24-hour timeout](#what-happens-at-the-24-hour-timeout) |
 

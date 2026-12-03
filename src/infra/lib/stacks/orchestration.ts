@@ -1372,7 +1372,11 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     //   WriteHitlRecord  (quality-exception Lambda — writes DDB, returns reviewId)
     //     → NotifyExpertAndWait  (hitl-notifier Lambda — stores taskToken in DDB,
     //                             sends expert SNS, then PAUSES until send_task_success)
-    //     → ReviewOutcome  (Choice — approved? → NotifyUser → Done | rejected → NotifyUser)
+    //     → ReviewOutcome  (Choice — approved? → [SaveCorrection] → NotifyUser → Done | rejected → NotifyUser)
+    //
+    // SaveCorrection runs only when the reviewer added the answer to the knowledge
+    // base: the approval has gone through by then, so a decision that failed and
+    // was put back never saves one (hitl-review-api's docstring).
     //
     const sfnHitlLogGroup = new logs.LogGroup(this, "HitlSfnLogGroup", {
       logGroupName: `/aws/states/${names.name("hitl-workflow")}`,
@@ -1409,8 +1413,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       comment: "Store task token in DDB, email expert, then pause until send_task_success",
     }), { safeToRepeat: true });
 
-    // Two separate notify-user states — CDK states can only have one Next target
-    const notifyUserApproved = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "NotifyUserApproved", {
+    // Separate notify-user states — CDK states can only have one Next target
+    const notifyUser = (id: string, comment: string) => retryLambdaTask(new sfnTasks.LambdaInvoke(this, id, {
       lambdaFunction: hitlNotifierFn,
       retryOnServiceExceptions: false,
       payload: sfn.TaskInput.fromObject({
@@ -1421,22 +1425,43 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         "decision.$": "$.reviewDecision",
       }),
       resultPath: sfn.JsonPath.DISCARD,
-      comment: "Email user with approved/corrected answer",
+      comment,
     }), { safeToRepeat: true });
+    const notifyUserApproved = notifyUser("NotifyUserApproved", "Email user with approved/corrected answer");
 
-    const notifyUserRejected = retryLambdaTask(new sfnTasks.LambdaInvoke(this, "NotifyUserRejected", {
-      lambdaFunction: hitlNotifierFn,
-      retryOnServiceExceptions: false,
-      payload: sfn.TaskInput.fromObject({
-        "action":     "notify_user",
-        "reviewId.$": "$.hitlRecord.reviewId",
-        "userId.$":   "$.userId",
-        "useCaseId.$":"$.useCaseId",
-        "decision.$": "$.reviewDecision",
-      }),
+    // The same file every time, so retrying is safe
+    const saveCorrection = new sfnTasks.CallAwsService(this, "SaveCorrection", {
+      service: "s3",
+      action: "putObject",
+      parameters: {
+        Bucket: fo.feedbackBucket.bucketName,
+        Key: sfn.JsonPath.format("corrections/{}.json", sfn.JsonPath.stringAt("$.hitlRecord.reviewId")),
+        Body: sfn.JsonPath.jsonToString(sfn.JsonPath.objectAt("$.reviewDecision.correction")),
+        ContentType: "application/json",
+      },
+      iamResources: [fo.feedbackBucket.arnForObjects("corrections/*")],
       resultPath: sfn.JsonPath.DISCARD,
-      comment: "Email user that their question could not be answered",
-    }), { safeToRepeat: true });
+      comment: "Save the approved answer for the feedback loop to add to the knowledge base",
+    });
+    saveCorrection.addRetry({
+      errors: ["States.ALL"],
+      interval: cdk.Duration.seconds(2),
+      backoffRate: 2,
+      maxAttempts: 6,
+      jitterStrategy: sfn.JitterType.FULL,
+    });
+    // Still tell the user, then fail so the alarm says the answer wasn't added
+    const correctionNotSaved = new sfn.Fail(this, "CorrectionNotSaved", {
+      error: "CorrectionNotSaved",
+      cause: "The review was approved and its user told, but the answer couldn't be saved for the knowledge base",
+    });
+    saveCorrection.addCatch(
+      notifyUser("NotifyUserApprovedCorrectionNotSaved", "Email user with approved/corrected answer")
+        .next(correctionNotSaved),
+      { errors: ["States.ALL"], resultPath: "$.saveCorrectionError" },
+    );
+
+    const notifyUserRejected = notifyUser("NotifyUserRejected", "Email user that their question could not be answered");
 
     const hitlApproved = new sfn.Succeed(this, "HitlReviewApproved");
     const hitlRejected = new sfn.Succeed(this, "HitlReviewRejected");
@@ -1451,11 +1476,16 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       cause: "The expert couldn't be notified, or the review's task token couldn't be saved",
     });
 
+    notifyUserApproved.next(hitlApproved);
     const reviewOutcome = new sfn.Choice(this, "ReviewOutcome")
       .when(
-        sfn.Condition.stringEquals("$.reviewDecision.action", "approved"),
-        notifyUserApproved.next(hitlApproved),
+        sfn.Condition.and(
+          sfn.Condition.stringEquals("$.reviewDecision.action", "approved"),
+          sfn.Condition.isPresent("$.reviewDecision.correction"),
+        ),
+        saveCorrection.next(notifyUserApproved),
       )
+      .when(sfn.Condition.stringEquals("$.reviewDecision.action", "approved"), notifyUserApproved)
       .otherwise(notifyUserRejected.next(hitlRejected));
 
     notifyExpertAndWait.addCatch(hitlTimeout, {
