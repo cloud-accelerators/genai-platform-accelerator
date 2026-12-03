@@ -353,6 +353,7 @@ genai-platform-accelerator/
     │   ├── lib/
     │   │   ├── config.ts            ← TypeScript types for all config
     │   │   ├── constructs/          ← Use case constructs (SimpleRagUseCase, StrandsUseCase, ManagedAgentUseCase, MultiAgentPipeline), AcceleratorFunction, AcceleratorPrompt, SeedDocuments, ExampleGatewayTool
+    │   │   ├── nag.ts               ← cdk-nag acknowledgements: the deliberate security trade-offs, each with its reason
     │   │   └── stacks/
     │   │       ├── example-frontends.ts ← The example frontends' own Cognito app client, in cognito mode (skip for prod)
     │   │       ├── example-tools.ts ← Example AgentCore Gateway and mock MCP server, for agentcoreGatewayId and mcpServers in dev and test (skip for prod)

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import "source-map-support/register";
 import * as cdk from "aws-cdk-lib";
+import { AwsSolutionsChecks } from "cdk-nag";
 import { addAcceleratorStacks } from "../lib/accelerator-app";
 import { loadConfig } from "../lib/config";
 
@@ -15,5 +16,10 @@ const awsEnv: cdk.Environment = {
 };
 
 addAcceleratorStacks(app, config, env, awsEnv);
+
+// cdk-nag's AWS Solutions rules, when the synth asks for them (npm run synth:ci)
+if (app.node.tryGetContext("nag") === true) {
+  cdk.Validations.of(app).addPlugins(new AwsSolutionsChecks(app));
+}
 
 app.synth();

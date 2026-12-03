@@ -286,7 +286,7 @@ pytest src/scripts/tests -v --tb=short
 (cd src/frontend/use-case-chat && npm test && npm run build)
 ```
 
-7. CDK synth of every stack from `src/infra/config/env.ci.json`: production rules with every optional feature that can be on at once, and fake IDs. It needs no AWS account, and skips building the Lambda packages, so it takes seconds:
+7. CDK synth of every stack from `src/infra/config/env.ci.json`, production rules with every optional feature that can be on at once and fake IDs, checked by [cdk-nag](docs/guides/maintaining.md#ci). It needs no AWS account, and skips building the Lambda packages, so it takes seconds:
 
 ```bash
 (cd src/infra && npm run synth:ci)

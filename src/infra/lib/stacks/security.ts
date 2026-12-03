@@ -8,6 +8,7 @@ import { AcceleratorConfig, accessSettings } from "../config";
 import { FoundationOutputs } from "./foundation";
 import { resourceNames } from "../names";
 import { callerAssertionKeyAlias, onlySignersCanSignStatement } from "../caller-assertion";
+import { acknowledge } from "../nag";
 
 /** Resources the Security stack shares with the stacks deployed after it. */
 export interface SecurityOutputs {
@@ -64,6 +65,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
         },
         accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
         removalPolicy: cdk.RemovalPolicy.RETAIN,
+      });
+      acknowledge(newPool, {
+        "AwsSolutions-COG8": "Cognito's Plus plan (threat protection) is a paid add-on per active user, left for " +
+          "deployers to choose; sign-in already needs MFA, and WAF protects the API",
       });
       userPool = newPool;
 

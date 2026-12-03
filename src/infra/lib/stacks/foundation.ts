@@ -16,6 +16,7 @@ import { ResourceNames, resourceNames } from "../names";
 import { MEMORY_EXPIRY_DAYS, PREFERENCES, USE_CASE_KEY, memoryNamespace } from "../agentcore-memory";
 import { cdkHelperLogGroup } from "../log-groups";
 import { hasPromptRouters, PromptRouters } from "../prompt-routers";
+import { acknowledge } from "../nag";
 
 /**
  * Deletes replaced and deleted files' old versions after 90 days, then the
@@ -108,6 +109,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       }],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
+    acknowledge(knowledgeBucket, {
+      "AwsSolutions-S1": "No server access log bucket: object access is audited through CloudTrail data events, " +
+        "which the account's trail (usually the Landing Zone's organisation trail) can record",
+    });
 
     const feedbackBucket = new s3.Bucket(this, "FeedbackBucket", {
       bucketName: names.global("feedback", this.account, this.region),
@@ -118,6 +123,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       enforceSSL: true,
       lifecycleRules: [OLD_VERSIONS_RULE],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+    acknowledge(feedbackBucket, {
+      "AwsSolutions-S1": "No server access log bucket: object access is audited through CloudTrail data events, " +
+        "which the account's trail (usually the Landing Zone's organisation trail) can record",
     });
 
     // ── DynamoDB Tables ─────────────────────────────────────────────────────
@@ -167,6 +176,9 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       partitionKey: { name: "reviewId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    acknowledge(hitlTable, {
+      "AwsSolutions-DDB3": "Point-in-time recovery for the review queue is open work under NFR-8",
     });
     hitlTable.addGlobalSecondaryIndex({
       indexName: "byStatus",
@@ -291,6 +303,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
     });
+    acknowledge(costBudgetTable, {
+      "AwsSolutions-DDB3": "Holds today's token counters and recent model failures, which expire; " +
+        "losing them only resets today's budgets",
+    });
 
     // Ingestion tracking: document processing status and chunk counts
     const ingestionTable = new dynamodb.Table(this, "IngestionTable", {
@@ -298,6 +314,9 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       partitionKey: { name: "documentId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    acknowledge(ingestionTable, {
+      "AwsSolutions-DDB3": "Ingestion status only: uploading a document again rebuilds its record",
     });
     ingestionTable.addGlobalSecondaryIndex({
       indexName: "byStatus",
@@ -317,6 +336,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       queueName: names.name("ingestion-dlq"),
       retentionPeriod: cdk.Duration.days(14),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
     });
     const ingestionQueue = new sqs.Queue(this, "IngestionQueue", {
       queueName: names.name("ingestion-queue"),
@@ -325,6 +345,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       visibilityTimeout: cdk.Duration.minutes(11),
       deadLetterQueue: { queue: ingestionDlq, maxReceiveCount: 3 },
       encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
     });
     // Created: chunk and index the document. Removed (a delete, or a delete
     // marker in this versioned bucket): delete its chunks, so a deleted
@@ -349,6 +370,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       queueName: names.name("feedback-dlq"),
       retentionPeriod: cdk.Duration.days(14),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
     });
     const feedbackQueue = new sqs.Queue(this, "FeedbackQueue", {
       queueName: names.name("feedback-queue"),
@@ -356,6 +378,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       visibilityTimeout: cdk.Duration.seconds(60),
       deadLetterQueue: { queue: feedbackDlq, maxReceiveCount: 3 },
       encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
     });
     feedbackBucket.addEventNotification(
       s3.EventType.OBJECT_CREATED,
@@ -382,6 +405,9 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: "ttl",
       encryption: dynamodb.TableEncryption.AWS_MANAGED,
+    });
+    acknowledge(wsConnectionsTable, {
+      "AwsSolutions-DDB3": "Open WebSocket connections, kept for at most 24 hours; clients reconnect",
     });
     // ── S3 Vectors (optional backend for RAG) ───────────────────────────────
     // Provisioned for s3vectors, and whenever this stack creates the Knowledge
@@ -509,6 +535,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
           },
         },
       }),
+    });
+    acknowledge(role, {
+      "AwsSolutions-IAM5": "Reads only the knowledge bucket's documents/ prefix, with CDK's read actions " +
+        "(s3:GetObject*, s3:GetBucket*, s3:List*)",
     });
     knowledgeBucket.grantRead(role, "documents/*");
     role.addToPolicy(new iam.PolicyStatement({

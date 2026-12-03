@@ -99,6 +99,11 @@ describe('AcceleratorObservabilityStack', () => {
       return found[0];
     };
 
+    it('refuses publishing without TLS', () => {
+      const deny = publishers().filter(s => s.Effect === 'Deny');
+      expect(deny).toEqual([expect.objectContaining({ Condition: { Bool: { 'aws:SecureTransport': 'false' } } })]);
+    });
+
     it("lets only this deployment's CloudWatch alarms publish", () => {
       const { Condition: condition } = statementFor('cloudwatch.amazonaws.com');
       expect(condition.StringEquals['aws:SourceAccount']).toEqual(TEST_ENV.account);

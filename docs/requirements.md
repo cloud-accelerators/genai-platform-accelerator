@@ -111,7 +111,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;39](#fr-39-erase-agentcore-memory-with-a-session) | Erase AgentCore Memory with a session | security | High | Done |
 | [FR&#8209;40](#fr-40-conditional-vpc-endpoints-and-a-public-service-network) | Conditional VPC endpoints and a public service network | infra | High | Done |
 | [FR&#8209;41](#fr-41-managed-agent-runtime) | Managed-agent runtime | runtimes | High | Done |
-| [FR&#8209;42](#fr-42-ci-pipeline) | CI pipeline | ci | High | Not&nbsp;started |
+| [FR&#8209;42](#fr-42-ci-pipeline) | CI pipeline | ci | High | Done |
 | [FR&#8209;43](#fr-43-websocket-api-throttling) | WebSocket API throttling | security | High | Not&nbsp;started |
 | [FR&#8209;44](#fr-44-per-user-request-rate-limiting) | Per-user request rate limiting | security | High | Not&nbsp;started |
 | [FR&#8209;45](#fr-45-external-credentials-pattern) | External credentials pattern | security | Medium | Not&nbsp;started |
@@ -847,13 +847,14 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-42 CI pipeline
 
-**Priority:** High · **Status:** Not started · **Area:** ci
+**Priority:** High · **Status:** Done · **Area:** ci
 
 **Description:** Must run the verification gate on every pull request.
 
 **Acceptance criteria:**
 
-- [ ] CI runs the gate on GitHub's runners for every pull request, as the [maintainer guide](guides/maintaining.md#cicd-pipeline) describes
+- [x] CI runs the gate on GitHub's runners for every pull request, as the [maintainer guide](guides/maintaining.md#cicd-pipeline) describes
+- [x] cdk-nag's AWS Solutions rules check every stack, across every auth mode, network mode and vector store backend, and each acknowledged finding says why
 
 **Why:** The pre-push hook only protects machines that have it installed; outside contributions and prompt regression testing (FR-63) need a gate nobody can skip.
 
@@ -2211,7 +2212,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 **Acceptance criteria:**
 
 - [x] Type-check, lint, unit tests and security checks run in the pre-push hook, and the CDK tests build every stack
-- [ ] Enforced by CI (FR-42), which also runs the CDK synth
+- [ ] GitHub requires CI (FR-42) to pass before a pull request merges, which it allows only once the repository is public
 
 **Why:** A problem caught before merge costs far less than one found in a deployment.
 

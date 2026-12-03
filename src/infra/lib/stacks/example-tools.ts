@@ -15,6 +15,7 @@ import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { FoundationOutputs } from "./foundation";
+import { acknowledge } from "../nag";
 
 interface Props extends cdk.StackProps {
   config: AcceleratorConfig;
@@ -94,6 +95,10 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
       description: "Example Gateway with a Lambda tool and an MCP server, for dev and test",
       authorizerConfiguration: agentcore.GatewayAuthorizer.usingAwsIam(),
     });
+    acknowledge(gateway, {
+      "AwsSolutions-IAM5": "Example only: invokes the example tool Lambdas (named example-tool-*, any version) " +
+        "and reads the example MCP server's key through AgentCore Identity",
+    });
     gateway.addLambdaTarget("OfficeHoursTarget", {
       gatewayTargetName: "office-hours",
       description: "Opening hours of the HR helpdesk and the IT service desk",
@@ -153,6 +158,9 @@ export class AcceleratorExampleToolsStack extends cdk.Stack {
       description: "API key for the example MCP server (x-api-key header)",
       generateSecretString: { passwordLength: 40, excludePunctuation: true },
       removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+    acknowledge(mcpApiKey, {
+      "AwsSolutions-SMG4": "Example only: the mock MCP server's key, which nothing outside dev and test uses",
     });
 
     const mcpServerFn = new AcceleratorFunction(this, "ExampleMcpServerFn", {
