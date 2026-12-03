@@ -41,11 +41,15 @@ jobs:
           persist-credentials: false
 
       # What the PR changes decides which steps run. A file outside the areas
-      # below (the workflow, the hook, root config) runs everything.
+      # below (the workflow, the hook, root config) runs everything. BASE_SHA
+      # is main's tip when the PR was pushed, so compare from where the branch
+      # left main: diffing from BASE_SHA would count what main gained since.
       - name: Work out what changed
         id: changed
         run: |
-          git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          echo "MERGE_BASE=$merge_base" >> "$GITHUB_ENV"
+          git diff --name-only "$merge_base" "$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
           cat "$RUNNER_TEMP/changed.txt"
           has() { grep -qE "$1" "$RUNNER_TEMP/changed.txt"; }
           code=$(grep -vE '^docs/|\.md$' "$RUNNER_TEMP/changed.txt" || true)
@@ -93,7 +97,7 @@ jobs:
         run: |
           uvx "semgrep@${SEMGREP_VERSION}" scan --metrics=off --error --quiet \
             --config p/python --config p/typescript --config p/react \
-            --baseline-commit "$BASE_SHA"
+            --baseline-commit "$MERGE_BASE"
 
       - name: Install Python dev dependencies
         if: steps.changed.outputs.python == 'true'
