@@ -5,9 +5,9 @@
 The feedback loop indexes the approved answers that reviewers choose to add into the vector store (OpenSearch Serverless or S3 Vectors, per `vectorStoreBackend`), so later questions can use them ([how they're used](../api-reference.md#how-an-added-answer-is-used)). These runbook steps call them corrections, like the files they're saved in, even when the reviewer approved the draft unchanged. The flow is:
 
 1. A HITL reviewer approves a review via `PUT /hitl/{reviewId}` (`hitl-review-api`), with a general version of the question as `knowledgeQuestion`. **Without it, nothing is added: the steps below don't happen, and the review stays `APPROVED`.** The HITL record is set to `APPROVED`
-2. `hitl-review-api` writes the general question, the approved answer, its sources, and the review and use case IDs to `s3://<appName>-feedback-{account}-{region}/corrections/{reviewId}.json`
+2. Once the approval has gone through, the general question, the approved answer, its sources, and the review and use case IDs are written to `s3://<appName>-feedback-{account}-{region}/corrections/{reviewId}.json`. While the review's workflow is waiting, its `SaveCorrection` step writes it (`<appName>-hitl-workflow`). After the review window, or for a review with no workflow, `hitl-review-api` writes it. A decision that fails writes nothing
 3. S3 sends an event to the `<appName>-feedback-queue` SQS queue (Foundation stack), which triggers the `<appName>-feedback-loop` Lambda (Knowledge stack). Failed messages are retried 3 times, then moved to `<appName>-feedback-dlq`
-4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to an index named after the use case), and sets the HITL record to `RESOLVED`. A file without `knowledgeQuestion` can hold the user's own question, so it's never indexed, including when its use case moves to another index. It's logged as `correction_skipped_no_general_question` and counted as `CorrectionsSkipped`
+4. The Lambda embeds `Q: … A: …`, writes it as document `correction-{reviewId}` into the use case's `knowledgeIndexName` (from the registry, falling back to an index named after the use case), and sets the HITL record to `RESOLVED`. First it reads the review: the answer is added only if the review is `APPROVED` (or already `RESOLVED`) with the same general question and answer, and hasn't been removed. Otherwise it's logged as `correction_skipped_review_not_approved` with the reason, counted as `CorrectionsSkipped`, and the review is left as it is. If the review changes between that check and setting `RESOLVED`, the answer is taken out again (`correction_review_changed_after_check`, `CorrectionReviewChanged`). A file without `knowledgeQuestion` can hold the user's own question, so it's never indexed, including when its use case moves to another index. It's logged as `correction_skipped_no_general_question` and counted as `CorrectionsSkipped`
 
 If this pipeline breaks, corrections accumulate without being indexed — the model keeps giving wrong answers even after a human reviewed the query.
 
@@ -68,7 +68,7 @@ aws sqs get-queue-attributes --queue-url "$DLQ_URL" \
 
 If the `hitl-review-api` writes a correction record to DynamoDB but no S3 file is created, the Lambda is never triggered.
 
-**Check:** inspect `hitl-review-api` logs for S3 put errors:
+**Check:** if the `<appName>-hitl-workflow-failed` alarm fired with `CorrectionNotSaved`, the workflow's `SaveCorrection` step couldn't write the file ([A review workflow failed](hitl-queue-management.md#a-review-workflow-failed)). For a decision made after the review window, inspect `hitl-review-api` logs for S3 put errors:
 
 ```bash
 aws logs filter-log-events \
@@ -77,7 +77,7 @@ aws logs filter-log-events \
   --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
-**Fix:** if the S3 put is failing due to an IAM issue, check the `hitl-review-api` Lambda execution role has `s3:PutObject` on `<appName>-feedback-{account}-{region}/corrections/*`.
+**Fix:** if the S3 put is failing due to an IAM issue, check that the `<appName>-hitl-workflow` state machine's role and the `hitl-review-api` Lambda execution role have `s3:PutObject` on `<appName>-feedback-{account}-{region}/corrections/*`.
 
 ### Vector store write failure
 

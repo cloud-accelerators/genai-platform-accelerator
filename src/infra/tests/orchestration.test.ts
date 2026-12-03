@@ -801,6 +801,37 @@ describe('AcceleratorOrchestrationStack', () => {
       });
     });
 
+    it('saves an added answer only after the approval reaches the workflow, and still tells the user if it fails', () => {
+      const machine = Object.values(template.findResources('AWS::StepFunctions::StateMachine', {
+        Properties: { StateMachineName: 'accelerator-hitl-workflow' },
+      }))[0] as any;
+      const parts = machine.Properties.DefinitionString['Fn::Join'][1];
+      const definition = JSON.parse(parts.map((p: unknown) => typeof p === 'string' ? p : 'TOKEN').join(''));
+      const states = definition.States;
+      const outcome = states.ReviewOutcome.Choices;
+      expect(outcome[0].And).toEqual(expect.arrayContaining([
+        { Variable: '$.reviewDecision.correction', IsPresent: true }]));
+      expect(outcome[0].Next).toBe('SaveCorrection');
+      expect(outcome[1].Next).toBe('NotifyUserApproved');
+      expect(states.SaveCorrection.Resource).toContain('aws-sdk:s3:putObject');
+      // The object, which Step Functions writes as JSON; a string would be encoded twice
+      expect(states.SaveCorrection.Parameters['Body.$']).toBe('$.reviewDecision.correction');
+      expect(states.SaveCorrection.Next).toBe('NotifyUserApproved');
+      expect(states.SaveCorrection.Retry[0].ErrorEquals).toEqual(['States.ALL']);
+      expect(states.SaveCorrection.Catch[0].Next).toBe('NotifyUserApprovedCorrectionNotSaved');
+      expect(states.NotifyUserApprovedCorrectionNotSaved.Next).toBe('CorrectionNotSaved');
+      expect(states.CorrectionNotSaved.Type).toBe('Fail');
+    });
+
+    it('lets the HITL workflow write only to corrections/ in the feedback bucket', () => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes('HitlStateMachine'));
+      const put = policies.flatMap(p => p.Properties.PolicyDocument.Statement)
+        .filter((st: any) => [st.Action].flat().includes('s3:putObject'));
+      expect(put).toHaveLength(1);
+      expect(JSON.stringify(put[0].Resource)).toContain('/corrections/*');
+    });
+
     it('HITL workflow uses WAIT_FOR_TASK_TOKEN integration', () => {
       // DefinitionString is an Fn::Join object at synthesis time (Lambda ARNs
       // are tokens); match inside the join parts array for the pattern.

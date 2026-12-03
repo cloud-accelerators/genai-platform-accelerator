@@ -5,6 +5,9 @@ import os
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
+import pytest
+from botocore.exceptions import ClientError
+
 
 def _ctx():
     return MagicMock()
@@ -27,6 +30,18 @@ CORRECTION = {
     "reviewedBy":      "reviewer-1",
     "reviewedAt":      "2026-01-15T12:00:00Z",
 }
+
+@pytest.fixture(autouse=True)
+def approved():
+    """Every review approves its correction, except in the tests of that check.
+
+    Yields the check itself, for those tests to put back.
+    """
+    import handler
+    check = handler._not_addable
+    with patch("handler._not_addable", return_value=None):
+        yield check
+
 
 def _store(side_effect=None) -> MagicMock:
     store = MagicMock()
@@ -279,3 +294,81 @@ def test_a_reviewed_answer_is_indexed_under_a_readable_source_name():
     # The review stays traceable
     assert document["reviewId"] == "rev-001"
     assert document["documentId"] == "correction-rev-001"
+
+
+# ── Only an approved review's answer is added (#515) ──────────────────────────
+
+APPROVED = {"reviewId": "rev-001", "status": "APPROVED", "knowledgeQuestion": CORRECTION["knowledgeQuestion"],
+            "correctedAnswer": CORRECTION["correctedAnswer"]}
+
+
+def _run_checked(check, review: dict | None, backend: str = "s3vectors", resolve_error: str | None = None):
+    """Process the correction with the real check, against this review."""
+    import handler
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(json.dumps({**CORRECTION, "useCaseId": "hr"}).encode())}
+    hitl, registry = MagicMock(), MagicMock()
+    hitl.get_item.return_value = {"Item": review} if review else {}
+    if resolve_error:
+        hitl.update_item.side_effect = ClientError({"Error": {"Code": resolve_error, "Message": "x"}}, "UpdateItem")
+    registry.get_item.return_value = {"Item": {"useCaseId": "hr", "vectorStoreBackend": backend}}
+    dynamo = MagicMock()
+    dynamo.Table.side_effect = lambda name: registry if name == "accelerator-use-case-registry" else hitl
+    store = _store()
+    with patch("handler._not_addable", check), patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.get_dynamodb_resource", return_value=dynamo), \
+         patch("handler.get_embedding", return_value=[0.1] * 1024) as embed, \
+         patch("handler.get_vector_store", return_value=store), \
+         patch.dict(os.environ, {"KNOWLEDGE_BUCKET": "accelerator-knowledge-test"}), \
+         patch.object(handler.metrics, "add_metric") as metric:
+        result = handler.handler(_s3_event("b", "corrections/rev-001.json"), _ctx())
+    return result, hitl, store, s3, embed, [c.args[0] for c in metric.call_args_list]
+
+
+@pytest.mark.parametrize("status", ["APPROVED", "RESOLVED"])
+def test_an_approved_reviews_answer_is_added(approved, status):
+    # RESOLVED: added before, and processed again when its use case moves to another index
+    result, hitl, store, *_ = _run_checked(approved, {**APPROVED, "status": status})
+    assert result["processed"] == 1
+    store.index_chunk.assert_called_once()
+    assert hitl.get_item.call_args.kwargs["ConsistentRead"] is True
+    assert hitl.update_item.call_args.kwargs["ConditionExpression"] == "#s IN (:approved, :resolved)"
+
+
+@pytest.mark.parametrize("review", [
+    None,
+    {**APPROVED, "status": "PENDING"},       # the decision didn't go through, and was put back
+    {**APPROVED, "status": "REJECTED"},
+    {**APPROVED, "knowledgeQuestion": "How much leave do part-time staff get?"},
+    {**APPROVED, "correctedAnswer": "Employees get 28 days."},
+    {**{k: v for k, v in APPROVED.items() if k != "knowledgeQuestion"}},   # approved without adding it
+    {**APPROVED, "status": "RESOLVED", "correctionDeletedAt": "2026-12-01T10:00:00Z"},
+], ids=["no-review", "pending", "rejected", "other-question", "other-answer", "not-added", "removed"])
+def test_an_answer_its_review_doesnt_approve_is_never_added(approved, review):
+    result, hitl, store, s3, embed, metrics = _run_checked(approved, review)
+    assert result["processed"] == 0
+    embed.assert_not_called()
+    store.index_chunk.assert_not_called()
+    s3.put_object.assert_not_called()
+    hitl.update_item.assert_not_called()      # never marked RESOLVED
+    assert metrics == ["CorrectionsSkipped"]
+
+
+def test_an_answer_whose_review_changes_after_the_check_is_taken_out_again(approved):
+    result, _, store, *_, metrics = _run_checked(approved, APPROVED, resolve_error="ConditionalCheckFailedException")
+    store.index_chunk.assert_called_once()
+    store.delete_by_document.assert_called_once_with("hr", "correction-rev-001", chunk_keys=["correction-rev-001"])
+    assert "CorrectionReviewChanged" in metrics
+
+
+def test_a_knowledge_base_document_whose_review_changes_after_the_check_is_deleted(approved):
+    _, _, _, s3, *_ = _run_checked(approved, APPROVED, backend="bedrock-kb",
+                                   resolve_error="ConditionalCheckFailedException")
+    s3.put_object.assert_called_once()
+    s3.delete_object.assert_called_once_with(Bucket="accelerator-knowledge-test",
+                                             Key="documents/hr/corrections/correction-rev-001.txt")
+
+
+def test_any_other_failure_marking_the_review_fails_the_message_for_a_retry(approved):
+    with pytest.raises(ClientError):
+        _run_checked(approved, APPROVED, resolve_error="ProvisionedThroughputExceededException")

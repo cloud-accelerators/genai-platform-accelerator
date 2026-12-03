@@ -11,6 +11,11 @@ A correction is indexed with the reviewer's general version of the question
 (knowledgeQuestion). One without it, which can hold the asker's own question, is
 never indexed, including when a use case moves to another index.
 
+A correction is only added while its review is approved (APPROVED, or RESOLVED
+once added) with the same general question and answer, and hasn't been removed.
+So a file left by a decision that didn't go through, or by an earlier decision,
+is never added. The review is marked RESOLVED only if it's still APPROVED.
+
 With the bedrock-kb backend there's no index to write to, so the correction is
 saved as a text document under the use case's documents/ prefix in the knowledge
 bucket. The ingestion Lambda picks it up and syncs it into the Knowledge Base
@@ -25,6 +30,7 @@ from datetime import UTC, datetime
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
+from botocore.exceptions import ClientError
 from utils import (
     DOCUMENT,
     correction_document_id,
@@ -41,7 +47,9 @@ from utils import (
     vector_store_backend,
 )
 
-# Same fallback as ingestion and simple-rag, so corrections land where queries look
+# A review whose answer may be added: approved, or already added once (when its
+# use case moves to another index, or the file is written again)
+_ADDABLE = {"APPROVED", "RESOLVED"}
 
 
 def _s3_records(event: dict) -> list[dict]:
@@ -100,6 +108,12 @@ def handler(event: dict, context: LambdaContext) -> dict:
             metrics.add_metric("CorrectionsSkipped", MetricUnit.Count, 1)
             continue
         corrected_answer = correction.get("correctedAnswer", "")
+        refused = _not_addable(dynamodb, review_id, question, corrected_answer)
+        if refused:
+            # The reason only: the review's text never goes in the log
+            logger.warning("correction_skipped_review_not_approved", extra={"reason": refused})
+            metrics.add_metric("CorrectionsSkipped", MetricUnit.Count, 1)
+            continue
         combined_text    = f"Q: {question}\nA: {corrected_answer}"
         doc_id           = correction_document_id(review_id)
 
@@ -107,7 +121,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             # Outside a try: an S3 failure fails the message so SQS retries it
             _save_correction_document(s3, use_case_id, review_id, combined_text)
             metrics.add_metric("CorrectionsIndexed", MetricUnit.Count, 1)
-            _mark_resolved(dynamodb, review_id)
+            if not _mark_resolved(dynamodb, review_id):
+                # Ingestion removes it from the Knowledge Base when S3 tells it about the deletion
+                s3.delete_object(Bucket=os.environ["KNOWLEDGE_BUCKET"], Key=correction_key(use_case_id, review_id))
             processed += 1
             continue
 
@@ -137,7 +153,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             logger.exception("correction_index_error")
             metrics.add_metric("CorrectionIndexErrors", MetricUnit.Count, 1)
 
-        _mark_resolved(dynamodb, review_id)
+        if not _mark_resolved(dynamodb, review_id):
+            get_vector_store(backend).delete_by_document(index_name, doc_id, chunk_keys=[doc_id])
         processed += 1
 
     return {"processed": processed}
@@ -151,13 +168,48 @@ def _save_correction_document(s3, use_case_id: str | None, review_id: str, text:
     logger.info("correction_saved_for_kb_sync", extra={"key": key})
 
 
-def _mark_resolved(dynamodb, review_id: str) -> None:
-    dynamodb.Table(os.environ["HITL_TABLE"]).update_item(
-        Key={"reviewId": review_id},
-        UpdateExpression="SET #s = :resolved, updatedAt = :now",
-        ExpressionAttributeNames={"#s": "status"},
-        ExpressionAttributeValues={
-            ":resolved": "RESOLVED",
-            ":now":      datetime.now(UTC).isoformat(),
-        },
-    )
+def _not_addable(dynamodb, review_id: str | None, question: str, answer: str) -> str | None:
+    """Why the correction mustn't be added, or None if its review approves it.
+
+    A strongly consistent read, so a decision recorded a moment ago is seen.
+    """
+    if not review_id:
+        return "no_review_id"
+    review = dynamodb.Table(os.environ["HITL_TABLE"]).get_item(
+        Key={"reviewId": review_id}, ConsistentRead=True).get("Item")
+    if not review:
+        return "review_not_found"
+    if review.get("status") not in _ADDABLE:
+        return "review_not_approved"
+    if review.get("correctionDeletedAt"):
+        return "correction_removed"
+    if review.get("knowledgeQuestion") != question or review.get("correctedAnswer") != answer:
+        return "review_decided_differently"
+    return None
+
+
+def _mark_resolved(dynamodb, review_id: str) -> bool:
+    """Mark the review RESOLVED, or return False if it's no longer approved.
+
+    It can change after the check only if a decision was put back to PENDING
+    after all, and the caller then takes the answer out again.
+    """
+    try:
+        dynamodb.Table(os.environ["HITL_TABLE"]).update_item(
+            Key={"reviewId": review_id},
+            UpdateExpression="SET #s = :resolved, updatedAt = :now",
+            ConditionExpression="#s IN (:approved, :resolved)",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={
+                ":approved": "APPROVED",
+                ":resolved": "RESOLVED",
+                ":now":      datetime.now(UTC).isoformat(),
+            },
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        logger.warning("correction_review_changed_after_check")
+        metrics.add_metric("CorrectionReviewChanged", MetricUnit.Count, 1)
+        return False
+    return True

@@ -4,7 +4,9 @@ system-test-hitl has a judge threshold of 6, above the top score of 5, so every
 answer escalates. The test user asks; the test reviewer decides, because no one
 may decide a review of their own question. The asker's conversation shows the
 answer as waiting for review, then the decision. An approved answer is added to
-the knowledge base only with a general question, without personal details.
+the knowledge base only with a general question, without personal details, and
+only once the approval has gone through: the review's workflow saves it, and the
+feedback loop adds it only while the review approves it.
 """
 
 import json
@@ -51,6 +53,18 @@ def _answer_in_conversation(api, result: dict) -> dict:
     turn = next((t for t in conversation["turns"] if t.get("requestId") == result["requestId"]), None)
     assert turn, f"the answer isn't in the conversation: {conversation}"
     return turn
+
+
+def _wait_for_saved_correction(s3, bucket: str, key: str, timeout: int = 60) -> dict:
+    """The correction the review's workflow saves, a moment after the decision."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] != "NoSuchKey" or time.monotonic() > deadline:
+                raise
+        time.sleep(3)
 
 
 def _wait_for_status(api, review_id: str, wanted: str, timeout: int = 120) -> dict:
@@ -125,7 +139,8 @@ def test_approved_correction_reaches_the_feedback_loop(approved, api, deployment
     review, *_ = approved
     s3 = deployment.session.client("s3")
     bucket, key = deployment.names.bucket("feedback"), f"corrections/{review['reviewId']}.json"
-    saved = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+    # The workflow's SaveCorrection step writes it, once it has the approval
+    saved = _wait_for_saved_correction(s3, bucket, key)
     # The general question, and neither the asker's own nor the reviewer's notes
     assert saved["knowledgeQuestion"] == GENERAL_QUESTION
     assert review["query"] not in json.dumps(saved) and "System test" not in json.dumps(saved), sorted(saved)
@@ -157,9 +172,15 @@ def test_an_answer_approved_without_a_general_question_isnt_added(api, reviewer_
     assert missing.value.response["Error"]["Code"] == "404"
 
 
-def test_rejection_finishes_the_review(api, reviewer_api, test_use_cases, test_documents):
+@pytest.fixture(scope="module")
+def rejected(api, reviewer_api, test_use_cases, test_documents):
     result, review = _escalate_and_find_review(api, "When must remote staff be on the team chat?")
     status, body = _decide(reviewer_api, review["reviewId"], {"action": "reject", "reviewerNotes": "System test"})
+    return result, review, status, body
+
+
+def test_rejection_finishes_the_review(api, rejected):
+    result, _, status, body = rejected
     assert status == 200, body
     assert body.get("status") == "REJECTED", body
     # The asker's conversation says it couldn't be confirmed, with the reviewer's notes
@@ -167,3 +188,22 @@ def test_rejection_finishes_the_review(api, reviewer_api, test_use_cases, test_d
     assert turn["review"] == "REJECTED", turn
     assert turn["reviewerNotes"] == "System test", turn
     assert turn["content"] != result["answer"], turn
+
+
+def test_a_correction_saved_for_a_rejected_review_is_never_added(api, rejected, deployment):
+    # As if a decision had saved it and then not gone through: the feedback loop
+    # reads the review first, and adds nothing it doesn't approve
+    _, review, status, _ = rejected
+    assert status == 200
+    s3 = deployment.session.client("s3")
+    bucket, key = deployment.names.bucket("feedback"), f"corrections/{review['reviewId']}.json"
+    s3.put_object(Bucket=bucket, Key=key, ContentType="application/json", Body=json.dumps({
+        "reviewId": review["reviewId"], "useCaseId": "system-test-hitl",
+        "knowledgeQuestion": GENERAL_QUESTION, "correctedAnswer": CORRECTION, "sources": []}))
+    try:
+        time.sleep(15)   # time for the feedback loop to have run
+        assert api.call("GET", f"/hitl/{review['reviewId']}")[1]["status"] == "REJECTED"
+        listed = [c["reviewId"] for c in api.call("GET", "/registry/system-test-hitl/corrections")[1]["corrections"]]
+        assert review["reviewId"] not in listed
+    finally:
+        s3.delete_object(Bucket=bucket, Key=key)
