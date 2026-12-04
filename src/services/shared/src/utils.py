@@ -13,6 +13,7 @@ Provides:
   within_deployed_models     — AppConfig model flags limited to the deployed allowed list (IAM's)
   invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error, a throttle is retried
   invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
+  drop_idle_connections      — a runtime client idle over 30 s opens a new connection (both calls above use it)
   DataTags                   — tags around content a judge assesses, which the content can't imitate
   write_audit_record         — per-request audit record (90-day expiry)
   ConversationStore          — DynamoDB short-term session memory (raw turns)
@@ -31,7 +32,9 @@ import os
 import random
 import re
 import secrets
+import threading
 import time as _time
+import weakref
 from collections.abc import Generator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -116,6 +119,30 @@ _RUNTIME_INVOKE_CONFIG = Config(
 _THROTTLE_ERROR_CODES = {"TooManyRequestsException", "ThrottlingException"}
 _THROTTLE_MAX_ATTEMPTS = 5
 _THROTTLE_BASE_DELAY_SECS = 0.5
+# A connection left idle can be dropped on the way: with serviceNetwork "vpc",
+# one idle for about six minutes was, while other calls kept the Lambda warm. The
+# next call on it then fails at once, and with no retries the run fails. So a
+# client that made no runtime call for longer than this opens a new connection.
+_IDLE_CONNECTION_SECS = 30
+_last_runtime_call: weakref.WeakKeyDictionary[Any, float] = weakref.WeakKeyDictionary()
+_last_runtime_call_lock = threading.Lock()
+
+
+def drop_idle_connections(client) -> None:
+    """Close the client's pooled connections if it made no runtime call in the last 30 s.
+
+    Call before each call to a runtime with a client kept between invocations.
+    Clients shared by threads are safe: one thread closes, under the lock, and
+    calls already under way keep their connections.
+    """
+    with _last_runtime_call_lock:
+        now = _time.time()
+        last = _last_runtime_call.get(client)
+        _last_runtime_call[client] = now
+        if last is not None and now - last > _IDLE_CONNECTION_SECS:
+            client.close()
+            logger.info("runtime_client_idle_connections_dropped", extra={"idle_secs": round(now - last)})
+
 
 def get_runtime_lambda_client():
     return boto3.client("lambda", config=_RUNTIME_INVOKE_CONFIG)
@@ -162,6 +189,7 @@ def invoke_runtime_lambda(client, fn_name: str, payload: dict) -> dict:
     and a runtime-contract error is returned instead, so the request ends as
     FAILED rather than the error payload being judged as an answer.
     """
+    drop_idle_connections(client)
     resp = _retry_throttled(lambda: client.invoke(
         FunctionName=fn_name,
         InvocationType="RequestResponse",
@@ -214,6 +242,7 @@ def invoke_agentcore_runtime(client, runtime_arn: str, payload: dict,
     }
     if user_id:
         kwargs["runtimeUserId"] = user_id
+    drop_idle_connections(client)
     response = _retry_throttled(lambda: client.invoke_agent_runtime(**kwargs), runtime_arn)
     body = response["response"].read()
     status = response.get("statusCode", 200)
