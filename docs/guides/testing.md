@@ -253,7 +253,7 @@ python src/scripts/clean_up_system_test.py ${ENV}
 python src/scripts/clean_up_system_test.py ${ENV} --delete
 ```
 
-If it deleted documents and the deployment has a Knowledge Base, it starts a sync so their chunks leave it; if a sync is already running it says so, and running it again a few minutes later starts one. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first (it ends as failed with `SystemTestCleanUp`), then deletes the review.
+If it deleted documents and the deployment has a Knowledge Base, it starts a sync so their chunks leave it; if a sync is already running it says so, and running it again a few minutes later starts one. A review still `PENDING` has a human review workflow waiting for a decision; the script stops that workflow first, then deletes the review. A stopped workflow ends as aborted, not failed, so the review workflow failure alarm isn't set off; one it can't find by its request is ended with a `SystemTestCleanUp` failure instead.
 
 The same script cleans up any other test use case, such as one created to try the [example frontends](example-frontends.md): name it with `--use-case`, repeated for more than one. It deletes everything belonging to that use case, so only use it for test use cases:
 

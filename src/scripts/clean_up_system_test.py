@@ -8,7 +8,8 @@ cases named with --use-case instead, it deletes:
   - their documents under documents/<useCaseId>/, with any Knowledge Base
     metadata files and saved corrections
   - their S3 Vectors indexes, unless another use case uses the same index
-  - human reviews, after stopping the workflow of any still pending, and their
+  - human reviews, after stopping the workflow of any still pending (so the
+    review workflow failure alarm isn't set off), and their
     correction files in the feedback bucket
   - conversations: their sessions' records and turns, found through the session
     records and the audit records
@@ -176,10 +177,33 @@ class SystemTestCleanUp:
                                                 ProjectionExpression="cacheKey")]
 
     def find_reviews(self) -> list[dict]:
-        """The use cases' reviews, with their status, any waiting workflow's task token and the asker."""
+        """The use cases' reviews, with their status, any waiting workflow's task token, the asker and request."""
         return scan_all(self.reviews, FilterExpression=Attr("useCaseId").is_in(self.use_cases),
-                        ProjectionExpression="reviewId, #s, taskToken, userId, useCaseId",
+                        ProjectionExpression="reviewId, #s, taskToken, userId, useCaseId, requestId",
                         ExpressionAttributeNames={"#s": "status"})
+
+    def find_review_workflows(self, pending: list[dict]) -> dict[str, str]:
+        """The running review workflow of each pending review, by review ID.
+
+        A review doesn't record its workflow, but the workflow's input holds the
+        request the review is for.
+        """
+        wanted = {r["requestId"]: r["reviewId"] for r in pending if r.get("requestId")}
+        if not wanted:
+            return {}
+        name = f"{self.names.prefix}-hitl-workflow"
+        machines = [m["stateMachineArn"] for page in self.sfn.get_paginator("list_state_machines").paginate()
+                    for m in page["stateMachines"] if m["name"] == name]
+        found = {}
+        for machine in machines:
+            for page in self.sfn.get_paginator("list_executions").paginate(
+                    stateMachineArn=machine, statusFilter="RUNNING"):
+                for execution in page["executions"]:
+                    arn = execution["executionArn"]
+                    request_id = json.loads(self.sfn.describe_execution(executionArn=arn)["input"]).get("requestId")
+                    if request_id in wanted:
+                        found[wanted[request_id]] = arn
+        return found
 
     def find_correction_files(self, reviews: list[dict]) -> list[str]:
         """Correction files in the feedback bucket for those reviews."""
@@ -316,10 +340,16 @@ class SystemTestCleanUp:
             self.s3.delete_object(Bucket=self.knowledge_bucket, Key=key)
         for name in indexes:
             self.s3vectors.delete_index(vectorBucketName=self.vector_bucket, indexName=name)
+        # Stopped, not failed, so the review workflow failure alarm doesn't email
+        workflows = self.find_review_workflows(pending)
         for review in pending:
             try:
-                self.sfn.send_task_failure(taskToken=review["taskToken"], error="SystemTestCleanUp",
-                                           cause="Review deleted by clean_up_system_test.py")
+                if review["reviewId"] in workflows:
+                    self.sfn.stop_execution(executionArn=workflows[review["reviewId"]], error="SystemTestCleanUp",
+                                            cause="Review deleted by clean_up_system_test.py")
+                else:
+                    self.sfn.send_task_failure(taskToken=review["taskToken"], error="SystemTestCleanUp",
+                                               cause="Review deleted by clean_up_system_test.py")
             except ClientError as exc:
                 # The workflow may already have timed out or finished
                 print(f"  workflow for review {review['reviewId']} not stopped: {exc.response['Error']['Code']}")
