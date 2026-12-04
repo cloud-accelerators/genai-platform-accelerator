@@ -209,3 +209,23 @@ def test_handler_skips_an_upload_deleted_since(monkeypatch):
 
     assert ingested == []
     assert result["processed"] == 0
+
+
+# ── Files outside a use case's folder ────────────────────────────────────────
+
+def test_a_file_outside_a_use_case_folder_is_skipped_not_indexed(env):
+    handler, _, table, store, _ = env
+    result = handler.ingest_document(BUCKET, "documents/leave policy.txt")
+    assert result["status"] == "SKIPPED"
+    item = table.put_item.call_args.kwargs["Item"]
+    assert item["status"] == "SKIPPED"
+    assert "documents/<useCaseId>/" in item["errorMessage"]
+    store.index_chunk.assert_not_called()
+
+
+def test_removing_a_file_outside_a_use_case_folder_touches_no_index(env):
+    handler, _, table, store, _ = env
+    table.get_item.return_value = {"Item": {"status": "SKIPPED"}}
+    result = handler.remove_document(BUCKET, "documents/leave policy.txt")
+    assert result == {"documentId": result["documentId"], "status": "DELETED", "chunksDeleted": 0}
+    store.delete_by_document.assert_not_called()

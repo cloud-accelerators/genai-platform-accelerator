@@ -5,7 +5,7 @@
 Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSearch Serverless (a Bedrock Knowledge Base use case's "index" is a label on its documents instead). Two use cases can share one. The `<appName>-knowledge-index` Lambda (Orchestration stack) looks after them in two ways:
 
 - **It moves a use case's documents** when its index name (`knowledgeIndexName`) or vector store (`vectorStoreBackend`) changes. The registry starts the move in the background; the Lambda clears the old index, sends the use case's own documents back to ingestion and writes its reviewed answers to the new index.
-- **It checks daily, at 07:30 UTC, for use cases whose index settings could show documents to the wrong people**: active ones on the default index, or sharing an index with one that other groups may ask. It emails the alert topic every day while any is left, saying what to do. There's no alarm for this. `{"checkOrphans": true}` returns them as `accessProblems`
+- **It checks daily, at 07:30 UTC, for use cases whose index settings could show documents to the wrong people**: active ones sharing an index with one that other groups may ask. It emails the alert topic every day while any is left, saying what to do. There's no alarm for this. `{"checkOrphans": true}` returns them as `accessProblems`
 - **At the same time, it checks for orphaned indexes**: indexes no registered use case uses. It emails the alert topic about them, every day while any is left, and publishes `OrphanedIndexes`.
 
 How indexes, sharing and moves work is in [Knowledge indexes](../guides/building-use-cases.md#knowledge-indexes). This runbook is for when something needs doing.
@@ -36,7 +36,7 @@ Both return to OK on a day with nothing to report.
 
 ## Orphaned indexes
 
-The email names each orphaned index, its vector store, and the command to delete it. It never reports the default index (`accelerator-knowledge`), the Knowledge Base's own index (`<appName>-bedrock-kb`), or the index of a use case being deleted for good.
+The email names each orphaned index, its vector store, and the command to delete it. It never reports the Knowledge Base's own index (`<appName>-bedrock-kb`), or the index of a use case being deleted for good.
 
 ### 1. See what's in it
 

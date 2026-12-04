@@ -4,9 +4,9 @@ import { createTestApp, TEST_ENV } from './fixtures/stack-builder';
 import { mockConfig } from './fixtures/mock-config';
 import { AcceleratorConfig } from '../lib/config';
 
-// Names that aren't per-deployment AWS resource names: the S3 Vectors default
-// index and the Knowledge Base data source (both inside one deployment's own
-// store), the Powertools service name and AgentCore Memory namespaces
+// Names that aren't per-deployment AWS resource names: the Knowledge Base data
+// source (inside one deployment's own store), the Powertools service name and
+// AgentCore Memory namespaces
 const NOT_RESOURCE_NAMES = [
   /"accelerator-knowledge"/g,
   /"POWERTOOLS_SERVICE_NAME":"accelerator"/g,
@@ -59,19 +59,15 @@ describe('the production rules (deploymentType)', () => {
   const rules = (env: string, overrides: Partial<AcceleratorConfig>) => {
     const stacks = addAcceleratorStacks(
       createTestApp(), { ...mockConfig, deploymentType: undefined, ...overrides }, env, TEST_ENV);
-    const [router] = Object.values(Template.fromStack(stacks.orchestration).findResources('AWS::Lambda::Function', {
-      Properties: { FunctionName: 'accelerator-runtime-router' },
-    }));
     const [acl] = Object.values(Template.fromStack(stacks.security).findResources('AWS::WAFv2::WebACL'));
     const names = acl.Properties.Rules.map((r: { Name: string }) => r.Name);
     return {
-      defaultUseCase: router.Properties.Environment.Variables.ENABLE_DEFAULT_USE_CASE,
       knownBadInputs: names.includes('AWSManagedRulesKnownBadInputsRuleSet'),
       ipReputation: names.includes('AWSManagedRulesAmazonIpReputationList'),
     };
   };
-  const DEV = { defaultUseCase: 'true', knownBadInputs: false, ipReputation: false };
-  const PROD = { defaultUseCase: 'false', knownBadInputs: true, ipReputation: true };
+  const DEV = { knownBadInputs: false, ipReputation: false };
+  const PROD = { knownBadInputs: true, ipReputation: true };
 
   it.each<[string, AcceleratorConfig['deploymentType'], typeof DEV]>([
     ['live', 'dev', DEV],

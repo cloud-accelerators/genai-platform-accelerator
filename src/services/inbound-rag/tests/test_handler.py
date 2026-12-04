@@ -4,7 +4,6 @@ import os
 from unittest.mock import MagicMock
 
 os.environ.update({
-    "INDEX_NAME":               "accelerator-knowledge",
     "VECTOR_STORE_BACKEND":     "s3vectors",
     "BEDROCK_KB_ID":            "",
     "RAG_TOP_K":                "5",
@@ -42,6 +41,15 @@ def test_missing_query_returns_empty_results():
     assert result == {"chunks": [], "sources": []}
 
 
+def test_a_request_without_an_index_finds_nothing(monkeypatch):
+    import handler
+    store = MagicMock()
+    monkeypatch.setattr("handler.get_vector_store", lambda backend=None: store)
+    result = handler.handler({"query": "parental leave"}, _ctx())
+    assert result == {"chunks": [], "sources": [], "error": "indexName is required"}
+    store.query.assert_not_called()
+
+
 # ── s3vectors backend ─────────────────────────────────────────────────────────
 
 def test_s3vectors_backend_returns_chunks(monkeypatch):
@@ -52,10 +60,10 @@ def test_s3vectors_backend_returns_chunks(monkeypatch):
     monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
     monkeypatch.setenv("VECTOR_STORE_BACKEND", "s3vectors")
 
-    result = handler.handler({"query": "parental leave"}, _ctx())
+    result = handler.handler({"query": "parental leave", "indexName": "hr-assistant"}, _ctx())
     assert result["chunks"] == _MOCK_CHUNKS
     assert result["sources"] == _MOCK_SOURCES
-    mock_store.query.assert_called_once_with("accelerator-knowledge", [0.1] * 256, 5)
+    mock_store.query.assert_called_once_with("hr-assistant", [0.1] * 256, 5)
 
 
 def test_opensearch_backend_returns_chunks(monkeypatch):
@@ -66,9 +74,9 @@ def test_opensearch_backend_returns_chunks(monkeypatch):
     monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
     monkeypatch.setenv("VECTOR_STORE_BACKEND", "opensearch")
 
-    result = handler.handler({"query": "parental leave", "topK": 3}, _ctx())
+    result = handler.handler({"query": "parental leave", "topK": 3, "indexName": "hr-assistant"}, _ctx())
     assert len(result["chunks"]) == len(_MOCK_CHUNKS)
-    mock_store.query.assert_called_once_with("accelerator-knowledge", [0.2] * 256, 3)
+    mock_store.query.assert_called_once_with("hr-assistant", [0.2] * 256, 3)
 
 
 def test_custom_index_name_is_passed_through(monkeypatch):

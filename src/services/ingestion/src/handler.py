@@ -533,12 +533,29 @@ def _trigger_bkb_ingestion(doc_id: str, key: str, bucket: str,   # noqa: PLR0913
 
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
-def _parse_key(bucket: str, key: str) -> tuple[str, str, str]:
-    """Return the use case ID, file name and document ID for an object key."""
+def _parse_key(bucket: str, key: str) -> tuple[str | None, str, str]:
+    """Return the use case ID, file name and document ID for an object key.
+
+    The use case is the folder under documents/; None for a file outside one.
+    """
     parts       = key.replace("documents/", "").split("/", 1)
-    use_case_id = parts[0] if len(parts) > 1 else "default"
+    use_case_id = parts[0] if len(parts) > 1 else None
     doc_id      = document_id(bucket, key)
     return use_case_id, parts[-1], doc_id
+
+
+# A file must be in its use case's folder, which decides who may read it
+OUTSIDE_A_USE_CASE = "Not in a use case's folder: upload it to documents/<useCaseId>/ instead"
+
+
+def _skip_outside_a_use_case(bucket: str, key: str, doc_id: str) -> dict:
+    """Record a file outside any use case's folder as SKIPPED, without indexing it."""
+    logger.warning("ingestion_skipped_outside_a_use_case", extra=dict(key=key))
+    get_dynamodb_resource().Table(os.environ["INGESTION_TABLE"]).put_item(Item={
+        "documentId": doc_id, "s3Key": key, "bucket": bucket, "status": "SKIPPED",
+        "errorMessage": OUTSIDE_A_USE_CASE, "ingestedAt": datetime.now(UTC).isoformat(),
+    })
+    return {"documentId": doc_id, "status": "SKIPPED"}
 
 
 def _use_case_settings(use_case_id: str) -> tuple[dict, str, str]:
@@ -571,6 +588,8 @@ def object_exists(bucket: str, key: str) -> bool:
 def ingest_document(bucket: str, key: str,
                     time_left_ms: Callable[[], int] = lambda: 600_000) -> dict:
     use_case_id, filename, doc_id = _parse_key(bucket, key)
+    if use_case_id is None:
+        return _skip_outside_a_use_case(bucket, key, doc_id)
     uc_item, index_name, strategy = _use_case_settings(use_case_id)
     backend = vector_store_backend(uc_item)
     logger.info("ingestion_start", extra=dict(
@@ -784,6 +803,10 @@ def remove_document(bucket: str, key: str,
     record = ing_table.get_item(Key={"documentId": doc_id}).get("Item") or {}
     if record.get("indexName") and record.get("vectorBackend"):
         index_name, backend = record["indexName"], record["vectorBackend"]
+    elif use_case_id is None:
+        # Outside any use case's folder, so it was never indexed
+        _set_status(ing_table, doc_id, "DELETED", deletedAt=datetime.now(UTC).isoformat())
+        return {"documentId": doc_id, "status": "DELETED", "chunksDeleted": 0}
     else:
         uc_item, index_name, _ = _use_case_settings(use_case_id)
         backend = vector_store_backend(uc_item)
@@ -803,7 +826,8 @@ def remove_document(bucket: str, key: str,
                     chunksDeleted=deleted)
         with single_metric("DocumentsDeleted", MetricUnit.Count, 1,
                            namespace="GenAIAccelerator") as m:
-            m.add_dimension("UseCaseId", use_case_id)
+            if use_case_id:
+                m.add_dimension("UseCaseId", use_case_id)
     logger.info("removal_complete", extra=dict(doc_id=doc_id, status=status, chunks=deleted))
     return {"documentId": doc_id, "status": status, "chunksDeleted": deleted}
 

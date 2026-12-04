@@ -916,7 +916,7 @@ _INDEX_ACCESS_FIELDS = {"knowledgeIndexName", "vectorStoreBackend", "allowedGrou
 
 
 def _index_access_problem(use_case: dict) -> str | None:
-    """Refuse the default index, and sharing an index with a use case that other groups may ask.
+    """Refuse sharing an index with a use case that other groups may ask.
 
     A deregistered use case can't be asked, so nothing is checked until it's
     active again. That also lets the groups of use cases that share an index
@@ -926,8 +926,6 @@ def _index_access_problem(use_case: dict) -> str | None:
     if use_case.get("active", True) is False:
         return None
     index = knowledge_index(use_case)
-    if index == knowledge_index():
-        return f"the index {index} is reserved for questions that name no use case; choose another knowledgeIndexName"
     others = use_cases_with_other_access(_all_use_cases(), use_case)
     if others:
         return (f"the index {index} is also used by {', '.join(others)}, which different groups may ask, so sharing "

@@ -199,7 +199,9 @@ def test_reports_indexes_no_use_case_uses(aws):
               {"useCaseId": "deletion#legal#1", "kind": "deletion"})
     result = _check(aws, ["accelerator-bedrock-kb", "accelerator-knowledge", "hr-assistant", "legal",
                           "legal-old", "typo-folder"])
-    assert result["orphans"] == [{"index": "legal-old", "backend": "s3vectors"},
+    # Its name is no different from any other index
+    assert result["orphans"] == [{"index": "accelerator-knowledge", "backend": "s3vectors"},
+                                 {"index": "legal-old", "backend": "s3vectors"},
                                  {"index": "typo-folder", "backend": "s3vectors"}]
     assert result["emailed"] is True
 
@@ -222,12 +224,11 @@ def test_reports_use_cases_that_share_an_index_with_other_groups(aws):
               {"useCaseId": "off", "knowledgeIndexName": "shared", "allowedGroups": ["hr"], "active": False},
               {"useCaseId": "a", "knowledgeIndexName": "same", "allowedGroups": ["x", "y"], "active": True},
               {"useCaseId": "b", "knowledgeIndexName": "same", "allowedGroups": ["y", "x"], "active": True},
-              {"useCaseId": "squatter", "knowledgeIndexName": "accelerator-knowledge",
+              {"useCaseId": "alone", "knowledgeIndexName": "accelerator-knowledge",
                "allowedGroups": ["*"], "active": True})
     assert _check(aws, [], notify=False)["accessProblems"] == [
         {"useCaseId": "legal", "index": "shared", "differentGroups": ["open"]},
-        {"useCaseId": "open", "index": "shared", "differentGroups": ["legal"]},
-        {"useCaseId": "squatter", "index": "accelerator-knowledge", "reserved": True}]
+        {"useCaseId": "open", "index": "shared", "differentGroups": ["legal"]}]
 
 
 def test_the_email_says_which_use_cases_share_documents(aws, monkeypatch):

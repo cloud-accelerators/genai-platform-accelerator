@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, defaultUseCaseEnabled, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -57,11 +57,10 @@ describe('isProduction', () => {
     expect(isProduction({})).toBe(true);
   });
 
-  it.each(['production', 'test', 'Dev', '', null, true])('refuses %j, even with both settings it decides set', (value) => {
+  it.each(['production', 'test', 'Dev', '', null, true])('refuses %j, even with the setting it decides set', (value) => {
     const deploymentType = value as unknown as 'dev';
     const error = 'deploymentType must be "dev" or "prod"';
     expect(() => isProduction({ deploymentType })).toThrow(error);
-    expect(() => defaultUseCaseEnabled({ deploymentType, enableDefaultUseCase: true })).toThrow(error);
     expect(() => wafThreatRulesEnabled({ deploymentType, enableWafThreatRules: true })).toThrow(error);
   });
 
@@ -80,20 +79,6 @@ describe('logRetentionDays', () => {
   it.each([0, 100, -1, 9999, '90', null])('refuses %j', (value) => {
     expect(() => logRetentionDays({ logRetentionDays: value as unknown as number }))
       .toThrow(/logRetentionDays must be one of 1, 3, 5, 7, 14, 30, 60, 90, .*3653\. Got/);
-  });
-});
-
-describe('defaultUseCaseEnabled', () => {
-  it('is off in production and on in dev, unless the setting says otherwise', () => {
-    expect(defaultUseCaseEnabled({ deploymentType: 'prod' })).toBe(false);
-    expect(defaultUseCaseEnabled({})).toBe(false);
-    expect(defaultUseCaseEnabled({ deploymentType: 'dev' })).toBe(true);
-    expect(defaultUseCaseEnabled({ deploymentType: 'prod', enableDefaultUseCase: true })).toBe(true);
-    expect(defaultUseCaseEnabled({ deploymentType: 'dev', enableDefaultUseCase: false })).toBe(false);
-  });
-
-  it('refuses a value that is neither true nor false', () => {
-    expect(() => defaultUseCaseEnabled({ enableDefaultUseCase: 'false' as unknown as boolean })).toThrow('true or false');
   });
 });
 

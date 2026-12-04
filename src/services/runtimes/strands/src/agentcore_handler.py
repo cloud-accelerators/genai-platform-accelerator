@@ -376,33 +376,30 @@ async def lifespan(app: FastAPI):
     _disconnect_tool_sources()
 
 
-DEFAULT_INDEX = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
-
-
-def _knowledge_index(use_case_cfg: dict) -> str:
+def _knowledge_index(use_case_cfg: dict, use_case_id: str | None = None) -> str:
     """The index the use case's documents are in.
 
     The same rule as knowledge_index() in the shared utils, which this container doesn't have.
     """
-    use_case_id = use_case_cfg.get("useCaseId")
-    return (use_case_cfg.get("knowledgeIndexName")
-            or (use_case_id if use_case_id and use_case_id != "default" else DEFAULT_INDEX))
+    index = use_case_cfg.get("knowledgeIndexName") or use_case_cfg.get("useCaseId") or use_case_id
+    if not index:
+        raise ValueError("A knowledge index needs a use case")
+    return index
 
 
-def _search_tool(use_case_cfg: dict, retrieved: list[dict], top_k: int):
+def _search_tool(use_case_cfg: dict, use_case_id: str, retrieved: list[dict], top_k: int):
     """A search tool scoped to this request's use case.
 
     It searches the use case's own index and backend for `top_k` passages (the
     use case's ragTopK), and collects every chunk it returns in `retrieved`,
     which the response sends back for LLM-as-Judge.
     """
-    index_name = _knowledge_index(use_case_cfg)
-    backend    = use_case_cfg.get("vectorStoreBackend")
+    backend = use_case_cfg.get("vectorStoreBackend")
 
     @tool
     def search_knowledge_base(query: str) -> str:
         """Search the enterprise knowledge base for relevant document chunks."""
-        payload = {"query": query, "topK": top_k, "indexName": index_name}
+        payload = {"query": query, "topK": top_k, "indexName": _knowledge_index(use_case_cfg, use_case_id)}
         if backend:
             payload["vectorStoreBackend"] = backend
         resp = _lambda_client.invoke(
@@ -645,7 +642,7 @@ async def invocations(request: Request) -> JSONResponse:
             retrieved.clear()
             agent = Agent(
                 model=BedrockModel(model_id=model, **model_kwargs),
-                tools=[_search_tool(use_case_cfg, retrieved, rag_top_k), *tools],
+                tools=[_search_tool(use_case_cfg, event.get("useCaseId", ""), retrieved, rag_top_k), *tools],
                 system_prompt=system_prompt,
                 # A fresh copy each run: the agent adds to its messages as it works
                 messages=cast("list[Message]",

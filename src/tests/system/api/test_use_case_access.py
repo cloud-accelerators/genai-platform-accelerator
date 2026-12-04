@@ -83,10 +83,3 @@ def test_an_index_cant_be_shared_with_a_use_case_for_other_groups(api, test_use_
         "useCaseId": "system-test-not-shared", "runtime": "simple-rag", "allowedGroups": ["*"],
         "knowledgeIndexName": RESTRICTED})
     assert status == 400 and RESTRICTED in body["error"], body
-
-
-def test_the_default_index_is_reserved(api, test_use_cases):
-    status, body = api.call("POST", "/registry", {
-        "useCaseId": "system-test-not-default", "runtime": "simple-rag", "allowedGroups": ["*"],
-        "knowledgeIndexName": "accelerator-knowledge"})
-    assert status == 400 and "reserved" in body["error"], body

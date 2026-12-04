@@ -198,7 +198,7 @@ def test_update_rejects_an_unavailable_backend(s3vectors_with_kb, monkeypatch):
 
 # ── knowledgeIndexName ────────────────────────────────────────────────────────
 # Each use case gets its own index unless it names one, so use cases registered
-# without one never share the deployment's default index.
+# without one never share an index by accident.
 
 def test_create_defaults_the_index_to_the_use_case_id(monkeypatch):
     import handler
@@ -1642,18 +1642,11 @@ def test_a_use_case_being_deleted_doesnt_stop_another_using_its_index(monkeypatc
     {"useCaseId": "accelerator-knowledge", "runtime": "simple-rag", "allowedGroups": ["*"]},
     {"useCaseId": "default", "runtime": "simple-rag", "allowedGroups": ["*"]},
 ])
-def test_the_default_index_is_reserved(monkeypatch, body):
+def test_no_index_or_use_case_id_is_reserved(monkeypatch, body):
+    # Neither name is special
     status, problem, table = _create(monkeypatch, body)
-    assert status == 400 and "is reserved" in problem
-    table.put_item.assert_not_called()
-
-
-def test_a_change_cant_move_a_use_case_to_the_default_index_but_can_deregister_one_there(monkeypatch):
-    status, problem, _ = _change(monkeypatch, "mine", {"knowledgeIndexName": "accelerator-knowledge"},
-                                 _on_index("mine", ["*"]))
-    assert status == 400 and "is reserved" in problem
-    assert _change(monkeypatch, "mine", {"active": False},
-                   _on_index("mine", ["*"], index="accelerator-knowledge"))[0] == 200
+    assert status == 201, problem
+    table.put_item.assert_called_once()
 
 
 def test_an_unexpected_error_gives_only_a_request_id(monkeypatch):

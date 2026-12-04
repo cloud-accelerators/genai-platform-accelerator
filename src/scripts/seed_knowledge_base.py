@@ -10,8 +10,7 @@ Usage:
 
 --region defaults to the Region from your AWS setup.
 
---index is the use case's knowledgeIndexName (its useCaseId unless it set one);
-it defaults to the shared accelerator-knowledge index.
+--index is the use case's knowledgeIndexName (its useCaseId unless it set one).
 
 Supports: .pdf, .txt, .md, .docx
 """
@@ -33,7 +32,7 @@ from botocore.awsrequest import AWSRequest
 # Add shared utils to path, for the index mapping the ingestion Lambda also uses
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../services/shared/src"))
 os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "seed-knowledge-base")
-from utils import DEFAULT_KNOWLEDGE_INDEX, opensearch_index_body  # noqa: E402
+from utils import opensearch_index_body  # noqa: E402
 
 CHUNK_SIZE = 500        # words per chunk
 CHUNK_OVERLAP = 50      # words overlap between chunks
@@ -158,8 +157,8 @@ def main():
     parser.add_argument("--source-dir", required=True, help="Directory containing documents to ingest")
     parser.add_argument("--endpoint", required=True, help="OpenSearch collection endpoint (without https://)")
     parser.add_argument("--region", help="the collection's Region (default: the Region from your AWS setup)")
-    parser.add_argument("--index", default=DEFAULT_KNOWLEDGE_INDEX,
-                        help="The use case's knowledgeIndexName (default: the shared index)")
+    parser.add_argument("--index", required=True,
+                        help="The use case's knowledgeIndexName (its useCaseId unless it set one)")
     args = parser.parse_args()
     region = args.region or aws_setup_region()
     if not region:

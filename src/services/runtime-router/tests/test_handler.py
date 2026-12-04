@@ -31,7 +31,6 @@ os.environ.update({
     "POWERTOOLS_SERVICE_NAME":    "accelerator-test",
     "POWERTOOLS_METRICS_NAMESPACE":"GenAIAccelerator",
     "GUARDRAIL_ID":               "",
-    "ENABLE_DEFAULT_USE_CASE":    "true",
 })
 
 def _ctx():
@@ -42,7 +41,7 @@ def _ctx():
     ctx.invoked_function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:test"
     return ctx
 
-def _api_event(query: str, use_case_id: str = "default", session_id: str = None) -> dict:
+def _api_event(query: str, use_case_id: str = "hr", session_id: str = None) -> dict:
     body = {"query": query, "useCaseId": use_case_id}
     if session_id:
         body["sessionId"] = session_id
@@ -1412,22 +1411,20 @@ def test_a_runtimes_own_error_never_reaches_the_caller(monkeypatch, extra, shown
         assert body["requestId"] in body["error"]
 
 
-# ── The default use case (enableDefaultUseCase) ───────────────────────────────
+# ── Every question names a use case ───────────────────────────────────────────
 
-@pytest.mark.parametrize("use_case_id", ["default", ""])
-def test_a_question_must_name_a_use_case_where_the_default_is_off(monkeypatch, use_case_id):
+def test_a_question_that_names_no_use_case_gets_400_before_anything_runs(monkeypatch):
     import handler
-    resolve = handler._resolve_use_case
     calls = _setup_sync(monkeypatch, {"answer": "x", "sources": [], "chunks": []})
-    monkeypatch.setenv("ENABLE_DEFAULT_USE_CASE", "false")
-    monkeypatch.setattr(handler, "_resolve_use_case", resolve)
-    result = handler.handler(_api_event("question", use_case_id), _ctx())
+    result = handler.handler(_api_event("question", ""), _ctx())
     assert result["statusCode"] == 400
     assert json.loads(result["body"])["error"] == "useCaseId is required"
-    assert os.environ["RUNTIME_SIMPLE_RAG_FN"] not in [fn for fn, _ in calls["invoked"]]
+    assert calls["invoked"] == []
 
 
-def test_the_default_use_case_answers_from_the_default_index_where_its_on(monkeypatch):
+def test_default_is_looked_up_like_any_other_use_case(monkeypatch):
     import handler
-    monkeypatch.setenv("ENABLE_DEFAULT_USE_CASE", "true")
-    assert handler._resolve_use_case("")["knowledgeIndexName"] == "accelerator-knowledge"
+    with patch("handler.get_dynamodb_resource") as mock_db:
+        mock_db.return_value.Table.return_value.get_item.return_value = {}
+        with pytest.raises(ValueError, match="'default' not found"):
+            handler._resolve_use_case("default")

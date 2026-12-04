@@ -95,6 +95,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         correction  = json.loads(obj["Body"].read())
         review_id   = correction.get("reviewId")
         use_case_id = correction.get("useCaseId")
+        if not use_case_id:
+            # Every review comes from a use case; without one there's no index to add it to
+            logger.warning("feedback_loop_skipped_no_use_case", extra={"review_id": review_id, "key": key})
+            continue
         use_case    = _use_case(use_case_id)
         index_name  = knowledge_index(use_case, use_case_id)
         backend     = vector_store_backend(use_case)
@@ -160,7 +164,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     return {"processed": processed}
 
 
-def _save_correction_document(s3, use_case_id: str | None, review_id: str, text: str) -> None:
+def _save_correction_document(s3, use_case_id: str, review_id: str, text: str) -> None:
     """Save a correction where ingestion syncs it into the Knowledge Base (bedrock-kb)."""
     key = correction_key(use_case_id, review_id)
     s3.put_object(Bucket=os.environ["KNOWLEDGE_BUCKET"], Key=key,

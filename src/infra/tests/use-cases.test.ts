@@ -40,7 +40,6 @@ function build(config: typeof mockConfig = mockConfig): Template {
       RAG_TOP_K:                   '5',
       MAX_TOKENS:                  '2048',
       GUARDRAIL_ID:                'mock-guardrail',
-      DEFAULT_INDEX:               'accelerator-knowledge',
       CONVERSATION_TABLE:          'accelerator-conversations',
       COST_BUDGET_TABLE:           'accelerator-cost-budgets',
       INGESTION_TABLE:             'accelerator-ingestion',

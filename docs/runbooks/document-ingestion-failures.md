@@ -9,6 +9,8 @@ Document ingestion is triggered automatically when a file is uploaded to `s3://<
 
 Deleting a file from `documents/{useCaseId}/` removes it too: the Lambda deletes the document's chunks from the index they were written to, or for the Knowledge Base deletes the metadata file and syncs again, and marks the record `DELETED`. See [Deleted document still returned](#deleted-document-still-returned).
 
+A file uploaded straight into `documents/`, outside any use case's folder, isn't indexed: its record is `SKIPPED`, with an `errorMessage` saying to upload it to `documents/{useCaseId}/`. Move it into the use case's folder.
+
 Status is recorded in the `<appName>-ingestion` DynamoDB table. Failures are silent from the user's perspective — documents simply don't appear in search results.
 
 The commands below are for zsh or bash on macOS, with `export AWS_PAGER=""` set and the Region in `AWS_REGION` or your profile.

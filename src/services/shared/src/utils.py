@@ -1986,24 +1986,23 @@ def vector_store_backend(use_case: dict | None = None) -> str:
             or os.environ.get("VECTOR_STORE_BACKEND", "s3vectors"))
 
 
-DEFAULT_KNOWLEDGE_INDEX = "accelerator-knowledge"
-
-
 def knowledge_index(use_case: dict | None = None, use_case_id: str | None = None) -> str:
     """The index a use case's documents are written to and searched in.
 
     Its knowledgeIndexName if set, otherwise an index named after the use case,
-    so use cases never share an index by accident. The shared default index
-    (DEFAULT_INDEX) is only for the "default" use case and documents uploaded
-    outside a use case folder.
+    so use cases never share an index by accident. A document or question
+    always belongs to a use case.
+
+    Raises:
+        ValueError: neither the use case nor `use_case_id` names one.
     """
     use_case = use_case or {}
     if use_case.get("knowledgeIndexName"):
         return use_case["knowledgeIndexName"]
     use_case_id = use_case.get("useCaseId") or use_case_id
-    if use_case_id and use_case_id != "default":
-        return use_case_id
-    return os.environ.get("DEFAULT_INDEX", DEFAULT_KNOWLEDGE_INDEX)
+    if not use_case_id:
+        raise ValueError("A knowledge index needs a use case")
+    return use_case_id
 
 
 GROUNDED = "grounded"
@@ -2115,9 +2114,9 @@ def correction_document_id(review_id: str) -> str:
     return f"correction-{review_id}"
 
 
-def correction_key(use_case_id: str | None, review_id: str) -> str:
+def correction_key(use_case_id: str, review_id: str) -> str:
     """Where an approved answer is saved as a document for a Bedrock Knowledge Base use case."""
-    return f"documents/{use_case_id or 'default'}/corrections/{correction_document_id(review_id)}.txt"
+    return f"documents/{use_case_id}/corrections/{correction_document_id(review_id)}.txt"
 
 
 def available_vector_store_backends() -> set[str]:

@@ -329,20 +329,8 @@ def _session_problem(session_id: str, user_id: str, use_case_id: str, query: str
     return None
 
 
-class NoUseCaseError(ValueError):
-    """A question that names no use case, where the default one is off (enableDefaultUseCase)."""
-
-
 @tracer.capture_method
 def _resolve_use_case(use_case_id: str) -> dict:
-    if not use_case_id or use_case_id == "default":
-        if os.environ["ENABLE_DEFAULT_USE_CASE"] != "true":
-            raise NoUseCaseError
-        return {
-            "useCaseId": "default", "runtime": "simple-rag",
-            "knowledgeIndexName": os.environ.get("DEFAULT_INDEX", "accelerator-knowledge"),
-            "active": True,
-        }
     table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
     item  = table.get_item(Key={"useCaseId": use_case_id}).get("Item")
     if not item or not item.get("active", False):
@@ -453,11 +441,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
         use_case_id = (
             (event.get("queryStringParameters") or {}).get("useCaseId") or
             _header(event, "X-Use-Case-Id") or
-            body.get("useCaseId") or "default"
+            body.get("useCaseId") or ""
         )
         session_id    = body.get("sessionId")  # client-provided session for multi-turn
         if not query:
             return error("query is required", 400)
+        # Every question goes to a registered use case, whose allowedGroups decide who may ask
+        if not use_case_id:
+            return error("useCaseId is required", 400)
 
         # Optional WebSocket connection for pushed results; only the caller's own
         connection_id = _owned_connection(body.get("connectionId"), user_id)
@@ -527,8 +518,6 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
     # may not ask the use case gets nothing from it, not even a cached answer
     try:
         use_case = _resolve_use_case(use_case_id)
-    except NoUseCaseError:
-        return error("useCaseId is required", 400)
     except ValueError as exc:
         return error(str(exc), 404)
     refused = _access_problem(use_case, caller_groups(event), user_id)

@@ -97,12 +97,6 @@ export function toolAttributes(useCaseId: string, allowedTools: string[]): Recor
   return { allowedTools: { L: allowedTools.map((t) => ({ S: t })) } };
 }
 
-/**
- * The knowledge index for questions that name no use case and for files uploaded
- * outside a use case's folder (`DEFAULT_INDEX`). No registered use case may use it.
- */
-export const DEFAULT_KNOWLEDGE_INDEX = "accelerator-knowledge";
-
 /** What the index rules compare about a use case registered in this app. */
 interface IndexUser {
   useCaseId: string;
@@ -121,20 +115,15 @@ const stringAttribute = (item: Record<string, object>, name: string): string | u
 
 /**
  * Applies the registry API's index rules to a use case, against the others
- * registered in the same CDK app: it can't use the default index, and it can
- * share an index only with use cases whose `allowedGroups` are the same. Use
+ * registered in the same CDK app: it can share an index only with use cases
+ * whose `allowedGroups` are the same. Use
  * cases registered through the API aren't known when the app is synthesised,
  * so the daily index check covers those.
  */
 function checkIndexAccess(scope: Construct, useCaseId: string, item: Record<string, object>): void {
   if ((item.active as { BOOL?: boolean } | undefined)?.BOOL === false) return;
   // As knowledge_index() in utils: its knowledgeIndexName, or else one named after it
-  const index = stringAttribute(item, "knowledgeIndexName")
-    || (useCaseId === "default" ? DEFAULT_KNOWLEDGE_INDEX : useCaseId);
-  if (index === DEFAULT_KNOWLEDGE_INDEX) {
-    throw new Error(`${useCaseId}: the index ${index} is reserved for questions that name no use case; ` +
-      "choose another knowledgeIndexName");
-  }
+  const index = stringAttribute(item, "knowledgeIndexName") || useCaseId;
   const allowed = ((item.allowedGroups as { L?: { S: string }[] } | undefined)?.L ?? []).map((g) => g.S);
   const user: IndexUser = {
     useCaseId,

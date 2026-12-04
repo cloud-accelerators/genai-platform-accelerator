@@ -24,7 +24,7 @@ Two jobs, neither behind an API route:
     OpenSearch Serverless collection, and reports any that no registered use case
     uses: left behind by an index change before moves existed, by documents
     uploaded to a folder no use case is registered for, or by a deletion that
-    failed. The default index and the Knowledge Base's own index aren't reported.
+    failed. The Knowledge Base's own index isn't reported.
     Publishes OrphanedIndexes and emails the alert topic, every day while any
     is left, naming each with the command to delete it.
 """
@@ -44,7 +44,6 @@ from aws_lambda_powertools.metrics import MetricUnit, single_metric
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from boto3.dynamodb.conditions import Attr
 from utils import (
-    DEFAULT_KNOWLEDGE_INDEX,
     correction_document_id,
     get_dynamodb_resource,
     get_s3_client,
@@ -233,10 +232,10 @@ def _stores() -> dict:
 
 @tracer.capture_method
 def find_orphans() -> list[dict]:
-    """Indexes no registered use case uses, in each store, leaving out the default and Knowledge Base ones."""
+    """Indexes no registered use case uses, in each store, leaving out the Knowledge Base's own."""
     # Every registered use case's index counts, one being deleted included: its deletion removes it
     in_use = {(knowledge_index(u, u["useCaseId"]), vector_store_backend(u)) for u in registered_use_cases()}
-    kept = {os.environ.get("DEFAULT_INDEX", DEFAULT_KNOWLEDGE_INDEX), f"{os.environ['RESOURCE_PREFIX']}-bedrock-kb"}
+    kept = {f"{os.environ['RESOURCE_PREFIX']}-bedrock-kb"}
     orphans = []
     for backend, store in _stores().items():
         for index in store.list_indexes():
@@ -269,9 +268,9 @@ def orphan_email(orphans: list[dict]) -> tuple[str, str]:
 
 @tracer.capture_method
 def find_index_access_problems() -> list[dict]:
-    """Active use cases on the default index, or sharing one with a use case that different groups may ask.
+    """Active use cases sharing an index with a use case that different groups may ask.
 
-    The registry API refuses both, but a use case a CDK stack registers doesn't
+    The registry API refuses this, but a use case a CDK stack registers doesn't
     go through it, and one registered before the rule keeps its settings.
     """
     use_cases = registered_use_cases()
@@ -280,9 +279,6 @@ def find_index_access_problems() -> list[dict]:
         if use_case.get("active") is not True or use_case.get("deletionId"):
             continue
         index = knowledge_index(use_case, use_case["useCaseId"])
-        if index == knowledge_index():
-            problems.append({"useCaseId": use_case["useCaseId"], "index": index, "reserved": True})
-            continue
         others = use_cases_with_other_access(use_cases, use_case)
         if others:
             problems.append({"useCaseId": use_case["useCaseId"], "index": index, "differentGroups": others})
@@ -292,9 +288,8 @@ def find_index_access_problems() -> list[dict]:
 def index_access_email(problems: list[dict]) -> tuple[str, str]:
     prefix = os.environ["RESOURCE_PREFIX"]
     lines = "\n".join(
-        f"- {p['useCaseId']} uses {p['index']}, " + (
-            "which is reserved for questions that name no use case" if p.get("reserved")
-            else f"as {', '.join(p['differentGroups'])} does, which different groups may ask")
+        f"- {p['useCaseId']} uses {p['index']}, as {', '.join(p['differentGroups'])} does, "
+        "which different groups may ask"
         for p in problems)
     body = "\n\n".join([
         "These use cases' index settings may let people read documents meant for others. The registry API "

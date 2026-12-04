@@ -1,20 +1,17 @@
-"""The default use case: off, a question must name its use case (docs/configuration.md#roles-and-access).
+"""A question must name its use case: there's no built-in default use case.
 
-With the production rules the default use case is off unless enableDefaultUseCase
-turns it on, so a question that names no use case, or names `default`, gets a 400.
-The test skips when the default use case is on: answering from the default index
-would use tokens and needs documents there. Nothing is answered, so no tokens are used.
+A question that names no use case, or names `default` when no use case has that
+ID, is refused before anything runs, so the test uses no tokens.
 """
 
 import pytest
-from accelerator_config import is_production
 
 
-@pytest.mark.parametrize("path", ["/query", "/query?useCaseId=default"])
-def test_a_question_that_names_no_use_case_gets_400_when_the_default_is_off(deployment, api, path):
-    config = deployment.config
-    if config.get("enableDefaultUseCase", not is_production(config)):
-        pytest.skip("the default use case is on (enableDefaultUseCase, or deploymentType dev)")
+@pytest.mark.parametrize(("path", "status_code", "error"), [
+    ("/query", 400, "useCaseId is required"),
+    ("/query?useCaseId=default", 404, "Use case 'default' not found or inactive"),
+])
+def test_a_question_must_name_a_registered_use_case(api, path, status_code, error):
     status, body = api.call("POST", path, {"query": "What is the leave policy?"})
-    assert status == 400, body
-    assert body.get("error") == "useCaseId is required", body
+    assert status == status_code, body
+    assert body.get("error") == error, body
