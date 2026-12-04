@@ -81,6 +81,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - Each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case
 - Erasing a session deleting its conversation turns and AgentCore Memory events
 - Only the caller who asked being able to read an async answer
+- With the default use case off (the production rules, unless `enableDefaultUseCase` turns it on), a question that names no use case refused with `400`
 - Bad input refused with `400` and a reason (a body that isn't a JSON object, a question that isn't text or is missing, a misspelt registry field, registry values of the wrong type, out of range or above their maximum, a system prompt over its limit)
 - Two identical requests with the same idempotency key sent together being processed once, sync and async, a later retry getting the first response, and the key refused for a different question
 - Questions and system prompts over 8 KB getting through the WAF
