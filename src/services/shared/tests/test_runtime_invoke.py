@@ -149,3 +149,55 @@ def test_a_quick_lambda_call_retries_a_throttle(monkeypatch):
     client.invoke.side_effect = [_throttle(), ok]
     assert invoke_lambda(client, "inbound-rag", {"query": "q"}) == {"chunks": []}
     assert client.invoke.call_count == 2
+
+
+# ── Idle connections ──────────────────────────────────────────────────────────
+
+def _clock(monkeypatch, start: float = 1000.0) -> list[float]:
+    now = [start]
+    monkeypatch.setattr("utils._time.time", lambda: now[0])
+    return now
+
+
+def test_a_client_idle_over_30_seconds_opens_a_new_connection(monkeypatch):
+    # A NAT can drop a connection left idle, and runtime calls are never retried
+    from utils import invoke_runtime_lambda
+    now = _clock(monkeypatch)
+    client = _lambda_client({"answer": "ok"})
+    invoke_runtime_lambda(client, "fn", {})
+    client.invoke.return_value = _lambda_client({"answer": "ok"}).invoke.return_value
+    now[0] += 31
+    invoke_runtime_lambda(client, "fn", {})
+    client.close.assert_called_once()
+
+
+def test_a_busy_client_keeps_its_connections(monkeypatch):
+    from utils import invoke_agentcore_runtime
+    now = _clock(monkeypatch)
+    client = _agentcore_client(b'{"answer": "hi"}')
+    for _ in range(3):
+        client.invoke_agent_runtime.return_value = _agentcore_client(b'{"answer": "hi"}').invoke_agent_runtime.return_value
+        invoke_agentcore_runtime(client, RUNTIME_ARN, {}, "s" * 32)
+        now[0] += 29
+    client.close.assert_not_called()
+
+
+def test_a_new_client_isnt_closed(monkeypatch):
+    from utils import drop_idle_connections
+    _clock(monkeypatch)
+    client = MagicMock()
+    drop_idle_connections(client)
+    client.close.assert_not_called()
+
+
+def test_threads_sharing_an_idle_client_close_it_once(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from utils import drop_idle_connections
+    now = _clock(monkeypatch)
+    client = MagicMock()
+    drop_idle_connections(client)
+    now[0] += 60
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda _: drop_idle_connections(client), range(8)))
+    client.close.assert_called_once()

@@ -155,6 +155,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - Where the Lambdas run, which VPC endpoints exist and the networks of the AgentCore Runtime and the managed-agent harness, against `serviceNetwork` and `agentcoreInVpc`
 - The API type, WebSocket API and WAF against `networkMode`, and the WAF's rule groups against `enableWafThreatRules`
 - Security groups left behind by a teardown, skipped while AgentCore still holds them
+- With `serviceNetwork: "vpc"`, a pipeline asked again after seven minutes still completing, while questions to the Strands agent on AgentCore keep the agent dispatcher warm: a connection to Lambda dropped while idle once failed it. It takes about eight minutes
 
 Run it on its own after changing `serviceNetwork`, `agentcoreInVpc`, `networkMode` or `enableWafThreatRules`, and after a teardown.
 

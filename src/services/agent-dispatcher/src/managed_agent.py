@@ -36,6 +36,7 @@ from utils import (
     _RETRYABLE_BEDROCK_ERRORS,
     _record_model_failure,
     caller_baggage,
+    drop_idle_connections,
     get_bedrock_client,
     get_lambda_client,
     get_runtime_agentcore_client,
@@ -397,6 +398,7 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
         for _ in range(settings["max_iterations"]):
             if time.monotonic() > deadline:
                 raise HarnessCallError("managed-agent request timed out")
+            drop_idle_connections(_client())
             resp = _client().invoke_harness(
                 harnessArn=settings["harness_arn"], runtimeSessionId=session_id,
                 runtimeUserId=event.get("userId") or "anonymous", messages=messages, **overrides)
