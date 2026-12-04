@@ -23,6 +23,7 @@ os.environ.update({
 
 CORRECTION = {
     "reviewId":        "rev-001",
+    "useCaseId":       "hr-assistant",
     "knowledgeQuestion": "What is the annual leave policy?",
     "correctedAnswer": "Employees are entitled to 25 days per year.",
     "sources":         ["hr-policy-v4.pdf"],
@@ -203,9 +204,16 @@ def test_indexes_into_use_case_knowledge_index():
     assert document["useCaseId"] == "hr-assistant"
     assert document["documentId"] == "correction-rev-001"
 
-def test_default_index_when_correction_has_no_use_case():
-    index_name, _, _ = _run_with_registry(CORRECTION)
-    assert index_name == "accelerator-knowledge"
+def test_a_correction_with_no_use_case_is_skipped(monkeypatch):
+    import handler
+    s3 = MagicMock()
+    no_use_case = {k: v for k, v in CORRECTION.items() if k != "useCaseId"}
+    s3.get_object.return_value = {"Body": BytesIO(json.dumps(no_use_case).encode())}
+    store = MagicMock()
+    monkeypatch.setattr(handler, "get_s3_client", lambda: s3)
+    monkeypatch.setattr(handler, "get_vector_store", lambda *a: store)
+    assert handler.handler(_s3_event("b", "corrections/rev-001.json"), _ctx()) == {"processed": 0}
+    store.index_chunk.assert_not_called()
 
 def test_use_case_on_bedrock_kb_in_an_s3vectors_deployment_saves_a_document(monkeypatch):
     import handler

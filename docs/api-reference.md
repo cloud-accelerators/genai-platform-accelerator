@@ -66,7 +66,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 
 `POST /query?useCaseId={id}`
 
-The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` field in the body; without one, the question goes to the built-in `default` use case, or is refused with `400` (`useCaseId is required`) where that's off, as it is in production unless it's turned on ([`enableDefaultUseCase`](configuration.md#roles-and-access)).
+The use case can also be given in an `X-Use-Case-Id` header or a `useCaseId` field in the body. A question without one is refused with `400` (`useCaseId is required`), and one naming a use case that isn't registered or is deregistered with `404`.
 
 | Body field | Type | Required | Description |
 |---|---|---|---|
@@ -198,7 +198,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `judgeConfidenceThreshold` | whole number, 1–6 | `judgeConfidenceThreshold` | The lowest score the use case accepts; 6 sends every answer to human review ([confidence thresholds](guides/building-use-cases.md#confidence-thresholds)) |
 | `judgeGroundingMode` | `grounded` \| `coherence` | `grounded` | How strictly the judge checks answers ([grounding modes](guides/building-use-cases.md#grounding-modes)) |
 | `judgePromptId`, `judgePromptVersion` | string | —, `"1"` | A [custom judge prompt](guides/building-use-cases.md#per-use-case-judge-prompts) |
-| `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched. It can't be the default index, `accelerator-knowledge`, or one that an active use case with other `allowedGroups` uses ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
+| `knowledgeIndexName` | string | the `useCaseId` | Where its documents are kept and searched. It can't be one that an active use case with other `allowedGroups` uses ([knowledge indexes](guides/building-use-cases.md#knowledge-indexes)) |
 | `maxConversationTurns` | whole number, 1–50 | `maxConversationTurns` | How many turns of the conversation are kept |
 | `maxTokens` | whole number, 1–8192 | `maxTokens` | The most tokens each model call can write |
 | `modelId` | string | `bedrockModelId` (`activeModel` in AppConfig) | The model that answers. With `allowedModelIds` set, it must be one of them or the request gets `400`, naming the allowed models |

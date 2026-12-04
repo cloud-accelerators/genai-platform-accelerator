@@ -78,14 +78,14 @@ What an index is depends on the use case's [vector store backend](../configurati
 | `opensearch` | An index in the deployment's OpenSearch Serverless collection | On the first document, with a kNN mapping sized to `embeddingModelId` |
 | `s3vectors` | An index in the deployment's S3 Vectors bucket | On the first document, sized to `embeddingModelId` |
 
-Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. Every valid `useCaseId` is also a valid index name, except `default` and `accelerator-knowledge`. **The default index, `accelerator-knowledge`, is reserved** for the built-in `default` use case ([`enableDefaultUseCase`](../configuration.md#roles-and-access)) and files uploaded outside a use case's folder, so the registry refuses any use case that would use it.
+Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and start and end with a letter or number. The registry rejects other names. Every valid `useCaseId` is also a valid index name.
 
 **Sharing an index.** Give two use cases the same `knowledgeIndexName` (and the same backend) and they search the same documents, including each other's reviewed answers. That's what you want for a staging copy of a use case ([testing a prompt version](#testing-a-prompt-version-before-promoting)), or two ways of answering from the same documents; otherwise keep them separate. What sharing means:
 
 - **Documents belong to the folder they're uploaded to,** not to the index. A file uploaded to either use case's `documents/<useCaseId>/` (its Documents page) goes into the shared index, where every use case on it can find it, but stays that use case's: it moves with that use case to another index and is deleted with it. Each use case's Documents page in the admin console lists only its own folder, with a **Shared index** tag by its name and a note naming the other use cases on its index.
 - **Every use case on the index can find every document in it,** so use cases can share one only if their `allowedGroups` are exactly the same (the order doesn't matter). Otherwise, one use case's callers could read documents meant for the other's. The registry refuses a new use case or a change that would break this. Only active use cases count, as a deregistered one can't be asked.
 - **To change the groups of use cases that share an index,** deregister all but one, change that one's `allowedGroups`, then turn each of the others back on with the new groups in the same change: `PUT /registry/{useCaseId}` with `{"active": true, "allowedGroups": ["new-group"]}`. Nothing is moved or ingested again. The deregistered ones can't be asked in the meantime.
-- **The CDK constructs apply the same rules when the stacks are synthesised,** to the use cases in the app: `cdk synth` fails if one uses the default index, or shares an index with another that different groups may ask. Synthesis can't see use cases registered through the API, so a stack's use case and one added in the admin console can still break the rule. The [daily check](#knowledge-indexes) emails the alert topic about any active use case that breaks it or uses the default index, including one registered before these rules.
+- **The CDK constructs apply the same rules when the stacks are synthesised,** to the use cases in the app: `cdk synth` fails if one shares an index with another that different groups may ask. Synthesis can't see use cases registered through the API, so a stack's use case and one added in the admin console can still break the rule. The [daily check](#knowledge-indexes) emails the alert topic about any active use case that breaks it, including one registered before the rule.
 - **Everything else stays per use case:** prompt, model, guardrail, budgets, cache, conversations, access and the judge's threshold.
 - **Deleting one use case for good takes its documents with it,** so the others stop finding them; the index is kept for them. The admin console names the use cases affected before you confirm, and `GET /registry` lists them for each use case as `indexSharedWith`. The index goes when the last use case on it is deleted.
 
@@ -115,7 +115,7 @@ aws lambda invoke --function-name ${APP}-knowledge-index \
   --payload '{"checkOrphans": true, "notify": false}' --cli-binary-format raw-in-base64-out orphans.json
 ```
 
-**The shared default index**, `accelerator-knowledge`, is only used for requests without a `useCaseId` and for documents uploaded straight into `documents/` rather than a use case folder.
+**Documents outside a use case's folder** aren't indexed. A file uploaded straight into `documents/` belongs to no use case, so no one could be allowed to read it: ingestion records it as `SKIPPED`, with a message saying to upload it to `documents/<useCaseId>/`.
 
 ---
 

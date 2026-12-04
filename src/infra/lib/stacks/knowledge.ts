@@ -4,7 +4,6 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { DEFAULT_KNOWLEDGE_INDEX } from "../constructs/use-case-registry-entry";
 import { AcceleratorConfig, judgeFallbackModelId } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
@@ -64,7 +63,6 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
     JUDGE_GROUNDING_SOURCE: config.judgeGroundingSource ?? "retrieved-chunks",
     JUDGE_KB_ID: config.judgeKnowledgeBaseId ?? "",
     S3_VECTOR_BUCKET_NAME: outputs.s3VectorBucketName,
-    DEFAULT_INDEX: DEFAULT_KNOWLEDGE_INDEX,
     SIMILARITY_THRESHOLD: String(config.similarityThreshold),
     JUDGE_CONFIDENCE_THRESHOLD: String(config.judgeConfidenceThreshold),
     RAG_TOP_K: String(config.ragTopK),
@@ -109,7 +107,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       code: serviceCode("../services/inbound-rag"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: { ...env, INDEX_NAME: DEFAULT_KNOWLEDGE_INDEX },
+      environment: env,
       description: "Retrieves relevant document chunks from the vector store for RAG grounding",
     });
     fo.metricsTable.grantReadWriteData(inboundRagFn);

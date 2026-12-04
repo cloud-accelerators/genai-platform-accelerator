@@ -38,7 +38,6 @@ import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
 import { KnowledgeOutputs } from "./knowledge";
 import { AcceleratorApi } from "../constructs/accelerator-api";
-import { DEFAULT_KNOWLEDGE_INDEX } from "../constructs/use-case-registry-entry";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 import { lambdaNetwork } from "../lambda-network";
@@ -75,8 +74,6 @@ interface Props extends cdk.StackProps {
   foundationOutputs: FoundationOutputs;
   securityOutputs: SecurityOutputs;
   knowledgeOutputs: KnowledgeOutputs;
-  /** Whether questions that name no use case are answered (`defaultUseCaseEnabled()`). */
-  defaultUseCaseEnabled: boolean;
 }
 
 /**
@@ -207,7 +204,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       RAG_TOP_K:                  String(config.ragTopK),
       MAX_TOKENS:                 String(config.maxTokens),
       GUARDRAIL_ID:               so.bedrockGuardrailId,
-      DEFAULT_INDEX:              DEFAULT_KNOWLEDGE_INDEX,
       CONVERSATION_TABLE:         fo.conversationTable.tableName,
       COST_BUDGET_TABLE:          fo.costBudgetTable.tableName,
       INGESTION_TABLE:            fo.ingestionTable.tableName,
@@ -613,7 +609,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         BEDROCK_MODEL_ID: sharedEnv.BEDROCK_MODEL_ID,
         // Model failures are counted here, so the circuit can switch an agent's model
         COST_BUDGET_TABLE: sharedEnv.COST_BUDGET_TABLE,
-        DEFAULT_INDEX:    sharedEnv.DEFAULT_INDEX,
         INBOUND_RAG_FN:   sharedEnv.INBOUND_RAG_FN,
         LOG_LEVEL:        sharedEnv.LOG_LEVEL,
         STRANDS_MAX_TURNS: String(strandsMaxTurns(config)),
@@ -796,7 +791,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         AGENTCORE_MEMORY_NAMESPACE_ROOT: MEMORY_NAMESPACE_ROOT,
         LLM_JUDGE_FN:                 names.name("llm-judge"),
         QUALITY_EXCEPTION_FN:         names.name("quality-exception"),
-        ENABLE_DEFAULT_USE_CASE:      String(props.defaultUseCaseEnabled),
       },
       description: "Runtime router - resolves use case and dispatches to correct runtime",
     });

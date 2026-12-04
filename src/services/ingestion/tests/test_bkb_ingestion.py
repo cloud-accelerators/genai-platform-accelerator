@@ -72,8 +72,8 @@ def test_writes_metadata_then_syncs_and_completes(bkb):
 
 
 def test_unregistered_use_case_folder_uses_an_index_named_after_it(bkb):
-    # Documents uploaded before the use case is registered must not land in the
-    # shared default index, where every use case without an index would see them
+    # Documents uploaded before the use case is registered go to its own index,
+    # so they're found once it's registered
     handler, s3, table, _ = bkb
     table.get_item.return_value = {}
 

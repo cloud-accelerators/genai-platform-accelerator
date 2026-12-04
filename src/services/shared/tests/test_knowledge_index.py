@@ -29,13 +29,16 @@ def test_use_case_id_argument_covers_an_unregistered_use_case():
     assert knowledge_index(None, "hr-assistant") == "hr-assistant"
 
 
-@pytest.mark.parametrize(("use_case", "use_case_id"), [
-    (None, None), ({}, ""), ({"useCaseId": "default"}, None), (None, "default"),
-])
-def test_shared_default_index_only_without_a_use_case(monkeypatch, use_case, use_case_id):
+def test_default_is_an_index_like_any_other():
     from utils import knowledge_index
-    monkeypatch.setenv("DEFAULT_INDEX", "accelerator-knowledge")
-    assert knowledge_index(use_case, use_case_id) == "accelerator-knowledge"
+    assert knowledge_index({"useCaseId": "default"}) == "default"
+
+
+@pytest.mark.parametrize(("use_case", "use_case_id"), [(None, None), ({}, ""), ({"knowledgeIndexName": ""}, None)])
+def test_no_use_case_has_no_index(use_case, use_case_id):
+    from utils import knowledge_index
+    with pytest.raises(ValueError, match="needs a use case"):
+        knowledge_index(use_case, use_case_id)
 
 
 # ── OpenSearchVectorStore index creation ──────────────────────────────────────

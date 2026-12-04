@@ -253,7 +253,7 @@ In dev and test, add `${STACK}ExampleTools-${ENV}`, `${STACK}ExampleFrontends-${
 
 **After a configuration change** in `env.dev.json`, deploy the same way. Most settings take effect in place, but a few need care:
 
-- `deploymentType` changes the WAF's rule groups and whether the default use case is on, unless their own settings say otherwise ([infrastructure](../configuration.md#infrastructure)). Deploy Security and Orchestration.
+- `deploymentType` changes the WAF's rule groups, unless `enableWafThreatRules` says otherwise ([infrastructure](../configuration.md#infrastructure)). Deploy Security.
 - Shortening `logRetentionDays` permanently deletes older logs ([infrastructure](../configuration.md#infrastructure)).
 - `appName` names every resource, so changing it means [removing the deployment](#removing-a-deployment) and deploying again.
 - Switching `serviceNetwork` from `vpc` to `public` needs a particular stack order ([switching an existing deployment](../configuration.md#switching-an-existing-deployment)).

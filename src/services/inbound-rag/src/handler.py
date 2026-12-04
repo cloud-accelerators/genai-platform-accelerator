@@ -21,7 +21,6 @@ from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import REVIEWED_ANSWER, get_embedding, get_vector_store, logger, metrics, tracer
 
-INDEX_NAME   = os.environ.get("INDEX_NAME", "accelerator-knowledge")
 BEDROCK_KB_ID = os.environ.get("BEDROCK_KB_ID", "")
 
 _bedrock_agent_runtime = None
@@ -70,7 +69,7 @@ def _retrieve_from_bkb(query: str, top_k: int, kb_id: str,
 
 
 @tracer.capture_method
-def retrieve_chunks(query: str, top_k: int, index_name: str = INDEX_NAME,
+def retrieve_chunks(query: str, top_k: int, index_name: str,
                     backend: str | None = None) -> tuple[list[dict], list[str]]:
     backend = backend or os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
 
@@ -96,11 +95,15 @@ def retrieve_chunks(query: str, top_k: int, index_name: str = INDEX_NAME,
 def handler(event: dict, context: LambdaContext) -> dict:
     query      = event.get("query", "")
     top_k      = int(event.get("topK", os.environ.get("RAG_TOP_K", "5")))
-    index_name = event.get("indexName", INDEX_NAME)
+    index_name = event.get("indexName")
     backend    = event.get("vectorStoreBackend")
 
     if not query:
         return {"chunks": [], "sources": []}
+    if not index_name:
+        # Every caller passes its use case's index; there's no shared one to fall back to
+        logger.error("rag_request_without_index")
+        return {"chunks": [], "sources": [], "error": "indexName is required"}
 
     try:
         chunks, sources = retrieve_chunks(query, top_k, index_name, backend)

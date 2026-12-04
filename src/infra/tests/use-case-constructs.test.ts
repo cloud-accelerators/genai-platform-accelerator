@@ -201,10 +201,9 @@ describe('use case constructs: knowledge index rules', () => {
     });
   };
 
-  it('refuse the default index, named or by the use case ID', () => {
-    expect(() => rag(app(), 'hr-main', ['*'], { knowledgeIndexName: 'accelerator-knowledge' }))
-      .toThrow(/hr-main: the index accelerator-knowledge is reserved/);
-    expect(() => rag(app(), 'accelerator-knowledge', ['*'])).toThrow(/is reserved/);
+  it('reserve no index name', () => {
+    expect(() => rag(app(), 'hr-main', ['*'], { knowledgeIndexName: 'accelerator-knowledge' })).not.toThrow();
+    expect(() => rag(app(), 'default', ['*'])).not.toThrow();
   });
 
   it('refuse sharing an index with a use case other groups may ask, in any stack of the app', () => {

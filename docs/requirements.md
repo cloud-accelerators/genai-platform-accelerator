@@ -250,7 +250,7 @@ This document sets what's needed and how important it is, not the order the work
 
 - [x] Use cases are registered, changed and deregistered through `/registry`, with no deploy
 - [x] A use case naming a runtime or backend the deployment doesn't have is refused
-- [x] The default index is reserved for the built-in default use case, which is off in production unless it's turned on
+- [x] Every question names a registered use case, and a document uploaded outside a use case's folder isn't indexed
 - [x] One setting, `deploymentType`, decides whether a deployment gets dev's rules or production's, never the environment name. Without it, production's apply
 - [x] New values of `ragTopK`, `maxTokens` and `maxConversationTurns` above their maximums are refused; use cases already above one keep working, and administrators see which
 

@@ -41,7 +41,6 @@ from utils import (
 
 INBOUND_RAG_FN  = os.environ["INBOUND_RAG_FN"]
 BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
-DEFAULT_INDEX   = os.environ.get("DEFAULT_INDEX", "accelerator-knowledge")
 RAG_TOP_K       = int(os.environ.get("RAG_TOP_K", "5"))
 # The most turns a run may take: a turn is a model call and any tools it asks for
 MAX_TURNS       = 20
@@ -57,7 +56,7 @@ When answering questions:
 Do not use your general training knowledge to supplement answers."""
 
 # The index to search: the use case's knowledgeIndexName, set per invocation
-_index_name: str = DEFAULT_INDEX
+_index_name: str = ""
 
 # Retrieved chunks are accumulated here during the agent run so they can be
 # returned in RuntimeResult.chunks for LLM-as-Judge grounding verification.

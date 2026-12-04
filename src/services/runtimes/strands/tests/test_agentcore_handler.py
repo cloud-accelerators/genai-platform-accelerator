@@ -1158,14 +1158,19 @@ class TestCopiesMatchTheSharedUtils:
         assert handler_mod._PROMPT_CACHE_SECONDS == utils._PROMPT_CACHE_TTL
 
     @pytest.mark.parametrize("use_case", [
-        {}, {"useCaseId": "default"}, {"useCaseId": "hr"}, {"useCaseId": "hr", "knowledgeIndexName": ""},
+        {"useCaseId": "default"}, {"useCaseId": "hr"}, {"useCaseId": "hr", "knowledgeIndexName": ""},
         {"useCaseId": "hr", "knowledgeIndexName": "shared"}, {"knowledgeIndexName": "shared"},
     ])
-    def test_knowledge_index(self, handler_mod, monkeypatch, use_case):
+    def test_knowledge_index(self, handler_mod, use_case):
         import utils
-        monkeypatch.setattr(handler_mod, "DEFAULT_INDEX", "the-default")
-        monkeypatch.setenv("DEFAULT_INDEX", "the-default")
         assert handler_mod._knowledge_index(use_case) == utils.knowledge_index(use_case)
+
+    @pytest.mark.parametrize("use_case", [{}, {"knowledgeIndexName": ""}])
+    def test_no_use_case_has_no_index(self, handler_mod, use_case):
+        import utils
+        for knowledge_index in (handler_mod._knowledge_index, utils.knowledge_index):
+            with pytest.raises(ValueError, match="needs a use case"):
+                knowledge_index(use_case)
 
     def test_which_errors_fail_over(self, handler_mod):
         import utils

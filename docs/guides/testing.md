@@ -81,11 +81,11 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 - Each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case
 - Erasing a session deleting its conversation turns and AgentCore Memory events
 - Only the caller who asked being able to read an async answer
-- With the default use case off (the production rules, unless `enableDefaultUseCase` turns it on), a question that names no use case refused with `400`
+- A question that names no use case refused with `400`, and one naming `default` with `404`, as it isn't a registered use case
 - Bad input refused with `400` and a reason (a body that isn't a JSON object, a question that isn't text or is missing, a misspelt registry field, registry values of the wrong type, out of range or above their maximum, a system prompt over its limit)
 - Two identical requests with the same idempotency key sent together being processed once, sync and async, a later retry getting the first response, and the key refused for a different question
 - Questions and system prompts over 8 KB getting through the WAF
-- The registry refusing the default index, and sharing an index with a use case that other groups may ask
+- The registry refusing to share an index with a use case that other groups may ask
 - Administrator and reviewer roles: only administrators changing use cases or seeing their full settings, and only reviewers seeing reviews
 
 #### `runtimes/`
@@ -109,6 +109,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 #### `knowledge/`
 
 - Ingestion of a text file, scanned PDFs of one and two pages (read with Textract), a digital PDF with one scanned page, a one-sentence PDF, an HTML page and a CSV file. Each run changes the PDFs slightly, so Textract starts new jobs instead of reusing an earlier run's
+- A file uploaded outside any use case's folder recorded as `SKIPPED` and not indexed
 - Each chunk recording the deployment's embedding model (S3 Vectors only)
 - Administrators uploading, listing and deleting a document through the documents API, with its refusals and the bucket accepting a browser's upload
 - Uploading, reading and deleting a golden dataset through the API, a file with problems refused line by line, an agent use case refused one, and an evaluation started and its result shown

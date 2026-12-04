@@ -257,13 +257,11 @@ describe('AcceleratorKnowledgeStack', () => {
       });
     });
 
-    it('inbound-rag has INDEX_NAME set to accelerator-knowledge', () => {
-      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
-        FunctionName: 'accelerator-inbound-rag',
-        Environment: {
-          Variables: Match.objectLike({ INDEX_NAME: 'accelerator-knowledge' }),
-        },
-      });
+    it('gives no Lambda a shared index to fall back to', () => {
+      const vars = Object.values(knowledgeTemplate.findResources('AWS::Lambda::Function'))
+        .map((fn) => Object.keys(fn.Properties.Environment?.Variables ?? {}));
+      expect(vars.flat()).not.toContain('INDEX_NAME');
+      expect(vars.flat()).not.toContain('DEFAULT_INDEX');
     });
   });
 

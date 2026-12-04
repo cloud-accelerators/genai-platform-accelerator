@@ -486,12 +486,6 @@ export interface AcceleratorConfig {
    */
   managedAgentRuntime?: boolean;
   /**
-   * Answer questions that name no use case with the built-in default one, which
-   * every signed-in caller may ask. Default: off with
-   * `deploymentType` `prod`, on with `dev`.
-   */
-  enableDefaultUseCase?: boolean;
-  /**
    * The most tool rounds a managed-agent request may take before it fails, 1–50.
    * Default 10.
    */
@@ -1098,18 +1092,6 @@ export function isProduction(config: Pick<AcceleratorConfig, "deploymentType">):
     throw new Error(`deploymentType must be "dev" or "prod". Got ${JSON.stringify(type)}`);
   }
   return type !== "dev";
-}
-
-/** Whether questions that name no use case are answered; throws if the setting isn't true or false. */
-export function defaultUseCaseEnabled(
-  config: Pick<AcceleratorConfig, "enableDefaultUseCase" | "deploymentType">,
-): boolean {
-  const production = isProduction(config);
-  const setting: unknown = config.enableDefaultUseCase;
-  if (setting !== undefined && typeof setting !== "boolean") {
-    throw new Error(`enableDefaultUseCase must be true or false. Got ${JSON.stringify(setting)}`);
-  }
-  return setting ?? !production;
 }
 
 /**

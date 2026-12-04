@@ -138,7 +138,6 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
     foundationOutputs:  fo,
     securityOutputs:    so,
     knowledgeOutputs:   ko,
-    defaultUseCaseEnabled: true,
   });
 
   return orchStack;
@@ -581,7 +580,7 @@ describe('AcceleratorOrchestrationStack', () => {
     it('the Strands AgentCore Runtime gets only the variables its container reads', () => {
       const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
       expect(Object.keys(runtime.Properties.EnvironmentVariables).sort()).toEqual([
-        'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'COST_BUDGET_TABLE', 'DEFAULT_INDEX', 'INBOUND_RAG_FN',
+        'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'COST_BUDGET_TABLE', 'INBOUND_RAG_FN',
         'LOG_LEVEL', 'MCP_SERVERS', 'POWERTOOLS_SERVICE_NAME', 'STRANDS_MAX_TURNS',
       ]);
     });
@@ -661,13 +660,6 @@ describe('AcceleratorOrchestrationStack', () => {
         .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('kms:Sign'));
       expect(signing.map(p => p.Properties.Roles[0].Ref).sort()).toEqual(
         ['agent-dispatcher', 'pipeline-executor'].map(fn => roleOf(template, `accelerator-${fn}`)).sort());
-    });
-
-    it('tells the router whether the default use case is on', () => {
-      template.hasResourceProperties('AWS::Lambda::Function', {
-        FunctionName: 'accelerator-runtime-router',
-        Environment: { Variables: Match.objectLike({ ENABLE_DEFAULT_USE_CASE: 'true' }) },
-      });
     });
 
     it('runtime-router can invoke AgentCore runtimes', () => {
