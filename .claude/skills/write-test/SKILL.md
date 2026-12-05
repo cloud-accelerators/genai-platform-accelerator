@@ -12,11 +12,20 @@ Write unit tests for an Accelerator Lambda function.
 3. Identify: all happy paths, all error branches, all validation logic, all metric emissions
 4. Write tests covering all of these
 5. Place in the Lambda's own folder: `src/services/{lambda}/tests/test_handler.py` (runtimes: `src/services/runtimes/{name}/tests/`). Add a `tests/conftest.py` copied from another Lambda if it doesn't have one — it puts `../src` and `../../shared/src` on `sys.path` and clears the cached `handler` module between tests, so import `handler` inside each test
-6. Run with `cd src/services && pytest {lambda}/tests/`
+6. Run with `cd src/services && pytest {lambda}/tests/`, and `ruff check` on the folder: it checks the tests too, including import order (put `patch` in the file's imports, not inside a test)
 
 ## Testing patterns for this codebase
 
 ### Mocking boto3 clients
+Most handlers create their clients at module level (`comprehend = boto3.client("comprehend")`, `_table = get_dynamodb_resource().Table(...)`), so replace the handler's attribute after importing it:
+```python
+def test_something(monkeypatch):
+    import handler
+    client = MagicMock()
+    client.detect_dominant_language.return_value = {"Languages": [{"LanguageCode": "en", "Score": 0.99}]}
+    monkeypatch.setattr(handler, "comprehend", client)
+```
+A handler that calls `get_dynamodb_resource()` when it runs can be patched at that name instead:
 ```python
 from unittest.mock import MagicMock, patch
 
@@ -52,6 +61,13 @@ def mock_invoke(fn_name, payload):
     return responses.get(fn_name, {})
 
 monkeypatch.setattr(handler, "_invoke", mock_invoke)
+```
+
+### Checking metrics
+```python
+with patch.object(handler.metrics, "add_metric") as add_metric:
+    handler.handler(event, _ctx())
+add_metric.assert_called_once_with("PreValidationPassed", handler.MetricUnit.Count, 1)
 ```
 
 ### Required env vars in every test file
