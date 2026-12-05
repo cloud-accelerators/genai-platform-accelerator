@@ -104,14 +104,14 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;32](#fr-32-per-deployment-naming) | Per-deployment naming | infra | High | Done |
 | [FR&#8209;33](#fr-33-example-use-cases) | Example use cases | frontends | Medium | Done |
 | [FR&#8209;34](#fr-34-example-frontends) | Example frontends | frontends | Low | Done |
-| [FR&#8209;35](#fr-35-claude-code-skills) | Claude Code skills | frontends | Low | Done |
+| [FR&#8209;35](#fr-35-claude-code-skills) | Claude Code skills | development | Low | Done |
 | [FR&#8209;36](#fr-36-reviewer-and-admin-roles) | Reviewer and admin roles | security | Critical | Done |
 | [FR&#8209;37](#fr-37-model-lifecycle-alerts) | Model lifecycle alerts | observability | High | Partial |
 | [FR&#8209;38](#fr-38-build-the-strands-container-in-cdk) | Build the Strands container in CDK | infra | High | Done |
 | [FR&#8209;39](#fr-39-erase-agentcore-memory-with-a-session) | Erase AgentCore Memory with a session | security | High | Done |
 | [FR&#8209;40](#fr-40-conditional-vpc-endpoints-and-a-public-service-network) | Conditional VPC endpoints and a public service network | infra | High | Done |
 | [FR&#8209;41](#fr-41-managed-agent-runtime) | Managed-agent runtime | runtimes | High | Done |
-| [FR&#8209;42](#fr-42-ci-pipeline) | CI pipeline | ci | High | Done |
+| [FR&#8209;42](#fr-42-ci-pipeline) | CI pipeline | development | High | Done |
 | [FR&#8209;43](#fr-43-websocket-api-throttling) | WebSocket API throttling | security | High | Not&nbsp;started |
 | [FR&#8209;44](#fr-44-per-user-request-rate-limiting) | Per-user request rate limiting | security | High | Not&nbsp;started |
 | [FR&#8209;45](#fr-45-external-credentials-pattern) | External credentials pattern | security | Medium | Not&nbsp;started |
@@ -132,7 +132,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;60](#fr-60-slos-and-slis) | SLOs and SLIs | observability | Medium | Not&nbsp;started |
 | [FR&#8209;61](#fr-61-synthetic-canary) | Synthetic canary | observability | Medium | Not&nbsp;started |
 | [FR&#8209;62](#fr-62-review-notification-channels) | Review notification channels | observability | Medium | Not&nbsp;started |
-| [FR&#8209;63](#fr-63-prompt-regression-testing-in-ci) | Prompt regression testing in CI | ci | Medium | Not&nbsp;started |
+| [FR&#8209;63](#fr-63-prompt-regression-testing-in-ci) | Prompt regression testing in CI | development | Medium | Not&nbsp;started |
 | [FR&#8209;64](#fr-64-long-term-audit-retention) | Long-term audit retention | security | Medium | Not&nbsp;started |
 | [FR&#8209;65](#fr-65-lambda-aliases-and-canary-deploys) | Lambda aliases and canary deploys | infra | Low | Not&nbsp;started |
 | [FR&#8209;66](#fr-66-dead-letter-queue-for-failed-agent-requests) | Dead-letter queue for failed agent requests | runtimes | Low | Not&nbsp;started |
@@ -217,9 +217,9 @@ This document sets what's needed and how important it is, not the order the work
 | [NFR&#8209;11](#nfr-11-cost-proportionate-to-use) | Cost proportionate to use | infra | High | Partial |
 | [NFR&#8209;12](#nfr-12-data-residency) | Data residency | security | Medium | Partial |
 | [NFR&#8209;13](#nfr-13-repeatable-deployment) | Repeatable deployment | infra | High | Done |
-| [NFR&#8209;14](#nfr-14-testable-without-aws) | Testable without AWS | ci | High | Done |
-| [NFR&#8209;15](#nfr-15-verification-gate) | Verification gate | ci | High | Partial |
-| [NFR&#8209;16](#nfr-16-supply-chain-checks) | Supply-chain checks | ci | High | Done |
+| [NFR&#8209;14](#nfr-14-testable-without-aws) | Testable without AWS | development | High | Done |
+| [NFR&#8209;15](#nfr-15-verification-gate) | Verification gate | development | High | Partial |
+| [NFR&#8209;16](#nfr-16-supply-chain-checks) | Supply-chain checks | development | High | Done |
 | [NFR&#8209;17](#nfr-17-decisions-documented) | Decisions documented | quality | Medium | Partial |
 | [NFR&#8209;18](#nfr-18-docs-in-sync) | Docs in sync | quality | Medium | Done |
 | [NFR&#8209;19](#nfr-19-mixed-audiences) | Mixed audiences | security | High | Partial |
@@ -742,7 +742,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-35 Claude Code skills
 
-**Priority:** Low · **Status:** Done · **Area:** frontends
+**Priority:** Low · **Status:** Done · **Area:** development
 
 **Description:** Must provide Claude Code skills for the common extension tasks.
 
@@ -849,7 +849,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-42 CI pipeline
 
-**Priority:** High · **Status:** Done · **Area:** ci
+**Priority:** High · **Status:** Done · **Area:** development
 
 **Description:** Must run the verification gate on every pull request.
 
@@ -1098,7 +1098,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-63 Prompt regression testing in CI
 
-**Priority:** Medium · **Status:** Not started · **Area:** ci
+**Priority:** Medium · **Status:** Not started · **Area:** development
 
 **Description:** Must block a prompt change that lowers golden-dataset scores beyond a set threshold.
 
@@ -2213,7 +2213,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 ### NFR-14 Testable without AWS
 
-**Priority:** High · **Status:** Done · **Area:** ci
+**Priority:** High · **Status:** Done · **Area:** development
 
 **Description:** Must test every Lambda, the CDK stacks and the frontends without AWS credentials.
 
@@ -2225,7 +2225,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 ### NFR-15 Verification gate
 
-**Priority:** High · **Status:** Partial · **Area:** ci
+**Priority:** High · **Status:** Partial · **Area:** development
 
 **Description:** Must pass the verification gate before any change lands.
 
@@ -2238,7 +2238,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 ### NFR-16 Supply-chain checks
 
-**Priority:** High · **Status:** Done · **Area:** ci
+**Priority:** High · **Status:** Done · **Area:** development
 
 **Description:** Must pin dependencies, keep them up to date, and check them and the code for known vulnerabilities.
 
