@@ -1,0 +1,50 @@
+# Claude Code skills
+
+The repository includes ten [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a Lambda, a runtime or a use case, explaining how part of the platform works, debugging a request, deploying, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
+
+Claude Code is optional: nothing in the platform depends on it, and every task the skills help with can be done by hand with the guides and runbooks. This page says how to run a skill, what each one needs from you and what it does.
+
+---
+
+## Running a skill
+
+1. **Start Claude Code in the repository folder**, in the terminal (`claude`), in VS Code or JetBrains with the Claude Code extension, or in the desktop app with the folder open. The skills only load in a session started there, along with `CLAUDE.md`, which gives Claude the architecture and conventions.
+2. **Run the skill**, in either of two ways:
+   - **Type it with what it should work on**, such as `/explain src/services/semantic-cache/src/handler.py`. Type `/` on its own to list the skills.
+   - **Describe the task in plain words**, such as "how does the semantic cache work?" or "why isn't my document showing up in answers?". Claude Code picks the matching skill from its description.
+3. **Answer its questions.** A skill that needs more, such as a use case's ID or which environment, asks for it.
+
+Run on its own, with nothing after it, a skill that needs a subject, like `/explain`, can only ask what you meant.
+
+## What each skill needs
+
+Skills that work against a deployment need AWS credentials for its account in the terminal, and give their commands with the variables from `accelerator_config.py --shell` ([Getting started](../../README.md#-getting-started), step 3). The ones that call the API also need the `API` and `TOKEN` variables from step 6, for a user in an administrator group.
+
+| Skill | Give it | Needs | Costs | Example |
+|---|---|---|---|---|
+| `/add-lambda` | The function's name, what it does and what triggers it | The repository only | Nothing | `/add-lambda` for a Lambda that tidies old sessions every night |
+| `/add-runtime` | The runtime's name, and whether it answers within the API's 29 seconds | The repository only | Nothing | `/add-runtime` for a LangGraph runtime |
+| `/add-use-case` | The use case's ID, name, runtime, who may ask it, and any settings of its own | A deployment and an administrator's token, to run the commands it gives | Nothing until you upload documents or ask it questions | `/add-use-case` for a contracts assistant everyone can ask |
+| `/debug-request` | The request's `requestId` and the environment | AWS credentials for the deployment's account | Logs Insights charges per GB scanned, usually a fraction of a cent | `/debug-request 3f2b8c1e-5d4a-4e9b-a7c6-1b2d3e4f5a6b dev` |
+| `/deploy` | The environment, and which stacks changed | AWS credentials, Docker running, and `src/infra/config/env.<env>.json` | What the deployment costs to run ([running costs](../running-costs.md)) | `/deploy` to dev after a change to the router |
+| `/explain` | A file, a concept or a flow | The repository only | Nothing | `/explain what happens when a judge score is low` |
+| `/golden-dataset` | The use case's ID, a few excerpts from its documents, and its subject | A deployment and AWS credentials, to upload the dataset and run an evaluation | Each evaluation question costs Bedrock tokens, to answer it and to score it | `/golden-dataset` for `policy-assistant` |
+| `/test-prompt` | A Prompt Management prompt's ID and version, or a use case's ID, and some test questions | A deployment, AWS credentials and an administrator's token | Bedrock tokens for each question and evaluation run | `/test-prompt useCaseId=policy-assistant` |
+| `/troubleshoot-ingestion` | The document, its use case, the environment and the vector store | AWS credentials for the deployment's account | Nothing, unless you re-ingest the document | `/troubleshoot-ingestion` for a PDF that never shows up in answers |
+| `/write-test` | The Lambda, by name or path | The repository only; the tests run locally with no AWS credentials | Nothing | `/write-test src/services/semantic-cache` |
+
+## What Claude Code can do on its own
+
+The skills that change code write the files themselves: the Lambda and its tests, the runtime adapter, the CDK wiring and the README entries, as the repository's conventions ask. Review the change as you would anyone's, and run the [verification gate](../../CONTRIBUTING.md#verification-gate) before opening a pull request.
+
+The skills that work against a deployment give you the commands to run, one per block, ready to paste into the terminal, and work out what's wrong from the results you paste back. Claude Code can also run a command itself if you allow it when it asks. The project's `.claude/settings.json` lets it run the unit tests, `ruff`, the CDK type check and tests, and read-only `git` commands without asking, and never lets it deploy, destroy a stack, or delete buckets, tables or keys: `/deploy` always hands you the deploy commands to run yourself. Your own `.claude/settings.local.json`, which isn't committed, can allow more.
+
+## Changing a skill or adding one
+
+A skill is a Markdown file with a short header: its `name`, and a `description` that Claude Code reads to decide when the skill fits a request ([Anthropic's skills documentation](https://code.claude.com/docs/en/skills)). Change the instructions in `.claude/skills/<name>/SKILL.md`, or add a folder with its own `SKILL.md` for a new skill, and start a new session to load it.
+
+Keep a skill in step with the platform: one that names a file, setting, function or command needs changing when that does, like any other doc. A new skill also gets a row in the README's [Claude Code skills](../../README.md#-claude-code-skills) table and in the table above.
+
+---
+
+To work on the platform itself, see [CONTRIBUTING.md](../../CONTRIBUTING.md); to build use cases on it, [Building use cases and agents](building-use-cases.md).

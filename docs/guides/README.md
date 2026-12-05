@@ -25,6 +25,12 @@ How to deploy and test the platform, build on it and run it. Each guide explains
 |---|---|
 | [Alarms and Metrics](alarms-and-metrics.md) | An alarm email arrives, or you want to know what's watched, which metrics each alarm uses, and what's on the dashboard |
 
+**Working on it with Claude Code**
+
+| Guide | Read it when |
+|---|---|
+| [Claude Code skills](claude-code-skills.md) | Using the repository's skills to add a Lambda, runtime or use case, explain the code, debug a request or deploy |
+
 **Maintaining the project**
 
 | Guide | Read it when |
