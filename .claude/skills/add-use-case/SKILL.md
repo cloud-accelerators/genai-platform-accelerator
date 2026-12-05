@@ -16,7 +16,8 @@ Add a new use case to the Accelerator registry.
 3. Generate the registry entry JSON
 4. Generate the curl command to register it
 5. If runtime is simple-rag, suggest an appropriate systemPrompt
-6. The use case gets its own index, named after its useCaseId, unless knowledgeIndexName is set (it must be 3–63 lowercase letters, numbers, hyphens or dots). Note that the index is created automatically in the vector store (OpenSearch Serverless or S3 Vectors) on first document ingestion, and that documents go under `documents/{useCaseId}/`
+6. The use case gets its own index, named after its useCaseId, unless knowledgeIndexName is set (it must be 3–63 lowercase letters, numbers, hyphens or dots). Note that documents go under `documents/{useCaseId}/`, and that with OpenSearch Serverless or S3 Vectors the index is created automatically on first document ingestion; with a Bedrock Knowledge Base the documents go into the deployment's one Knowledge Base, each with a metadata file, and retrieval filters to the use case's index name
+   - To share another use case's index (`knowledgeIndexName` naming it), both must have the same `allowedGroups`: the registry refuses otherwise, so that one group's callers can't read documents meant for another. Check the other use case's groups first
 7. If the use case should use a different backend from the deployment's, add `"vectorStoreBackend": "s3vectors"` or `"bedrock-kb"`; the registry rejects one the deployment didn't create (see "Per-use-case backends" in `docs/configuration.md`)
 8. Offer `suggestedQuestions` (up to 4) for chat apps, and set `"userFacing": false` for a use case people don't ask directly, such as a pipeline step that rewrites an earlier step's answer
 9. Leave `modelId` and `fallbackModelId` out to use the deployment's standard models. When the use case needs its own, each must be in the deployment's `allowedModelIds` (when that's set); the registry refuses any other with `400`
