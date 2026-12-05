@@ -2,7 +2,7 @@
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, ticks its acceptance criteria and updates its status in the same change. This document's history is in git (`git log -p docs/requirements.md`). [3. How to read this document](#3-how-to-read-this-document) explains each entry, and [4. Summary](#4-summary) lists every requirement with its status. The rules requests follow and what each action changes are in [Platform rules and state changes](architecture/platform-rules.md). Terms such as runtime, judge and knowledge index are explained in the [glossary](glossary.md).
 
-**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-129. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
+**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-130. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
 
 **Order.** Entries are in ID order, functional then non-functional, so a new requirement goes last in its list. A change of priority or area doesn't move it. [2. Release gates](#2-release-gates) says what a deployment needs before real users.
 
@@ -198,6 +198,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;126](#fr-126-sensitive-input-outside-the-conversation) | Sensitive input outside the conversation | security | Medium | Not&nbsp;started |
 | [FR&#8209;127](#fr-127-bedrock-rag-evaluation) | Bedrock RAG evaluation | quality | Medium | Not&nbsp;started |
 | [FR&#8209;128](#fr-128-agent-tools-that-change-things) | Agent tools that change things | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;129](#fr-129-autonomous-agents) | Autonomous agents | runtimes | Low | Not&nbsp;started |
 
 ### Non-functional requirements
 
@@ -2000,6 +2001,24 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] *(Optional)* An agent's earlier tool calls, their names and inputs but not their results, are kept with its turns, so a follow-up knows what it did
 
 **Why:** The model follows its instructions most of the time, not every time, so a rule such as "ask before booking" is safer in a tool's code than in its prompt, and an agent's tool results aren't kept from one turn to the next. The building guide's "Agents that act" rules are guidance only; this gives use cases ready-made, opt-in ways to follow them, without the platform deciding whether an agent did the right thing. Builds on FR-93.
+
+### FR-129 Autonomous agents
+
+**Priority:** Low · **Status:** Not started · **Area:** runtimes
+
+**Description:** Must let a use case's agent run without a person asking at the time, started by a schedule or an event, under the same controls as a question and within limits on what it can do unattended.
+
+**Acceptance criteria:**
+
+- [ ] A use case can be started by a schedule or an AWS event, such as an EventBridge rule, as well as by a question, with the trigger's details passed in as the request. It's off unless the use case turns it on
+- [ ] A run started this way gets the same checks as a question: budgets, guardrails, the use case's allowed tools, and an audit record that names the trigger
+- [ ] Each run acts as the use case's own identity, never as a person, and the use case names an owner who answers for its runs. Its tokens count towards the use case's budget and the deployment's
+- [ ] Each run has limits it can't go past: tool calls, tokens and running time
+- [ ] A tool that changes things (FR-128) waits for a person's approval through human review, unless the use case's owner has allowed it to run unattended
+- [ ] One switch stops every unattended run at once, without a deploy
+- [ ] A failed run raises an alarm, and a run's result goes where the use case says (FR-113)
+
+**Why:** Agents are starting to work on their own: working through a queue overnight, reacting to a new document or an alert, and taking several steps with nobody watching. Today every run starts with a signed-in person's question, so these agents would be built outside the platform and miss its controls. With no one reading the result before it's used, limits, approval for actions and an audit trail matter more than they do for a question. Builds on FR-67, FR-113 and FR-128.
 
 ## 6. Non-functional requirements
 
