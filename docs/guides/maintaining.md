@@ -55,6 +55,8 @@ Leave FR blank for work that doesn't deliver or test a requirement, such as a pu
 
 **Pull requests** link to their issue with `Closes #n` and have no labels, milestone or project of their own. The issue is the record: the PR's Development link closes it, and the Roadmap's "Item closed" workflow sets it to Done. That's why a PR's own fields stay empty.
 
+**Closing an issue:** once its PR is merged, or by hand for work with no PR, such as a retest, check the issue is closed and its Status is Done, and set it if not. Then add a comment saying what was done, unless the PR that closed it already says it all. For a retest or a deployment, give the date and commit, the settings used, what ran and its results, anything not covered and why, and whether the spec changes; never account IDs, secrets or personal data. The comment is the record for whoever finds the issue later.
+
 ---
 
 ## CI/CD pipeline

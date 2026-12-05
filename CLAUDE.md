@@ -168,7 +168,8 @@ POST /query?useCaseId=policy-assistant
 ### Requirements and issues
 - Follow "Requirements and issues" in `CONTRIBUTING.md`, and "The Roadmap, labels and milestones" in `docs/guides/maintaining.md`: `docs/requirements.md` owns what each requirement is and its status; GitHub issues and the org's Roadmap project own who, what next and the order of work
 - An issue links to its requirement by ID (`FR-n: …` title, Requirement work form) and never copies its wording or criteria; it starts with a plain-English Summary: what happens now, why it matters and what will change
-- A PR description follows `.github/pull_request_template.md`: `Closes #n` (or `No issue:` and why), and the PR that delivers work ticks its criteria and updates the status in the same change
+- A PR description follows `.github/pull_request_template.md`: its first line is `Closes #n` (or `No issue:` and why), and the PR that delivers work ticks its criteria and updates the status in the same change
+- Closing an issue: check it's closed and Done on the Roadmap, then comment what was done unless its PR already says it all ("Closing an issue" in `docs/guides/maintaining.md`)
 - Agreed work is an issue, never a Roadmap draft item: open it once it's agreed and, for requirement work, in the spec, without waiting for work to start. An issue without a milestone is in the Backlog; add one to a milestone only if that stage can't be finished without it
 - Every unticked criterion needs an open issue, unless its entry says work on another requirement covers it or it depends on a trial that has its own issue. Check each issue's *Acceptance criteria covered* section, not just its FR numbers
 - Set the Roadmap's FR field only for work that delivers or tests a requirement; leave it blank for publishing tasks, and for bugs until it's clear which requirement they affect. Give every issue in a milestone a Size

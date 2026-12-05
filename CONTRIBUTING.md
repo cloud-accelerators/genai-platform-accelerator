@@ -35,7 +35,7 @@ For a bug, a documentation problem or a small fix, open an [issue](../../issues/
 | Dropped | Its entry moves to *Explicitly Out of Scope* in the spec, and the issue is closed as *not planned* |
 | A bug is found | A bug issue is opened. If it shows that a ticked criterion isn't met, the criterion is also unticked and the requirement's status goes back to Partial |
 
-A PR that changes no requirement, such as a typo fix, a test or a dependency bump, needs no issue. It says `No issue:` and why. Work that needs planning or tracking, such as a publishing task or a retest, can still have an issue.
+A PR that changes no requirement, such as a typo fix, a test or a dependency bump, needs no issue. Its description starts with `No issue:` and why. Work that needs planning or tracking, such as a publishing task or a retest, can still have an issue.
 
 **Keeping issues and the spec in step:** every unticked criterion is covered by an open issue, or by work on another requirement that its entry names. The exception is work that depends on a trial: the trial gets an issue first, and the rest get theirs if it goes ahead. An ID in an issue's title or in the FR field doesn't show which criteria it covers, so check its *Acceptance criteria covered* section. When a PR adds an unticked criterion, a maintainer opens an issue for it or adds it to an existing one. When a requirement's priority changes, a maintainer checks its issues' Roadmap fields too.
 
@@ -349,7 +349,7 @@ Your results help, but they don't replace the maintainer's review. A maintainer 
 
 1. **Open a PR** from your branch (or your fork's branch) into `main`. If it changes what's deployed, test it in your own AWS account first ([testing in AWS](#testing-in-aws))
 2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](docs/guides/maintaining.md#releases)); the `pr-title` check enforces the format. If it fails, edit the title on the PR page and the check re-runs by itself, with no new commit needed. While the repository is private, a failed check doesn't disable the merge button, so don't merge until it passes
-3. **PR description** starts from the [template](.github/pull_request_template.md) GitHub fills in. It says which issue the PR closes (`Closes #n`, or `No issue:` and the reason), and ticks the box once `docs/requirements.md` is up to date (see [Requirements and issues](#requirements-and-issues)). It must include:
+3. **PR description** starts from the [template](.github/pull_request_template.md) GitHub fills in. Its first line says which issue the PR closes (`Closes #n`, or `No issue:` and the reason), so a reader sees it before anything else, and it ticks the box once `docs/requirements.md` is up to date (see [Requirements and issues](#requirements-and-issues)). It must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
    - `## Why` — motivation, tied to an ADR or architecture decision where applicable
    - `## Validation` — exact commands run and their actual results (e.g. test counts, pass/fail), not just "tests pass". For a change in what a deployment does, include the [system tests](docs/guides/testing.md#system-tests) you ran in AWS and their results ([testing in AWS](#testing-in-aws))

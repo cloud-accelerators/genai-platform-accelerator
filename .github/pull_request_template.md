@@ -1,3 +1,5 @@
+Closes #<!-- issue number, or replace this line with "No issue:" and the reason, such as a typo fix. Keep this line first -->
+
 ## What changed
 
 <!-- A narrative: what was built, design decisions and real gotchas found along the way, not just a list of files. -->
@@ -5,8 +7,6 @@
 ## Why
 
 <!-- The motivation, tied to an ADR or a requirement where there is one. -->
-
-Closes #<!-- issue number, or replace this line with "No issue:" and the reason, such as a typo fix -->
 
 ## Validation
 
