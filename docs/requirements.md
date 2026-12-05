@@ -104,7 +104,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;32](#fr-32-per-deployment-naming) | Per-deployment naming | infra | High | Done |
 | [FR&#8209;33](#fr-33-example-use-cases) | Example use cases | frontends | Medium | Done |
 | [FR&#8209;34](#fr-34-example-frontends) | Example frontends | frontends | Low | Done |
-| [FR&#8209;35](#fr-35-claude-code-skills) | Claude Code skills | development | Low | Done |
+| [FR&#8209;35](#fr-35-claude-code-skills) | Claude Code skills | development | Low | Partial |
 | [FR&#8209;36](#fr-36-reviewer-and-admin-roles) | Reviewer and admin roles | security | Critical | Done |
 | [FR&#8209;37](#fr-37-model-lifecycle-alerts) | Model lifecycle alerts | observability | High | Partial |
 | [FR&#8209;38](#fr-38-build-the-strands-container-in-cdk) | Build the Strands container in CDK | infra | High | Done |
@@ -742,13 +742,16 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-35 Claude Code skills
 
-**Priority:** Low · **Status:** Done · **Area:** development
+**Priority:** Low · **Status:** Partial · **Area:** development
 
 **Description:** Must provide Claude Code skills for the common extension tasks.
 
 **Acceptance criteria:**
 
-- [x] Skills for tasks such as adding a use case, a Lambda or a runtime ([skills](../README.md#-claude-code-skills))
+- [x] Skills for tasks such as adding a use case, a Lambda or a runtime ([skills](guides/claude-code-skills.md))
+- [ ] A skill that adds or changes a config field, with its table in the configuration reference, its key in the example config and, when every deployer must set it, the README's setup step
+- [ ] A skill that works out which unit, system and load tests a change needs, with the commands to run them and what the system tests cost
+- [ ] A skill that changes a default model or replaces a retired one, keeping the config, construct defaults, handler fallbacks, permissions and docs in step
 
 **Why:** They carry the conventions, so extensions follow the patterns without explaining the codebase each time.
 
