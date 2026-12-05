@@ -13,11 +13,14 @@ The runtime router dispatches to one of four runtimes: `simple-rag` (sync), and 
 - **Async** — may take longer. The router returns 202, the SFN runs `agent-dispatcher` → your runtime → `async-postprocessor`, and the client polls `GET /query/{requestId}` (or gets a WebSocket push)
 
 To add it:
-- Create `src/services/runtimes/{name}/src/handler.py` (+ `tests/conftest.py`, `tests/test_handler.py`)
-- Add `"{name}"` to `VALID_RUNTIMES` in `src/services/use-case-registry/src/handler.py`, plus any runtime-specific validation
+- Create `src/services/runtimes/{name}/src/handler.py` (+ `tests/conftest.py`, `tests/test_handler.py`). Copy `conftest.py` from another runtime, such as `runtimes/simple-rag/tests/`: a runtime is one folder deeper, so its path to the shared utils is `../../../shared/src`
+- Add `"{name}"` to `VALID_RUNTIMES` in `src/services/use-case-registry/src/handler.py`, plus any runtime-specific validation, and to the runtime list its tests check (`test_validate_rejects_the_removed_bedrock_agent_runtime`)
 - Sync: register it in `RUNTIME_FN_MAP` in `src/services/runtime-router/src/handler.py`, reading `RUNTIME_{NAME_UPPER}_FN`
 - Async: add it to `ASYNC_RUNTIMES` in the router **and** add a branch in `src/services/agent-dispatcher/src/handler.py`
-- Add the CDK Lambda definition to `src/infra/lib/stacks/orchestration.ts`, pass its name as an env var to the router (sync) or agent-dispatcher (async), and grant invoke
+- Add the CDK Lambda definition to `src/infra/lib/stacks/orchestration.ts` and pass its name as an env var to the router (sync) or agent-dispatcher (async). The router may invoke only the Lambdas named in its `invokeLambdasStatement(this, names, [...])` list: add `"runtime-{name}"` there, and to the list `src/infra/tests/orchestration.test.ts` pins (its "runtime-router can invoke only the Lambdas it calls" test)
+- Add it to the admin console: `RUNTIMES` in `src/frontend/hitl-review/src/types.ts`, and the settings each runtime shows in `useCaseFields.ts`
+- Add it to the `runtime` row and "Which runtimes use each setting" in `docs/api-reference.md`, and its judge and cache settings to "Which settings to use" in `docs/guides/building-use-cases.md`
+- Add a system test, `src/tests/system/runtimes/test_{name}.py`, and an example use case for it in the UseCases stack (`src/infra/lib/stacks/use-cases.ts`), which has one per runtime
 - Update `README.md`, `CLAUDE.md`, `docs/guides/choosing-a-runtime.md` (comparison table and decision guide) and `docs/guides/building-use-cases.md`, and the `add-use-case` skill's runtime list
 - A new runtime is an architecture decision — write an ADR in `docs/architecture/adr/`
 

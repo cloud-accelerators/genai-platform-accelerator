@@ -1,7 +1,7 @@
 """Unit tests for pre-validation Lambda."""
 
 import os
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -97,3 +97,71 @@ def test_every_type_checked_for_is_one_comprehend_returns():
     model = boto3.client("comprehend", region_name="eu-west-1").meta.service_model
     types = set(model.operation_model("DetectPiiEntities").output_shape.members["Entities"].member.members["Type"].enum)
     assert types >= handler.HIGH_RISK_PII
+
+
+def _client(language: str = "en", score: float = 0.99) -> MagicMock:
+    client = MagicMock()
+    client.detect_dominant_language.return_value = {"Languages": [{"LanguageCode": language, "Score": score}]}
+    return client
+
+
+def _ctx() -> MagicMock:
+    ctx = MagicMock()
+    ctx.function_name = "genai-accelerator-pre-validation"
+    return ctx
+
+
+def test_rejects_a_confidently_unsupported_language(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.comprehend", _client("ja", 0.95))
+    result = handler.validate_text("休暇の方針は何ですか")
+    assert result["valid"] is False
+    assert result["reason"] == "unsupported_language"
+
+
+def test_allows_an_unsupported_language_comprehend_is_unsure_of(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.comprehend", _client("ja", 0.6))
+    monkeypatch.setattr("handler.find_pii", lambda text: [])
+    assert handler.validate_text("休暇 policy please")["valid"] is True
+
+
+def test_handler_counts_a_rejection(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.comprehend", _client())
+    with patch.object(handler.metrics, "add_metric") as add_metric:
+        result = handler.handler({"query": "hi"}, _ctx())
+    assert result["reason"] == "too_short"
+    add_metric.assert_called_once_with("PreValidationRejected", handler.MetricUnit.Count, 1)
+
+
+def test_handler_counts_a_pass(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.comprehend", _client())
+    monkeypatch.setattr("handler.find_pii", lambda text: [])
+    with patch.object(handler.metrics, "add_metric") as add_metric:
+        assert handler.handler({"query": "What is the holiday policy?"}, _ctx()) == {"valid": True}
+    add_metric.assert_called_once_with("PreValidationPassed", handler.MetricUnit.Count, 1)
+
+
+@pytest.mark.parametrize(("labels", "valid"), [
+    ([{"Name": "Graphic Violence", "ParentName": "Violence"}], False),
+    ([{"Name": "Explicit Nudity"}], False),
+    ([{"Name": "Smoking", "ParentName": "Drugs & Tobacco"}], True),
+    ([], True),
+])
+def test_image_moderation(monkeypatch, labels, valid):
+    import handler
+    rekognition = MagicMock()
+    rekognition.detect_moderation_labels.return_value = {"ModerationLabels": labels}
+    monkeypatch.setattr("handler.rekognition", rekognition)
+    assert handler.validate_image(b"img")["valid"] is valid
+
+
+def test_an_image_that_wont_decode_is_refused(monkeypatch):
+    import handler
+    monkeypatch.setattr("handler.comprehend", _client())
+    monkeypatch.setattr("handler.find_pii", lambda text: [])
+    result = handler.handler({"query": "What is in this picture?", "imageBase64": "not base64!"}, _ctx())
+    assert result == {"valid": False, "reason": "image_decode_error",
+                      "message": "Could not process the provided image."}

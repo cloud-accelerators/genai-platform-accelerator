@@ -13,8 +13,9 @@ Scaffold a new Lambda function following Accelerator conventions.
    - `src/services/{name}/tests/conftest.py` (copy from any existing Lambda, e.g. `src/services/semantic-cache/tests/conftest.py`)
    - `src/services/{name}/tests/test_handler.py`
    - `src/services/{name}/requirements.txt` — **only** if the Lambda needs packages beyond the Powertools layer and the Lambda runtime (`aws-lambda-powertools`, `boto3` and `botocore` are already provided — never list them). Pin each package to an exact version (`==`) and add the folder to the Lambdas' `pip` update's `directories` in `.github/dependabot.yml`
-3. Add the Lambda to the appropriate CDK stack in `src/infra/lib/stacks/`
+3. Add the Lambda to the appropriate CDK stack in `src/infra/lib/stacks/`, with its trigger (see "Wiring the trigger" below)
 4. Add the Lambda to the directory map in `README.md`
+5. Run the checks a new Lambda touches: its tests, `ruff check`, `python src/scripts/type_check.py` (it finds the new folder by itself), and in `src/infra` `npx tsc --noEmit`, `npm run lint`, `npm test` and `npm run synth:ci`. The pre-push hook runs the whole gate
 
 ## handler.py template to follow
 
@@ -89,6 +90,15 @@ fo.someTable.grantReadWriteData(myFn);  // grant only what it needs
 - Bedrock invoke permissions: `bedrockModelResources(this, config)` from `lib/bedrock-iam.ts` (with `allowedModelIds` set, it grants only those models and the embedding model)
 - Vector store access: `s3VectorsAccessStatement(...)` from `lib/s3vectors-iam.ts` and/or `aoss:APIAccessAll`, plus `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
 - Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:`
+
+## Wiring the trigger
+
+- **EventBridge schedule:** an `events.Rule` with `ruleName: names.name("{name}")` and an `eventsTargets.LambdaFunction` target, as Orchestration's `OrphanedIndexCheckRule` does
+- **SQS:** an `SqsEventSource` from `aws-lambda-event-sources` on a Foundation queue, with its dead-letter queue and a `dlqAlarm` in Observability
+- **API:** a resource and method on the REST API, with the authorizer the other routes use; add the endpoint's row to `docs/api-reference.md`
+- **Direct invoke or Step Functions:** grant the caller with `invokeLambdasStatement(this, names, ["{name}"])` (Orchestration), and pass the function's name to it as an env var
+
+A metric the Lambda publishes that an alarm counts across the platform has one publisher, without a `UseCaseId` dimension; adding or changing an alarm also means a row in `docs/guides/alarms-and-metrics.md`.
 
 ## Test template
 
