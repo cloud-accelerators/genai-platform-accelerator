@@ -139,7 +139,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 1. Every merge to `main` runs release-please. It reads the commit titles since the last release and keeps a single **release PR** open, titled `chore: release vX.Y.Z`, which bumps every version field and adds the changes to `CHANGELOG.md`
 2. Each further merge updates that same PR. Nothing is released while it stays open, and it can stay open as long as you like
-3. Merge the release PR when you want to release. release-please then tags the merge commit `vX.Y.Z` and publishes a GitHub Release
+3. When you want to release, approve the release PR's checks (below), then merge it once they pass. release-please then tags the merge commit `vX.Y.Z` and publishes a GitHub Release
 
 **Which bump:** the type of each PR title decides it, and the biggest change since the last release wins.
 
@@ -155,7 +155,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 **Where the version lives:** one version for the whole platform, kept in the root `package.json` and `package-lock.json`, `src/infra/package.json`, and the three frontend apps (`src/frontend/shared`, `src/frontend/hitl-review`, `src/frontend/use-case-chat`). The frontends are private and ship in the same deploy as everything else, so they don't version independently. Python Lambdas have no version field. The list of files is in `release-please-config.json`; add any new `package.json` there.
 
-release-please uses the repository's built-in `GITHUB_TOKEN`, and GitHub doesn't let anything created with that token start other workflows. So CI doesn't run on the release PR, which only changes versions and the changelog. A release doesn't deploy anything (see [Deploying](#deploying)).
+**Approving the release PR's checks:** release-please opens the release PR as `github-actions[bot]`, with the repository's built-in `GITHUB_TOKEN`, so GitHub holds its workflows back. The PR says "Some checks are waiting for approval" until someone with write access clicks **Approve and run** in the checks box on its Conversation tab. That's safe: the PR only changes versions and the changelog, and the checks are this repository's own PR title check and CI. Each merge to `main` updates the PR, so a later version may ask again. A release doesn't deploy anything (see [Deploying](#deploying)).
 
 ---
 
