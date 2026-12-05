@@ -31,7 +31,7 @@ fields @timestamp, @message
 | filter @message like "{REQUEST_ID}"
 | sort @timestamp asc
 ```
-The managed-agent harness is run by AWS, and its logs don't carry the request ID: look for the session ID from `managed_agent_session_start`, which starts `managed-agent-{REQUEST_ID}-`. The X-Ray trace covers every Lambda call too.
+The managed-agent harness is run by AWS and logs JSON in its own log group there. Its `sessionId` starts `managed-agent-{REQUEST_ID}-`, as `managed_agent_session_start` shows, so the same query finds its lines; their `requestId` field is the harness's own ID, not the platform's. The X-Ray trace covers every Lambda call too.
 
 ### Find the judge score
 ```
