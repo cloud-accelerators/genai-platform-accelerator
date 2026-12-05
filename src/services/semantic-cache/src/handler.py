@@ -134,6 +134,7 @@ def store(query: str, answer: str, sources: list, judge_score: int | None, names
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
+    logger.append_keys(request_id=event.get("requestId", ""), use_case_id=event.get("useCaseId", ""))
     action = event.get("action", "lookup")
     query  = event.get("query", "")
 

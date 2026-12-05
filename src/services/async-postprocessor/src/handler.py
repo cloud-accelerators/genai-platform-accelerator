@@ -283,6 +283,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             "action": "store", "query": query, "answer": answer,
             "sources": sources, "judgeScore": judge_score,
             "namespace": use_case_id,
+            "requestId": request_id, "useCaseId": use_case_id,
         })
 
     save_turn(conv_store, memory_store, session_id, user_id, use_case_id, query, answer, request_id)
@@ -310,4 +311,5 @@ def handler(event: dict, context: LambdaContext) -> dict:
         _push_ws_result(connection_id, ws_callback_url, completed_payload)
 
     metrics.add_metric("AsyncAgentCompleted", MetricUnit.Count, 1)
+    logger.info("async_result_completed", extra=dict(judged=judged, judge_score=judge_score))
     return {"requestId": request_id, "status": "COMPLETED"}

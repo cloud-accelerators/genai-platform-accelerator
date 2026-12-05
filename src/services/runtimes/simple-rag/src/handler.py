@@ -121,7 +121,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             rag_result = _invoke(os.environ["INBOUND_RAG_FN"],
                                  {"query": query, "topK": top_k,
                                   "indexName": index_name,
-                                  "vectorStoreBackend": use_case_cfg.get("vectorStoreBackend")})
+                                  "vectorStoreBackend": use_case_cfg.get("vectorStoreBackend"),
+                                  "requestId": request_id, "useCaseId": use_case_id})
 
         chunks  = rag_result.get("chunks", [])
         sources = rag_result.get("sources", [])

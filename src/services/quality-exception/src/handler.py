@@ -24,6 +24,7 @@ from utils import get_dynamodb_resource, logger, metrics, tracer
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
+    logger.append_keys(request_id=event.get("requestId", ""), use_case_id=event.get("useCaseId", ""))
     dynamodb  = get_dynamodb_resource()
     table     = dynamodb.Table(os.environ["HITL_TABLE"])
     review_id = str(uuid.uuid4())

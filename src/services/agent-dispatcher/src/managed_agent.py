@@ -325,11 +325,13 @@ def _is_gateway_tool(name: str) -> bool:
 
 
 @tracer.capture_method
-def search_documents(use_case_cfg: dict, use_case_id: str, query: str, top_k: int) -> list[dict]:
+def search_documents(use_case_cfg: dict, use_case_id: str, query: str, top_k: int,
+                     request_id: str = "") -> list[dict]:
     """Passages for `query` from the use case's own index and backend, through inbound-rag."""
     payload = {"query": query, "topK": top_k,
                "indexName": knowledge_index(use_case_cfg, use_case_id),
-               "vectorStoreBackend": vector_store_backend(use_case_cfg)}
+               "vectorStoreBackend": vector_store_backend(use_case_cfg),
+               "requestId": request_id, "useCaseId": use_case_id}
     return invoke_lambda(_lambda_client, os.environ["INBOUND_RAG_FN"], payload).get("chunks", [])
 
 
@@ -371,6 +373,8 @@ def _stop_session(harness_arn: str, session_id: str) -> None:
 @tracer.capture_method
 def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str, settings: dict) -> dict:
     """Run the agent loop on one model in one harness session."""
+    # The harness logs by session ID, in its own log group, without the request ID
+    logger.info("managed_agent_session_start session=%s model=%s", session_id, model_id)
     use_case_cfg = event.get("useCaseConfig") or {}
     use_case_id = event.get("useCaseId", "")
     top_k = int(event.get("ragTopK") or os.environ.get("RAG_TOP_K", "5"))
@@ -392,7 +396,7 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
     deadline = time.monotonic() + settings["timeout"]
 
     def run_search(query: str) -> list[dict]:
-        return search_documents(use_case_cfg, use_case_id, query, top_k)
+        return search_documents(use_case_cfg, use_case_id, query, top_k, event.get("requestId", ""))
 
     try:
         for _ in range(settings["max_iterations"]):

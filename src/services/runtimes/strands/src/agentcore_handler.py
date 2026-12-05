@@ -84,8 +84,25 @@ from strands.types.exceptions import ModelThrottledException
 # Uvicorn configures only its own loggers; without this, this module's info
 # messages (such as gateway_connected) never reach the Runtime's log
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
-                    format="%(levelname)s %(name)s: %(message)s")
+                    format="%(levelname)s %(name)s: request_id=%(request_id)s %(message)s")
 logger = logging.getLogger(__name__)
+
+# The request being answered, on every log line, so a request's lines can be
+# found by its ID. Module state, like the caller assertion below: a container
+# answers one request at a time, and its tools log from other threads.
+_request_id = "-"
+
+
+class _RequestIdFilter(logging.Filter):
+    """Adds the current request's ID to each log record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = _request_id
+        return True
+
+
+for _handler in logging.getLogger().handlers:
+    _handler.addFilter(_RequestIdFilter())
 
 _lambda_client = boto3.client("lambda")
 _prompt_client = boto3.client("bedrock-agent")
@@ -387,7 +404,8 @@ def _knowledge_index(use_case_cfg: dict, use_case_id: str | None = None) -> str:
     return index
 
 
-def _search_tool(use_case_cfg: dict, use_case_id: str, retrieved: list[dict], top_k: int):
+def _search_tool(use_case_cfg: dict, use_case_id: str, retrieved: list[dict], top_k: int,
+                 request_id: str = ""):
     """A search tool scoped to this request's use case.
 
     It searches the use case's own index and backend for `top_k` passages (the
@@ -399,7 +417,8 @@ def _search_tool(use_case_cfg: dict, use_case_id: str, retrieved: list[dict], to
     @tool
     def search_knowledge_base(query: str) -> str:
         """Search the enterprise knowledge base for relevant document chunks."""
-        payload = {"query": query, "topK": top_k, "indexName": _knowledge_index(use_case_cfg, use_case_id)}
+        payload = {"query": query, "topK": top_k, "indexName": _knowledge_index(use_case_cfg, use_case_id),
+                   "requestId": request_id, "useCaseId": use_case_id}
         if backend:
             payload["vectorStoreBackend"] = backend
         resp = _lambda_client.invoke(
@@ -594,6 +613,7 @@ app = FastAPI(lifespan=lifespan)
 
 @app.post("/invocations")
 async def invocations(request: Request) -> JSONResponse:
+    global _request_id
     # Every run's tokens, including one that fails before the fallback
     tokens = {"inputTokens": 0, "outputTokens": 0}
 
@@ -602,6 +622,7 @@ async def invocations(request: Request) -> JSONResponse:
 
     try:
         event = await request.json()
+        _request_id = event.get("requestId") or "-"
         _set_caller_assertion(event.get("callerAssertion"))
 
         query              = event.get("query", "")
@@ -642,7 +663,8 @@ async def invocations(request: Request) -> JSONResponse:
             retrieved.clear()
             agent = Agent(
                 model=BedrockModel(model_id=model, **model_kwargs),
-                tools=[_search_tool(use_case_cfg, event.get("useCaseId", ""), retrieved, rag_top_k), *tools],
+                tools=[_search_tool(use_case_cfg, event.get("useCaseId", ""), retrieved, rag_top_k,
+                                    event.get("requestId", "")), *tools],
                 system_prompt=system_prompt,
                 # A fresh copy each run: the agent adds to its messages as it works
                 messages=cast("list[Message]",
@@ -707,6 +729,7 @@ async def invocations(request: Request) -> JSONResponse:
     finally:
         # The next request brings its own, or none
         _set_caller_assertion(None)
+        _request_id = "-"
 
 
 @app.get("/ping")

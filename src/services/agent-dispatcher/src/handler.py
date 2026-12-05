@@ -104,4 +104,5 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "answer": "", "sources": [], "chunks": []}
 
     metrics.add_metric("AgentDispatchCompleted", MetricUnit.Count, 1)
+    logger.info("agent_dispatch_completed", extra=dict(failed=bool(result.get("error"))))
     return result
