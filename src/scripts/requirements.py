@@ -37,7 +37,7 @@ SPEC = Path(__file__).resolve().parents[2] / "docs" / "requirements.md"
 
 STATUSES = ("Done", "Partial", "Not started", "Merged")
 PRIORITIES = ("Critical", "High", "Medium", "Low")
-AREAS = ("runtimes", "knowledge", "quality", "security", "infra", "observability", "frontends", "ci")
+AREAS = ("runtimes", "knowledge", "quality", "security", "infra", "observability", "frontends", "development")
 
 SUMMARY_START = "<!-- summary:start: written by src/scripts/requirements.py --write; edit the entries below instead -->"
 SUMMARY_END = "<!-- summary:end -->"

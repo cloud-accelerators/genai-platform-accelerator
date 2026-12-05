@@ -14,7 +14,7 @@ Agreed work is always an issue, not a draft item on the Roadmap. Drafts aren't i
 
 | Label | Meaning |
 |---|---|
-| `area: infra`, `area: runtimes`, `area: knowledge`, `area: quality`, `area: security`, `area: observability`, `area: frontends`, `area: ci` | The part of the platform it touches |
+| `area: infra`, `area: runtimes`, `area: knowledge`, `area: quality`, `area: security`, `area: observability`, `area: frontends`, `area: development` | The part of the platform it touches. `development` is how people build and change it: CI, the verification gate, testing without AWS, supply-chain checks and the Claude Code skills |
 | `bug`, `documentation`, `help wanted`, `good first issue` | GitHub's usual meanings |
 | `no-spec-change` | Closing this issue isn't expected to change the spec, such as research, a spike, a publishing task or a retest |
 | `requirement` | Work on a requirement in the spec (set by the Requirement work form) |
