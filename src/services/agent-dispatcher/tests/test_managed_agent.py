@@ -229,7 +229,8 @@ def test_tool_round_trip_returns_passages(ma, monkeypatch):
     assert result["steps"] == [{"tool": "search_documents", "input": {"query": "leave"}}]
     assert (result["inputTokens"], result["outputTokens"]) == (30, 8)
     assert ma.searches == [("accelerator-inbound-rag", {"query": "leave", "topK": 3, "indexName": "hr-idx",
-                                                         "vectorStoreBackend": "s3vectors"})]
+                                                         "vectorStoreBackend": "s3vectors",
+                                                         "requestId": "req-0001", "useCaseId": "hr-agent"})]
     # Second call on the same session sends only the tool result
     assert fake.invokes[1]["runtimeSessionId"] == fake.invokes[0]["runtimeSessionId"]
     tool_result = fake.invokes[1]["messages"][0]["content"][0]["toolResult"]

@@ -534,7 +534,8 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
     if pre_validation_enabled:
         with tracer.provider.in_subsegment("pre-validation"):
             validation = _invoke(os.environ["PRE_VALIDATION_FN"],
-                                 {"query": query, "userId": user_id})
+                                 {"query": query, "userId": user_id,
+                                  "requestId": request_id, "useCaseId": use_case_id})
         if not validation.get("valid", True):
             metrics.add_metric("PreValidationRejected", MetricUnit.Count, 1)
             return error(validation.get("message", "Request rejected."), 400)
@@ -612,6 +613,7 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
             cache_result = _invoke(os.environ["SEMANTIC_CACHE_FN"],
                                    {"action": "lookup", "query": query,
                                     "namespace": use_case_id,
+                                    "requestId": request_id, "useCaseId": use_case_id,
                                     "similarityThreshold": flags["similarityThreshold"]})
         if cache_result.get("hit"):
             metrics.add_metric("CacheHitCount", MetricUnit.Count, 1)
@@ -897,6 +899,7 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
             "action": "store", "query": query, "answer": answer,
             "sources": sources, "judgeScore": judge_score,
             "namespace": use_case_id,
+            "requestId": request_id, "useCaseId": use_case_id,
         })
 
     if keep_turn:

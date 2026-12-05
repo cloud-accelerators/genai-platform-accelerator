@@ -184,6 +184,17 @@ def test_a_failed_cache_lookup_is_a_miss_and_the_question_is_still_answered(monk
     assert json.loads(result["body"])["answer"] == "25 days."
     assert _runtime_payload(calls)
 
+def test_pre_validation_and_the_cache_get_the_request_id_for_their_logs(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    request_id = json.loads(result["body"])["requestId"]
+    sent = [p for fn, p in calls["invoked"]
+            if fn in (os.environ["PRE_VALIDATION_FN"], os.environ["SEMANTIC_CACHE_FN"])]
+    # Validation, the cache lookup and the cache store
+    assert len(sent) == 3
+    assert all(p["requestId"] == request_id and p["useCaseId"] == "rag-case" for p in sent)
+
 # ── Idempotency key ───────────────────────────────────────────────────────────
 
 class _IdempotencyTable:

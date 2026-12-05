@@ -8,6 +8,7 @@ so no real AWS or MCP calls are made.
 import copy
 import importlib
 import json
+import logging
 import os
 import sys
 from unittest.mock import MagicMock, patch
@@ -500,6 +501,23 @@ class TestInvocations:
         # Left out, Strands uses a handler that prints; None is the one that doesn't
         assert MockAgent.call_args.kwargs["callback_handler"] is None
 
+    def test_log_lines_carry_the_request_id_until_it_ends(self, handler_mod, test_client):
+        records: list[logging.LogRecord] = []
+        keep = logging.Handler()
+        keep.emit = records.append  # type: ignore[method-assign]
+        keep.addFilter(handler_mod._RequestIdFilter())
+        handler_mod.logger.addHandler(keep)
+        try:
+            with patch("src.agentcore_handler.Agent", side_effect=RuntimeError("no model")), \
+                 patch("src.agentcore_handler.BedrockModel"):
+                test_client.post("/invocations", json={"query": "leave?", "requestId": "req-7"})
+            handler_mod.logger.error("after the request")
+        finally:
+            handler_mod.logger.removeHandler(keep)
+        ids = {r.getMessage().split()[0]: r.request_id for r in records}  # type: ignore[attr-defined]
+        assert ids["strands_agentcore_invocation_error"] == "req-7"
+        assert ids["after"] == "-"
+
     def test_search_uses_the_use_case_index_and_returns_its_chunks(self, handler_mod, test_client):
         chunk = {"text": "25 days of leave", "source": "documents/hr/policy.txt", "score": 0.9}
         handler_mod._lambda_client.invoke.return_value = {
@@ -516,14 +534,15 @@ class TestInvocations:
              patch("src.agentcore_handler.BedrockModel"):
             MockAgent.return_value.side_effect = run_agent
             resp = test_client.post("/invocations", json={
-                "query": "leave?", "ragTopK": 3,
+                "query": "leave?", "ragTopK": 3, "requestId": "req-1", "useCaseId": "hr",
                 "useCaseConfig": {"knowledgeIndexName": "hr-index", "vectorStoreBackend": "s3vectors"},
             })
 
-        # As many passages as the use case's ragTopK, not a number the agent picks
+        # As many passages as the use case's ragTopK, not a number the agent picks,
+        # and the request's ID for inbound-rag's logs
         sent = json.loads(handler_mod._lambda_client.invoke.call_args.kwargs["Payload"])
         assert sent == {"query": "leave", "topK": 3, "indexName": "hr-index",
-                        "vectorStoreBackend": "s3vectors"}
+                        "vectorStoreBackend": "s3vectors", "requestId": "req-1", "useCaseId": "hr"}
         body = resp.json()
         assert body["chunks"] == [chunk]
         assert body["sources"] == ["documents/hr/policy.txt"]

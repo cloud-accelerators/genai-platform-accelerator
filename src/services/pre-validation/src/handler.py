@@ -76,6 +76,7 @@ def validate_image(image_bytes: bytes) -> dict:
 @logger.inject_lambda_context
 @metrics.log_metrics(capture_cold_start_metric=True)
 def handler(event: dict, context: LambdaContext) -> dict:
+    logger.append_keys(request_id=event.get("requestId", ""), use_case_id=event.get("useCaseId", ""))
     logger.info("pre_validation_start")
 
     query      = event.get("query", "")

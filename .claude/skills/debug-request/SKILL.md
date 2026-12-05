@@ -23,7 +23,15 @@ fields @timestamp, @message, @logStream
 ```
 Run against the `/aws/lambda/<appName>-` log groups (in Logs Insights, select log groups by that prefix). Replace `{REQUEST_ID}` in the queries with the request's ID. Every log line carries `xray_trace_id`, for the trace below.
 
-It finds only the lines that carry `request_id`. The router, llm-judge, the simple-rag runtime, agent-dispatcher and async-postprocessor add it, but on success most of them log little or nothing: a successful simple-rag request often shows just the router's `conversation_loaded` and the judge's `judge_start` / `judge_verdict`, and a successful agent request just the router's lines. Warnings and errors do carry it. pre-validation, inbound-rag, semantic-cache and quality-exception never log the request ID, and nor do the agents' own logs, which are in `/aws/bedrock-agentcore/runtimes/` (the shared Strands container and the managed-agent harness), not `/aws/lambda/`. Find those lines by the request's time in their own log groups, or follow the X-Ray trace, which covers every Lambda call.
+Every Lambda a request passes through logs its `request_id`: a simple-rag request shows the router, pre-validation, the cache lookup (`cache_miss` or `cache_hit`), inbound-rag's `rag_retrieval_complete`, the judge's `judge_start` / `judge_verdict`, then `cache_stored` or quality-exception's `hitl_record_created`. An agent request (strands, managed-agent, pipeline) shows the router's lines, then agent-dispatcher's `agent_dispatch_completed` and async-postprocessor's `async_result_completed`, with inbound-rag for each document search. A managed-agent request also logs `managed_agent_session_start` with its harness session ID.
+
+The agents' own logs are in `/aws/bedrock-agentcore/runtimes/`, not `/aws/lambda/`, and aren't JSON. The shared Strands container writes `request_id=<id>` on each line, so search its log group without the quotes:
+```
+fields @timestamp, @message
+| filter @message like "{REQUEST_ID}"
+| sort @timestamp asc
+```
+The managed-agent harness is run by AWS and logs JSON in its own log group there. Its `sessionId` starts `managed-agent-{REQUEST_ID}-`, as `managed_agent_session_start` shows, so the same query finds its lines; their `requestId` field is the harness's own ID, not the platform's. The X-Ray trace covers every Lambda call too.
 
 ### Find the judge score
 ```

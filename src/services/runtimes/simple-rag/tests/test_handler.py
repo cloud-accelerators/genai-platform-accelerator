@@ -51,6 +51,8 @@ def test_handler_sends_the_use_case_backend_to_inbound_rag(monkeypatch):
         handler.handler(event, _ctx())
     assert payloads[0]["vectorStoreBackend"] == "bedrock-kb"
     assert payloads[0]["indexName"] == "hr-knowledge"
+    # For inbound-rag's logs
+    assert payloads[0]["requestId"] == "req-abc"
 
 def test_handler_returns_answer_and_sources(monkeypatch):
     import handler
