@@ -69,7 +69,7 @@ Add to the appropriate stack in `src/infra/lib/stacks/`:
 
 ```typescript
 const myFn = new AcceleratorFunction(this, "MyFn", {
-  ...vpcLambdaDefaults,                 // LAMBDA_DEFAULTS + VPC settings (none with serviceNetwork public)
+  ...vpcLambdaDefaults,                 // Orchestration's LAMBDA_DEFAULTS + VPC settings (none with serviceNetwork public)
   functionName: names.name("{name}"),   // starts with appName (lib/names.ts)
   code: serviceCode("../services/{name}"),           // lib/service-code.ts
   handler: "src/handler.handler",
@@ -81,10 +81,12 @@ fo.someTable.grantReadWriteData(myFn);  // grant only what it needs
 ```
 
 - Use `AcceleratorFunction` (`lib/constructs/accelerator-function.ts`), not `lambda.Function`: it creates the `/aws/lambda/<functionName>` log group, and `logRetentionDays` in the config sets how long it keeps its logs. `functionName` is required
+- `vpcLambdaDefaults` is Orchestration's. In another stack spread its own defaults, such as Knowledge's `lambdaDefaults`, or `LAMBDA_DEFAULTS` with `lambdaNetwork(fo.vpc, fo.lambdaSg)` (`lib/lambda-network.ts`) for a Lambda in the VPC; never `fo.vpc` directly
+- `sharedEnv` sets `POWERTOOLS_SERVICE_NAME: METRICS_SERVICE` (`lib/metrics.ts`); a Lambda that doesn't spread it must set that itself, because the alarms select on the `service` dimension
 - Override `timeout` / `memorySize` only where the workload needs it
 - Use `serviceCode`, not `lambda.Code.fromAsset`: it leaves `tests/` and Python caches out of the package and its fingerprint
 - If the Lambda has a `requirements.txt`, use `serviceCode` with bundling (see "Adding a new Lambda" in `CLAUDE.md`)
-- Bedrock invoke permissions: `bedrockModelResources(this)` from `lib/bedrock-iam.ts`
+- Bedrock invoke permissions: `bedrockModelResources(this, config)` from `lib/bedrock-iam.ts` (with `allowedModelIds` set, it grants only those models and the embedding model)
 - Vector store access: `s3VectorsAccessStatement(...)` from `lib/s3vectors-iam.ts` and/or `aoss:APIAccessAll`, plus `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
 - Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:`
 

@@ -16,7 +16,7 @@ Provide either:
 
 ### Request lifecycle (runtime-router)
 1. Parse query + user_id + use_case_id from API Gateway event
-2. Circuit breaker — AppConfig flags (enableAI, activeModel, feature toggles)
+2. Circuit breaker — AppConfig flags (the enableAI kill switch, feature switches, budgets, modelOverrides); it never switches models itself
 3. Cost check — DynamoDB atomic counters vs the global and per-user daily token budgets
 4. Use-case registry lookup and access check — DynamoDB → runtime type + overrides; the caller's groups vs allowedGroups
 5. Pre-validation — Comprehend (language, PII); the image check (Rekognition) is built but unused, since requests can't carry an image yet. Then the use case's own daily token budget
@@ -25,7 +25,7 @@ Provide either:
 8. Runtime dispatch (models chosen first: use case's or AppConfig's, fallback first if `choose_models` finds the model's circuit open) → simple-rag runs sync; strands | managed-agent | pipeline return 202 and run in the `<appName>-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `<appName>-async-results`
 9. Cost usage recording — atomic ADD to DynamoDB counters
 10. Conversation turn save — append user + assistant turn to DynamoDB
-11. LLM-as-Judge — Claude Haiku validates response against source chunks (scores 1–5)
+11. LLM-as-Judge — the judge model (Claude Haiku by default) checks the answer against the source chunks (scores 1–5)
 12. Quality exception — if score < threshold: `<appName>-hitl-workflow` SFN → expert email → wait for task token (24h) → user email
 13. Cache write + audit log → return response
 
@@ -54,15 +54,14 @@ The router handles everything else — runtimes only retrieve + generate.
 ### LLM-as-Judge
 - Uses judgeModelId (Claude Haiku by default — cheaper)
 - Structured JSON prompt: returns {score:1-5, reasoning, unsupportedClaims:[]}
-- score < judgeConfidenceThreshold (default 3) → HITL escalation
-- Runs in parallel conceptually but currently sequential (optimisation opportunity)
+- score < judgeConfidenceThreshold (1–6, default 3; 6 sends every answer to review) → HITL escalation
 
 ### Vector store
-- Pluggable via `vectorStoreBackend`: OpenSearch Serverless, S3 Vectors or Bedrock Knowledge Base (ADR-007)
-- Code goes through `get_vector_store()` in `utils.py` — never call a backend directly
+- Pluggable via `vectorStoreBackend`: OpenSearch Serverless, S3 Vectors (ADR-007) or Bedrock Knowledge Base (ADR-019), per deployment and per use case
+- Code reads the use case's backend with `vector_store_backend(use_case)` and goes through `get_vector_store(backend)` in `utils.py` — never call a backend directly
 
 ### Semantic cache namespace
-- Cache key: SHA256(namespace:query.lower())[:32]
+- Cache key: SHA256(namespace:query.strip().lower())[:32]
 - namespace = useCaseId — HR answers never pollute contract-review cache
 - Skipped for multi-turn conversations (history makes cached answers wrong)
-- Currently: DynamoDB scan + client-side cosine similarity (ADR-002: migrate to OpenSearch kNN at >5k entries)
+- Lookup: queries the `byNamespace` index for up to 5,000 of the use case's unexpired entries (vectors stored as binary), compares them in the Lambda, then reads a match's answer from the table. ADR-002 has the migration path to a vector index
