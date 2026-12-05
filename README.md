@@ -98,7 +98,7 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 - A bash or zsh shell on macOS or Linux, which every command in these docs is written for. On Windows, use WSL
 - Docker, running when you deploy: CDK builds some Lambda packages and the Strands agent's container image in it
 - Bedrock models enabled once in the target account — see [Bedrock Model Access](docs/runbooks/bedrock-model-access.md#first-time-model-access)
-- *Optional:* VS Code with the Claude Code extension, to use the project's [Claude Code skills](#-claude-code-skills)
+- *Optional:* [Claude Code](https://code.claude.com/docs/en/overview), in the terminal, VS Code, JetBrains or the desktop app, to use the project's [Claude Code skills](#-claude-code-skills)
 
 ---
 
@@ -427,7 +427,7 @@ genai-platform-accelerator/
 
 ## ⚡ Claude Code skills
 
-Using Claude Code is optional: nothing in the platform depends on it. If you do use it, the repository is set up as a worked example of Claude Code speeding up work on a CDK/Lambda codebase. It reads `CLAUDE.md` for the architecture and conventions, and the [skills](https://code.claude.com/docs/en/skills) in `.claude/skills/` handle common extension tasks without you explaining the codebase each time. Type `/` to list them, or describe the task and Claude Code picks the matching skill.
+Using Claude Code is optional: nothing in the platform depends on it. If you do use it, the repository is set up as a worked example of Claude Code speeding up work on a CDK/Lambda codebase. It reads `CLAUDE.md` for the architecture and conventions, and the [skills](https://code.claude.com/docs/en/skills) in `.claude/skills/` handle common extension tasks without you explaining the codebase each time. In a Claude Code session started in the repository folder, type a skill with what it should work on, such as `/explain src/services/semantic-cache/src/handler.py`, or describe the task and Claude Code picks the matching skill; type `/` to list them. [Claude Code skills](docs/guides/claude-code-skills.md) says what each one needs, what it costs and what Claude Code can run on its own.
 
 | Skill | What it does |
 |---|---|
