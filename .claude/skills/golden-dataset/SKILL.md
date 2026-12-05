@@ -11,8 +11,8 @@ The evaluation Lambda (`src/services/evaluation/src/handler.py`) runs nightly an
 scores four metrics for each simple-rag use case that has a golden dataset. It asks
 the use case each question through the simple-rag runtime (its own retrieval,
 prompt, guardrail and models) and scores the passages retrieved and the answer.
-A use case without a dataset isn't evaluated. Strands and pipeline use cases aren't
-evaluated yet. See "What the scores measure" in `docs/runbooks/ragas-evaluation.md`
+A use case without a dataset isn't evaluated. Agent and pipeline use cases (`strands`,
+`managed-agent`, `pipeline`) aren't evaluated yet. See "What the scores measure" in `docs/runbooks/ragas-evaluation.md`
 before telling the user what a score means.
 
 Golden dataset location: `s3://<appName>-knowledge-{account}-{region}/eval/{useCaseId}/golden-dataset.jsonl`,
@@ -73,22 +73,17 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 
 `contexts` isn't needed, but checking what the use case retrieves for each
 question catches questions its documents can't answer before they set off the
-alarms. To see the chunks, and copy them into `contexts` as a note:
+alarms. To see the chunks, and copy them into `contexts` as a note, set the question and
+the use case's index (its `knowledgeIndexName`, or its useCaseId when that isn't set) and
+run the retrieval Lambda. A use case on a different backend from the deployment's also
+needs `"vectorStoreBackend"` in the payload.
 
 ```bash
-# Query your system and capture chunks (requires deployed stack)
-aws lambda invoke \
-  --function-name ${APP}-inbound-rag \
-  --cli-binary-format raw-in-base64-out \
-  --payload "{\"query\": \"YOUR QUESTION HERE\", \"topK\": 5, \"indexName\": \"YOUR_INDEX\"}" \
-  rag_result.json && \
-  cat rag_result.json | python3 -c "
-import json,sys
-data = json.load(sys.stdin)
-for c in data.get('chunks',[]):
-    print('---')
-    print(c['text'][:300])
-"
+export QUESTION="What is the annual leave entitlement?" INDEX_NAME=policy-assistant
+```
+
+```bash
+aws lambda invoke --function-name ${APP}-inbound-rag --cli-binary-format raw-in-base64-out --payload "{\"query\": \"${QUESTION}\", \"topK\": 5, \"indexName\": \"${INDEX_NAME}\"}" rag_result.json && python3 -c "import json; [print('---', c['text'][:300], sep='\n') for c in json.load(open('rag_result.json')).get('chunks', [])]"
 ```
 
 ### Step 4 — Upload it
@@ -101,18 +96,19 @@ it and put it in place (see "Golden dataset and evaluation" in `docs/api-referen
 straight to S3, without the checks:
 
 ```bash
-aws s3 cp golden-dataset.jsonl \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/{USE_CASE_ID}/golden-dataset.jsonl
+export USE_CASE_ID=policy-assistant
+```
+
+```bash
+aws s3 cp golden-dataset.jsonl s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/${USE_CASE_ID}/golden-dataset.jsonl
 ```
 
 ### Step 5 — Run evaluation immediately (don't wait for nightly)
 
+Each question costs Bedrock tokens, for the answer and for the scoring.
+
 ```bash
-aws lambda invoke --cli-read-timeout 900 \
-  --function-name ${APP}-model-eval \
-  --cli-binary-format raw-in-base64-out \
-  --payload "{\"useCaseId\": \"{USE_CASE_ID}\"}" \
-  eval_result.json && cat eval_result.json
+aws lambda invoke --cli-read-timeout 900 --function-name ${APP}-model-eval --cli-binary-format raw-in-base64-out --payload "{\"useCaseId\": \"${USE_CASE_ID}\"}" eval_result.json && cat eval_result.json
 ```
 
 Expected output (with `evaluationMode` = `ragas`):
@@ -131,15 +127,27 @@ Expected output (with `evaluationMode` = `ragas`):
   },
   "scoredQuestions": {"faithfulness": 19, "answer_relevancy": 20, "context_precision": 20, "context_recall": 20},
   "questionsFailed": 0,
+  "failedQuestionRatio": 0.0,
+  "guardrailIntervened": 0,
   "unscored": [],
+  "needsGroundTruth": [],
   "ragasAlerts": [],
-  "ragasEvaluatedAt": "2026-06-15T..."
+  "scoreDrops": {"faithfulness": 0.02, "answer_relevancy": 0.0, "context_precision": 0.0, "context_recall": 0.01},
+  "droppedSinceLastRun": [],
+  "comparedWith": "2026-06-14T...",
+  "datasetHash": "51ccdf9fe451a6b6",
+  "ragasEvaluatedAt": "2026-06-15T...",
+  "judgeModel": "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
 }
 ```
 
 A `skipped` status gives the reason (no dataset at that key, not a simple-rag use
 case, deregistered). Fewer `scoredQuestions` than `datasetSize` is normal for
-faithfulness: an answer that makes no claims isn't scored on it.
+faithfulness: an answer that makes no claims isn't scored on it. `ragasAlerts` lists
+the metrics below their threshold, and `droppedSinceLastRun` those that fell too far
+since the run in `comparedWith` (`scoreDrops` has each fall). Either, a failed question
+or an `unscored` metric sends the alert email. `needsGroundTruth` lists the metrics
+left unscored because the dataset has no `ground_truth` answers.
 
 ## Minimum viable dataset sizes
 

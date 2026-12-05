@@ -37,15 +37,17 @@ def test_with_bedrock(monkeypatch):
         "content": "mocked answer",
         "usage": {"inputTokens": 100, "outputTokens": 50},
         "stopReason": "end_turn",
+        "modelUsed": "test-model",
     })
 ```
 
 ### Mocking Lambda invocations (for router tests)
+The router reads each Lambda's name from an env var (`CIRCUIT_BREAKER_FN`, `PRE_VALIDATION_FN`, `SEMANTIC_CACHE_FN`, `LLM_JUDGE_FN`, …), so key the mock on the names the test sets.
 ```python
 def mock_invoke(fn_name, payload):
     responses = {
-        "genai-accelerator-circuit-breaker": {"enableAI": True, "activeModel": "..."},
-        "genai-accelerator-pre-validation":  {"valid": True},
+        os.environ["CIRCUIT_BREAKER_FN"]: {"enableAI": True, "activeModel": "..."},
+        os.environ["PRE_VALIDATION_FN"]:  {"valid": True},
     }
     return responses.get(fn_name, {})
 
@@ -70,13 +72,14 @@ For every Lambda:
 - ✅ Missing required input returns appropriate error
 - ✅ External service error is caught and returns error shape (never raises)
 - ✅ Validation logic rejects invalid inputs
-- ✅ Correct status codes (200, 400, 404, 429, 503)
+- ✅ Correct status codes (200, 400, 403, 404, 429, 503)
 
 For the router specifically:
 - ✅ Circuit breaker open → 503
 - ✅ Budget exceeded → 429
 - ✅ Pre-validation fail → 400
 - ✅ Unknown use case → 404
+- ✅ Caller not in the use case's allowedGroups → 403
 - ✅ Async runtime (strands / managed-agent / pipeline) → 202, SFN started
 - ✅ Judge below threshold → escalated response
 - ✅ Cache hit → cached:true, no runtime invoked
@@ -84,5 +87,5 @@ For the router specifically:
 ## Do NOT test
 
 - CDK stacks — those have their own Jest tests in `src/infra/tests/`
-- Actual Bedrock model quality — that's what evaluation/ is for
+- Actual Bedrock model quality — that's what the nightly evaluation (`src/services/evaluation`) is for
 - DynamoDB data consistency — use moto if you need realistic DDB behaviour

@@ -18,7 +18,7 @@ To add it:
 - Sync: register it in `RUNTIME_FN_MAP` in `src/services/runtime-router/src/handler.py`, reading `RUNTIME_{NAME_UPPER}_FN`
 - Async: add it to `ASYNC_RUNTIMES` in the router **and** add a branch in `src/services/agent-dispatcher/src/handler.py`
 - Add the CDK Lambda definition to `src/infra/lib/stacks/orchestration.ts`, pass its name as an env var to the router (sync) or agent-dispatcher (async), and grant invoke
-- Update `README.md`, `CLAUDE.md` and `docs/guides/building-use-cases.md` (runtime selection guide), and the `add-use-case` skill's runtime list
+- Update `README.md`, `CLAUDE.md`, `docs/guides/choosing-a-runtime.md` (comparison table and decision guide) and `docs/guides/building-use-cases.md`, and the `add-use-case` skill's runtime list
 - A new runtime is an architecture decision — write an ADR in `docs/architecture/adr/`
 
 ## Standard contract — every runtime MUST follow this
@@ -29,6 +29,7 @@ To add it:
   "requestId":           str,
   "query":               str,
   "userId":              str,
+  "callerGroups":        list,    # the caller's groups, for the caller assertion sent to tools (ADR-025)
   "useCaseId":           str,
   "runtime":             str,
   "useCaseConfig":       dict,    # full registry record
@@ -46,7 +47,7 @@ To add it:
 }
 ```
 
-The full payload is built at step 7 in `src/services/runtime-router/src/handler.py`.
+The full payload is `runtime_request`, built in step 7 ("Dispatch runtime") of `src/services/runtime-router/src/handler.py`.
 
 ### Output (to router / async-postprocessor)
 ```python

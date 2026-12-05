@@ -7,10 +7,11 @@ Add a new use case to the Accelerator registry.
 
 ## What to do
 
-1. Ask me for: useCaseId, name, description, runtime (simple-rag / strands / managed-agent / pipeline), who may ask it (`allowedGroups`: `["*"]` for everyone signed in, or the groups whose members may), and any overrides needed. `allowedGroups` is required; administrators need one of its groups to ask it too, and a pipeline also needs access to every step, so check the steps' groups. For a `strands` agent in the shared container (no `strandsAgentFunctionName`), also ask which tools it may use (`allowedTools`: `"gateway:<target name>"` and `"mcp:<server name>"` entries, `["*"]` for every tool, or `[]` for none); it's required there (a `managed-agent` use case takes no tools: leave `allowedTools` out or empty), and each name must exist in the deployment
-2. Validate the runtime choice against the use case requirements:
-   - simple-rag: single retrieval + generation, document Q&A, policy lookup
-   - strands: flexible reasoning, tool-heavy tasks, iterative research
+1. Ask me for: useCaseId, name, description, runtime (simple-rag / strands / managed-agent / pipeline), who may ask it (`allowedGroups`: `["*"]` for everyone signed in, or the groups whose members may), and any overrides needed. `allowedGroups` is required; administrators need one of its groups to ask it too, and a pipeline also needs access to every step, so check the steps' groups. For a `strands` agent in the shared container (no `strandsAgentFunctionName`), also ask which tools it may use (`allowedTools`: `"gateway:<target name>"` and `"mcp:<server name>"` entries, `["*"]` for every tool, or `[]` for none); it's required there, and each name must exist in the deployment. A `managed-agent` use case may name only Gateway targets (`"gateway:<target name>"`, `["*"]` for every Gateway tool, or `[]`/left out for none): the registry refuses `mcp:` entries for it, so an MCP server has to be added to the Gateway as a target first
+2. Validate the runtime choice against the use case requirements, using the simplest runtime that does the job (decision guide in `docs/guides/choosing-a-runtime.md`):
+   - simple-rag: answers from documents — document Q&A, policy lookup. Fastest and cheapest, and gets every check (judge, human review, cache)
+   - managed-agent: an agent that acts through Gateway tools and needs only settings (instructions, model, documents, guardrail), no code; runs on AgentCore Harness and needs `managedAgentRuntime` on in the deployment
+   - strands: an agent that needs code, Python tools or MCP servers of its own
    - pipeline: sequential stages that build on each other (research → analysis → summary), chaining existing use cases
 3. Generate the registry entry JSON
 4. Generate the curl command to register it
@@ -34,6 +35,7 @@ Use cases are registered at runtime — they are **not** defined in `src/infra/c
 
 ## Runtime-specific requirements to flag
 
+managed-agent: the deployment must have `managedAgentRuntime` on, or the registry refuses it; Gateway target names in `allowedTools` can be at most 51 characters
 strands: strandsAgentFunctionName (the agent Lambda) is optional — set it to run the use case in that Lambda, leave it out to run it in the shared AgentCore Runtime container
 pipeline needs: pipeline — a non-empty list of steps, each `{stepId, useCaseId, description}`. Ask me for the steps in order. Every step's useCaseId must be an already-registered, active, non-pipeline use case (no nesting). The field is named `pipeline`, not `steps`.
 
