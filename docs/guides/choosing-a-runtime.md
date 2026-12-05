@@ -53,7 +53,7 @@ flowchart TD
     D -->|No| SR["simple-rag\n— fastest path\n— Accelerator-owned RAG\n— synchronous response"]
 ```
 
-**Start with `simple-rag`.** It covers the majority of enterprise Q&A use cases: fast, synchronous, full control over retrieval, and the complete Accelerator quality layer (judge, HITL, semantic cache, cost enforcement) applies. Only reach for the other runtimes when you have a specific requirement they uniquely satisfy.
+**Choose by what the assistant has to do, and use the simplest runtime that does it.** An assistant that answers from documents needs `simple-rag`: it's the fastest and cheapest, answers straight away, and gets every check the platform has (judge, human review, semantic cache and budgets). An assistant that takes actions, such as looking up a record or making a booking, needs an agent: `managed-agent` when settings are enough, `strands` when it needs code or tools of its own (see [Agents that act](building-use-cases.md#agents-that-act)). `pipeline` chains assistants when one job takes several steps. Agents cost more and take longer, and their answers are harder to check, so use one when the assistant has to act, not by default.
 
 ---
 
