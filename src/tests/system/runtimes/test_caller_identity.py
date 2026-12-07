@@ -26,7 +26,7 @@ import pytest
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 from botocore.exceptions import ClientError
-from conftest import REPO
+from conftest import REPO, skip_without
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -84,6 +84,7 @@ def test_claiming_to_be_someone_else_still_gets_your_own(api, test_use_cases, te
 @pytest.fixture(scope="module")
 def gateway(deployment):
     """Call get_my_staff_number on the deployment's Gateway with the given baggage, as anyone allowed to could."""
+    skip_without("example_gateway_staff", deployment)
     region = deployment.config["region"]
     url = f"https://{deployment.config['agentcoreGatewayId']}.gateway.bedrock-agentcore.{region}.amazonaws.com/mcp"
     credentials = deployment.session.get_credentials().get_frozen_credentials()

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from clean_up_system_test import KNOWLEDGE_BASE_TEST_USE_CASE, SystemTestCleanUp
-from conftest import delete_document, has_knowledge_base, wait_for_status
+from conftest import delete_document, has_knowledge_base, skip_without, wait_for_status
 
 POLICY = Path(__file__).resolve().parents[2] / "data" / "documents" / "remote-working-policy.txt"
 
@@ -24,6 +24,7 @@ KEY = f"documents/{KNOWLEDGE_BASE_TEST_USE_CASE}/remote working policy.txt"
 @pytest.fixture(scope="module")
 def kb_use_case(request, deployment, api, test_use_cases, test_documents, upload_and_ingest):
     """Register system-test-kb on the Knowledge Base, ingest its document, and clean it up afterwards."""
+    skip_without("knowledge_base", deployment)
     definition = {
         "useCaseId": KNOWLEDGE_BASE_TEST_USE_CASE, "displayName": "System test (Knowledge Base)",
         "runtime": "simple-rag", "allowedGroups": ["*"], "knowledgeIndexName": KNOWLEDGE_BASE_TEST_USE_CASE,

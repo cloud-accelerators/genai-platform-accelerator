@@ -3,11 +3,12 @@
 Uploads a dataset for system-test the way the admin console does (a signed URL,
 a PUT straight to S3, then a PUT to the API to check it and put it in place),
 reads it back, has a file with problems refused line by line with the dataset
-kept, and deletes it. Also starts an evaluation of hr-assistant, when it has a
-dataset, and waits for its result to show: about 40 model calls, a few cents,
-outside the test user's budget. Waiting keeps it from running alongside the
-use_cases/ evaluation test, which on an account with little Lambda
-concurrency could throttle both.
+kept, and deletes it. With the UseCases stack, also starts an evaluation of
+hr-assistant, uploading the sample golden dataset first if it has none (as the
+use_cases/ evaluation test does), and waits for its result to show: about 40
+model calls, a few cents, outside the test user's budget. Waiting keeps it from
+running alongside the use_cases/ evaluation test, which on an account with
+little Lambda concurrency could throttle both.
 """
 
 import time
@@ -16,6 +17,7 @@ import urllib.request
 from datetime import UTC, datetime
 
 import pytest
+from conftest import put_sample_golden_dataset
 
 DATASET = "/registry/system-test/golden-dataset"
 GOOD = (b'{"question": "What is the code for the bike shed?", "ground_truth": "4417."}\n'
@@ -81,10 +83,11 @@ def test_an_agent_use_case_takes_no_dataset(api, test_use_cases):
     assert status == 400, body
 
 
-def test_an_evaluation_can_be_started(api):
+@pytest.mark.example_use_cases
+def test_an_evaluation_can_be_started(api, deployment):
+    put_sample_golden_dataset(deployment)
     status, view = api.call("GET", "/registry/hr-assistant/golden-dataset")
-    if status != 200 or not view.get("dataset"):
-        pytest.skip("hr-assistant has no golden dataset; the use_cases/ evaluation test uploads the sample")
+    assert status == 200 and view.get("dataset"), (status, view)
     started = datetime.now(UTC).isoformat()
     status, body = api.call("POST", "/registry/hr-assistant/golden-dataset/run")
     assert status == 202 and body["status"] == "started", body

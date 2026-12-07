@@ -25,7 +25,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -184,6 +184,7 @@ def member_token(deployment: Deployment) -> str:
 @pytest.fixture(scope="session")
 def example_frontends_token(deployment: Deployment) -> str:
     """An ID token issued to the ExampleFrontends stack's app client, for a user in no group."""
+    skip_without("example_frontends", deployment)
     return _sign_in(deployment, TEST_FRONTENDS_USER, "system-test-frontends-totp", None,
                     client_output="ExampleFrontendsClientId")
 
@@ -532,6 +533,25 @@ def example_documents(deployment: Deployment) -> list[str]:
     return empty
 
 
+# hr-assistant's sample golden dataset, and where the nightly evaluation reads it
+SAMPLE_GOLDEN_DATASET = REPO / "src" / "eval" / "hr-assistant" / "golden-dataset.jsonl"
+GOLDEN_DATASET_KEY = "eval/hr-assistant/golden-dataset.jsonl"
+
+
+def put_sample_golden_dataset(deployment: Deployment) -> None:
+    """Give hr-assistant the repository's sample golden dataset if it has none.
+
+    It's kept after the run, as docs/runbooks/ragas-evaluation.md describes; a
+    dataset that's already there is left alone.
+    """
+    s3 = deployment.session.client("s3")
+    bucket = deployment.outputs["KnowledgeBucketName"]
+    try:
+        s3.head_object(Bucket=bucket, Key=GOLDEN_DATASET_KEY)
+    except ClientError:
+        s3.upload_file(str(SAMPLE_GOLDEN_DATASET), bucket, GOLDEN_DATASET_KEY)
+
+
 # ── Skipping what a deployment doesn't have ───────────────────────────────────
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -591,34 +611,53 @@ def has_example_gateway_mcp_target(deployment: Deployment) -> bool:
     return EXAMPLE_GATEWAY_MCP_TARGET in gateway_targets(deployment)
 
 
+# What each optional-feature marker needs, and why a test is skipped without it
+_FEATURES: dict[str, tuple[Callable[[Deployment], bool], str]] = {
+    "websocket": (
+        lambda d: d.config.get("networkMode", "regional-waf") == "regional-waf"
+        and d.config.get("authMode", "cognito") != "api-key",
+        "this deployment has no WebSocket API"),
+    "knowledge_base": (
+        lambda d: has_knowledge_base(d.config),
+        "this deployment has no Bedrock Knowledge Base"),
+    "example_gateway": (
+        has_example_gateway,
+        "agentcoreGatewayId isn't a Gateway with the ExampleTools stack's office-hours target"),
+    "example_gateway_mcp": (
+        has_example_gateway_mcp_target,
+        "agentcoreGatewayId isn't a Gateway with the ExampleTools stack's expenses-rates MCP server target"),
+    "example_gateway_staff": (
+        has_example_staff_target,
+        "agentcoreGatewayId isn't a Gateway with the ExampleTools stack's staff-records target"),
+    "example_mcp_server": (
+        lambda d: example_mcp_server(d.config) is not None,
+        "mcpServers has no expenses-rates entry (the ExampleTools stack's ExampleMcpServerConfig output)"),
+    "example_frontends": (
+        lambda d: "ExampleFrontendsClientId" in d.outputs,
+        "the ExampleFrontends stack isn't deployed"),
+    "example_use_cases": (
+        lambda d: d.stacks.get("UseCases") not in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"),
+        "the UseCases stack isn't deployed"),
+}
+
+
+def skip_without(feature: str, deployment: Deployment) -> None:
+    """Skip unless the deployment has the optional feature a marker names.
+
+    The markers are checked for each test, after its module and session
+    fixtures are set up. So a module or session fixture that needs an optional
+    feature calls this first; otherwise it fails where its tests should be skipped.
+    """
+    has, reason = _FEATURES[feature]
+    if not has(deployment):
+        pytest.skip(reason)
+
+
 @pytest.fixture(autouse=True)
 def _skip_unsupported(request: pytest.FixtureRequest) -> None:
     """Skip a test whose marker names a feature this deployment doesn't have."""
-    if "websocket" in request.keywords:
-        config = request.getfixturevalue("deployment").config
-        if config.get("networkMode", "regional-waf") != "regional-waf" or config.get("authMode", "cognito") == "api-key":
-            pytest.skip("this deployment has no WebSocket API")
-    if "knowledge_base" in request.keywords:
-        config = request.getfixturevalue("deployment").config
-        if not has_knowledge_base(config):
-            pytest.skip("this deployment has no Bedrock Knowledge Base")
-    if "example_gateway" in request.keywords:
-        if not has_example_gateway(request.getfixturevalue("deployment")):
-            pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's office-hours target")
-    if "example_gateway_mcp" in request.keywords:
-        if not has_example_gateway_mcp_target(request.getfixturevalue("deployment")):
-            pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's expenses-rates MCP server target")
-    if "example_gateway_staff" in request.keywords:
-        if not has_example_staff_target(request.getfixturevalue("deployment")):
-            pytest.skip("agentcoreGatewayId isn't a Gateway with the ExampleTools stack's staff-records target")
-    if "example_mcp_server" in request.keywords:
-        if not example_mcp_server(request.getfixturevalue("deployment").config):
-            pytest.skip("mcpServers has no expenses-rates entry (the ExampleTools stack's ExampleMcpServerConfig output)")
-    if "example_frontends" in request.keywords:
-        if "ExampleFrontendsClientId" not in request.getfixturevalue("deployment").outputs:
-            pytest.skip("the ExampleFrontends stack isn't deployed")
+    for feature in _FEATURES:
+        if feature in request.keywords:
+            skip_without(feature, request.getfixturevalue("deployment"))
     if "example_use_cases" in request.keywords:
-        deployment = request.getfixturevalue("deployment")
-        if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
-            pytest.skip("the UseCases stack isn't deployed")
         request.getfixturevalue("example_documents")
