@@ -136,6 +136,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `hitlNotificationEmail` | Where human review requests go |
 | `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
 | `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
+| `perUserDailyTokenBudget` | Each user's daily token budget, 100,000 by default. The system tests you run after deploying ask questions as a test user, and a run uses about 85,000 tokens, or 256,000 with the example stacks. For dev, set `1000000`. For production, choose a value that suits your users and leaves room for your test runs, or raise it in AppConfig for the day ([the token budget](docs/guides/testing.md#the-token-budget)) |
 | `region` | *(optional, default: the Region from your AWS setup — `AWS_REGION` or `aws configure`)* The AWS Region to deploy to; set it to pin this config to one Region. Check the Bedrock models you'll use are available there |
 | `serviceNetwork` | `"public"` (the default) for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed. `"vpc"` runs them in your VPC's private subnets: set it for the private network modes, OpenSearch Serverless, or where policy keeps service traffic in your VPC ([service network](docs/configuration.md#service-network)) |
 | `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only (remove the leading `_` from each): your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](docs/configuration.md#infrastructure)) |
@@ -176,7 +177,7 @@ Then check three account settings, as in [once per account and Region](docs/guid
 
 ### Route A: everything in a dev account
 
-For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. **Also raise `perUserDailyTokenBudget` from `100000` to `1000000`:** the tests' questions count against the test user's daily token budget, and a full run on this route uses about 256,000 tokens. This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
+For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. Also set `perUserDailyTokenBudget` to `1000000` ([step 2](#2-configure-your-environment)). This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
 
 1. **Deploy Foundation and the example tools**, an AgentCore Gateway and a mock MCP server, and print the two values the other stacks need from them:
 
@@ -207,7 +208,7 @@ For a dev account only: it deploys the three example stacks, which never go in p
    pytest src/tests/system --env ${ENV} -v -rs
    ```
 
-   A full run takes about 30 minutes and costs about $1–1.50 in model calls. Its questions count against the test user's daily token budget: this run uses about 256,000, so with the default `perUserDailyTokenBudget` of 100,000 they stop partway; raise it as above, or for a deployment that's already up, in AppConfig ([the token budget](docs/guides/testing.md#the-token-budget)). The last line says how many the run used. The tests also send one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent; it says no action is needed.
+   A full run takes about 30 minutes and costs about $1–1.50 in model calls. The last line says how many tokens the run used. The tests also send one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent; it says no action is needed.
 
 Then work through the rest of [after the first deploy](docs/guides/deployment.md#after-the-first-deploy), and **next**: [try the example use cases](docs/examples/README.md#try-them), from the command line or in the chat app. The chat app signs in as you, not the test user, so first create your user, write the app's settings and start it ([running the example frontends](docs/guides/example-frontends.md#running-them)); route A has already deployed its sign-in. To register a use case of your own, carry on from step 6; the stacks are already deployed.
 
@@ -227,7 +228,7 @@ Then work through [After the first deploy](docs/guides/deployment.md#after-the-f
 pytest src/tests/system --env ${ENV} -v -rs
 ```
 
-Tests of what you haven't deployed, such as the example stacks or a Knowledge Base, are skipped, each with its reason. The run takes about 20 minutes and uses about 85,000 tokens of the test user's daily budget, `perUserDailyTokenBudget`, which is 100,000 by default; raise it for dev, or a second run the same day stops with too few tokens left ([the token budget](docs/guides/testing.md#the-token-budget)). It also sends one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent.
+Tests of what you haven't deployed, such as the example stacks or a Knowledge Base, are skipped, each with its reason. The run takes about 20 minutes, and its last line says how many tokens it used. It also sends one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent.
 
 To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
 
