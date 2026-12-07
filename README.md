@@ -460,6 +460,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 | Skill | What it does |
 |---|---|
+| `/add-config-field` | Adds or changes a config field, with its checks, tests, example config and docs |
 | `/add-lambda` | Scaffolds a Lambda following the project's conventions, with its test file |
 | `/add-runtime` | Scaffolds a new runtime adapter (LangGraph, CrewAI) alongside the existing four |
 | `/add-use-case` | Picks the runtime and builds the registry JSON, `curl` and S3 upload commands |
