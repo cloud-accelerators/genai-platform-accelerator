@@ -292,8 +292,12 @@ class TestLogGroups:
         "/aws/bedrock-agentcore/runtimes/gen_ai_accelerator_strands_agent-abc123-DEFAULT",
         "/aws/bedrock-agentcore/runtimes/harness_gen_ai_accelerator_managed_agent-T7A7ppHKHA-DEFAULT",
         "API-Gateway-Execution-Logs_of67byn863/v1",
+        "GenAiAcceleratorFoundation-dev-CdkHelperLogGroup0CC90167-S9NyqlTdtWZw",
+        "GenAiAcceleratorUseCases-dev-SeedDocumentsLogGroup65997703-KBBXLJLB8HZ8",
     ]
     NOT_OURS = [
+        "GenAiAcceleratorFoundation-prod-CdkHelperLogGroup0CC90167-Xq2mJ8kTt1aa",
+        "VpcLight-CdkHelperLogGroup0CC90167-pP3nKk9zLm2Q",
         "/aws/apigateway/welcome",
         "/aws/lambda/VpcLight-CustomVpcRestrictDefaultSGCustomResourceP-8gMjPSMbQqxH",
         "/aws/bedrock-agentcore/runtimes/harness_other_app_agent-xyz-DEFAULT",
@@ -316,6 +320,14 @@ class TestLogGroups:
         found = teardown.log_groups([])
         assert "/aws/lambda/GenAiAcceleratorFoundatio-BucketNotificationsHandl-6A93xXPbpaK4" in found
         assert "/aws/lambda/GenAiAcceleratorUseCases--AWS679f53fac002430cb0da5-Cee3PDkNPsFS" in found
+
+    def test_finds_the_log_groups_named_after_the_stacks(self, teardown):
+        # A custom resource's Lambda recreates them after the stack deletes them;
+        # another environment's stacks keep theirs
+        found = teardown.log_groups([])
+        assert "GenAiAcceleratorFoundation-dev-CdkHelperLogGroup0CC90167-S9NyqlTdtWZw" in found
+        assert "GenAiAcceleratorUseCases-dev-SeedDocumentsLogGroup65997703-KBBXLJLB8HZ8" in found
+        assert not [g for g in found if "-prod-" in g or g.startswith("VpcLight")]
 
     def test_finds_the_managed_agent_harness_log_groups(self, teardown):
         assert ("/aws/bedrock-agentcore/runtimes/harness_gen_ai_accelerator_managed_agent-T7A7ppHKHA-DEFAULT"
