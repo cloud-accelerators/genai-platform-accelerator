@@ -142,7 +142,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 `env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). The example tools' two fields, `agentcoreGatewayId` and `mcpServers`, come later, from the ExampleTools stack's outputs ([route A](#route-a-everything-in-a-dev-account), or step 9). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
 
-<a id="the-test-token-budget"></a>**Set the test user's token budget before you deploy.** The system tests' questions count against the test user's daily budget, `perUserDailyTokenBudget`, which is 100,000 tokens by default and the same for every user. A run uses about 85,000 tokens without the example stacks and about 256,000 with them (route A), so with the default, a route A run stops partway, and on any deployment a second run the same day does too. Set it in `env.dev.json` now: for dev, `1000000`; for production, a value that suits your users and leaves room for the test runs you plan, since it applies to everyone. You can also raise it for a day in AppConfig, with no deploy ([the token budget](docs/guides/testing.md#the-token-budget)).
+<a id="the-test-token-budget"></a>**Before you deploy, set the test user's token budget.** The system tests' questions count against `perUserDailyTokenBudget`, which is 100,000 tokens a day by default and the same for every user. A run uses about 85,000 tokens, or 256,000 with the example stacks. For dev, set it to `1000000`. For production, choose a value that suits your users and leaves room for your test runs. You can also raise it in AppConfig without a deploy ([the token budget](docs/guides/testing.md#the-token-budget)).
 
 ### 3. Install dependencies
 
@@ -178,7 +178,7 @@ Then check three account settings, as in [once per account and Region](docs/guid
 
 ### Route A: everything in a dev account
 
-For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. Also raise the test user's token budget, as at the end of [step 2](#the-test-token-budget). This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
+For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. Also set `perUserDailyTokenBudget` to `1000000` ([step 2](#the-test-token-budget)). This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
 
 1. **Deploy Foundation and the example tools**, an AgentCore Gateway and a mock MCP server, and print the two values the other stacks need from them:
 
