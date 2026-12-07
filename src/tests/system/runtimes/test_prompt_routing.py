@@ -2,8 +2,8 @@
 
 Runs only when the deployment's config defines promptRouters. Checks that each
 router exists and is published to the Lambdas by name, that the example use
-case hr-quick-answers is answered through its router (the first, unless an
-administrator chose another) by one of its two models, that the registry keeps
+case hr-quick-answers, with the UseCases stack, is answered through its router
+(the first, unless an administrator chose another) by one of its two models, that the registry keeps
 routers to simple-rag models, and that a use case whose router was removed
 still answers, with another model, and is reported by the daily model check. For that last one, the test writes a router
 name that isn't configured straight into system-test-no-judge's registry
@@ -63,6 +63,7 @@ def test_every_router_is_published_by_name_and_exists(deployment, routers, publi
             assert found["routingCriteria"]["responseQualityDifference"] == routers[name]["responseQualityDifference"]
 
 
+@pytest.mark.example_use_cases
 def test_the_example_is_answered_through_its_router_by_one_of_its_models(
         api, deployment, routers, published, example_documents):
     # Registered on the first router; an administrator may have chosen another since

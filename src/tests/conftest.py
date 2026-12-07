@@ -515,7 +515,12 @@ def example_documents(deployment: Deployment) -> list[str]:
     that hasn't changed), gets its sample uploaded here and kept after the
     run, like documents you upload yourself. A folder that already holds
     documents is left alone, so your own documents are never replaced.
+
+    Skips without the UseCases stack, whatever requests it: pytest sets up this
+    session fixture before a module fixture or marker can skip the test, and
+    samples uploaded for use cases that don't exist would leave orphaned indexes.
     """
+    skip_without("example_use_cases", deployment)
     s3 = deployment.session.client("s3")
     bucket = deployment.outputs["KnowledgeBucketName"]
     folders = [f for f in EXAMPLE_DOCUMENTS if has_example(deployment.config, f)]
