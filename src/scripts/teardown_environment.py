@@ -17,7 +17,8 @@ This script, in order:
   4. deletes the kept DynamoDB tables, and the Strands image repository that
      deployments from before CDK built the image left behind
   5. deletes the Cognito user pool, only if the stack created it
-  6. deletes leftover accelerator log groups
+  6. deletes leftover accelerator log groups, including the ones a stack's
+     custom-resource Lambdas recreate after the stack deleted them
   7. deletes the security groups a stack deletion left behind, once nothing holds them
      (clean_up_network.py does only this, for example after a switch to "public")
 
@@ -238,10 +239,18 @@ class Teardown:
         those function names (``GenAiAcceleratorFoundatio-BucketNotificationsHandl-…``),
         so environments whose stack names differ only after that share a prefix,
         as every name that comes from ``appName`` does.
+
+        And the log groups the stacks give those Lambdas, named after the whole
+        stack (``GenAiAcceleratorFoundation-dev-CdkHelperLogGroup…``). The stack
+        deletes them, but a custom resource's Lambda answers CloudFormation before
+        its last logs arrive, and Lambda then creates the group again, with no
+        retention, after the stack has gone. The script looks for log groups
+        once every stack is deleted, so it finds them.
         """
         prefixes = (
             self.names.log_group_prefixes
             + sorted({f"/aws/lambda/{self.stack_name(s)[:GENERATED_NAME_STACK_CHARS]}-" for s in STACKS})
+            + [f"{self.stack_name(s)}-" for s in STACKS]
             + [f"API-Gateway-Execution-Logs_{i}/" for i in api_ids]
         )
         names: dict[str, None] = {}   # ordered, and a group two prefixes match is listed once
