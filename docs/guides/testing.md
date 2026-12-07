@@ -212,7 +212,7 @@ pytest src/tests/system/network --env ${ENV} -v -rs
 
 ### The token budget
 
-Every question the tests ask counts against the test user's daily token budget, `perUserDailyTokenBudget` (100,000 by default), like any other user's. "Daily" is a UTC day: the counter starts again at midnight UTC. A few test runs, or one [load test](#load-tests-optional), can use it up.
+Every question the tests ask counts against the test user's daily token budget, `perUserDailyTokenBudget` (100,000 by default), like any other user's. "Daily" is a UTC day: the counter starts again at midnight UTC. A full run uses about 256,000 tokens with the example stacks and about 85,000 without them, so with the default, a run with the example stacks can't finish and one without them fits once a day. A few test runs, or one [load test](#load-tests-optional), can use it up.
 
 - **Before a run,** the tests read what the test user has left. With fewer than 20,000 tokens left, they stop at once, saying so, instead of failing test by test.
 - **After a run,** the last line says what it used, for example `Token budget: this run used 18,400 tokens; 61,600 of 100,000 left today (UTC)`.

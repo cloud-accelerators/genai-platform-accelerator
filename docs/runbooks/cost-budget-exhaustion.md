@@ -66,9 +66,10 @@ If the global or per-user budget is exhausted and legitimate users are being blo
 2. Create a new hosted configuration version with a higher `globalDailyTokenBudget` or `perUserDailyTokenBudget` (whole numbers of tokens), leaving the other flags as they are
 3. Start a deployment of that version to the environment with the `<appName>-all-at-once` strategy. The circuit breaker picks it up within 15 seconds (its poll interval)
 
-Or from the CLI. First save the deployed flags to `flags.json`:
+Or from the CLI. First save the deployed flags to `flags.json` in a temporary folder, `${WORK}`, so neither file it writes ends up in the repository:
 
 ```bash
+WORK=$(mktemp -d)
 PROFILE_NAME=circuit-breakers
 APP_ID=$(aws appconfig list-applications --query "Items[?Name=='${APP}'].Id" --output text)
 ENV_ID=$(aws appconfig list-environments --application-id $APP_ID --query "Items[?Name=='${ENV}'].Id" --output text)
@@ -77,14 +78,14 @@ STRATEGY=$(aws appconfig list-deployment-strategies --query "Items[?Name=='${APP
 DEPLOYED=$(aws appconfig list-deployments --application-id $APP_ID --environment-id $ENV_ID \
   --query "max_by(Items[?ConfigurationName=='$PROFILE_NAME'], &DeploymentNumber).ConfigurationVersion" --output text)
 aws appconfig get-hosted-configuration-version --application-id $APP_ID --configuration-profile-id $PROFILE \
-  --version-number $DEPLOYED flags.json
+  --version-number $DEPLOYED ${WORK}/flags.json
 ```
 
-Edit the budgets in `flags.json`, then create a version from it and deploy it:
+Edit the budgets in `${WORK}/flags.json`, then create a version from it and deploy it:
 
 ```bash
 VERSION=$(aws appconfig create-hosted-configuration-version --application-id $APP_ID --configuration-profile-id $PROFILE \
-  --content-type application/json --content fileb://flags.json new-version.json --query VersionNumber --output text)
+  --content-type application/json --content fileb://${WORK}/flags.json ${WORK}/new-version.json --query VersionNumber --output text)
 aws appconfig start-deployment --application-id $APP_ID --environment-id $ENV_ID --configuration-profile-id $PROFILE \
   --configuration-version $VERSION --deployment-strategy-id $STRATEGY
 ```
