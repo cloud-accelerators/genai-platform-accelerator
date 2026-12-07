@@ -93,7 +93,7 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 ## ✅ Prerequisites
 
 - An AWS account. For a first try, nothing else: `serviceNetwork: "public"` needs no VPC ([service network](docs/configuration.md#service-network)). For production, an existing Landing Zone (a VPC with private subnets and egress, IAM Identity Center, CloudTrail) and a separate account for each environment ([one account per environment](docs/configuration.md#one-account-per-environment))
-- Node.js 20.11+ and Python 3.12+
+- Node.js 20.11+ and Python 3.12 or 3.13 (the Lambdas run 3.12)
 - AWS CLI configured with credentials for your target account
 - A bash or zsh shell on macOS or Linux, which every command in these docs is written for. On Windows, use WSL
 - Docker, running when you deploy: CDK builds some Lambda packages and the Strands agent's container image in it
@@ -114,7 +114,7 @@ Steps 1–4 are the same for everyone. Then there are two ways through:
 ### 1. Clone
 
 ```bash
-git clone https://github.com/YOUR_ORG/genai-platform-accelerator.git
+git clone https://github.com/cloud-accelerators/genai-platform-accelerator.git
 cd genai-platform-accelerator
 ```
 
@@ -148,10 +148,12 @@ From the repository root (not a sub-folder — see [why](docs/guides/deployment.
 
 ```bash
 npm ci
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
+
+Name the Python version, `python3.12` or `python3.13`: a plain `python3` may be a newer version these aren't tested on. `npm ci` lists deprecation warnings and moderate vulnerabilities in the development tools, such as ESLint; they aren't in what's deployed ([why](docs/guides/deployment.md#installing-dependencies)).
 
 Then, signed in to AWS for the target account, set the variables the commands in these docs use for your deployment's names. Do this once per terminal, from the repository root in the virtual environment (`dev` is the environment; use yours):
 
@@ -160,7 +162,9 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` is the metrics table) and `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack).
+It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` is the metrics table) and `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack). It reads `env.dev.json` once, so run it again after changing `appName` or `region`; until then, commands use the old names.
+
+Every later command in these docs runs this way: from the repository root, with the virtual environment active (`source .venv/bin/activate`) and these variables set. A new terminal, such as one opened while a deploy runs, needs both again. Without the virtual environment, `pytest` and the scripts can run from another Python install and fail with errors such as `No module named 'pyotp'`.
 
 ### 4. Bootstrap CDK (first time only)
 
@@ -172,7 +176,7 @@ Then check three account settings, as in [once per account and Region](docs/guid
 
 ### Route A: everything in a dev account
 
-For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
+For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. **Also raise `perUserDailyTokenBudget` from `100000` to `1000000`:** the tests' questions count against the test user's daily token budget, and a full run on this route uses about 256,000 tokens. This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
 
 1. **Deploy Foundation and the example tools**, an AgentCore Gateway and a mock MCP server, and print the two values the other stacks need from them:
 
@@ -195,13 +199,17 @@ For a dev account only: it deploys the three example stacks, which never go in p
    (cd src/infra && npx cdk deploy --all --context env=${ENV})
    ```
 
+   The deploy sends two "AWS Notification – Subscription Confirmation" emails, one to `alarmEmailAddress` and one to `hitlNotificationEmail`. Confirm both now (check spam): until you do, SNS drops the alerts and review requests the tests raise ([notification emails](docs/guides/deployment.md#notification-emails)).
+
 4. **Run the system tests.** They create a test user in `admins`, upload the sample golden dataset, and check every runtime, a Gateway tool, an MCP server tool, human review and the network setup end to end:
 
    ```bash
    pytest src/tests/system --env ${ENV} -v -rs
    ```
 
-Then work through [after the first deploy](docs/guides/deployment.md#after-the-first-deploy) (confirm the two subscription emails), and **next**: [try the example use cases](docs/examples/README.md#try-them), in the chat app or from the command line. To register a use case of your own, carry on from step 6; the stacks are already deployed.
+   A full run takes about 30 minutes and costs about $1–1.50 in model calls. Its questions count against the test user's daily token budget: this run uses about 256,000, so with the default `perUserDailyTokenBudget` of 100,000 they stop partway; raise it as above, or for a deployment that's already up, in AppConfig ([the token budget](docs/guides/testing.md#the-token-budget)). The last line says how many the run used. The tests also send one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent; it says no action is needed.
+
+Then work through the rest of [after the first deploy](docs/guides/deployment.md#after-the-first-deploy), and **next**: [try the example use cases](docs/examples/README.md#try-them), from the command line or in the chat app. The chat app signs in as you, not the test user, so first create your user, write the app's settings and start it ([running the example frontends](docs/guides/example-frontends.md#running-them)); route A has already deployed its sign-in. To register a use case of your own, carry on from step 6; the stacks are already deployed.
 
 ### 5. Deploy
 
@@ -213,7 +221,15 @@ Route B from here. With Docker running, deploy the five platform stacks, by name
 
 When it finishes, `cdk deploy` prints each stack's outputs. The Orchestration stack's `ApiEndpoint` is the API's address; step 6 looks it up for the commands that call it.
 
-Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails, set up [your users](docs/guides/deployment.md#your-users), upload a golden dataset, and run the system tests, which create the test user step 6 signs in as. To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
+Then work through [After the first deploy](docs/guides/deployment.md#after-the-first-deploy): confirm the two subscription emails (check spam), set up [your users](docs/guides/deployment.md#your-users) and upload a golden dataset. Then run the system tests, which also create the test user step 6 signs in as:
+
+```bash
+pytest src/tests/system --env ${ENV} -v -rs
+```
+
+Tests of what you haven't deployed, such as the example stacks or a Knowledge Base, are skipped, each with its reason. The run takes about 20 minutes and uses about 85,000 tokens of the test user's daily budget, `perUserDailyTokenBudget`, which is 100,000 by default; raise it for dev, or a second run the same day stops with too few tokens left ([the token budget](docs/guides/testing.md#the-token-budget)). It also sends one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent.
+
+To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
 
 ### 6. Register your first use case
 
@@ -256,6 +272,19 @@ aws s3 cp ./your-docs/ \
   --recursive
 ```
 
+No documents to hand? Upload the sample HR policy the example use cases use, which answers step 8's question:
+
+```bash
+aws s3 cp docs/examples/sample-documents/hr-policy.txt \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/
+```
+
+Give ingestion a minute or so to index the documents before step 8: a question asked sooner gets an answer saying it doesn't know. Each document's `status` is `COMPLETE` once it's indexed, with `chunksIndexed` the number of passages; the admin console's **Documents** page shows the same:
+
+```bash
+curl -s "${API}/registry/policy-assistant/documents" -H "Authorization: Bearer ${TOKEN}"
+```
+
 ### 8. Send your first query
 
 ```bash
@@ -265,7 +294,7 @@ curl -X POST "${API}/query?useCaseId=policy-assistant" \
   -d '{"query": "What is the annual leave policy?"}'
 ```
 
-To check the whole deployment end to end, including human review, run the system tests: see the [testing guide](docs/guides/testing.md#system-tests).
+The reply is JSON with the `answer`, the `sources` it came from and the judge's `judgeScore` ([asking a question](docs/api-reference.md#asking-a-question)). With the sample HR policy, the answer gives 25 days of annual leave a year, with up to 5 unused days carried over.
 
 ### 9. Try the example use cases
 

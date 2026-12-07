@@ -20,7 +20,7 @@ Commands run from the repository root unless they start with `cd`. They take you
 | AWS CLI with credentials for the target account | The deploy and the scripts act as you | `aws sts get-caller-identity` |
 | Docker, running | CDK builds some Lambda packages and the Strands agent's container image in Docker | `docker info` |
 | Node.js 20.11+ | Runs the CDK app | `node --version` |
-| Python 3.12+ in a virtual environment | The scripts (teardown, test sign-in) and the system tests | `python3 --version` |
+| Python 3.12 or 3.13 in a virtual environment | The scripts (teardown, test sign-in) and the system tests. Newer versions aren't tested, and on macOS, Homebrew's `python3` may already be newer | `python3.12 --version` or `python3.13 --version` |
 
 Docker builds ARM64 images for the Strands agent, which is native on an Apple silicon Mac. On an x86 machine, Docker needs ARM64 emulation, which Docker Desktop includes.
 
@@ -28,12 +28,14 @@ Docker builds ARM64 images for the Strands agent, which is native on an Apple si
 
 ```bash
 npm ci
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 ```
 
 The repository is one npm workspace: `npm ci` at the root installs the CDK app, including the pinned CDK command-line tool, and both example UIs into a shared `node_modules` at the root. Always install from the root. `npm ci` inside `src/infra` or a frontend folder reinstalls only that folder's packages and removes the rest, so `cdk` then fails with `Cannot find module 'aws-cdk-lib'`. Run CDK as `npx cdk`, which uses the repository's pinned version rather than any you've installed globally.
+
+`npm ci` ends with deprecation warnings and a count of vulnerabilities, mostly moderate. Almost all are in the development tools, such as ESLint and the test runners, which aren't deployed. The verification gate and the [weekly audit](maintaining.md#weekly-audit) fail on any high or critical vulnerability in the packages the CDK app and the frontends run with; `npm audit --omit=dev` lists just those.
 
 ### Your own copy
 
