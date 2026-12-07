@@ -1,6 +1,6 @@
 # Claude Code skills
 
-The repository includes ten [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a Lambda, a runtime or a use case, explaining how part of the platform works, debugging a request, deploying, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
+The repository includes eleven [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a config field, a Lambda, a runtime or a use case, explaining how part of the platform works, debugging a request, deploying, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
 
 Claude Code is optional: nothing in the platform depends on it, and every task the skills help with can be done by hand with the guides and runbooks. This page says how to run a skill, what each one needs from you and what it does.
 
@@ -22,6 +22,7 @@ Skills that work against a deployment need AWS credentials for its account in th
 
 | Skill | Give it | Needs | Costs | Example |
 |---|---|---|---|---|
+| `/add-config-field` | The field's name, type, default and what it does, or the change to an existing one | The repository only | Nothing | `/add-config-field` for a limit on the length of the judge's verdicts |
 | `/add-lambda` | The function's name, what it does and what triggers it | The repository only | Nothing | `/add-lambda` for a Lambda that tidies old sessions every night |
 | `/add-runtime` | The runtime's name, and whether it answers within the API's 29 seconds | The repository only | Nothing | `/add-runtime` for a LangGraph runtime |
 | `/add-use-case` | The use case's ID, name, runtime, who may ask it, and any settings of its own | A deployment and an administrator's token, to run the commands it gives | Nothing until you upload documents or ask it questions | `/add-use-case` for a contracts assistant everyone can ask |
@@ -35,7 +36,7 @@ Skills that work against a deployment need AWS credentials for its account in th
 
 ## What Claude Code can do on its own
 
-The skills that change code write the files themselves: the Lambda and its tests, the runtime adapter, the CDK wiring and the README entries, as the repository's conventions ask. Review the change as you would anyone's, and run the [verification gate](../../CONTRIBUTING.md#verification-gate) before opening a pull request.
+The skills that change code write the files themselves: the config field and its docs, the Lambda and its tests, the runtime adapter, the CDK wiring and the README entries, as the repository's conventions ask. Review the change as you would anyone's, and run the [verification gate](../../CONTRIBUTING.md#verification-gate) before opening a pull request.
 
 The skills that work against a deployment give you the commands to run, one per block, ready to paste into the terminal, and work out what's wrong from the results you paste back. Claude Code can also run a command itself if you allow it when it asks. The project's `.claude/settings.json` lets it run the unit tests, `ruff`, the CDK type check and tests, and read-only `git` commands without asking, and never lets it deploy, destroy a stack, or delete buckets, tables or keys: `/deploy` always hands you the deploy commands to run yourself. Your own `.claude/settings.local.json`, which isn't committed, can allow more.
 
