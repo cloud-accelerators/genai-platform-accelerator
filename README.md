@@ -136,13 +136,12 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `hitlNotificationEmail` | Where human review requests go |
 | `hitlReviewUrl` | *(optional)* Your reviewer UI's URL — review emails link to `?reviewId=…` on it |
 | `networkMode` | `regional-waf` (default), `private`, or `private-alb-waf` |
+| `perUserDailyTokenBudget` | Each user's daily token budget, 100,000 by default. The system tests you run after deploying ask questions as a test user, and a run uses about 85,000 tokens, or 256,000 with the example stacks. For dev, set `1000000`. For production, choose a value that suits your users and leaves room for your test runs, or raise it in AppConfig for the day ([the token budget](docs/guides/testing.md#the-token-budget)) |
 | `region` | *(optional, default: the Region from your AWS setup — `AWS_REGION` or `aws configure`)* The AWS Region to deploy to; set it to pin this config to one Region. Check the Bedrock models you'll use are available there |
 | `serviceNetwork` | `"public"` (the default) for a first try or dev: the Lambdas run outside any VPC, so no VPC, subnets or NAT are needed. `"vpc"` runs them in your VPC's private subnets: set it for the private network modes, OpenSearch Serverless, or where policy keeps service traffic in your VPC ([service network](docs/configuration.md#service-network)) |
 | `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only (remove the leading `_` from each): your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](docs/configuration.md#infrastructure)) |
 
 `env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). The example tools' two fields, `agentcoreGatewayId` and `mcpServers`, come later, from the ExampleTools stack's outputs ([route A](#route-a-everything-in-a-dev-account), or step 9). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
-
-<a id="the-test-token-budget"></a>**Before you deploy, set the token budget for testing.** Once deployed, you check the platform with its system tests, which ask questions as a test user. Every user, the test user included, has a daily token budget, `perUserDailyTokenBudget`, which is 100,000 by default. A test run uses about 85,000 tokens, or 256,000 with the example stacks. For dev, set it to `1000000`. For production, choose a value that suits your users and leaves room for your test runs. You can also raise it in AppConfig without a deploy ([the token budget](docs/guides/testing.md#the-token-budget)).
 
 ### 3. Install dependencies
 
@@ -178,7 +177,7 @@ Then check three account settings, as in [once per account and Region](docs/guid
 
 ### Route A: everything in a dev account
 
-For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. Also set `perUserDailyTokenBudget` to `1000000` ([step 2](#the-test-token-budget)). This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
+For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. Also set `perUserDailyTokenBudget` to `1000000` ([step 2](#2-configure-your-environment)). This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
 
 1. **Deploy Foundation and the example tools**, an AgentCore Gateway and a mock MCP server, and print the two values the other stacks need from them:
 
