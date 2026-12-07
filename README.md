@@ -469,6 +469,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 | `/deploy` | Pre-flight checks, then the deploy commands in stack order and system tests |
 | `/explain` | Explains a file, concept or request flow |
 | `/golden-dataset` | Builds an evaluation dataset and runs an evaluation |
+| `/test-plan` | Works out which unit and system tests a change needs, with the commands and a rough cost |
 | `/test-prompt` | Tests a Bedrock Prompt Management prompt version before it goes live |
 | `/troubleshoot-ingestion` | Finds why a document isn't appearing in RAG results |
 | `/update-model` | Replaces a default model, such as one Bedrock is retiring, or adds, removes or replaces an allowed model or a prompt router's model, in the config, registry, fallbacks and docs |

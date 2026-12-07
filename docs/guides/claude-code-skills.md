@@ -1,6 +1,6 @@
 # Claude Code skills
 
-The repository includes twelve [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a config field, a Lambda, a runtime or a use case, explaining how part of the platform works, debugging a request, deploying, replacing a retiring model, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
+The repository includes thirteen [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a config field, a Lambda, a runtime or a use case, explaining how part of the platform works, working out which tests a change needs, debugging a request, deploying, replacing a retiring model, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
 
 Claude Code is optional: nothing in the platform depends on it, and every task the skills help with can be done by hand with the guides and runbooks. This page says how to run a skill, what each one needs from you and what it does.
 
@@ -30,6 +30,7 @@ Skills that work against a deployment need AWS credentials for its account in th
 | `/deploy` | The environment, and which stacks changed | AWS credentials, Docker running, and `src/infra/config/env.<env>.json` | What the deployment costs to run ([running costs](../running-costs.md)) | `/deploy` to dev after a change to the router |
 | `/explain` | A file, a concept or a flow | The repository only | Nothing | `/explain what happens when a judge score is low` |
 | `/golden-dataset` | The use case's ID, a few excerpts from its documents, and its subject | A deployment and AWS credentials, to upload the dataset and run an evaluation | Each evaluation question costs Bedrock tokens, to answer it and to score it | `/golden-dataset` for `policy-assistant` |
+| `/test-plan` | Nothing for the current branch, or a PR, commit or files | The repository only; AWS credentials and a deployment to run the system tests it gives | Nothing to plan; the system tests it gives cost what they say, a rough estimate | `/test-plan` before pushing a change to the judge |
 | `/test-prompt` | A Prompt Management prompt's ID and version, or a use case's ID, and some test questions | A deployment, AWS credentials and an administrator's token | Bedrock tokens for each question and evaluation run | `/test-prompt useCaseId=policy-assistant` |
 | `/troubleshoot-ingestion` | The document, its use case, the environment and the vector store | AWS credentials for the deployment's account | Nothing, unless you re-ingest the document | `/troubleshoot-ingestion` for a PDF that never shows up in answers |
 | `/update-model` | The change: a default model, a model to add to or remove from `allowedModelIds` or replace there, or a prompt router's model. The model that's going, or the setting that names it, and the new one if you know it | The repository; AWS credentials for the deployment's account to check a new model (read-only is enough) and, before removing one, to read AppConfig; and an administrator's token to find the use cases on a model | Nothing to make the change; the evaluation it suggests after the deploy costs Bedrock tokens | `/update-model` to replace Claude Haiku 4.5 before it retires, or to take a model no use case needs off the allowed list |
@@ -45,7 +46,7 @@ The skills that work against a deployment give you the commands to run, one per 
 
 A skill is a Markdown file with a short header: its `name`, and a `description` that Claude Code reads to decide when the skill fits a request ([Anthropic's skills documentation](https://code.claude.com/docs/en/skills)). Change the instructions in `.claude/skills/<name>/SKILL.md`, or add a folder with its own `SKILL.md` for a new skill, and start a new session to load it.
 
-Keep a skill in step with the platform: one that names a file, setting, function or command needs changing when that does, like any other doc. A new skill also gets a row in the README's [Claude Code skills](../../README.md#-claude-code-skills) table and in the table above.
+Don't write `$` before a digit in a skill, as in a price: Claude Code replaces `$0`, `$1` and so on with the words typed after the skill's name, so `$1–1.50` can turn into a word from the request. Write `USD 1–1.50` instead. Keep a skill in step with the platform: one that names a file, setting, function or command needs changing when that does, like any other doc. A new skill also gets a row in the README's [Claude Code skills](../../README.md#-claude-code-skills) table and in the table above.
 
 ---
 
