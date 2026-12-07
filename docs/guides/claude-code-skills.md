@@ -1,6 +1,6 @@
 # Claude Code skills
 
-The repository includes eleven [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a config field, a Lambda, a runtime or a use case, explaining how part of the platform works, debugging a request, deploying, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
+The repository includes twelve [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a config field, a Lambda, a runtime or a use case, explaining how part of the platform works, debugging a request, deploying, replacing a retiring model, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
 
 Claude Code is optional: nothing in the platform depends on it, and every task the skills help with can be done by hand with the guides and runbooks. This page says how to run a skill, what each one needs from you and what it does.
 
@@ -32,6 +32,7 @@ Skills that work against a deployment need AWS credentials for its account in th
 | `/golden-dataset` | The use case's ID, a few excerpts from its documents, and its subject | A deployment and AWS credentials, to upload the dataset and run an evaluation | Each evaluation question costs Bedrock tokens, to answer it and to score it | `/golden-dataset` for `policy-assistant` |
 | `/test-prompt` | A Prompt Management prompt's ID and version, or a use case's ID, and some test questions | A deployment, AWS credentials and an administrator's token | Bedrock tokens for each question and evaluation run | `/test-prompt useCaseId=policy-assistant` |
 | `/troubleshoot-ingestion` | The document, its use case, the environment and the vector store | AWS credentials for the deployment's account | Nothing, unless you re-ingest the document | `/troubleshoot-ingestion` for a PDF that never shows up in answers |
+| `/update-model` | The model that's going, or the setting that names it, and its replacement if you know it | The repository; AWS credentials for the deployment's account (read-only is enough) to check the replacement, and an administrator's token to find use cases with their own model | Nothing to make the change; the evaluation it suggests after the deploy costs Bedrock tokens | `/update-model` to replace Claude Haiku 4.5 before it retires |
 | `/write-test` | The Lambda, by name or path | The repository only; the tests run locally with no AWS credentials | Nothing | `/write-test src/services/semantic-cache` |
 
 ## What Claude Code can do on its own

@@ -153,6 +153,8 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 4. Update the hard-coded fallbacks, used only when an environment variable is missing: the `llm-judge` handler, the example agent Lambda in `src/services/use-cases/research-assistant`, and the `AcceleratorPrompt` construct default. `grep -rn "anthropic\." src` finds them.
 5. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.
 
+If you use Claude Code, the `/update-model` skill works through these steps, along with the docs that name the default models ([Claude Code skills](../guides/claude-code-skills.md)).
+
 Changing `embeddingModelId` is different: it invalidates every stored vector. See [Embedding model](#embedding-model).
 
 ---
