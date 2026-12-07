@@ -142,6 +142,8 @@ Open `env.dev.json` and fill in the infrastructure config:
 
 `env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](docs/configuration.md). The example tools' two fields, `agentcoreGatewayId` and `mcpServers`, come later, from the ExampleTools stack's outputs ([route A](#route-a-everything-in-a-dev-account), or step 9). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
 
+<a id="the-test-token-budget"></a>**For dev, raise the test user's token budget before you deploy.** The system tests' questions count against the test user's daily budget, `perUserDailyTokenBudget`, which is 100,000 tokens by default. A run uses about 85,000 tokens without the example stacks and about 256,000 with them (route A), so any route A run, or a second run the same day, stops partway. For dev, set it to `1000000` in `env.dev.json` now. Keep production's at the value you chose for your users ([the token budget](docs/guides/testing.md#the-token-budget)).
+
 ### 3. Install dependencies
 
 From the repository root (not a sub-folder — see [why](docs/guides/deployment.md#installing-dependencies)). `npm ci` also installs the CDK command-line tool, which you run as `npx cdk`; the Python environment is for the scripts and tests:
@@ -176,7 +178,7 @@ Then check three account settings, as in [once per account and Region](docs/guid
 
 ### Route A: everything in a dev account
 
-For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. **Also raise `perUserDailyTokenBudget` from `100000` to `1000000`:** the tests' questions count against the test user's daily token budget, and a full run on this route uses about 256,000 tokens. This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
+For a dev account only: it deploys the three example stacks, which never go in production ([stack order](docs/guides/deployment.md#stack-order)). **In `env.dev.json`, change `deploymentType` from `"prod"` to `"dev"`**, or the deployment gets the production rules and the system tests in step 4 below refuse to run. Also raise the test user's token budget, as at the end of [step 2](#the-test-token-budget). This route also assumes step 2 kept the default `serviceNetwork`, `"public"`. With Docker running:
 
 1. **Deploy Foundation and the example tools**, an AgentCore Gateway and a mock MCP server, and print the two values the other stacks need from them:
 
@@ -207,7 +209,7 @@ For a dev account only: it deploys the three example stacks, which never go in p
    pytest src/tests/system --env ${ENV} -v -rs
    ```
 
-   A full run takes about 30 minutes and costs about $1–1.50 in model calls. Its questions count against the test user's daily token budget: this run uses about 256,000, so with the default `perUserDailyTokenBudget` of 100,000 they stop partway; raise it as above, or for a deployment that's already up, in AppConfig ([the token budget](docs/guides/testing.md#the-token-budget)). The last line says how many the run used. The tests also send one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent; it says no action is needed.
+   A full run takes about 30 minutes and costs about $1–1.50 in model calls. The last line says how many tokens the run used. The tests also send one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent; it says no action is needed.
 
 Then work through the rest of [after the first deploy](docs/guides/deployment.md#after-the-first-deploy), and **next**: [try the example use cases](docs/examples/README.md#try-them), from the command line or in the chat app. The chat app signs in as you, not the test user, so first create your user, write the app's settings and start it ([running the example frontends](docs/guides/example-frontends.md#running-them)); route A has already deployed its sign-in. To register a use case of your own, carry on from step 6; the stacks are already deployed.
 
@@ -227,7 +229,7 @@ Then work through [After the first deploy](docs/guides/deployment.md#after-the-f
 pytest src/tests/system --env ${ENV} -v -rs
 ```
 
-Tests of what you haven't deployed, such as the example stacks or a Knowledge Base, are skipped, each with its reason. The run takes about 20 minutes and uses about 85,000 tokens of the test user's daily budget, `perUserDailyTokenBudget`, which is 100,000 by default; raise it for dev, or a second run the same day stops with too few tokens left ([the token budget](docs/guides/testing.md#the-token-budget)). It also sends one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent.
+Tests of what you haven't deployed, such as the example stacks or a Knowledge Base, are skipped, each with its reason. The run takes about 20 minutes, and its last line says how many tokens it used. It also sends one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent.
 
 To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
 
