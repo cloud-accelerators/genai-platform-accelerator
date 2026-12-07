@@ -752,6 +752,7 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] A skill that adds or changes a config field, with its table in the configuration reference, its key in the example config and, when every deployer must set it, the README's setup step
 - [ ] A skill that works out which unit, system and load tests a change needs, with the commands to run them and what the system tests cost
 - [ ] A skill that changes a default model or replaces a retired one, keeping the config, construct defaults, handler fallbacks, permissions and docs in step
+- [ ] The deploy skill checks a first deploy's prerequisites before it starts, each failing with what to do: the Python version and virtual environment, Docker running, the config's required fields, the API Gateway CloudWatch Logs role and the Lambda concurrency quota
 
 **Why:** They carry the conventions, so extensions follow the patterns without explaining the codebase each time.
 
