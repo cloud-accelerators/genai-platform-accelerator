@@ -14,18 +14,15 @@ background, plus one for any other use case with a dataset.
 import json
 import time
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from conftest import put_sample_golden_dataset, skip_without
 
 pytestmark = pytest.mark.example_use_cases
 
 NAMESPACE = "GenAIAccelerator/Evaluation"
 METRICS = ["Faithfulness", "AnswerRelevancy", "ContextPrecision", "ContextRecall", "FailedQuestionRatio"]
-SAMPLE_DATASET = Path(__file__).resolve().parents[3] / "eval" / "hr-assistant" / "golden-dataset.jsonl"
-DATASET_KEY = "eval/hr-assistant/golden-dataset.jsonl"
 
 
 def _invoke(lam, function: str, payload: dict) -> dict:
@@ -44,8 +41,7 @@ def evaluator(deployment, request) -> dict:
     that before each test, after module fixtures such as evaluation have already
     run, so on a fresh deployment the evaluation would find no documents to retrieve.
     """
-    if deployment.stacks.get("UseCases") in (None, "ROLLBACK_COMPLETE", "DELETE_COMPLETE"):
-        pytest.skip("the UseCases stack isn't deployed")
+    skip_without("example_use_cases", deployment)
     request.getfixturevalue("example_documents")
     function = f"{deployment.names.prefix}-model-eval"
     lam = deployment.session.client("lambda", config=Config(read_timeout=900, retries={"max_attempts": 0}))
@@ -53,12 +49,7 @@ def evaluator(deployment, request) -> dict:
     if settings.get("EVALUATION_MODE") != "ragas":
         pytest.skip(f"evaluationMode is {settings.get('EVALUATION_MODE')}, which publishes no RAGAS scores")
 
-    s3 = deployment.session.client("s3")
-    bucket = deployment.outputs["KnowledgeBucketName"]
-    try:
-        s3.head_object(Bucket=bucket, Key=DATASET_KEY)
-    except ClientError:
-        s3.upload_file(str(SAMPLE_DATASET), bucket, DATASET_KEY)
+    put_sample_golden_dataset(deployment)
     return {"function": function, "lambda": lam, "settings": settings}
 
 
