@@ -18,7 +18,7 @@ GenAI Platform Accelerator is a governed multi-use-case AI platform built on AWS
 
 ## Why this architecture?
 
-A raw Bedrock Lambda call works in a demo. The Accelerator architecture adds the production layer that enterprise deployments require.
+A raw Bedrock Lambda call works in a demo, but leaves each team to secure it, check its answers and account for it. The Accelerator puts those controls in one layer every use case goes through ([Why a platform](../../README.md#why-a-platform)), and adds what production needs.
 
 | Capability | Naive Bedrock Lambda | Accelerator |
 |---|---|---|
