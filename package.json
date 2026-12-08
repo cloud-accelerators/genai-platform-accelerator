@@ -1,7 +1,7 @@
 {
   "name": "genai-platform-accelerator",
   "version": "0.10.0",
-  "description": "GenAI Platform Accelerator — a starting point for governed AI assistants on AWS (public alpha)",
+  "description": "GenAI Platform Accelerator — a starting point for safe, responsible AI assistants on AWS (public alpha)",
   "private": true,
   "scripts": {
     "install:all": "npm install",
