@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A structured starting point for enterprise GenAI on AWS — deploy it, learn from it, adapt what fits, replace what doesn't.
+A structured starting point for safe, responsible enterprise GenAI on AWS — deploy it, learn from it, adapt what fits, replace what doesn't.
 
 > **Status: public alpha.** The core platform works and has been tested in a development account, but it isn't ready for production. There's still plenty to build and test, and settings and APIs may change. See the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's next and the [requirements](docs/requirements.md) for what's built. **Feedback and contributions are welcome.** A good place to start is an issue marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
@@ -31,7 +31,11 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 
 ### Why a platform
 
-Without one, each team that builds an assistant has to rebuild the same things: sign-in, spending limits, answer checking, human review, audit and monitoring. That's slow, every assistant ends up doing it differently, and nobody can see across them. With the platform, those layers are built once and work the same way for every assistant, so teams spend their time on what makes their assistant useful: its instructions, its documents and the questions it's tested with.
+Every AI assistant faces the same risks: people trying to trick it into ignoring its rules or revealing what it shouldn't, personal data leaking into answers or logs, answers that are confident but wrong, costs that run away, and agents taking actions nobody approved. Organisations also have to show they use AI responsibly: answers are checked, people can see where they came from, someone reviews the doubtful ones, and every request can be accounted for. These are the risks in the [OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/) and the areas [AWS's responsible AI dimensions](https://aws.amazon.com/ai/responsible-ai/) cover.
+
+Left to each team, these controls get built differently, partly, or not at all, and nobody can check them across assistants. That's why the platform exists. The controls are built once, sit between every assistant and the models, and apply to every request whether or not the team building the assistant thought of them. A security or risk reviewer checks one platform instead of every assistant. Teams also stop rebuilding the same sign-in, spending limits and monitoring, and spend their time on what makes their assistant useful: its instructions, its documents and the questions it's tested with.
+
+Not every control is built yet. [Security](docs/security.md) lists what's in place and what isn't, and the [requirements](docs/requirements.md) say what's planned.
 
 **An example.** HR uploads its policy documents and registers an "HR assistant" with a name, instructions for the AI and where its documents are. When a member of staff asks "How many days of annual leave do I get?" from your intranet, the platform checks who they are and their daily allowance, searches the HR documents, has an AI model write the answer, has a second model check it against the documents, and returns it with its sources. If the check fails, an HR expert reviews it first. Every step is recorded.
 
