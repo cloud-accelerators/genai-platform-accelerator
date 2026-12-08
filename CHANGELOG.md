@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.10.0](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.9.0...v0.10.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **infra:** a deployment that relied on the default "vpc" must now set serviceNetwork to "vpc", or its next deploy moves its Lambdas out of the VPC (or fails at synth with a private network mode or OpenSearch).
+* **registry:** synth stops if ragTopK, maxTokens or maxConversationTurns in a config isn't a whole number from 1 to its maximum, or if a SimpleRagUseCase's ragTopK isn't one from 1 to 50. The registry refuses new values above these maximums.
+* **runtimes:** the deployment's enableStreaming setting is removed. Synth stops if a config still has it, so delete it before the next deploy and set enableStreaming on each use case that should stream.
+* **security:** guardrail.enableGrounding is removed. Synth stops if a config still has it, so delete it before the next deploy.
+* **hitl:** PUT /hitl/{reviewId} adds an approved answer to the knowledge base only when knowledgeQuestion is given.
+* **evaluation:** evaluationMode no longer accepts bedrock or both. Set it to ragas, or to disabled to turn evaluation off.
+
+### Features
+
+* **evaluation:** alarm on score drops and harden the judge prompt ([#530](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/530)) ([2494516](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/24945162752c1baa2fa1dc746a0fb8684a34bd70))
+* **evaluation:** remove the Bedrock evaluation modes ([#485](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/485)) ([1d33263](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/1d332638889c80d3e3f4d25c91a6c01a220a6431))
+* **foundation:** give every log and old file version a retention period ([#511](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/511)) ([e5826c1](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/e5826c1d3227733be254fed16cb227a51e036a93))
+* **foundation:** keep each user's memories within one use case ([#512](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/512)) ([0cedc0c](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/0cedc0c71f7616924b277ae972267587676ba15f))
+* **hitl:** let reviewers choose which answers join the knowledge base ([#513](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/513)) ([79a4ee2](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/79a4ee25c3ba7f865931fc535769adfc11893f0d))
+* **infra:** check every stack with cdk-nag and fix its findings ([#589](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/589)) ([d965ace](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/d965acec31fe6c5a569acd06143b3adef5984ef4))
+* **infra:** make public the default serviceNetwork ([#544](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/544)) ([c965a3d](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/c965a3db5825fef8ea4e1fddf108a353ead4143a)), closes [#378](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/378)
+* **observability:** alarm on agent, API, queue and review failures ([#531](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/531)) ([9853476](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/9853476668b69881cbe15ea539a4d99406025210))
+* **orchestration:** add capacity and personal data check settings ([#528](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/528)) ([89664a9](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/89664a97c97de26b223eb24a5c56118ded8e745c))
+* **registry:** set maximums for ragTopK, maxTokens and turns ([#525](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/525)) ([655af64](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/655af64f3e29889932ac93988911e4ccb5b3d775))
+* **security:** add WAF rules, WebSocket logs and deploymentType ([#507](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/507)) ([75f6c7a](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/75f6c7a373993aa0a15c6cfa3077cabc25f0dd5e))
+* **security:** remove the guardrail grounding check that never ran ([#521](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/521)) ([43ca55e](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/43ca55e04fd084d6c9420a981aedd8768ec9dce4))
+* **semantic-cache:** search only the use case's cached answers ([#527](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/527)) ([232fda7](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/232fda7167ff77ba0ae55735c4604e60780bbc9c))
+* **strands-runtime:** limit agent turns and count failed runs ([#524](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/524)) ([054a66a](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/054a66a8ee6e9062c280cd64cd6ded99108809d2))
+
+
+### Bug Fixes
+
+* **agents:** give the airline agent its fares and reword the privacy note ([#503](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/503)) ([9fb07d7](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/9fb07d706c704569c8b75cf4845834535c1942de))
+* apply the index access rules to CDK-registered use cases ([#567](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/567)) ([bb175a9](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/bb175a911a37a2053b2ba9dd0093bb24301a89d1))
+* **ci:** work out a PR's changes from where its branch left main ([#592](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/592)) ([1b1a484](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/1b1a484331511b4bbdc6f39e445fe9819ea734bb))
+* delete the log groups named after the stacks in a teardown ([#632](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/632)) ([961e6b6](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/961e6b6291b782b54c419aa9e4a00deebce60c7a))
+* **deps:** bump aws-cdk-lib ([#593](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/593)) ([b04fea6](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/b04fea6c762cc1ad687f5ca5c6756b041604f37a))
+* **deps:** bump the lambda-packages group across 3 directories with 2 updates ([#594](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/594)) ([e11cb12](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/e11cb1285e35d79912b80fdc7972aff5996423ca))
+* **deps:** bump ws from 8.22.1 to 8.23.1 ([#599](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/599)) ([de0d1fe](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/de0d1fed64e55764f443f45dd0a01be3b645f0d8))
+* **failover:** handle failures partway through without repeating actions ([#502](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/502)) ([0fac07f](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/0fac07ff5ac2b2cdb854d88ebb0c941e97f769c7))
+* **guardrails:** stop agents' replies being checked as user input ([#496](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/496)) ([7fae92b](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/7fae92b8b9a7c633468b97bcc9a420490f7a457a))
+* **hitl:** add a reviewed answer only once its approval goes through ([#603](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/603)) ([496c5ac](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/496c5ac125d6627e592c848629e795d5bc9e2313))
+* **ingestion:** retry when Textract doesn't recognise a new job yet ([#494](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/494)) ([ac0bfd9](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/ac0bfd9e8a412158b1afb4d77e672deee686507b))
+* keep metrics on in Lambda tests and pin Powertools to the layer ([#566](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/566)) ([31448c0](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/31448c0a5fd29c7d8d806d81a3dd2d3b660c76e8))
+* limit EventBridge on the alert topic and stop forging router calls ([#569](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/569)) ([109fb0c](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/109fb0c08f053eff6837ad8fd1dda3b5024e5508))
+* log the request ID in every Lambda a request passes through ([#627](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/627)) ([896e662](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/896e662e8f36c2600c6d1d9f8e06fd8366a602f0))
+* never upload example documents without the UseCases stack ([#630](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/630)) ([0159934](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/01599340a84c3cb77278c0464387953b677c797b))
+* **observability:** keep message text out of agent logs and traces ([#499](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/499)) ([ce35908](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/ce359084ca4e6b3facb49a7944502fc6b38ed9ea))
+* **observability:** let CloudWatch alarms email the alert topic ([#492](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/492)) ([1411a71](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/1411a71882be63363815c0b8ce0e3e98b5d1339a))
+* open a new connection for a runtime call after 30 s idle ([#607](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/607)) ([7881618](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/7881618faba079765257877352e0a5d9b440ea3e))
+* remove deploy:prod, which deployed the examples to production ([#565](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/565)) ([907bd75](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/907bd75ec0027808a801e937947f39a73e28ac3f))
+* remove the built-in default use case ([#608](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/608)) ([484b3f8](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/484b3f8d73325e8939345c147f12cce96842ec15))
+* **runtime-router:** never stream an answer that could go to review ([#519](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/519)) ([0608da9](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/0608da93be76899ddba7ac146ae6cb82d24550e0))
+* **runtime-router:** process requests with the same key only once ([#526](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/526)) ([f083b03](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/f083b03a7c9ce27a44cd952dad7c9aaad7f9d047))
+* **runtime-router:** refuse unchecked budgets and count missing tokens ([#523](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/523)) ([10bee60](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/10bee6039a156ede458a384585c16e75f2517834))
+* **security:** hide error details and keep shared documents to their groups ([#506](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/506)) ([44b8449](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/44b84498fd1db338b0f539dbe8771776616d109c))
+* **security:** narrow who can invoke Lambdas and sign for tools ([#505](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/505)) ([d5e3b71](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/d5e3b71c6bae6bd167ab34ec93d44e650e4981a5))
+* **security:** never store audit text that PII scrubbing didn't check ([#509](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/509)) ([11323cb](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/11323cb9fee3e2cd1a717b93e58d98fb123e8a44))
+* **security:** refuse card numbers anywhere in a question ([#516](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/516)) ([c1a4ebf](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/c1a4ebfa2dd7e2a8865df01a7f07110fd17a2f8c))
+* **simple-rag:** check earlier user messages with the guardrail ([#501](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/501)) ([8eeaf80](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/8eeaf8019017e370c0504a7f3e4be8ffe44f15fb))
+* **simple-rag:** finish a streamed answer when its connection closes ([#596](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/596)) ([24f5649](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/24f5649e35322e0533a306e07bfee019e6b6e6e4)), closes [#518](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/518)
+* skip system tests for missing features before fixtures fail ([#629](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/629)) ([63c808e](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/63c808ed95c59be551ba054c7ff46f915edba5b6))
+* stop pending review workflows in the system test clean-up ([#610](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/610)) ([f3e271e](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/f3e271e84dcf4c7d1a156d0bfa6cca9a2f1dff08)), closes [#609](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/609)
+* **use-cases:** book airline flights only from a quote the user confirmed ([#572](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/572)) ([9293486](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/9293486389cc4bddffb6e0d1f205011302f9032f))
+
+
+### Code Refactoring
+
+* **runtimes:** make streaming each use case's own choice ([#522](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/522)) ([eb7a4e1](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/eb7a4e1810cab789f61b4704b7a791a37e514017))
+
 ## [0.9.0](https://github.com/porteri101/genai-platform-accelerator/compare/v0.8.0...v0.9.0) (2026-11-26)
 
 
