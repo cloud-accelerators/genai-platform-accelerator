@@ -159,6 +159,8 @@ Always cite the source document for every claim you make.
 Do not speculate, infer, or use general knowledge — only what is in the provided sources.
 ```
 
+Write it as if users can read it: a user can talk the model into repeating its instructions. Keep secrets, internal names and rules users mustn't see out of it, and enforce a rule that matters in code, not in the prompt.
+
 **3. Choose a prompt storage approach**
 
 | Approach | When to use |
@@ -307,10 +309,12 @@ An agent whose tools change something, such as booking, cancelling or deleting, 
 **Design rules.** These are guidance for whoever builds the use case and its tools. The platform doesn't check or enforce them, so following them is up to you:
 
 1. **Enforce rules in the tool, not the prompt.** Limits, prices and whose records can be changed belong in the tool's code. An instruction such as "ask before booking" is only as reliable as the model following it.
-2. **Prepare, then confirm.** Split an action into two tools: one that works out what it will do, stores it for the user for a few minutes and returns a summary without changing anything, and one that carries out the stored action. The user confirms the summary, and the second tool does exactly that, needing nothing from earlier turns.
-3. **Put in the answer what the next turn needs.** Where an action can't be split, the agent's answer must hold every detail the next turn will act on, since its tool results won't be there.
-4. **Log each tool call.** Log the tool's name and the arguments that can't hold personal details. Without it, you can't tell what an agent did from its answers alone.
-5. **Test over several runs.** One passing run proves little. Run the system tests for a multi-turn flow several times in a row before trusting a change ([testing guide](testing.md)).
+2. **Treat a tool's arguments as untrusted.** The model writes them, and text in a document or another tool's result can steer it. Check each value as you would a form field, use parameterised queries, and never build a shell command, SQL statement or URL from one.
+3. **Prepare, then confirm.** Split an action into two tools: one that works out what it will do, stores it for the user for a few minutes and returns a summary without changing anything, and one that carries out the stored action. The user confirms the summary, and the second tool does exactly that, needing nothing from earlier turns.
+4. **Put in the answer what the next turn needs.** Where an action can't be split, the agent's answer must hold every detail the next turn will act on, since its tool results won't be there.
+5. **Log each tool call.** Log the tool's name and the arguments that can't hold personal details. Without it, you can't tell what an agent did from its answers alone.
+6. **Test over several runs.** One passing run proves little. Run the system tests for a multi-turn flow several times in a row before trusting a change ([testing guide](testing.md)).
+7. **Trust an MCP server as you would code you run.** Its replies go straight to the model, and it sees every argument the agent sends it. Connect only servers you'd accept as a dependency, and pin the version where the server offers one.
 
 ---
 

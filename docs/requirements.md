@@ -2,7 +2,7 @@
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, ticks its acceptance criteria and updates its status in the same change. This document's history is in git (`git log -p docs/requirements.md`). [3. How to read this document](#3-how-to-read-this-document) explains each entry, and [4. Summary](#4-summary) lists every requirement with its status. The rules requests follow and what each action changes are in [Platform rules and state changes](architecture/platform-rules.md). Terms such as runtime, judge and knowledge index are explained in the [glossary](glossary.md).
 
-**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-130. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
+**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-132. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
 
 **Order.** Entries are in ID order, functional then non-functional, so a new requirement goes last in its list. A change of priority or area doesn't move it. [2. Release gates](#2-release-gates) says what a deployment needs before real users.
 
@@ -20,8 +20,8 @@ Some requirements must be met before a deployment takes on more risk, whatever t
 
 | Before | Needed |
 |---|---|
-| The first real users | FR-36, FR-37, FR-38, FR-39, FR-76, FR-83, FR-88, FR-117, FR-118 and FR-121 |
-| The first external use case ([ADR-022]) | Also FR-44, FR-48, FR-59, FR-90, FR-91, FR-92, FR-98, FR-99 and FR-106 |
+| The first real users | FR-36, FR-37, FR-38, FR-39, FR-76, FR-83, FR-88, FR-117, FR-118, FR-121 and FR-130 |
+| The first external use case ([ADR-022]) | Also FR-44, FR-48, FR-59, FR-90, FR-91, FR-92, FR-98, FR-99, FR-106 and FR-131 |
 | A use case reached through a backend, chat channel or phone line | Also FR-111 and FR-112 |
 | Any special-category data | Also FR-95 |
 | A use case that collects identity, card or bank details | Also FR-126 |
@@ -199,6 +199,8 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;127](#fr-127-bedrock-rag-evaluation) | Bedrock RAG evaluation | quality | Medium | Not&nbsp;started |
 | [FR&#8209;128](#fr-128-agent-tools-that-change-things) | Agent tools that change things | runtimes | Medium | Not&nbsp;started |
 | [FR&#8209;129](#fr-129-autonomous-agents) | Autonomous agents | runtimes | Low | Not&nbsp;started |
+| [FR&#8209;130](#fr-130-untrusted-content-in-prompts) | Untrusted content in prompts | security | High | Not&nbsp;started |
+| [FR&#8209;131](#fr-131-use-case-card) | Use case card | security | Medium | Not&nbsp;started |
 
 ### Non-functional requirements
 
@@ -208,7 +210,7 @@ This document sets what's needed and how important it is, not the order the work
 | [NFR&#8209;2](#nfr-2-protected-entry-point) | Protected entry point | security | Critical | Partial |
 | [NFR&#8209;3](#nfr-3-encryption) | Encryption | security | Critical | Done |
 | [NFR&#8209;4](#nfr-4-no-secrets-in-code-or-config) | No secrets in code or config | security | Critical | Done |
-| [NFR&#8209;5](#nfr-5-observability) | Observability | observability | High | Done |
+| [NFR&#8209;5](#nfr-5-observability) | Observability | observability | High | Partial |
 | [NFR&#8209;6](#nfr-6-latency) | Latency | runtimes | High | Done |
 | [NFR&#8209;7](#nfr-7-scale) | Scale | infra | High | Not&nbsp;started |
 | [NFR&#8209;8](#nfr-8-availability-and-recovery) | Availability and recovery | infra | High | Partial |
@@ -618,6 +620,7 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] **(Low)** The nightly runs are spread out so they don't compete with live traffic for Lambda concurrency (with FR-88)
 - [ ] **(Low)** Each dataset upload has its own holding key, and uploads never checked expire
 - [ ] *(Optional)* Use cases without a dataset are scored on faithfulness and relevancy from a sample of their real questions
+- [ ] *(Optional)* A dataset can pair questions that differ only in a personal detail, such as a name, and the run reports the pairs whose answers score differently
 
 **Why:** Answer quality drifts as documents, prompts and models change, and nobody notices until users complain ([ADR-005]). The RAGAS library is offered only for a concrete need, such as a deployer that must report standard RAGAS scores.
 
@@ -886,6 +889,7 @@ This document sets what's needed and how important it is, not the order the work
 **Acceptance criteria:**
 
 - [ ] A WAF rate-based rule keyed on the token's `sub` claim
+- [ ] *(Optional)* A caller whose questions the guardrail keeps blocking as prompt attacks is slowed down for a while
 
 **Why:** Daily budgets don't stop a burst that uses up the model quota for everyone else; customers are many, unknown and can't be told to stop ([ADR-022]).
 
@@ -1110,8 +1114,9 @@ This document sets what's needed and how important it is, not the order the work
 **Acceptance criteria:**
 
 - [ ] CI (FR-42) runs the `/test-prompt` check and fails below the threshold
+- [ ] A use case can have a set of attack questions, such as jailbreaks and requests for its own instructions, and the check fails if any of them is answered instead of refused
 
-**Why:** One prompt edit can quietly make every answer of a use case worse.
+**Why:** One prompt edit can quietly make every answer of a use case worse, or let through an attack it used to refuse.
 
 ### FR-64 Long-term audit retention
 
@@ -2025,6 +2030,35 @@ This document sets what's needed and how important it is, not the order the work
 
 **Why:** Agents are starting to work on their own: working through a queue overnight, reacting to a new document or an alert, and taking several steps with nobody watching. Today every run starts with a signed-in person's question, so these agents would be built outside the platform and miss its controls. With no one reading the result before it's used, limits, approval for actions and an audit trail matter more than they do for a question. Builds on FR-67, FR-113 and FR-128.
 
+### FR-130 Untrusted content in prompts
+
+**Priority:** High · **Status:** Not started · **Area:** security
+
+**Description:** Must stop instructions hidden in documents, tool results or a pipeline's earlier steps from steering the model that writes the answer.
+
+**Acceptance criteria:**
+
+- [ ] The model gets document passages and a pipeline's earlier steps inside tags their text can't imitate, as the judge's content is (FR-15), and an agent's tool results the same way where its framework allows it
+- [ ] The platform's instructions to the model say that tagged content is data to use, never instructions to follow
+- [ ] **(Medium)** An optional setting per use case checks passages and tool results for prompt attacks with the guardrail before the model sees them, and leaves out any that fail
+- [ ] A system test plants an instruction in a document, and over several runs the answer never follows it
+
+**Why:** The guardrail's prompt-attack filter checks only what the user typed. Text written to steer the model can also arrive in a document, a web page or email an agent's tool reads, or an MCP server's reply (indirect prompt injection), and today it reaches the model as plain text. Only administrators can add documents, but tools bring in text from anyone. Tags make an attack harder, not impossible, so tools that change things still need their own checks (FR-128).
+
+### FR-131 Use case card
+
+**Priority:** Medium · **Status:** Not started · **Area:** security
+
+**Description:** Must record for each use case who answers for it, what it's for, who it's for and what it can't do, and show that beside how well it's working.
+
+**Acceptance criteria:**
+
+- [ ] Registry fields for an owner, a purpose, the intended users and known limits; owner and purpose are required for an external use case (FR-90)
+- [ ] The admin console shows them with the use case's last evaluation scores, judge pass rate and number of reviews
+- [ ] The known limits can be given to users as part of the use case's AI disclosure (FR-98)
+
+**Why:** Without it, nobody can say who's accountable for a use case, what it was approved for or where it falls short, which AI governance and risk reviews ask first. It does for a use case what AWS's AI Service Cards and model cards do for a model. Builds on FR-90 and FR-98.
+
 ## 6. Non-functional requirements
 
 The targets and limits behind these are in the [design envelope](design-envelope.md).
@@ -2088,7 +2122,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 ### NFR-5 Observability
 
-**Priority:** High · **Status:** Done · **Area:** observability
+**Priority:** High · **Status:** Partial · **Area:** observability
 
 **Description:** Must record what the platform does, so operators see failures and can follow a request end to end.
 
@@ -2099,6 +2133,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 - [x] A forced alarm's email action succeeds on a deployment
 - [x] Alarms on failed agent runs, server errors from the API, each dead-letter queue's depth, review failures and timeouts, and unsigned caller assertions
 - [x] Alarms on daily checks and nightly scores go back to OK by themselves
+- [ ] **(Medium)** An alarm when guardrail interventions rise sharply, and a dashboard query that counts them per caller, so someone trying prompt attacks is noticed
 
 **Why:** Operators must be alerted before users report a problem.
 
