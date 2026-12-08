@@ -10,7 +10,7 @@ What the platform must do, what's built and what's still to do. Statuses reflect
 
 ## 1. Vision
 
-A governed, multi-use-case GenAI layer between Amazon Bedrock and an organisation's users, its own staff and its customers alike, deployed into an existing AWS Landing Zone. It's an accelerator, not a product: it gives a delivery team the infrastructure and governance a production GenAI service needs — authentication, guardrails, cost limits, quality checks, human review, audit and observability — so their effort goes into the use cases, the knowledge and the evaluation criteria.
+A governed, multi-use-case GenAI layer between Amazon Bedrock and an organisation's users, its own staff and its customers alike, deployed into an existing AWS Landing Zone. It's an accelerator, not a product: it gives a delivery team the infrastructure and governance a GenAI service needs to be safe and responsible in production — authentication, guardrails, cost limits, quality checks, human review, audit and observability — for every use case, whoever builds it, so their effort goes into the use cases, the knowledge and the evaluation criteria.
 
 The platform is a REST API. New use cases are data, registered at runtime; runtimes are pluggable behind one router; models are configuration, called through the model-agnostic Converse API. Who it's for, what it's designed to carry and what it deliberately isn't are in the [design envelope](design-envelope.md) and the README's [What it is](../README.md#-what-it-is).
 

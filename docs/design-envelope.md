@@ -11,6 +11,8 @@ This document answers the question *"is this accelerator right for us?"* It defi
 
 An AWS enterprise GenAI platform that provides a governed, multi-use-case AI framework sitting between raw Amazon Bedrock models and enterprise users. It is a **managed API layer**, not an application — consumers POST a query to a single endpoint, receive an answer from the appropriate runtime, and never touch Bedrock directly.
 
+Its purpose is to make every assistant safe and responsible by default. The controls for the risks every assistant faces, and the checks and records responsible use needs, sit between every assistant and the models, so no assistant goes without them ([Why a platform](../README.md#why-a-platform)).
+
 One deployment can serve the organisation's own staff and its customers side by side: an HR assistant on the intranet next to a patient assistant in a customer portal and mobile app. See [Who it serves](#who-it-serves).
 
 **Core capabilities:**
