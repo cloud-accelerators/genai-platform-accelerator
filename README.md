@@ -471,7 +471,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 | `/golden-dataset` | Builds an evaluation dataset and runs an evaluation |
 | `/test-prompt` | Tests a Bedrock Prompt Management prompt version before it goes live |
 | `/troubleshoot-ingestion` | Finds why a document isn't appearing in RAG results |
-| `/update-model` | Replaces a default model, such as one Bedrock is retiring, in the config, fallbacks and docs |
+| `/update-model` | Replaces a default model, such as one Bedrock is retiring, or adds, removes or replaces an allowed model or a prompt router's model, in the config, registry, fallbacks and docs |
 | `/write-test` | Writes unit tests for a Lambda handler |
 
 ---
