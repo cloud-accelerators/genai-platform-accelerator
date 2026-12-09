@@ -205,7 +205,7 @@ Key values:
 | `enableWafThreatRules` | WAF known bad inputs and IP reputation rule groups: optional in dev, required in production |
 | `fallbackModelId` | Retried on a failed call; called first while `bedrockModelId` keeps failing |
 | `guardrail` | Topic deny, PII handling, competitor blocking |
-| `judgeConfidenceThreshold` | Min score 1–6 before HITL (default: 3; 6 sends every answer to review) |
+| `judgeConfidenceThreshold` | Lowest judge score a use case accepts before HITL, 1–6 (the judge scores 1–5; default: 3; 6 sends every answer to review) |
 | `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku); fallback `judgeFallbackModelId` (default: `bedrockModelId`) |
 | `logRetentionDays` | Days every log group keeps its logs (default: 90); shortening it deletes older logs |
 | `modelFailoverThreshold` | Failures of a model in 15 minutes before its fallback is called first |
