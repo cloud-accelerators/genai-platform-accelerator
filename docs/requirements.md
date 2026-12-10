@@ -2,7 +2,7 @@
 
 What the platform must do, what's built and what's still to do. Statuses reflect `main`: a PR that delivers a requirement, or part of one, ticks its acceptance criteria and updates its status in the same change. This document's history is in git (`git log -p docs/requirements.md`). [3. How to read this document](#3-how-to-read-this-document) explains each entry, and [4. Summary](#4-summary) lists every requirement with its status. The rules requests follow and what each action changes are in [Platform rules and state changes](architecture/platform-rules.md). Terms such as runtime, judge and knowledge index are explained in the [glossary](glossary.md).
 
-**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-132. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
+**IDs.** Every requirement keeps its ID (FR-n or NFR-n) for good, numbered in one sequence; the next free number is FR-134. Its area is the part of the platform it mostly belongs to, matching the `area:` label on its issues. A removed requirement moves to [8. Explicitly Out of Scope](#8-explicitly-out-of-scope-for-now), and its ID isn't reused. A new feature gets a new requirement; a bug, or a fix that makes a requirement do what it already promises, is an unticked criterion in that requirement, which becomes Partial until it's fixed. A requirement found to be such a fix is merged the same way, and its entry stays, marked Merged.
 
 **Order.** Entries are in ID order, functional then non-functional, so a new requirement goes last in its list. A change of priority or area doesn't move it. [2. Release gates](#2-release-gates) says what a deployment needs before real users.
 
@@ -118,7 +118,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;46](#fr-46-evaluation-model-comparison) | Evaluation model comparison | quality | Medium | Not&nbsp;started |
 | [FR&#8209;47](#fr-47-cost-dashboard) | Cost dashboard | observability | Medium | Not&nbsp;started |
 | [FR&#8209;48](#fr-48-per-use-case-reviewers) | Per-use-case reviewers | security | High | Not&nbsp;started |
-| [FR&#8209;49](#fr-49-hybrid-search-and-reranking) | Hybrid search and reranking | knowledge | Medium | Not&nbsp;started |
+| [FR&#8209;49](#fr-49-hybrid-search-and-reranking) | Hybrid search and reranking | knowledge | High | Not&nbsp;started |
 | [FR&#8209;50](#fr-50-point-in-time-recovery-on-the-review-queue) | Point-in-time recovery on the review queue | infra | — | Merged |
 | [FR&#8209;51](#fr-51-per-use-case-chunk-settings) | Per-use-case chunk settings | knowledge | Low | Not&nbsp;started |
 | [FR&#8209;52](#fr-52-several-guardrails) | Several guardrails | security | Medium | Partial |
@@ -150,7 +150,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;78](#fr-78-semantic-cache-beyond-5000-entries) | Semantic cache beyond ~5,000 entries | runtimes | Medium | Partial |
 | [FR&#8209;79](#fr-79-pluggable-vector-store-extension-point) | Pluggable vector store extension point | knowledge | Medium | Not&nbsp;started |
 | [FR&#8209;80](#fr-80-other-vector-stores-through-a-bedrock-knowledge-base) | Other vector stores through a Bedrock Knowledge Base | knowledge | Low | Not&nbsp;started |
-| [FR&#8209;81](#fr-81-image-input-in-questions) | Image input in questions | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;81](#fr-81-file-input-in-questions) | File input in questions | runtimes | Medium | Not&nbsp;started |
 | [FR&#8209;82](#fr-82-multi-page-scanned-pdfs) | Multi-page scanned PDFs | knowledge | — | Merged |
 | [FR&#8209;83](#fr-83-use-case-access-control) | Use case access control | security | High | Done |
 | [FR&#8209;84](#fr-84-end-user-feedback) | End-user feedback | quality | Medium | Not&nbsp;started |
@@ -201,6 +201,8 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;129](#fr-129-autonomous-agents) | Autonomous agents | runtimes | Low | Not&nbsp;started |
 | [FR&#8209;130](#fr-130-untrusted-content-in-prompts) | Untrusted content in prompts | security | High | Not&nbsp;started |
 | [FR&#8209;131](#fr-131-use-case-card) | Use case card | security | Medium | Not&nbsp;started |
+| [FR&#8209;132](#fr-132-structured-answers) | Structured answers | runtimes | Medium | Not&nbsp;started |
+| [FR&#8209;133](#fr-133-questions-over-structured-data) | Questions over structured data | knowledge | Low | Not&nbsp;started |
 
 ### Non-functional requirements
 
@@ -526,7 +528,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] A card, passport or US Social Security number anywhere in a question is refused when Comprehend is more than 90% sure of it
 - [x] That check is a setting, on by default even when the guardrail handles PII
 
-**Why:** Refusing an unsuitable request before inference avoids paying for it, and stops PII reaching the model. Checking images is part of image input (FR-81): pre-validation has an image check, but no request can carry an image yet.
+**Why:** Refusing an unsuitable request before inference avoids paying for it, and stops PII reaching the model. Checking images is part of file input (FR-81): pre-validation has an image check, but no request can carry an image yet.
 
 ### FR-21 Token budgets
 
@@ -949,7 +951,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-49 Hybrid search and reranking
 
-**Priority:** Medium · **Status:** Not started · **Area:** knowledge
+**Priority:** High · **Status:** Not started · **Area:** knowledge
 
 **Description:** Must find passages by exact terms as well as by meaning, and rank them before they reach the model.
 
@@ -1338,11 +1340,11 @@ This document sets what's needed and how important it is, not the order the work
 
 **Why:** It's the no-code route to pgvector, Pinecone, Redis Enterprise, MongoDB Atlas or Neptune Analytics, and should be a known, supported setup ([ADR-019]).
 
-### FR-81 Image input in questions
+### FR-81 File input in questions
 
 **Priority:** Medium · **Status:** Not started · **Area:** runtimes
 
-**Description:** Must accept an image with a question, check it before any model call, and pass it to runtimes that can use it.
+**Description:** Must accept an image or a document with a question, check it before any model call, and pass it to runtimes that can use it.
 
 **Acceptance criteria:**
 
@@ -1350,8 +1352,11 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] Passed through the router, pre-validation and the runtimes
 - [ ] An ADR choosing Rekognition or Guardrails image filters for moderation
 - [ ] Pre-validation's role granted the chosen moderation call, and its VPC endpoint created, only then
+- [ ] A document (PDF, Word, text or CSV) can be sent the same way, with size and page limits, and its text gets the same pre-validation checks as the question
+- [ ] A scanned document is read with Textract, as ingestion reads scans (FR-9)
+- [ ] A question that comes with a file skips the semantic cache, and the file is never added to the use case's knowledge
 
-**Why:** Many questions come with a screenshot, photo or form, and the default model accepts images.
+**Why:** Many questions come with a screenshot, photo or form, or with a document to check or summarise, such as an invoice, an application or a contract. The default model accepts images and documents.
 
 ### FR-82 Multi-page scanned PDFs
 
@@ -2059,6 +2064,38 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] The known limits can be given to users as part of the use case's AI disclosure (FR-98)
 
 **Why:** Without it, nobody can say who's accountable for a use case, what it was approved for or where it falls short, which AI governance and risk reviews ask first. It does for a use case what AWS's AI Service Cards and model cards do for a model. Builds on FR-90 and FR-98.
+
+### FR-132 Structured answers
+
+**Priority:** Medium · **Status:** Not started · **Area:** runtimes
+
+**Description:** Must let a use case return its answer as JSON that fits a schema the use case sets, instead of prose.
+
+**Acceptance criteria:**
+
+- [ ] A use case can set a JSON schema in its registry record; the registry refuses one that isn't valid JSON Schema or is over a size limit
+- [ ] Its answers come back as JSON that fits the schema, in the same response fields as other answers
+- [ ] The model is made to fit the schema with forced tool use where it supports it; an answer that still doesn't fit is retried once, then returned as an error, never as JSON that wasn't checked
+- [ ] Each runtime either supports a schema or the registry refuses one for a use case on that runtime
+- [ ] The judge, human review and the semantic cache work on a structured answer as they do on prose
+
+**Why:** A caller that acts on an answer, such as routing a ticket, filling in a form or recording a decision, needs fields it can read, not prose it has to parse. The judge already gets its verdict this way (FR-15).
+
+### FR-133 Questions over structured data
+
+**Priority:** Low · **Status:** Not started · **Area:** knowledge
+
+**Description:** Must let a use case answer from tables in a data warehouse or data lake as well as from documents, reading the data where it is.
+
+**Acceptance criteria:**
+
+- [ ] An ADR chooses between a Bedrock Knowledge Base structured data store and a text-to-SQL tool for agents
+- [ ] A use case can answer from Amazon Redshift tables, or AWS Glue Data Catalog tables queried through Redshift
+- [ ] Its queries are read-only, as a database user or role that can read only the tables the use case names
+- [ ] Each question's query has a time limit and a row limit
+- [ ] The query that ran is recorded in the audit log and returned as the answer's source
+
+**Why:** Many questions are about figures held in a warehouse, such as spend, volumes or performance, which no document holds. The design envelope keeps ETL out of the platform, so the data is read where it is, never copied in.
 
 ## 6. Non-functional requirements
 
