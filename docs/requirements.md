@@ -121,7 +121,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;49](#fr-49-hybrid-search-and-reranking) | Hybrid search and reranking | knowledge | Medium | Not&nbsp;started |
 | [FR&#8209;50](#fr-50-point-in-time-recovery-on-the-review-queue) | Point-in-time recovery on the review queue | infra | — | Merged |
 | [FR&#8209;51](#fr-51-per-use-case-chunk-settings) | Per-use-case chunk settings | knowledge | Low | Not&nbsp;started |
-| [FR&#8209;52](#fr-52-several-guardrails) | Several guardrails | security | Medium | Not&nbsp;started |
+| [FR&#8209;52](#fr-52-several-guardrails) | Several guardrails | security | Medium | Partial |
 | [FR&#8209;53](#fr-53-saml-identity-providers) | SAML identity providers | security | Low | Not&nbsp;started |
 | [FR&#8209;54](#fr-54-knowledge-base-on-opensearch-serverless) | Knowledge Base on OpenSearch Serverless | knowledge | Low | Not&nbsp;started |
 | [FR&#8209;55](#fr-55-reasoning-model-support) | Reasoning-model support | runtimes | — | Merged |
@@ -980,13 +980,14 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-52 Several guardrails
 
-**Priority:** Medium · **Status:** Not started · **Area:** security
+**Priority:** Medium · **Status:** Partial · **Area:** security
 
 **Description:** Must let different use cases use different content safety rules.
 
 **Acceptance criteria:**
 
-- [ ] More than one guardrail, chosen per use case
+- [x] A use case can name its own guardrail, which every runtime applies in place of the deployment's
+- [ ] The deployment's config can define more than one guardrail, so a deployer doesn't have to build the others outside the platform
 
 **Why:** Domains need different policies; external use cases need prompt-attack filtering, and a lighter guardrail for internal ones would cut one of the largest costs per question ([ADR-022]).
 

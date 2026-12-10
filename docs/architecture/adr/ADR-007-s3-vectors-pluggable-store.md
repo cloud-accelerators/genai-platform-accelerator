@@ -77,7 +77,7 @@ flowchart TB
 
 ### Configuration
 
-Set `"vectorStoreBackend": "opensearch"` or `"s3vectors"` in `env.dev.json`.
+Set `"vectorStoreBackend": "opensearch"` or `"s3vectors"` in `env.<env>.json`.
 The CDK Foundation stack conditionally provisions the S3 vector bucket (via `CfnResource`)
 only when `"s3vectors"` is selected. OpenSearch Serverless is always provisioned.
 

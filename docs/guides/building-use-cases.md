@@ -855,7 +855,7 @@ All three budgets reset at UTC midnight.
 
 ### Setting global and per-user budgets
 
-Configure in `infra/config/env.dev.json` before deploying:
+Configure in `infra/config/env.<env>.json` before deploying:
 
 ```json
 {

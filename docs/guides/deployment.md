@@ -52,7 +52,7 @@ This repository doesn't deploy anything to your accounts. You deploy a release y
 
 ### Your configuration
 
-Copy `src/infra/config/env.example.json` to `env.dev.json` and fill it in (README, Getting started step 2). Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
+Copy `src/infra/config/env.example.json` to `env.<env>.json`, named after the environment (`env.dev.json` for `dev`), and fill it in (README, Getting started step 2). Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
 
 ### Set up the variables
 
@@ -114,13 +114,13 @@ If it's below 1,000, request an increase in the Service Quotas console (AWS Lamb
 
 Each `npx cdk deploy` runs these steps itself:
 
-1. **Reads your configuration** from `env.dev.json`, and checks it (for example, that the network settings fit together). With `serviceNetwork` `vpc`, the VPC comes from these settings; nothing is looked up in your account.
+1. **Reads your configuration** from `env.<env>.json`, and checks it (for example, that the network settings fit together). With `serviceNetwork` `vpc`, the VPC comes from these settings; nothing is looked up in your account.
 2. **Builds the stacks' templates**, one per stack, describing every resource.
 3. **Packages the code.** Each Lambda's code becomes a zip; those with extra Python packages are built in Docker, so the packages match Lambda's environment. The Strands agent becomes a container image, built in Docker for ARM64 and tagged with a hash of its contents.
 4. **Uploads the packages** to the CDK bootstrap bucket and image repository, skipping any that are already there.
 5. **Asks CloudFormation to create or update each stack**, in dependency order, and waits for it. Resources that need code to set up, such as registry entries a stack writes, run during this step.
 
-Things you change through the deploy: infrastructure, Lambda and agent code, and the settings in `env.dev.json`. Things you change without a deploy: use cases (registered through the `/registry` API), their documents (uploaded to S3), and the daily budgets and feature flags in AppConfig. A deploy that changes any of those AppConfig settings in `env.dev.json` writes them all back to AppConfig, undoing changes made there ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)).
+Things you change through the deploy: infrastructure, Lambda and agent code, and the settings in `env.<env>.json`. Things you change without a deploy: use cases (registered through the `/registry` API), their documents (uploaded to S3), and the daily budgets and feature flags in AppConfig. A deploy that changes any of those AppConfig settings in `env.<env>.json` writes them all back to AppConfig, undoing changes made there ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)).
 
 You still do by hand: the "Before you start" steps, and the steps in [After the first deploy](#after-the-first-deploy).
 
@@ -253,7 +253,7 @@ npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowled
 
 In dev and test, add `${STACK}ExampleTools-${ENV}`, `${STACK}ExampleFrontends-${ENV}` and `${STACK}UseCases-${ENV}` to the list if their code changed; never in production. Stacks with nothing to change are skipped quickly. To deploy only the stacks the diff shows, name them and add `--exclusively`, which leaves out the stacks they depend on. A change to the Strands agent's code gives its image a new tag, so the Orchestration deploy rolls it out; users mid-conversation keep the old version for a while ([sessions after an update](../runbooks/agentcore-container-deployment.md#sessions-after-an-update)).
 
-**After a configuration change** in `env.dev.json`, deploy the same way. Most settings take effect in place, but a few need care:
+**After a configuration change** in `env.<env>.json`, deploy the same way. Most settings take effect in place, but a few need care:
 
 - `deploymentType` changes the WAF's rule groups, unless `enableWafThreatRules` says otherwise ([infrastructure](../configuration.md#infrastructure)). Deploy Security.
 - Shortening `logRetentionDays` permanently deletes older logs ([infrastructure](../configuration.md#infrastructure)).
