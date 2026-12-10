@@ -191,7 +191,7 @@ POST /query?useCaseId=policy-assistant
 - Write dates in docs as `dd-mm-yyyy` (UK format); leave dates in code, config and API examples, and in the generated `CHANGELOG.md`, as they are (see "Dates" in `CONTRIBUTING.md`)
 - Never hard-code a stack, resource, environment, account or Region name in docs: commands use `${STACK}<Kind>-${ENV}`, `${APP}-<kind>`, `${REGION}` and `${ACCOUNT}`, set by `accelerator_config.py --shell`, with that setup before a doc's or section's first command; prose writes `<appName>-<kind>` or "the <Kind> stack" (see "Names" in `CONTRIBUTING.md`)
 
-## Environment config (src/infra/config/env.dev.json)
+## Environment config (src/infra/config/env.<env>.json)
 
 **Never committed.** Copy from `env.example.json`. This file is **infrastructure config only** — networking, model IDs, and runtime thresholds. Use cases are not defined here; they are registered at runtime via `POST /registry` (no CDK deploy needed).
 

@@ -14,7 +14,7 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 **Deploying and testing it**
 - [Getting started](../README.md#-getting-started), in the README: the steps in order, on either route
 - [Deployment guide](guides/deployment.md): what to set up first, what `cdk deploy` does for you, the first deploy and what to do after it, your users, updating, cleaning up and removing a deployment
-- [Configuration reference](configuration.md): every `env.dev.json` field, with network, auth and vector store options compared
+- [Configuration reference](configuration.md): every `env.<env>.json` field, with network, auth and vector store options compared
 - [Testing guide](guides/testing.md): unit, system and load tests, and what a change needs
 
 **Using it, and trying the examples**

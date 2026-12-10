@@ -2,7 +2,7 @@
 
 What the GenAI Platform Accelerator secures itself, how it authenticates and authorises a request, what it expects from your AWS Landing Zone, where sensitive values are kept, what its audit records are and aren't, and what it doesn't provide yet. For a security incident on a running deployment, see the [Security Incident Response](runbooks/security-incident-response.md) runbook. To report a vulnerability in the accelerator itself, see [SECURITY.md](../SECURITY.md).
 
-The platform exists so that these controls apply to every use case, whoever builds it ([Why a platform](../README.md#why-a-platform)). They address the main risks in the [OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/), and [the gaps](#explicitly-not-provided) say what isn't covered yet.
+The platform exists so that these controls apply to every use case, whoever builds it ([Why a platform](../README.md#why-a-platform)). They address the main risks in the [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), and [the gaps](#explicitly-not-provided) say what isn't covered yet.
 
 > **Status: public alpha.** The platform isn't ready for production. Check the gaps on this page as well as the controls, and see [Status and feedback](../README.md#-status-and-feedback).
 
@@ -113,8 +113,8 @@ The three places where sensitive values do exist:
 | What | Storage | Notes |
 |---|---|---|
 | API Gateway API key (`authMode=api-key`) | AWS-managed | Only the key ID is emitted as a CloudFormation output. The key value is retrieved post-deploy: `aws apigateway get-api-key --api-key-id {id} --include-value`. Never stored in code or config files. |
-| Deployment config (`env.dev.json`) | Local disk only | Never committed. Contains infra IDs and email addresses — not credentials, but sensitive enough to keep out of source control. |
-| OIDC issuer URL and audience (`authMode=oidc`) | `env.dev.json` → Lambda env var | Not truly secret (both are public OIDC metadata), but appear as plaintext Lambda environment variables. |
+| Deployment config (`env.<env>.json`) | Local disk only | Never committed. Contains infra IDs and email addresses — not credentials, but sensitive enough to keep out of source control. |
+| OIDC issuer URL and audience (`authMode=oidc`) | `env.<env>.json` → Lambda env var | Not truly secret (both are public OIDC metadata), but appear as plaintext Lambda environment variables. |
 
 The platform has **no pattern for external credentials** — credentials needed to call systems outside AWS (CRMs, ticketing, third-party APIs). It's planned; see the [requirements](requirements.md).
 
@@ -131,7 +131,7 @@ Every request writes an audit record (user, use case, question, answer, sources,
 | Customer-managed KMS | Data at rest in DynamoDB, S3, S3 Vectors and OpenSearch Serverless uses AWS-owned or AWS-managed keys. The stacks don't support customer-managed keys yet, which HIPAA or GDPR key control may require; they're in the [requirements](requirements.md) |
 | HIPAA / PCI / FedRAMP compliance | The platform provides supporting controls — you are responsible for the full compliance posture. See [Regulated data](#regulated-data) |
 | Instructions hidden in documents | A use case's documents are given to the model as context, so text in one written to steer the model (indirect prompt injection) can change its answers. Only administrators can add documents, so treat them as trusted input and check documents from outside sources before uploading them. The judge and the nightly evaluation keep documents, questions and answers inside tags that text in them can't imitate, and treat what's inside as content to assess, which makes their scores harder to steer; that doesn't protect the model that writes the answer. Agent tools that read email, tickets or web pages bring in text from anyone, and their results reach the model the same way. Marking such text as data for the model, and an optional guardrail check of it, are planned (see the [requirements](requirements.md)) |
-| Keeping a system prompt secret | Only administrators see a use case's system prompt through the API, but nothing stops the model repeating it when asked. Keep secrets, and rules users mustn't read, out of system prompts, and enforce rules that matter in code ([writing a system prompt](guides/building-use-cases.md#building-a-simple-rag-use-case)) |
+| Keeping a system prompt secret | Only administrators see a use case's system prompt through the API, but nothing stops the model repeating it when asked, and the same goes for an agent's tool names and descriptions. Keep secrets, and rules users mustn't read, out of system prompts and tool descriptions, and enforce rules that matter in code ([writing a system prompt](guides/building-use-cases.md#building-a-simple-rag-use-case)) |
 | Malware scanning | Uploaded documents aren't scanned for malware before they're ingested. Optional scanning with GuardDuty Malware Protection for S3 is in the [requirements](requirements.md); until then, scan files before uploading them where your policy needs it |
 | Network-level DLP | Content inspection at the network layer is outside scope |
 | Removing access at once | A group change, or removing a user, reaches tokens already issued only when they expire, within an hour with Cognito; there's no list of revoked callers yet |

@@ -31,7 +31,7 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 
 ### Why a platform
 
-Every AI assistant faces the same risks: people trying to trick it into ignoring its rules or revealing what it shouldn't, personal data leaking into answers or logs, answers that are confident but wrong, costs that run away, and agents taking actions nobody approved. Organisations also have to show they use AI responsibly: answers are checked, people can see where they came from, someone reviews the doubtful ones, and every request can be accounted for. These are the risks in the [OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/) and the areas [AWS's responsible AI dimensions](https://aws.amazon.com/ai/responsible-ai/) cover.
+Every AI assistant faces the same risks: people trying to trick it into ignoring its rules or revealing what it shouldn't, personal data leaking into answers or logs, answers that are confident but wrong, costs that run away, and agents taking actions nobody approved. Organisations also have to show they use AI responsibly: answers are checked, people can see where they came from, someone reviews the doubtful ones, and every request can be accounted for. These are the risks in the [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/) and the areas [AWS's responsible AI dimensions](https://aws.amazon.com/ai/responsible-ai/) cover.
 
 Left to each team, these controls get built differently, partly, or not at all, and nobody can check them across assistants. That's why the platform exists. The controls are built once, sit between every assistant and the models, and apply to every request whether or not the team building the assistant thought of them. A security or risk reviewer checks one platform instead of every assistant. Teams also stop rebuilding the same sign-in, spending limits and monitoring, and spend their time on what makes their assistant useful: its instructions, its documents and the questions it's tested with.
 
@@ -384,7 +384,7 @@ genai-platform-accelerator/
     ├── infra/                       ← CDK TypeScript — 5 platform stacks and 3 optional example stacks
     │   ├── bin/app.ts               ← Stack wiring and deploy order
     │   ├── config/env.ci.json       ← The config the gate and CI synthesise, with fake IDs
-    │   ├── config/env.example.json  ← Copy to env.dev.json, never commit
+    │   ├── config/env.example.json  ← Copy to env.<env>.json, never commit
     │   ├── lib/
     │   │   ├── config.ts            ← TypeScript types for all config
     │   │   ├── constructs/          ← Use case constructs (SimpleRagUseCase, StrandsUseCase, ManagedAgentUseCase, MultiAgentPipeline), AcceleratorFunction, AcceleratorPrompt, SeedDocuments, ExampleGatewayTool

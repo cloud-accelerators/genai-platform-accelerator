@@ -90,7 +90,7 @@ aws appconfig start-deployment --application-id $APP_ID --environment-id $ENV_ID
   --configuration-version $VERSION --deployment-strategy-id $STRATEGY
 ```
 
-A version deployed this way stays in place until a CDK deploy changes the flags (for example a new model ID or budget in `env.dev.json`), which deploys the stack's version over it. Make the change permanent in config too (below).
+A version deployed this way stays in place until a CDK deploy changes the flags (for example a new model ID or budget in `env.<env>.json`), which deploys the stack's version over it. Make the change permanent in config too (below).
 
 Alternatively, directly update the DynamoDB counter to a lower value than the budget limit, giving users headroom until midnight:
 
@@ -110,7 +110,7 @@ aws dynamodb update-item \
 
 ## Permanent fix — raise the budget in config
 
-Update `env.dev.json` and redeploy the Orchestration stack, which deploys the new budgets in the flags:
+Update `env.<env>.json` and redeploy the Orchestration stack, which deploys the new budgets in the flags:
 
 ```json
 "globalDailyTokenBudget": 10000000,

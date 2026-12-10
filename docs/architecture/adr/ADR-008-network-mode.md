@@ -92,7 +92,7 @@ Costs:
 
 ### `regional-waf` as the default
 
-`regional-waf` is the default because it requires no ALB and no certificate, making it the lowest-friction starting point. Landing Zone security teams that require a fully private endpoint can switch to `private` or `private-alb-waf` by changing one line in `env.dev.json`.
+`regional-waf` is the default because it requires no ALB and no certificate, making it the lowest-friction starting point. Landing Zone security teams that require a fully private endpoint can switch to `private` or `private-alb-waf` by changing one line in `env.<env>.json`.
 
 ---
 

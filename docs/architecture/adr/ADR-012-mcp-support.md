@@ -41,7 +41,7 @@ Add MCP server support **to the Strands AgentCore Runtime container only** (`age
 
 ## Configuration
 
-In `infra/config/env.dev.json`:
+In `infra/config/env.<env>.json`:
 
 ```json
 "mcpServers": [
