@@ -32,7 +32,7 @@ Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5.
 
 **Every backend gets reranking. Only OpenSearch Serverless gets keyword search. Both are done in `inbound-rag`, so every runtime gets them without changes.**
 
-1. **Reranking is a deployment setting: a rerank model and the Region to call it in.** With no model set, nothing is reranked. The Region can differ from the deployment's. A European deployment calls eu-central-1, so passages stay in EU Regions, as the default models' do ([ADR-017](ADR-017-eu-inference-profiles.md)). IAM grants the rerank call on that one model in that Region.
+1. **Reranking is a deployment setting: a rerank model and the Region to call it in.** With no model set, nothing is reranked. The Region can differ from the deployment's. A European deployment calls eu-central-1, so passages stay in EU Regions, as the default models' do ([ADR-017](ADR-017-eu-inference-profiles.md)). IAM grants `bedrock:InvokeModel` on that one model in that Region. `bedrock:Rerank` itself is granted on all resources, as AWS's examples do, with a cdk-nag acknowledgement saying why.
 2. **A use case can turn reranking off** with a registry setting, for example when its documents are short answers that vector search already ranks well.
 3. **Reranking works the same on every backend.** `inbound-rag` asks the backend for more passages than the use case's `topK` (no more than 100, so each rerank is billed as one query). It reranks them against the question and keeps the best `topK`. Each passage's `score` becomes its rerank score. The Knowledge Base's own reranking option isn't used, so every backend behaves the same and the Region can be chosen.
 4. **If the rerank call fails, the passages keep their search order.** The question is still answered, the failure is logged, and a metric counts it.
@@ -65,6 +65,7 @@ Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5.
 - **The setting names.** They follow the usual config and registry rules when the work is built
 - **Keyword search on a Knowledge Base passed in with `bedrockKnowledgeBaseId`.** If it stores its vectors in OpenSearch Serverless, `Retrieve` could ask for `HYBRID` search, but the platform can't tell which store a Knowledge Base uses without looking it up
 - **How much latency the cross-Region call adds.** To be measured on dev
+- **The judge's own Knowledge Base search.** With `judgeGroundingSource: "bedrock-kb"`, the judge searches its Knowledge Base itself, not through `inbound-rag`, so this decision doesn't rerank those passages
 
 ---
 
