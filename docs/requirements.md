@@ -957,10 +957,10 @@ This document sets what's needed and how important it is, not the order the work
 
 **Acceptance criteria:**
 
-- [ ] Keyword (BM25) search alongside vector search
-- [ ] Results reranked with Bedrock Rerank
+- [ ] Keyword (BM25) search alongside vector search, on the backends that offer it (OpenSearch Serverless)
+- [ ] Results reranked with Bedrock Rerank, on every backend
 
-**Why:** Vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful passages.
+**Why:** Vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful passages. S3 Vectors has no keyword search ([ADR-027]).
 
 ### FR-50 Point-in-time recovery on the review queue
 
@@ -2421,3 +2421,4 @@ The design envelope's [What it is not](design-envelope.md#what-it-is-not) and [E
 [ADR-024]: architecture/adr/ADR-024-managed-agent-runtime.md
 [ADR-025]: architecture/adr/ADR-025-caller-identity-for-tools.md
 [ADR-026]: architecture/adr/ADR-026-no-guardrail-grounding-check.md
+[ADR-027]: architecture/adr/ADR-027-hybrid-search-and-reranking.md
