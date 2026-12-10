@@ -1,0 +1,77 @@
+# ADR-027: Hybrid Search and Reranking
+
+**Date:** 10-12-2026  
+**Status:** Proposed  
+**Deciders:** Platform Engineering  
+**Requirement:** FR-49 in the [requirements](../../requirements.md)
+
+---
+
+## Context
+
+Retrieval finds passages by meaning only. `inbound-rag` embeds the question and asks the use case's backend for the nearest vectors. Every caller goes through it: `simple-rag`, each `pipeline` step, the document search tool of the `strands` and `managed-agent` runtimes, and the nightly evaluation.
+
+This has two weaknesses:
+
+- **Exact terms get missed.** A question about a product code, a policy number or a person's name can miss the passage that holds it, because vectors capture meaning, not spelling.
+- **The nearest vectors aren't always the most useful passages.** The model gets the top few by vector distance, in that order.
+
+Keyword (BM25) search fixes the first, and a reranking model fixes the second. But the three backends can't do the same things:
+
+| Backend | Keyword search | Notes |
+|---|---|---|
+| Bedrock Knowledge Bases | Only on an OpenSearch Serverless store with a filterable text field | The Knowledge Base the Foundation stack creates stores its vectors in S3 Vectors ([ADR-019](ADR-019-bedrock-knowledge-bases-backend.md)), so it can only search by meaning |
+| OpenSearch Serverless | Yes | Each index already maps the chunk's `text` as a text field, so existing indexes can be searched by keyword |
+| S3 Vectors (the default) | No | It's a vector store only |
+
+Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5. **Neither is offered in eu-west-1 or eu-west-2.** In Europe, both are offered only in eu-central-1 (Frankfurt). Cohere Rerank 3.5 costs $2.00 per 1,000 queries, and one query can hold up to 100 passages.
+
+---
+
+## Decision
+
+**Every backend gets reranking. Only OpenSearch Serverless gets keyword search. Both are done in `inbound-rag`, so every runtime gets them without changes.**
+
+1. **Reranking is a deployment setting: a rerank model and the Region to call it in.** With no model set, nothing is reranked. The Region can differ from the deployment's. A European deployment calls eu-central-1, so passages stay in EU Regions, as the default models' do ([ADR-017](ADR-017-eu-inference-profiles.md)). IAM grants the rerank call on that one model in that Region.
+2. **A use case can turn reranking off** with a registry setting, for example when its documents are short answers that vector search already ranks well.
+3. **Reranking works the same on every backend.** `inbound-rag` asks the backend for more passages than the use case's `topK` (no more than 100, so each rerank is billed as one query). It reranks them against the question and keeps the best `topK`. Each passage's `score` becomes its rerank score. The Knowledge Base's own reranking option isn't used, so every backend behaves the same and the Region can be chosen.
+4. **If the rerank call fails, the passages keep their search order.** The question is still answered, the failure is logged, and a metric counts it.
+5. **On OpenSearch Serverless, a keyword search runs alongside the vector search.** `inbound-rag` runs a `match` query on `text` beside the kNN query, with the same embedding model filter, and merges the two lists with reciprocal rank fusion in code. Reranking, when on, runs on the merged list. It's always on for this backend, so there's no setting.
+6. **S3 Vectors and the Knowledge Base the platform creates search by meaning only.** The docs say so, and point use cases that depend on exact codes or names to the OpenSearch Serverless backend. Reranking over a wider set of passages still helps them, but it can't find a passage the vector search didn't return.
+
+---
+
+## Consequences
+
+### Positive
+
+- Every runtime and the nightly evaluation get better-ordered passages, from one change in one Lambda
+- Use cases on OpenSearch Serverless find exact names, codes and IDs
+- No index is rebuilt, and no new resource is created: OpenSearch indexes already have a searchable text field, and reranking is an API call
+- A failed rerank never fails a question
+
+### Negative
+
+- **The default backend gets no keyword search.** Deployments on S3 Vectors, and on the Knowledge Base the platform creates, get reranking only
+- **Each question makes a call to another Region** in deployments whose own Region has no rerank model, which adds some latency
+- Reranking costs about $2.00 for every 1,000 questions with Cohere Rerank 3.5, on top of the model's tokens
+- Testing keyword search on a deployment needs an OpenSearch Serverless collection, which costs about $350 a month whether it's used or not. dev runs on S3 Vectors, so a test needs a collection for a few hours, then deleting
+- One more model to keep track of: Bedrock can retire a rerank model like any other
+
+### Not decided here
+
+- **Which rerank model is the default.** Amazon Rerank 1.0's price wasn't found, and the two models haven't been compared on the platform's own documents
+- **How many passages to rerank.** About four times `topK` is a starting point, to be checked against cost and latency on dev
+- **The setting names.** They follow the usual config and registry rules when the work is built
+- **Keyword search on a Knowledge Base passed in with `bedrockKnowledgeBaseId`.** If it stores its vectors in OpenSearch Serverless, `Retrieve` could ask for `HYBRID` search, but the platform can't tell which store a Knowledge Base uses without looking it up
+- **How much latency the cross-Region call adds.** To be measured on dev
+
+---
+
+## Alternatives considered
+
+- **OpenSearch's own hybrid query, with a search pipeline that normalises and combines the scores.** OpenSearch Serverless has supported this since August 2025. But it needs a search pipeline created and kept in step on each collection, with more permissions. Its normalisation also depends on how the two kinds of score are spread. Reciprocal rank fusion in code uses only the order of each list, so it needs neither
+- **A keyword index of the platform's own beside S3 Vectors** (for example, terms in DynamoDB). That's building and running a search engine, for a backend chosen because it's cheap and simple
+- **Making OpenSearch Serverless the default backend.** About $350 a month before any use. S3 Vectors stays the default so that a deployment costs little when idle
+- **Reranking with an LLM, such as the judge model.** It costs more per question, takes longer and is less consistent than a model built for ranking
+- **The Knowledge Base's built-in reranking for the `bedrock-kb` backend.** It would make that backend behave differently from the others, and one rerank step for every backend is less to test
