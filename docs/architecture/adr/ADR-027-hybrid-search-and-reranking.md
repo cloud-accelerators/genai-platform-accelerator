@@ -33,7 +33,7 @@ Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5.
 **Every backend gets reranking. Only OpenSearch Serverless gets keyword search. Both are done in `inbound-rag`, so every runtime gets them without changes.**
 
 1. **Reranking is a deployment setting: a rerank model and the Region to call it in.** With no model set, nothing is reranked. The Region can differ from the deployment's. A European deployment calls eu-central-1, so passages stay in EU Regions, as the default models' do ([ADR-017](ADR-017-eu-inference-profiles.md)). IAM grants `bedrock:InvokeModel` on that one model in that Region. `bedrock:Rerank` itself is granted on all resources, as AWS's examples do, with a cdk-nag acknowledgement saying why.
-2. **A use case can turn reranking off** with a registry setting, for example when its documents are short answers that vector search already ranks well.
+2. **A use case can choose its own rerank model, or turn reranking off,** with registry settings. Turning it off suits a use case whose documents are short answers that vector search already ranks well. Choosing a model follows the rules for answer models: the deployment can list the rerank models use cases may choose, and IAM grants only those; with no list, any rerank model offered in the rerank Region can be chosen. The registry refuses a model the deployment doesn't allow, and a use case whose model is later taken off the list is reranked with the deployment's model instead. Every use case uses the deployment's rerank Region.
 3. **Reranking works the same on every backend.** `inbound-rag` asks the backend for more passages than the use case's `topK` (no more than 100, so each rerank is billed as one query). It reranks them against the question and keeps the best `topK`. Each passage's `score` becomes its rerank score. The Knowledge Base's own reranking option isn't used, so every backend behaves the same and the Region can be chosen.
 4. **If the rerank call fails, the passages keep their search order.** The question is still answered, the failure is logged, and a metric counts it.
 5. **On OpenSearch Serverless, a keyword search runs alongside the vector search.** `inbound-rag` runs a `match` query on `text` beside the kNN query, with the same embedding model filter, and merges the two lists with reciprocal rank fusion in code. Reranking, when on, runs on the merged list. It's always on for this backend, so there's no setting.
@@ -58,7 +58,7 @@ Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5.
 - **Each question makes a call to another Region** in deployments whose own Region has no rerank model, which adds some latency
 - Reranking costs about $1.00 for every 1,000 questions with Amazon Rerank 1.0, or $2.00 with Cohere Rerank 3.5, on top of the model's tokens
 - Testing keyword search on a deployment needs an OpenSearch Serverless collection, which costs about $350 a month whether it's used or not. dev runs on S3 Vectors, so a test needs a collection for a few hours, then deleting
-- One more model to keep track of: Bedrock can retire a rerank model like any other
+- More models to keep track of: Bedrock can retire a rerank model like any other, and use cases can name their own. The daily model lifecycle check covers the deployment's rerank model and every use case's, in the rerank Region
 
 ### Not decided here
 
@@ -75,5 +75,7 @@ Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5.
 - **A keyword index of the platform's own beside S3 Vectors** (for example, terms in DynamoDB). That's building and running a search engine, for a backend chosen because it's cheap and simple
 - **Making OpenSearch Serverless the default backend.** About $350 a month before any use. S3 Vectors stays the default so that a deployment costs little when idle
 - **Cohere Rerank 3.5 in the example config.** It's offered in more Regions, but costs twice as much, and the two models haven't been compared on the platform's own documents. dev's test documents are too few to show a difference
+- **One rerank model for the whole deployment.** Simpler, with only two models to choose from. But use cases differ in cost and language needs, and the answer model can already be chosen per use case, so the rerank model follows the same rules
+- **A rerank Region per use case.** Both models are offered in the same Regions in Europe, so it would add a setting without a use
 - **Reranking with an LLM, such as the judge model.** It costs more per question, takes longer and is less consistent than a model built for ranking
 - **The Knowledge Base's built-in reranking for the `bedrock-kb` backend.** It would make that backend behave differently from the others, and one rerank step for every backend is less to test
