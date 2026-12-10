@@ -468,7 +468,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 | `/add-config-field` | Adds or changes a config field, with its checks, tests, example config and docs |
 | `/add-lambda` | Scaffolds a Lambda following the project's conventions, with its test file |
 | `/add-runtime` | Scaffolds a new runtime adapter (LangGraph, CrewAI) alongside the existing four |
-| `/add-use-case` | Picks the runtime and builds the registry JSON, `curl` and S3 upload commands |
+| `/add-use-case` | Asks what the use case is for, recommends a runtime and builds the registry JSON, `curl` and S3 upload commands |
 | `/debug-request` | Traces a `requestId` through logs, DynamoDB and X-Ray |
 | `/deploy` | Pre-flight checks, then the deploy commands in stack order and system tests |
 | `/explain` | Explains a file, concept or request flow |
