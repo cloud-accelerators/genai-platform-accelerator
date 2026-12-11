@@ -35,7 +35,9 @@ from utils import _b64url, _der_to_raw_signature, caller_baggage  # noqa: E402
 
 USE_CASE = "system-test-staff"
 TOOL = "staff-records___get_my_staff_number"
-OTHER_USER = "4f0c2b9e-0000-4000-8000-000000000042"
+# Shaped like a real user ID: a run of digits can be taken for a social security
+# number by the guardrail's PII check, which then blocks an answer that repeats it
+OTHER_USER = "7c1e9a4b-d2f8-4b6a-9e3c-a5f0b8d4c217"
 # Straight after a deploy the container can take a few minutes to read a new target's tool
 ATTEMPTS = 4
 WAIT_SECONDS = 60
