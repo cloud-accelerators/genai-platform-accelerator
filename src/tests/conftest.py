@@ -39,7 +39,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src" / "scripts"))
 from accelerator_config import ConfigError, is_production, load_config  # noqa: E402
 from clean_up_system_test import SYSTEM_TEST_USER, SystemTestCleanUp  # noqa: E402
-from get_test_token import get_id_token  # noqa: E402
+from get_test_token import SignedInUser, TokenRenewalError, refresh, sign_in  # noqa: E402
 from resource_names import ResourceNames, stack_name  # noqa: E402
 
 DATA = Path(__file__).parent / "data"
@@ -137,9 +137,32 @@ def deployment(request: pytest.FixtureRequest) -> Deployment:
 
 # ── Signing in ────────────────────────────────────────────────────────────────
 
+class SystemTestUser:
+    """A signed-in test user, whose ID token is renewed before it expires.
+
+    Cognito's ID tokens last an hour and a full run can take longer, so each
+    request asks for the current token rather than keeping the first one.
+    """
+
+    def __init__(self, name: str, signed_in: SignedInUser):
+        self.name, self._signed_in = name, signed_in
+
+    def id_token(self) -> str:
+        """The user's current ID token. Stops the run, with one message, if it can't be renewed."""
+        try:
+            return self._signed_in.id_token()
+        except TokenRenewalError as exc:
+            pytest.exit(f"The sign-in of {self.name} expired and couldn't be renewed, so the rest of the run "
+                        f"would fail with 401: {exc}", returncode=4)
+
+    def renew(self) -> None:
+        """Renew the ID token now, as id_token() does shortly before it expires."""
+        self._signed_in.renew()
+
+
 def _sign_in(deployment: Deployment, username: str, totp_file: str, group: str | None,
-             client_output: str = "UserPoolClientId") -> str:
-    """An ID token for a test user, created with MFA set up on first use, and in `group` if given.
+             client_output: str = "UserPoolClientId") -> SystemTestUser:
+    """A test user, signed in: created with MFA set up on first use, and in `group` if given.
 
     Signs in through the app client in the stack output `client_output`: the platform's own by default.
 
@@ -169,34 +192,64 @@ def _sign_in(deployment: Deployment, username: str, totp_file: str, group: str |
         except idp.exceptions.ResourceNotFoundException:
             pytest.exit(f"The user pool has no group {group}. The stacks create it in a pool they create; "
                         "with cognitoUserPoolId, create it in your pool first.", returncode=4)
-    return get_id_token(pool, client, username, password, str(SECRETS / totp_file), region)
+    totp = str(SECRETS / totp_file)
+    return SystemTestUser(username, SignedInUser(
+        lambda: sign_in(pool, client, username, password, totp, region),
+        lambda refresh_token: refresh(client, refresh_token, region)))
 
+
+# Each user is signed in once per run (session scope) and its token renewed as
+# needed; the *_token fixtures give each test the token as it is then
 
 @pytest.fixture(scope="session")
-def token(deployment: Deployment) -> str:
-    """An ID token for the test user, an administrator, so it can register the test use cases."""
+def test_user(deployment: Deployment) -> SystemTestUser:
+    """The test user, an administrator, so it can register the test use cases."""
     return _sign_in(deployment, TEST_USER, "system-test-totp", (deployment.config.get("adminGroups") or ["admins"])[0])
 
 
 @pytest.fixture(scope="session")
-def reviewer_token(deployment: Deployment) -> str:
-    """An ID token for the test reviewer, who decides the reviews of the test user's questions."""
+def test_reviewer(deployment: Deployment) -> SystemTestUser:
+    """The test reviewer, who decides the reviews of the test user's questions."""
     return _sign_in(deployment, TEST_REVIEWER, "system-test-reviewer-totp",
                     (deployment.config.get("reviewerGroups") or ["reviewers"])[0])
 
 
 @pytest.fixture(scope="session")
-def member_token(deployment: Deployment) -> str:
-    """An ID token for a test user in no group: an ordinary signed-in user."""
+def test_member(deployment: Deployment) -> SystemTestUser:
+    """A test user in no group: an ordinary signed-in user."""
     return _sign_in(deployment, TEST_MEMBER, "system-test-member-totp", None)
 
 
 @pytest.fixture(scope="session")
-def example_frontends_token(deployment: Deployment) -> str:
-    """An ID token issued to the ExampleFrontends stack's app client, for a user in no group."""
+def test_frontends_user(deployment: Deployment) -> SystemTestUser:
+    """A test user in no group, signed in through the ExampleFrontends stack's app client."""
     skip_without("example_frontends", deployment)
     return _sign_in(deployment, TEST_FRONTENDS_USER, "system-test-frontends-totp", None,
                     client_output="ExampleFrontendsClientId")
+
+
+@pytest.fixture
+def token(test_user: SystemTestUser) -> str:
+    """The test user's current ID token."""
+    return test_user.id_token()
+
+
+@pytest.fixture
+def reviewer_token(test_reviewer: SystemTestUser) -> str:
+    """The test reviewer's current ID token."""
+    return test_reviewer.id_token()
+
+
+@pytest.fixture
+def member_token(test_member: SystemTestUser) -> str:
+    """The current ID token of the test user in no group."""
+    return test_member.id_token()
+
+
+@pytest.fixture
+def example_frontends_token(test_frontends_user: SystemTestUser) -> str:
+    """A current ID token issued to the ExampleFrontends stack's app client, for a user in no group."""
+    return test_frontends_user.id_token()
 
 
 # ── The test user's token budget ──────────────────────────────────────────────
@@ -222,19 +275,19 @@ def user_id_of(token: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def test_user_id(token: str) -> str:
+def test_user_id(test_user: SystemTestUser) -> str:
     """The test user's ID, which its AgentCore Memory is filed under."""
-    return user_id_of(token)
+    return user_id_of(test_user.id_token())
 
 
 @pytest.fixture(scope="session")
-def token_budget(request: pytest.FixtureRequest, deployment: Deployment, token: str):
+def token_budget(request: pytest.FixtureRequest, deployment: Deployment, test_user: SystemTestUser):
     """Stop before the run if the test user is nearly out of today's tokens, and report what the run used.
 
     Budgets are per user per UTC day, counted in the cost-budgets table under
     user:<user id>:<date>; every question the tests ask counts against it.
     """
-    user_id = user_id_of(token)
+    user_id = user_id_of(test_user.id_token())
     table = deployment.session.resource("dynamodb").Table(deployment.names.table("cost-budgets"))
     key = f"user:{user_id}:{datetime.now(UTC).strftime('%Y-%m-%d')}"
 
@@ -263,10 +316,15 @@ def pytest_terminal_summary(terminalreporter, exitstatus: int, config: pytest.Co
 # ── Calling the API ───────────────────────────────────────────────────────────
 
 class Api:
-    """The deployment's REST API, signed in as the test user."""
+    """The deployment's REST API, signed in as a test user, whose current token each request sends."""
 
-    def __init__(self, url: str, token: str | None):
-        self.url, self.token = url.rstrip("/"), token
+    def __init__(self, url: str, user: SystemTestUser | None):
+        self.url, self.user = url.rstrip("/"), user
+
+    @property
+    def token(self) -> str | None:
+        """The signed-in user's current ID token."""
+        return self.user.id_token() if self.user else None
 
     def call(self, method: str, path: str, body: dict | None = None, token: str | None = "default",
              budget_refusal_expected: bool = False, raw_body: str | None = None,
@@ -323,20 +381,20 @@ class Api:
 
 
 @pytest.fixture(scope="session")
-def api(deployment: Deployment, token: str, token_budget: None) -> Api:
-    return Api(deployment.outputs["ApiEndpoint"], token)
+def api(deployment: Deployment, test_user: SystemTestUser, token_budget: None) -> Api:
+    return Api(deployment.outputs["ApiEndpoint"], test_user)
 
 
 @pytest.fixture(scope="session")
-def reviewer_api(deployment: Deployment, reviewer_token: str) -> Api:
+def reviewer_api(deployment: Deployment, test_reviewer: SystemTestUser) -> Api:
     """The API, signed in as the test reviewer."""
-    return Api(deployment.outputs["ApiEndpoint"], reviewer_token)
+    return Api(deployment.outputs["ApiEndpoint"], test_reviewer)
 
 
 @pytest.fixture(scope="session")
-def member_api(deployment: Deployment, member_token: str) -> Api:
+def member_api(deployment: Deployment, test_member: SystemTestUser) -> Api:
     """The API, signed in as the test member, who is in no group."""
-    return Api(deployment.outputs["ApiEndpoint"], member_token)
+    return Api(deployment.outputs["ApiEndpoint"], test_member)
 
 
 # ── Test use cases and documents ──────────────────────────────────────────────
