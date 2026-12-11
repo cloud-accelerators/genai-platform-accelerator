@@ -222,5 +222,6 @@ def test_managed_agent_tool_gets_the_signed_in_user(api, managed_agent_use_cases
     assert result["status"] == "COMPLETED", result
     assert staff_number(test_user_id) in result["answer"], (
         f"the answer doesn't have the test user's staff number; check that the harness passed the baggage on "
-        f"(example-gateway-tool log: caller_assertion_missing): {result['answer']}")
+        f"(example-gateway-tool log: caller_assertion_missing), or, if the guardrail blocked it, which policy did "
+        f"(agent-dispatcher log: managed_agent_guardrail_intervened policies=): {result['answer']}")
     assert staff_number(OTHER_USER) not in result["answer"], result["answer"]
