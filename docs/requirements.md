@@ -363,10 +363,11 @@ This document sets what's needed and how important it is, not the order the work
 - [x] A document too short to split is kept whole
 - [x] Chunks split at sentence boundaries by default, or by the use case's strategy
 - [x] An upload through the admin console or API records who uploaded it
+- [ ] Scanned pages are read on the Knowledge Base the platform creates, by a foundation model as its parser
 - [ ] **(Low)** Image files (`.png`, `.jpg`) are indexed, read with Textract like scanned pages
 - [ ] **(Low)** An upload through the console or API resumes after a dropped connection (files are at most 50 MB)
 
-**Why:** Knowledge goes stale unless updating it is as easy as copying a file; sentence-boundary chunks keep meaning together, which improves retrieval ([ADR-003]). Knowledge Base use cases are parsed by Bedrock instead.
+**Why:** Knowledge goes stale unless updating it is as easy as copying a file; sentence-boundary chunks keep meaning together, which improves retrieval ([ADR-003]). Knowledge Base use cases are parsed by Bedrock instead, whose default parser reads only a document's text, so a scanned page is lost unless a foundation model parses it.
 
 ### FR-10 Stale chunk clean-up
 
@@ -1195,8 +1196,9 @@ This document sets what's needed and how important it is, not the order the work
 **Acceptance criteria:**
 
 - [ ] An optional upstream Lambda using Bedrock Data Automation
+- [ ] The Knowledge Base the platform creates can use Bedrock Data Automation as its parser, once Bedrock offers it outside preview in the deployment's Region
 
-**Why:** Text extraction loses tables and images, so their content can't be retrieved. Not needed for Knowledge Base use cases.
+**Why:** Text extraction loses tables and images, so their content can't be retrieved. A Knowledge Base's default parser loses them too. Bedrock Data Automation can parse a Knowledge Base's documents, but only in US West (Oregon) and in preview, so until then a foundation model is the Knowledge Base's parser.
 
 ### FR-70 Claim-level provenance
 
