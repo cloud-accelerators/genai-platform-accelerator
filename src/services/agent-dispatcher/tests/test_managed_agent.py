@@ -616,3 +616,50 @@ def test_a_run_that_reaches_its_limit_reports_its_tokens_once(ma, monkeypatch):
     monkeypatch.setenv("MANAGED_AGENT_MAX_ITERATIONS", "2")
     _use(ma, monkeypatch, [tool_stream(), tool_stream()])
     assert _tokens(ma.run(_event(fallbackModel=None))) == (40, 6)
+
+
+# ── Which policy fired ────────────────────────────────────────────────────────
+
+def test_fired_policies_names_each_finding_that_acted(ma):
+    assessments = [{
+        "topicPolicy": {"topics": [{"name": "denied-topic-0", "type": "DENY", "action": "BLOCKED"}]},
+        "contentPolicy": {"filters": [{"type": "MISCONDUCT", "confidence": "HIGH", "action": "BLOCKED"},
+                                      {"type": "HATE", "confidence": "NONE", "action": "NONE"}]},
+        "wordPolicy": {"customWords": [{"match": "secret", "action": "BLOCKED"}],
+                       "managedWordLists": [{"match": "rude", "type": "PROFANITY", "action": "BLOCKED"}]},
+        "sensitiveInformationPolicy": {
+            "piiEntities": [{"type": "EMAIL", "match": "sam@example.com", "action": "ANONYMIZED"},
+                            {"type": "NAME", "match": "Sam", "action": "NONE", "detected": False}],
+            "regexes": [{"name": "staff-id", "match": "S-1", "action": "BLOCKED"}]},
+        "contextualGroundingPolicy": {"filters": [{"type": "GROUNDING", "action": "BLOCKED"}]},
+    }]
+    assert ma.fired_policies(assessments) == ("topic:denied-topic-0=BLOCKED,content:MISCONDUCT=BLOCKED,"
+                                     "word:PROFANITY=BLOCKED,word:custom=BLOCKED,pii:EMAIL=ANONYMIZED,"
+                                     "regex:staff-id=BLOCKED,grounding:GROUNDING=BLOCKED")
+
+
+@pytest.mark.parametrize("assessments", [[{}], [], None])
+def test_fired_policies_says_unknown_when_nothing_is_named(ma, assessments):
+    assert ma.fired_policies(assessments) == "unknown"
+
+
+def _warnings(ma, monkeypatch):
+    lines = []
+    monkeypatch.setattr(ma.logger, "warning", lambda msg, *args, **kw: lines.append(msg % args))
+    return lines
+
+
+def test_a_blocked_answer_logs_the_policy_and_never_the_text(ma, monkeypatch):
+    _use(ma, monkeypatch, [answer_stream("Write to sam@example.com.")])
+    _guardrail(ma, monkeypatch, ALLOWED, _masked("Write to {EMAIL}."))
+    lines = _warnings(ma, monkeypatch)
+    ma.run(_event(guardrailId="gr-1"))
+    assert lines == ["managed_agent_guardrail_intervened source=OUTPUT policies=pii:EMAIL=ANONYMIZED"]
+
+
+def test_a_refused_question_logs_the_policy(ma, monkeypatch):
+    _use(ma, monkeypatch, [])
+    _guardrail(ma, monkeypatch, _blocked())
+    lines = _warnings(ma, monkeypatch)
+    ma.run(_event(guardrailId="gr-1"))
+    assert lines == ["managed_agent_guardrail_intervened source=INPUT policies=content:PROMPT_ATTACK=BLOCKED"]

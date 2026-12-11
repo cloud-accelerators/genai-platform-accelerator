@@ -32,7 +32,7 @@ aws logs filter-log-events \
   | jq '.events[].message | fromjson | select(.level == "WARNING")'
 ```
 
-A `guardrail_intervened` entry means that the guardrail stepped in, and gives the use case. It doesn't say which policy, or why. The guardrail doesn't check answers against their sources, so a lack of support can't be the cause. If an answer went to human review for that, it was the LLM judge ([HITL Queue Management](hitl-queue-management.md)).
+A `guardrail_intervened` entry means that the guardrail stepped in, and gives the use case. It doesn't say which policy, or why; a managed agent's entry does ([below](#a-harmless-follow-up-is-blocked)). The guardrail doesn't check answers against their sources, so a lack of support can't be the cause. If an answer went to human review for that, it was the LLM judge ([HITL Queue Management](hitl-queue-management.md)).
 
 To see the specific action taken, check the Bedrock Guardrails CloudWatch metrics in the AWS console under **Amazon Bedrock → Guardrails → {your guardrail} → Metrics**.
 
@@ -134,7 +134,7 @@ Redeploy the security stack after any guardrail config change.
 
 A short reply such as "Yes, please" is blocked, but the same text is allowed on its own. The guardrail may be checking the assistant's earlier replies as if the user had written them: Bedrock checks every message in a call unless some are marked with `guardContent`.
 
-- **`simple-rag`, the shared Strands container and managed agents** check only the user's messages as input. A managed agent's blocks are in the `<appName>-agent-dispatcher` logs as `managed_agent_guardrail_intervened`, with `source=INPUT` or `source=OUTPUT`. `managed_agent_guardrail_failed` means a check couldn't be made, so the request failed.
+- **`simple-rag`, the shared Strands container and managed agents** check only the user's messages as input. A managed agent's blocks are in the `<appName>-agent-dispatcher` logs as `managed_agent_guardrail_intervened`, with `source=INPUT` or `source=OUTPUT` and `policies=`, which names each policy that acted and what it did, such as `content:MISCONDUCT=BLOCKED`, `topic:denied-topic-0=BLOCKED` or `pii:EMAIL=ANONYMIZED`, never the text it matched. `managed_agent_guardrail_failed` means a check couldn't be made, so the request failed.
 - **An agent Lambda of your own** must mark the user's messages itself: see the handler contract in [Building use cases](../guides/building-use-cases.md).
 
 Don't mark only the newest message. Personal details in earlier ones would reach the model unhidden, and an attack in one wouldn't be caught.
