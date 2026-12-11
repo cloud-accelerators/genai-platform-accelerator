@@ -53,3 +53,45 @@ def test_get_vector_store_refuses_bedrock_kb():
 def test_a_knowledge_base_result_is_named_by_its_key(location, source):
     from utils import kb_result_source
     assert kb_result_source({"location": location}) == source
+
+
+@pytest.fixture
+def data_source(monkeypatch):
+    """kb_data_source_id with its parameter set, a fresh cache and SSM mocked."""
+    from unittest.mock import MagicMock
+
+    import utils
+    monkeypatch.setenv("BEDROCK_KB_DATA_SOURCE_PARAMETER", "/accelerator-knowledge-base-data-source")
+    monkeypatch.setattr(utils, "_kb_data_source_cache", {"at": 0.0, "value": ""})
+    ssm = MagicMock()
+    ssm.get_parameter.return_value = {"Parameter": {"Value": "DS1"}}
+    monkeypatch.setattr(utils, "get_ssm_client", lambda: ssm)
+    return utils, ssm
+
+
+def test_the_data_source_is_read_from_its_parameter_once(data_source):
+    utils, ssm = data_source
+    assert utils.kb_data_source_id() == "DS1"
+    assert utils.kb_data_source_id() == "DS1"
+    ssm.get_parameter.assert_called_once_with(Name="/accelerator-knowledge-base-data-source")
+
+
+def test_a_refresh_reads_a_replaced_data_source(data_source):
+    utils, ssm = data_source
+    utils.kb_data_source_id()
+    ssm.get_parameter.return_value = {"Parameter": {"Value": "DS2"}}
+    assert utils.kb_data_source_id(refresh=True) == "DS2"
+
+
+def test_an_unreadable_parameter_keeps_the_last_value(data_source):
+    utils, ssm = data_source
+    utils.kb_data_source_id()
+    ssm.get_parameter.side_effect = RuntimeError("throttled")
+    assert utils.kb_data_source_id(refresh=True) == "DS1"
+
+
+def test_no_parameter_means_no_data_source(data_source, monkeypatch):
+    utils, ssm = data_source
+    monkeypatch.delenv("BEDROCK_KB_DATA_SOURCE_PARAMETER")
+    assert utils.kb_data_source_id() == ""
+    ssm.get_parameter.assert_not_called()

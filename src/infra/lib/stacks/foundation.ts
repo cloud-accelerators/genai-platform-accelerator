@@ -9,13 +9,17 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as bedrock from "aws-cdk-lib/aws-bedrock";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as ssm from "aws-cdk-lib/aws-ssm";
+import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
 import { AcceleratorConfig, EMBEDDING_DIMENSIONS, serviceNetwork } from "../config";
+import { bedrockModelResources } from "../bedrock-iam";
+import { knowledgeBaseDataSourceName, knowledgeBaseDataSourceParameterName } from "../knowledge-base-data-source";
 import { partitionOf } from "../partition";
 import { ResourceNames, resourceNames } from "../names";
 import { MEMORY_EXPIRY_DAYS, PREFERENCES, USE_CASE_KEY, memoryNamespace } from "../agentcore-memory";
 import { cdkHelperLogGroup } from "../log-groups";
-import { hasPromptRouters, PromptRouters } from "../prompt-routers";
+import { hasPromptRouters, modelArn, PromptRouters } from "../prompt-routers";
 import { acknowledge } from "../nag";
 
 /**
@@ -65,7 +69,9 @@ export interface FoundationOutputs {
   // Bedrock Knowledge Base (set for bedrock-kb or enableBedrockKnowledgeBase):
   // the one this stack created, or the existing one named in config
   bedrockKnowledgeBaseId?: string;
-  bedrockKnowledgeBaseDataSourceId?: string;
+  // The SSM parameter holding its data source's ID, which Lambdas read at runtime:
+  // the ID changes when the parser does, so it's never exported
+  bedrockKnowledgeBaseDataSourceParameter?: string;
 }
 
 
@@ -449,9 +455,18 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         "the data source that points at the knowledge bucket");
     }
     if (createKnowledgeBase) {
-      const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config.embeddingModelId, names);
+      const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config, names);
       bedrockKnowledgeBaseId           = kb.knowledgeBaseId;
       bedrockKnowledgeBaseDataSourceId = kb.dataSourceId;
+    }
+    let bedrockKnowledgeBaseDataSourceParameter: string | undefined;
+    if (bedrockKnowledgeBaseDataSourceId) {
+      bedrockKnowledgeBaseDataSourceParameter = knowledgeBaseDataSourceParameterName(names);
+      new ssm.StringParameter(this, "KnowledgeBaseDataSourceParameter", {
+        parameterName: bedrockKnowledgeBaseDataSourceParameter,
+        description: "The ID of the Knowledge Base's data source on the knowledge bucket, which ingestion syncs",
+        stringValue: bedrockKnowledgeBaseDataSourceId,
+      });
     }
 
     // ── Prompt routers (ADR-016) ─────────────────────────────────────────────
@@ -486,7 +501,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       s3VectorBucketName,
       s3VectorBucketArn,
       bedrockKnowledgeBaseId,
-      bedrockKnowledgeBaseDataSourceId,
+      bedrockKnowledgeBaseDataSourceParameter,
     };
 
     // CloudFormation exports
@@ -497,11 +512,13 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
   /**
    * The accelerator's Knowledge Base: an S3 Vectors index, a service role, the
-   * Knowledge Base and an S3 data source on the knowledge bucket's documents/ prefix.
+   * Knowledge Base and an S3 data source on the knowledge bucket's documents/ prefix,
+   * parsed by `knowledgeBaseParsingModelId` when it's set.
    */
   private createKnowledgeBase(knowledgeBucket: s3.IBucket, vectorBucketArn: string,
-                              embeddingModelId: string,
+                              config: AcceleratorConfig,
                               names: ResourceNames): { knowledgeBaseId: string; dataSourceId: string } {
+    const { embeddingModelId, knowledgeBaseParsingModelId: parsingModelId } = config;
     const dimension = EMBEDDING_DIMENSIONS[embeddingModelId];
     if (!dimension) {
       throw new Error(`No vector size known for embeddingModelId "${embeddingModelId}". ` +
@@ -543,7 +560,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     knowledgeBucket.grantRead(role, "documents/*");
     role.addToPolicy(new iam.PolicyStatement({
       actions:   ["bedrock:InvokeModel"],
-      resources: [embeddingModelArn],
+      // The parsing model, through its inference profile, as the other roles call models
+      resources: parsingModelId
+        ? bedrockModelResources(this, { allowedModelIds: [parsingModelId], embeddingModelId })
+        : [embeddingModelArn],
     }));
     role.addToPolicy(new iam.PolicyStatement({
       actions: [
@@ -571,9 +591,10 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     kb.node.addDependency(role);
 
     // Bedrock's default chunking. Review and feedback files live outside documents/.
+    // A parsing model replaces the data source when it changes (see knowledgeBaseDataSourceName).
     const dataSource = new bedrock.CfnDataSource(this, "KnowledgeBaseDataSource", {
       knowledgeBaseId: kb.attrKnowledgeBaseId,
-      name: "accelerator-knowledge",
+      name: knowledgeBaseDataSourceName(parsingModelId),
       dataSourceConfiguration: {
         type: "S3",
         s3Configuration: {
@@ -581,10 +602,40 @@ export class AcceleratorFoundationStack extends cdk.Stack {
           inclusionPrefixes: ["documents/"],
         },
       },
-      // Deleting the stack deletes the index and its vectors anyway; RETAIN stops
-      // the data source's deletion depending on them still being there.
-      dataDeletionPolicy: "RETAIN",
+      ...(parsingModelId && {
+        vectorIngestionConfiguration: {
+          parsingConfiguration: {
+            parsingStrategy: "BEDROCK_FOUNDATION_MODEL",
+            bedrockFoundationModelConfiguration: {
+              modelArn: modelArn(this, parsingModelId),
+              parsingModality: "MULTIMODAL",
+            },
+          },
+        },
+      }),
+      // A replaced data source takes its passages with it, so documents aren't
+      // found twice, or after they're deleted through the new one. On a stack
+      // delete it goes before the index it removes them from.
+      dataDeletionPolicy: "DELETE",
     });
+    // Syncs each new data source, so a replaced one reads every document again
+    // straight away rather than at the next upload
+    const sync = new cr.AwsCustomResource(this, "KnowledgeBaseDataSourceSync", {
+      // Also run on create. A new data source changes the parameters, so it runs again
+      onUpdate: {
+        service: "bedrock-agent",
+        action: "StartIngestionJob",
+        parameters: { knowledgeBaseId: kb.attrKnowledgeBaseId, dataSourceId: dataSource.attrDataSourceId },
+        physicalResourceId: cr.PhysicalResourceId.of(dataSource.attrDataSourceId),
+      },
+      policy: cr.AwsCustomResourcePolicy.fromStatements([new iam.PolicyStatement({
+        actions: ["bedrock:StartIngestionJob"],
+        resources: [kb.attrKnowledgeBaseArn],
+      })]),
+      installLatestAwsSdk: false,
+      logGroup: cdkHelperLogGroup(this),
+    });
+    sync.node.addDependency(dataSource);
 
     new cdk.CfnOutput(this, "KnowledgeBaseId", { value: kb.attrKnowledgeBaseId });
     return { knowledgeBaseId: kb.attrKnowledgeBaseId, dataSourceId: dataSource.attrDataSourceId };

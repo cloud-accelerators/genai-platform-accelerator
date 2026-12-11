@@ -11,7 +11,7 @@ Ask which of these it is, and follow its section:
 
 | Change | When | Section |
 |---|---|---|
-| A default model | `bedrockModelId`, `fallbackModelId`, `judgeModelId` or `judgeFallbackModelId` is going, or a newer model should replace it | [Change a default model](#change-a-default-model) |
+| A default model | `bedrockModelId`, `fallbackModelId`, `judgeModelId`, `judgeFallbackModelId` or `knowledgeBaseParsingModelId` is going, or a newer model should replace it | [Change a default model](#change-a-default-model) |
 | A prompt router's model | A router's `fallbackModelId` is going, or one of its pair is retiring | [A prompt router's models](#a-prompt-routers-models) |
 | Add an allowed model | Use cases need a model that isn't on `allowedModelIds` | [Add an allowed model](#add-an-allowed-model) |
 | Remove an allowed model | A model no default uses should no longer be chosen, or is retiring | [Remove an allowed model](#remove-an-allowed-model) |
@@ -94,7 +94,7 @@ Work through the list in order and say which items don't apply, rather than skip
 
 ### Deploying and after
 
-A model setting reaches a deployment only when its stacks deploy: Knowledge, Orchestration, Observability and UseCases read the models and grant them in IAM, and Orchestration also writes them to AppConfig. A changed `promptRouters` fallback needs Foundation first. Hand the user the `/deploy` skill for the order and commands, and say that a change to `allowedModelIds` changes the Lambdas' IAM policies, so `cdk diff` shows IAM changes to review.
+A model setting reaches a deployment only when its stacks deploy: Knowledge, Orchestration, Observability and UseCases read the models and grant them in IAM, and Orchestration also writes them to AppConfig. A changed `promptRouters` fallback needs Foundation first. So does a changed `knowledgeBaseParsingModelId`, which only Foundation and Observability read: it replaces the Knowledge Base's data source, which reads every document again with the new model at its price per page ([running costs](../../../docs/running-costs.md#knowledge-base-parsing)), so say so before the deploy. Hand the user the `/deploy` skill for the order and commands, and say that a change to `allowedModelIds` changes the Lambdas' IAM policies, so `cdk diff` shows IAM changes to review.
 
 After the deploy:
 

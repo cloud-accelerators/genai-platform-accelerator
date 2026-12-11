@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -177,6 +177,41 @@ describe('checkAllowedModels', () => {
   it.each([[[]], [['main', '']], ['main']])('refuses %p', (allowed) => {
     expect(() => checkAllowedModels({ ...models, allowedModelIds: allowed as unknown as string[] }))
       .toThrow(/non-empty list/);
+  });
+});
+
+describe('checkKnowledgeBaseParsing', () => {
+  const kb = { vectorStoreBackend: 'bedrock-kb' as const };
+  const model = 'eu.anthropic.claude-haiku-4-5-20251001-v1:0';
+
+  it("keeps Bedrock's default parser when unset", () => {
+    expect(() => checkKnowledgeBaseParsing(kb)).not.toThrow();
+  });
+
+  it('accepts a model for the Knowledge Base the stack creates, on either switch', () => {
+    expect(() => checkKnowledgeBaseParsing({ ...kb, knowledgeBaseParsingModelId: model })).not.toThrow();
+    expect(() => checkKnowledgeBaseParsing({ vectorStoreBackend: 's3vectors', enableBedrockKnowledgeBase: true,
+      knowledgeBaseParsingModelId: model, allowedModelIds: [model] })).not.toThrow();
+  });
+
+  it.each(['', '  ', 'prompt-router:saver'])('refuses %p', (id) => {
+    expect(() => checkKnowledgeBaseParsing({ ...kb, knowledgeBaseParsingModelId: id }))
+      .toThrow(/must be a model or inference profile ID/);
+  });
+
+  it('refuses it with a Knowledge Base of your own', () => {
+    expect(() => checkKnowledgeBaseParsing({ ...kb, bedrockKnowledgeBaseId: 'KB1', knowledgeBaseParsingModelId: model }))
+      .toThrow(/set the parser on your Knowledge Base's data source/);
+  });
+
+  it('refuses it without a Knowledge Base', () => {
+    expect(() => checkKnowledgeBaseParsing({ vectorStoreBackend: 's3vectors', knowledgeBaseParsingModelId: model }))
+      .toThrow(/needs a Knowledge Base/);
+  });
+
+  it('refuses a model the allowed list leaves out', () => {
+    expect(() => checkKnowledgeBaseParsing({ ...kb, knowledgeBaseParsingModelId: model, allowedModelIds: ['other'] }))
+      .toThrow(/allowedModelIds must include knowledgeBaseParsingModelId/);
   });
 });
 

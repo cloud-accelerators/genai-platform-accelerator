@@ -151,7 +151,7 @@ def test_a_use_case_being_deleted_doesnt_keep_the_old_index(aws):
 
 def test_moving_out_of_the_knowledge_base_removes_its_labels_and_saved_answers(aws, monkeypatch):
     monkeypatch.setenv("BEDROCK_KB_ID", "kb-1")
-    monkeypatch.setenv("BEDROCK_KB_DATA_SOURCE_ID", "ds-1")
+    monkeypatch.setattr("handler.kb_data_source_id", lambda: "ds-1")
     _register(aws, {"useCaseId": "legal"})
     _upload(aws, "documents/legal/a.pdf", "documents/legal/a.pdf.metadata.json",
             "documents/legal/corrections/correction-r1.txt")

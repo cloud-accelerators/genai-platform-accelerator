@@ -17,6 +17,7 @@ A failed model call surfaces as a 500 error to the user with no helpful explanat
 | `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Answers when `bedrockModelId` is throttled or keeps failing |
 | `judgeFallbackModelId` | `bedrockModelId` | Judges when `judgeModelId` is throttled or keeps failing |
 | `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | LLM-as-Judge |
+| `knowledgeBaseParsingModelId` | — (Bedrock's default parser) | Parses documents for the Knowledge Base the Foundation stack creates, scanned pages included |
 
 The defaults are set in `src/infra/config/env.example.json`. Your deployed values are in `src/infra/config/env.<env>.json`.
 
@@ -84,7 +85,7 @@ The legacy period is usually at least 6 months, so there is time to act, and the
 
 ### Retirement alerts
 
-The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId` and `embeddingModelId`; any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; any `modelId` or `fallbackModelId` a use case sets in the registry; and each router in `promptRouters`. It follows each inference profile or prompt router to the models behind it (for a router, both its models and its default, each through its inference profile) and checks each one in every Region it runs in.
+The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId`, `embeddingModelId` and `knowledgeBaseParsingModelId`; any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; any `modelId` or `fallbackModelId` a use case sets in the registry; and each router in `promptRouters`. It follows each inference profile or prompt router to the models behind it (for a router, both its models and its default, each through its inference profile) and checks each one in every Region it runs in.
 
 A model counts as a problem when Bedrock has marked it Legacy or given it an end-of-life date, or when Bedrock can't find its ID. Custom, imported and provisioned models are skipped: Bedrock doesn't retire them on a schedule. Problems reach the alert topic, so the `alarmEmailAddress` subscription:
 

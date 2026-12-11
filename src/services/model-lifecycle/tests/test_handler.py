@@ -104,6 +104,13 @@ def test_checks_each_configured_model_once_with_every_setting_that_uses_it(run):
     assert len(used) == 3
 
 
+def test_includes_the_knowledge_bases_parsing_model_when_set(run, monkeypatch):
+    monkeypatch.setenv("KNOWLEDGE_BASE_PARSING_MODEL_ID", "eu.amazon.nova-lite-v1:0")
+    result, _ = run()
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used["eu.amazon.nova-lite-v1:0"] == ["knowledgeBaseParsingModelId"]
+
+
 def test_includes_models_use_cases_override_with(run):
     result, _ = run(use_cases=[{"useCaseId": "legal", "modelId": "anthropic.claude-3-sonnet-20240229-v1:0"}])
     used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}

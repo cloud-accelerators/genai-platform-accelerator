@@ -174,6 +174,7 @@ For a use case on the Knowledge Base, the ingestion record goes `PROCESSING` →
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `COMPLETE`, but what's on a scanned page is never found | The Knowledge Base uses Bedrock's default parser, which reads only text | Set `knowledgeBaseParsingModelId` and deploy Foundation ([configuration](../configuration.md#vector-store-retrieval-backend)); for a Knowledge Base of your own, choose a foundation model as its data source's parser |
 | `COMPLETE` but the document is never returned | Its `.metadata.json` is missing or has a different `indexName`, so retrieval's filter excludes it | Check the metadata file, below; upload the document again under `documents/<useCaseId>/` |
 | `FAILED` with `Knowledge Base sync … FAILED` | Bedrock couldn't sync, for example the Knowledge Base role can't read the bucket | Check the job's `failureReasons`, below |
 | Stays `SYNCING` | The sync outlasted the Lambda (about 9 minutes) | Check the job, below. When it completes, the document is searchable even though the record still says `SYNCING` |
@@ -186,8 +187,7 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 JOB_ID=N4YLRJDMBN
 KB_ID=$(aws cloudformation describe-stacks --stack-name ${STACK}Foundation-${ENV} \
           --query "Stacks[0].Outputs[?OutputKey=='KnowledgeBaseId'].OutputValue" --output text)
-DS_ID=$(aws bedrock-agent list-data-sources --knowledge-base-id ${KB_ID} \
-          --query "dataSourceSummaries[0].dataSourceId" --output text)
+DS_ID=$(aws ssm get-parameter --name /${APP}-knowledge-base-data-source --query Parameter.Value --output text)
 aws bedrock-agent get-ingestion-job --knowledge-base-id ${KB_ID} --data-source-id ${DS_ID} --ingestion-job-id ${JOB_ID} \
   --query "ingestionJob.[status, statistics, failureReasons]"
 ```

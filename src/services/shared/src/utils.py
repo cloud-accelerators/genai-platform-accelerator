@@ -2028,6 +2028,35 @@ def readable_file_types(backend: str) -> tuple[str, ...]:
     return BEDROCK_KB_FILE_TYPES if backend == "bedrock-kb" else INGESTED_FILE_TYPES
 
 
+# The Knowledge Base's data source changes only on a deploy, so each warm Lambda reads it at most this often
+_KB_DATA_SOURCE_SECONDS = 300
+_kb_data_source_cache: dict = {"at": 0.0, "value": ""}
+
+
+def kb_data_source_id(refresh: bool = False) -> str:
+    """The ID of the Knowledge Base's data source on the knowledge bucket, or "" without one.
+
+    Read from the SSM parameter BEDROCK_KB_DATA_SOURCE_PARAMETER names, which the
+    Foundation stack writes, rather than passed in at deploy time: changing the
+    data source's parser replaces it, with a new ID. `refresh` reads it again
+    now, for a call that found the data source gone. If the parameter can't be
+    read, the last value read is kept.
+    """
+    parameter = os.environ.get("BEDROCK_KB_DATA_SOURCE_PARAMETER")
+    if not parameter:
+        return ""
+    fresh = _time.monotonic() - _kb_data_source_cache["at"] < _KB_DATA_SOURCE_SECONDS
+    if _kb_data_source_cache["value"] and fresh and not refresh:
+        return _kb_data_source_cache["value"]
+    try:
+        value = get_ssm_client().get_parameter(Name=parameter)["Parameter"]["Value"]
+    except Exception:
+        logger.exception("kb_data_source_unreadable")
+        return _kb_data_source_cache["value"]
+    _kb_data_source_cache.update(at=_time.monotonic(), value=value)
+    return value
+
+
 def kb_result_source(result: dict) -> str:
     """Names a Bedrock Knowledge Base retrieval result's document as the other backends do.
 

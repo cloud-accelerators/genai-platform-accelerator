@@ -481,13 +481,73 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
-    it('creates nothing when config names an existing knowledge base', () => {
+    it("keeps Bedrock's default parser and the data source's name without a parsing model", () => {
+      kbTemplate.hasResourceProperties('AWS::Bedrock::DataSource', {
+        Name: 'accelerator-knowledge',
+        VectorIngestionConfiguration: Match.absent(),
+        // A replaced data source takes its passages with it
+        DataDeletionPolicy: 'DELETE',
+      });
+    });
+
+    it('syncs each new data source, so a replaced one reads every document again', () => {
+      const syncs = Object.values(kbTemplate.findResources('Custom::AWS'))
+        .map((r: any) => JSON.stringify(r.Properties.Update))
+        .filter((u) => u.includes('StartIngestionJob'));
+      expect(syncs).toHaveLength(1);
+    });
+
+    it("writes the data source's ID to an SSM parameter, never an export", () => {
+      kbTemplate.hasResourceProperties('AWS::SSM::Parameter', {
+        Name: '/accelerator-knowledge-base-data-source',
+      });
+      const outputs = JSON.stringify(kbTemplate.toJSON().Outputs ?? {});
+      expect(outputs).not.toContain('KnowledgeBaseDataSource');
+    });
+
+    describe('with a parsing model', () => {
+      const model = 'eu.anthropic.claude-haiku-4-5-20251001-v1:0';
+      let parsed: Template;
+      beforeAll(() => {
+        parsed = buildStack({ ...mockConfig, vectorStoreBackend: 'bedrock-kb', knowledgeBaseParsingModelId: model });
+      });
+
+      it('parses with the model, images included, under a name of its own', () => {
+        parsed.hasResourceProperties('AWS::Bedrock::DataSource', {
+          Name: Match.stringLikeRegexp('^accelerator-knowledge-[0-9a-f]{8}$'),
+          VectorIngestionConfiguration: {
+            ParsingConfiguration: {
+              ParsingStrategy: 'BEDROCK_FOUNDATION_MODEL',
+              BedrockFoundationModelConfiguration: {
+                ModelArn: Match.stringLikeRegexp(`inference-profile/${model}`),
+                ParsingModality: 'MULTIMODAL',
+              },
+            },
+          },
+        });
+      });
+
+      it("lets the Knowledge Base's role call the model through its profile", () => {
+        const statements = Object.values(parsed.findResources('AWS::IAM::Policy'))
+          .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+          .filter((st: any) => ([] as string[]).concat(st.Action).includes('bedrock:InvokeModel'));
+        const resources = JSON.stringify(statements.map((st: any) => st.Resource));
+        expect(resources).toContain(`inference-profile/${model}`);
+        expect(resources).toContain('foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0');
+        expect(resources).toContain(`foundation-model/${mockConfig.embeddingModelId}`);
+      });
+    });
+
+    it('creates nothing when config names an existing knowledge base, but still names its data source', () => {
       const existing = buildStack({
         ...mockConfig, vectorStoreBackend: 'bedrock-kb',
         bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123',
       });
       existing.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
       existing.resourceCountIs('AWS::S3Vectors::VectorBucket', 0);
+      existing.hasResourceProperties('AWS::SSM::Parameter', {
+        Name: '/accelerator-knowledge-base-data-source', Value: 'DS123',
+      });
     });
 
     it('rejects an embedding model whose vector size it does not know', () => {

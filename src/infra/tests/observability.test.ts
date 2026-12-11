@@ -307,8 +307,17 @@ describe('AcceleratorObservabilityStack', () => {
       expect(env.CIRCUIT_BREAKER_FN).toBe('accelerator-circuit-breaker');
       expect(env.ALLOWED_MODEL_IDS).toBe('[]');
       expect(env.EMBEDDING_MODEL_ID).toBe(mockConfig.embeddingModelId);
+      // Bedrock's default parser needs no model
+      expect(env.KNOWLEDGE_BASE_PARSING_MODEL_ID).toBe('');
       expect(env.USE_CASE_REGISTRY_TABLE).toBeDefined();
       expect(env.ALERT_TOPIC_ARN).toBeDefined();
+    });
+
+    it("checks the Knowledge Base's parsing model when it is set", () => {
+      const t = build({ vectorStoreBackend: 'bedrock-kb', knowledgeBaseParsingModelId: 'eu.amazon.nova-lite-v1:0' });
+      const fn = Object.values(t.findResources('AWS::Lambda::Function'))
+        .find((f: any) => f.Properties.Environment?.Variables?.KNOWLEDGE_BASE_PARSING_MODEL_ID !== undefined) as any;
+      expect(fn.Properties.Environment.Variables.KNOWLEDGE_BASE_PARSING_MODEL_ID).toBe('eu.amazon.nova-lite-v1:0');
     });
 
     it('uses fallbackModelId when it is set', () => {
