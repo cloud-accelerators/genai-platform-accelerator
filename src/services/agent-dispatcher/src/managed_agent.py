@@ -218,6 +218,36 @@ def _has_block(assessment) -> bool:
     return isinstance(assessment, list) and any(_has_block(v) for v in assessment)
 
 
+# Each policy's list of findings in an assessment, and the field that names a finding
+_FINDINGS = (("topicPolicy", "topics", "name", "topic"),
+             ("contentPolicy", "filters", "type", "content"),
+             ("wordPolicy", "managedWordLists", "type", "word"),
+             ("wordPolicy", "customWords", None, "word:custom"),
+             ("sensitiveInformationPolicy", "piiEntities", "type", "pii"),
+             ("sensitiveInformationPolicy", "regexes", "name", "regex"),
+             ("contextualGroundingPolicy", "filters", "type", "grounding"))
+
+
+def fired_policies(assessments: list[dict] | None) -> str:
+    """Which of a guardrail's policies acted, such as ``content:MISCONDUCT=BLOCKED``.
+
+    Names only what fired, never the text it matched, so the log holds no
+    personal details or answer text.
+    """
+    fired = []
+    for assessment in assessments or []:
+        for policy, findings, name_field, label in _FINDINGS:
+            for finding in (assessment.get(policy) or {}).get(findings) or []:
+                action = finding.get("action", "NONE")
+                if action == "NONE" or finding.get("detected") is False:
+                    continue
+                name = f"{label}:{finding.get(name_field)}" if name_field else label
+                fired.append(f"{name}={action}")
+        if assessment.get("automatedReasoningPolicy"):
+            fired.append("automated-reasoning")
+    return ",".join(dict.fromkeys(fired)) or "unknown"
+
+
 def _apply_guardrail(guardrail_id: str, source: str, texts: list[str]) -> dict:
     return _bedrock().apply_guardrail(
         guardrailIdentifier=guardrail_id, guardrailVersion="DRAFT", source=source,
@@ -242,6 +272,8 @@ def check_user_messages(guardrail_id: str, messages: list[dict]) -> tuple[list[d
     outputs = [o["text"] for o in resp["outputs"]]
     # Text that's only masked comes back one for one; anything else is a block
     if _has_block(resp["assessments"]) or len(outputs) != len(texts):
+        logger.warning("managed_agent_guardrail_intervened source=INPUT policies=%s",
+                       fired_policies(resp.get("assessments")))
         return messages, "\n".join(outputs)
     masked = iter(outputs)
     return [{"role": "user", "content": [{"text": next(masked)}]} if m["role"] == "user" else m
@@ -254,6 +286,8 @@ def check_answer(guardrail_id: str, answer: str) -> tuple[str, bool]:
     resp = _apply_guardrail(guardrail_id, "OUTPUT", [answer])
     if resp["action"] != "GUARDRAIL_INTERVENED":
         return answer, False
+    logger.warning("managed_agent_guardrail_intervened source=OUTPUT policies=%s",
+                   fired_policies(resp.get("assessments")))
     return "\n".join(o["text"] for o in resp["outputs"]), True
 
 
@@ -464,7 +498,6 @@ def run(event: dict) -> dict:
         logger.error("managed_agent_guardrail_failed source=INPUT error=%s", exc)
         return _contract(error=f"the guardrail couldn't check the question: {exc}")
     if refusal is not None:
-        logger.warning("managed_agent_guardrail_intervened source=INPUT")
         return _contract(refusal, guardrailIntervened=True)
 
     result = _run_with_failover(event, messages, settings)
@@ -476,8 +509,6 @@ def run(event: dict) -> dict:
         logger.error("managed_agent_guardrail_failed source=OUTPUT error=%s", exc)
         # The tokens were still used, so they still count towards the budgets
         return {**result, "answer": "", "error": f"the guardrail couldn't check the answer: {exc}"}
-    if intervened:
-        logger.warning("managed_agent_guardrail_intervened source=OUTPUT")
     return {**result, "answer": answer, "guardrailIntervened": intervened}
 
 
