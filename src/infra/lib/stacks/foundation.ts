@@ -606,9 +606,12 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         vectorIngestionConfiguration: {
           parsingConfiguration: {
             parsingStrategy: "BEDROCK_FOUNDATION_MODEL",
+            // The model reads each page as an image and writes out its text. No
+            // MULTIMODAL modality: that also stores the images for image search,
+            // and needs supplemental storage the Knowledge Base can't add without
+            // being replaced
             bedrockFoundationModelConfiguration: {
               modelArn: modelArn(this, parsingModelId),
-              parsingModality: "MULTIMODAL",
             },
           },
         },

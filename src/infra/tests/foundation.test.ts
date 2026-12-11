@@ -512,7 +512,7 @@ describe('AcceleratorFoundationStack', () => {
         parsed = buildStack({ ...mockConfig, vectorStoreBackend: 'bedrock-kb', knowledgeBaseParsingModelId: model });
       });
 
-      it('parses with the model, images included, under a name of its own', () => {
+      it('parses with the model under a name of its own, with no image storage the Knowledge Base lacks', () => {
         parsed.hasResourceProperties('AWS::Bedrock::DataSource', {
           Name: Match.stringLikeRegexp('^accelerator-knowledge-[0-9a-f]{8}$'),
           VectorIngestionConfiguration: {
@@ -520,7 +520,7 @@ describe('AcceleratorFoundationStack', () => {
               ParsingStrategy: 'BEDROCK_FOUNDATION_MODEL',
               BedrockFoundationModelConfiguration: {
                 ModelArn: Match.stringLikeRegexp(`inference-profile/${model}`),
-                ParsingModality: 'MULTIMODAL',
+                ParsingModality: Match.absent(),
               },
             },
           },
