@@ -23,7 +23,7 @@ Four of the six combinations work:
 | `networkMode` | With `serviceNetwork: "vpc"` | With `serviceNetwork: "public"` (default) |
 |---|---|---|
 | `private` | API reachable only from inside your VPC. Clients poll `GET /query/{requestId}` for async results. Any vector store | Refused at synth |
-| `private-alb-waf` | As `private`, plus AWS WAF and Cognito sign-in on an internal ALB. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually | Refused at synth |
+| `private-alb-waf` | API reachable only from inside your VPC, through an internal ALB that carries AWS WAF and Cognito sign-in. Clients poll `GET /query/{requestId}` for async results. Needs `albCertificateArn`. Any vector store. Users signed in at the ALB aren't yet identified individually | Refused at synth |
 | `regional-waf` (default) | API reachable from the internet behind AWS WAF; service traffic stays in your VPC. WebSocket push. Any vector store | API reachable from the internet behind AWS WAF; no VPC needed. WebSocket push. S3 Vectors or Bedrock Knowledge Bases, not OpenSearch Serverless |
 
 WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge Bases and S3 Vectors work in every combination.
@@ -34,7 +34,7 @@ WebSocket push also needs an `authMode` other than `api-key`. Bedrock Knowledge 
 
 | `networkMode` value | API Gateway type | WAF | WebSocket API | When to use |
 |---|---|---|---|---|
-| `private` | PRIVATE | None (LZ handles it) | No — clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint. WAF handled at network layer |
+| `private` | PRIVATE | None: your Landing Zone's network controls protect it | No: clients poll `GET /query/{requestId}` | Fully private: reachable only through the execute-api VPC endpoint, with no WAF of its own |
 | `private-alb-waf` | PRIVATE | On internal ALB | No — clients poll `GET /query/{requestId}` | Fully private + WAF required |
 | `regional-waf` | REGIONAL | On the REST API stage (not the WebSocket API) | Yes, signed in like the REST API (except with `authMode: "api-key"`) | Default — lowest friction, good for dev/staging. Reachable from the internet, protected by WAF and the authorizer |
 

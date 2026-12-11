@@ -17,15 +17,21 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 
 ## What each gives you
 
-| | `bedrock-kb` | `opensearch` | `s3vectors` |
+| | Bedrock Knowledge Base (`bedrock-kb`) | OpenSearch Serverless (`opensearch`) | S3 Vectors (`s3vectors`) |
 |---|---|---|---|
-| **Minimum cost** | None for the Knowledge Base the platform creates, which keeps its vectors in S3 Vectors; a parsing model adds about $0.005 a page when a document is ingested ([running costs](../running-costs.md#knowledge-base-parsing)) | About $350/month for the collection (2 OCUs), plus its VPC endpoint | None |
-| **Splitting documents into passages** | Bedrock's default chunking; the use case's `chunkStrategy` doesn't apply | The use case's `chunkStrategy`: `semantic`, `hierarchical` or `fixed` | As `opensearch` |
-| **Scanned pages** | Read when a parsing model is set (`knowledgeBaseParsingModelId`, or your own Knowledge Base's parser); Bedrock's default parser reads only text | Read with Amazon Textract | As `opensearch` |
-| **Document types** | Also Excel and older Word files; not `.htm` ([document types](building-use-cases.md#document-types)) | PDF, Word `.docx`, HTML, CSV, text and Markdown | As `opensearch` |
-| **Embedding model** | `embeddingModelId` for the Knowledge Base the platform creates; your own Knowledge Base's model otherwise | `embeddingModelId` | `embeddingModelId` |
-| **Network** | Either `serviceNetwork` | `serviceNetwork: "vpc"` only: the collection is reachable only through its VPC endpoint | Either `serviceNetwork` |
-| **A use case can choose it** | Yes, when the deployment has a Knowledge Base | Only as the deployment's store | Yes, when the deployment's store is `s3vectors`, or the platform creates a Knowledge Base |
+| **Can a single use case choose it?** | Yes (1) | No: whole deployment only | Yes (1) |
+| **Document types** | PDF, Word, Excel, HTML, CSV, text, Markdown (3) | PDF, Word, HTML, CSV, text, Markdown | PDF, Word, HTML, CSV, text, Markdown |
+| **Embedding model** | The deployment's, or your own Knowledge Base's | The deployment's | The deployment's |
+| **Minimum monthly cost** | None (2) | About $365 (2) | None: you pay for what's stored and searched |
+| **Network** | Public or VPC | VPC only | Public or VPC |
+| **Scanned pages** | Read only with a parsing model (4) | Read | Read |
+| **Splitting documents into passages** | Done by Bedrock | Chosen per use case (5) | Chosen per use case (5) |
+
+1. A use case can set its own `vectorStoreBackend` to a store the deployment has. A Knowledge Base is there when `vectorStoreBackend` is `bedrock-kb` or `enableBedrockKnowledgeBase` is `true`; S3 Vectors when `vectorStoreBackend` is `s3vectors` or the platform creates a Knowledge Base, which keeps its vectors in S3 Vectors ([letting use cases choose](#letting-use-cases-choose)).
+2. The Knowledge Base the platform creates stores its vectors in S3 Vectors, so you pay only for what's stored and searched, as with `s3vectors`. With a parsing model, each page of a PDF also costs about $0.005, once, when the document is ingested ([running costs](../running-costs.md#knowledge-base-parsing)). OpenSearch Serverless bills at least 2 OCUs (about $350 a month) plus its VPC endpoint (about $15 a month), whether it's used or not.
+3. Word means `.docx` in every store, and also the older `.doc` in a Knowledge Base; Excel (`.xlsx`, `.xls`) is read only by a Knowledge Base. HTML means `.html` and `.htm`, except that a Knowledge Base doesn't read `.htm` ([document types](building-use-cases.md#document-types)).
+4. Bedrock's default parser reads only the text layer of a document, so a scanned page is lost. Set `knowledgeBaseParsingModelId` for the Knowledge Base the platform creates, or choose a foundation-model parser on your own one. OpenSearch Serverless and S3 Vectors read scanned pages with Amazon Textract.
+5. The platform splits documents itself, by each use case's `chunkStrategy`: `semantic` (the default), `hierarchical` or `fixed`. A Knowledge Base uses Bedrock's default chunking and ignores `chunkStrategy`.
 
 In every store, each use case searches only its own documents, a reviewer's approved answers are added for later questions, and deleting a document removes its passages.
 

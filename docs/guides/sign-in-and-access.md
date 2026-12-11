@@ -11,9 +11,9 @@ How callers sign in to the API, which the deployment's `authMode` decides, and w
 | An outside partner's system with no AWS credentials | `api-key` | The simplest to hand over, but everyone using a key is one caller, with one budget and shared sessions |
 | Another AWS workload calling the API: a Lambda, an ECS service or a CI pipeline | `iam` | Requests are signed with the workload's IAM role, so there's no secret to store or rotate. Any principal allowed to invoke the API counts as signed in, including roles with broad permissions such as AdministratorAccess, so also set `userGroups` and list the allowed roles in `principalGroups` |
 | Staff or customers signing in to a web app, with no identity provider to reuse | `cognito` | The stacks create the user pool, and the example frontends work with it |
-| Staff who already sign in with Entra ID, Okta, Auth0, Ping or Keycloak, including SAML providers through their OIDC endpoint | `oidc` | Users keep one sign-in, and the IdP stays where accounts are managed |
+| Staff who already sign in with Entra ID, Okta, Auth0, Ping or Keycloak, including SAML providers through their OIDC endpoint | `oidc` | Users keep one sign-in, and the identity provider stays where accounts are managed |
 
-**SAML enterprises:** SAML is not used directly for API authentication — use `authMode=oidc` instead. Every major SAML IdP (Okta, Entra ID, Ping, Keycloak) also exposes an OIDC endpoint; the OIDC authorizer validates those tokens without any SAML assertions reaching the Accelerator.
+**SAML enterprises:** SAML is not used directly for API authentication — use `authMode=oidc` instead. Every major SAML identity provider (Okta, Entra ID, Ping, Keycloak) also exposes an OIDC endpoint; the OIDC authorizer validates those tokens without any SAML assertions reaching the Accelerator.
 
 Which caller each mode identifies, and the details that matter, such as session names in `iam` mode, are in [Who counts as one caller](../security.md#who-counts-as-one-caller). See [ADR-009](../architecture/adr/ADR-009-pluggable-auth.md) for full rationale.
 
@@ -27,12 +27,12 @@ Every route on the API uses the same sign-in method, and the `oidc` authorizer t
 
 ## What each mode supports
 
-| `authMode` value | Mechanism | WebSocket `$connect` | When to use |
+| `authMode` value | How callers sign in | WebSocket `$connect` | When to use |
 |---|---|---|---|
-| `api-key` | API Gateway usage plans + API keys | No WebSocket API: an API key identifies no individual user, so clients poll | Partner integrations, simple M2M without AWS credentials |
-| `cognito` | Cognito JWT — `CognitoUserPoolsAuthorizer` | The same Cognito ID token, in the `token` query parameter | New deployments with no existing IdP |
-| `iam` | SigV4-signed requests | SigV4-signed connection request | AWS-native M2M — other Lambdas, ECS, CI pipelines |
-| `oidc` | Lambda Authorizer validating any OIDC JWT via JWKS | The same token, in the `token` query parameter | Existing IdP: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
+| `api-key` | API Gateway API keys, with usage plans | No WebSocket API: an API key identifies no individual user, so clients poll | Partner systems calling the API with no AWS credentials |
+| `cognito` | A Cognito ID token, checked by API Gateway's Cognito authorizer | The same Cognito ID token, in the `token` query parameter | People signing in, where there's no identity provider to reuse |
+| `iam` | Requests signed with AWS credentials (SigV4) | A signed connection request | Other AWS workloads: Lambdas, ECS services, CI pipelines |
+| `oidc` | A token from your identity provider, checked by a Lambda authorizer against the provider's signing keys | The same token, in the `token` query parameter | An identity provider you already have: Okta, Entra ID, Auth0, Ping, Keycloak. **Requires Docker at deploy time.** |
 
 The Lambdas use the caller's identity for per-user token budgets, conversation sessions, session deletion and WebSocket connection ownership, and the caller's groups for [roles and access](#roles-and-access), so what a mode can identify decides what works:
 

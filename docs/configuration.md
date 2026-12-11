@@ -300,7 +300,7 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 
 | Mode | How it works | Circular dependency | Best for |
 |---|---|---|---|
-| `bedrock-kb` | Judge independently calls BKB `Retrieve` | No | High-stakes use cases (legal, compliance) where independent fact-checking matters |
+| `bedrock-kb` | The judge calls the Knowledge Base's `Retrieve` itself | No | High-stakes use cases (legal, compliance) where independent fact-checking matters |
 | `retrieved-chunks` (default) | Judge uses the chunks already fetched during generation | Yes | Most deployments; sufficient when retrieval quality is high |
 
 **Required fields when `judgeGroundingSource = "bedrock-kb"`:**
