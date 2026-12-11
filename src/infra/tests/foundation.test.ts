@@ -536,6 +536,15 @@ describe('AcceleratorFoundationStack', () => {
         expect(resources).toContain('foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0');
         expect(resources).toContain(`foundation-model/${mockConfig.embeddingModelId}`);
       });
+
+      it('lets the role look up the inference profile, which Bedrock does before parsing with it', () => {
+        const lookups = Object.values(parsed.findResources('AWS::IAM::Policy'))
+          .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+          .filter((st: any) => ([] as string[]).concat(st.Action).includes('bedrock:GetInferenceProfile'));
+        expect(lookups).toHaveLength(1);
+        expect(JSON.stringify(lookups[0].Resource)).toContain(`inference-profile/${model}`);
+        expect(JSON.stringify(lookups[0].Resource)).not.toContain('foundation-model');
+      });
     });
 
     it('creates nothing when config names an existing knowledge base, but still names its data source', () => {

@@ -565,6 +565,17 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         ? bedrockModelResources(this, { allowedModelIds: [parsingModelId], embeddingModelId })
         : [embeddingModelArn],
     }));
+    // Bedrock looks up a parsing model's inference profile with the role before it uses it
+    const parsingProfiles = parsingModelId
+      ? bedrockModelResources(this, { allowedModelIds: [parsingModelId], embeddingModelId })
+        .filter((arn) => arn.includes(":inference-profile/"))
+      : [];
+    if (parsingProfiles.length) {
+      role.addToPolicy(new iam.PolicyStatement({
+        actions:   ["bedrock:GetInferenceProfile"],
+        resources: parsingProfiles,
+      }));
+    }
     role.addToPolicy(new iam.PolicyStatement({
       actions: [
         "s3vectors:PutVectors", "s3vectors:GetVectors", "s3vectors:DeleteVectors",
