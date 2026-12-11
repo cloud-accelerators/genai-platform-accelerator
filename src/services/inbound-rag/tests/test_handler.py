@@ -103,7 +103,7 @@ def test_bedrock_kb_backend_calls_retrieve_api(monkeypatch):
         "retrievalResults": [
             {
                 "content":  {"text": "26 weeks paid leave."},
-                "location": {"s3Location": {"uri": "s3://bucket/policy.pdf"}},
+                "location": {"s3Location": {"uri": "s3://bucket/documents/hr/policy.pdf"}},
                 "score":    0.9,
             }
         ]
@@ -113,7 +113,8 @@ def test_bedrock_kb_backend_calls_retrieve_api(monkeypatch):
     result = handler.handler({"query": "parental leave", "indexName": "hr-index"}, _ctx())
     assert len(result["chunks"]) == 1
     assert result["chunks"][0]["text"] == "26 weeks paid leave."
-    assert result["sources"] == ["s3://bucket/policy.pdf"]
+    # Named by its key, as the other backends name a document, without the bucket
+    assert result["sources"] == ["documents/hr/policy.pdf"]
     # One KB serves every use case; the indexName metadata keeps them apart
     search = mock_client.retrieve.call_args.kwargs["retrievalConfiguration"]["vectorSearchConfiguration"]
     assert search["filter"] == {"equals": {"key": "indexName", "value": "hr-index"}}
@@ -172,4 +173,4 @@ def test_a_reviewed_answer_from_the_knowledge_base_is_named_as_one(monkeypatch):
     ]}
     monkeypatch.setattr(handler, "_get_bedrock_agent_runtime", lambda: mock_client)
     result = handler.handler({"query": "pets?", "indexName": "dogs", "vectorStoreBackend": "bedrock-kb"}, MagicMock())
-    assert [c["source"] for c in result["chunks"]] == ["Reviewed answer", "s3://k/documents/dogs/standard.pdf"]
+    assert [c["source"] for c in result["chunks"]] == ["Reviewed answer", "documents/dogs/standard.pdf"]

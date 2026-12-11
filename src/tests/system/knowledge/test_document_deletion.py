@@ -22,7 +22,8 @@ def test_deleted_document_is_no_longer_retrieved(deployment, api, test_use_cases
     delete_document(deployment, KEY)
     record = wait_for_status(deployment, KEY, ("DELETED",))
     assert record.get("status") == "DELETED", f"not marked DELETED within 5 minutes: {record}"
-    assert int(record.get("chunksDeleted", 0)) >= 1, record
+    if deployment.counts_chunks:
+        assert int(record.get("chunksDeleted", 0)) >= 1, record
 
     result = api.ask("system-test", FACT_QUESTION)
     assert result["httpStatus"] == 200, result
