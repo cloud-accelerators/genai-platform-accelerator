@@ -24,8 +24,8 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 | **Embedding model** | The deployment's, or your own Knowledge Base's | The deployment's | The deployment's |
 | **Minimum monthly cost** | None (2) | About $365 (2) | None: you pay for what's stored and searched |
 | **Network** | Public or VPC | VPC only | Public or VPC |
-| **Scanned pages** | Read only with a parsing model (4) | Read | Read |
 | **Splitting documents into passages** | Done by Bedrock | Chosen per use case (5) | Chosen per use case (5) |
+| **Text in scanned pages** | Found only with a parsing model (4) | Found, with Amazon Textract | Found, with Amazon Textract |
 
 1. A use case can set its own `vectorStoreBackend` to a store the deployment has. A Knowledge Base is there when `vectorStoreBackend` is `bedrock-kb` or `enableBedrockKnowledgeBase` is `true`; S3 Vectors when `vectorStoreBackend` is `s3vectors` or the platform creates a Knowledge Base, which keeps its vectors in S3 Vectors ([letting use cases choose](#letting-use-cases-choose)).
 2. The Knowledge Base the platform creates stores its vectors in S3 Vectors, so you pay only for what's stored and searched, as with `s3vectors`. With a parsing model, each page of a PDF also costs about $0.005, once, when the document is ingested ([running costs](../running-costs.md#knowledge-base-parsing)). OpenSearch Serverless bills at least 2 OCUs (about $350 a month) plus its VPC endpoint (about $15 a month), whether it's used or not.
