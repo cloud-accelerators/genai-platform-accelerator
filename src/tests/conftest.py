@@ -85,6 +85,16 @@ class Deployment:
     def service_network(self) -> str:
         return self.config.get("serviceNetwork", "public")
 
+    @property
+    def vector_store_backend(self) -> str:
+        """The deployment's backend, which the system-test use cases use."""
+        return self.config.get("vectorStoreBackend", "s3vectors")
+
+    @property
+    def counts_chunks(self) -> bool:
+        """Whether ingestion records how many chunks it indexed and deleted: not on a Knowledge Base, which chunks for itself."""
+        return self.vector_store_backend != "bedrock-kb"
+
     def stack(self, kind: str) -> str:
         return stack_name(self.config, kind, self.env)
 

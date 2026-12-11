@@ -170,7 +170,7 @@ Or upload the documents again ([Step 3](#step-3--re-trigger-ingestion)) and empt
 
 ## Bedrock Knowledge Base use cases
 
-For a use case on the Knowledge Base, the ingestion record goes `PROCESSING` → `SYNCING` (with `bkbJobId`) → `COMPLETE` or `FAILED`.
+For a use case on the Knowledge Base, the ingestion record goes `PROCESSING` → `SYNCING` (with `bkbJobId`) → `COMPLETE` or `FAILED`. It has no `chunksIndexed`, and `chunksDeleted` is 0 after a delete, because Bedrock splits the document and removes its passages itself.
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -217,7 +217,7 @@ aws dynamodb scan \
 
 | Record shows | Cause | Fix |
 |---|---|---|
-| `DELETED` with `chunksDeleted` 0 | The chunks weren't in the index the record names, for example the index was deleted, or the document was indexed before ingestion recorded `indexName` | Find the chunks by `documentId` (step 4) and delete them, or upload and delete the file again |
+| `DELETED` with `chunksDeleted` 0, for a use case not on the Knowledge Base | The chunks weren't in the index the record names, for example the index was deleted, or the document was indexed before ingestion recorded `indexName` | Find the chunks by `documentId` (step 4) and delete them, or upload and delete the file again |
 | No change, and the log shows `removal_skipped_document_exists` | The file exists again: it was uploaded again after the delete, or only an old version was deleted | Nothing; delete the current version to remove the document |
 | Stays `DELETING` | The Knowledge Base sync outlasted the Lambda | Check the job (above). When it completes, the document is gone even though the record still says `DELETING` |
 | Still `COMPLETE` | The removal event failed and is being retried, or it ended in the dead-letter queue (`IngestionDlqUrl`) | Check the Lambda logs for `removal_start` and the error after it (step 2). Once the cause is fixed, upload the file again and delete it again |

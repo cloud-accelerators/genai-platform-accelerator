@@ -63,7 +63,9 @@ def test_upload_list_ask_and_delete(deployment, api, test_use_cases):
 
     doc = _listed(api, name, ("COMPLETE", "FAILED"))
     assert doc and doc["status"] == "COMPLETE", doc
-    assert doc["chunksIndexed"] >= 1 and doc["size"] == len(FACT), doc
+    assert doc["size"] == len(FACT), doc
+    # A Knowledge Base chunks for itself, so its documents have no count
+    assert (doc["chunksIndexed"] >= 1) if deployment.counts_chunks else (doc["chunksIndexed"] is None), doc
     assert doc["uploadedBy"] == unquote(ticket["headers"]["x-amz-meta-uploaded-by"]), doc
 
     result = api.ask("system-test", FACT_QUESTION)
@@ -96,7 +98,8 @@ def test_the_listing_says_what_can_be_uploaded(api, test_use_cases):
 
 
 def test_a_file_type_the_use_case_cant_read_is_refused(api, test_use_cases):
-    status, body = api.call("POST", DOCUMENTS, {"fileName": "budget.xlsx", "size": 10})
+    # No backend reads slides (a Knowledge Base reads .xlsx, so that isn't refused everywhere)
+    status, body = api.call("POST", DOCUMENTS, {"fileName": "budget.pptx", "size": 10})
     assert status == 400, body
     assert ".pdf" in body["error"]
 

@@ -2028,6 +2028,21 @@ def readable_file_types(backend: str) -> tuple[str, ...]:
     return BEDROCK_KB_FILE_TYPES if backend == "bedrock-kb" else INGESTED_FILE_TYPES
 
 
+def kb_result_source(result: dict) -> str:
+    """Names a Bedrock Knowledge Base retrieval result's document as the other backends do.
+
+    The other backends record a document's S3 key (``documents/<useCaseId>/<file>``),
+    so a Knowledge Base's ``s3://<bucket>/<key>`` URI becomes its key: answers'
+    sources then look the same whatever the backend, and the bucket's name stays
+    out of them. A web location keeps its URL.
+    """
+    location = result.get("location", {})
+    uri = location.get("s3Location", {}).get("uri", "")
+    if uri.startswith("s3://"):
+        return uri[len("s3://"):].partition("/")[2] or uri
+    return uri or location.get("webLocation", {}).get("url", "") or "bedrock-kb"
+
+
 # S3 metadata on an object uploaded through the documents API, naming who
 # uploaded it (percent-encoded, as S3 metadata is ASCII only)
 UPLOADED_BY_META = "uploaded-by"

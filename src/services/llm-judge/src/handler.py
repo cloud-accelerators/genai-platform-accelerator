@@ -38,6 +38,7 @@ from utils import (
     DataTags,
     choose_models,
     invoke_model,
+    kb_result_source,
     logger,
     metrics,
     parse_model_json,
@@ -89,10 +90,7 @@ def retrieve_grounding_chunks(query: str, index_name: str | None = None,
     chunks = []
     for result in resp.get("retrievalResults", []):
         text   = result.get("content", {}).get("text", "")
-        loc    = result.get("location", {})
-        source = (loc.get("s3Location", {}).get("uri", "")
-                  or loc.get("webLocation", {}).get("url", "")
-                  or "bedrock-kb")
+        source = kb_result_source(result)
         chunks.append({"text": text, "source": source,
                        "score": result.get("score", 0.0)})
     logger.info("bkb_grounding_retrieved",

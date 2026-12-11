@@ -14,11 +14,12 @@ DOCUMENTS = [
 
 
 @pytest.mark.parametrize("name", DOCUMENTS)
-def test_document_is_indexed(test_documents, name):
+def test_document_is_indexed(deployment, test_documents, name):
     record = test_documents.get(name)
     assert record, f"{name} wasn't ingested within 5 minutes"
     assert record["status"] == "COMPLETE", record
-    assert int(record.get("chunksIndexed", 0)) >= 1, record
+    if deployment.counts_chunks:
+        assert int(record.get("chunksIndexed", 0)) >= 1, record
 
 
 def test_scanned_pdf_is_read_with_textract(api, test_use_cases, test_documents):
@@ -49,9 +50,10 @@ def test_csv_row_is_read_with_its_column_names(api, test_use_cases, test_documen
     assert "64" in result["answer"], result["answer"]
 
 
-def test_a_one_sentence_document_is_indexed_whole(api, test_use_cases, test_documents):
+def test_a_one_sentence_document_is_indexed_whole(deployment, api, test_use_cases, test_documents):
     # 49 characters: shorter than the chunkers keep, so the document is kept as one passage
-    assert int(test_documents["volunteering-days.pdf"]["chunksIndexed"]) == 1
+    if deployment.counts_chunks:
+        assert int(test_documents["volunteering-days.pdf"]["chunksIndexed"]) == 1
     result = api.ask("system-test", "How many volunteering days do Harbourline staff get?")
     assert result["httpStatus"] == 200, result
     assert "6" in result["answer"], result["answer"]

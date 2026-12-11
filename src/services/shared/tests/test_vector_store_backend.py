@@ -42,3 +42,14 @@ def test_get_vector_store_refuses_bedrock_kb():
     from utils import get_vector_store
     with pytest.raises(ValueError):
         get_vector_store("bedrock-kb")
+
+
+@pytest.mark.parametrize(("location", "source"), [
+    # A Knowledge Base names a document by its URI; the other backends by its key
+    ({"s3Location": {"uri": "s3://knowledge-bucket/documents/hr/leave.txt"}}, "documents/hr/leave.txt"),
+    ({"webLocation": {"url": "https://example.com/leave"}}, "https://example.com/leave"),
+    ({}, "bedrock-kb"),
+])
+def test_a_knowledge_base_result_is_named_by_its_key(location, source):
+    from utils import kb_result_source
+    assert kb_result_source({"location": location}) == source
