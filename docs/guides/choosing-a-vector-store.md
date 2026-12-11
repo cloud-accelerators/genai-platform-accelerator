@@ -17,17 +17,21 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 
 ## What each gives you
 
-Each row answers one question about the three stores:
-
-| | `bedrock-kb` (Bedrock Knowledge Base) | `opensearch` (OpenSearch Serverless) | `s3vectors` (S3 Vectors) |
+| | Bedrock Knowledge Base (`bedrock-kb`) | OpenSearch Serverless (`opensearch`) | S3 Vectors (`s3vectors`) |
 |---|---|---|---|
-| **Can one use case choose it while the deployment uses another store?** | Yes, when the deployment has a Knowledge Base: `vectorStoreBackend` is `bedrock-kb`, or `enableBedrockKnowledgeBase` is `true` | No. It can only be the store for the whole deployment | Yes, when the deployment's store is `s3vectors`, or the platform creates a Knowledge Base, whose vectors are in S3 Vectors |
-| **How are documents split into passages?** | Bedrock splits them with its default chunking. A use case's `chunkStrategy` is ignored | The platform splits them, using the use case's `chunkStrategy`: `semantic`, `hierarchical` or `fixed` | The platform splits them, using the use case's `chunkStrategy`: `semantic`, `hierarchical` or `fixed` |
-| **Is text in scanned pages and images read?** | Only with a parsing model: `knowledgeBaseParsingModelId`, or your own Knowledge Base's parser. Bedrock's default parser reads only the text layer | Yes, with Amazon Textract | Yes, with Amazon Textract |
-| **What does it cost when no one is using it?** | Nothing for the Knowledge Base the platform creates, which keeps its vectors in S3 Vectors. A parsing model adds about $0.005 a page, once, when a document is ingested ([running costs](../running-costs.md#knowledge-base-parsing)) | About $350 a month for the collection (2 OCUs), plus about $15 a month for its VPC endpoint | Nothing. You pay for what's stored and for each search |
-| **What network does it need?** | Works with `serviceNetwork` `"public"` or `"vpc"` | Only `serviceNetwork: "vpc"`: the collection is reachable only through its VPC endpoint | Works with `serviceNetwork` `"public"` or `"vpc"` |
-| **Which document types are read?** | PDF, Word (`.docx` and `.doc`), Excel (`.xlsx` and `.xls`), HTML (`.html`), CSV, text and Markdown ([document types](building-use-cases.md#document-types)) | PDF, Word (`.docx`), HTML (`.html` and `.htm`), CSV, text and Markdown | PDF, Word (`.docx`), HTML (`.html` and `.htm`), CSV, text and Markdown |
-| **Which embedding model turns passages into vectors?** | The deployment's `embeddingModelId`, in the Knowledge Base the platform creates. In your own Knowledge Base, the model you chose for it | The deployment's `embeddingModelId` | The deployment's `embeddingModelId` |
+| **Can a single use case choose it?** | Yes (1) | No: whole deployment only | Yes (1) |
+| **Document types** | PDF, Word, Excel, HTML, CSV, text, Markdown (3) | PDF, Word, HTML, CSV, text, Markdown | PDF, Word, HTML, CSV, text, Markdown |
+| **Embedding model** | The deployment's, or your own Knowledge Base's | The deployment's | The deployment's |
+| **Minimum monthly cost** | None (2) | About $365 (2) | None: you pay for what's stored and searched |
+| **Network** | Public or VPC | VPC only | Public or VPC |
+| **Scanned pages** | Read only with a parsing model (4) | Read | Read |
+| **Splitting documents into passages** | Done by Bedrock | Chosen per use case (5) | Chosen per use case (5) |
+
+1. A use case can set its own `vectorStoreBackend` to a store the deployment has. A Knowledge Base is there when `vectorStoreBackend` is `bedrock-kb` or `enableBedrockKnowledgeBase` is `true`; S3 Vectors when `vectorStoreBackend` is `s3vectors` or the platform creates a Knowledge Base, which keeps its vectors in S3 Vectors ([letting use cases choose](#letting-use-cases-choose)).
+2. The Knowledge Base the platform creates stores its vectors in S3 Vectors, so you pay only for what's stored and searched, as with `s3vectors`. With a parsing model, each page of a PDF also costs about $0.005, once, when the document is ingested ([running costs](../running-costs.md#knowledge-base-parsing)). OpenSearch Serverless bills at least 2 OCUs (about $350 a month) plus its VPC endpoint (about $15 a month), whether it's used or not.
+3. Word means `.docx` in every store, and also the older `.doc` in a Knowledge Base; Excel (`.xlsx`, `.xls`) is read only by a Knowledge Base. HTML means `.html` and `.htm`, except that a Knowledge Base doesn't read `.htm` ([document types](building-use-cases.md#document-types)).
+4. Bedrock's default parser reads only the text layer of a document, so a scanned page is lost. Set `knowledgeBaseParsingModelId` for the Knowledge Base the platform creates, or choose a foundation-model parser on your own one. OpenSearch Serverless and S3 Vectors read scanned pages with Amazon Textract.
+5. The platform splits documents itself, by each use case's `chunkStrategy`: `semantic` (the default), `hierarchical` or `fixed`. A Knowledge Base uses Bedrock's default chunking and ignores `chunkStrategy`.
 
 In every store, each use case searches only its own documents, a reviewer's approved answers are added for later questions, and deleting a document removes its passages.
 
