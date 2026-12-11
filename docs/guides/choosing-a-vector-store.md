@@ -17,15 +17,17 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 
 ## What each gives you
 
-| | `bedrock-kb` | `opensearch` | `s3vectors` |
+Each row answers one question about the three stores:
+
+| | `bedrock-kb` (Bedrock Knowledge Base) | `opensearch` (OpenSearch Serverless) | `s3vectors` (S3 Vectors) |
 |---|---|---|---|
-| **Minimum cost** | None for the Knowledge Base the platform creates, which keeps its vectors in S3 Vectors; a parsing model adds about $0.005 a page when a document is ingested ([running costs](../running-costs.md#knowledge-base-parsing)) | About $350/month for the collection (2 OCUs), plus its VPC endpoint | None |
-| **Splitting documents into passages** | Bedrock's default chunking; the use case's `chunkStrategy` doesn't apply | The use case's `chunkStrategy`: `semantic`, `hierarchical` or `fixed` | As `opensearch` |
-| **Scanned pages** | Read when a parsing model is set (`knowledgeBaseParsingModelId`, or your own Knowledge Base's parser); Bedrock's default parser reads only text | Read with Amazon Textract | As `opensearch` |
-| **Document types** | Also Excel and older Word files; not `.htm` ([document types](building-use-cases.md#document-types)) | PDF, Word `.docx`, HTML, CSV, text and Markdown | As `opensearch` |
-| **Embedding model** | `embeddingModelId` for the Knowledge Base the platform creates; your own Knowledge Base's model otherwise | `embeddingModelId` | `embeddingModelId` |
-| **Network** | Either `serviceNetwork` | `serviceNetwork: "vpc"` only: the collection is reachable only through its VPC endpoint | Either `serviceNetwork` |
-| **A use case can choose it** | Yes, when the deployment has a Knowledge Base | Only as the deployment's store | Yes, when the deployment's store is `s3vectors`, or the platform creates a Knowledge Base |
+| **Can one use case choose it while the deployment uses another store?** | Yes, when the deployment has a Knowledge Base: `vectorStoreBackend` is `bedrock-kb`, or `enableBedrockKnowledgeBase` is `true` | No. It can only be the store for the whole deployment | Yes, when the deployment's store is `s3vectors`, or the platform creates a Knowledge Base, whose vectors are in S3 Vectors |
+| **How are documents split into passages?** | Bedrock splits them with its default chunking. A use case's `chunkStrategy` is ignored | The platform splits them, using the use case's `chunkStrategy`: `semantic`, `hierarchical` or `fixed` | The platform splits them, using the use case's `chunkStrategy`: `semantic`, `hierarchical` or `fixed` |
+| **Is text in scanned pages and images read?** | Only with a parsing model: `knowledgeBaseParsingModelId`, or your own Knowledge Base's parser. Bedrock's default parser reads only the text layer | Yes, with Amazon Textract | Yes, with Amazon Textract |
+| **What does it cost when no one is using it?** | Nothing for the Knowledge Base the platform creates, which keeps its vectors in S3 Vectors. A parsing model adds about $0.005 a page, once, when a document is ingested ([running costs](../running-costs.md#knowledge-base-parsing)) | About $350 a month for the collection (2 OCUs), plus about $15 a month for its VPC endpoint | Nothing. You pay for what's stored and for each search |
+| **What network does it need?** | Works with `serviceNetwork` `"public"` or `"vpc"` | Only `serviceNetwork: "vpc"`: the collection is reachable only through its VPC endpoint | Works with `serviceNetwork` `"public"` or `"vpc"` |
+| **Which document types are read?** | PDF, Word (`.docx` and `.doc`), Excel (`.xlsx` and `.xls`), HTML (`.html`), CSV, text and Markdown ([document types](building-use-cases.md#document-types)) | PDF, Word (`.docx`), HTML (`.html` and `.htm`), CSV, text and Markdown | PDF, Word (`.docx`), HTML (`.html` and `.htm`), CSV, text and Markdown |
+| **Which embedding model turns passages into vectors?** | The deployment's `embeddingModelId`, in the Knowledge Base the platform creates. In your own Knowledge Base, the model you chose for it | The deployment's `embeddingModelId` | The deployment's `embeddingModelId` |
 
 In every store, each use case searches only its own documents, a reviewer's approved answers are added for later questions, and deleting a document removes its passages.
 

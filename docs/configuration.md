@@ -129,9 +129,9 @@ Daily token budgets at global, per-user, and per-use-case level. A day is a UTC 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
 | `costAlertThresholdUsd` | number | `50` | Global | Threshold in USD for the estimated daily spend alarm. **Not used yet:** nothing reads it until the alarm is built |
+| *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
 | `globalDailyTokenBudget` | number | `5000000` | Global | Maximum tokens across all users and use cases per calendar day. Deployed in the circuit-breaker flags, so it can be raised in AppConfig without a deploy ([runbook](runbooks/cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase)); a deploy can undo that ([changing settings without a deploy](#changing-settings-without-a-deploy-appconfig)) |
 | `perUserDailyTokenBudget` | number | `100000` | Global | Maximum tokens per individual user per calendar day. Can be raised in AppConfig without a deploy, like `globalDailyTokenBudget` |
-| *(use case field)* `dailyTokenBudget` | number | — | Per-use-case | Maximum tokens for this use case across all users per calendar day |
 
 **Who counts as a user.** The per-user budget follows the caller's identity, which depends on `authMode` ([what each mode supports](guides/sign-in-and-access.md#what-each-mode-supports)): with `cognito` or `oidc` each person who signs in has their own budget, with `iam` each IAM role or user, and with `api-key` everyone holding a key shares one. So when an application's backend calls the API for many people with one key or role, they all share one per-user budget: raise `perUserDailyTokenBudget` to suit it, and rely on the per-use-case and global budgets. Budgets for each customer organisation, and per-person budgets behind one backend, aren't built yet ([requirements](requirements.md)).
 
@@ -300,7 +300,7 @@ Setting `judgeGroundingSource: "bedrock-kb"` breaks this by having the judge ind
 
 | Mode | How it works | Circular dependency | Best for |
 |---|---|---|---|
-| `bedrock-kb` | Judge independently calls BKB `Retrieve` | No | High-stakes use cases (legal, compliance) where independent fact-checking matters |
+| `bedrock-kb` | The judge calls the Knowledge Base's `Retrieve` itself | No | High-stakes use cases (legal, compliance) where independent fact-checking matters |
 | `retrieved-chunks` (default) | Judge uses the chunks already fetched during generation | Yes | Most deployments; sufficient when retrieval quality is high |
 
 **Required fields when `judgeGroundingSource = "bedrock-kb"`:**
