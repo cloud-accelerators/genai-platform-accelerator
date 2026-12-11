@@ -57,7 +57,7 @@ src/tests/
 
 ### The folders
 
-Run them all after every deploy; together they take a few minutes. Run one folder when you've changed only that area.
+Run them all after every deploy; together they take 40 minutes to an hour or more, depending on the deployment. Run one folder when you've changed only that area.
 
 | Folder | What it checks | Time and cost | Changes the deployment? |
 |---|---|---|---|
@@ -75,7 +75,7 @@ The tests in `api/`, `runtimes/`, `knowledge/` and `checks/` ask questions, whic
 
 #### `api/`
 
-- Sign-in and its refusals (no token, a tampered token, an unknown use case)
+- Sign-in and its refusals (no token, a tampered token, an unknown use case), and a renewed token being accepted
 - The WebSocket API refusing a connection without a sign-in, logging a refused one without its token, accepting a token from another app client on the user pool (the ExampleFrontends stack's), and pushing a result to the caller's own connection
 - An answer sent for human review never being streamed, with only the review message sent over the WebSocket, and an answer being streamed when human review is off
 - Each conversation being its own session, which only its owner can list, read, continue or erase, and which can't move to another use case
@@ -207,7 +207,7 @@ pytest src/tests/system/network --env ${ENV} -v -rs
 ### Before they run
 
 - **They refuse** to run while any stack is deploying, or against a deployment whose `deploymentType` isn't `"dev"` unless you add `--allow-prod`. That includes a test environment that mirrors production.
-- **Tests that call the API sign in as the test user**, `system-test@example.com`, which is in the first `adminGroups` group so it can register the test use cases. Two more users check the roles: `system-test-reviewer@example.com`, in the first `reviewerGroups` group, decides the test reviews, because no one may decide a review of their own question; `system-test-member@example.com`, in no group, checks what ordinary users are refused. `system-test-frontends@example.com`, also in no group, signs in through the ExampleFrontends stack's app client instead of the platform's. Each is created on first use, with a shared password and its own MFA secret kept in `~/.accelerator` (`system-test-password`, `system-test-totp`, `system-test-reviewer-totp`, `system-test-member-totp`, `system-test-frontends-totp`), so later runs sign in without setting up MFA again. To use the test user from the command line, see [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
+- **Tests that call the API sign in as the test user**, `system-test@example.com`, which is in the first `adminGroups` group so it can register the test use cases. Two more users check the roles: `system-test-reviewer@example.com`, in the first `reviewerGroups` group, decides the test reviews, because no one may decide a review of their own question; `system-test-member@example.com`, in no group, checks what ordinary users are refused. `system-test-frontends@example.com`, also in no group, signs in through the ExampleFrontends stack's app client instead of the platform's. Each is created on first use, with a shared password and its own MFA secret kept in `~/.accelerator` (`system-test-password`, `system-test-totp`, `system-test-reviewer-totp`, `system-test-member-totp`, `system-test-frontends-totp`), so later runs sign in without setting up MFA again. Each signs in once per run. Its token lasts an hour, so it's renewed a few minutes before it runs out, with Cognito's refresh token, or by signing in again if that fails; a run of any length keeps working. To use the test user from the command line, see [A test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts).
 - **They check the test user's token budget.** See below.
 
 ### The token budget
@@ -317,6 +317,7 @@ Each test is named for what it proves, and each file's docstring says what it ch
 | Knowledge Base ingestion stuck at `WAITING_FOR_SYNC` | Another Knowledge Base sync ran for the Lambda's whole run; SQS retries the document | The data source's sync jobs in the Bedrock console; [Document Ingestion Failures](../runbooks/document-ingestion-failures.md) |
 | No pushed result in a WebSocket test | The router didn't accept the connection as the caller's, or the push failed | `<appName>-runtime-router` log: `ws_connection_not_owned` or `ws_push_failed` |
 | Review approval returns `500` | A step after claiming the review failed; the review is back to `PENDING` | `<appName>-hitl-review-api` log, `hitl_review_not_applied` |
+| The run stops: "The sign-in of … expired and couldn't be renewed" | Neither the refresh token nor a new sign-in worked, for example because the user, its password file or its MFA secret file changed during the run | The message gives both errors. Fix the cause, or delete the user's local files as for `401`, and run again |
 
 By folder:
 
