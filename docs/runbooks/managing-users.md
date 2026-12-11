@@ -63,7 +63,7 @@ SNS emails them a confirmation link; nothing arrives until they click it. A subs
 
 ## Roles: administrators and reviewers
 
-Only members of an administrator group can register or change use cases, and only members of a reviewer group (or administrators) can decide human reviews ([Roles and access](../configuration.md#roles-and-access)). The Security stack creates the groups named in `adminGroups` and `reviewerGroups`, by default `admins` and `reviewers`, in the user pool it creates; with your own pool (`cognitoUserPoolId`), create them first with `aws cognito-idp create-group`.
+Only members of an administrator group can register or change use cases, and only members of a reviewer group (or administrators) can decide human reviews ([Roles and access](../guides/sign-in-and-access.md#roles-and-access)). The Security stack creates the groups named in `adminGroups` and `reviewerGroups`, by default `admins` and `reviewers`, in the user pool it creates; with your own pool (`cognitoUserPoolId`), create them first with `aws cognito-idp create-group`.
 
 ```bash
 aws cognito-idp admin-add-user-to-group --region ${REGION} --user-pool-id ${POOL} --username ${USER_EMAIL} --group-name admins
@@ -85,7 +85,7 @@ aws sns subscribe --region ${REGION} --topic-arn ${EXPERT_TOPIC} --protocol emai
 
 ## Groups for use case access
 
-Each use case says who may ask it in its `allowedGroups`: `["*"]` for everyone signed in, or groups such as `["hr-staff"]` ([Roles and access](../configuration.md#roles-and-access)). Use cases are registered at runtime, so their groups aren't created by a deploy: create each one once, then add its members.
+Each use case says who may ask it in its `allowedGroups`: `["*"]` for everyone signed in, or groups such as `["hr-staff"]` ([Roles and access](../guides/sign-in-and-access.md#roles-and-access)). Use cases are registered at runtime, so their groups aren't created by a deploy: create each one once, then add its members.
 
 ```bash
 aws cognito-idp create-group --region ${REGION} --user-pool-id ${POOL} --group-name hr-staff --description "May ask the HR use cases"

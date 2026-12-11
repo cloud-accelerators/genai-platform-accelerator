@@ -70,7 +70,7 @@ The same index is used throughout:
 - **Judge grounding.** With `judgeGroundingSource: "bedrock-kb"`, the judge searches only this index ([how the judge chooses its grounding](../configuration.md#judge-grounding-source)).
 - **Corrections.** Answers corrected in human review are written back to it.
 
-What an index is depends on the use case's [vector store backend](../configuration.md#vector-store-retrieval-backend):
+What an index is depends on the use case's [vector store backend](choosing-a-vector-store.md):
 
 | Backend | What the index is | How it's created |
 |---|---|---|
@@ -466,7 +466,7 @@ Key props:
 | `seedDocumentsPath` | string | Local directory, relative to `src/infra`, whose files are uploaded to the use case's folder, `documents/<useCaseId>/`, at deploy time. Other files in the folder are never deleted, deleting the stack leaves the documents in place, and a later deploy uploads a file again only when it has changed. For a `strands` or `managed-agent` use case, or to upload only some of a directory's files, use the `SeedDocuments` construct, as the UseCases stack does for its sample documents |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `useCaseId` | string | The use case's ID, such as `policy-assistant`: lowercase letters, numbers and hyphens ([naming](#use-case-naming-and-identity)). Can't be changed |
-| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([per-use-case backends](../configuration.md#vector-store-retrieval-backend)) |
+| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([letting use cases choose](choosing-a-vector-store.md#letting-use-cases-choose)) |
 
 The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props). So are `suggestedQuestions`, up to 4 example questions a chat app offers, and `userFacing`, `false` to keep a use case people don't ask directly, such as a pipeline step, out of chat apps' lists.
 

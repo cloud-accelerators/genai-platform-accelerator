@@ -71,7 +71,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 | I want to… | Start with |
 |---|---|
 | Understand what it is and whether it fits | This page, then [Architecture](docs/architecture/README.md), the [Design Envelope](docs/design-envelope.md), [Running costs](docs/running-costs.md) and [Security](docs/security.md) |
-| Deploy it and check it works | [Getting started](#-getting-started), below, then the [deployment guide](docs/guides/deployment.md) and the [testing guide](docs/guides/testing.md) |
+| Deploy it and check it works | [Getting started](#-getting-started), below, then the [deployment guide](docs/guides/deployment.md) and the [testing guide](docs/guides/testing.md). To choose the network, sign-in and vector store: [network setup](docs/guides/choosing-a-network.md), [sign-in and access](docs/guides/sign-in-and-access.md) and [vector store](docs/guides/choosing-a-vector-store.md) |
 | Use it, and try the examples | The [API reference](docs/api-reference.md), the [example use cases](docs/examples/README.md) and the [example frontends](docs/guides/example-frontends.md) |
 | Operate it | [Alarms and metrics](docs/guides/alarms-and-metrics.md), the [runbooks](docs/runbooks/README.md) and [managing users](docs/runbooks/managing-users.md) |
 | Build on it | [Choosing a runtime](docs/guides/choosing-a-runtime.md), [Building use cases](docs/guides/building-use-cases.md) and the [configuration reference](docs/configuration.md) |
@@ -269,7 +269,7 @@ curl -X POST "${API}/registry" \
 
 ### 7. Upload documents
 
-Upload to S3 under `documents/{useCaseId}/`, or on the use case's **Documents** page in the admin console; ingestion runs automatically. Documents can be PDF (including scanned), Word `.docx`, HTML, CSV, text or Markdown files ([document types](docs/guides/building-use-cases.md#document-types)). With the `bedrock-kb` backend, the Knowledge Base does the chunking and embedding (see [Knowledge Base setup](docs/configuration.md#vector-store-retrieval-backend)).
+Upload to S3 under `documents/{useCaseId}/`, or on the use case's **Documents** page in the admin console; ingestion runs automatically. Documents can be PDF (including scanned), Word `.docx`, HTML, CSV, text or Markdown files ([document types](docs/guides/building-use-cases.md#document-types)). With the `bedrock-kb` backend, the Knowledge Base does the chunking and embedding (see [Choosing a Vector Store](docs/guides/choosing-a-vector-store.md#a-knowledge-base-the-platform-creates)).
 
 ```bash
 aws s3 cp ./your-docs/ \
