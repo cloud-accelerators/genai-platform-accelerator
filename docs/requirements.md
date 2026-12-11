@@ -409,7 +409,7 @@ This document sets what's needed and how important it is, not the order the work
 
 **Acceptance criteria:**
 
-- [x] A use case can choose any backend the deployment created ([per-use-case backends](configuration.md#per-use-case-backends))
+- [x] A use case can choose any backend the deployment created ([letting use cases choose](guides/choosing-a-vector-store.md#letting-use-cases-choose))
 - [x] OpenSearch Serverless stays deployment-wide
 
 **Why:** One deployment can serve a use case that needs a Knowledge Base alongside others on the cheaper default; an OpenSearch Serverless collection has a fixed cost ([ADR-019]).

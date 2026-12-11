@@ -131,7 +131,7 @@ Its title is HITL and Admin Portal. It shows its two tabs by your Cognito groups
 
 ## Your own UIs
 
-**How browser sign-in works.** Each browser UI has its own app client on the platform's user pool, holding the addresses Cognito may send a signed-in user back to. The platform owns the pool and the sign-in domain (`<appName>-{account}`, or `cognitoUserPoolDomainPrefix`; the Security stack's `CognitoHostedUiDomain` output) but has no app client for browser UIs: whoever builds one creates its client. The REST API and WebSocket API accept an ID token from any of the pool's app clients ([browser UIs in `cognito` mode](../configuration.md#auth-mode)).
+**How browser sign-in works.** Each browser UI has its own app client on the platform's user pool, holding the addresses Cognito may send a signed-in user back to. The platform owns the pool and the sign-in domain (`<appName>-{account}`, or `cognitoUserPoolDomainPrefix`; the Security stack's `CognitoHostedUiDomain` output) but has no app client for browser UIs: whoever builds one creates its client. The REST API and WebSocket API accept an ID token from any of the pool's app clients ([browser UIs in `cognito` mode](sign-in-and-access.md#browser-uis-in-cognito-mode)).
 
 So your own UIs need no platform setting or redeploy: create an app client for each, in your own stack or the console, like the one in `src/infra/lib/stacks/example-frontends.ts`. Cognito only allows `http://` addresses for `localhost`; any other address must be `https://`.
 

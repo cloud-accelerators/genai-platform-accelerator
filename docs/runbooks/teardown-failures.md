@@ -81,7 +81,7 @@ An AgentCore group still in use by the live deployment's runtime isn't left behi
 
 ### A switch from `vpc` to `public`
 
-Follow [Switching an existing deployment](../configuration.md#switching-an-existing-deployment). Foundation's update only cleans up the old resources, so the deployment already works on `"public"` while it waits. CloudFormation tries to delete the Lambdas' group a few times over about an hour, then gives up without failing the stack, which still ends `UPDATE_COMPLETE`, and leaves the group behind: AWS deletes Lambda's detached interfaces in its own time, sometimes hours later. Once Foundation's update has finished, run the network clean-up, which deletes the detached interfaces and then the group:
+Follow [Switching an existing deployment](../guides/choosing-a-network.md#switching-an-existing-deployment). Foundation's update only cleans up the old resources, so the deployment already works on `"public"` while it waits. CloudFormation tries to delete the Lambdas' group a few times over about an hour, then gives up without failing the stack, which still ends `UPDATE_COMPLETE`, and leaves the group behind: AWS deletes Lambda's detached interfaces in its own time, sometimes hours later. Once Foundation's update has finished, run the network clean-up, which deletes the detached interfaces and then the group:
 
 The first command lists what was left behind; the second deletes it:
 

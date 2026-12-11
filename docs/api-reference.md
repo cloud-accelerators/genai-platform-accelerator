@@ -12,7 +12,7 @@ The GenAI Platform Accelerator is a REST API: applications ask use cases questio
 | `cognito` (default), `oidc` | A JWT from Cognito or your identity provider, in `Authorization: Bearer {TOKEN}` |
 | `iam` | A SigV4 signature from the caller's IAM role |
 
-**Roles.** Some routes are for administrators or reviewers only, set by the caller's groups ([Roles and access](configuration.md#roles-and-access)); the Endpoints table says which. Anyone else gets `403`. Every use case also says who may ask it, in its `allowedGroups`: a caller sees and asks only the use cases open to them, and administrators aren't let into the others by their role.
+**Roles.** Some routes are for administrators or reviewers only, set by the caller's groups ([Roles and access](guides/sign-in-and-access.md#roles-and-access)); the Endpoints table says which. Anyone else gets `403`. Every use case also says who may ask it, in its `allowedGroups`: a caller sees and asks only the use cases open to them, and administrators aren't let into the others by their role.
 
 Requests and responses are JSON. To see the API used from a browser, the two [example frontends](guides/example-frontends.md) call it: `use-case-chat` asks questions, and `hitl-review`, the admin console, decides reviews and manages use cases.
 
@@ -213,7 +213,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `systemPrompt` | string | — | The model's instructions, written inline, up to 20,000 characters |
 | `useCaseId` | string | — | The use case's ID, such as `policy-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
 | `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
-| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([per-use-case backends](configuration.md#per-use-case-backends)) |
+| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([letting use cases choose](guides/choosing-a-vector-store.md#letting-use-cases-choose)) |
 
 `enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case.
 

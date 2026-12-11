@@ -216,7 +216,7 @@ Sign-up is admin-only and every user has MFA, so nobody can sign in until they'r
 - **The test user, for the command line.** `system-test@example.com` has no inbox: its password and MFA secret are kept in `~/.accelerator`, so `src/scripts/get_test_token.py` can sign it in and print a token for `curl`. The system tests create it the first time they run, in the first administrator group, so it can register use cases too. To create it by hand, see [a test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts). The README's Getting started (step 6) and the example use cases' [command-line steps](../examples/README.md#from-the-command-line) sign in as it.
 - **Yourself, and the other people who use the platform, for the browser apps.** A real user with an email address, who chooses a password and sets up MFA on first sign-in ([add a user](../runbooks/managing-users.md#add-a-user)). Any user can ask the use cases open to them. Until someone is in an administrator group, no one can register or change use cases in the admin console, and until someone is in a reviewer group, no one can decide reviews: add the people who run the platform to `admins` and the people who decide reviews to `reviewers`, or the groups you named in `adminGroups` and `reviewerGroups` ([roles](../runbooks/managing-users.md#roles-administrators-and-reviewers)). The example frontends guide's [step 2](example-frontends.md#2-create-your-user-once) has the same commands for yourself.
 
-With `oidc`, users and their groups or app roles live in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([roles and access](../configuration.md#roles-and-access)). [Managing users](../runbooks/managing-users.md) covers the rest: resetting passwords, lost authenticator apps, review outcome emails and removing users.
+With `oidc`, users and their groups or app roles live in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([roles and access](sign-in-and-access.md#roles-and-access)). [Managing users](../runbooks/managing-users.md) covers the rest: resetting passwords, lost authenticator apps, review outcome emails and removing users.
 
 ### The golden dataset
 
@@ -258,7 +258,7 @@ In dev and test, add `${STACK}ExampleTools-${ENV}`, `${STACK}ExampleFrontends-${
 - `deploymentType` changes the WAF's rule groups, unless `enableWafThreatRules` says otherwise ([infrastructure](../configuration.md#infrastructure)). Deploy Security.
 - Shortening `logRetentionDays` permanently deletes older logs ([infrastructure](../configuration.md#infrastructure)).
 - `appName` names every resource, so changing it means [removing the deployment](#removing-a-deployment) and deploying again.
-- Switching `serviceNetwork` from `vpc` to `public` needs a particular stack order ([switching an existing deployment](../configuration.md#switching-an-existing-deployment)).
+- Switching `serviceNetwork` from `vpc` to `public` needs a particular stack order ([switching an existing deployment](choosing-a-network.md#switching-an-existing-deployment)).
 
 Re-run the system tests after any update.
 

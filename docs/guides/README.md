@@ -9,6 +9,14 @@ How to deploy and test the platform, build on it and run it. Each guide explains
 | [Deploying the Accelerator](deployment.md) | Deploying for the first time, updating a deployment, or cleaning up or removing one. The README's [Getting started](../../README.md#-getting-started) is the short version |
 | [Testing](testing.md) | Running the unit, system or load tests, or working out what tests a change needs |
 
+**Choosing the deployment's setup**
+
+| Guide | Read it when |
+|---|---|
+| [Choosing a Network Setup](choosing-a-network.md) | Deciding how clients reach the API (`networkMode`) and where the Lambdas run (`serviceNetwork`), or switching a running deployment between `vpc` and `public` |
+| [Choosing a Vector Store](choosing-a-vector-store.md) | Deciding between S3 Vectors, OpenSearch Serverless and a Bedrock Knowledge Base, setting one up (including a Knowledge Base of your own), or changing it later |
+| [Sign-in and Access](sign-in-and-access.md) | Choosing how callers sign in (`authMode`), and setting up administrators, reviewers and who may ask each use case |
+
 **Building use cases**
 
 | Guide | Read it when |

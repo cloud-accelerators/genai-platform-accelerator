@@ -104,7 +104,7 @@ Retries cover brief bursts. Sustained load beyond the account's quotas still fai
 
 ## Vector Store Backends
 
-Ingestion, `inbound-rag` and the feedback loop use the use case's backend: its `vectorStoreBackend` registry field, or else the deployment's `VECTOR_STORE_BACKEND`. A use case can choose any backend the deployment created ([per-use-case backends](../configuration.md#per-use-case-backends)). S3 Vectors and OpenSearch Serverless go through the `VectorStore` abstraction in `utils.py`; for Bedrock Knowledge Bases, Bedrock does the chunking, embedding and search.
+Ingestion, `inbound-rag` and the feedback loop use the use case's backend: its `vectorStoreBackend` registry field, or else the deployment's `VECTOR_STORE_BACKEND`. A use case can choose any backend the deployment created ([letting use cases choose](../guides/choosing-a-vector-store.md#letting-use-cases-choose)). S3 Vectors and OpenSearch Serverless go through the `VectorStore` abstraction in `utils.py`; for Bedrock Knowledge Bases, Bedrock does the chunking, embedding and search.
 
 Deleting a file from `documents/{useCaseId}/` sends an `ObjectRemoved` event down the same path. Ingestion deletes the document's chunks from the index its ingestion record names. For the Knowledge Base, it deletes the metadata file and syncs again instead.
 
