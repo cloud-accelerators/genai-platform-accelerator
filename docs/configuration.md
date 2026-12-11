@@ -734,13 +734,104 @@ Streaming needs a WebSocket connection, so it only happens when the deployment h
 
 Bedrock's default parser reads only a document's text, so a scanned page, or a page that's an image inside a digital PDF, is lost. Set `knowledgeBaseParsingModelId` to have a foundation model read each page as an image instead, so the text on a scanned page is read too. Bedrock can't change the parser of a data source, so changing that setting replaces it: the new data source reads every document again as soon as Foundation deploys, and the old one goes with its passages. Its ID is kept in the `/<appName>-knowledge-base-data-source` SSM parameter, which ingestion reads when it syncs, so Knowledge and Orchestration don't need deploying again.
 
-**Using an existing Knowledge Base** instead: create it with an S3 data source on `<appName>-knowledge-<account>-<region>` and the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. Leave `indexName` filterable (the default). Choose its parser on the data source: Bedrock's default reads only text, so to read scanned pages choose a foundation model. Set both IDs in the config, then deploy.
+**Using an existing Knowledge Base** instead: set `bedrockKnowledgeBaseId` and `bedrockKnowledgeBaseDataSourceId`, and the stacks use yours rather than creating one ([Using an existing Knowledge Base](#using-an-existing-knowledge-base)).
 
 **How use cases stay separate.** One Knowledge Base serves every use case. When a document is uploaded to `documents/<useCaseId>/`, ingestion writes `<document>.metadata.json` beside it with the use case's `knowledgeIndexName`. Retrieval filters on that value, so a use case only sees documents ingested for its index, as it would with the other backends. A document added to the bucket some other way, without its metadata file, isn't returned to any use case: upload it again under `documents/<useCaseId>/`.
 
 **Ingestion status** in `<appName>-ingestion`: `SYNCING` while the sync runs (`bkbJobId` holds the job), then `COMPLETE` or `FAILED`. Bedrock runs one sync per data source at a time, so ingestion waits for a sync that's already running. If that one doesn't finish within the Lambda's time, the document shows `WAITING_FOR_SYNC` and SQS retries it. A sync that outlasts the Lambda leaves `SYNCING`; check the job in the Bedrock console. Deleting a document deletes its metadata file and syncs again, which removes it from the Knowledge Base: `DELETING`, then `DELETED`.
 
 **Human corrections.** When a reviewer adds an approved answer to the knowledge base, the feedback loop saves it as `documents/<useCaseId>/corrections/correction-<reviewId>.txt`, and ingestion syncs it like any other document.
+
+### Using an existing Knowledge Base
+
+Bring your own Knowledge Base when you want to manage it yourself: its vector store, chunking or parser. The platform still owns the documents. Your Knowledge Base reads them from the platform's knowledge bucket, and ingestion writes each document's metadata file and starts the sync, as it does for the Knowledge Base the stack creates. What yours needs:
+
+| Part | What it needs |
+|---|---|
+| Data source | An S3 data source on `<appName>-knowledge-<account>-<region>` with the inclusion prefix `documents/`, so the review and feedback files elsewhere in the bucket aren't indexed. A data deletion policy of `DELETE`, so a deleted document's passages go with it |
+| Embedding model | Any the Knowledge Base supports. It needn't be `embeddingModelId`, which the platform still uses for the semantic cache |
+| Metadata | `indexName` must stay filterable, since retrieval filters on it to keep use cases apart. With S3 Vectors, make Bedrock's own `AMAZON_BEDROCK_TEXT` and `AMAZON_BEDROCK_METADATA` keys non-filterable when you create the index, or a long passage goes over the index's limit on filterable metadata |
+| Parser | Chosen on the data source. Bedrock's default reads only text; to read scanned pages, choose a foundation model, as `knowledgeBaseParsingModelId` does for the Knowledge Base the stack creates |
+| Service role | Read access to `documents/` in the knowledge bucket, `bedrock:InvokeModel` on the embedding and parsing models (and `bedrock:GetInferenceProfile` when the parser is an inference profile), and access to the vector store |
+
+The commands below create one that stores its vectors in a new S3 Vectors bucket, embeds with Titan Text Embeddings v2 and parses with Claude Haiku 4.5 through its `eu` inference profile. Change the models to suit your Region. First set the variables, from the repository root with the virtual environment active:
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+export VB="${APP}-own-kb-${ACCOUNT}-${REGION}"
+export EMBED="amazon.titan-embed-text-v2:0"
+export PARSER="eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+export PARSER_MODEL="anthropic.claude-haiku-4-5-20251001-v1:0"
+```
+
+Create the vector bucket and its index, with a vector size to match the embedding model (1024 for Titan v2):
+
+```bash
+aws s3vectors create-vector-bucket --vector-bucket-name "${VB}"
+aws s3vectors create-index --vector-bucket-name "${VB}" --index-name knowledge --data-type float32 --dimension 1024 --distance-metric cosine --metadata-configuration '{"nonFilterableMetadataKeys":["AMAZON_BEDROCK_TEXT","AMAZON_BEDROCK_METADATA"]}'
+```
+
+Create the Knowledge Base's service role:
+
+```bash
+cat > kb-trust.json <<EOF
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"bedrock.amazonaws.com"},"Action":"sts:AssumeRole",
+ "Condition":{"StringEquals":{"aws:SourceAccount":"${ACCOUNT}"},"ArnLike":{"aws:SourceArn":"arn:aws:bedrock:${REGION}:${ACCOUNT}:knowledge-base/*"}}}]}
+EOF
+cat > kb-policy.json <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::${APP}-knowledge-${ACCOUNT}-${REGION}/documents/*"},
+ {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::${APP}-knowledge-${ACCOUNT}-${REGION}","Condition":{"StringLike":{"s3:prefix":["documents/*"]}}},
+ {"Effect":"Allow","Action":"bedrock:InvokeModel","Resource":"arn:aws:bedrock:${REGION}::foundation-model/${EMBED}"},
+ {"Effect":"Allow","Action":["bedrock:InvokeModel","bedrock:GetInferenceProfile"],"Resource":["arn:aws:bedrock:${REGION}:${ACCOUNT}:inference-profile/${PARSER}","arn:aws:bedrock:*::foundation-model/${PARSER_MODEL}"]},
+ {"Effect":"Allow","Action":["s3vectors:PutVectors","s3vectors:GetVectors","s3vectors:DeleteVectors","s3vectors:QueryVectors","s3vectors:GetIndex"],"Resource":"arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/${VB}/index/knowledge"}]}
+EOF
+aws iam create-role --role-name "${APP}-own-kb-${REGION}" --assume-role-policy-document file://kb-trust.json
+aws iam put-role-policy --role-name "${APP}-own-kb-${REGION}" --policy-name knowledge-base --policy-document file://kb-policy.json
+```
+
+Create the Knowledge Base. A new role takes a few seconds to reach Bedrock: if this fails with "unable to assume the given role", wait ten seconds and run it again. Note the ID it prints:
+
+```bash
+aws bedrock-agent create-knowledge-base --name "${APP}-own-kb" --role-arn "arn:aws:iam::${ACCOUNT}:role/${APP}-own-kb-${REGION}" --knowledge-base-configuration "{\"type\":\"VECTOR\",\"vectorKnowledgeBaseConfiguration\":{\"embeddingModelArn\":\"arn:aws:bedrock:${REGION}::foundation-model/${EMBED}\"}}" --storage-configuration "{\"type\":\"S3_VECTORS\",\"s3VectorsConfiguration\":{\"indexArn\":\"arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/${VB}/index/knowledge\"}}" --query knowledgeBase.knowledgeBaseId --output text
+```
+
+Then its data source, with the Knowledge Base's ID in place of `KB0000000`. Note the ID this prints too:
+
+```bash
+export KB_ID=KB0000000
+aws bedrock-agent create-data-source --knowledge-base-id "${KB_ID}" --name knowledge --data-deletion-policy DELETE --data-source-configuration "{\"type\":\"S3\",\"s3Configuration\":{\"bucketArn\":\"arn:aws:s3:::${APP}-knowledge-${ACCOUNT}-${REGION}\",\"inclusionPrefixes\":[\"documents/\"]}}" --vector-ingestion-configuration "{\"parsingConfiguration\":{\"parsingStrategy\":\"BEDROCK_FOUNDATION_MODEL\",\"bedrockFoundationModelConfiguration\":{\"modelArn\":\"arn:aws:bedrock:${REGION}:${ACCOUNT}:inference-profile/${PARSER}\"}}}" --query dataSource.dataSourceId --output text
+```
+
+Leave out `--vector-ingestion-configuration` to keep Bedrock's default parser, and the `GetInferenceProfile` statement with it.
+
+Set both IDs in `env.<env>.json`, alongside `"vectorStoreBackend": "bedrock-kb"` or `"enableBedrockKnowledgeBase": true`:
+
+```json
+{
+  "bedrockKnowledgeBaseId": "KB0000000",
+  "bedrockKnowledgeBaseDataSourceId": "DS0000000"
+}
+```
+
+**On a new deployment**, deploy as usual. **On a deployment whose Foundation stack created a Knowledge Base**, switching to yours deletes that one and its index, and with `bedrock-kb` as the deployment's backend, the S3 Vectors bucket too. A use case that chose `s3vectors` must move to `bedrock-kb` first ([per-use-case backends](#per-use-case-backends)), because CloudFormation can't delete a bucket with indexes in it. Then deploy the stacks that import the bucket before Foundation, so its export can go:
+
+```bash
+cd src/infra
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}UseCases-${ENV} --exclusively --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never
+cd ../..
+```
+
+Leave out the UseCases line if you don't deploy the example stacks. Once Foundation has deployed, sync the data source once, so your Knowledge Base reads the documents already in the bucket, with the metadata files ingestion wrote for them:
+
+```bash
+aws bedrock-agent start-ingestion-job --knowledge-base-id "${KB_ID}" --data-source-id DS0000000 --query ingestionJob.ingestionJobId --output text
+```
+
+From then on, ingestion syncs it whenever a document is uploaded or deleted. The data source's ID is kept in the `/<appName>-knowledge-base-data-source` SSM parameter, so a later change of data source needs only a Foundation deploy.
 
 ### Switching to OpenSearch Serverless
 
