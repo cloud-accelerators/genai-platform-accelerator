@@ -78,6 +78,7 @@ SETTINGS = {
     "fallbackModelId":  "FALLBACK_MODEL_ID",
     "judgeFallbackModelId": "JUDGE_FALLBACK_MODEL_ID",
     "embeddingModelId": "EMBEDDING_MODEL_ID",
+    "knowledgeBaseParsingModelId": "KNOWLEDGE_BASE_PARSING_MODEL_ID",
 }
 
 # The AppConfig flags that name a model, and the deploy-time setting each starts from

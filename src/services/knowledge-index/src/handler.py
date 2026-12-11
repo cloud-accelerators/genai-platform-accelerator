@@ -49,6 +49,7 @@ from utils import (
     get_s3_client,
     get_sns_client,
     get_vector_store,
+    kb_data_source_id,
     knowledge_index,
     logger,
     metrics,
@@ -178,7 +179,7 @@ def _leave_knowledge_base(use_case_id: str) -> dict:
     for start in range(0, len(gone), 1000):
         s3.delete_objects(Bucket=bucket, Delete={"Objects": [{"Key": k} for k in gone[start:start + 1000]],
                                                  "Quiet": True})
-    kb_id, ds_id = os.environ.get("BEDROCK_KB_ID"), os.environ.get("BEDROCK_KB_DATA_SOURCE_ID")
+    kb_id, ds_id = os.environ.get("BEDROCK_KB_ID"), kb_data_source_id()
     synced = False
     if kb_id and ds_id:
         try:

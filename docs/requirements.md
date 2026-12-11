@@ -363,7 +363,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] A document too short to split is kept whole
 - [x] Chunks split at sentence boundaries by default, or by the use case's strategy
 - [x] An upload through the admin console or API records who uploaded it
-- [ ] Scanned pages are read on the Knowledge Base the platform creates, by a foundation model as its parser
+- [x] Scanned pages are read on the Knowledge Base the platform creates, by a foundation model as its parser ([Vector store](configuration.md#vector-store-retrieval-backend))
 - [ ] **(Low)** Image files (`.png`, `.jpg`) are indexed, read with Textract like scanned pages
 - [ ] **(Low)** An upload through the console or API resumes after a dropped connection (files are at most 50 MB)
 

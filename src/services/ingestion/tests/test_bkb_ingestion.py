@@ -33,7 +33,7 @@ def bkb(monkeypatch):
     import handler
     monkeypatch.setenv("VECTOR_STORE_BACKEND", "bedrock-kb")
     monkeypatch.setattr(handler, "BEDROCK_KB_ID", "KB123")
-    monkeypatch.setattr(handler, "BEDROCK_KB_DATA_SOURCE_ID", "DS123")
+    monkeypatch.setattr(handler, "kb_data_source_id", lambda refresh=False: "DS123")
     monkeypatch.setattr(handler.time, "sleep", lambda s: None)
 
     s3 = MagicMock()
@@ -69,6 +69,29 @@ def test_writes_metadata_then_syncs_and_completes(bkb):
     client.start_ingestion_job.assert_called_once_with(knowledgeBaseId="KB123", dataSourceId="DS123")
     assert result["status"] == "COMPLETE"
     assert _statuses(table) == ["SYNCING", "COMPLETE"]
+
+
+def test_a_replaced_data_source_is_read_again_and_synced(bkb, monkeypatch):
+    # A deploy that changes the parser replaces the data source; the warm Lambda still has the old ID
+    handler, _, table, client = bkb
+    monkeypatch.setattr(handler, "kb_data_source_id", lambda refresh=False: "DS-NEW" if refresh else "DS-OLD")
+    gone = ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "no data source"}}, "StartIngestionJob")
+    client.start_ingestion_job.side_effect = [gone, _job("STARTING")]
+
+    result = handler.ingest_document(BUCKET, KEY)
+
+    assert [c.kwargs["dataSourceId"] for c in client.start_ingestion_job.call_args_list] == ["DS-OLD", "DS-NEW"]
+    assert client.get_ingestion_job.call_args.kwargs["dataSourceId"] == "DS-NEW"
+    assert result["status"] == "COMPLETE"
+
+
+def test_without_a_data_source_nothing_is_written(bkb, monkeypatch):
+    handler, s3, _, client = bkb
+    monkeypatch.setattr(handler, "kb_data_source_id", lambda refresh=False: "")
+    with pytest.raises(ValueError, match="BEDROCK_KB_DATA_SOURCE_PARAMETER"):
+        handler.ingest_document(BUCKET, KEY)
+    s3.put_object.assert_not_called()
+    client.start_ingestion_job.assert_not_called()
 
 
 def test_unregistered_use_case_folder_uses_an_index_named_after_it(bkb):

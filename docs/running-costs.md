@@ -64,6 +64,10 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 
 Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
 
+## Knowledge Base parsing
+
+The Knowledge Base the Foundation stack creates uses Bedrock's default parser unless you set [`knowledgeBaseParsingModelId`](configuration.md#vector-store-retrieval-backend), and that parser costs nothing. With a parsing model, Bedrock sends every page of every PDF to that model when the document is ingested: roughly **$0.005 a page** with Claude Haiku 4.5 through an EU inference profile, from about 2,000 input tokens (the page's image and Bedrock's instructions) and 500 output tokens, so about $5 for a thousand pages. That's paid once per document version: again when a document is uploaded again, and for every document when the parsing model changes, because the new data source reads them all. Questions cost no more.
+
 ## Nightly evaluation
 
 Each night, every simple-rag use case with a golden dataset is asked its questions through its own model, and the judge model scores each answer on four measures. With the default `"ragas"` mode, a question costs about $0.04–0.07: one full answer (~$0.015–0.03, as above) plus about five judge calls and a few embeddings. So a use case costs roughly:

@@ -42,6 +42,7 @@ import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 import { lambdaNetwork } from "../lambda-network";
 import { hasPromptRouters, promptRoutersEnv, promptRoutersReadStatement } from "../prompt-routers";
+import { knowledgeBaseDataSourceReadStatement } from "../knowledge-base-data-source";
 import { METRICS_NAMESPACE, METRICS_SERVICE } from "../metrics";
 import { MEMORY_NAMESPACE_ROOT } from "../agentcore-memory";
 import {
@@ -222,7 +223,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       PRINCIPAL_GROUPS:           JSON.stringify(access.principalGroups),
       ENABLE_PRE_VALIDATION:      String(config.enablePreValidation ?? true),
       BEDROCK_KB_ID:              fo.bedrockKnowledgeBaseId ?? "",
-      BEDROCK_KB_DATA_SOURCE_ID:  fo.bedrockKnowledgeBaseDataSourceId ?? "",
+      // Read at runtime: the data source's ID changes when its parser does
+      BEDROCK_KB_DATA_SOURCE_PARAMETER: fo.bedrockKnowledgeBaseDataSourceParameter ?? "",
       JUDGE_GROUNDING_SOURCE:     config.judgeGroundingSource ?? "retrieved-chunks",
       JUDGE_KB_ID:                config.judgeKnowledgeBaseId ?? "",
       S3_VECTOR_BUCKET_NAME:      fo.s3VectorBucketName,
@@ -1326,6 +1328,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         actions: ["bedrock:StartIngestionJob"],
         resources: [`arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${fo.bedrockKnowledgeBaseId}`],
       }));
+      if (fo.bedrockKnowledgeBaseDataSourceParameter) {
+        knowledgeIndexFn.addToRolePolicy(knowledgeBaseDataSourceReadStatement(this, names));
+      }
     }
     knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "EmailAlertTopic",
@@ -1609,7 +1614,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
 
     // ── IAM: Bedrock Knowledge Bases ingestion (conditional) ─────────────────
     // Retrieval permissions are in the Knowledge stack, with inbound-rag and llm-judge
-    if (fo.bedrockKnowledgeBaseId && fo.bedrockKnowledgeBaseDataSourceId) {
+    if (fo.bedrockKnowledgeBaseId && fo.bedrockKnowledgeBaseDataSourceParameter) {
       ingestionFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "BedrockKBStartIngestion",
         actions: ["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],
@@ -1621,6 +1626,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // and deletes it when the document is deleted
       fo.knowledgeBucket.grantPut(ingestionFn);
       fo.knowledgeBucket.grantDelete(ingestionFn, "documents/*.metadata.json");
+      ingestionFn.addToRolePolicy(knowledgeBaseDataSourceReadStatement(this, names));
     }
 
     // ── IAM: Comprehend PII detection (conditional on enablePiiScrubbing) ─────

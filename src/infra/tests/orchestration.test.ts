@@ -95,7 +95,9 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
     s3VectorBucketArn:            `arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/accelerator-vectors-${ACCOUNT}-${REGION}`,
     // Foundation passes the KB through: an existing one from config, or one it created
     bedrockKnowledgeBaseId:           configOverrides.bedrockKnowledgeBaseId,
-    bedrockKnowledgeBaseDataSourceId: configOverrides.bedrockKnowledgeBaseDataSourceId,
+    // Foundation writes its data source's ID to this parameter
+    bedrockKnowledgeBaseDataSourceParameter: configOverrides.bedrockKnowledgeBaseDataSourceId
+      ? '/accelerator-knowledge-base-data-source' : undefined,
   };
 
   const so: SecurityOutputs = {
@@ -1230,8 +1232,22 @@ describe('AcceleratorOrchestrationStack with Bedrock Knowledge Bases', () => {
       bedrockKnowledgeBaseDataSourceId: 'DS123',
     }));
     expect(actionsOf(statements)).toEqual(expect.arrayContaining([
-      'bedrock:StartIngestionJob', 'bedrock:GetIngestionJob', 's3:PutObject',
+      'bedrock:StartIngestionJob', 'bedrock:GetIngestionJob', 's3:PutObject', 'ssm:GetParameter',
     ]));
+  });
+
+  it("gives Lambdas the data source's parameter, never its ID, which changes with its parser", () => {
+    const template = build({
+      vectorStoreBackend: 'bedrock-kb', bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123',
+    });
+    const fns = Object.values(template.findResources('AWS::Lambda::Function'))
+      .map((fn: any) => fn.Properties.Environment?.Variables ?? {})
+      .filter((env: any) => 'BEDROCK_KB_DATA_SOURCE_PARAMETER' in env);
+    expect(fns.length).toBeGreaterThan(0);
+    for (const env of fns) {
+      expect(env.BEDROCK_KB_DATA_SOURCE_PARAMETER).toBe('/accelerator-knowledge-base-data-source');
+      expect(env).not.toHaveProperty('BEDROCK_KB_DATA_SOURCE_ID');
+    }
   });
 
   it('lets ingestion delete only metadata files, when a document is deleted', () => {

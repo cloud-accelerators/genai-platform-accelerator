@@ -431,6 +431,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         FALLBACK_MODEL_ID:       fallbackModelId(config),
         JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
         EMBEDDING_MODEL_ID:      config.embeddingModelId,
+        // Unset with Bedrock's default parser, which needs no model
+        KNOWLEDGE_BASE_PARSING_MODEL_ID: config.knowledgeBaseParsingModelId ?? "",
         // Used when the AppConfig flags can't be read; [] allows any model
         ALLOWED_MODEL_IDS:       JSON.stringify(config.allowedModelIds ?? []),
         // Reads the AppConfig flags through it, as the router does

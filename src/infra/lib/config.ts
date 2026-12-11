@@ -354,6 +354,14 @@ export interface AcceleratorConfig {
    * S3 bucket. Required with bedrockKnowledgeBaseId.
    */
   bedrockKnowledgeBaseDataSourceId?: string;
+  /**
+   * The model or inference profile that parses documents for the Knowledge Base the
+   * Foundation stack creates, so text in images, such as scanned pages, is read. It parses
+   * every PDF, at the model's price per token. Must be in allowedModelIds when that's set.
+   * Not with bedrockKnowledgeBaseId: set your own Knowledge Base's parser on its data source.
+   * Default: Bedrock's default parser, which reads only a document's text, at no charge.
+   */
+  knowledgeBaseParsingModelId?: string;
 
   /**
    * Judge grounding source — where the LLM-as-Judge obtains context to fact-check against:
@@ -538,6 +546,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   checkAllowedModels(config);
   checkPromptRouters(config);
   checkEmbeddingModel(config);
+  checkKnowledgeBaseParsing(config);
   checkRemovedSettings(config);
   checkEvaluationMode(config);
   return withRouterModels(config as AcceleratorConfig);
@@ -884,6 +893,36 @@ export function checkAllowedModels(
     throw new Error(
       `allowedModelIds must include the deployment's own models; missing ` +
       missing.map(([name, id]) => `${id} (${name})`).join(", "));
+  }
+}
+
+/**
+ * Throws if `knowledgeBaseParsingModelId` is set where it has no effect or can't be
+ * called: without a Knowledge Base the Foundation stack creates, as a prompt router,
+ * or missing from `allowedModelIds`.
+ */
+export function checkKnowledgeBaseParsing(
+  config: Pick<AcceleratorConfig, "knowledgeBaseParsingModelId" | "vectorStoreBackend" | "enableBedrockKnowledgeBase"
+    | "bedrockKnowledgeBaseId" | "allowedModelIds">,
+): void {
+  const model = config.knowledgeBaseParsingModelId;
+  if (model === undefined) {
+    return;
+  }
+  if (typeof model !== "string" || model.trim() === "" || isPromptRouter(model)) {
+    throw new Error("knowledgeBaseParsingModelId must be a model or inference profile ID, such as " +
+      "eu.anthropic.claude-haiku-4-5-20251001-v1:0, or left out for Bedrock's default parser");
+  }
+  if (config.bedrockKnowledgeBaseId) {
+    throw new Error("knowledgeBaseParsingModelId only sets the parser of the Knowledge Base the Foundation " +
+      "stack creates; with bedrockKnowledgeBaseId, set the parser on your Knowledge Base's data source instead");
+  }
+  if (config.vectorStoreBackend !== "bedrock-kb" && config.enableBedrockKnowledgeBase !== true) {
+    throw new Error("knowledgeBaseParsingModelId needs a Knowledge Base: set vectorStoreBackend to bedrock-kb " +
+      "or enableBedrockKnowledgeBase to true, or leave it out");
+  }
+  if (config.allowedModelIds && !config.allowedModelIds.includes(model)) {
+    throw new Error(`allowedModelIds must include knowledgeBaseParsingModelId (${model})`);
   }
 }
 

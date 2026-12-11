@@ -65,7 +65,9 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
     }),
     // Foundation passes the KB through: an existing one from config, or one it created
     bedrockKnowledgeBaseId:           configOverrides.bedrockKnowledgeBaseId,
-    bedrockKnowledgeBaseDataSourceId: configOverrides.bedrockKnowledgeBaseDataSourceId,
+    // Foundation writes its data source's ID to this parameter
+    bedrockKnowledgeBaseDataSourceParameter: configOverrides.bedrockKnowledgeBaseDataSourceId
+      ? '/accelerator-knowledge-base-data-source' : undefined,
     // The Lambdas' VPC and security group (serviceNetwork "vpc")
     vpc: ec2.Vpc.fromVpcAttributes(helperStack, 'Vpc', {
       vpcId:             mockConfig.vpcId!,

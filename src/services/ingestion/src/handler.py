@@ -71,6 +71,7 @@ from utils import (
     get_embedding,
     get_s3_client,
     get_vector_store,
+    kb_data_source_id,
     knowledge_index,
     logger,
     metrics,
@@ -81,7 +82,6 @@ from utils import (
 CHUNK_SIZE                = int(os.environ.get("CHUNK_SIZE", "500"))
 CHUNK_OVERLAP             = int(os.environ.get("CHUNK_OVERLAP", "50"))
 BEDROCK_KB_ID             = os.environ.get("BEDROCK_KB_ID", "")
-BEDROCK_KB_DATA_SOURCE_ID = os.environ.get("BEDROCK_KB_DATA_SOURCE_ID", "")
 # Bedrock reads a document's metadata from an S3 object of this name beside it
 BKB_METADATA_SUFFIX       = ".metadata.json"
 BKB_POLL_SECONDS          = 15
@@ -425,6 +425,15 @@ def chunk_hierarchical(text: str, max_chunk_words: int = CHUNK_SIZE) -> list[dic
 
 
 # ── BKB ingestion trigger ─────────────────────────────────────────────────────
+def _data_source_id(refresh: bool = False) -> str:
+    """The Knowledge Base's data source, which the Foundation stack names in an SSM parameter."""
+    ds_id = kb_data_source_id(refresh)
+    if not BEDROCK_KB_ID or not ds_id:
+        raise ValueError("BEDROCK_KB_ID and BEDROCK_KB_DATA_SOURCE_PARAMETER (with a data source in it) "
+                         "are required for a use case on the Knowledge Base")
+    return ds_id
+
+
 class BkbSyncBusy(Exception):
     """Another sync of the data source ran for too long; SQS retries the document."""
 
@@ -438,14 +447,22 @@ def _write_bkb_metadata(bucket: str, key: str, index_name: str, use_case_id: str
     )
 
 
-def _start_bkb_job(client, kb_id: str, ds_id: str,
-                   time_left_ms: Callable[[], int]) -> str:
-    """Start a data source sync, waiting while another one is running."""
+def _start_bkb_job(client, kb_id: str, time_left_ms: Callable[[], int]) -> tuple[str, str]:
+    """Start a sync of the data source, waiting while another one is running.
+
+    Returns the job's ID and the data source's. A data source that's gone was
+    replaced by a deploy (a new parser), so its ID is read again once.
+    """
+    ds_id, refreshed = _data_source_id(), False
     while True:
         try:
             resp = client.start_ingestion_job(knowledgeBaseId=kb_id, dataSourceId=ds_id)
-            return resp["ingestionJob"]["ingestionJobId"]
+            return resp["ingestionJob"]["ingestionJobId"], ds_id
         except ClientError as exc:
+            if exc.response["Error"]["Code"] == "ResourceNotFoundException" and not refreshed:
+                ds_id, refreshed = _data_source_id(refresh=True), True
+                logger.info("bkb_data_source_reread", extra=dict(ds_id=ds_id))
+                continue
             if exc.response["Error"]["Code"] != "ConflictException":
                 raise
             if time_left_ms() < BKB_SAFETY_MS:
@@ -479,18 +496,13 @@ def _trigger_bkb_ingestion(doc_id: str, key: str, bucket: str,   # noqa: PLR0913
     this invocation.
     """
     kb_id = BEDROCK_KB_ID
-    ds_id = BEDROCK_KB_DATA_SOURCE_ID
-    if not kb_id or not ds_id:
-        raise ValueError(
-            "BEDROCK_KB_ID and BEDROCK_KB_DATA_SOURCE_ID are required "
-            "when VECTOR_STORE_BACKEND=bedrock-kb"
-        )
+    _data_source_id()  # Refuses before anything's written when there's no Knowledge Base
 
     # Before the sync, so the sync picks up the metadata with the document
     _write_bkb_metadata(bucket, key, index_name, use_case_id)
 
     client = _get_bedrock_agent_client()
-    job_id = _start_bkb_job(client, kb_id, ds_id, time_left_ms)
+    job_id, ds_id = _start_bkb_job(client, kb_id, time_left_ms)
     ing_table.update_item(
         Key={"documentId": doc_id},
         UpdateExpression="SET #s = :syncing, bkbJobId = :jid, updatedAt = :at",
@@ -764,16 +776,14 @@ def _remove_bkb_document(doc_id: str, key: str, bucket: str, ing_table,
 
     Returns DELETED, or DELETING if the sync outlasts this invocation.
     """
-    if not BEDROCK_KB_ID or not BEDROCK_KB_DATA_SOURCE_ID:
-        raise ValueError("BEDROCK_KB_ID and BEDROCK_KB_DATA_SOURCE_ID are required "
-                         "to remove a document from the Knowledge Base")
+    _data_source_id()  # Refuses before anything's deleted when there's no Knowledge Base
     get_s3_client().delete_object(Bucket=bucket, Key=key + BKB_METADATA_SUFFIX)
 
     client = _get_bedrock_agent_client()
-    job_id = _start_bkb_job(client, BEDROCK_KB_ID, BEDROCK_KB_DATA_SOURCE_ID, time_left_ms)
+    job_id, ds_id = _start_bkb_job(client, BEDROCK_KB_ID, time_left_ms)
     _set_status(ing_table, doc_id, "DELETING", bkbJobId=job_id,
                 updatedAt=datetime.now(UTC).isoformat())
-    job = _wait_for_bkb_job(client, BEDROCK_KB_ID, BEDROCK_KB_DATA_SOURCE_ID, job_id, time_left_ms)
+    job = _wait_for_bkb_job(client, BEDROCK_KB_ID, ds_id, job_id, time_left_ms)
     if job is None:
         logger.warning("bkb_removal_still_running", extra=dict(job_id=job_id))
         return "DELETING"

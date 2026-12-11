@@ -13,6 +13,15 @@ DOCUMENTS = [
 ]
 
 
+@pytest.fixture
+def reads_scans(deployment):
+    """Skips where nothing reads scanned pages: the Knowledge Base Foundation creates, with Bedrock's default parser."""
+    config = deployment.config
+    if (deployment.vector_store_backend == "bedrock-kb" and not config.get("bedrockKnowledgeBaseId")
+            and not config.get("knowledgeBaseParsingModelId")):
+        pytest.skip("the Knowledge Base's default parser reads only text: set knowledgeBaseParsingModelId")
+
+
 @pytest.mark.parametrize("name", DOCUMENTS)
 def test_document_is_indexed(deployment, test_documents, name):
     record = test_documents.get(name)
@@ -22,14 +31,14 @@ def test_document_is_indexed(deployment, test_documents, name):
         assert int(record.get("chunksIndexed", 0)) >= 1, record
 
 
-def test_scanned_pdf_is_read_with_textract(api, test_use_cases, test_documents):
-    # The PDF is an image with no text layer, so only Textract can read the figure
+def test_scanned_pdf_is_read_with_textract(reads_scans, api, test_use_cases, test_documents):
+    # The PDF is an image with no text layer, so only Textract (or a Knowledge Base's parsing model) can read the figure
     result = api.ask("system-test", "How much can staff borrow for a bicycle?")
     assert result["httpStatus"] == 200, result
     assert "1,180" in result["answer"] or "1180" in result["answer"], result["answer"]
 
 
-def test_second_page_of_a_scanned_pdf_is_read(api, test_use_cases, test_documents):
+def test_second_page_of_a_scanned_pdf_is_read(reads_scans, api, test_use_cases, test_documents):
     # The figure is only on page 2 of an image-only PDF
     result = api.ask("system-test", "How much is the Kestrel childcare fund grant?")
     assert result["httpStatus"] == 200, result
@@ -59,7 +68,7 @@ def test_a_one_sentence_document_is_indexed_whole(deployment, api, test_use_case
     assert "6" in result["answer"], result["answer"]
 
 
-def test_a_scanned_page_in_a_digital_pdf_is_read(api, test_use_cases, test_documents):
+def test_a_scanned_page_in_a_digital_pdf_is_read(reads_scans, api, test_use_cases, test_documents):
     # Page 1 has a text layer; the figure is only on page 2, which is an image
     result = api.ask("system-test", "How much is paid for an overnight stay in London?")
     assert result["httpStatus"] == 200, result

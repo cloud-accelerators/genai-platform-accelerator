@@ -43,8 +43,8 @@ export function promptRoutersReadStatement(stack: cdk.Stack, names: ResourceName
   });
 }
 
-/** The ARN Bedrock expects for a router's model: an inference profile in this account, or a foundation model. */
-function modelArn(stack: cdk.Stack, modelId: string): string {
+/** The ARN Bedrock expects for a model in a resource's settings: an inference profile in this account, or a foundation model. */
+export function modelArn(stack: cdk.Stack, modelId: string): string {
   const partition = partitionOf(stack);
   return GEO_PREFIX.test(modelId)
     ? `arn:${partition}:bedrock:${stack.region}:${stack.account}:inference-profile/${modelId}`

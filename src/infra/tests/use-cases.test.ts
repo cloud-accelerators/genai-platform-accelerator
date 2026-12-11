@@ -53,7 +53,7 @@ function build(config: typeof mockConfig = mockConfig): Template {
       VECTOR_STORE_BACKEND:        's3vectors',
       ENABLE_PRE_VALIDATION:       'true',
       BEDROCK_KB_ID:               '',
-      BEDROCK_KB_DATA_SOURCE_ID:   '',
+      BEDROCK_KB_DATA_SOURCE_PARAMETER: '',
       JUDGE_GROUNDING_SOURCE:      'retrieved-chunks',
       JUDGE_KB_ID:                 '',
       S3_VECTOR_BUCKET_NAME:       `accelerator-vectors-${ACCOUNT}-${REGION}`,

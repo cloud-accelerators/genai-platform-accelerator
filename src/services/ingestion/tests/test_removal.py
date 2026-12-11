@@ -140,7 +140,7 @@ def bkb(env, monkeypatch):
     handler, s3, table, store, _ = env
     table.get_item.return_value = {"Item": {"indexName": "hr-index", "vectorBackend": "bedrock-kb"}}
     monkeypatch.setattr(handler, "BEDROCK_KB_ID", "KB123")
-    monkeypatch.setattr(handler, "BEDROCK_KB_DATA_SOURCE_ID", "DS123")
+    monkeypatch.setattr(handler, "kb_data_source_id", lambda refresh=False: "DS123")
     monkeypatch.setattr(handler.time, "sleep", lambda s: None)
     client = MagicMock()
     client.start_ingestion_job.return_value = {"ingestionJob": {"ingestionJobId": "job-1", "status": "STARTING"}}
