@@ -207,6 +207,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `pipeline` | list of `{stepId, useCaseId, description}` | — | `pipeline` only: the steps, in order ([building a pipeline](guides/building-use-cases.md#building-a-pipeline-use-case)). Each `useCaseId` must be a registered use case that isn't a pipeline, and each `stepId` unique, or the request gets `400` |
 | `promptId`, `promptVersion` | string | —, `"1"` | Instructions from Bedrock Prompt Management instead ([prompt management](guides/building-use-cases.md#prompt-management)) |
 | `ragTopK` | whole number, 1–50 | `ragTopK` | How many passages each search returns |
+| `rerankModelId` | string | `rerankModelId` | The rerank model for its searches, such as `cohere.rerank-v3-5:0`, called in the deployment's `rerankRegion`. It must be one the deployment allows (`allowedRerankModelIds`, or either rerank model the platform knows when that's unset), or the request gets `400`, naming the allowed models; also `400` when the deployment has no `rerankModelId`. A model later taken off the list is replaced by the deployment's ([reranking search results](guides/building-use-cases.md#reranking-search-results)) |
 | `runtime` | `simple-rag` \| `strands` \| `pipeline` \| `managed-agent` | — | How it answers ([choosing a runtime](guides/choosing-a-runtime.md)). `managed-agent` is refused when the deployment has `managedAgentRuntime: false` |
 | `similarityThreshold` | number, 0–1 | `similarityThreshold` | How close a question must be to a cached one to use its answer |
 | `strandsAgentFunctionName` | string | — | `strands` only: the agent Lambda to run. Its name must start with `<appName>-strands-`, as the platform can't invoke any other, and can end with an alias or version (`:live`). An ARN is refused. Without it, the agent runs in the shared AgentCore container |
@@ -224,7 +225,7 @@ Only administrators may register, change or deregister a use case. Administrator
 |---|---|---|---|---|---|
 | `allowedTools` | No | Yes | No: its tools are in its code | Yes, `gateway:` entries and `["*"]` only | No: each step uses its own |
 | `enableStreaming` | Yes | No: answers arrive whole | No | No | No |
-| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy`, `enableReranking` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
+| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy`, `enableReranking`, `rerankModelId` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
 | `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
 | `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
 

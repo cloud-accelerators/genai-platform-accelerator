@@ -213,14 +213,15 @@ Testing a new prompt version through a staging use case before it goes live avoi
 
 ## Reranking failed
 
-With `rerankModelId` set, every search's passages are reranked by that model in `rerankRegion`. When the call fails, the passages keep their search order, so users still get answers, but from passages in the order the vector search found them.
+With `rerankModelId` set, every search's passages are reranked by that model in `rerankRegion`, or by the use case's own `rerankModelId`. When the call fails, the passages keep their search order, so users still get answers, but from passages in the order the vector search found them.
 
-1. **Find the error.** Search the `<appName>-inbound-rag` log for `rerank_failed`. It names `model_id` and `region`, with the error.
+1. **Find the error.** Search the `<appName>-inbound-rag` log for `rerank_failed`. It names `model_id` and `region`, with the error. A `model_id` that isn't `rerankModelId` is a use case's own: choose another **Rerank model** for that use case in the admin console, or take it off `allowedRerankModelIds`.
 2. **Fix the cause:**
-   - `ValidationException` or `ResourceNotFoundException`: the model isn't offered in `rerankRegion`, or has been retired. Check the [Regions each rerank model is offered in](https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html), and the model lifecycle email if one came. Change `rerankModelId` or `rerankRegion` and deploy ([Model lifecycle](bedrock-model-access.md#model-lifecycle--models-are-retired-over-time)).
+   - `ValidationException` saying the role isn't authorised for AWS Marketplace actions: the model, such as Cohere Rerank 3.5, hasn't been enabled for the account yet. Enable it once as an admin ([first-time model access](bedrock-model-access.md#first-time-model-access)); it works for the platform a few minutes later, with no deploy.
+   - Any other `ValidationException`, or `ResourceNotFoundException`: the model isn't offered in `rerankRegion`, or has been retired. Check the [Regions each rerank model is offered in](https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html), and the model lifecycle email if one came. Change `rerankModelId` or `rerankRegion` and deploy ([Model lifecycle](bedrock-model-access.md#model-lifecycle--models-are-retired-over-time)).
    - `AccessDeniedException`: the model isn't enabled for the account in `rerankRegion`, or the role lost `bedrock:Rerank`. Deploy the Knowledge stack again.
    - `ThrottlingException`: the rerank model's quota in `rerankRegion`, in Service Quotas.
-   - `ConnectTimeoutError`: the call to `rerankRegion` leaves through the NAT or other egress, because VPC endpoints only serve their own Region, so see [No route out of the private subnets](#no-route-out-of-the-private-subnets).
+   - `ConnectTimeoutError` or `ReadTimeoutError`: the call gives up after 2 seconds to connect or 5 to read, twice, so a stalled search still answers. The call to `rerankRegion` leaves through the NAT or other egress, because VPC endpoints only serve their own Region, so see [No route out of the private subnets](#no-route-out-of-the-private-subnets).
 
 To stop reranking while you fix it, remove `rerankModelId` and deploy Knowledge, Orchestration and Observability, or turn it off for one use case with **Reranking** in the admin console.
 

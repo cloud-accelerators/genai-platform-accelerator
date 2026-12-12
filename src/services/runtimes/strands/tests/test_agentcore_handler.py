@@ -542,7 +542,7 @@ class TestInvocations:
         # and the request's ID for inbound-rag's logs
         sent = json.loads(handler_mod._lambda_client.invoke.call_args.kwargs["Payload"])
         assert sent == {"query": "leave", "topK": 3, "indexName": "hr-index",
-                        "vectorStoreBackend": "s3vectors", "enableReranking": None,
+                        "vectorStoreBackend": "s3vectors", "enableReranking": None, "rerankModelId": None,
                         "requestId": "req-1", "useCaseId": "hr"}
         body = resp.json()
         assert body["chunks"] == [chunk]

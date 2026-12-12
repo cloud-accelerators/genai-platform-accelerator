@@ -187,6 +187,9 @@ def _with_reranking(monkeypatch, store_chunks: list[dict]):
     import handler
     monkeypatch.setattr(handler, "RERANK_MODEL_ID", "amazon.rerank-v1:0")
     monkeypatch.setattr(handler, "RERANK_REGION", "eu-central-1")
+    # rerank_model() in utils reads them from the environment
+    monkeypatch.setenv("RERANK_MODEL_ID", "amazon.rerank-v1:0")
+    monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", "[]")
     store = MagicMock()
     store.query.side_effect = lambda index, vector, k: (store_chunks[:k], [])
     monkeypatch.setattr(handler, "get_embedding", lambda q: [0.1] * 256)
@@ -215,6 +218,26 @@ def test_reranking_fetches_four_times_topk_and_keeps_the_best(monkeypatch):
     assert config["numberOfResults"] == 2
     assert config["modelConfiguration"]["modelArn"] == \
         "arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0"
+
+
+def _model_arn(client) -> str:
+    return client.rerank.call_args.kwargs["rerankingConfiguration"]["bedrockRerankingConfiguration"][
+        "modelConfiguration"]["modelArn"]
+
+
+def test_a_use_case_is_reranked_with_its_own_model(monkeypatch):
+    handler, _, client = _with_reranking(monkeypatch, _passages(20))
+    client.rerank.return_value = {"results": []}
+    handler.handler({"query": "leave", "topK": 2, "indexName": "hr", "rerankModelId": "cohere.rerank-v3-5:0"}, _ctx())
+    assert _model_arn(client) == "arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0"
+
+
+def test_a_use_case_whose_model_is_no_longer_allowed_gets_the_deployments(monkeypatch):
+    handler, _, client = _with_reranking(monkeypatch, _passages(20))
+    monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", '["amazon.rerank-v1:0"]')
+    client.rerank.return_value = {"results": []}
+    handler.handler({"query": "leave", "topK": 2, "indexName": "hr", "rerankModelId": "cohere.rerank-v3-5:0"}, _ctx())
+    assert _model_arn(client) == "arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0"
 
 
 def test_reranking_fetches_at_most_100_passages(monkeypatch):
@@ -247,6 +270,7 @@ def test_a_use_case_with_reranking_off_is_searched_as_before(monkeypatch):
 def test_nothing_is_reranked_without_a_rerank_model(monkeypatch):
     handler, store, client = _with_reranking(monkeypatch, _passages(20))
     monkeypatch.setattr(handler, "RERANK_MODEL_ID", "")
+    monkeypatch.setenv("RERANK_MODEL_ID", "")
     handler.handler({"query": "leave", "topK": 3, "indexName": "hr", "enableReranking": True}, _ctx())
     store.query.assert_called_once_with("hr", [0.1] * 256, 3)
     client.rerank.assert_not_called()
@@ -276,3 +300,16 @@ def test_the_knowledge_base_backend_is_reranked_too(monkeypatch):
     search = kb.retrieve.call_args.kwargs["retrievalConfiguration"]["vectorSearchConfiguration"]
     assert search["numberOfResults"] == 4
     assert result["chunks"] == [{"text": "kb passage 3", "source": "documents/hr/doc-3.pdf", "score": 0.9}]
+
+
+def test_a_stalled_rerank_call_gives_up_well_before_the_lambda_times_out(monkeypatch):
+    # The Lambda times out at 30 s; a stalled rerank must fail over to search order first
+    import handler
+    monkeypatch.setattr(handler, "_rerank_client", None)
+    monkeypatch.setattr(handler, "RERANK_REGION", "eu-central-1")
+    client = handler._get_rerank_client()
+    config = client.meta.config
+    attempts = config.retries["total_max_attempts"]
+    assert attempts * (config.connect_timeout + config.read_timeout) < 20
+    monkeypatch.setattr(handler, "_rerank_client", None)
+

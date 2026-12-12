@@ -67,6 +67,8 @@ export interface Choices {
    * prompt-router:<name>; missing when the deployment has none. Never a fallback model.
    */
   promptRouters?: Choice[];
+  /** The rerank models a use case may choose; missing when the deployment reranks nothing. */
+  rerankModels?: Choice[];
   /**
    * The lists that hold every value the registry accepts, such as models when the
    * deployment sets allowedModelIds: no other ID can be typed for them.

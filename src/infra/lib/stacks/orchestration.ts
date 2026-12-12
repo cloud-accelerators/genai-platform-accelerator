@@ -205,6 +205,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       RAG_TOP_K:                  String(config.ragTopK),
       // Whether the deployment reranks, for the use case defaults; inbound-rag calls the model
       RERANK_MODEL_ID:            rerankSettings(config)?.modelId ?? "",
+      // The rerank models use cases may choose, for the registry's check and the console
+      ALLOWED_RERANK_MODEL_IDS:   JSON.stringify(rerankSettings(config)?.allowedModelIds ?? []),
       MAX_TOKENS:                 String(config.maxTokens),
       GUARDRAIL_ID:               so.bedrockGuardrailId,
       CONVERSATION_TABLE:         fo.conversationTable.tableName,

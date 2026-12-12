@@ -71,6 +71,7 @@ Use-case schema stored in DynamoDB:
     "enableStreaming":          false,   # stream tokens over the WebSocket (simple-rag); off when left out
     "enableConversationMemory": true,
     "enableReranking":          false,   # off: passages keep their search order; left out, the deployment's
+    "rerankModelId":            "cohere.rerank-v3-5:0",  # one the deployment allows; left out, the deployment's
     "fallbackModelId":          "...",   # model tried when this use case's model fails
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
     "suggestedQuestions":       ["How many days of annual leave do I get?"],  # up to 4, shown by chat UIs
@@ -110,6 +111,7 @@ from utils import (
     JUDGE_GROUNDING_MODES,
     PROMPT_ROUTER_PREFIX,
     allowed_model_ids,
+    allowed_rerank_model_ids,
     available_vector_store_backends,
     caller_groups,
     caller_id,
@@ -182,6 +184,20 @@ def _boolean(value) -> str | None:
 
 def _text(value) -> str | None:
     return None if isinstance(value, str) and value else "must be a non-empty string"
+
+
+def _rerank_model(value) -> str | None:
+    """A rerank model the deployment allows (allowedRerankModelIds); it needs the deployment to rerank."""
+    problem = _text(value)
+    if problem:
+        return problem
+    allowed = allowed_rerank_model_ids()
+    if allowed is None:
+        return "can't be set: this deployment reranks nothing, as it has no rerankModelId"
+    if value not in allowed:
+        return (f"{value} isn't one of the rerank models this deployment allows: {', '.join(sorted(allowed))}. "
+                "Leave it out to use the deployment's rerank model")
+    return None
 
 
 MAX_SUGGESTED_QUESTIONS = 4
@@ -264,6 +280,7 @@ OPTIONAL_SETTINGS = {
     "enableStreaming":          _boolean,
     "enableConversationMemory": _boolean,
     "enableReranking":          _boolean,   # left out, on when the deployment has a rerank model
+    "rerankModelId":            _rerank_model,  # left out, the deployment's rerank model
     "fallbackModelId":          _text,
     "chunkStrategy":            _chunk_strategy,
     "suggestedQuestions":       _suggested_questions,
@@ -582,6 +599,19 @@ def _allowed_model_choices(models: list[dict] | None, allowed: frozenset[str] | 
                   key=lambda m: m["name"].lower())
 
 
+# How the console names the rerank models Bedrock offers; any other is shown by its ID
+_RERANK_MODEL_NAMES = {"amazon.rerank-v1:0": "Amazon Rerank 1.0", "cohere.rerank-v3-5:0": "Cohere Rerank 3.5"}
+
+
+def _rerank_model_choices() -> list[dict] | None:
+    """The rerank models a use case may choose, by name; None when the deployment reranks nothing."""
+    allowed = allowed_rerank_model_ids()
+    if allowed is None:
+        return None
+    return sorted(({"id": m, "name": _RERANK_MODEL_NAMES.get(m, m)} for m in allowed),
+                  key=lambda m: m["name"].lower())
+
+
 def _router_choices(flags: dict) -> list[dict]:
     """The prompt routers a simple-rag use case can choose now: configured and not switched off."""
     return [{"id": f"{PROMPT_ROUTER_PREFIX}{name}", "name": f"Prompt router {name}",
@@ -846,6 +876,11 @@ def list_use_cases(full: bool, groups: frozenset[str] = frozenset(), deregistere
     if allowed is not None:
         # Every model that can be saved is listed, so the console offers no others
         choices["closed"] = ["models"]
+    rerank_models = _rerank_model_choices()
+    if rerank_models is not None:
+        choices["rerankModels"] = rerank_models
+        # Always every rerank model the registry accepts
+        choices["closed"] = [*choices.get("closed", []), "rerankModels"]
     # Who else searches each use case's documents, so the console can say so before a deletion
     everyone = _all_use_cases()
     for item in items:

@@ -366,6 +366,7 @@ def search_documents(use_case_cfg: dict, use_case_id: str, query: str, top_k: in
                "indexName": knowledge_index(use_case_cfg, use_case_id),
                "vectorStoreBackend": vector_store_backend(use_case_cfg),
                "enableReranking": use_case_cfg.get("enableReranking"),
+               "rerankModelId": use_case_cfg.get("rerankModelId"),
                "requestId": request_id, "useCaseId": use_case_id}
     return invoke_lambda(_lambda_client, os.environ["INBOUND_RAG_FN"], payload).get("chunks", [])
 

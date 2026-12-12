@@ -129,6 +129,9 @@ export const FIELDS: FieldSpec[] = [
     defaultOn: true, shownWhen: (_values, defaults) => defaults?.enableReranking === true,
     hint: 'A rerank model puts the passages each search finds in order of how well they answer the question, '
       + 'and the best reach the model. Turn off for short answers the search already ranks well.' },
+  { key: 'rerankModelId', label: 'Rerank model', kind: 'text', section: 'Knowledge Base', runtimes: ANSWERING,
+    choices: 'rerankModels', hint: 'One of the rerank models this deployment allows',
+    shownWhen: (values, defaults) => defaults?.enableReranking === true && values.enableReranking !== false },
 
   // Answer quality
   { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'Safety and review', runtimes: ANSWERING,

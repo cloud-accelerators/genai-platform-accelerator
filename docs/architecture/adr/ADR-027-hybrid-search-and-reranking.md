@@ -1,7 +1,7 @@
 # ADR-027: Hybrid Search and Reranking
 
 **Date:** 10-12-2026  
-**Status:** Accepted (reranking built 12-12-2026; a use case's own rerank model and keyword search on OpenSearch Serverless not built yet)  
+**Status:** Accepted (reranking built 12-12-2026, with a use case's own rerank model; keyword search on OpenSearch Serverless not built yet)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-49 in the [requirements](../../requirements.md)
 
@@ -77,6 +77,14 @@ Two of the questions left open above are settled:
 
 - **The setting names.** The deployment sets `rerankModelId` and `rerankRegion`, and a use case turns reranking off with `enableReranking: false`, named like its other switches (`enableSemanticCache`, `enableLlmJudge`)
 - **How many passages to rerank.** Four times `ragTopK`, at most 100, as a constant in `inbound-rag`. `inbound-rag` publishes `RerankLatency` so the cross-Region call's cost in time can be measured
+
+---
+
+## Update (12-12-2026): a use case can choose its rerank model
+
+Point 2 is now built in full. A use case chooses its own model with `rerankModelId` in the registry, and the deployment can list the ones it may choose with `allowedRerankModelIds`. The registry refuses any other, IAM grants only those in `rerankRegion`, and a use case whose model is later taken off the list is reranked with the deployment's model. The daily model lifecycle check covers every use case's rerank model and the listed ones, in `rerankRegion`.
+
+**With no list, "any rerank model offered in the rerank Region" means the two the platform knows,** Amazon Rerank 1.0 and Cohere Rerank 3.5, plus the deployment's own. Granting `bedrock:InvokeModel` on every foundation model in `rerankRegion` would let `inbound-rag` call any model there, not only rerank models, and the registry couldn't tell a rerank model from any other ID. A new rerank model is chosen by listing it in `allowedRerankModelIds`. The platform can't tell which of the two are offered in `rerankRegion` (Amazon Rerank 1.0 isn't in us-east-1): a use case on one that isn't fails to rerank and keeps its search order, the rerank failures alarm fires, and the daily check reports it. A deployer who wants to rule that out lists only the models offered there.
 
 ---
 

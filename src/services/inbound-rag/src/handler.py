@@ -13,8 +13,10 @@ each document, the same scoping an index gives the other backends.
 With a rerank model set (RERANK_MODEL_ID, called in RERANK_REGION), every backend
 fetches more passages than topK, a Bedrock rerank model reorders them against the
 question, and the best topK are kept, each scored by the rerank model (ADR-027).
-A use case turns this off with enableReranking: false, which its runtime sends in the event.
-If reranking fails, the passages keep their search order.
+A use case turns this off with enableReranking: false, or chooses another rerank
+model with rerankModelId, which its runtime sends in the event; a model the
+deployment no longer allows is replaced by the deployment's. If reranking fails,
+the passages keep their search order.
 """
 
 import os
@@ -22,11 +24,22 @@ import sys
 import time
 
 import boto3
+from botocore.config import Config
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
-from utils import REVIEWED_ANSWER, get_embedding, get_vector_store, kb_result_source, logger, metrics, tracer
+from utils import (
+    REVIEWED_ANSWER,
+    get_embedding,
+    get_vector_store,
+    kb_result_source,
+    logger,
+    metrics,
+    rerank_model,
+    rerank_model_arn,
+    tracer,
+)
 
 BEDROCK_KB_ID = os.environ.get("BEDROCK_KB_ID", "")
 # Unset (empty) means nothing is reranked
@@ -36,6 +49,12 @@ RERANK_REGION   = os.environ["RERANK_REGION"]
 # rerank call takes: 100 passages are billed as one query
 RERANK_CANDIDATES_PER_RESULT = 4
 RERANK_MAX_CANDIDATES        = 100
+# A rerank call takes about half a second to two seconds. Botocore's defaults (60 s to
+# connect, 60 s to read, with retries) outlast the Lambda's 30 s timeout, so a call that
+# stalls would end the search rather than fall back to search order: at most two
+# attempts of 2 s to connect and 5 s to read keep it under 15 s
+RERANK_CLIENT_CONFIG = Config(connect_timeout=2, read_timeout=5,
+                              retries={"total_max_attempts": 2, "mode": "standard"})
 
 _bedrock_agent_runtime = None
 _rerank_client         = None
@@ -52,7 +71,8 @@ def _get_rerank_client():
     # Its own client: the rerank Region can differ from the Lambda's
     global _rerank_client
     if _rerank_client is None:
-        _rerank_client = boto3.client("bedrock-agent-runtime", region_name=RERANK_REGION)
+        _rerank_client = boto3.client("bedrock-agent-runtime", region_name=RERANK_REGION,
+                                      config=RERANK_CLIENT_CONFIG)
     return _rerank_client
 
 
@@ -61,20 +81,16 @@ def _sources(chunks: list[dict]) -> list[str]:
     return list(dict.fromkeys(c["source"] for c in chunks))
 
 
-def _rerank_model_arn() -> str:
-    partition = boto3.session.Session().get_partition_for_region(RERANK_REGION)
-    return f"arn:{partition}:bedrock:{RERANK_REGION}::foundation-model/{RERANK_MODEL_ID}"
-
-
 @tracer.capture_method
-def rerank_chunks(query: str, chunks: list[dict], top_k: int) -> list[dict]:
-    """The best `top_k` chunks by the rerank model, each scored by it.
+def rerank_chunks(query: str, chunks: list[dict], top_k: int, model_id: str | None = None) -> list[dict]:
+    """The best `top_k` chunks by the rerank model `model_id` (default: the deployment's), each scored by it.
 
     If the call fails, the first `top_k` in search order, so the question is still
     answered; the failure is logged and counted in RerankFailures.
     """
     if not chunks:
         return chunks
+    model_id = model_id or RERANK_MODEL_ID
     started = time.monotonic()
     try:
         resp = _get_rerank_client().rerank(
@@ -85,17 +101,17 @@ def rerank_chunks(query: str, chunks: list[dict], top_k: int) -> list[dict]:
                 "type": "BEDROCK_RERANKING_MODEL",
                 "bedrockRerankingConfiguration": {
                     "numberOfResults": min(top_k, len(chunks)),
-                    "modelConfiguration": {"modelArn": _rerank_model_arn()},
+                    "modelConfiguration": {"modelArn": rerank_model_arn(model_id, RERANK_REGION)},
                 },
             },
         )
         reranked = [{**chunks[r["index"]], "score": r["relevanceScore"]} for r in resp["results"]]
     except Exception:
-        logger.exception("rerank_failed", extra=dict(model_id=RERANK_MODEL_ID, region=RERANK_REGION))
+        logger.exception("rerank_failed", extra=dict(model_id=model_id, region=RERANK_REGION))
         metrics.add_metric("RerankFailures", MetricUnit.Count, 1)
         return chunks[:top_k]
     elapsed_ms = (time.monotonic() - started) * 1000
-    logger.info("rerank_complete", extra=dict(candidates=len(chunks), kept=len(reranked),
+    logger.info("rerank_complete", extra=dict(model_id=model_id, candidates=len(chunks), kept=len(reranked),
                                               latency_ms=round(elapsed_ms)))
     metrics.add_metric("RerankLatency", MetricUnit.Milliseconds, elapsed_ms)
     return reranked
@@ -179,7 +195,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             return {"chunks": chunks, "sources": sources}
         candidates = min(max(top_k * RERANK_CANDIDATES_PER_RESULT, top_k), RERANK_MAX_CANDIDATES)
         chunks, _  = retrieve_chunks(query, candidates, index_name, backend)
-        chunks     = rerank_chunks(query, chunks, top_k)
+        chunks     = rerank_chunks(query, chunks, top_k, rerank_model(event.get("rerankModelId")))
         return {"chunks": chunks, "sources": _sources(chunks)}
     except Exception:
         logger.exception("rag_retrieval_error")

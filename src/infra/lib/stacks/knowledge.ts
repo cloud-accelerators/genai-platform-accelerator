@@ -134,6 +134,8 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     }
     inboundRagFn.addEnvironment("RERANK_MODEL_ID", rerank?.modelId ?? "");
     inboundRagFn.addEnvironment("RERANK_REGION", rerank?.region ?? "");
+    // The rerank models use cases may choose, as set; empty lets them choose a known one
+    inboundRagFn.addEnvironment("ALLOWED_RERANK_MODEL_IDS", JSON.stringify(rerank?.allowedModelIds ?? []));
     if (rerank) {
       inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "BedrockRerank",
@@ -143,7 +145,9 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "BedrockRerankModel",
         actions: ["bedrock:InvokeModel"],
-        resources: [`arn:${partitionOf(this)}:bedrock:${rerank.region}::foundation-model/${rerank.modelId}`],
+        // Every model a use case can choose, as well as the deployment's
+        resources: rerank.choosableModelIds.map((model) =>
+          `arn:${partitionOf(this)}:bedrock:${rerank.region}::foundation-model/${model}`),
       }));
     }
 

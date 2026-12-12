@@ -566,12 +566,48 @@ describe('rerankSettings', () => {
 
   it("calls the model in the deployment's Region by default", () => {
     expect(rerankSettings({ region, rerankModelId: 'amazon.rerank-v1:0' }))
-      .toEqual({ modelId: 'amazon.rerank-v1:0', region: 'eu-west-1' });
+      .toEqual(expect.objectContaining({ modelId: 'amazon.rerank-v1:0', region: 'eu-west-1' }));
   });
 
   it('calls the model in rerankRegion when set', () => {
     expect(rerankSettings({ region, rerankModelId: 'cohere.rerank-v3-5:0', rerankRegion: 'eu-central-1' }))
-      .toEqual({ modelId: 'cohere.rerank-v3-5:0', region: 'eu-central-1' });
+      .toEqual(expect.objectContaining({ modelId: 'cohere.rerank-v3-5:0', region: 'eu-central-1' }));
+  });
+
+  it('lets use cases choose either known rerank model, and the deployment\'s, without a list', () => {
+    expect(rerankSettings({ region, rerankModelId: 'acme.rerank-v9:0' })).toEqual(expect.objectContaining({
+      allowedModelIds: [],
+      choosableModelIds: ['amazon.rerank-v1:0', 'cohere.rerank-v3-5:0', 'acme.rerank-v9:0'],
+    }));
+  });
+
+  it('lets use cases choose only the listed rerank models with allowedRerankModelIds', () => {
+    const settings = rerankSettings({ region, rerankModelId: 'amazon.rerank-v1:0',
+      allowedRerankModelIds: ['amazon.rerank-v1:0', 'amazon.rerank-v1:0'] });
+    expect(settings?.allowedModelIds).toEqual(['amazon.rerank-v1:0']);
+    expect(settings?.choosableModelIds).toEqual(['amazon.rerank-v1:0']);
+  });
+
+  it.each([
+    ['an empty list', []],
+    ['a string', 'amazon.rerank-v1:0'],
+    ['an inference profile', ['amazon.rerank-v1:0', 'eu.cohere.rerank-v3-5:0']],
+    ['an empty ID', ['amazon.rerank-v1:0', '']],
+  ])('refuses %s as allowedRerankModelIds', (_, allowedRerankModelIds) => {
+    expect(() => rerankSettings({ region, rerankModelId: 'amazon.rerank-v1:0',
+      allowedRerankModelIds: allowedRerankModelIds as string[] }))
+      .toThrow(/allowedRerankModelIds must be a non-empty list of rerank model IDs/);
+  });
+
+  it("refuses allowedRerankModelIds without the deployment's own model", () => {
+    expect(() => rerankSettings({ region, rerankModelId: 'amazon.rerank-v1:0',
+      allowedRerankModelIds: ['cohere.rerank-v3-5:0'] }))
+      .toThrow(/allowedRerankModelIds must include the deployment's own rerankModelId \(amazon.rerank-v1:0\)/);
+  });
+
+  it('refuses allowedRerankModelIds without a model', () => {
+    expect(() => rerankSettings({ region, allowedRerankModelIds: ['amazon.rerank-v1:0'] }))
+      .toThrow(/allowedRerankModelIds has no effect without rerankModelId/);
   });
 
   it.each([
@@ -600,6 +636,10 @@ describe('rerankSettings', () => {
     expect(rerankWarnings({})).toEqual([]);
     expect(rerankWarnings({ rerankModelId: 'acme.rerank-v9:0' })).toEqual([
       expect.stringContaining("acme.rerank-v9:0 isn't a rerank model the platform knows"),
+    ]);
+    expect(rerankWarnings({ rerankModelId: 'amazon.rerank-v1:0',
+      allowedRerankModelIds: ['amazon.rerank-v1:0', 'acme.rerank-v9:0'] })).toEqual([
+      expect.stringMatching(/^allowedRerankModelIds: acme.rerank-v9:0 isn't a rerank model/),
     ]);
   });
 });

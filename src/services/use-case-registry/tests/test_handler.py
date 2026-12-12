@@ -918,6 +918,69 @@ def test_the_defaults_say_whether_the_deployment_reranks(monkeypatch, circuit_br
     assert json.loads(result["body"])["defaults"]["enableReranking"] is reranks
 
 
+@pytest.fixture
+def reranks(monkeypatch):
+    """A deployment that reranks with Amazon Rerank 1.0 and lists no rerank models."""
+    monkeypatch.setenv("RERANK_MODEL_ID", "amazon.rerank-v1:0")
+    monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", "[]")
+
+
+def test_create_stores_an_allowed_rerank_model(monkeypatch, reranks):
+    import handler
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+    result = handler.create_use_case({"allowedGroups": ["*"], "useCaseId": "hr-assistant", "runtime": "simple-rag",
+                                      "rerankModelId": "cohere.rerank-v3-5:0"}, "admin-user")
+    assert result["statusCode"] == 201
+    assert mock_table.put_item.call_args.kwargs["Item"]["rerankModelId"] == "cohere.rerank-v3-5:0"
+
+
+def test_a_rerank_model_off_the_deployments_list_is_refused(monkeypatch, reranks):
+    import handler
+    monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", '["amazon.rerank-v1:0"]')
+    mock_table = MagicMock()
+    monkeypatch.setattr("handler._table", lambda: mock_table)
+    result = handler.update_use_case("hr-assistant", {"rerankModelId": "cohere.rerank-v3-5:0"}, "admin-user")
+    assert result["statusCode"] == 400
+    assert "isn't one of the rerank models this deployment allows: amazon.rerank-v1:0" in result["body"]
+    mock_table.update_item.assert_not_called()
+
+
+def test_a_model_that_isnt_a_rerank_model_is_refused_without_a_list(reranks):
+    from handler import _validate
+    err = _validate({"useCaseId": "hr-test", "runtime": "simple-rag",
+                     "rerankModelId": "eu.anthropic.claude-sonnet-4-6"})
+    assert err and err.startswith("rerankModelId eu.anthropic.claude-sonnet-4-6 isn't one of the rerank models")
+
+
+def test_a_rerank_model_is_refused_when_the_deployment_reranks_nothing(monkeypatch):
+    from handler import _validate
+    monkeypatch.setenv("RERANK_MODEL_ID", "")
+    err = _validate({"useCaseId": "hr-test", "runtime": "simple-rag", "rerankModelId": "amazon.rerank-v1:0"})
+    assert err == "rerankModelId can't be set: this deployment reranks nothing, as it has no rerankModelId"
+
+
+def test_administrators_get_the_rerank_models_to_choose_from(monkeypatch, circuit_breaker, reranks):
+    import handler
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: _client_returning(circuit_breaker))
+    _registry(monkeypatch, _FULL_ITEM)
+    body = json.loads(handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())["body"])
+    assert body["defaults"]["rerankModelId"] == "amazon.rerank-v1:0"
+    assert body["choices"]["rerankModels"] == [
+        {"id": "amazon.rerank-v1:0", "name": "Amazon Rerank 1.0"},
+        {"id": "cohere.rerank-v3-5:0", "name": "Cohere Rerank 3.5"}]
+    assert "rerankModels" in body["choices"]["closed"]
+
+
+def test_no_rerank_models_are_offered_when_the_deployment_reranks_nothing(monkeypatch, circuit_breaker):
+    import handler
+    monkeypatch.setenv("RERANK_MODEL_ID", "")
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: _client_returning(circuit_breaker))
+    _registry(monkeypatch, _FULL_ITEM)
+    body = json.loads(handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())["body"])
+    assert "rerankModels" not in body["choices"]
+
+
 def test_other_callers_get_no_defaults(monkeypatch):
     import handler
     _registry(monkeypatch, _FULL_ITEM)

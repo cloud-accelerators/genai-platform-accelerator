@@ -329,7 +329,8 @@ function Field({ spec, value, deployment, deploymentValue, resources, closed, di
           emptyLabel={emptyLabel ?? (spec.choices === 'prompts' ? 'None'
             // A model left empty is the deployment's default model: say so, as the list would otherwise read
             // as just one more model (the one exception to showing inherited values plainly)
-            : spec.choices === 'models' ? `${inheritedText(deployment)} (default)` : inheritedText(deployment))}
+            : spec.choices === 'models' || spec.choices === 'rerankModels'
+              ? `${inheritedText(deployment)} (default)` : inheritedText(deployment))}
           emptyId={deploymentValue === '' ? undefined : deploymentValue} closed={closed}
           missingLabel={missingLabel} onChange={onChange} />
         {warning && <span className="label-hint warning">{warning}</span>}

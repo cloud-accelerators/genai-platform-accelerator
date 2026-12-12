@@ -124,6 +124,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                                   "vectorStoreBackend": use_case_cfg.get("vectorStoreBackend"),
                                   # Left out, inbound-rag follows the deployment's reranking
                                   "enableReranking": use_case_cfg.get("enableReranking"),
+                                  "rerankModelId": use_case_cfg.get("rerankModelId"),
                                   "requestId": request_id, "useCaseId": use_case_id})
 
         chunks  = rag_result.get("chunks", [])
