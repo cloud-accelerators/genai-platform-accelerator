@@ -12,7 +12,7 @@ Deploys are manual and run from the maintainer's machine (see "Deploying" in `do
 Before generating any deploy commands, verify:
 
 1. **Verification gate passes** — the full list is in `CONTRIBUTING.md`. At minimum: `cd src/services && pytest . -q --tb=short` and `cd src/infra && npx tsc --noEmit && npm test`
-2. **CDK diff** — `(cd src/infra && npx cdk diff --all --context env=${ENV})` and review what will change
+2. **CDK diff** — `(cd src/infra && npx cdk diff --context env=${ENV})` and review what will change
 3. **Account settings** — first deploy into an account or Region only: `aws apigateway get-account --region ${REGION} --query cloudwatchRoleArn` must not be `null` (see Getting Started step 4 in `README.md`), or Orchestration fails creating the API stage
 4. **Config exists** — confirm `src/infra/config/env.${ENV}.json` exists (never committed, must be present locally), and check its `deploymentType`: `dev` for a dev account, `prod` for production and for a test environment that mirrors it. Missing counts as `prod`; the environment's name doesn't matter
 5. **No secrets in code** — remind the user that `env.${ENV}.json` must NOT be committed

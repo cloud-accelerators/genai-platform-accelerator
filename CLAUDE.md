@@ -295,7 +295,7 @@ cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 
 **Check what CDK will change:**
 ```bash
-cd src/infra && npx cdk diff --all --context env=${ENV}
+cd src/infra && npx cdk diff --context env=${ENV}
 ```
 
 **Seed knowledge base manually:**
