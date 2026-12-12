@@ -4,7 +4,7 @@ import * as cdk from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import { Template, Match } from 'aws-cdk-lib/assertions';
-import { AcceleratorObservabilityStack } from '../lib/stacks/observability';
+import { ALARM_TRIAGE_POINTER, AcceleratorObservabilityStack } from '../lib/stacks/observability';
 import { OrchestrationOutputs } from '../lib/stacks/orchestration';
 import { mockConfig } from './fixtures/mock-config';
 import { AcceleratorConfig } from '../lib/config';
@@ -387,6 +387,26 @@ describe('AcceleratorObservabilityStack', () => {
         .map(a => String(a.Properties.AlarmName).replace(/^accelerator-/, '<appName>-'));
       expect(names.length).toBeGreaterThan(0);
       expect(names.filter(n => !guide.includes(`\`${n}\``))).toEqual([]);
+    });
+  });
+
+  describe('Alarm triage runbook', () => {
+    const runbookPath = path.join(__dirname, '../../../docs/runbooks/alarm-triage.md');
+
+    it('ends every alarm description with a pointer to it', () => {
+      expect(fs.existsSync(runbookPath)).toBe(true);
+      const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
+      expect(alarms.filter(a => !String(a.Properties.AlarmDescription).endsWith(ALARM_TRIAGE_POINTER))
+        .map(a => a.Properties.AlarmName)).toEqual([]);
+    });
+
+    it('has an entry for every alarm the stack creates', () => {
+      const runbook = fs.readFileSync(runbookPath, 'utf8');
+      const names = Object.values(template.findResources('AWS::CloudWatch::Alarm'))
+        .map(a => String(a.Properties.AlarmName).replace(/^accelerator-/, '<appName>-'))
+        .map(n => n.replace(/^<appName>-eval-(faithfulness|answerrelevancy|contextprecision|contextrecall)-degraded$/,
+          '<appName>-eval-<metric>-degraded'));
+      expect([...new Set(names)].filter(n => !runbook.includes(`\`${n}\``))).toEqual([]);
     });
   });
 

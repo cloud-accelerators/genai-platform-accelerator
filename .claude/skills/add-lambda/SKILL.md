@@ -98,7 +98,7 @@ fo.someTable.grantReadWriteData(myFn);  // grant only what it needs
 - **API:** a resource and method on the REST API, with the authorizer the other routes use; add the endpoint's row to `docs/api-reference.md`
 - **Direct invoke or Step Functions:** grant the caller with `invokeLambdasStatement(this, names, ["{name}"])` (Orchestration), and pass the function's name to it as an env var
 
-A metric the Lambda publishes that an alarm counts across the platform has one publisher, without a `UseCaseId` dimension; adding or changing an alarm also means a row in `docs/guides/alarms-and-metrics.md`.
+A metric the Lambda publishes that an alarm counts across the platform has one publisher, without a `UseCaseId` dimension; adding or changing an alarm also means a row in `docs/guides/alarms-and-metrics.md` and in `docs/runbooks/alarm-triage.md`.
 
 ## Test template
 

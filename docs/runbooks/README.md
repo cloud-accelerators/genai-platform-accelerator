@@ -2,6 +2,8 @@
 
 What to do when something goes wrong in operation. Each runbook covers the symptoms, how to diagnose them and how to fix them. [Alarms and Metrics](../guides/alarms-and-metrics.md) lists every alarm and the runbook for each.
 
+**When an alarm emails, start with [Alarm Triage](alarm-triage.md).** It gives each alarm's likely causes and quick fix, links to the runbook below that covers it in full, and says what to check first when several alarms fire together.
+
 **Deploying, updating and removing**
 
 | Runbook | When to use |
