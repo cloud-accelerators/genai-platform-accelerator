@@ -50,6 +50,9 @@ export const EVAL_FAILED_QUESTION_LIMIT = 0.2;
  */
 export const DAILY_CHECK_PERIOD = cdk.Duration.hours(1);
 
+/** Ends every alarm's description, so each alarm email says where to start. */
+export const ALARM_TRIAGE_POINTER = "Likely causes and fixes: docs/runbooks/alarm-triage.md";
+
 /** CloudWatch dashboards and alarms, the nightly evaluation, and the daily model lifecycle check. */
 export class AcceleratorObservabilityStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: Props) {
@@ -193,7 +196,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       dimensionsMap: { ApiName: names.name("api") },
       statistic: "Sum", period: cdk.Duration.minutes(5),
     }), 5, "The REST API answered 5 or more requests with a server error (5XX) in 5 minutes. Its access log " +
-      "and the Lambdas' logs give each request's error; see .claude/skills/debug-request/SKILL.md");
+      "and the Lambdas' logs give each request's error");
 
     // Runs that ended with an error the agent or pipeline reported; a run that
     // crashed fails its execution instead, which agent-sfn-failed counts
@@ -513,7 +516,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       evaluationPeriods: 1,
       alarmName: names.name("orphaned-indexes"),
       alarmDescription: "A knowledge index no registered use case uses still holds passages. The " +
-        `${names.name("knowledge-index")} Lambda's email names it; see docs/guides/building-use-cases.md (Knowledge indexes)`,
+        `${names.name("knowledge-index")} Lambda's email names it; see docs/runbooks/knowledge-indexes.md`,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     orphanedIndexesAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
@@ -857,5 +860,13 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       exportName: names.name("platform-health-dashboard-url"),
       description: "The CloudWatch dashboard of the platform's health",
     });
+
+    // Last, so it reaches every alarm above and any added later
+    for (const construct of this.node.findAll()) {
+      if (construct instanceof cloudwatch.Alarm) {
+        const alarm = construct.node.defaultChild as cloudwatch.CfnAlarm;
+        alarm.alarmDescription = `${(alarm.alarmDescription ?? "").replace(/\.?$/, ".")} ${ALARM_TRIAGE_POINTER}`;
+      }
+    }
   }
 }
