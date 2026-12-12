@@ -331,11 +331,13 @@ describe('AcceleratorKnowledgeStack', () => {
       expect(JSON.stringify(knowledgeTemplate.toJSON())).not.toContain('bedrock:Rerank');
     });
 
-    test('inbound-rag gets the model, its Region and only that model to invoke there', () => {
-      const { knowledgeTemplate } = build(false, { rerankModelId: 'amazon.rerank-v1:0', rerankRegion: 'eu-central-1' });
+    test('inbound-rag gets the model, its Region and only the listed models to invoke there', () => {
+      const { knowledgeTemplate } = build(false, { rerankModelId: 'amazon.rerank-v1:0', rerankRegion: 'eu-central-1',
+        allowedRerankModelIds: ['amazon.rerank-v1:0'] });
       const env = inboundRag(knowledgeTemplate);
       expect(env.RERANK_MODEL_ID).toBe('amazon.rerank-v1:0');
       expect(env.RERANK_REGION).toBe('eu-central-1');
+      expect(env.ALLOWED_RERANK_MODEL_IDS).toBe('["amazon.rerank-v1:0"]');
       knowledgeTemplate.hasResourceProperties('AWS::IAM::Policy', {
         PolicyDocument: {
           Statement: Match.arrayWith([
@@ -344,6 +346,24 @@ describe('AcceleratorKnowledgeStack', () => {
               Sid: 'BedrockRerankModel',
               Action: 'bedrock:InvokeModel',
               Resource: 'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0',
+            }),
+          ]),
+        },
+      });
+    });
+
+    test('without allowedRerankModelIds, either known rerank model can be invoked', () => {
+      const { knowledgeTemplate } = build(false, { rerankModelId: 'amazon.rerank-v1:0', rerankRegion: 'eu-central-1' });
+      expect(inboundRag(knowledgeTemplate).ALLOWED_RERANK_MODEL_IDS).toBe('[]');
+      knowledgeTemplate.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid: 'BedrockRerankModel',
+              Resource: [
+                'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0',
+                'arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0',
+              ],
             }),
           ]),
         },

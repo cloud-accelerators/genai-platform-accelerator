@@ -123,6 +123,8 @@ A search finds the passages whose meaning is closest to the question, and the cl
 
 Reranking can't find a passage the search didn't return: on S3 Vectors and the Knowledge Base the platform creates, a search by an exact code or name can still miss ([choosing a vector store](choosing-a-vector-store.md)).
 
+**Choosing a use case's rerank model.** Choose one in **Rerank model** in the admin console's Knowledge Base section, or save `"rerankModelId": "cohere.rerank-v3-5:0"`. Left empty, the use case uses the deployment's `rerankModelId`. The drop-down offers only the rerank models the deployment allows, `allowedRerankModelIds`, or either model the platform knows when that's unset, and the registry refuses any other. Every use case calls its model in the deployment's `rerankRegion`. Cohere Rerank 3.5 needs enabling once for the account by an admin before it works ([first-time model access](../runbooks/bedrock-model-access.md#first-time-model-access)). If a use case's model is later taken off the list, its searches are reranked with the deployment's model instead, and the daily model check emails its name. Choose another model when the use case's documents are in a language one model ranks better, or to pay less per question ([running costs](../running-costs.md)).
+
 **Turning it off for a use case.** Untick **Reranking** in the admin console's Knowledge Base section, or save `"enableReranking": false`. The checkbox shows only when the deployment has a rerank model, and a use case can't turn reranking on without one. Turn it off when:
 
 - the documents are short answers, such as an FAQ, that the search already ranks well

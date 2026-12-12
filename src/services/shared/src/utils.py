@@ -11,6 +11,8 @@ Provides:
   resolve_models             — a use case's model pair: its own if allowed, any override, then the circuit
   allowed_model_ids          — the models use cases may name (allowedModelIds), or None for any
   within_deployed_models     — AppConfig model flags limited to the deployed allowed list (IAM's)
+  allowed_rerank_model_ids   — the rerank models use cases may choose, or None when nothing is reranked
+  rerank_model               — the rerank model a use case is reranked with: its own if allowed, else the deployment's
   invoke_runtime_lambda      — call a runtime Lambda; a crash becomes a runtime error, a throttle is retried
   invoke_agentcore_runtime   — call the Strands container on AgentCore Runtime
   drop_idle_connections      — a runtime client idle over 30 s opens a new connection (both calls above use it)
@@ -573,6 +575,54 @@ def override_model(model_id: str, flags: dict) -> str:
     if model_id and isinstance(overrides, dict) and isinstance(overrides.get(model_id), str) and overrides[model_id]:
         return overrides[model_id]
     return model_id
+
+
+# ── Reranking (ADR-027) ───────────────────────────────────────────────────────
+# Rerank models Bedrock offers: a use case may choose any of them when the deployment
+# lists none. The same as KNOWN_RERANK_MODELS in src/infra/lib/config.ts, which a test checks
+KNOWN_RERANK_MODELS = ("amazon.rerank-v1:0", "cohere.rerank-v3-5:0")
+
+
+def allowed_rerank_model_ids() -> frozenset[str] | None:
+    """The rerank models a use case may choose, or None when the deployment reranks nothing.
+
+    The deployment's allowedRerankModelIds (ALLOWED_RERANK_MODEL_IDS), or with none,
+    every model in KNOWN_RERANK_MODELS. The deployment's own rerank model
+    (RERANK_MODEL_ID) is always allowed. IAM grants the same models, so any other
+    would fail.
+    """
+    deployment = os.environ.get("RERANK_MODEL_ID", "")
+    if not deployment:
+        return None
+    try:
+        listed = json.loads(os.environ.get("ALLOWED_RERANK_MODEL_IDS") or "[]")
+    except json.JSONDecodeError:
+        logger.warning("allowed_rerank_model_ids_unreadable")
+        listed = []
+    listed = [m for m in listed if isinstance(m, str) and m] if isinstance(listed, list) else []
+    return frozenset([*(listed or KNOWN_RERANK_MODELS), deployment])
+
+
+def rerank_model(requested: str | None) -> str:
+    """The rerank model to call for a use case: its own `rerankModelId` if allowed, else the deployment's.
+
+    A use case whose model was taken off allowedRerankModelIds keeps being reranked,
+    with the deployment's model, and a warning is logged; the daily model check emails
+    its name. Empty when the deployment reranks nothing.
+    """
+    deployment = os.environ.get("RERANK_MODEL_ID", "")
+    if not deployment or not requested or requested == deployment:
+        return deployment
+    if requested in (allowed_rerank_model_ids() or ()):
+        return requested
+    logger.warning("rerank_model_not_allowed", extra=dict(requested=requested, used=deployment))
+    return deployment
+
+
+def rerank_model_arn(model_id: str, region: str) -> str:
+    """A rerank model's foundation-model ARN in the Region it's called in."""
+    partition = boto3.session.Session().get_partition_for_region(region)
+    return f"arn:{partition}:bedrock:{region}::foundation-model/{model_id}"
 
 
 # ── Prompt routers (ADR-016) ──────────────────────────────────────────────────
@@ -2816,7 +2866,8 @@ def deployment_defaults(global_flags: dict) -> dict:
     actually get. enableSemanticCache, enableLlmJudge and enableHitlEscalation
     are the deployment's master switches: off there, they're off for every use
     case. enableReranking is on only when the deployment has a rerank model, and
-    a use case can only turn it off. dailyTokenBudget 0 means no cap.
+    a use case can only turn it off; rerankModelId is the deployment's rerank
+    model, empty when it has none. dailyTokenBudget 0 means no cap.
     """
     return {
         "modelId":                  global_flags.get("activeModel") or os.environ["BEDROCK_MODEL_ID"],
@@ -2838,6 +2889,7 @@ def deployment_defaults(global_flags: dict) -> dict:
         "enableLlmJudge":           global_flags.get("enableLlmJudge", True) is not False,
         "enableHitlEscalation":     global_flags.get("enableHitlEscalation", True) is not False,
         "enableReranking":          bool(os.environ.get("RERANK_MODEL_ID")),
+        "rerankModelId":            os.environ.get("RERANK_MODEL_ID", ""),
     }
 
 

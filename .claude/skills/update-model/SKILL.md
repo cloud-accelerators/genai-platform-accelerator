@@ -13,7 +13,7 @@ Ask which of these it is, and follow its section:
 |---|---|---|
 | A default model | `bedrockModelId`, `fallbackModelId`, `judgeModelId`, `judgeFallbackModelId` or `knowledgeBaseParsingModelId` is going, or a newer model should replace it | [Change a default model](#change-a-default-model) |
 | A prompt router's model | A router's `fallbackModelId` is going, or one of its pair is retiring | [A prompt router's models](#a-prompt-routers-models) |
-| The rerank model | `rerankModelId` is going, or isn't offered in `rerankRegion` | [The rerank model](#the-rerank-model) |
+| The rerank model | `rerankModelId`, or a model in `allowedRerankModelIds`, is going or isn't offered in `rerankRegion` | [The rerank model](#the-rerank-model) |
 | Add an allowed model | Use cases need a model that isn't on `allowedModelIds` | [Add an allowed model](#add-an-allowed-model) |
 | Remove an allowed model | A model no default uses should no longer be chosen, or is retiring | [Remove an allowed model](#remove-an-allowed-model) |
 | Replace an allowed model | The use cases on one model should move to another | [Replace an allowed model](#replace-an-allowed-model) |
@@ -159,10 +159,12 @@ One deploy for both is possible when a short spell on the default models is acce
 
 ## The rerank model
 
-`rerankModelId` is a model ID with no inference profile, called in `rerankRegion`, which can differ from the deployment's Region. It isn't in `allowedModelIds`, the registry or the handler fallbacks: the Knowledge stack grants it in IAM on its own, and the code has no default model.
+`rerankModelId` is a model ID with no inference profile, called in `rerankRegion`, which can differ from the deployment's Region. It isn't in `allowedModelIds` or the handler fallbacks, and the code has no default model. Use cases can choose their own `rerankModelId` from `allowedRerankModelIds` (or, with none set, from `KNOWN_RERANK_MODELS`), and the Knowledge stack grants those in IAM on their own.
+
+Before changing anything, find the use cases that chose the old model as their own: [Find the use cases on a model](#find-the-use-cases-on-a-model), with `select(.rerankModelId == $m)` as the filter. Move them to the new model, or clear theirs so they follow the deployment, in the admin console's **Rerank model** or with `PUT /registry/{useCaseId}` (`null` clears it).
 
 1. Pick a replacement offered in `rerankRegion` from [Supported Regions and models for reranking](https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html). Check it with the commands in [Check a model before it's used](#check-a-model-before-its-used), with `--region` set to `rerankRegion`, skipping the inference profile and streaming checks
-2. Set `rerankModelId` in each `src/infra/config/env.<env>.json` that sets it, the commented-out `_rerankModelId` example in `env.example.json`, and `env.ci.json`. If the new model isn't in `KNOWN_RERANK_MODELS` in `src/infra/lib/config.ts`, synth warns: add it there, with a test in `config.test.ts`
+2. Set `rerankModelId` in each `src/infra/config/env.<env>.json` that sets it, the commented-out `_rerankModelId` example in `env.example.json`, and `env.ci.json`. Where `allowedRerankModelIds` is set (`env.ci.json` sets it), add the new model and take the old one off once no use case names it. If the new model isn't in `KNOWN_RERANK_MODELS` in `src/infra/lib/config.ts`, synth warns: add it there and to `KNOWN_RERANK_MODELS` in `src/services/shared/src/utils.py` (a test checks they match), with a test in `config.test.ts`
 3. Update the docs that name the model: `grep -rn "<old model ID>" docs README.md src --exclude-dir=node_modules --exclude-dir='cdk.out*'`. ADR-027 records the decision, so leave it as it is unless the user is changing the decision
 4. Deploy Knowledge (IAM and `inbound-rag`), Orchestration (the console's defaults) and Observability (the daily lifecycle check). Then ask a question through a use case that reranks, and check the `<appName>-inbound-rag` log for `rerank_complete`, not `rerank_failed`
 

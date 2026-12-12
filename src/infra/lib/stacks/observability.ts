@@ -455,6 +455,7 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         // Checked in the Region inbound-rag calls it in; unset when nothing is reranked
         RERANK_MODEL_ID:         rerankSettings(config)?.modelId ?? "",
         RERANK_REGION:           rerankSettings(config)?.region ?? "",
+        ALLOWED_RERANK_MODEL_IDS: JSON.stringify(rerankSettings(config)?.allowedModelIds ?? []),
         // Used when the AppConfig flags can't be read; [] allows any model
         ALLOWED_MODEL_IDS:       JSON.stringify(config.allowedModelIds ?? []),
         // Reads the AppConfig flags through it, as the router does

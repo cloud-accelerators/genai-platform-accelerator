@@ -359,6 +359,25 @@ describe('UseCaseForm: every setting as an input', () => {
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableReranking: false }));
   });
 
+  it('offers the allowed rerank models only while reranking is on, and saves the one chosen', async () => {
+    const rerankModels = [{ id: 'amazon.rerank-v1:0', name: 'Amazon Rerank 1.0' },
+      { id: 'cohere.rerank-v3-5:0', name: 'Cohere Rerank 3.5' }];
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR],
+      defaults: { ...DEFAULTS, enableReranking: true, rerankModelId: 'amazon.rerank-v1:0' },
+      choices: { rerankModels, closed: ['rerankModels'] } });
+    await edit(HR);
+    const options = Array.from((screen.getByLabelText(/^rerank model/i) as HTMLSelectElement).options)
+      .map(o => o.textContent);
+    expect(options).toEqual(expect.arrayContaining(['Amazon Rerank 1.0 (default)', 'Cohere Rerank 3.5']));
+    expect(options).not.toContain('Other…');
+    fireEvent.change(screen.getByLabelText(/^rerank model/i), { target: { value: 'cohere.rerank-v3-5:0' } });
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant',
+      { rerankModelId: 'cohere.rerank-v3-5:0' }));
+    fireEvent.click(screen.getByLabelText(/^reranking/i));
+    expect(screen.queryByLabelText(/^rerank model/i)).not.toBeInTheDocument();
+  });
+
   it('sends numbers as numbers and refuses ones out of range', async () => {
     await edit(HR);
     fireEvent.change(screen.getByLabelText(/review threshold/i), { target: { value: '7' } });

@@ -6,7 +6,9 @@ fallback and embedding models from its settings, any model an operator has
 put in the AppConfig flags (the default models, allowedModelIds and
 modelOverrides), and any model or fallback model a use case in the registry
 overrides them with, each of the deployment's prompt routers, and its rerank
-model, which is checked in the Region it's called in (RERANK_REGION). Cross-Region
+model, the rerank models it lists in allowedRerankModelIds and any rerank model a
+use case chooses, which are checked in the Region they're called in
+(RERANK_REGION). Cross-Region
 inference profiles and prompt routers are followed to the models behind them
 (a router's two models and its default, each of which may itself be a
 profile), and each model is checked in every Region it runs in, because
@@ -30,7 +32,9 @@ newer pair that can route; its email names the use cases on it.
 It also emails, every day while there are any, the active use cases whose own
 model isn't in allowedModelIds, or whose prompt router can't be used (removed
 from promptRouters, switched off in AppConfig, or on a runtime that doesn't
-route): the router answers them with another model instead.
+route): the router answers them with another model instead. It names, too, those
+whose rerank model the deployment no longer allows, which are reranked with the
+deployment's rerank model instead.
 
 Invoke it with {"notify": false} to get the report without emailing.
 """
@@ -53,6 +57,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
     PROMPT_ROUTER_PREFIX,
     allowed_model_ids,
+    allowed_rerank_model_ids,
     get_dynamodb_resource,
     get_lambda_client,
     get_sns_client,
@@ -61,6 +66,7 @@ from utils import (
     metrics,
     prompt_router_problem,
     prompt_routers,
+    rerank_model_arn,
     tracer,
 )
 
@@ -122,7 +128,7 @@ def read_flags() -> dict:
 def _use_cases() -> list[dict]:
     """Every use case's ID, models and whether it's active, reading every page of the registry."""
     table = get_dynamodb_resource().Table(os.environ["USE_CASE_REGISTRY_TABLE"])
-    scan = {"ProjectionExpression": "useCaseId, modelId, fallbackModelId, #active, #runtime",
+    scan = {"ProjectionExpression": "useCaseId, modelId, fallbackModelId, rerankModelId, #active, #runtime",
             "ExpressionAttributeNames": {"#active": "active", "#runtime": "runtime"}}
     items: list[dict] = []
     while True:
@@ -151,12 +157,18 @@ def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None
 
     for setting, env_var in SETTINGS.items():
         add(os.environ.get(env_var, ""), setting)
-    rerank_model = os.environ.get("RERANK_MODEL_ID", "")
-    if rerank_model:
+    rerank_region = os.environ.get("RERANK_REGION", "")
+    reranks = bool(os.environ.get("RERANK_MODEL_ID"))
+
+    def add_rerank(model_id: str | None, setting: str) -> None:
         # As an ARN, so it's checked in the Region inbound-rag calls it in, not this one
-        rerank_region = os.environ["RERANK_REGION"]
-        partition = boto3.session.Session().get_partition_for_region(rerank_region)
-        add(f"arn:{partition}:bedrock:{rerank_region}::foundation-model/{rerank_model}", "rerankModelId")
+        if reranks and isinstance(model_id, str) and model_id:
+            add(rerank_model_arn(model_id, rerank_region), setting)
+
+    add_rerank(os.environ.get("RERANK_MODEL_ID"), "rerankModelId")
+    # Only the listed ones: with no list, a known model need not be offered in the rerank Region
+    for listed_rerank in _listed_rerank_models():
+        add_rerank(listed_rerank, "allowedRerankModelIds")
     for flag, env_var in APPCONFIG_MODEL_FLAGS.items():
         if flags.get(flag) and flags[flag] != os.environ.get(env_var, ""):
             add(flags[flag], f"AppConfig {flag}")
@@ -180,17 +192,30 @@ def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None
                     and model_id[len(PROMPT_ROUTER_PREFIX):] not in routers:
                 continue
             add(model_id, f"use case {item['useCaseId']} ({field})")
+        add_rerank(item.get("rerankModelId"), f"use case {item['useCaseId']} (rerankModelId)")
     return used
 
 
+def _listed_rerank_models() -> list[str]:
+    """The deployed allowedRerankModelIds (ALLOWED_RERANK_MODEL_IDS); [] when it isn't set."""
+    try:
+        listed = json.loads(os.environ.get("ALLOWED_RERANK_MODEL_IDS") or "[]")
+    except json.JSONDecodeError:
+        return []
+    return [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else []
+
+
 def use_cases_not_allowed(flags: dict, use_cases: list[dict]) -> list[dict]:
-    """Active use cases whose own model or fallback isn't in the allowed list, or whose router can't be used.
+    """Active use cases whose own model, fallback or rerank model isn't allowed, or whose router can't be used.
 
     The router answers their questions with another model instead (their own
-    fallback, else the deployment's), so they keep working, but not as their
+    fallback, else the deployment's), and inbound-rag reranks with the
+    deployment's rerank model, so they keep working, but not as their
     administrators set them up. A router entry says why it can't be used.
     """
     allowed = allowed_model_ids(flags)
+    # None when the deployment reranks nothing, so no use case is reranked and none is listed
+    rerank_allowed = allowed_rerank_model_ids()
     found = []
     for item in use_cases:
         if item.get("active", True) is False:
@@ -207,6 +232,9 @@ def use_cases_not_allowed(flags: dict, use_cases: list[dict]) -> list[dict]:
                                   "problem": problem})
             elif allowed is not None and model_id not in allowed:
                 found.append({"useCaseId": item["useCaseId"], "setting": field, "modelId": model_id})
+        rerank = item.get("rerankModelId")
+        if rerank and rerank_allowed is not None and rerank not in rerank_allowed:
+            found.append({"useCaseId": item["useCaseId"], "setting": "rerankModelId", "modelId": rerank})
     return found
 
 
@@ -360,14 +388,15 @@ def not_allowed_email(found: list[dict]) -> tuple[str, str]:
     lines = "\n".join(f"- {f['useCaseId']}: {f['setting']} {f['modelId']}"
                       + (f" ({f['problem']})" if f.get("problem") else "") for f in found)
     body = "\n\n".join([
-        "These use cases name a model that isn't in the deployment's allowedModelIds, or a prompt "
-        "router they can't use. Their questions are answered with another model instead (the use "
-        "case's own fallback model, else the deployment's), so they keep working, but not with the "
-        "model they were set up with.",
+        "These use cases name a model that isn't in the deployment's allowedModelIds, a prompt "
+        "router they can't use, or a rerank model that isn't in allowedRerankModelIds. Their "
+        "questions are answered with another model instead (the use case's own fallback model, else "
+        "the deployment's), and reranked with the deployment's rerankModelId, so they keep working, "
+        "but not with the models they were set up with.",
         lines,
-        "What to do: choose an allowed model or a configured router for each in the admin console (or "
-        "tick Use the default models), or add the model to allowedModelIds, or the router back to "
-        "promptRouters, and deploy, if it should be allowed.",
+        "What to do: choose an allowed model, rerank model or a configured router for each in the admin "
+        "console (or tick Use the default models), or add the model to allowedModelIds or "
+        "allowedRerankModelIds, or the router back to promptRouters, and deploy, if it should be allowed.",
     ])
     return f"[{prefix}] Use cases name a model or router this deployment doesn't allow"[:100], body
 

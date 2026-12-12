@@ -119,7 +119,7 @@ Each alarm goes into `ALARM` when the statistic over one period crosses the thre
 | AWS Health events about Amazon Bedrock | EventBridge rule `<appName>-bedrock-health` | Whenever AWS Health publishes one for the account |
 | Evaluation alert for one use case, with its scores and any questions it failed to answer | The nightly evaluation Lambda (`<appName>-model-eval`) | After a use case's nightly run in which a score is below its `evaluationThresholds` value, a score fell by 0.1 or more since its last run, or a question got no answer, as well as the alarms above |
 | Knowledge indexes no registered use case uses, each with the command to delete it | The knowledge index Lambda (`<appName>-knowledge-index`) | Every day at 07:30 UTC while there are any |
-| Use cases that name a model `allowedModelIds` doesn't allow, or a prompt router they can't use, with the setting, the model or router, and why | The daily model lifecycle Lambda (`<appName>-model-lifecycle`) | Every day while there are any; their questions are answered with their fallback model, or the deployment's, meanwhile |
+| Use cases that name a model `allowedModelIds` doesn't allow, a rerank model `allowedRerankModelIds` doesn't allow, or a prompt router they can't use, with the setting, the model or router, and why | The daily model lifecycle Lambda (`<appName>-model-lifecycle`) | Every day while there are any; their questions are answered with their fallback model, or the deployment's, meanwhile |
 
 Review requests and outcomes aren't operator alerts: they go to `hitlNotificationEmail` on a separate topic.
 

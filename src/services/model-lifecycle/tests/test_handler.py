@@ -123,6 +123,39 @@ def test_checks_the_rerank_model_in_the_region_it_is_called_in(run, monkeypatch)
     assert "rerankModelId" in sns.publish.call_args.kwargs["Message"]
 
 
+def _rerank_arn(model_id):
+    return f"arn:aws:bedrock:eu-central-1::foundation-model/{model_id}"
+
+
+@pytest.fixture
+def reranks(monkeypatch):
+    monkeypatch.setenv("RERANK_MODEL_ID", "amazon.rerank-v1:0")
+    monkeypatch.setenv("RERANK_REGION", "eu-central-1")
+    monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", "[]")
+
+
+def test_checks_each_use_cases_rerank_model_in_the_rerank_region(run, reranks):
+    result, _ = run(use_cases=[{"useCaseId": "legal", "rerankModelId": "cohere.rerank-v3-5:0"}])
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used[_rerank_arn("cohere.rerank-v3-5:0")] == ["use case legal (rerankModelId)"]
+
+
+def test_checks_only_the_listed_rerank_models(run, reranks, monkeypatch):
+    # With no list, a known model may not be offered in the rerank Region, so isn't checked
+    result, _ = run()
+    assert _rerank_arn("cohere.rerank-v3-5:0") not in {c["configuredId"] for c in result["checked"]}
+    monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", '["amazon.rerank-v1:0", "cohere.rerank-v3-5:0"]')
+    result, _ = run()
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used[_rerank_arn("cohere.rerank-v3-5:0")] == ["allowedRerankModelIds"]
+    assert used[_rerank_arn("amazon.rerank-v1:0")] == ["rerankModelId", "allowedRerankModelIds"]
+
+
+def test_a_use_cases_rerank_model_isnt_checked_when_the_deployment_reranks_nothing(run):
+    result, _ = run(use_cases=[{"useCaseId": "legal", "rerankModelId": "cohere.rerank-v3-5:0"}])
+    assert not any("rerank" in c["configuredId"] for c in result["checked"])
+
+
 def test_includes_models_use_cases_override_with(run):
     result, _ = run(use_cases=[{"useCaseId": "legal", "modelId": "anthropic.claude-3-sonnet-20240229-v1:0"}])
     used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
@@ -175,6 +208,23 @@ def test_the_deploy_time_list_applies_when_the_flags_cant_be_read(run, monkeypat
     monkeypatch.setenv("ALLOWED_MODEL_IDS", '["eu.anthropic.claude-sonnet-4-6"]')
     result, _ = run(use_cases=[{"useCaseId": "legal", "modelId": "eu.meta.llama3-2-3b-instruct-v1:0"}])
     assert [f["useCaseId"] for f in result["notAllowed"]] == ["legal"]
+
+
+def test_emails_the_use_cases_whose_rerank_model_isnt_allowed(run, reranks, monkeypatch):
+    monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", '["amazon.rerank-v1:0"]')
+    result, sns = run(use_cases=[
+        {"useCaseId": "legal", "rerankModelId": "cohere.rerank-v3-5:0"},
+        {"useCaseId": "hr", "rerankModelId": "amazon.rerank-v1:0"},
+    ])
+    assert result["notAllowed"] == [{"useCaseId": "legal", "setting": "rerankModelId",
+                                     "modelId": "cohere.rerank-v3-5:0"}]
+    message = sns.publish.call_args.kwargs["Message"]
+    assert "legal: rerankModelId cohere.rerank-v3-5:0" in message and "allowedRerankModelIds" in message
+
+
+def test_no_use_case_is_reported_for_its_rerank_model_when_the_deployment_reranks_nothing(run):
+    result, _ = run(use_cases=[{"useCaseId": "legal", "rerankModelId": "cohere.rerank-v3-5:0"}])
+    assert result["notAllowed"] == []
 
 
 def test_not_allowed_isnt_emailed_with_notify_false(run):

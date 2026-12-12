@@ -398,6 +398,7 @@ describe('AcceleratorObservabilityStack', () => {
         Properties: { FunctionName: 'accelerator-model-lifecycle' },
       }))[0].Properties.Environment.Variables;
       expect([env.RERANK_MODEL_ID, env.RERANK_REGION]).toEqual(['amazon.rerank-v1:0', 'eu-central-1']);
+      expect(env.ALLOWED_RERANK_MODEL_IDS).toBe('[]');
     });
   });
 

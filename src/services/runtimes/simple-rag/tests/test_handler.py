@@ -55,6 +55,7 @@ def test_handler_sends_the_use_case_backend_to_inbound_rag(monkeypatch):
     assert payloads[0]["requestId"] == "req-abc"
     # Left out, inbound-rag follows the deployment's reranking
     assert payloads[0]["enableReranking"] is None
+    assert payloads[0]["rerankModelId"] is None
 
 
 def test_handler_sends_the_use_case_reranking_switch_to_inbound_rag(monkeypatch):
@@ -63,9 +64,11 @@ def test_handler_sends_the_use_case_reranking_switch_to_inbound_rag(monkeypatch)
     monkeypatch.setattr("handler._invoke", lambda fn, payload: payloads.append(payload) or RAG_RESPONSE)
     event = _event()
     event["useCaseConfig"]["enableReranking"] = False
+    event["useCaseConfig"]["rerankModelId"] = "cohere.rerank-v3-5:0"
     with patch("handler.invoke_model", return_value=MODEL_RESPONSE):
         handler.handler(event, _ctx())
     assert payloads[0]["enableReranking"] is False
+    assert payloads[0]["rerankModelId"] == "cohere.rerank-v3-5:0"
 
 def test_handler_returns_answer_and_sources(monkeypatch):
     import handler
