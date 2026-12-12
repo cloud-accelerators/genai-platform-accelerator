@@ -69,6 +69,12 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
   /** Whether to serve semantically-similar cached answers. Defaults to true. */
   enableSemanticCache?: boolean;
   /**
+   * Rerank each search's passages with the deployment's rerankModelId. Left out, the
+   * use case follows the deployment: on when it has a rerank model. False turns it off
+   * for this use case; true can't turn it on for a deployment without one.
+   */
+  enableReranking?: boolean;
+  /**
    * Stream answers over the WebSocket as they're written. Defaults to false. Has no
    * effect while the judge and human review are both on, as they are by default, so
    * an answer that could be sent for review is never streamed.
@@ -141,6 +147,7 @@ export class SimpleRagUseCase extends Construct {
     if (props.judgePromptVersion) item["judgePromptVersion"] = { S: props.judgePromptVersion };
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
     if (props.enableStreaming !== undefined) item["enableStreaming"] = { BOOL: props.enableStreaming };
+    if (props.enableReranking !== undefined) item["enableReranking"] = { BOOL: props.enableReranking };
     if (props.dailyTokenBudget)  item["dailyTokenBudget"]  = { N: String(props.dailyTokenBudget) };
 
     Object.assign(item, listingAttributes(props.useCaseId, props));

@@ -1602,6 +1602,12 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
     expect(limit(build({ strandsMaxTurns: 7 }))).toEqual(['7']);
   });
 
+  it('tells the registry whether the deployment reranks, for the use case defaults', () => {
+    expect(fnEnv(build({}), 'accelerator-use-case-registry').RERANK_MODEL_ID).toBe('');
+    expect(fnEnv(build({ rerankModelId: 'amazon.rerank-v1:0', rerankRegion: 'eu-central-1' }),
+      'accelerator-use-case-registry').RERANK_MODEL_ID).toBe('amazon.rerank-v1:0');
+  });
+
   it('passes the deployment\'s limits to the harness and agent-dispatcher', () => {
     const t = build({ managedAgentMaxIterations: 5, managedAgentTimeoutSeconds: 120 });
     t.hasResourceProperties('AWS::BedrockAgentCore::Harness', { MaxIterations: 5, TimeoutSeconds: 120 });

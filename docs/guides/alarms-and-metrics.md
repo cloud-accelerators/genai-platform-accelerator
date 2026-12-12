@@ -40,6 +40,7 @@ An alarm only sees a datapoint whose namespace, metric name and dimensions match
 | `ModelsRetiring` | `model-lifecycle` |
 | `OrphanedIndexes` | `knowledge-index` |
 | `PiiScrubFailed` | The runtime router and async post-processor |
+| `RerankFailures` | `inbound-rag` |
 | `UseCaseModelNotAllowed` | Wherever an answer's model is chosen, once per answer: the runtime router, the pipeline executor for each step, and the nightly evaluation |
 
 The metrics counted by more than one Lambda never carry `UseCaseId`; their log entries name the use case.
@@ -55,6 +56,8 @@ The metrics counted by more than one Lambda never carry `UseCaseId`; their log e
 **Streamed parts that couldn't be sent:** `StreamSendFailed` counts streamed answers whose WebSocket connection refused a part or the `done` message, usually because the user closed the page. `simple-rag` stops sending, finishes the answer and returns it as usual ([streaming tokens](building-use-cases.md#streaming-tokens-simple-rag)). It's published with only `service`, and has no alarm, as a user closing a page isn't a fault. The `stream_send_failed` log entry gives the type of error, never the text.
 
 **Failed memory saves:** `MemorySaveFailed` counts each turn that couldn't be saved to AgentCore Memory, so nothing is learned from it. The runtime router and async post-processor publish it with `UseCaseId`, so add up its series for the total. There's no alarm on it. The Lambda's `agentcore_store_event_error` log entry gives the error.
+
+**Reranking:** with `rerankModelId` set, `inbound-rag` publishes `RerankLatency`, the milliseconds each rerank call took, including the call to `rerankRegion` when that's another Region, and `RerankFailures`, each search whose rerank call failed, so its passages kept their search order. Both are published with only `service`; the `rerank_complete` and `rerank_failed` log entries name the use case. `<appName>-rerank-failures` alarms on the failures ([what to do](../runbooks/alarm-triage.md#reranking-failed)).
 
 **Per-router series:** `PromptRouterCalls` counts each call a prompt router answered, with `PromptRouter` (the router's name in `promptRouters`) and `InvokedModel` (the model it chose) as well as `service`: `{GenAIAccelerator,InvokedModel,PromptRouter,service}`. See [Intelligent Prompt Routing](intelligent-prompt-routing.md#step-4-check-its-working).
 
@@ -100,6 +103,7 @@ Each alarm goes into `ALARM` when the statistic over one period crosses the thre
 | `<appName>-orphaned-indexes` | `GenAIAccelerator` `OrphanedIndexes`, `service` | Maximum ≥ 1 per hour | A knowledge index in S3 Vectors or OpenSearch Serverless that no registered use case uses still holds passages | [Knowledge Indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) |
 | `<appName>-pii-scrub-failed` | `GenAIAccelerator` `PiiScrubFailed`, `service` | Sum ≥ 1 per 5 minutes | A question or answer couldn't be scrubbed of personal details, so its audit record holds `[SCRUB_FAILED]` | [Personal details not scrubbed](../runbooks/alarm-triage.md#personal-details-not-scrubbed) |
 | `<appName>-prompt-resolve-failed` | `GenAIAccelerator` `PromptResolveFailed`, `service` | Sum ≥ 1 per 5 minutes | Bedrock Prompt Management couldn't be reached, so use cases are answering with their built-in fallback prompts | [Prompts can't be fetched](../runbooks/alarm-triage.md#prompts-cant-be-fetched) |
+| `<appName>-rerank-failures` | `GenAIAccelerator` `RerankFailures`, `service` | Sum ≥ 3 per 15 minutes | Searches couldn't be reranked, so their passages reached the model in search order. Answers still come back. Created only with `rerankModelId` set | [Reranking failed](../runbooks/alarm-triage.md#reranking-failed) |
 | `<appName>-runtime-router-errors` | `AWS/Lambda` `Errors`, the runtime router | Sum ≥ 5 per 5 minutes, 2 periods in a row. Missing data is treated as missing, not as OK | The router, which every question goes through, crashed or timed out. It catches its other errors and answers 500, which `<appName>-api-5xx` counts | [API errors and router errors](../runbooks/alarm-triage.md#api-errors-and-router-errors), [Circuit Breaker and Failover](../runbooks/circuit-breaker-failover.md) |
 | `<appName>-use-case-model-not-allowed` | `GenAIAccelerator` `UseCaseModelNotAllowed`, `service` | Sum ≥ 1 per hour | A use case was answered with another model than its own: its model isn't in `allowedModelIds`, or its prompt router was removed from `promptRouters`, switched off in AppConfig, or is on a runtime that doesn't route. It still answers, with its fallback model or the deployment's | [A use case's model can't be used](../runbooks/alarm-triage.md#a-use-cases-model-cant-be-used) |
 

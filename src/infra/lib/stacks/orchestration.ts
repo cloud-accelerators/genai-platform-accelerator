@@ -27,7 +27,7 @@ import * as apigwv2Integrations from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as apigwv2Authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, accessSettings, appName, capacitySettings, fallbackModelId, judgeFallbackModelId, logRetentionDays, managedAgentSettings, mcpHeaderSecrets, strandsMaxTurns } from "../config";
+import { AcceleratorConfig, accessSettings, appName, capacitySettings, fallbackModelId, judgeFallbackModelId, logRetentionDays, managedAgentSettings, mcpHeaderSecrets, rerankSettings, strandsMaxTurns } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -203,6 +203,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       SIMILARITY_THRESHOLD:       String(config.similarityThreshold),
       JUDGE_CONFIDENCE_THRESHOLD: String(config.judgeConfidenceThreshold),
       RAG_TOP_K:                  String(config.ragTopK),
+      // Whether the deployment reranks, for the use case defaults; inbound-rag calls the model
+      RERANK_MODEL_ID:            rerankSettings(config)?.modelId ?? "",
       MAX_TOKENS:                 String(config.maxTokens),
       GUARDRAIL_ID:               so.bedrockGuardrailId,
       CONVERSATION_TABLE:         fo.conversationTable.tableName,

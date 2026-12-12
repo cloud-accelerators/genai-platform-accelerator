@@ -53,6 +53,19 @@ def test_handler_sends_the_use_case_backend_to_inbound_rag(monkeypatch):
     assert payloads[0]["indexName"] == "hr-knowledge"
     # For inbound-rag's logs
     assert payloads[0]["requestId"] == "req-abc"
+    # Left out, inbound-rag follows the deployment's reranking
+    assert payloads[0]["enableReranking"] is None
+
+
+def test_handler_sends_the_use_case_reranking_switch_to_inbound_rag(monkeypatch):
+    import handler
+    payloads = []
+    monkeypatch.setattr("handler._invoke", lambda fn, payload: payloads.append(payload) or RAG_RESPONSE)
+    event = _event()
+    event["useCaseConfig"]["enableReranking"] = False
+    with patch("handler.invoke_model", return_value=MODEL_RESPONSE):
+        handler.handler(event, _ctx())
+    assert payloads[0]["enableReranking"] is False
 
 def test_handler_returns_answer_and_sources(monkeypatch):
     import handler

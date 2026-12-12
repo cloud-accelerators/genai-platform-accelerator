@@ -5,7 +5,8 @@ Runs daily. It collects every model the deployment may call: the answer, judge,
 fallback and embedding models from its settings, any model an operator has
 put in the AppConfig flags (the default models, allowedModelIds and
 modelOverrides), and any model or fallback model a use case in the registry
-overrides them with, and each of the deployment's prompt routers. Cross-Region
+overrides them with, each of the deployment's prompt routers, and its rerank
+model, which is checked in the Region it's called in (RERANK_REGION). Cross-Region
 inference profiles and prompt routers are followed to the models behind them
 (a router's two models and its default, each of which may itself be a
 profile), and each model is checked in every Region it runs in, because
@@ -150,6 +151,12 @@ def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None
 
     for setting, env_var in SETTINGS.items():
         add(os.environ.get(env_var, ""), setting)
+    rerank_model = os.environ.get("RERANK_MODEL_ID", "")
+    if rerank_model:
+        # As an ARN, so it's checked in the Region inbound-rag calls it in, not this one
+        rerank_region = os.environ["RERANK_REGION"]
+        partition = boto3.session.Session().get_partition_for_region(rerank_region)
+        add(f"arn:{partition}:bedrock:{rerank_region}::foundation-model/{rerank_model}", "rerankModelId")
     for flag, env_var in APPCONFIG_MODEL_FLAGS.items():
         if flags.get(flag) and flags[flag] != os.environ.get(env_var, ""):
             add(flags[flag], f"AppConfig {flag}")

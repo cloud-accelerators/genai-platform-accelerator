@@ -117,6 +117,20 @@ aws lambda invoke --function-name ${APP}-knowledge-index \
 
 **Documents outside a use case's folder** aren't indexed. A file uploaded straight into `documents/` belongs to no use case, so no one could be allowed to read it: ingestion records it as `SKIPPED`, with a message saying to upload it to `documents/<useCaseId>/`.
 
+### Reranking search results
+
+A search finds the passages whose meaning is closest to the question, and the closest aren't always the most useful. With `rerankModelId` set for the deployment, each search fetches four times the use case's `ragTopK` passages, a Bedrock rerank model reorders them by how well each answers the question, and only the best `ragTopK` reach the model. Every runtime's searches are reranked, on every backend, and so are the nightly evaluation's. Each passage's `score` in the answer's chunks is then the rerank model's score, from 0 to 1, not the search's.
+
+Reranking can't find a passage the search didn't return: on S3 Vectors and the Knowledge Base the platform creates, a search by an exact code or name can still miss ([choosing a vector store](choosing-a-vector-store.md)).
+
+**Turning it off for a use case.** Untick **Reranking** in the admin console's Knowledge Base section, or save `"enableReranking": false`. The checkbox shows only when the deployment has a rerank model, and a use case can't turn reranking on without one. Turn it off when:
+
+- the documents are short answers, such as an FAQ, that the search already ranks well
+- every answer must be as fast as possible: reranking adds a call to `rerankRegion` to each search
+- the use case's data mustn't leave the deployment's Region, and `rerankRegion` is another one
+
+If a rerank call fails, that search's passages keep their search order and the question is still answered; `<appName>-rerank-failures` alarms when it keeps happening ([Reranking failed](../runbooks/alarm-triage.md#reranking-failed)).
+
 ---
 
 ## Building a `simple-rag` use case
@@ -459,6 +473,7 @@ Key props:
 
 | Prop | Type | Description |
 |---|---|---|
+| `enableReranking` | boolean | `false` turns [reranking](#reranking-search-results) off for the use case. Left out, it follows the deployment: on when `rerankModelId` is set |
 | `enableStreaming` | boolean | [Stream answers](#streaming-tokens-simple-rag) over the WebSocket as they're written. Off by default, and has no effect while the judge and human review are both on |
 | `knowledgeIndexName` | string | The use case's [knowledge index](#knowledge-indexes). Defaults to `useCaseId` |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |

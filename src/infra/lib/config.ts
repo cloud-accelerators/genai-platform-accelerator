@@ -207,6 +207,19 @@ export interface AcceleratorConfig {
   judgeConfidenceThreshold: number;
   /** Number of chunks retrieved from the vector store per query, 1–50. */
   ragTopK: number;
+  /**
+   * The Bedrock rerank model that reorders each search's passages before the model reads
+   * them, such as amazon.rerank-v1:0. A model ID, not an inference profile: rerank models
+   * have none. A use case can turn reranking off with its own rerank setting. Default:
+   * none, and nothing is reranked.
+   */
+  rerankModelId?: string;
+  /**
+   * The Region to call rerankModelId in, such as eu-central-1: neither rerank model is
+   * offered in eu-west-1 or eu-west-2. Each question and its passages are sent there.
+   * Only with rerankModelId. Default: the deployment's Region.
+   */
+  rerankRegion?: string;
   /** Maximum output tokens per model call, 1–8192. */
   maxTokens: number;
   /** Target words per chunk during ingestion. */
@@ -547,6 +560,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   checkPromptRouters(config);
   checkEmbeddingModel(config);
   checkKnowledgeBaseParsing(config);
+  rerankSettings(config);
   checkRemovedSettings(config);
   checkEvaluationMode(config);
   return withRouterModels(config as AcceleratorConfig);
@@ -924,6 +938,58 @@ export function checkKnowledgeBaseParsing(
   if (config.allowedModelIds && !config.allowedModelIds.includes(model)) {
     throw new Error(`allowedModelIds must include knowledgeBaseParsingModelId (${model})`);
   }
+}
+
+/** The deployment's reranking: the rerank model and the Region it's called in. */
+export interface RerankSettings {
+  /** The rerank model's ID, such as amazon.rerank-v1:0. */
+  modelId: string;
+  /** The Region the model is called in. */
+  region: string;
+}
+
+/** Rerank models Bedrock offers. AWS adds models faster than this list changes, so another only warns. */
+export const KNOWN_RERANK_MODELS = new Set(["amazon.rerank-v1:0", "cohere.rerank-v3-5:0"]);
+
+const REGION_NAME = /^[a-z]{2}(-[a-z]+)+-\d+$/;
+
+/**
+ * The deployment's reranking, or `undefined` when `rerankModelId` is unset and nothing
+ * is reranked. `rerankRegion` defaults to the deployment's Region. Throws if
+ * `rerankModelId` isn't a model ID, if `rerankRegion` isn't a Region name, or if
+ * `rerankRegion` is set without a model.
+ */
+export function rerankSettings(
+  config: Pick<AcceleratorConfig, "rerankModelId" | "rerankRegion" | "region">,
+): RerankSettings | undefined {
+  const { rerankModelId: modelId, rerankRegion } = config;
+  if (rerankRegion !== undefined && (typeof rerankRegion !== "string" || !REGION_NAME.test(rerankRegion))) {
+    throw new Error(`rerankRegion must be a Region name, such as eu-central-1, or left out for the ` +
+      `deployment's Region. Got ${JSON.stringify(rerankRegion)}`);
+  }
+  if (modelId === undefined) {
+    if (rerankRegion !== undefined) {
+      throw new Error("rerankRegion has no effect without rerankModelId: set the rerank model, " +
+        "such as amazon.rerank-v1:0, or leave rerankRegion out");
+    }
+    return undefined;
+  }
+  if (typeof modelId !== "string" || !/^[a-z0-9-]+\.[A-Za-z0-9.:-]+$/.test(modelId)
+      || GEO_PREFIX.test(modelId) || isPromptRouter(modelId)) {
+    throw new Error("rerankModelId must be a rerank model ID, such as amazon.rerank-v1:0 " +
+      "(rerank models have no inference profiles), or left out to turn reranking off. " +
+      `Got ${JSON.stringify(modelId)}`);
+  }
+  return { modelId, region: rerankRegion ?? config.region };
+}
+
+/** Warnings about the rerank model, for a model Bedrock isn't known to offer for reranking. */
+export function rerankWarnings(config: Pick<AcceleratorConfig, "rerankModelId">): string[] {
+  const model = config.rerankModelId;
+  return model && !KNOWN_RERANK_MODELS.has(model)
+    ? [`rerankModelId: ${model} isn't a rerank model the platform knows (${[...KNOWN_RERANK_MODELS].join(", ")}); ` +
+       "check that Bedrock offers it for reranking in rerankRegion"]
+    : [];
 }
 
 /** How a use case names a router from `promptRouters` as its model: `prompt-router:<name>`. */

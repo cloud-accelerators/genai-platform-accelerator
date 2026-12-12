@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import UseCaseList, { DEFAULT_VIEW } from '../components/UseCaseList';
 import UseCaseForm from '../components/UseCaseForm';
 import { DELETION_STEPS, type UseCase } from '../types';
@@ -344,6 +344,19 @@ describe('UseCaseForm: every setting as an input', () => {
     fireEvent.click(streaming);
     save();
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableStreaming: after }));
+  });
+
+  it('offers Reranking only when the deployment reranks, and saves it turned off', async () => {
+    await edit(HR);
+    expect(screen.queryByLabelText(/^reranking/i)).not.toBeInTheDocument();
+    cleanup();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR], defaults: { ...DEFAULTS, enableReranking: true } });
+    await edit(HR);
+    const reranking = await screen.findByLabelText(/^reranking/i) as HTMLInputElement;
+    expect(reranking.checked).toBe(true);
+    fireEvent.click(reranking);
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableReranking: false }));
   });
 
   it('sends numbers as numbers and refuses ones out of range', async () => {

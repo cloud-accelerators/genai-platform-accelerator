@@ -70,6 +70,7 @@ Use-case schema stored in DynamoDB:
     "similarityThreshold":      0.95,    # semantic cache match, 0-1
     "enableStreaming":          false,   # stream tokens over the WebSocket (simple-rag); off when left out
     "enableConversationMemory": true,
+    "enableReranking":          false,   # off: passages keep their search order; left out, the deployment's
     "fallbackModelId":          "...",   # model tried when this use case's model fails
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
     "suggestedQuestions":       ["How many days of annual leave do I get?"],  # up to 4, shown by chat UIs
@@ -262,6 +263,7 @@ OPTIONAL_SETTINGS = {
     "similarityThreshold":      _fraction,
     "enableStreaming":          _boolean,
     "enableConversationMemory": _boolean,
+    "enableReranking":          _boolean,   # left out, on when the deployment has a rerank model
     "fallbackModelId":          _text,
     "chunkStrategy":            _chunk_strategy,
     "suggestedQuestions":       _suggested_questions,

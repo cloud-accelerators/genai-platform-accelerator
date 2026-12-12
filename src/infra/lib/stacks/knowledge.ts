@@ -4,7 +4,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, judgeFallbackModelId } from "../config";
+import { AcceleratorConfig, judgeFallbackModelId, rerankSettings, rerankWarnings } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -124,6 +124,26 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
         sid: "OpenSearch",
         actions: ["aoss:APIAccessAll"],
         resources: [fo.openSearchCollectionArn],
+      }));
+    }
+    // Reranking (ADR-027): the model is called in rerankRegion, which can differ from
+    // this stack's. bedrock:Rerank itself takes no resource, so it's granted on *
+    const rerank = rerankSettings(config);
+    for (const warning of rerankWarnings(config)) {
+      cdk.Annotations.of(this).addWarningV2("accelerator:rerankModelId", warning);
+    }
+    inboundRagFn.addEnvironment("RERANK_MODEL_ID", rerank?.modelId ?? "");
+    inboundRagFn.addEnvironment("RERANK_REGION", rerank?.region ?? "");
+    if (rerank) {
+      inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockRerank",
+        actions: ["bedrock:Rerank"],
+        resources: ["*"],
+      }));
+      inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "BedrockRerankModel",
+        actions: ["bedrock:InvokeModel"],
+        resources: [`arn:${partitionOf(this)}:bedrock:${rerank.region}::foundation-model/${rerank.modelId}`],
       }));
     }
 

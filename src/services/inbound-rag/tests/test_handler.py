@@ -174,3 +174,105 @@ def test_a_reviewed_answer_from_the_knowledge_base_is_named_as_one(monkeypatch):
     monkeypatch.setattr(handler, "_get_bedrock_agent_runtime", lambda: mock_client)
     result = handler.handler({"query": "pets?", "indexName": "dogs", "vectorStoreBackend": "bedrock-kb"}, MagicMock())
     assert [c["source"] for c in result["chunks"]] == ["Reviewed answer", "documents/dogs/standard.pdf"]
+
+
+# ── Reranking ─────────────────────────────────────────────────────────────────
+
+def _passages(n: int) -> list[dict]:
+    return [{"text": f"passage {i}", "source": f"documents/hr/doc-{i % 3}.pdf", "score": 0.9 - i / 100}
+            for i in range(n)]
+
+
+def _with_reranking(monkeypatch, store_chunks: list[dict]):
+    import handler
+    monkeypatch.setattr(handler, "RERANK_MODEL_ID", "amazon.rerank-v1:0")
+    monkeypatch.setattr(handler, "RERANK_REGION", "eu-central-1")
+    store = MagicMock()
+    store.query.side_effect = lambda index, vector, k: (store_chunks[:k], [])
+    monkeypatch.setattr(handler, "get_embedding", lambda q: [0.1] * 256)
+    monkeypatch.setattr(handler, "get_vector_store", lambda backend=None: store)
+    client = MagicMock()
+    monkeypatch.setattr(handler, "_get_rerank_client", lambda: client)
+    return handler, store, client
+
+
+def test_reranking_fetches_four_times_topk_and_keeps_the_best(monkeypatch):
+    handler, store, client = _with_reranking(monkeypatch, _passages(20))
+    client.rerank.return_value = {"results": [
+        {"index": 7, "relevanceScore": 0.97}, {"index": 2, "relevanceScore": 0.81},
+    ]}
+
+    result = handler.handler({"query": "leave", "topK": 2, "indexName": "hr"}, _ctx())
+
+    store.query.assert_called_once_with("hr", [0.1] * 256, 8)
+    assert [(c["text"], c["score"]) for c in result["chunks"]] == [("passage 7", 0.97), ("passage 2", 0.81)]
+    # Sources follow the reranked chunks, not the search order
+    assert result["sources"] == ["documents/hr/doc-1.pdf", "documents/hr/doc-2.pdf"]
+    request = client.rerank.call_args.kwargs
+    assert request["queries"] == [{"type": "TEXT", "textQuery": {"text": "leave"}}]
+    assert len(request["sources"]) == 8
+    config = request["rerankingConfiguration"]["bedrockRerankingConfiguration"]
+    assert config["numberOfResults"] == 2
+    assert config["modelConfiguration"]["modelArn"] == \
+        "arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0"
+
+
+def test_reranking_fetches_at_most_100_passages(monkeypatch):
+    handler, store, client = _with_reranking(monkeypatch, _passages(120))
+    client.rerank.return_value = {"results": []}
+    handler.handler({"query": "leave", "topK": 50, "indexName": "hr"}, _ctx())
+    assert store.query.call_args.args[2] == 100
+
+
+def test_a_failed_rerank_keeps_the_search_order(monkeypatch):
+    handler, _, client = _with_reranking(monkeypatch, _passages(20))
+    client.rerank.side_effect = RuntimeError("AccessDeniedException")
+    metrics = MagicMock()
+    monkeypatch.setattr(handler, "metrics", metrics)
+
+    result = handler.rerank_chunks("leave", _passages(12), 3)
+
+    assert [c["text"] for c in result] == ["passage 0", "passage 1", "passage 2"]
+    metrics.add_metric.assert_called_once_with("RerankFailures", handler.MetricUnit.Count, 1)
+
+
+def test_a_use_case_with_reranking_off_is_searched_as_before(monkeypatch):
+    handler, store, client = _with_reranking(monkeypatch, _passages(20))
+    result = handler.handler({"query": "leave", "topK": 3, "indexName": "hr", "enableReranking": False}, _ctx())
+    store.query.assert_called_once_with("hr", [0.1] * 256, 3)
+    client.rerank.assert_not_called()
+    assert len(result["chunks"]) == 3
+
+
+def test_nothing_is_reranked_without_a_rerank_model(monkeypatch):
+    handler, store, client = _with_reranking(monkeypatch, _passages(20))
+    monkeypatch.setattr(handler, "RERANK_MODEL_ID", "")
+    handler.handler({"query": "leave", "topK": 3, "indexName": "hr", "enableReranking": True}, _ctx())
+    store.query.assert_called_once_with("hr", [0.1] * 256, 3)
+    client.rerank.assert_not_called()
+
+
+def test_no_passages_makes_no_rerank_call(monkeypatch):
+    handler, _, client = _with_reranking(monkeypatch, [])
+    result = handler.handler({"query": "leave", "indexName": "hr"}, _ctx())
+    assert result == {"chunks": [], "sources": []}
+    client.rerank.assert_not_called()
+
+
+def test_the_knowledge_base_backend_is_reranked_too(monkeypatch):
+    handler, _, client = _with_reranking(monkeypatch, [])
+    monkeypatch.setattr(handler, "BEDROCK_KB_ID", "KB123")
+    kb = MagicMock()
+    kb.retrieve.return_value = {"retrievalResults": [
+        {"content": {"text": f"kb passage {i}"}, "score": 0.5,
+         "location": {"s3Location": {"uri": f"s3://k/documents/hr/doc-{i}.pdf"}}} for i in range(4)
+    ]}
+    monkeypatch.setattr(handler, "_get_bedrock_agent_runtime", lambda: kb)
+    client.rerank.return_value = {"results": [{"index": 3, "relevanceScore": 0.9}]}
+
+    result = handler.handler({"query": "leave", "topK": 1, "indexName": "hr",
+                              "vectorStoreBackend": "bedrock-kb"}, _ctx())
+
+    search = kb.retrieve.call_args.kwargs["retrievalConfiguration"]["vectorSearchConfiguration"]
+    assert search["numberOfResults"] == 4
+    assert result["chunks"] == [{"text": "kb passage 3", "source": "documents/hr/doc-3.pdf", "score": 0.9}]

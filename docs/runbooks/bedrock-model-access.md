@@ -85,7 +85,7 @@ The legacy period is usually at least 6 months, so there is time to act, and the
 
 ### Retirement alerts
 
-The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId`, `embeddingModelId` and `knowledgeBaseParsingModelId`; any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; any `modelId` or `fallbackModelId` a use case sets in the registry; and each router in `promptRouters`. It follows each inference profile or prompt router to the models behind it (for a router, both its models and its default, each through its inference profile) and checks each one in every Region it runs in.
+The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId`, `embeddingModelId`, `knowledgeBaseParsingModelId` and `rerankModelId` (in `rerankRegion`); any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; any `modelId` or `fallbackModelId` a use case sets in the registry; and each router in `promptRouters`. It follows each inference profile or prompt router to the models behind it (for a router, both its models and its default, each through its inference profile) and checks each one in every Region it runs in.
 
 A model counts as a problem when Bedrock has marked it Legacy or given it an end-of-life date, or when Bedrock can't find its ID. Custom, imported and provisioned models are skipped: Bedrock doesn't retire them on a schedule. Problems reach the alert topic, so the `alarmEmailAddress` subscription:
 
@@ -157,6 +157,8 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 If you use Claude Code, the `/update-model` skill works through these steps, along with the docs that name the default models. It also adds, removes or replaces a model in `allowedModelIds`, moving the use cases on a model before it's removed, and replaces a prompt router's retiring models ([Claude Code skills](../guides/claude-code-skills.md)).
 
 Changing `embeddingModelId` is different: it invalidates every stored vector. See [Embedding model](#embedding-model).
+
+**The rerank model** (`rerankModelId`) is a model ID with no inference profile, called in `rerankRegion`. When it's retired, searches fail to rerank and keep their search order, so answers still come back, and `<appName>-rerank-failures` fires ([Reranking failed](alarm-triage.md#reranking-failed)). To replace it, pick another rerank model offered in `rerankRegion` ([Supported Regions and models for reranking](https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html)), enable it once as an admin in that Region, set `rerankModelId` in each `env.<env>.json`, `env.example.json` and `env.ci.json`, and deploy Knowledge, Orchestration and Observability. It isn't in `allowedModelIds`: IAM grants the rerank model on its own.
 
 ---
 

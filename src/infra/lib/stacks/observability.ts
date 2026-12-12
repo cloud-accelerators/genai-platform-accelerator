@@ -10,7 +10,7 @@ import * as logs from "aws-cdk-lib/aws-logs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, evaluationThresholds, fallbackModelId, judgeFallbackModelId } from "../config";
+import { AcceleratorConfig, evaluationThresholds, fallbackModelId, judgeFallbackModelId, rerankSettings } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -139,6 +139,22 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     promptResolveFailAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+
+    // Reranking that fails leaves passages in search order, and answers still come
+    // back, so only this shows it: a retired or unavailable rerank model fails every search
+    if (rerankSettings(config)) {
+      const rerankFailuresAlarm = new cloudwatch.Alarm(this, "RerankFailures", {
+        metric: platformMetric("RerankFailures", cdk.Duration.minutes(15)),
+        threshold: 3,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 1,
+        alarmName: names.name("rerank-failures"),
+        alarmDescription: "Reranking search results failed, so passages reach the model in search order. " +
+          `See the ${names.name("inbound-rag")} Lambda's log for rerank_failed`,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      rerankFailuresAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertTopic));
+    }
 
     // Agent execution Step Functions failure alarm.
     // Fires when an async strands / pipeline SFN execution fails
@@ -436,6 +452,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         EMBEDDING_MODEL_ID:      config.embeddingModelId,
         // Unset with Bedrock's default parser, which needs no model
         KNOWLEDGE_BASE_PARSING_MODEL_ID: config.knowledgeBaseParsingModelId ?? "",
+        // Checked in the Region inbound-rag calls it in; unset when nothing is reranked
+        RERANK_MODEL_ID:         rerankSettings(config)?.modelId ?? "",
+        RERANK_REGION:           rerankSettings(config)?.region ?? "",
         // Used when the AppConfig flags can't be read; [] allows any model
         ALLOWED_MODEL_IDS:       JSON.stringify(config.allowedModelIds ?? []),
         // Reads the AppConfig flags through it, as the router does
