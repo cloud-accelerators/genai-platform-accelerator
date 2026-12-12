@@ -70,6 +70,10 @@ describe('AcceleratorObservabilityStack', () => {
   let template: Template;
 
   beforeAll(() => { template = build(); });
+  // With the optional settings that add alarms, so the docs tests see every alarm
+  let everyAlarm: Template | undefined;
+  const withEveryAlarm = () =>
+    (everyAlarm ??= build({ rerankModelId: 'amazon.rerank-v1:0', rerankRegion: 'eu-central-1' }));
 
   describe('SNS alert topic', () => {
     it('creates accelerator-alerts topic', () => {
@@ -380,10 +384,27 @@ describe('AcceleratorObservabilityStack', () => {
     });
   });
 
+  describe('Reranking', () => {
+    it('alarms on rerank failures only when the deployment reranks', () => {
+      const alarm = { AlarmName: 'accelerator-rerank-failures', MetricName: 'RerankFailures' };
+      expect(Object.keys(template.findResources('AWS::CloudWatch::Alarm', { Properties: alarm }))).toHaveLength(0);
+      withEveryAlarm().hasResourceProperties('AWS::CloudWatch::Alarm', {
+        ...alarm, Threshold: 3, Period: 900, AlarmActions: Match.anyValue(),
+      });
+    });
+
+    it('checks the rerank model in its own Region every day', () => {
+      const env = Object.values(withEveryAlarm().findResources('AWS::Lambda::Function', {
+        Properties: { FunctionName: 'accelerator-model-lifecycle' },
+      }))[0].Properties.Environment.Variables;
+      expect([env.RERANK_MODEL_ID, env.RERANK_REGION]).toEqual(['amazon.rerank-v1:0', 'eu-central-1']);
+    });
+  });
+
   describe('Alarms and metrics guide', () => {
     it('lists every alarm the stack creates', () => {
       const guide = fs.readFileSync(path.join(__dirname, '../../../docs/guides/alarms-and-metrics.md'), 'utf8');
-      const names = Object.values(template.findResources('AWS::CloudWatch::Alarm'))
+      const names = Object.values(withEveryAlarm().findResources('AWS::CloudWatch::Alarm'))
         .map(a => String(a.Properties.AlarmName).replace(/^accelerator-/, '<appName>-'));
       expect(names.length).toBeGreaterThan(0);
       expect(names.filter(n => !guide.includes(`\`${n}\``))).toEqual([]);
@@ -395,14 +416,14 @@ describe('AcceleratorObservabilityStack', () => {
 
     it('ends every alarm description with a pointer to it', () => {
       expect(fs.existsSync(runbookPath)).toBe(true);
-      const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
+      const alarms = Object.values(withEveryAlarm().findResources('AWS::CloudWatch::Alarm'));
       expect(alarms.filter(a => !String(a.Properties.AlarmDescription).endsWith(ALARM_TRIAGE_POINTER))
         .map(a => a.Properties.AlarmName)).toEqual([]);
     });
 
     it('has an entry for every alarm the stack creates', () => {
       const runbook = fs.readFileSync(runbookPath, 'utf8');
-      const names = Object.values(template.findResources('AWS::CloudWatch::Alarm'))
+      const names = Object.values(withEveryAlarm().findResources('AWS::CloudWatch::Alarm'))
         .map(a => String(a.Properties.AlarmName).replace(/^accelerator-/, '<appName>-'))
         .map(n => n.replace(/^<appName>-eval-(faithfulness|answerrelevancy|contextprecision|contextrecall)-degraded$/,
           '<appName>-eval-<metric>-degraded'));

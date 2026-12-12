@@ -118,7 +118,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;46](#fr-46-evaluation-model-comparison) | Evaluation model comparison | quality | Medium | Not&nbsp;started |
 | [FR&#8209;47](#fr-47-cost-dashboard) | Cost dashboard | observability | Medium | Not&nbsp;started |
 | [FR&#8209;48](#fr-48-per-use-case-reviewers) | Per-use-case reviewers | security | High | Not&nbsp;started |
-| [FR&#8209;49](#fr-49-hybrid-search-and-reranking) | Hybrid search and reranking | knowledge | High | Not&nbsp;started |
+| [FR&#8209;49](#fr-49-hybrid-search-and-reranking) | Hybrid search and reranking | knowledge | High | Partial |
 | [FR&#8209;50](#fr-50-point-in-time-recovery-on-the-review-queue) | Point-in-time recovery on the review queue | infra | — | Merged |
 | [FR&#8209;51](#fr-51-per-use-case-chunk-settings) | Per-use-case chunk settings | knowledge | Low | Not&nbsp;started |
 | [FR&#8209;52](#fr-52-several-guardrails) | Several guardrails | security | Medium | Partial |
@@ -954,14 +954,14 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-49 Hybrid search and reranking
 
-**Priority:** High · **Status:** Not started · **Area:** knowledge
+**Priority:** High · **Status:** Partial · **Area:** knowledge
 
 **Description:** Must find passages by exact terms as well as by meaning, and rank them before they reach the model.
 
 **Acceptance criteria:**
 
 - [ ] Keyword (BM25) search alongside vector search, on the backends that offer it (OpenSearch Serverless)
-- [ ] Results reranked with Bedrock Rerank, on every backend
+- [x] Results reranked with Bedrock Rerank, on every backend
 - [ ] A use case can choose its own rerank model from those the deployment allows, or turn reranking off
 
 **Why:** Vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful passages. S3 Vectors has no keyword search ([ADR-027]).

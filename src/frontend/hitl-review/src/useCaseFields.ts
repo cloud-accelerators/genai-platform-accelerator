@@ -124,6 +124,11 @@ export const FIELDS: FieldSpec[] = [
     shownWhen: (values, defaults) => (values.vectorStoreBackend || defaults?.vectorStoreBackend) !== 'bedrock-kb' },
   { key: 'ragTopK', label: 'Passages per search', kind: 'number', section: 'Knowledge Base', runtimes: ANSWERING,
     hint: 'How many passages each search of the documents returns', min: 1, max: 50, step: 1 },
+  // Only a deployment with a rerank model reranks, so a use case can only turn it off
+  { key: 'enableReranking', label: 'Reranking', kind: 'checkbox', section: 'Knowledge Base', runtimes: ANSWERING,
+    defaultOn: true, shownWhen: (_values, defaults) => defaults?.enableReranking === true,
+    hint: 'A rerank model puts the passages each search finds in order of how well they answer the question, '
+      + 'and the best reach the model. Turn off for short answers the search already ranks well.' },
 
   // Answer quality
   { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'Safety and review', runtimes: ANSWERING,

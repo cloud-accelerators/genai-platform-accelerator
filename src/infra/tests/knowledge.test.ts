@@ -320,4 +320,39 @@ describe('AcceleratorKnowledgeStack', () => {
       expect(retrieveGrantees(knowledgeTemplate)).toHaveLength(0);
     });
   });
+  describe('Reranking', () => {
+    const inboundRag = (template: Template) => Object.values(template.findResources('AWS::Lambda::Function', {
+      Properties: { FunctionName: 'accelerator-inbound-rag' },
+    }))[0].Properties.Environment.Variables;
+
+    test('without a rerank model, nothing is reranked and nothing is granted', () => {
+      const { knowledgeTemplate } = build(false);
+      expect(inboundRag(knowledgeTemplate).RERANK_MODEL_ID).toBe('');
+      expect(JSON.stringify(knowledgeTemplate.toJSON())).not.toContain('bedrock:Rerank');
+    });
+
+    test('inbound-rag gets the model, its Region and only that model to invoke there', () => {
+      const { knowledgeTemplate } = build(false, { rerankModelId: 'amazon.rerank-v1:0', rerankRegion: 'eu-central-1' });
+      const env = inboundRag(knowledgeTemplate);
+      expect(env.RERANK_MODEL_ID).toBe('amazon.rerank-v1:0');
+      expect(env.RERANK_REGION).toBe('eu-central-1');
+      knowledgeTemplate.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({ Sid: 'BedrockRerank', Action: 'bedrock:Rerank', Resource: '*' }),
+            Match.objectLike({
+              Sid: 'BedrockRerankModel',
+              Action: 'bedrock:InvokeModel',
+              Resource: 'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0',
+            }),
+          ]),
+        },
+      });
+    });
+
+    test("rerankRegion defaults to the deployment's Region", () => {
+      const { knowledgeTemplate } = build(false, { rerankModelId: 'amazon.rerank-v1:0', region: 'eu-west-3' });
+      expect(inboundRag(knowledgeTemplate).RERANK_REGION).toBe('eu-west-3');
+    });
+  });
 });

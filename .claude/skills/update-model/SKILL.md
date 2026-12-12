@@ -1,6 +1,6 @@
 ---
 name: update-model
-description: Change the models a deployment may call. Replaces one of its default models (answer, fallback, judge or judge fallback), adds, removes or replaces a model in allowedModelIds, or replaces a prompt router's retiring models, keeping the environment configs, env.example.json, env.ci.json, the handler and construct fallbacks, the use cases in the registry, the tests and the docs in step. Use when Bedrock marks a model Legacy, a model has retired, a newer model should become a default, or use cases need a model added to or taken off the allowed list.
+description: Change the models a deployment may call. Replaces one of its default models (answer, fallback, judge or judge fallback) or its rerank model, adds, removes or replaces a model in allowedModelIds, or replaces a prompt router's retiring models, keeping the environment configs, env.example.json, env.ci.json, the handler and construct fallbacks, the use cases in the registry, the tests and the docs in step. Use when Bedrock marks a model Legacy, a model has retired, a newer model should become a default, or use cases need a model added to or taken off the allowed list.
 ---
 
 Change the models a deployment may call, following the model lifecycle checklist in `docs/runbooks/bedrock-model-access.md` ("When a model is retiring"). Read that section first. The platform calls every model through the Converse API with the same request, so a model change is config, fallbacks, the registry and docs. Code changes only when the new model's ID has a geography prefix the platform doesn't know yet (step 9 of [Change a default model](#change-a-default-model)).
@@ -13,6 +13,7 @@ Ask which of these it is, and follow its section:
 |---|---|---|
 | A default model | `bedrockModelId`, `fallbackModelId`, `judgeModelId`, `judgeFallbackModelId` or `knowledgeBaseParsingModelId` is going, or a newer model should replace it | [Change a default model](#change-a-default-model) |
 | A prompt router's model | A router's `fallbackModelId` is going, or one of its pair is retiring | [A prompt router's models](#a-prompt-routers-models) |
+| The rerank model | `rerankModelId` is going, or isn't offered in `rerankRegion` | [The rerank model](#the-rerank-model) |
 | Add an allowed model | Use cases need a model that isn't on `allowedModelIds` | [Add an allowed model](#add-an-allowed-model) |
 | Remove an allowed model | A model no default uses should no longer be chosen, or is retiring | [Remove an allowed model](#remove-an-allowed-model) |
 | Replace an allowed model | The use cases on one model should move to another | [Replace an allowed model](#replace-an-allowed-model) |
@@ -155,6 +156,15 @@ Add the new model, move the use cases, then remove the old one, with a deploy fo
 3. [Remove an allowed model](#remove-an-allowed-model) for the old one, and deploy
 
 One deploy for both is possible when a short spell on the default models is acceptable: the use cases answer with them, with the alarm, from the deploy until they're moved. Ask before choosing it. If the old model has already retired, take it off AppConfig's `allowedModelIds` first, as in the remove steps.
+
+## The rerank model
+
+`rerankModelId` is a model ID with no inference profile, called in `rerankRegion`, which can differ from the deployment's Region. It isn't in `allowedModelIds`, the registry or the handler fallbacks: the Knowledge stack grants it in IAM on its own, and the code has no default model.
+
+1. Pick a replacement offered in `rerankRegion` from [Supported Regions and models for reranking](https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html). Check it with the commands in [Check a model before it's used](#check-a-model-before-its-used), with `--region` set to `rerankRegion`, skipping the inference profile and streaming checks
+2. Set `rerankModelId` in each `src/infra/config/env.<env>.json` that sets it, the commented-out `_rerankModelId` example in `env.example.json`, and `env.ci.json`. If the new model isn't in `KNOWN_RERANK_MODELS` in `src/infra/lib/config.ts`, synth warns: add it there, with a test in `config.test.ts`
+3. Update the docs that name the model: `grep -rn "<old model ID>" docs README.md src --exclude-dir=node_modules --exclude-dir='cdk.out*'`. ADR-027 records the decision, so leave it as it is unless the user is changing the decision
+4. Deploy Knowledge (IAM and `inbound-rag`), Orchestration (the console's defaults) and Observability (the daily lifecycle check). Then ask a question through a use case that reranks, and check the `<appName>-inbound-rag` log for `rerank_complete`, not `rerank_failed`
 
 ## A prompt router's models
 

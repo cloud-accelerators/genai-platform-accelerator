@@ -24,6 +24,8 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 | **Embedding model** | The deployment's, or your own Knowledge Base's | The deployment's | The deployment's |
 | **Minimum monthly cost** | None (2) | About $365 (2) | None: you pay for what's stored and searched |
 | **Network** | Public or VPC | VPC only | Public or VPC |
+| **Reranking** | With `rerankModelId` (6) | With `rerankModelId` (6) | With `rerankModelId` (6) |
+| **Search** | By meaning only (7) | By meaning only | By meaning only (7) |
 | **Splitting documents into passages** | Done by Bedrock | Chosen per use case (5) | Chosen per use case (5) |
 | **Text in scanned pages** | Found only with a parsing model (4) | Found, with Amazon Textract | Found, with Amazon Textract |
 
@@ -32,6 +34,8 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 3. Word means `.docx` in every store, and also the older `.doc` in a Knowledge Base; Excel (`.xlsx`, `.xls`) is read only by a Knowledge Base. HTML means `.html` and `.htm`, except that a Knowledge Base doesn't read `.htm` ([document types](building-use-cases.md#document-types)).
 4. Bedrock's default parser reads only the text layer of a document, so a scanned page is lost. Set `knowledgeBaseParsingModelId` for the Knowledge Base the platform creates, or choose a foundation-model parser on your own one. OpenSearch Serverless and S3 Vectors read scanned pages with Amazon Textract.
 5. The platform splits documents itself, by each use case's `chunkStrategy`: `semantic` (the default), `hierarchical` or `fixed`. A Knowledge Base uses Bedrock's default chunking and ignores `chunkStrategy`.
+6. A Bedrock rerank model reorders each search's passages, the same way on every store, and a use case can turn it off ([reranking search results](building-use-cases.md#reranking-search-results)). It sends each question and its passages to `rerankRegion`, which for a European deployment is eu-central-1, as no rerank model is offered in eu-west-1 or eu-west-2. Leave `rerankModelId` unset if data must stay in the deployment's Region. With `serviceNetwork: "vpc"`, that call leaves through the NAT or other egress, because VPC endpoints only serve their own Region.
+7. A search by meaning can miss a passage that holds an exact product code, policy number or name, and reranking can't bring back a passage the search didn't find. S3 Vectors only stores vectors, and the Knowledge Base the platform creates keeps its vectors in S3 Vectors, so neither can search by keyword.
 
 In every store, each use case searches only its own documents, a reviewer's approved answers are added for later questions, and deleting a document removes its passages.
 

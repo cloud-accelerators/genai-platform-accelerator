@@ -52,7 +52,7 @@ fields @timestamp, @log, @message
 
 ### No route out of the private subnets
 
-With `serviceNetwork: "vpc"`, the Lambdas run in the VPC's private subnets. Foundation creates VPC endpoints only for S3, DynamoDB, Bedrock inference (`bedrock-runtime`), Textract, and Comprehend when pre-validation or PII scrubbing is on, plus OpenSearch Serverless with that backend and `execute-api` with a private API ([Where the Lambdas run](../guides/choosing-a-network.md#where-the-lambdas-run-servicenetwork)). Every other AWS call leaves through the VPC's NAT or other egress, including Bedrock's control plane (model lookups, Prompt Management, Knowledge Bases), S3 Vectors, Lambda, KMS, Step Functions, SNS, SES and AppConfig. When the NAT is stopped or missing, those calls time out, so users' questions can fail too, not only the scheduled jobs.
+With `serviceNetwork: "vpc"`, the Lambdas run in the VPC's private subnets. Foundation creates VPC endpoints only for S3, DynamoDB, Bedrock inference (`bedrock-runtime`), Textract, and Comprehend when pre-validation or PII scrubbing is on, plus OpenSearch Serverless with that backend and `execute-api` with a private API ([Where the Lambdas run](../guides/choosing-a-network.md#where-the-lambdas-run-servicenetwork)). Every other AWS call leaves through the VPC's NAT or other egress, including Bedrock's control plane (model lookups, Prompt Management, Knowledge Bases), reranking in another Region, S3 Vectors, Lambda, KMS, Step Functions, SNS, SES and AppConfig. When the NAT is stopped or missing, those calls time out, so users' questions can fail too, not only the scheduled jobs.
 
 The scheduled jobs usually show it first:
 
@@ -102,6 +102,7 @@ To stop the alarms without a NAT, the deployment needs a VPC endpoint for each s
 | `<appName>-orphaned-indexes` | A use case was deleted or moved to another index, and its old index still holds passages | The daily email, which names each index and the command to delete it | [Orphaned indexes](knowledge-indexes.md#orphaned-indexes) |
 | `<appName>-pii-scrub-failed` | Comprehend refused or failed the call: throttling, a permission change, or a Comprehend problem in the Region | The `pii_scrub_failed` entry's `error_type` | [Personal details not scrubbed](#personal-details-not-scrubbed) |
 | `<appName>-prompt-resolve-failed` | A use case's prompt ID or version doesn't exist or was deleted, a permission change, throttling or, with `serviceNetwork: "vpc"`, no route out | The `bedrock_prompt_resolve_error` entry, which names the prompt and version | [Prompts can't be fetched](#prompts-cant-be-fetched) |
+| `<appName>-rerank-failures` | The rerank model is retired, not offered in `rerankRegion`, or not enabled in the account there, a permission change, throttling or, with `serviceNetwork: "vpc"`, no route out | The `rerank_failed` entry in the `<appName>-inbound-rag` log | [Reranking failed](#reranking-failed) |
 | `<appName>-runtime-router-errors` | The router crashed or timed out: a bad deploy, a permission or network error, or a slow model taking it past its timeout | The router's log for `Task timed out` and errors | [API errors and router errors](#api-errors-and-router-errors) |
 | `<appName>-use-case-model-not-allowed` | A use case's model was taken out of `allowedModelIds`, or its prompt router was removed from `promptRouters`, switched off in AppConfig, or is on a runtime that doesn't route | The model lifecycle check's daily email names each use case and why | [A use case's model can't be used](#a-use-cases-model-cant-be-used) |
 
@@ -207,6 +208,21 @@ A use case with a `promptId` fetches its prompt from Bedrock Prompt Management. 
    - `ConnectTimeoutError`: there's no Prompt Management endpoint in the VPC, so see [No route out of the private subnets](#no-route-out-of-the-private-subnets).
 
 Testing a new prompt version through a staging use case before it goes live avoids most of these; Claude Code users can run the `test-prompt` skill for it ([Claude Code skills](../guides/claude-code-skills.md)).
+
+---
+
+## Reranking failed
+
+With `rerankModelId` set, every search's passages are reranked by that model in `rerankRegion`. When the call fails, the passages keep their search order, so users still get answers, but from passages in the order the vector search found them.
+
+1. **Find the error.** Search the `<appName>-inbound-rag` log for `rerank_failed`. It names `model_id` and `region`, with the error.
+2. **Fix the cause:**
+   - `ValidationException` or `ResourceNotFoundException`: the model isn't offered in `rerankRegion`, or has been retired. Check the [Regions each rerank model is offered in](https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html), and the model lifecycle email if one came. Change `rerankModelId` or `rerankRegion` and deploy ([Model lifecycle](bedrock-model-access.md#model-lifecycle--models-are-retired-over-time)).
+   - `AccessDeniedException`: the model isn't enabled for the account in `rerankRegion`, or the role lost `bedrock:Rerank`. Deploy the Knowledge stack again.
+   - `ThrottlingException`: the rerank model's quota in `rerankRegion`, in Service Quotas.
+   - `ConnectTimeoutError`: the call to `rerankRegion` leaves through the NAT or other egress, because VPC endpoints only serve their own Region, so see [No route out of the private subnets](#no-route-out-of-the-private-subnets).
+
+To stop reranking while you fix it, remove `rerankModelId` and deploy Knowledge, Orchestration and Observability, or turn it off for one use case with **Reranking** in the admin console.
 
 ---
 

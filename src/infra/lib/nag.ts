@@ -45,7 +45,8 @@ export const PLATFORM_WILDCARDS_REASON =
   "a table's index/*, a bucket's key prefix, CDK's grant actions such as s3:GetObject*, Bedrock models " +
   "in every Region an inference profile routes to, this account's prompt routers, guardrails and " +
   "AgentCore runtimes, and actions AWS grants only on * (X-Ray, Comprehend, Textract, Bedrock list calls, " +
-  "Step Functions task tokens, tag lookups, and CloudWatch metrics limited to a namespace by a condition)";
+  "Bedrock Rerank, whose model is granted on its own, Step Functions task tokens, tag lookups, " +
+  "and CloudWatch metrics limited to a namespace by a condition)";
 
 /**
  * CDK's own helper resources, one per stack that uses them, and what they're

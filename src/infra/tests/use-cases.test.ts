@@ -383,6 +383,8 @@ describe('HR Quick Answers (simple-rag on a prompt router)', () => {
       .find(([id]) => id.startsWith('HrQuickAnswers'))![1].Properties.Create);
     expect(create).toMatch(/modelId\\?":\{\\?"S\\?":\\?"prompt-router:nova/);
     expect(create).toMatch(/runtime\\?":\{\\?"S\\?":\\?"simple-rag/);
+    // The examples' use case with reranking off
+    expect(create).toMatch(/enableReranking\\?":\{\\?"BOOL\\?":false/);
   });
 
   it('is left out without routers', () => {

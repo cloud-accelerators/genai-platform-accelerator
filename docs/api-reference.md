@@ -192,6 +192,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `enableConversationMemory` | boolean | `enableConversationMemory` | Keep the conversation, so follow-up questions make sense |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
+| `enableReranking` | boolean | on when the deployment has `rerankModelId` | Rerank each search's passages before the model reads them ([reranking search results](guides/building-use-cases.md#reranking-search-results)) |
 | `enableSemanticCache` | boolean | `true` | Answer repeat questions from the semantic cache |
 | `enableStreaming` | boolean | `false` | `simple-rag` only: stream the answer over the WebSocket as it's written. Has no effect while the judge and human review are both on ([streaming](configuration.md#streaming)) |
 | `fallbackModelId` | string | `fallbackModelId` (`fallbackModel` in AppConfig) | The model tried when that one fails, and called first while that one keeps failing. Checked against `allowedModelIds` in the same way |
@@ -215,7 +216,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([letting use cases choose](guides/choosing-a-vector-store.md#letting-use-cases-choose)) |
 
-`enableLlmJudge`, `enableHitlEscalation` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, it's off for every use case.
+`enableLlmJudge`, `enableHitlEscalation`, `enableReranking` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, or for `enableReranking` has no `rerankModelId`, it's off for every use case.
 
 **Which runtimes use each setting.** `allowedGroups`, the judge, human review, cache, conversation and budget settings, `suggestedQuestions` and `userFacing` work the same for every runtime. The rest depend on the runtime:
 
@@ -223,7 +224,7 @@ Only administrators may register, change or deregister a use case. Administrator
 |---|---|---|---|---|---|
 | `allowedTools` | No | Yes | No: its tools are in its code | Yes, `gateway:` entries and `["*"]` only | No: each step uses its own |
 | `enableStreaming` | Yes | No: answers arrive whole | No | No | No |
-| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
+| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy`, `enableReranking` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
 | `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
 | `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
 

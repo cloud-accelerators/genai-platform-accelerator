@@ -111,6 +111,18 @@ def test_includes_the_knowledge_bases_parsing_model_when_set(run, monkeypatch):
     assert used["eu.amazon.nova-lite-v1:0"] == ["knowledgeBaseParsingModelId"]
 
 
+def test_checks_the_rerank_model_in_the_region_it_is_called_in(run, monkeypatch):
+    monkeypatch.setenv("RERANK_MODEL_ID", "amazon.rerank-v1:0")
+    monkeypatch.setenv("RERANK_REGION", "eu-central-1")
+    result, sns = run(lifecycles={"amazon.rerank-v1:0": _legacy(14)})
+    rerank = next(c for c in result["checked"] if c["usedBy"] == ["rerankModelId"])
+    assert rerank["configuredId"] == "arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0"
+    assert [(c["region"], c["modelId"]) for c in rerank["checks"]] == [("eu-central-1", "amazon.rerank-v1:0")]
+    # Retiring: its email names the setting to change
+    assert [p["usedBy"] for p in result["problems"]] == [["rerankModelId"]]
+    assert "rerankModelId" in sns.publish.call_args.kwargs["Message"]
+
+
 def test_includes_models_use_cases_override_with(run):
     result, _ = run(use_cases=[{"useCaseId": "legal", "modelId": "anthropic.claude-3-sonnet-20240229-v1:0"}])
     used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}

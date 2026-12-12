@@ -336,6 +336,9 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         judgeGroundingMode: "grounded",
         // Off so every question reaches the router, and the split between its models shows
         enableSemanticCache: false,
+        // Short policy answers the search already ranks well; also the examples' use case
+        // with reranking off, for a deployment that has a rerank model
+        enableReranking: false,
         registryTable:   fo.useCaseRegistryTable,
         knowledgeBucket: fo.knowledgeBucket,
       });

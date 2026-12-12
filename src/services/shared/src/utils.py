@@ -2815,7 +2815,8 @@ def deployment_defaults(global_flags: dict) -> dict:
     a use case's settings, so the admin console shows what a use case would
     actually get. enableSemanticCache, enableLlmJudge and enableHitlEscalation
     are the deployment's master switches: off there, they're off for every use
-    case. dailyTokenBudget 0 means no cap.
+    case. enableReranking is on only when the deployment has a rerank model, and
+    a use case can only turn it off. dailyTokenBudget 0 means no cap.
     """
     return {
         "modelId":                  global_flags.get("activeModel") or os.environ["BEDROCK_MODEL_ID"],
@@ -2836,6 +2837,7 @@ def deployment_defaults(global_flags: dict) -> dict:
         "enableSemanticCache":      global_flags.get("enableSemanticCache", True) is not False,
         "enableLlmJudge":           global_flags.get("enableLlmJudge", True) is not False,
         "enableHitlEscalation":     global_flags.get("enableHitlEscalation", True) is not False,
+        "enableReranking":          bool(os.environ.get("RERANK_MODEL_ID")),
     }
 
 

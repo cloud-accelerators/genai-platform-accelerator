@@ -1,7 +1,7 @@
 # ADR-027: Hybrid Search and Reranking
 
 **Date:** 10-12-2026  
-**Status:** Proposed  
+**Status:** Accepted (reranking built 12-12-2026; a use case's own rerank model and keyword search on OpenSearch Serverless not built yet)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-49 in the [requirements](../../requirements.md)
 
@@ -66,6 +66,17 @@ Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5.
 - **The setting names.** They follow the usual config and registry rules when the work is built
 - **Keyword search on a Knowledge Base passed in with `bedrockKnowledgeBaseId`.** If it stores its vectors in OpenSearch Serverless, `Retrieve` could ask for `HYBRID` search, but the platform can't tell which store a Knowledge Base uses without looking it up
 - **How much latency the cross-Region call adds.** To be measured on dev
+
+---
+
+## Update (12-12-2026): reranking is built
+
+Points 1, 3, 4, 7 and 8 are built, and point 2 in part: a use case can turn reranking off, but can't yet choose its own rerank model. Point 5, keyword search on OpenSearch Serverless, isn't built yet. FR-49 tracks both.
+
+Two of the questions left open above are settled:
+
+- **The setting names.** The deployment sets `rerankModelId` and `rerankRegion`, and a use case turns reranking off with `enableReranking: false`, named like its other switches (`enableSemanticCache`, `enableLlmJudge`)
+- **How many passages to rerank.** Four times `ragTopK`, at most 100, as a constant in `inbound-rag`. `inbound-rag` publishes `RerankLatency` so the cross-Region call's cost in time can be measured
 
 ---
 

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, rerankSettings, rerankWarnings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -554,5 +554,52 @@ describe('managedAgentSettings', () => {
   it.each([29, 331, '300'])('refuses managedAgentTimeoutSeconds %p', (value) => {
     expect(() => managedAgentSettings({ managedAgentTimeoutSeconds: value as any }))
       .toThrow(/managedAgentTimeoutSeconds must be a whole number from 30 to 330/);
+  });
+});
+
+describe('rerankSettings', () => {
+  const region = 'eu-west-1';
+
+  it('reranks nothing without a model', () => {
+    expect(rerankSettings({ region })).toBeUndefined();
+  });
+
+  it("calls the model in the deployment's Region by default", () => {
+    expect(rerankSettings({ region, rerankModelId: 'amazon.rerank-v1:0' }))
+      .toEqual({ modelId: 'amazon.rerank-v1:0', region: 'eu-west-1' });
+  });
+
+  it('calls the model in rerankRegion when set', () => {
+    expect(rerankSettings({ region, rerankModelId: 'cohere.rerank-v3-5:0', rerankRegion: 'eu-central-1' }))
+      .toEqual({ modelId: 'cohere.rerank-v3-5:0', region: 'eu-central-1' });
+  });
+
+  it.each([
+    ['an inference profile', 'eu.amazon.rerank-v1:0'],
+    ['a prompt router', 'prompt-router:cheap'],
+    ['an ARN', 'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0'],
+    ['an empty string', ''],
+    ['a number', 1],
+  ])('refuses %s as the model', (_, rerankModelId) => {
+    expect(() => rerankSettings({ region, rerankModelId: rerankModelId as string }))
+      .toThrow(/rerankModelId must be a rerank model ID/);
+  });
+
+  it.each(['eu-central', 'Frankfurt', ''])('refuses %j as the Region', (rerankRegion) => {
+    expect(() => rerankSettings({ region, rerankModelId: 'amazon.rerank-v1:0', rerankRegion }))
+      .toThrow(/rerankRegion must be a Region name/);
+  });
+
+  it('refuses rerankRegion without a model', () => {
+    expect(() => rerankSettings({ region, rerankRegion: 'eu-central-1' }))
+      .toThrow(/rerankRegion has no effect without rerankModelId/);
+  });
+
+  it('warns only for a model it doesn\'t know', () => {
+    expect(rerankWarnings({ rerankModelId: 'amazon.rerank-v1:0' })).toEqual([]);
+    expect(rerankWarnings({})).toEqual([]);
+    expect(rerankWarnings({ rerankModelId: 'acme.rerank-v9:0' })).toEqual([
+      expect.stringContaining("acme.rerank-v9:0 isn't a rerank model the platform knows"),
+    ]);
   });
 });
