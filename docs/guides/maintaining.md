@@ -170,7 +170,7 @@ To try a branch in real AWS before merging it: `--all` deploys the three example
 ```bash
 export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
-(cd src/infra && npx cdk diff --all --context env=${ENV})
+(cd src/infra && npx cdk diff --context env=${ENV})
 (cd src/infra && npx cdk deploy --all --context env=${ENV})
 ```
 

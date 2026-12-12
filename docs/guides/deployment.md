@@ -156,7 +156,7 @@ Route A in [Getting started](../../README.md#-getting-started) follows the right
 
 ```bash
 cd src/infra
-npx cdk diff --all --context env=${ENV}
+npx cdk diff --context env=${ENV}
 npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
 ```
 
@@ -247,7 +247,7 @@ With the UseCases stack deployed, they also check its example use cases, uploadi
 
 ```bash
 cd src/infra
-npx cdk diff --all --context env=${ENV}
+npx cdk diff --context env=${ENV}
 npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV}
 ```
 
