@@ -1748,8 +1748,6 @@ class OpenSearchVectorStore(VectorStore):
         # CloudFormation gives the collection's endpoint as a URL
         self._endpoint = os.environ.get("OPENSEARCH_ENDPOINT", "").removeprefix("https://")
         self._region   = os.environ.get("AWS_REGION", "eu-west-1")
-        # Indexes this container has already created or found, so each is checked once
-        self._ready_indexes: set[str] = set()
 
     def _request(self, method: str, path: str, body: dict | None = None,
                  *, ndjson: bytes | None = None) -> dict:
@@ -1775,7 +1773,9 @@ class OpenSearchVectorStore(VectorStore):
             try:
                 # url is hardcoded to https:// above
                 with urlopen(req, timeout=30) as resp:  # nosec B310
-                    return json.loads(resp.read())
+                    reply = resp.read()
+                    # A HEAD request's reply has no body
+                    return json.loads(reply) if reply else {}
             except HTTPError as exc:
                 reply = exc.read()
                 if exc.code in OPENSEARCH_RETRY_STATUSES and attempt < OPENSEARCH_ATTEMPTS:
@@ -1790,29 +1790,27 @@ class OpenSearchVectorStore(VectorStore):
         raise AssertionError("unreachable")
 
     def _ensure_index(self, index_name: str, dimension: int) -> None:
-        """Create the index with a kNN mapping on first use.
+        """Create the index with a kNN mapping if it doesn't exist.
 
         Writing a document to a missing index would create it with a plain float
         array for `embedding`, which kNN search can't query. The dimension comes
         from the vector being written, so it always matches EMBEDDING_MODEL_ID.
+        Checked on every write, never remembered: another Lambda may have deleted
+        the index since (a rebuild or a move), as S3VectorStore also allows for.
         """
-        if index_name in self._ready_indexes:
+        try:
+            self._request("HEAD", f"/{index_name}")
             return
+        except HTTPError as exc:
+            if exc.code != 404:
+                raise
         try:
             self._request("PUT", f"/{index_name}", opensearch_index_body(dimension))
             logger.info("opensearch_index_created", extra=dict(index=index_name))
         except HTTPError as exc:
-            # 400 resource_already_exists_exception: created earlier or by another writer
+            # 400 resource_already_exists_exception: another writer created it just now
             if exc.code != 400 or b"resource_already_exists" not in exc.read():
                 raise
-            # An index created before chunks were tagged with their embedding model
-            # needs the tag as a keyword, or dynamic mapping would make it text
-            try:
-                self._request("PUT", f"/{index_name}/_mapping",
-                              {"properties": {"embeddingModel": {"type": "keyword"}}})
-            except HTTPError:
-                logger.warning("opensearch_embedding_model_mapping_failed", extra=dict(index=index_name))
-        self._ready_indexes.add(index_name)
 
     def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
         self._ensure_index(index_name, len(doc["embedding"]))
@@ -1850,7 +1848,6 @@ class OpenSearchVectorStore(VectorStore):
             if exc.code == 404:
                 return False
             raise
-        self._ready_indexes.discard(index_name)
         return True
 
     def list_indexes(self) -> list[str]:

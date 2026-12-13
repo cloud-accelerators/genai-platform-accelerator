@@ -58,48 +58,66 @@ def store(monkeypatch):
     return s, request
 
 
+_MISSING = _http_error(404, b"")
+
+
 def test_first_write_creates_the_index_with_a_knn_mapping(store):
     s, request = store
+    request.side_effect = [_MISSING, {}, {}]
 
     s.index_chunk("hr-assistant", "doc-0", {"text": "t", "embedding": [0.1] * 1024})
 
-    method, path, body = request.call_args_list[0].args
+    assert request.call_args_list[0].args[:2] == ("HEAD", "/hr-assistant")
+    method, path, body = request.call_args_list[1].args
     assert (method, path) == ("PUT", "/hr-assistant")
     assert body["mappings"]["properties"]["embedding"]["type"] == "knn_vector"
     assert body["mappings"]["properties"]["embedding"]["dimension"] == 1024
     # Deletes use a term query on documentId, which needs a keyword field
     assert body["mappings"]["properties"]["documentId"]["type"] == "keyword"
     # A VECTORSEARCH collection chooses document IDs: the chunk's is kept as a field
-    method, path, body = request.call_args_list[1].args
+    method, path, body = request.call_args_list[2].args
     assert (method, path) == ("POST", "/hr-assistant/_doc")
     assert body["chunkId"] == "doc-0"
 
 
-def test_index_is_checked_once_per_container(store):
+def test_existing_index_is_written_to_without_creating_it(store):
     s, request = store
+
+    s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
+
+    assert [c.args[:2] for c in request.call_args_list] == [("HEAD", "/hr-assistant"), ("POST", "/hr-assistant/_doc")]
+
+
+def test_an_index_deleted_since_the_last_write_is_created_again(store):
+    # A rebuild or move in another Lambda deletes it; posting to a missing index
+    # would create one without the kNN mapping
+    s, request = store
+    request.side_effect = [{}, {}, _MISSING, {}, {}]
 
     s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
     s.index_chunk("hr-assistant", "doc-1", {"embedding": [0.1] * 4})
 
-    paths = [c.args[1] for c in request.call_args_list]
-    assert paths == ["/hr-assistant", "/hr-assistant/_doc", "/hr-assistant/_doc"]
+    assert [c.args[:2] for c in request.call_args_list] == [
+        ("HEAD", "/hr-assistant"), ("POST", "/hr-assistant/_doc"),
+        ("HEAD", "/hr-assistant"), ("PUT", "/hr-assistant"), ("POST", "/hr-assistant/_doc")]
 
 
-def test_existing_index_is_fine(store):
+def test_an_index_another_writer_just_created_is_fine(store):
     s, request = store
-    request.side_effect = [_http_error(400, b'{"error":{"type":"resource_already_exists_exception"}}'), {}, {}]
+    request.side_effect = [_MISSING, _http_error(400, b'{"error":{"type":"resource_already_exists_exception"}}'), {}]
 
     s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
 
-    # An index created before chunks were tagged gets the tag's keyword mapping
-    assert request.call_args_list[1].args[1:] == (
-        "/hr-assistant/_mapping", {"properties": {"embeddingModel": {"type": "keyword"}}})
     assert request.call_args_list[2].args[:2] == ("POST", "/hr-assistant/_doc")
 
 
-def test_other_create_errors_propagate(store):
+_DENIED = _http_error(403, b'{"message":"denied"}')
+
+
+@pytest.mark.parametrize("replies", [[_DENIED], [_MISSING, _DENIED]], ids=["check", "create"])
+def test_other_check_and_create_errors_propagate(store, replies):
     s, request = store
-    request.side_effect = _http_error(403, b'{"message":"denied"}')
+    request.side_effect = replies
 
     with pytest.raises(HTTPError):
         s.index_chunk("hr-assistant", "doc-0", {"embedding": [0.1] * 4})
@@ -255,6 +273,21 @@ def test_the_endpoint_cloudformation_gives_as_a_url_is_used_as_is(sent):
     import utils
     utils.OpenSearchVectorStore()._request("GET", "/_cat/indices?format=json")
     assert sent[0].full_url == "https://abc123.eu-west-1.aoss.amazonaws.com/_cat/indices?format=json"
+
+
+def test_a_reply_without_a_body_is_empty(sent, monkeypatch):
+    # A HEAD request's reply, such as the index check before each write
+    import utils
+
+    class _Empty(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(utils, "urlopen", lambda req, timeout: _Empty(b""))
+    assert utils.OpenSearchVectorStore()._request("HEAD", "/hr-assistant") == {}
 
 
 # ── Errors from the collection ───────────────────────────────────────────────

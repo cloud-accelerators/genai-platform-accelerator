@@ -115,7 +115,7 @@ S3 Vectors has no equivalent of OpenSearch's `_delete_by_query`. Two strategies:
 and the `OpenSearchVectorStore` written for it had never run against a real
 collection. Checking its calls against the service's documentation before the
 first deploy, and then the dev system tests, found that the managed service
-differs from self-managed OpenSearch in six ways the store and the stacks now follow:
+differs from self-managed OpenSearch in seven ways the store and the stacks now follow:
 
 - **Deleting a document's chunks.** There's no `_delete_by_query`, so the store
   searches for the document's chunks by `documentId` and deletes them with
@@ -142,6 +142,13 @@ differs from self-managed OpenSearch in six ways the store and the stacks now fo
   for a reviewed answer. The wait is up to 60 seconds, then logs
   `opensearch_not_yet_searchable` and carries on, because the change is stored.
   Every later delete then finds what it's looking for.
+- **A write to a missing index creates it.** The new index has no kNN mapping,
+  so searches can't use it. The store checked each index once per Lambda
+  container, so after a rebuild or move deleted an index from another Lambda, a
+  warm container wrote to the missing index and created a broken one; the dev
+  system tests' rebuild caught this. The store now checks the index exists
+  (`HEAD`) before every write, as the S3 Vectors store does, and creates it with
+  its mapping when it doesn't.
 - **Data access.** IAM's `aoss:APIAccessAll` isn't enough: a data access policy
   must also name each role. Knowledge and Orchestration each create one for the
   roles of their own Lambdas that use the store. One policy in Foundation would
