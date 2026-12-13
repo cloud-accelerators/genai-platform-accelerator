@@ -174,10 +174,10 @@ These must happen in the **same commit** as the code change, never after:
 | A requirement added, removed or reprioritised | The requirement's entry in `docs/requirements.md`, with its acceptance criteria, then `python src/scripts/requirements.py --write` for the summary |
 | A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md`, and `Closes #n` for its issue in the PR description |
 | Config field added or changed | Its table in `docs/configuration.md` and `env.example.json`, where an optional field with no default goes in as a commented-out `_<field>` key (plus README Getting Started step 2 if every deployer must set it) |
-| New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in the README's project structure and in `CLAUDE.md` |
+| New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in `docs/project-structure.md` and in `CLAUDE.md` |
 | New API endpoint | `docs/api-reference.md` endpoint tables |
 | New CDK stack or stack renamed | README Getting Started deploy steps |
-| New Lambda added | README directory map |
+| New Lambda, script or top-level document | `docs/project-structure.md` (the README's short tree only for a new top-level folder) |
 | What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
 | Workflow or convention changed | `CONTRIBUTING.md`, or the [maintainer guide](docs/guides/maintaining.md) for releases, CI, deploys and the Roadmap |
 
