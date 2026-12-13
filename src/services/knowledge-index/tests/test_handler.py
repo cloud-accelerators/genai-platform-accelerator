@@ -260,6 +260,8 @@ def test_a_reindex_deletes_the_index_and_ingests_every_use_case_on_it_again(aws)
     result, store = _reindex()
     # Deleted, not emptied: its first new document creates it at the new model's vector size
     store.delete_index.assert_called_once_with("legal")
+    # OpenSearch Serverless finishes a delete in the background: wait before the name is used again
+    store.wait_until_deleted.assert_called_once_with("legal")
     store.delete_by_document.assert_not_called()
     assert sorted(_messages(aws, "ingestion")) == ["documents/contracts/b.pdf", "documents/legal/a.pdf"]
     assert sorted(_messages(aws, "feedback")) == ["corrections/r1.json", "corrections/r2.json"]

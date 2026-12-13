@@ -311,7 +311,10 @@ def reindex(job: dict) -> dict:
         raise ValueError("A Knowledge Base embeds its documents itself: it has no index to rebuild here")
     logger.info("reindex_start", extra=job)
     use_case_ids = use_cases_on_index(registered_use_cases(), index, backend)
-    deleted = get_vector_store(backend).delete_index(index)
+    store = get_vector_store(backend)
+    deleted = store.delete_index(index)
+    if deleted:
+        store.wait_until_deleted(index)
     documents = sum(_queue_documents(i, backend) for i in use_case_ids)
     answers = sum(_replay(_reviewed_answers(i)) for i in use_case_ids)
     result = {**job, "useCaseIds": use_case_ids, "oldIndex": "deleted" if deleted else "not found",

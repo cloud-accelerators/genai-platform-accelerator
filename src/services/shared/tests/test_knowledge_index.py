@@ -380,6 +380,34 @@ def test_a_change_searches_never_see_is_logged_not_raised(store, clock):
     assert clock[0] >= utils.OPENSEARCH_SETTLE_SECONDS
 
 
+def test_passages_slow_to_show_in_an_index_still_there_are_logged_not_raised(store, clock):
+    s, request = store
+    request.side_effect = lambda method, path, body=None: {} if method == "HEAD" else {"count": 0}
+    assert s.wait_until_counted("hr", "doc", 1) is False
+    assert request.call_args.args[:2] == ("HEAD", "/hr")
+
+
+def test_an_index_gone_since_the_write_raises_so_it_is_written_again(store, clock):
+    # An earlier delete of the same name finished late and took the new index with it
+    s, request = store
+
+    def reply(method, path, body=None):
+        if method == "HEAD":
+            raise _http_error(404, b"")
+        return {"count": 0}
+
+    request.side_effect = reply
+    with pytest.raises(RuntimeError, match="disappeared"):
+        s.wait_until_counted("hr", "doc", 1)
+
+
+def test_a_rebuild_waits_for_the_delete_to_settle(store, clock):
+    import utils
+    s, _ = store
+    s.wait_until_deleted("hr")
+    assert clock[0] == utils.OPENSEARCH_DELETE_SETTLE_SECONDS
+
+
 def test_a_missing_index_counts_as_none(store, clock):
     s, request = store
     request.side_effect = _http_error(404, b'{"error":{"type":"index_not_found_exception"}}')
@@ -389,3 +417,4 @@ def test_a_missing_index_counts_as_none(store, clock):
 def test_other_stores_have_nothing_to_wait_for():
     from utils import S3VectorStore
     assert S3VectorStore.wait_until_counted is __import__("utils").VectorStore.wait_until_counted
+    assert S3VectorStore.wait_until_deleted is __import__("utils").VectorStore.wait_until_deleted

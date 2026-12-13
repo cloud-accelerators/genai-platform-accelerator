@@ -1695,6 +1695,12 @@ class VectorStore:
         """
         return True
 
+    def wait_until_deleted(self, index_name: str) -> None:
+        """Wait until a deleted index's name can be used again, before writing to it.
+
+        A store that deletes an index at once has nothing to wait for.
+        """
+
 
 def opensearch_index_body(dimension: int) -> dict:
     """The OpenSearch Serverless index settings and mapping for knowledge chunks."""
@@ -1728,6 +1734,9 @@ OPENSEARCH_SETTLE_POLL_SECONDS = 2
 # Statuses OpenSearch Serverless sends for a request worth trying again, and how often
 OPENSEARCH_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 OPENSEARCH_ATTEMPTS = 4
+# A deleted index goes in the background: one created again under its name
+# straight away goes with it (seen on dev), so a rebuild waits this long first
+OPENSEARCH_DELETE_SETTLE_SECONDS = 90
 
 
 class OpenSearchVectorStore(VectorStore):
@@ -1789,6 +1798,15 @@ class OpenSearchVectorStore(VectorStore):
                                 exc.headers, io.BytesIO(reply)) from exc
         raise AssertionError("unreachable")
 
+    def _index_exists(self, index_name: str) -> bool:
+        try:
+            self._request("HEAD", f"/{index_name}")
+        except HTTPError as exc:
+            if exc.code == 404:
+                return False
+            raise
+        return True
+
     def _ensure_index(self, index_name: str, dimension: int) -> None:
         """Create the index with a kNN mapping if it doesn't exist.
 
@@ -1798,12 +1816,8 @@ class OpenSearchVectorStore(VectorStore):
         Checked on every write, never remembered: another Lambda may have deleted
         the index since (a rebuild or a move), as S3VectorStore also allows for.
         """
-        try:
-            self._request("HEAD", f"/{index_name}")
+        if self._index_exists(index_name):
             return
-        except HTTPError as exc:
-            if exc.code != 404:
-                raise
         try:
             self._request("PUT", f"/{index_name}", opensearch_index_body(dimension))
             logger.info("opensearch_index_created", extra=dict(index=index_name))
@@ -1834,11 +1848,20 @@ class OpenSearchVectorStore(VectorStore):
             if seen == expected:
                 return True
             if _time.monotonic() >= deadline:
+                if expected and not self._index_exists(index_name):
+                    # Deleted under the writer, by an earlier delete of the same name
+                    # finishing late: fail, so the write is tried again
+                    raise RuntimeError(f"Index {index_name} disappeared after the passages were written to it")
                 # Not an error: the change is stored, and searches will see it soon
                 logger.warning("opensearch_not_yet_searchable", extra=dict(
                     index=index_name, document_id=doc_id, expected=expected, seen=seen))
                 return False
             _time.sleep(OPENSEARCH_SETTLE_POLL_SECONDS)
+
+    def wait_until_deleted(self, index_name: str) -> None:
+        logger.info("opensearch_index_delete_settling", extra=dict(
+            index=index_name, seconds=OPENSEARCH_DELETE_SETTLE_SECONDS))
+        _time.sleep(OPENSEARCH_DELETE_SETTLE_SECONDS)
 
     def delete_index(self, index_name: str) -> bool:
         """Delete the whole index; False if it doesn't exist. Other errors raise."""

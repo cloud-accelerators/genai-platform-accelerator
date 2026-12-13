@@ -148,7 +148,13 @@ differs from self-managed OpenSearch in seven ways the store and the stacks now 
   warm container wrote to the missing index and created a broken one; the dev
   system tests' rebuild caught this. The store now checks the index exists
   (`HEAD`) before every write, as the S3 Vectors store does, and creates it with
-  its mapping when it doesn't.
+  its mapping when it doesn't. A delete also takes a while to finish: an index
+  created again under the same name 4 seconds after its delete was broken for
+  as long as it lasted (18 minutes on dev). The check before each write found it
+  and writes to it succeeded, but searches never saw its passages and the index
+  list didn't show it. So a rebuild waits 90 seconds after deleting the index
+  before it queues the documents again. As a safety net, a writer whose passages
+  never show because their index has gone fails, so SQS tries again.
 - **Data access.** IAM's `aoss:APIAccessAll` isn't enough: a data access policy
   must also name each role. Knowledge and Orchestration each create one for the
   roles of their own Lambdas that use the store. One policy in Foundation would
