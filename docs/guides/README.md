@@ -23,19 +23,19 @@ How to deploy and test the platform, build on it and run it. Each guide explains
 
 | Guide | Read it when |
 |---|---|
-| [Choosing a Runtime](choosing-a-runtime.md) | Deciding between `simple-rag`, `strands`, `managed-agent` and `pipeline` for a use case |
-| [Building use cases](building-use-cases.md) | Registering a use case, naming it and choosing who can ask it, building a `simple-rag` one, and updating or removing it |
-| [Documents and knowledge indexes](documents-and-knowledge-indexes.md) | Where a use case's documents are kept and searched, the types each vector store reads, sharing or changing an index, keyword search and reranking |
 | [Building agents](building-agents.md) | Building a `strands` or `managed-agent` use case, giving it tools, and designing agents whose tools change things |
 | [Building pipelines](building-pipelines.md) | Chaining use cases one after another, and how a pipeline is judged |
-| [The judge and human review](judge-and-human-review.md) | Choosing a use case's judge settings, what scores mean, when answers go to human review, judge prompts, and checking answers against a separate Knowledge Base |
-| [Prompt management](prompt-management.md) | Keeping a use case's instructions in Bedrock Prompt Management, and testing a version before promoting it |
-| [Cost budgets](cost-budgets.md) | Setting daily token budgets for the deployment, each user and each use case, what counts towards them, and sizing them |
-| [Real-time results](real-time-results.md) | Getting agent answers pushed over a WebSocket instead of polling, and streaming `simple-rag` answers |
+| [Building use cases](building-use-cases.md) | Registering a use case, naming it and choosing who can ask it, building a `simple-rag` one, and updating or removing it |
 | [CDK constructs](cdk-constructs.md) | Defining use cases in CDK, beside the platform's stacks |
+| [Choosing a Runtime](choosing-a-runtime.md) | Deciding between `simple-rag`, `strands`, `managed-agent` and `pipeline` for a use case |
 | [Connecting an MCP server](connecting-an-mcp-server.md) | Building an MCP server for agents to call, or connecting one that another team or a supplier runs |
-| [Intelligent Prompt Routing](intelligent-prompt-routing.md) | Letting Bedrock pick the cheaper of two models for each question to a `simple-rag` use case |
+| [Cost budgets](cost-budgets.md) | Setting daily token budgets for the deployment, each user and each use case, what counts towards them, and sizing them |
+| [Documents and knowledge indexes](documents-and-knowledge-indexes.md) | Where a use case's documents are kept and searched, the types each vector store reads, sharing or changing an index, keyword search and reranking |
 | [Example frontends](example-frontends.md) | Running the example chat app and admin console against a deployment, or building a browser UI of your own |
+| [Intelligent Prompt Routing](intelligent-prompt-routing.md) | Letting Bedrock pick the cheaper of two models for each question to a `simple-rag` use case |
+| [Prompt management](prompt-management.md) | Keeping a use case's instructions in Bedrock Prompt Management, and testing a version before promoting it |
+| [Real-time results](real-time-results.md) | Getting agent answers pushed over a WebSocket instead of polling, and streaming `simple-rag` answers |
+| [The judge and human review](judge-and-human-review.md) | Choosing a use case's judge settings, what scores mean, when answers go to human review, judge prompts, and checking answers against a separate Knowledge Base |
 
 **Running the platform**
 

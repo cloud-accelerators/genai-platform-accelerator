@@ -174,8 +174,8 @@ For a use case on the Knowledge Base, the ingestion record goes `PROCESSING` →
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `COMPLETE`, but what's on a scanned page is never found | The Knowledge Base uses Bedrock's default parser, which reads only text | Set `knowledgeBaseParsingModelId` and deploy Foundation ([configuration](../configuration.md#vector-store-retrieval-backend)); for a Knowledge Base of your own, choose a foundation model as its data source's parser |
 | `COMPLETE` but the document is never returned | Its `.metadata.json` is missing or has a different `indexName`, so retrieval's filter excludes it | Check the metadata file, below; upload the document again under `documents/<useCaseId>/` |
+| `COMPLETE` but what's on a scanned page is never found | The Knowledge Base uses Bedrock's default parser, which reads only text | Set `knowledgeBaseParsingModelId` and deploy Foundation ([configuration](../configuration.md#vector-store-retrieval-backend)); for a Knowledge Base of your own, choose a foundation model as its data source's parser |
 | `FAILED` with `Knowledge Base sync … FAILED` | Bedrock couldn't sync, for example the Knowledge Base role can't read the bucket | Check the job's `failureReasons`, below |
 | Stays `SYNCING` | The sync outlasted the Lambda (about 9 minutes) | Check the job, below. When it completes, the document is searchable even though the record still says `SYNCING` |
 | `WAITING_FOR_SYNC` | Bedrock runs one sync per data source at a time, and another sync ran for the Lambda's whole run | Nothing; SQS retries the document. If it ends in the dead-letter queue, upload the file again |
