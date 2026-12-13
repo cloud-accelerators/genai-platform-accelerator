@@ -111,6 +111,37 @@ S3 Vectors has no equivalent of OpenSearch's `_delete_by_query`. Two strategies:
    are left. The query vector is a unit vector, since a cosine index rejects an
    all-zero one. A warning is logged when this path deletes anything.
 
+**Update (13-12-2026):** OpenSearch Serverless has no `_delete_by_query` either,
+and the `OpenSearchVectorStore` written for it had never run against a real
+collection. Checking its calls against the service's documentation before the
+first deploy found that the managed service differs from self-managed
+OpenSearch in five ways the store and the stacks now follow:
+
+- **Deleting a document's chunks.** There's no `_delete_by_query`, so the store
+  searches for the document's chunks by `documentId` and deletes them with
+  `_bulk`.
+- **Document IDs.** A `VECTORSEARCH` collection chooses each document's ID and
+  refuses `PUT <index>/_doc/<id>`, so chunks are written with `POST` and keep
+  their own ID in a `chunkId` field. A second write of the same chunk adds a
+  copy instead of replacing it, so each writer deletes first: ingestion deletes
+  a document's old chunks before indexing it again, and the feedback loop
+  deletes a reviewed answer's earlier copy before writing it.
+- **Signing.** Every request must carry `x-amz-content-sha256`, which botocore's
+  `SigV4Auth` doesn't add.
+- **Network.** A collection's data plane is reached through an OpenSearch
+  Serverless-managed VPC endpoint (`AWS::OpenSearchServerless::VpcEndpoint`).
+  An EC2 interface endpoint for `com.amazonaws.<region>.aoss` is the control
+  plane's, and the collection's network policy can't let requests in through it.
+- **Data access.** IAM's `aoss:APIAccessAll` isn't enough: a data access policy
+  must also name each role. Knowledge and Orchestration each create one for the
+  roles of their own Lambdas that use the store. One policy in Foundation would
+  need roles from stacks deployed after it, and the documentation doesn't say
+  that naming the account's root grants every role in it.
+
+Because the collection accepts requests only through its VPC endpoint, nothing
+outside the VPC can read or change it, operators included: the
+`knowledge-index` Lambda lists and deletes its indexes for them.
+
 ### Metadata layout
 
 Each vector is stored with filterable and non-filterable metadata:
@@ -155,6 +186,10 @@ access runbook, Changing the embedding model).
   CloudFormation resource type is not yet available in the target region.
 - Cosine similarity only — not an issue for Titan embeddings (normalised by default)
   but worth noting if the embedding model is changed.
+- OpenSearch Serverless makes a new chunk searchable only after the index next
+  refreshes. A document uploaded again within seconds of its last ingestion
+  can keep its earlier chunks beside the new ones, as the delete doesn't find
+  them yet; uploading it once more removes both sets.
 
 ---
 

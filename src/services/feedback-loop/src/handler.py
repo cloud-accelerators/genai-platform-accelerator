@@ -135,7 +135,11 @@ def handler(event: dict, context: LambdaContext) -> dict:
         embedding = get_embedding(combined_text, DOCUMENT)
 
         try:
-            get_vector_store(backend).index_chunk(index_name, doc_id, {
+            store = get_vector_store(backend)
+            # Writing it again (a retry, or the runbook's rename) replaces it: OpenSearch
+            # Serverless chooses document IDs, so a second write would add a copy
+            store.delete_by_document(index_name, doc_id, chunk_keys=[doc_id])
+            store.index_chunk(index_name, doc_id, {
                 "documentId":      doc_id,
                 "useCaseId":       use_case_id or "",
                 "text":            combined_text,

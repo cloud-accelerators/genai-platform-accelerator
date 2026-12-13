@@ -359,4 +359,6 @@ Run it occasionally: after changing the retry code or the account's Lambda quota
 
 - **A change in what a deployment does** adds or updates a system test in the same PR, and its **Validation** section says which system tests ran on dev and their result.
 - **A bug found on a deployment** gets a test that would have caught it, so it can't come back unnoticed.
+- **A path that has never been deployed** (issues labelled `untested-path`) is checked before its first deploy: read each AWS call it makes against the service's documentation, for the operations, headers and permissions that service needs. Unit tests mock AWS, so they can't find a call the service refuses; for OpenSearch Serverless this found six such bugs before the collection, which bills by the hour, was created.
+- **A test that checks stored data works on every vector store it can run on.** Read through the platform (the API, or a Lambda such as `knowledge-index`) rather than the store's own API: an OpenSearch Serverless collection can't be reached from outside the VPC, so a test that calls the store directly skips there.
 - **The system tests stay quick enough to run after every deploy,** a few minutes in all. A check that sends many requests is marked `costly`, and one that changes the live deployment `disruptive`, so they only run when asked.
