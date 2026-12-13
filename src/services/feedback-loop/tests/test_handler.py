@@ -87,15 +87,20 @@ def test_a_correction_written_again_replaces_its_earlier_copy():
     s3 = MagicMock()
     s3.get_object.return_value = {"Body": BytesIO(json.dumps(CORRECTION).encode())}
     store = _store()
+    store.delete_by_document.return_value = 1
     order = MagicMock()
     order.attach_mock(store.delete_by_document, "delete")
+    order.attach_mock(store.wait_until_counted, "wait")
     order.attach_mock(store.index_chunk, "index")
     with patch("handler.get_s3_client", return_value=s3), \
          patch("handler.get_dynamodb_resource", return_value=MagicMock()), \
          patch("handler.get_embedding", return_value=[0.1] * 4), \
          patch("handler.get_vector_store", return_value=store):
         handler.handler(_s3_event("b", "corrections/rev-001.json"), _ctx())
-    assert [c[0] for c in order.mock_calls] == ["delete", "index"]
+    # Each change is searchable before the next: OpenSearch Serverless shows writes late
+    assert [c[0] for c in order.mock_calls] == ["delete", "wait", "index", "wait"]
+    assert order.mock_calls[1].args[1:] == ("correction-rev-001", 0)
+    assert order.mock_calls[3].args[1:] == ("correction-rev-001", 1)
     assert order.mock_calls[0].args[1:] == ("correction-rev-001",)
     assert order.mock_calls[0].kwargs == {"chunk_keys": ["correction-rev-001"]}
 

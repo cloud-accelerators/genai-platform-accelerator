@@ -58,3 +58,36 @@ def test_the_record_names_who_uploaded_the_document(monkeypatch):
     record = table.put_item.call_args_list[0].kwargs["Item"]
     assert record["uploadedBy"] == "Ana Gómez"
     assert record["sourceETag"] == '"abc"'
+
+
+def test_complete_only_once_searches_find_every_passage(monkeypatch):
+    # OpenSearch Serverless shows a write only after the index refreshes, so a
+    # question straight after ingestion, or a delete, would miss the passages
+    import handler
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "opensearch")
+    table = MagicMock()
+    table.get_item.return_value = {"Item": {"knowledgeIndexName": "hr-index"}}
+    dynamodb = MagicMock()
+    dynamodb.Table.return_value = table
+    monkeypatch.setattr(handler, "get_dynamodb_resource", lambda: dynamodb)
+    monkeypatch.setattr(handler, "extract_text", lambda key, bucket, time_left_ms=None: "A short policy.")
+    monkeypatch.setattr(handler, "get_embedding", lambda text, purpose="query": [0.1] * 4)
+    store = MagicMock()
+    store.delete_by_document.return_value = 2
+    order = MagicMock()
+    order.attach_mock(store.delete_by_document, "delete")
+    order.attach_mock(store.wait_until_counted, "wait")
+    order.attach_mock(store.index_chunk, "index")
+    table.update_item.side_effect = lambda **kw: order.mark(kw["ExpressionAttributeValues"].get(":done"))
+    monkeypatch.setattr(handler, "get_vector_store", lambda backend=None: store)
+
+    result = handler.ingest_document("bucket", "documents/hr/policy.txt")
+
+    names = [c[0] for c in order.mock_calls]
+    # The old passages are gone from searches before the new ones are written,
+    # and the new ones are all found before the record says COMPLETE
+    assert names[:3] == ["delete", "wait", "index"]
+    waits = [c.args for c in order.mock_calls if c[0] == "wait"]
+    assert waits == [("hr-index", result["documentId"], 0), ("hr-index", result["documentId"], result["chunksIndexed"])]
+    assert names.index("mark") > max(i for i, n in enumerate(names) if n == "wait")
+    assert ("mark", ("COMPLETE",)) in [(c[0], c.args) for c in order.mock_calls]

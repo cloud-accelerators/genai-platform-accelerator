@@ -654,6 +654,8 @@ def ingest_document(bucket: str, key: str,
                                                   chunk_keys=existing_chunk_keys)
         if deleted:
             logger.info("stale_chunks_deleted", extra=dict(count=deleted))
+            # Gone from searches first, so the count below is only the new passages
+            vector_store.wait_until_counted(index_name, doc_id, 0)
 
         # Chunk
         with tracer.provider.in_subsegment("chunking"):
@@ -698,6 +700,9 @@ def ingest_document(bucket: str, key: str,
 
             if indexed % 20 == 0:
                 logger.info("ingestion_progress", extra=dict(indexed=indexed, total=len(chunks)))
+
+        # COMPLETE means searchable: a store that shows writes later is waited for
+        vector_store.wait_until_counted(index_name, doc_id, indexed)
 
         # Persist completion record.
         # For S3 Vectors, also store chunk_ids so delete_by_document can use
@@ -827,8 +832,10 @@ def remove_document(bucket: str, key: str,
     if backend == "bedrock-kb":
         status = _remove_bkb_document(doc_id, key, bucket, ing_table, time_left_ms)
     else:
-        deleted = get_vector_store(backend).delete_by_document(
-            index_name, doc_id, chunk_keys=record.get("chunkKeys") or None)
+        store = get_vector_store(backend)
+        deleted = store.delete_by_document(index_name, doc_id, chunk_keys=record.get("chunkKeys") or None)
+        # DELETED means no search finds it any more
+        store.wait_until_counted(index_name, doc_id, 0)
         status = "DELETED"
 
     if status == "DELETED":

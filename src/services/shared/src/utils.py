@@ -1688,6 +1688,13 @@ class VectorStore:
     def list_indexes(self) -> list[str]:
         raise NotImplementedError
 
+    def wait_until_counted(self, index_name: str, doc_id: str, expected: int) -> bool:
+        """Wait until searches see `expected` of the document's passages; True once they do.
+
+        A store whose searches see a change at once has nothing to wait for.
+        """
+        return True
+
 
 def opensearch_index_body(dimension: int) -> dict:
     """The OpenSearch Serverless index settings and mapping for knowledge chunks."""
@@ -1715,6 +1722,9 @@ def opensearch_index_body(dimension: int) -> dict:
 OPENSEARCH_MAX_HITS = 10_000
 # Deletes sent in one _bulk request
 OPENSEARCH_BULK_SIZE = 500
+# How long to wait for the collection to show a change in searches, and how often to look
+OPENSEARCH_SETTLE_SECONDS = 60
+OPENSEARCH_SETTLE_POLL_SECONDS = 2
 # Statuses OpenSearch Serverless sends for a request worth trying again, and how often
 OPENSEARCH_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 OPENSEARCH_ATTEMPTS = 4
@@ -1727,6 +1737,11 @@ class OpenSearchVectorStore(VectorStore):
     chunk is written with POST and keeps its ID in `chunkId`, and a document's
     chunks are deleted by searching for them, as the collection has no
     _delete_by_query.
+
+    Searches see a write or a delete only after the index next refreshes, and
+    the collection can't be asked to refresh: writers wait for it with
+    wait_until_counted, so a document is searchable, and its passages can be
+    found to delete, once its ingestion is COMPLETE.
     """
 
     def __init__(self) -> None:
@@ -1804,6 +1819,29 @@ class OpenSearchVectorStore(VectorStore):
         self._request("POST", f"/{index_name}/_doc",
                       {**doc, "chunkId": chunk_id, "embeddingModel": embedding_model_id()})
 
+    def count(self, index_name: str, doc_id: str) -> int:
+        """How many of the document's passages searches see; 0 if the index doesn't exist."""
+        try:
+            found = self._request("POST", f"/{index_name}/_count", {"query": {"term": {"documentId": doc_id}}})
+        except HTTPError as exc:
+            if exc.code == 404:
+                return 0
+            raise
+        return int(found.get("count", 0))
+
+    def wait_until_counted(self, index_name: str, doc_id: str, expected: int) -> bool:
+        deadline = _time.monotonic() + OPENSEARCH_SETTLE_SECONDS
+        while True:
+            seen = self.count(index_name, doc_id)
+            if seen == expected:
+                return True
+            if _time.monotonic() >= deadline:
+                # Not an error: the change is stored, and searches will see it soon
+                logger.warning("opensearch_not_yet_searchable", extra=dict(
+                    index=index_name, document_id=doc_id, expected=expected, seen=seen))
+                return False
+            _time.sleep(OPENSEARCH_SETTLE_POLL_SECONDS)
+
     def delete_index(self, index_name: str) -> bool:
         """Delete the whole index; False if it doesn't exist. Other errors raise."""
         try:
@@ -1824,8 +1862,8 @@ class OpenSearchVectorStore(VectorStore):
                            chunk_keys: list[str] | None = None) -> int:
         """Delete the document's chunks; 0 if the index doesn't exist yet. Other errors raise.
 
-        Finds them with a search, so a chunk written in the last few seconds,
-        before the index refreshed, isn't found.
+        Finds them with a search, so a chunk written since the index last
+        refreshed isn't found: writers wait until theirs are searchable.
         """
         try:
             found = self._request("POST", f"/{index_name}/_search", {

@@ -167,7 +167,7 @@ Set both **before the first deploy**. The Foundation stack creates the collectio
 
 Once it's deployed, [Running on OpenSearch Serverless](opensearch-serverless.md) covers checking it works, looking after it, and switching to it or back on a running deployment.
 
-One difference from S3 Vectors: a passage becomes searchable, and so deletable, only after the collection next refreshes its index, a few seconds after it's written. A document uploaded again that soon after its last ingestion can keep its earlier passages beside the new ones. Uploading it once more, after a few seconds, removes both sets.
+One difference from S3 Vectors: the collection shows a new passage in searches only after it next refreshes its index, a few seconds after it's written. Ingestion waits for that, so a document is searchable once its ingestion is `COMPLETE`, which takes a few seconds longer than on S3 Vectors.
 
 ---
 

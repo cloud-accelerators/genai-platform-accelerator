@@ -3,7 +3,7 @@
 import io
 import json
 import os
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
 import pytest
@@ -313,3 +313,46 @@ def test_a_refusal_isnt_tried_again_and_stays_readable(sent, replies):
     assert raised.value.code == 403 and sleeps == []
     # Callers that read the reply, such as index creation, still can
     assert b"denied" in raised.value.read()
+
+
+# ── Waiting for searches to see a change ─────────────────────────────────────
+
+@pytest.fixture
+def clock(monkeypatch):
+    """A clock that moves on by each sleep, so waits take no real time."""
+    import utils
+    now = [0.0]
+    monkeypatch.setattr(utils._time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(utils._time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    return now
+
+
+def test_waits_until_searches_see_every_passage(store, clock):
+    s, request = store
+    request.side_effect = [{"count": 0}, {"count": 1}, {"count": 2}]
+    assert s.wait_until_counted("hr", "doc", 2) is True
+    method, path, body = request.call_args.args
+    assert (method, path, body) == ("POST", "/hr/_count", {"query": {"term": {"documentId": "doc"}}})
+    assert request.call_count == 3
+
+
+def test_a_change_searches_never_see_is_logged_not_raised(store, clock):
+    # The write is stored; searches will see it later, so ingestion still completes
+    import utils
+    s, request = store
+    request.return_value = {"count": 1}
+    with patch.object(utils.logger, "warning") as warning:
+        assert s.wait_until_counted("hr", "doc", 0) is False
+    assert warning.call_args.args[0] == "opensearch_not_yet_searchable"
+    assert clock[0] >= utils.OPENSEARCH_SETTLE_SECONDS
+
+
+def test_a_missing_index_counts_as_none(store, clock):
+    s, request = store
+    request.side_effect = _http_error(404, b'{"error":{"type":"index_not_found_exception"}}')
+    assert s.wait_until_counted("hr", "doc", 0) is True
+
+
+def test_other_stores_have_nothing_to_wait_for():
+    from utils import S3VectorStore
+    assert S3VectorStore.wait_until_counted is __import__("utils").VectorStore.wait_until_counted

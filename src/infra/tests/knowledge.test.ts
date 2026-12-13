@@ -139,9 +139,11 @@ describe('AcceleratorKnowledgeStack', () => {
       });
     });
 
-    it('creates accelerator-feedback-loop', () => {
+    it('creates accelerator-feedback-loop, with time to wait for OpenSearch Serverless to show its write', () => {
       knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-feedback-loop',
+        // Within the feedback queue's 3-minute visibility timeout (foundation.test.ts)
+        Timeout: 120,
       });
     });
 

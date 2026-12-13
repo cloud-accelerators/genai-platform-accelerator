@@ -389,8 +389,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     });
     const feedbackQueue = new sqs.Queue(this, "FeedbackQueue", {
       queueName: names.name("feedback-queue"),
-      // Must exceed the feedback-loop Lambda timeout (30 s).
-      visibilityTimeout: cdk.Duration.seconds(60),
+      // At least the feedback loop's 2-minute timeout, or a message is handed out twice
+      visibilityTimeout: cdk.Duration.minutes(3),
       deadLetterQueue: { queue: feedbackDlq, maxReceiveCount: 3 },
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,

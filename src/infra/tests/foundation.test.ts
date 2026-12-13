@@ -227,6 +227,8 @@ describe('AcceleratorFoundationStack', () => {
       template.hasResourceProperties('AWS::SQS::Queue', {
         QueueName: 'accelerator-feedback-queue',
         RedrivePolicy: Match.objectLike({ maxReceiveCount: 3 }),
+        // At least the feedback loop's 2-minute timeout (knowledge.test.ts)
+        VisibilityTimeout: 180,
       });
       template.hasResourceProperties('AWS::SQS::Queue', {
         QueueName: 'accelerator-feedback-dlq',

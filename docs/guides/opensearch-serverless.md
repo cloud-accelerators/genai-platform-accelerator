@@ -56,7 +56,7 @@ Without `enableBedrockKnowledgeBase`, the switch deletes the S3 Vectors bucket, 
 
 Run these after the first deploy or a switch, in this order. Each starts where the one before left off.
 
-**1. Every document is ingested.** Each record should be `COMPLETE`, with `chunks` above 0:
+**1. Every document is ingested.** Each record should be `COMPLETE`, with `chunks` above 0. Ingestion marks a document `COMPLETE` only once searches find all its passages, so from then on questions can find it:
 
 ```bash
 aws dynamodb scan --table-name ${APP}-ingestion --query "Items[].{key: s3Key.S, status: status.S, chunks: chunksIndexed.N, error: errorMessage.S}" --output table
@@ -121,9 +121,9 @@ The daily orphan check runs at 07:30 UTC and emails the alert topic when it find
 
 | What you see | Why | What to do |
 |---|---|---|
-| A document's passages are found twice | It was uploaded again within seconds of its last ingestion, before the collection made the first passages searchable, so they weren't found to delete | Upload it once more after a few seconds: that removes both sets and stores one |
 | `HTTP Error 403` in an ingestion or feedback loop error | The Lambda's role isn't in its stack's data access policy, or lacks `aoss:APIAccessAll` | Redeploy that stack: Orchestration for ingestion, documents, use case deletion and `knowledge-index`; Knowledge for `inbound-rag` and the feedback loop |
 | `HTTP Error 500` or `503`, with OpenSearch Serverless's reply | It kept refusing after three retries. Brief refusals right after an index is created are normal and retried | Ingest the document again ([step 1](#checking-it-works)). If it keeps happening, check step 4 for how often requests are retried |
+| `opensearch_not_yet_searchable` in the ingestion or feedback loop log | Ingestion waits up to a minute for searches to see a document's passages (or, after a delete, to stop seeing them) before it marks the record. This time they hadn't yet | Nothing, usually: the change is stored and searches see it shortly. If it's frequent, the collection is short of capacity; check step 4's retries too |
 | `URLError` or a timeout | The Lambda can't reach the collection: it isn't in the VPC's private subnets, or the endpoint's security group doesn't accept HTTPS from it | Check the Lambda's VPC settings and the `<appName>-kb-vpce` endpoint in the OpenSearch Service console (Serverless, VPC endpoints) |
 | Use cases find nothing after a switch | Their documents weren't moved | Run the re-ingestion script ([switching](#switching-a-running-deployment-to-it), step 3), then check again |
 

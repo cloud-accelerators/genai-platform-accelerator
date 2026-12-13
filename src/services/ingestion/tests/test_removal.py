@@ -62,6 +62,20 @@ def test_deletes_the_recorded_chunks_and_marks_the_record_deleted(env):
     assert result == {"documentId": result["documentId"], "status": "DELETED", "chunksDeleted": 3}
 
 
+def test_deleted_only_once_searches_no_longer_find_it(env):
+    # OpenSearch Serverless shows a delete only after the index refreshes
+    handler, _, table, store, _ = env
+    order = MagicMock()
+    order.attach_mock(store.delete_by_document, "delete")
+    order.attach_mock(store.wait_until_counted, "wait")
+    table.update_item.side_effect = lambda **kw: order.mark()
+
+    result = handler.remove_document(BUCKET, KEY)
+
+    assert [c[0] for c in order.mock_calls] == ["delete", "wait", "mark"]
+    assert order.mock_calls[1].args == ("hr-index", result["documentId"], 0)
+
+
 def test_uses_the_index_the_chunks_are_in_even_if_the_use_case_changed(env, monkeypatch):
     handler, _, _, store, backends = env
     table = MagicMock()

@@ -138,7 +138,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
             store = get_vector_store(backend)
             # Writing it again (a retry, or the runbook's rename) replaces it: OpenSearch
             # Serverless chooses document IDs, so a second write would add a copy
-            store.delete_by_document(index_name, doc_id, chunk_keys=[doc_id])
+            if store.delete_by_document(index_name, doc_id, chunk_keys=[doc_id]):
+                store.wait_until_counted(index_name, doc_id, 0)
             store.index_chunk(index_name, doc_id, {
                 "documentId":      doc_id,
                 "useCaseId":       use_case_id or "",
@@ -155,6 +156,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "sources":         correction.get("sources", []),
                 "ingestedAt":      datetime.now(UTC).isoformat(),
             })
+            # Searchable before the review is resolved, so a later removal finds it
+            store.wait_until_counted(index_name, doc_id, 1)
             logger.info("correction_indexed")
             metrics.add_metric("CorrectionsIndexed", MetricUnit.Count, 1)
         except Exception:
@@ -162,7 +165,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             metrics.add_metric("CorrectionIndexErrors", MetricUnit.Count, 1)
 
         if not _mark_resolved(dynamodb, review_id):
-            get_vector_store(backend).delete_by_document(index_name, doc_id, chunk_keys=[doc_id])
+            store = get_vector_store(backend)
+            store.delete_by_document(index_name, doc_id, chunk_keys=[doc_id])
+            store.wait_until_counted(index_name, doc_id, 0)
         processed += 1
 
     return {"processed": processed}

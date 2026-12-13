@@ -185,6 +185,8 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     const feedbackLoopFn = new AcceleratorFunction(this, "FeedbackLoopFn", {
       ...lambdaDefaults,
       functionName: names.name("feedback-loop"),
+      // Up to a minute waiting for OpenSearch Serverless to make the answer searchable
+      timeout: cdk.Duration.minutes(2),
       code: serviceCode("../services/feedback-loop"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],

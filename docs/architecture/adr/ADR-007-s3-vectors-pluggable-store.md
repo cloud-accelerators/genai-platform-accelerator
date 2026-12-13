@@ -114,8 +114,8 @@ S3 Vectors has no equivalent of OpenSearch's `_delete_by_query`. Two strategies:
 **Update (13-12-2026):** OpenSearch Serverless has no `_delete_by_query` either,
 and the `OpenSearchVectorStore` written for it had never run against a real
 collection. Checking its calls against the service's documentation before the
-first deploy found that the managed service differs from self-managed
-OpenSearch in five ways the store and the stacks now follow:
+first deploy, and then the dev system tests, found that the managed service
+differs from self-managed OpenSearch in six ways the store and the stacks now follow:
 
 - **Deleting a document's chunks.** There's no `_delete_by_query`, so the store
   searches for the document's chunks by `documentId` and deletes them with
@@ -132,6 +132,16 @@ OpenSearch in five ways the store and the stacks now follow:
   Serverless-managed VPC endpoint (`AWS::OpenSearchServerless::VpcEndpoint`).
   An EC2 interface endpoint for `com.amazonaws.<region>.aoss` is the control
   plane's, and the collection's network policy can't let requests in through it.
+- **Searches see a change late.** A write or a delete shows in searches only
+  after the index next refreshes, and the collection can't be asked to refresh
+  (`_refresh` isn't a supported operation). The dev system tests caught this:
+  questions asked straight after ingestion found nothing, and a delete straight
+  after found nothing to delete, leaving the passage searchable. So writers wait:
+  ingestion marks a document `COMPLETE` only once a `_count` sees all its
+  passages, and `DELETED` once it sees none; the feedback loop waits the same way
+  for a reviewed answer. The wait is up to 60 seconds, then logs
+  `opensearch_not_yet_searchable` and carries on, because the change is stored.
+  Every later delete then finds what it's looking for.
 - **Data access.** IAM's `aoss:APIAccessAll` isn't enough: a data access policy
   must also name each role. Knowledge and Orchestration each create one for the
   roles of their own Lambdas that use the store. One policy in Foundation would
@@ -186,10 +196,10 @@ access runbook, Changing the embedding model).
   CloudFormation resource type is not yet available in the target region.
 - Cosine similarity only — not an issue for Titan embeddings (normalised by default)
   but worth noting if the embedding model is changed.
-- OpenSearch Serverless makes a new chunk searchable only after the index next
-  refreshes. A document uploaded again within seconds of its last ingestion
-  can keep its earlier chunks beside the new ones, as the delete doesn't find
-  them yet; uploading it once more removes both sets.
+- On OpenSearch Serverless, ingesting a document takes a few seconds longer:
+  it waits until searches see the passages (above). A wait that runs out, logged
+  as `opensearch_not_yet_searchable`, leaves a short window in which a question
+  misses the document or a delete misses its passages.
 
 ---
 
