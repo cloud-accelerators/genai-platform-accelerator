@@ -37,7 +37,7 @@ Bedrock models and enterprise users.
 
 ## Directory map
 
-All source code lives under `src/`; docs, config and tooling stay at the root. This is the short version: the README's *Project structure* lists every Lambda, script and doc, and each Lambda's module docstring says what it does.
+All source code lives under `src/`; docs, config and tooling stay at the root. This is the short version: `docs/project-structure.md` lists every Lambda, script and doc, and each Lambda's module docstring says what it does.
 
 ```
 src/
@@ -178,15 +178,15 @@ POST /query?useCaseId=policy-assistant
 - Read the order of work from the Roadmap project (`gh project item-list 3 --owner cloud-accelerators`) and check an issue's state with `gh` rather than assuming it
 
 ### README.md
-- Keep `README.md` in sync with any changes that affect the product name, description, project structure, or Getting Started steps
+- Keep `README.md` in sync with any changes that affect the product name, description, top-level folders, or Getting Started steps
 - Product display name is **GenAI Platform Accelerator** — use this exact string in the README title and any user-facing copy
-- If you add a Lambda, update the directory map in the README
+- If you add or remove a Lambda, script or top-level document, update `docs/project-structure.md`; the README's short tree changes only for a new top-level folder
 - If you add an API endpoint, update its table in `docs/api-reference.md`
 - If you add or change an alarm, or the metric or dimensions it watches, update `docs/guides/alarms-and-metrics.md`, and its likely causes and fix in `docs/runbooks/alarm-triage.md` (CDK tests fail if an alarm is missing from either)
 - If you change a Getting Started step (install, deploy order, config field), update the relevant README section
 - If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update its section's table in `docs/configuration.md` — field name, type, default, scope where the table has one, and a description — and add it to `env.example.json` (an optional field with no default as a commented-out `_<field>` key, which the stacks ignore). Only fields every deployer must fill in also go in the README's Getting Started step 2 table. The `/add-config-field` skill lists every place a field reaches, including its check in `config.ts`, `env.ci.json` and the Lambdas
 - If you add a new option to an enum config field (`authMode`, `networkMode`, `serviceNetwork`, `vectorStoreBackend`), update its guide's comparison tables: `docs/guides/sign-in-and-access.md`, `docs/guides/choosing-a-network.md` or `docs/guides/choosing-a-vector-store.md`. `docs/configuration.md` keeps each field's row and a short summary; choosing between options and setting them up belongs in the guides
-- If you add an ADR, add its row (status, date, summary) to the ADR index `docs/architecture/adr/README.md`, and update the ADR range in the README's project structure and in this file's directory map
+- If you add an ADR, add its row (status, date, summary) to the ADR index `docs/architecture/adr/README.md`, and update the ADR range in `docs/project-structure.md` and in this file's directory map
 - Never leave a config field undocumented — `docs/configuration.md` is the single source of truth for deployers
 - Write dates in docs as `dd-mm-yyyy` (UK format); leave dates in code, config and API examples, and in the generated `CHANGELOG.md`, as they are (see "Dates" in `CONTRIBUTING.md`)
 - Never hard-code a stack, resource, environment, account or Region name in docs: commands use `${STACK}<Kind>-${ENV}`, `${APP}-<kind>`, `${REGION}` and `${ACCOUNT}`, set by `accelerator_config.py --shell`, with that setup before a doc's or section's first command; prose writes `<appName>-<kind>` or "the <Kind> stack" (see "Names" in `CONTRIBUTING.md`)

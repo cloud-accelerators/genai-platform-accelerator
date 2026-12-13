@@ -1,6 +1,6 @@
 ---
 name: add-lambda
-description: Scaffold a new Python Lambda following Accelerator conventions — handler, co-located tests, CDK wiring and README directory map. Use when adding a new Lambda function to src/services.
+description: Scaffold a new Python Lambda following Accelerator conventions — handler, co-located tests, CDK wiring and the project structure page. Use when adding a new Lambda function to src/services.
 ---
 
 Scaffold a new Lambda function following Accelerator conventions.
@@ -14,7 +14,7 @@ Scaffold a new Lambda function following Accelerator conventions.
    - `src/services/{name}/tests/test_handler.py`
    - `src/services/{name}/requirements.txt` — **only** if the Lambda needs packages beyond the Powertools layer and the Lambda runtime (`aws-lambda-powertools`, `boto3` and `botocore` are already provided — never list them). Pin each package to an exact version (`==`) and add the folder to the Lambdas' `pip` update's `directories` in `.github/dependabot.yml`
 3. Add the Lambda to the appropriate CDK stack in `src/infra/lib/stacks/`, with its trigger (see "Wiring the trigger" below)
-4. Add the Lambda to the directory map in `README.md`
+4. Add the Lambda to `docs/project-structure.md`, in order under `src/services/`
 5. Run the checks a new Lambda touches: its tests, `ruff check`, `python src/scripts/type_check.py` (it finds the new folder by itself), and in `src/infra` `npx tsc --noEmit`, `npm run lint`, `npm test` and `npm run synth:ci`. The pre-push hook runs the whole gate
 
 ## handler.py template to follow
