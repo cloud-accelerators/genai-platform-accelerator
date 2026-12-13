@@ -2,7 +2,7 @@
 
 ## What this is
 
-What to do when removing a deployment, or switching it from `serviceNetwork: "vpc"` to `"public"`, stalls, fails or leaves a security group behind. Almost every case has the same cause: with `"vpc"`, AWS creates network interfaces in your subnets, the Lambdas' in one security group and the AgentCore Runtime's in another. When those go, AWS removes the interfaces in the background, Lambda's usually within 40 minutes and AgentCore's within about 8 hours, and a security group can't be deleted until they're gone. The other causes are workflows that are still running, and Lambda refusing a change to a function it's still updating.
+What to do when removing a deployment, or switching it from `serviceNetwork: "vpc"` to `"public"`, stalls, fails or leaves a security group behind. Almost every case has the same cause: with `"vpc"`, AWS creates network interfaces in your subnets, the Lambdas' in one security group and the AgentCore Runtime's in another. When those go, AWS removes the interfaces in the background, Lambda's usually within 40 minutes and AgentCore's within about 8 hours, and a security group can't be deleted until they're gone. The other causes are workflows that are still running, and Lambda refusing to remove two of a function's permissions at once.
 
 The two groups are handled differently:
 
@@ -25,6 +25,7 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 `src/scripts/teardown_environment.py` ([Removing a deployment](../guides/deployment.md#removing-a-deployment)) deals with these cases, so a stalled teardown usually needs nothing more than time:
 
 - It **stops running Step Functions executions** first, such as answers waiting for human review, so the state machines delete promptly.
+- It **deletes a stack again**, up to three times, when the only failures are Lambda refusing to remove a function's API Gateway permissions with a 409.
 - It **deletes detached Lambda network interfaces** in the Lambdas' group when the group's deletion fails, and retries.
 - If **anything other than Lambda still holds the Lambdas' group**, it finishes deleting the Foundation stack without the group, removes everything else, and ends by saying the group was left behind and why.
 - If an **earlier run already failed** on the group and it's still held, it skips straight to deleting the stack without it.
@@ -44,7 +45,7 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 | Orchestration stays `DELETE_IN_PROGRESS` for a long time, with the last events on `HitlStateMachine` or `AgentExecutionStateMachine` | The state machine has running executions, for example an answer waiting up to 24 hours for a reviewer. Step Functions doesn't finish deleting it until they end | [Stop the running executions](#stop-running-executions) |
 | The network system tests fail on `test_no_leftover_agentcore_security_group`, or skip it as still held | An AgentCore Runtime group from an earlier teardown or switch is still there | [Delete the left-behind group](#left-behind-security-groups) once nothing holds it |
 | The teardown script ends with `Left behind: AgentCore Runtime security group sg-…` | Expected: Foundation keeps the group, and AgentCore still holds its interfaces | [Delete the left-behind group](#left-behind-security-groups) once nothing holds it. You can redeploy meanwhile |
-| The teardown script stops with `Stack … didn't delete: …` and `The function could not be updated due to a concurrent update operation` (Lambda, status code 409), often on an `ApiPermission` resource in Orchestration | A short-lived clash: CloudFormation removed something from a Lambda, such as API Gateway's permission to call it, while Lambda was still updating the function. With `"vpc"`, Lambda updates functions as it releases their network interfaces. The stack is `DELETE_FAILED`, but nothing is wrong with it | Wait a minute or two, then [run the teardown script again](#a-teardown). It skips the stacks already deleted and retries this one. If the same error comes back, run it once more |
+| The teardown script stops with `Stack … didn't delete: …` and `The function could not be updated due to a concurrent update operation` (Lambda, status code 409), on an `ApiPermission` resource, usually in Orchestration | API Gateway has a permission for each route and method a function serves, and CloudFormation removes them all at once. Lambda takes one change to a function's permissions at a time and refuses the others; CloudFormation doesn't retry them. The documents Lambda, which serves the most routes, is the usual one. The script deletes the stack again up to three times before it stops, so seeing this means it failed every time | Wait a minute or two, then [run the teardown script again](#a-teardown). It skips the stacks already deleted, and each attempt removes more of the permissions |
 
 ---
 

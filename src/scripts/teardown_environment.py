@@ -12,7 +12,9 @@ This script, in order:
      review, because a state machine with running executions is slow to delete
   2. deletes the stacks, newest first (UseCases → Foundation), waiting for each;
      the S3 Vectors indexes ingestion created are deleted just before
-     Foundation (the stack deletes its own Knowledge Base and index)
+     Foundation (the stack deletes its own Knowledge Base and index). A stack
+     that fails only because Lambda refused to remove two of a function's API
+     Gateway permissions at once (409) is deleted again, up to three times
   3. empties and deletes the kept S3 buckets (every object version)
   4. deletes the kept DynamoDB tables, and the Strands image repository that
      deployments from before CDK built the image left behind
@@ -45,6 +47,7 @@ Usage:
 
 import argparse
 import sys
+import time
 from typing import Any
 
 import boto3
@@ -57,6 +60,13 @@ STACKS = ["UseCases", "Observability", "Orchestration", "Knowledge", "ExampleFro
 
 # How much of the stack name CloudFormation keeps in a Lambda function name it generates
 GENERATED_NAME_STACK_CHARS = 25
+
+# CloudFormation removes a function's API Gateway permissions all at once, and
+# Lambda takes one change to a function's policy at a time, refusing the others
+# with a 409 that CloudFormation doesn't retry. Deleting the stack again gets past it.
+PERMISSION_CONFLICT = "concurrent update operation"
+PERMISSION_CONFLICT_RETRIES = 3
+PERMISSION_CONFLICT_PAUSE_SECONDS = 30
 
 
 class Teardown:
@@ -323,10 +333,31 @@ class Teardown:
         return (short == "Foundation" and bool(failed)
                 and all(e["LogicalResourceId"].startswith("LambdaSecurityGroup") for e in failed))
 
+    @staticmethod
+    def only_permission_conflicts(failed: list[dict]) -> bool:
+        """True if every failed resource is a Lambda permission Lambda refused to remove with a 409."""
+        return bool(failed) and all(
+            e.get("ResourceType") == "AWS::Lambda::Permission"
+            and PERMISSION_CONFLICT in e.get("ResourceStatusReason", "") for e in failed)
+
+    def retry_permission_conflicts(self, name: str, failed: list[dict]) -> list[dict]:
+        """Delete a stack again while it fails only on Lambda permission 409s; return what still failed."""
+        for attempt in range(1, PERMISSION_CONFLICT_RETRIES + 1):
+            if not self.only_permission_conflicts(failed):
+                break
+            print(f"  Lambda refused to remove {len(failed)} permission(s) while removing others (409); "
+                  f"deleting {name} again ({attempt} of {PERMISSION_CONFLICT_RETRIES})...")
+            time.sleep(PERMISSION_CONFLICT_PAUSE_SECONDS)
+            self.cfn.delete_stack(StackName=name)
+            failed = self.wait_for_delete(name)
+        return failed
+
     def delete_stack(self, short: str) -> None:
         """Delete one stack and wait; stop with the failure reason if it fails.
 
-        The one failure it handles is Foundation's Lambda security group, still
+        A stack that fails only on Lambda permission 409s is deleted again, up
+        to three times (see PERMISSION_CONFLICT). The other failure it handles
+        is Foundation's Lambda security group, still
         held by network interfaces: it deletes detached Lambda ones and retries,
         and if AgentCore Runtime still holds some, it finishes deleting the
         stack without the group, which a later run deletes. If an earlier
@@ -342,7 +373,7 @@ class Teardown:
         else:
             print(f"Deleting stack {name} (with serviceNetwork vpc, this waits for AWS to release network interfaces)...")
             self.cfn.delete_stack(StackName=name)
-            failed = self.wait_for_delete(name)
+            failed = self.retry_permission_conflicts(name, self.wait_for_delete(name))
         held_group = self.only_security_group_failed(short, failed)
         if held_group:
             for group_id in self.lambda_security_groups():
