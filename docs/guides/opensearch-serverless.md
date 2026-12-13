@@ -93,7 +93,7 @@ The answer should say 25 days, and `sources` should list the use case's document
 aws logs filter-log-events --log-group-name /aws/lambda/${APP}-ingestion --start-time $(( ($(date +%s) - 7200) * 1000 )) --filter-pattern opensearch_request_retried --query 'length(events)'
 ```
 
-**5. The system tests pass.** The `knowledge/` folder covers ingestion, search, moves, rebuilds and the orphan check, and runs on OpenSearch Serverless as on S3 Vectors. Start with it, then run the rest as in the [testing guide](testing.md#running-them):
+**5. The system tests pass.** The `knowledge/` folder covers ingestion, search, keyword search, moves, rebuilds and the orphan check, and runs on OpenSearch Serverless as on S3 Vectors, except that its keyword search test runs only here. Start with it, then run the rest as in the [testing guide](testing.md#running-them):
 
 ```bash
 pytest src/tests/system/knowledge --env ${ENV} -v -rs --color=yes 2>&1 | tee system-knowledge.log

@@ -12,6 +12,7 @@ Every use case answers from the documents uploaded for it, and the vector store 
 | Large indexes or a high, steady query volume, with a VPC | `opensearch` | An always-on OpenSearch Serverless collection. It costs about $350/month even when idle, and needs `serviceNetwork: "vpc"` |
 | Most deployments, and any you're trying out | `s3vectors` (the default) | Nothing to run and no minimum cost: you pay for what's stored and searched. The platform controls how documents are split |
 | Most use cases on one store, and a few on a Knowledge Base | `s3vectors` or `opensearch`, with `enableBedrockKnowledgeBase: true` | Each use case chooses ([letting use cases choose](#letting-use-cases-choose)) |
+| Questions about exact names, codes or IDs, such as product codes or policy numbers | `opensearch` | The only store that also searches by keyword, so it finds the passage that holds the exact term (8) |
 
 If you're not sure, start with `s3vectors`. It works in every network setup, and a use case can move to a Knowledge Base later without a deploy once `enableBedrockKnowledgeBase` is on.
 
@@ -25,7 +26,7 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 | **Minimum monthly cost** | None (2) | About $365 (2) | None: you pay for what's stored and searched |
 | **Network** | Public or VPC | VPC only | Public or VPC |
 | **Reranking** | With `rerankModelId` (6) | With `rerankModelId` (6) | With `rerankModelId` (6) |
-| **Search** | By meaning only (7) | By meaning only | By meaning only (7) |
+| **Search** | By meaning only (7) | By meaning and by keyword (8) | By meaning only (7) |
 | **Splitting documents into passages** | Done by Bedrock | Chosen per use case (5) | Chosen per use case (5) |
 | **Text in scanned pages** | Found only with a parsing model (4) | Found, with Amazon Textract | Found, with Amazon Textract |
 
@@ -35,7 +36,8 @@ If you're not sure, start with `s3vectors`. It works in every network setup, and
 4. Bedrock's default parser reads only the text layer of a document, so a scanned page is lost. Set `knowledgeBaseParsingModelId` for the Knowledge Base the platform creates, or choose a foundation-model parser on your own one. OpenSearch Serverless and S3 Vectors read scanned pages with Amazon Textract.
 5. The platform splits documents itself, by each use case's `chunkStrategy`: `semantic` (the default), `hierarchical` or `fixed`. A Knowledge Base uses Bedrock's default chunking and ignores `chunkStrategy`.
 6. A Bedrock rerank model reorders each search's passages, the same way on every store, and a use case can turn it off ([reranking search results](building-use-cases.md#reranking-search-results)). It sends each question and its passages to `rerankRegion`, which for a European deployment is eu-central-1, as no rerank model is offered in eu-west-1 or eu-west-2. Leave `rerankModelId` unset if data must stay in the deployment's Region. With `serviceNetwork: "vpc"`, that call leaves through the NAT or other egress, because VPC endpoints only serve their own Region.
-7. A search by meaning can miss a passage that holds an exact product code, policy number or name, and reranking can't bring back a passage the search didn't find. S3 Vectors only stores vectors, and the Knowledge Base the platform creates keeps its vectors in S3 Vectors, so neither can search by keyword.
+7. A search by meaning can miss a passage that holds an exact product code, policy number or name, and reranking can't bring back a passage the search didn't find. S3 Vectors only stores vectors, and the Knowledge Base the platform creates keeps its vectors in S3 Vectors, so neither can search by keyword. Use cases whose questions depend on exact terms belong on OpenSearch Serverless.
+8. Each search also looks for the question's words in the passages (BM25), and the two lists are merged, so a passage that holds an exact code or name is found even when its meaning is like many others. A use case can turn it off ([keyword search](building-use-cases.md#keyword-search)). [How keyword search and reranking work together](building-use-cases.md#how-keyword-search-and-reranking-work-together) shows what each store's searches do with each setting.
 
 In every store, each use case searches only its own documents, a reviewer's approved answers are added for later questions, and deleting a document removes its passages.
 

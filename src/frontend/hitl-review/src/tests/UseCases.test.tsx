@@ -359,6 +359,20 @@ describe('UseCaseForm: every setting as an input', () => {
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableReranking: false }));
   });
 
+  it('offers Keyword search only for a use case on OpenSearch Serverless, and saves it turned off', async () => {
+    await edit(HR);
+    expect(screen.queryByLabelText(/^keyword search/i)).not.toBeInTheDocument();
+    cleanup();
+    vi.mocked(listUseCasesAndDefaults).mockResolvedValue({ useCases: [HR],
+      defaults: { ...DEFAULTS, vectorStoreBackend: 'opensearch', enableKeywordSearch: true } });
+    await edit(HR);
+    const keyword = await screen.findByLabelText(/^keyword search/i) as HTMLInputElement;
+    expect(keyword.checked).toBe(true);
+    fireEvent.click(keyword);
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableKeywordSearch: false }));
+  });
+
   it('offers the allowed rerank models only while reranking is on, and saves the one chosen', async () => {
     const rerankModels = [{ id: 'amazon.rerank-v1:0', name: 'Amazon Rerank 1.0' },
       { id: 'cohere.rerank-v3-5:0', name: 'Cohere Rerank 3.5' }];
@@ -464,7 +478,7 @@ describe("UseCaseForm: the deployment's defaults", () => {
       Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map(o => o.textContent);
     expect(optionTexts(/judge mode/i)).toEqual([
       'Grounded: claims must be in the documents', 'Coherence: relevant and sensible, not fact-checked']);
-    expect(optionTexts(/vector store/i)).toEqual(['S3 Vectors', 'Bedrock Knowledge Base']);
+    expect(optionTexts(/vector store/i)).toEqual(['S3 Vectors', 'OpenSearch Serverless', 'Bedrock Knowledge Base']);
     expect(optionTexts(/conversation memory/i)).toEqual(['On', 'Off']);
   });
 

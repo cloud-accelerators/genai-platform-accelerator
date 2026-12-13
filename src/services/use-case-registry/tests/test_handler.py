@@ -295,7 +295,7 @@ def test_update_rejects_an_unknown_grounding_mode(monkeypatch):
 _SETTINGS = {
     "dailyTokenBudget": 500000, "maxTokens": 4096, "maxConversationTurns": 10,
     "similarityThreshold": 1, "enableStreaming": True, "enableConversationMemory": False,
-    "enableReranking": False,
+    "enableReranking": False, "enableKeywordSearch": False,
     "fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0", "chunkStrategy": "hierarchical",
 }
 
@@ -338,6 +338,7 @@ def test_update_sets_a_use_case_budget(monkeypatch):
     ("maxTokens", 0), ("maxConversationTurns", 1.5),
     ("similarityThreshold", 1.5), ("similarityThreshold", "0.9"),
     ("enableStreaming", "true"), ("enableConversationMemory", 1), ("enableReranking", "false"),
+    ("enableKeywordSearch", "false"),
     ("fallbackModelId", ""), ("chunkStrategy", "sentence"),
 ])
 def test_validate_rejects_a_setting_of_the_wrong_kind(field, value):
@@ -916,6 +917,17 @@ def test_the_defaults_say_whether_the_deployment_reranks(monkeypatch, circuit_br
     _registry(monkeypatch, _FULL_ITEM)
     result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
     assert json.loads(result["body"])["defaults"]["enableReranking"] is reranks
+
+
+@pytest.mark.parametrize(("backend", "on"), [("s3vectors", False), ("bedrock-kb", False), ("opensearch", True)])
+def test_the_defaults_say_whether_the_deployment_searches_by_keyword(monkeypatch, circuit_breaker, backend, on):
+    # Only OpenSearch Serverless searches by keyword, so a use case can only turn it off
+    import handler
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", backend)
+    monkeypatch.setattr(handler, "get_lambda_client", lambda: _client_returning(circuit_breaker))
+    _registry(monkeypatch, _FULL_ITEM)
+    result = handler.handler({"httpMethod": "GET", **_caller("admins")}, MagicMock())
+    assert json.loads(result["body"])["defaults"]["enableKeywordSearch"] is on
 
 
 @pytest.fixture
