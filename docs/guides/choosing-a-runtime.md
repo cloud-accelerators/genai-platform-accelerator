@@ -194,4 +194,4 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 Valid values for `runtime`: `simple-rag`, `strands`, `pipeline`, `managed-agent`.
 
-The runtime can be changed at any time by updating the registry record — no redeploy required. Every field a use case can have is in the [API reference](../api-reference.md#use-case-registry).
+The runtime can be changed at any time by updating the registry record — no redeploy required. Every field a use case can have is in [Use case fields](../use-case-fields.md).

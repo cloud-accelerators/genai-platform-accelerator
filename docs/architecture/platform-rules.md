@@ -11,7 +11,7 @@ Each part of the platform's contract is defined in one place:
 | API: endpoints, request and response shapes, async and WebSocket behaviour, idempotency | [API reference](../api-reference.md) |
 | Deployment configuration: every `AcceleratorConfig` field, its default and the mode comparisons | [Configuration](../configuration.md) |
 | Stores and their keys | [Architecture overview](README.md) (DynamoDB tables) |
-| Use case registry fields and the runtime contract | [API reference](../api-reference.md#use-case-registry), [Building agents](../guides/building-agents.md#building-a-strands-use-case), [Runtimes](../guides/choosing-a-runtime.md) |
+| Use case registry fields and the runtime contract | [Use case fields](../use-case-fields.md), [Building agents](../guides/building-agents.md#building-a-strands-use-case), [Runtimes](../guides/choosing-a-runtime.md) |
 
 Boundary rules:
 

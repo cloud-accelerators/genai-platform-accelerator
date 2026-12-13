@@ -232,7 +232,7 @@ Then work through [After the first deploy](docs/guides/deployment.md#after-the-f
 pytest src/tests/system --env ${ENV} -v -rs
 ```
 
-Tests of what you haven't deployed, such as the example stacks or a Knowledge Base, are skipped, each with its reason. The run takes about 20 minutes, and its last line says how many tokens it used. It also sends one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent.
+Tests of what you haven't deployed, such as the example stacks or a Knowledge Base, are skipped, each with its reason. The run takes about 40 minutes, and its last line says how many tokens it used. It also sends one alarm email on purpose, for `<appName>-knowledge-index-errors`, to check alarm emails can be sent.
 
 To deploy later changes, see [Updating a deployment](docs/guides/deployment.md#updating-a-deployment).
 
