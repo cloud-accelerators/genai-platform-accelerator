@@ -10,6 +10,7 @@ import pytest
 
 os.environ.setdefault("POWERTOOLS_SERVICE_NAME",      "accelerator-test")
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")
+os.environ.setdefault("EMBEDDING_MODEL_ID",           "amazon.titan-embed-text-v2:0")
 
 
 # ── knowledge_index ───────────────────────────────────────────────────────────
@@ -254,3 +255,61 @@ def test_the_endpoint_cloudformation_gives_as_a_url_is_used_as_is(sent):
     import utils
     utils.OpenSearchVectorStore()._request("GET", "/_cat/indices?format=json")
     assert sent[0].full_url == "https://abc123.eu-west-1.aoss.amazonaws.com/_cat/indices?format=json"
+
+
+# ── Errors from the collection ───────────────────────────────────────────────
+
+@pytest.fixture
+def replies(sent, monkeypatch):
+    """Make the collection answer with these, in order: an HTTPError or a JSON body."""
+    import utils
+    queue: list = []
+    sleeps: list = []
+    monkeypatch.setattr(utils._time, "sleep", sleeps.append)
+
+    class _Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def urlopen(req, timeout):
+        sent.append(req)
+        reply = queue.pop(0)
+        if isinstance(reply, HTTPError):
+            raise reply
+        return _Response(json.dumps(reply).encode())
+
+    monkeypatch.setattr(utils, "urlopen", urlopen)
+    return queue, sleeps
+
+
+def test_a_transient_error_is_tried_again(sent, replies):
+    import utils
+    queue, sleeps = replies
+    queue += [_http_error(500, b'{"error":"busy"}'), _http_error(503, b""), {"result": "created"}]
+    assert utils.OpenSearchVectorStore()._request("POST", "/hr/_doc", {"a": 1}) == {"result": "created"}
+    assert len(sleeps) == 2
+    assert len(sent) == 3
+
+
+def test_an_error_that_lasts_says_what_opensearch_replied(sent, replies):
+    import utils
+    queue, _ = replies
+    queue += [_http_error(500, b'{"error":"index not ready"}') for _ in range(utils.OPENSEARCH_ATTEMPTS)]
+    with pytest.raises(HTTPError, match="index not ready") as raised:
+        utils.OpenSearchVectorStore()._request("POST", "/hr/_doc", {"a": 1})
+    assert raised.value.code == 500
+    assert len(sent) == utils.OPENSEARCH_ATTEMPTS
+
+
+def test_a_refusal_isnt_tried_again_and_stays_readable(sent, replies):
+    import utils
+    queue, sleeps = replies
+    queue += [_http_error(403, b'{"message":"denied by data access policy"}')]
+    with pytest.raises(HTTPError, match="denied by data access policy") as raised:
+        utils.OpenSearchVectorStore()._request("GET", "/hr")
+    assert raised.value.code == 403 and sleeps == []
+    # Callers that read the reply, such as index creation, still can
+    assert b"denied" in raised.value.read()

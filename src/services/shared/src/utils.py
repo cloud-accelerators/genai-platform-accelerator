@@ -29,6 +29,7 @@ Provides:
 
 import base64
 import hashlib
+import io
 import json
 import os
 import random
@@ -1714,6 +1715,9 @@ def opensearch_index_body(dimension: int) -> dict:
 OPENSEARCH_MAX_HITS = 10_000
 # Deletes sent in one _bulk request
 OPENSEARCH_BULK_SIZE = 500
+# Statuses OpenSearch Serverless sends for a request worth trying again, and how often
+OPENSEARCH_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+OPENSEARCH_ATTEMPTS = 4
 
 
 class OpenSearchVectorStore(VectorStore):
@@ -1745,16 +1749,30 @@ class OpenSearchVectorStore(VectorStore):
             payload, content_type = ndjson, "application/x-ndjson"
         else:
             payload, content_type = (json.dumps(body).encode() if body else b""), "application/json"
-        aws_req = AWSRequest(method=method, url=url, data=payload, headers={
-            "Content-Type": content_type,
-            # OpenSearch Serverless refuses a signed request without its payload's hash
-            "x-amz-content-sha256": hashlib.sha256(payload).hexdigest(),
-        })
-        SigV4Auth(credentials, "aoss", self._region).add_auth(aws_req)
-        req = Request(url, data=payload, headers=dict(aws_req.headers), method=method)
-        # url is hardcoded to https:// above
-        with urlopen(req, timeout=30) as resp:  # nosec B310
-            return json.loads(resp.read())
+        for attempt in range(1, OPENSEARCH_ATTEMPTS + 1):
+            aws_req = AWSRequest(method=method, url=url, data=payload, headers={
+                "Content-Type": content_type,
+                # OpenSearch Serverless refuses a signed request without its payload's hash
+                "x-amz-content-sha256": hashlib.sha256(payload).hexdigest(),
+            })
+            SigV4Auth(credentials, "aoss", self._region).add_auth(aws_req)
+            req = Request(url, data=payload, headers=dict(aws_req.headers), method=method)
+            try:
+                # url is hardcoded to https:// above
+                with urlopen(req, timeout=30) as resp:  # nosec B310
+                    return json.loads(resp.read())
+            except HTTPError as exc:
+                reply = exc.read()
+                if exc.code in OPENSEARCH_RETRY_STATUSES and attempt < OPENSEARCH_ATTEMPTS:
+                    logger.warning("opensearch_request_retried", extra=dict(
+                        method=method, path=path.split("?")[0], status=exc.code, attempt=attempt,
+                        reply=reply[:500].decode(errors="replace")))
+                    _time.sleep(2 ** (attempt - 1) + random.uniform(0, 0.5))
+                    continue
+                # OpenSearch's reply says why: keep it in the error, and readable for the caller
+                raise HTTPError(exc.url, exc.code, f"{exc.reason}: {reply[:500].decode(errors='replace')}",
+                                exc.headers, io.BytesIO(reply)) from exc
+        raise AssertionError("unreachable")
 
     def _ensure_index(self, index_name: str, dimension: int) -> None:
         """Create the index with a kNN mapping on first use.
