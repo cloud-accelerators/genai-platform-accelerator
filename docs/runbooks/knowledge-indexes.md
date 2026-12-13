@@ -9,7 +9,7 @@ Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSe
 - **It checks daily, at 07:30 UTC, for use cases whose index settings could show documents to the wrong people**: active ones sharing an index with one that other groups may ask. It emails the alert topic every day while any is left, saying what to do. There's no alarm for this. `{"checkOrphans": true}` returns them as `accessProblems`
 - **At the same time, it checks for orphaned indexes**: indexes no registered use case uses. It emails the alert topic about them, every day while any is left, and publishes `OrphanedIndexes`.
 
-How indexes, sharing and moves work is in [Knowledge indexes](../guides/building-use-cases.md#knowledge-indexes). This runbook is for when something needs doing.
+How indexes, sharing and moves work is in [Knowledge indexes](../guides/documents-and-knowledge-indexes.md#knowledge-indexes). This runbook is for when something needs doing.
 
 Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 

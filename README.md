@@ -269,7 +269,7 @@ curl -X POST "${API}/registry" \
 
 ### 7. Upload documents
 
-Upload to S3 under `documents/{useCaseId}/`, or on the use case's **Documents** page in the admin console; ingestion runs automatically. Documents can be PDF (including scanned), Word `.docx`, HTML, CSV, text or Markdown files ([document types](docs/guides/building-use-cases.md#document-types)). With the `bedrock-kb` backend, the Knowledge Base does the chunking and embedding (see [Choosing a Vector Store](docs/guides/choosing-a-vector-store.md#a-knowledge-base-the-platform-creates)).
+Upload to S3 under `documents/{useCaseId}/`, or on the use case's **Documents** page in the admin console; ingestion runs automatically. Documents can be PDF (including scanned), Word `.docx`, HTML, CSV, text or Markdown files ([document types](docs/guides/documents-and-knowledge-indexes.md#document-types)). With the `bedrock-kb` backend, the Knowledge Base does the chunking and embedding (see [Choosing a Vector Store](docs/guides/choosing-a-vector-store.md#a-knowledge-base-the-platform-creates)).
 
 ```bash
 aws s3 cp ./your-docs/ \

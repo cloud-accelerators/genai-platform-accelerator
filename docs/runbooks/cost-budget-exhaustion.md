@@ -8,7 +8,7 @@ The platform enforces three daily token budgets via `CostEnforcer` in `utils.py`
 - **Global** (`globalDailyTokenBudget`) — tokens consumed by all users across all use cases today
 - **Per-use-case** (`dailyTokenBudget` in use case config) — optional, per-use-case ceiling
 
-When any budget is exhausted, the request is rejected with an HTTP 429 and the message *"Your user daily token budget has been reached. Try again tomorrow."*, *"Your global daily token budget has been reached. Try again tomorrow."* or *"The '{useCaseId}' daily token budget has been reached. Try again tomorrow."* Only the budget's own scope is refused: one user, one use case, or, for the global budget, everyone. A budget that can't be checked gives a `503` instead ([below](#budgets-cant-be-checked)). All budgets reset at UTC midnight. With `api-key`, or a backend calling for many people with one IAM role, everyone behind the key or role is one user ([who counts as a user](../configuration.md#cost-controls)).
+When any budget is exhausted, the request is rejected with an HTTP 429 and the message *"Your user daily token budget has been reached. Try again tomorrow."*, *"Your global daily token budget has been reached. Try again tomorrow."* or *"The '{useCaseId}' daily token budget has been reached. Try again tomorrow."* Only the budget's own scope is refused: one user, one use case, or, for the global budget, everyone. A budget that can't be checked gives a `503` instead ([below](#budgets-cant-be-checked)). All budgets reset at UTC midnight. With `api-key`, or a backend calling for many people with one IAM role, everyone behind the key or role is one user ([who counts as a user](../guides/cost-budgets.md#who-counts-as-a-user)).
 
 ---
 

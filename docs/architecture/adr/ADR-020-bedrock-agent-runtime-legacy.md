@@ -72,7 +72,7 @@ Not needed. The Research Assistant example already shows a `strands` agent with 
 - This is a breaking change. A registry record with `runtime: "bedrock-agent"` no longer runs: the router returns "No deployment configured for runtime: bedrock-agent", and a `pipeline` step that uses such a use case fails as an unsupported runtime. Re-register it as `strands`, or wait for the harness runtime.
 - A `deployBedrockAgentExample` field left in an `env.<name>.json` is ignored.
 - Deploying Orchestration deletes the `accelerator-runtime-bedrock-agent` Lambda.
-- Bedrock multi-agent collaboration stays dropped ([out of scope](../../requirements.md#10-explicitly-out-of-scope-for-now)). Multi-agent work goes through `pipeline` and AgentCore.
+- Bedrock multi-agent collaboration stays dropped ([out of scope](../../requirements.md#8-explicitly-out-of-scope-for-now)). Multi-agent work goes through `pipeline` and AgentCore.
 
 ## Related
 

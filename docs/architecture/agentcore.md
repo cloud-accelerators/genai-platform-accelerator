@@ -42,7 +42,7 @@ The standard agent is the platform's no-code agent: registering a `strands` use 
 
 It returns the answer, its sources, the passages it retrieved (which the judge checks), its token use and whether the guardrail intervened. The router then applies the judge, human review, the semantic cache, budgets and the audit record as for any runtime.
 
-**What it doesn't do.** It's a single agent with Strands' standard loop: the model calls tools until it can answer. It has no tools of its own beyond the knowledge base search, no planning step or sub-agents, and doesn't stream: answers arrive whole, asynchronously. For work across several use cases, use a [pipeline](../guides/building-use-cases.md#building-a-pipeline-use-case).
+**What it doesn't do.** It's a single agent with Strands' standard loop: the model calls tools until it can answer. It has no tools of its own beyond the knowledge base search, no planning step or sub-agents, and doesn't stream: answers arrive whole, asynchronously. For work across several use cases, use a [pipeline](../guides/building-pipelines.md).
 
 **When to use something else.**
 
@@ -50,7 +50,7 @@ It returns the answer, its sources, the passages it retrieved (which the judge c
 |---|---|
 | An agent loop AWS runs, with no container to maintain | AgentCore Harness, planned as the `managed-agent` runtime ([ADR-024](adr/ADR-024-managed-agent-runtime.md)) |
 | Answers from documents, plus tools you connect | The standard agent |
-| Tools or logic written in code, short-running (under 15 minutes) | A dedicated agent Lambda (`strandsAgentFunctionName`); it receives the same request, including `conversationHistory` ([building a `strands` use case](../guides/building-use-cases.md#building-a-strands-use-case)) |
+| Tools or logic written in code, short-running (under 15 minutes) | A dedicated agent Lambda (`strandsAgentFunctionName`); it receives the same request, including `conversationHistory` ([building a `strands` use case](../guides/building-agents.md#building-a-strands-use-case)) |
 | Your own agent image | Bring your own agent container, planned ([requirements](../requirements.md)) |
 
 Because the standard agent is this project's image, you own its updates: rebuild it when the base image or a package has a fix ([image scanning](../runbooks/agentcore-container-deployment.md#image-scanning)).

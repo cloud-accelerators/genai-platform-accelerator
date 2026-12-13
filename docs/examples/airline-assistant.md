@@ -46,7 +46,7 @@ Every account starts with two made-up travellers, you and a child, and two booki
 2. **Confirm.** The assistant shows you the quote and asks you to confirm.
 3. **Book.** When you say yes, the assistant calls `confirm_booking`, which books your latest quote exactly as it was quoted.
 
-The booking can only come from a quote you were shown, so it can't differ from what you agreed to, even if the model gets the details wrong on the next turn. And `confirm_booking` needs nothing from earlier in the conversation, which matters because an agent's tool results aren't kept from one message to the next ([agents that act](../guides/building-use-cases.md#agents-that-act)).
+The booking can only come from a quote you were shown, so it can't differ from what you agreed to, even if the model gets the details wrong on the next turn. And `confirm_booking` needs nothing from earlier in the conversation, which matters because an agent's tool results aren't kept from one message to the next ([agents that act](../guides/building-agents.md#agents-that-act)).
 
 Cancelling and deleting your details are confirmed through the prompt only, so they're as reliable as the model following it.
 

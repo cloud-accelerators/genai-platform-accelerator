@@ -30,7 +30,14 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 
 **Building on it**
 - [Choosing a runtime](guides/choosing-a-runtime.md): `simple-rag`, `strands`, `managed-agent` and `pipeline` compared, and when to use each
-- [Building use cases](guides/building-use-cases.md): building each runtime, CDK constructs, WebSocket push, the judge, prompts and updating a use case
+- [Building use cases](guides/building-use-cases.md): registering a use case, building a `simple-rag` one, and updating or removing it
+- [Building agents](guides/building-agents.md) and [Building pipelines](guides/building-pipelines.md): `strands` and `managed-agent` use cases, agents whose tools change things, and chaining use cases
+- [CDK constructs](guides/cdk-constructs.md): defining use cases in CDK
+- [Cost budgets](guides/cost-budgets.md): daily token budgets, what counts towards them and sizing them
+- [Documents and knowledge indexes](guides/documents-and-knowledge-indexes.md): document types, knowledge indexes, keyword search and reranking
+- [Prompt management](guides/prompt-management.md): versioned prompts and testing a version before promoting it
+- [Real-time results](guides/real-time-results.md): WebSocket push and streaming answers
+- [The judge and human review](guides/judge-and-human-review.md): judge settings, scores, thresholds and when answers go to review
 - [Connecting an MCP server](guides/connecting-an-mcp-server.md): what the platform expects of an MCP server, designing its tools, keeping its key in Secrets Manager and giving it to agents
 - [Intelligent prompt routing](guides/intelligent-prompt-routing.md): defining prompt routers and choosing one per use case
 - [Claude Code skills](guides/claude-code-skills.md): the repository's skills for common tasks, how to run them and what each one needs

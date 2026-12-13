@@ -163,4 +163,4 @@ Removing the collection removes the outputs the Knowledge, Orchestration and Use
    aws opensearchserverless list-collections --query "collectionSummaries[?name=='${APP}-kb'].name" --output text
    ```
 
-**Next:** for how the store works under the hood and why it's built this way, see [ADR-007](../architecture/adr/ADR-007-s3-vectors-pluggable-store.md); to add documents to a use case, [Building use cases](building-use-cases.md#knowledge-indexes).
+**Next:** for how the store works under the hood and why it's built this way, see [ADR-007](../architecture/adr/ADR-007-s3-vectors-pluggable-store.md); to add documents to a use case, [Building use cases](documents-and-knowledge-indexes.md#knowledge-indexes).

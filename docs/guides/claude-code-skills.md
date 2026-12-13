@@ -50,4 +50,4 @@ Don't write `$` before a digit in a skill, as in a price: Claude Code replaces `
 
 ---
 
-To work on the platform itself, see [CONTRIBUTING.md](../../CONTRIBUTING.md); to build use cases on it, [Building use cases and agents](building-use-cases.md).
+To work on the platform itself, see [CONTRIBUTING.md](../../CONTRIBUTING.md); to build use cases on it, [Building use cases](building-use-cases.md).

@@ -202,7 +202,7 @@ A use case with a `promptId` fetches its prompt from Bedrock Prompt Management. 
 
 1. **Find the prompt.** Search the Lambdas' logs for `bedrock_prompt_resolve_error`. It names `prompt_id` and `version`, with the error.
 2. **Fix the cause:**
-   - `ResourceNotFoundException` or `ValidationException`: the prompt or that version doesn't exist, often after it was deleted or the use case was saved with a mistyped ID. Correct the use case's `promptId` and `promptVersion` in the admin console, or recreate the prompt ([Building use cases](../guides/building-use-cases.md)).
+   - `ResourceNotFoundException` or `ValidationException`: the prompt or that version doesn't exist, often after it was deleted or the use case was saved with a mistyped ID. Correct the use case's `promptId` and `promptVersion` in the admin console, or recreate the prompt ([Prompt management](../guides/prompt-management.md)).
    - `AccessDeniedException`: the role lost `bedrock:GetPrompt`. Deploy the stack that owns the Lambda again.
    - `ThrottlingException`: Prompt Management's quota. Prompts are cached, so this is usually short.
    - `ConnectTimeoutError`: there's no Prompt Management endpoint in the VPC, so see [No route out of the private subnets](#no-route-out-of-the-private-subnets).
