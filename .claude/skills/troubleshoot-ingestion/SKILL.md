@@ -92,20 +92,9 @@ export VECTOR_BUCKET=$(aws cloudformation describe-stacks --stack-name ${STACK}F
 aws s3vectors list-vectors --vector-bucket-name ${VECTOR_BUCKET} --index-name ${INDEX_NAME} --return-metadata --region ${REGION} --query "length(vectors[?metadata.documentId=='${DOC_ID}'])"
 ```
 
-**OpenSearch Serverless** (`opensearch`) — set `OPENSEARCH_ENDPOINT` to the collection's endpoint, without `https://`. The request is signed with your current credentials, including the session token that SSO credentials need, and from outside the VPC it only works if the collection allows public access:
-```bash
-eval "$(aws configure export-credentials --format env)"
-```
-```bash
-curl -s "https://${OPENSEARCH_ENDPOINT}/${INDEX_NAME}/_count" -H "Content-Type: application/json" -H "x-amz-security-token: ${AWS_SESSION_TOKEN}" --aws-sigv4 "aws:amz:${REGION}:aoss" --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" -d "{\"query\":{\"term\":{\"documentId\":\"${DOC_ID}\"}}}"
-```
+**OpenSearch Serverless** (`opensearch`) — the collection accepts requests only through its VPC endpoint, so you can't count chunks from your machine. The ingestion record's `chunksIndexed` (Step 1) is how many were written, and the ingestion Lambda's `ingestion_complete` log line gives the same count. A record that is `COMPLETE` with `chunksIndexed` above 0 means the chunks are in the index; if answers still miss them, check the use case's index name (Step 5).
 
 **Bedrock Knowledge Base** (`bedrock-kb`): the ingestion record's `status` is `SYNCING`, `COMPLETE`, `FAILED` or `WAITING_FOR_SYNC` (another sync was running; SQS retries), or `DELETING` then `DELETED` after the document is deleted, and `bkbJobId` names the sync job — check it in the Bedrock console. Also check `<key>.metadata.json` exists beside the document: without it, retrieval's `indexName` filter never returns the document.
-
-To index a folder of test documents straight into an OpenSearch index, bypassing ingestion (OpenSearch only; it doesn't create ingestion records):
-```bash
-python src/scripts/seed_knowledge_base.py --source-dir ./test-docs --endpoint ${OPENSEARCH_ENDPOINT} --index ${INDEX_NAME} --region ${REGION}
-```
 
 ## Step 5 — Check use-case registry for correct index name
 
