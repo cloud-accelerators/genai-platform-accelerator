@@ -239,7 +239,7 @@ Tests that ask questions register their own use cases, `system-test`, `system-te
 | The test user and its files in `~/.accelerator` | Kept, so the next run doesn't set up MFA again |
 | The test user's AgentCore Memory: events and extracted memories, from every session | Deleted. AgentCore extracts memories a few minutes after each question, often after the run's clean-up, so the next run's clean-up deletes those |
 | Their chunks in a Bedrock Knowledge Base | Removed at the sync the clean-up starts |
-| Their documents in `documents/system-test/` and `documents/system-test-kb/`, with any Knowledge Base metadata files, and the `system-test` S3 Vectors index | Deleted |
+| Their documents in `documents/system-test/` and `documents/system-test-kb/`, with any Knowledge Base metadata files, and the `system-test` index in S3 Vectors or OpenSearch Serverless | Deleted |
 
 **To keep what a run created,** for example to look into a failure, add `--keep`:
 
