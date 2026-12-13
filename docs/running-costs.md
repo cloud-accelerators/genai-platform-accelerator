@@ -16,9 +16,9 @@ Most of the bill is per question, and most of that is the AI models. With the de
 | Step | Cost per question | Runs |
 |---|---|---|
 | Answer (Claude Sonnet 4.6) | ~$0.01–0.02 | When the answer doesn't come from the cache. Assumes ~2,000 input tokens (instructions, retrieved passages, question) and ~250–600 output tokens |
-| Judge (Claude Haiku 4.5) | ~$0.002–0.005 | With each answer: it reads the question, answer and sources |
 | Bedrock Guardrails | ~$0.002–0.003 | With each answer: content, topic and personal data checks on the question and the answer. |
 | Comprehend pre-validation | ~$0.0006 | Every question, cached or not |
+| Judge (Claude Haiku 4.5) | ~$0.002–0.005 | With each answer: it reads the question, answer and sources |
 | Reranking (Amazon Rerank 1.0) | ~$0.001 | Each search, with `rerankModelId` set and the use case not turning it off: once per `simple-rag` question, and once per search an agent makes. About $1.00 per 1,000 searches from third-party pricing pages, or $2.00 with Cohere Rerank 3.5; check the Bedrock pricing page for `rerankRegion` |
 | Semantic cache lookup | Up to ~$0.0006 | Every question that doesn't continue a conversation. The lookup reads the vector of each unexpired answer cached for the use case, up to 5,000, and DynamoDB charges for the data read. So the cost grows with the number of answers cached for that use case (24-hour lifetime), not with the whole cache. An estimate from before vectors were stored as binary, which takes less space |
 
