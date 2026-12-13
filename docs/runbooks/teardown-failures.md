@@ -2,7 +2,7 @@
 
 ## What this is
 
-What to do when removing a deployment, or switching it from `serviceNetwork: "vpc"` to `"public"`, stalls, fails or leaves a security group behind. Almost every case has the same cause: with `"vpc"`, AWS creates network interfaces in your subnets, the Lambdas' in one security group and the AgentCore Runtime's in another. When those go, AWS removes the interfaces in the background, Lambda's usually within 40 minutes and AgentCore's within about 8 hours, and a security group can't be deleted until they're gone. The other cause is workflows that are still running.
+What to do when removing a deployment, or switching it from `serviceNetwork: "vpc"` to `"public"`, stalls, fails or leaves a security group behind. Almost every case has the same cause: with `"vpc"`, AWS creates network interfaces in your subnets, the Lambdas' in one security group and the AgentCore Runtime's in another. When those go, AWS removes the interfaces in the background, Lambda's usually within 40 minutes and AgentCore's within about 8 hours, and a security group can't be deleted until they're gone. The other causes are workflows that are still running, and Lambda refusing a change to a function it's still updating.
 
 The two groups are handled differently:
 
@@ -44,6 +44,7 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 | Orchestration stays `DELETE_IN_PROGRESS` for a long time, with the last events on `HitlStateMachine` or `AgentExecutionStateMachine` | The state machine has running executions, for example an answer waiting up to 24 hours for a reviewer. Step Functions doesn't finish deleting it until they end | [Stop the running executions](#stop-running-executions) |
 | The network system tests fail on `test_no_leftover_agentcore_security_group`, or skip it as still held | An AgentCore Runtime group from an earlier teardown or switch is still there | [Delete the left-behind group](#left-behind-security-groups) once nothing holds it |
 | The teardown script ends with `Left behind: AgentCore Runtime security group sg-…` | Expected: Foundation keeps the group, and AgentCore still holds its interfaces | [Delete the left-behind group](#left-behind-security-groups) once nothing holds it. You can redeploy meanwhile |
+| The teardown script stops with `Stack … didn't delete: …` and `The function could not be updated due to a concurrent update operation` (Lambda, status code 409), often on an `ApiPermission` resource in Orchestration | A short-lived clash: CloudFormation removed something from a Lambda, such as API Gateway's permission to call it, while Lambda was still updating the function. With `"vpc"`, Lambda updates functions as it releases their network interfaces. The stack is `DELETE_FAILED`, but nothing is wrong with it | Wait a minute or two, then [run the teardown script again](#a-teardown). It skips the stacks already deleted and retries this one. If the same error comes back, run it once more |
 
 ---
 
