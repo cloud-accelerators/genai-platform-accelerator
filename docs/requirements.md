@@ -963,8 +963,9 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] Keyword (BM25) search alongside vector search, on the backends that offer it (OpenSearch Serverless)
 - [x] Results reranked with Bedrock Rerank, on every backend
 - [x] A use case can choose its own rerank model from those the deployment allows, or turn reranking off
+- [ ] Each request's audit record says whether its passages were reranked, kept their search order because reranking failed, or weren't reranked
 
-**Why:** Vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful passages. S3 Vectors has no keyword search ([ADR-027]).
+**Why:** Vector search alone misses exact names, codes and IDs, and the nearest vectors aren't always the most useful passages. S3 Vectors has no keyword search ([ADR-027]). A failed rerank still answers the question, so without the audit record nobody can tell which answers came from reranked passages.
 
 ### FR-50 Point-in-time recovery on the review queue
 
