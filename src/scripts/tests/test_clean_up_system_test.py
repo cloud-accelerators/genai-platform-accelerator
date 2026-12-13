@@ -56,3 +56,51 @@ def test_reviews_without_a_request_list_nothing():
     c = clean_up({"exec-1": "req-1"})
     assert c.find_review_workflows([{"reviewId": "rev-1"}]) == {}
     c.sfn.get_paginator.assert_not_called()
+
+
+# ── OpenSearch Serverless indexes ─────────────────────────────────────────────
+
+def lambda_reply(payload: dict, error: bool = False) -> dict:
+    body = MagicMock()
+    body.read.return_value = json.dumps(payload).encode()
+    return {"Payload": body, **({"FunctionError": "Unhandled"} if error else {})}
+
+
+def index_clean_up(listed: dict, others: list[dict]) -> SystemTestCleanUp:
+    """A clean-up of system-test whose knowledge-index Lambda lists these indexes."""
+    c = SystemTestCleanUp.__new__(SystemTestCleanUp)
+    c.names = ResourceNames(CONFIG, "111122223333", "eu-west-1")
+    c.use_cases = ["system-test", "system-test-move"]
+    c.registry = MagicMock()
+    c.registry.scan.return_value = {"Items": others}
+    c.lambda_ = MagicMock()
+    c.lambda_.invoke.return_value = lambda_reply({"orphans": [], "indexes": listed})
+    return c
+
+
+def test_lists_the_test_use_cases_opensearch_indexes_through_the_lambda():
+    c = index_clean_up({"opensearch": ["system-test", "system-test-move-b", "hr"], "s3vectors": ["system-test-move"]},
+                       others=[{"knowledgeIndexName": "hr"}])
+    records = [{"useCaseId": "system-test"}, {"useCaseId": "system-test-move", "knowledgeIndexName": "system-test-move-b"}]
+
+    assert c.find_opensearch_indexes(records) == ["system-test", "system-test-move-b"]
+    sent = c.lambda_.invoke.call_args.kwargs
+    assert sent["FunctionName"] == "gen-ai-accelerator-knowledge-index"
+    assert json.loads(sent["Payload"]) == {"checkOrphans": True, "notify": False}
+
+
+def test_an_index_another_use_case_uses_is_kept():
+    c = index_clean_up({"opensearch": ["system-test"]}, others=[{"knowledgeIndexName": "system-test"}])
+    assert c.find_opensearch_indexes([{"useCaseId": "system-test"}]) == []
+
+
+def test_a_deployment_without_a_collection_lists_none():
+    c = index_clean_up({"s3vectors": ["system-test"]}, others=[])
+    assert c.find_opensearch_indexes([{"useCaseId": "system-test"}]) == []
+
+
+def test_a_lambda_that_fails_lists_none(capsys):
+    c = index_clean_up({}, others=[])
+    c.lambda_.invoke.return_value = lambda_reply({"errorMessage": "boom"}, error=True)
+    assert c.find_opensearch_indexes([{"useCaseId": "system-test"}]) == []
+    assert "boom" in capsys.readouterr().out

@@ -1,7 +1,7 @@
 """
 Knowledge Index Lambda — moves and re-ingests use cases' documents when their index changes, and finds orphaned indexes.
 
-Four jobs, none behind an API route:
+Five jobs, none behind an API route:
 
 {"move": {"useCaseId", "fromIndex", "fromBackend", "toIndex", "toBackend"}}
     Invoked asynchronously by the registry after a use case's knowledgeIndexName
@@ -41,7 +41,15 @@ Four jobs, none behind an API route:
     uploaded to a folder no use case is registered for, or by a deletion that
     failed. The Knowledge Base's own index isn't reported.
     Publishes OrphanedIndexes and emails the alert topic, every day while any
-    is left, naming each with the command to delete it.
+    is left, naming each with the command to delete it. Returns every index it
+    found in each store too, as an OpenSearch Serverless collection can't be
+    listed from outside the VPC.
+
+{"deleteIndex": {"index", "backend"}}
+    Deletes an orphaned index, from inside the VPC: an OpenSearch Serverless
+    collection accepts requests only through its VPC endpoint, so this is how an
+    operator deletes one of its indexes. Refuses an index a registered use case
+    uses, and the Knowledge Base's own.
 """
 
 import json
@@ -303,7 +311,10 @@ def reindex(job: dict) -> dict:
         raise ValueError("A Knowledge Base embeds its documents itself: it has no index to rebuild here")
     logger.info("reindex_start", extra=job)
     use_case_ids = use_cases_on_index(registered_use_cases(), index, backend)
-    deleted = get_vector_store(backend).delete_index(index)
+    store = get_vector_store(backend)
+    deleted = store.delete_index(index)
+    if deleted:
+        store.wait_until_deleted(index)
     documents = sum(_queue_documents(i, backend) for i in use_case_ids)
     answers = sum(_replay(_reviewed_answers(i)) for i in use_case_ids)
     result = {**job, "useCaseIds": use_case_ids, "oldIndex": "deleted" if deleted else "not found",
@@ -325,25 +336,49 @@ def _stores() -> dict:
     return stores
 
 
-@tracer.capture_method
-def find_orphans() -> list[dict]:
-    """Indexes no registered use case uses, in each store, leaving out the Knowledge Base's own."""
+def _kept_indexes() -> set[tuple[str, str]]:
+    """(index, backend) of every registered use case, and the Knowledge Base's own index in each store."""
     # Every registered use case's index counts, one being deleted included: its deletion removes it
     in_use = {(knowledge_index(u, u["useCaseId"]), vector_store_backend(u)) for u in registered_use_cases()}
-    kept = {f"{os.environ['RESOURCE_PREFIX']}-bedrock-kb"}
-    orphans = []
-    for backend, store in _stores().items():
-        for index in store.list_indexes():
-            if index not in kept and (index, backend) not in in_use:
-                orphans.append({"index": index, "backend": backend})
-    return orphans
+    kb_index = f"{os.environ['RESOURCE_PREFIX']}-bedrock-kb"
+    return in_use | {(kb_index, backend) for backend in ("s3vectors", "opensearch")}
+
+
+@tracer.capture_method
+def list_indexes() -> dict[str, list[str]]:
+    """Every index in each of the deployment's stores, by backend."""
+    return {backend: sorted(store.list_indexes()) for backend, store in _stores().items()}
+
+
+def find_orphans(indexes: dict[str, list[str]]) -> list[dict]:
+    """Indexes no registered use case uses, in each store, leaving out the Knowledge Base's own."""
+    kept = _kept_indexes()
+    return [{"index": index, "backend": backend}
+            for backend, names in indexes.items() for index in names if (index, backend) not in kept]
+
+
+@tracer.capture_method
+def delete_orphan(job: dict) -> dict:
+    """Delete an index no registered use case uses."""
+    index, backend = job["index"], job["backend"]
+    stores = _stores()
+    if backend not in stores:
+        raise ValueError(f"This deployment has no {backend} store to delete {index} from")
+    if (index, backend) in _kept_indexes():
+        raise ValueError(f"{index} ({backend}) is used by a registered use case or the Knowledge Base: not deleted")
+    result = {**job, "deleted": stores[backend].delete_index(index)}
+    logger.info("orphaned_index_deleted", extra=result)
+    return result
 
 
 def _how_to_delete(orphan: dict) -> str:
     if orphan["backend"] == "s3vectors":
         return (f"aws s3vectors delete-index --vector-bucket-name {os.environ['S3_VECTOR_BUCKET_NAME']} "
                 f"--index-name {orphan['index']}")
-    return f"DELETE /{orphan['index']} on the OpenSearch Serverless collection"
+    # The collection accepts requests only through its VPC endpoint: this Lambda deletes it
+    payload = json.dumps({"deleteIndex": orphan})
+    return (f"aws lambda invoke --function-name {os.environ['AWS_LAMBDA_FUNCTION_NAME']} "
+            f"--cli-binary-format raw-in-base64-out --payload '{payload}' deleted.json")
 
 
 def orphan_email(orphans: list[dict]) -> tuple[str, str]:
@@ -412,7 +447,8 @@ def check_index_access(notify: bool) -> list[dict]:
 def check_orphans(notify: bool) -> dict:
     # First, so a vector store that can't be listed doesn't stop it
     access_problems = check_index_access(notify)
-    orphans = find_orphans()
+    indexes = list_indexes()
+    orphans = find_orphans(indexes)
     with single_metric("OrphanedIndexes", MetricUnit.Count, len(orphans),
                        namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
         pass
@@ -422,7 +458,8 @@ def check_orphans(notify: bool) -> dict:
         get_sns_client().publish(TopicArn=os.environ["ALERT_TOPIC_ARN"], Subject=subject, Message=body)
         emailed = True
     logger.info("orphan_check_done", extra=dict(orphans=orphans, emailed=emailed))
-    return {"orphans": orphans, "emailed": emailed, "accessProblems": access_problems}
+    # Every index found too: an OpenSearch Serverless collection can't be listed from outside the VPC
+    return {"orphans": orphans, "emailed": emailed, "accessProblems": access_problems, "indexes": indexes}
 
 
 # ── Handler ──────────────────────────────────────────────────────────────────
@@ -439,4 +476,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return reindex(event["reindex"])
     if event.get("checkOrphans"):
         return check_orphans(event.get("notify", True) is not False)
-    raise ValueError("expected {\"move\": {...}}, {\"plan\": {...}}, {\"reindex\": {...}} or {\"checkOrphans\": true}")
+    if "deleteIndex" in event:
+        return delete_orphan(event["deleteIndex"])
+    raise ValueError("expected {\"move\": {...}}, {\"plan\": {...}}, {\"reindex\": {...}}, "
+                     "{\"checkOrphans\": true} or {\"deleteIndex\": {...}}")

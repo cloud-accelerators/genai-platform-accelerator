@@ -34,6 +34,7 @@ import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources, guardrailsAccessStatement } from "../bedrock-iam";
 import { invokeAgentLambdasStatement, invokeLambdasStatement } from "../invoke-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
+import { grantOpenSearchAccess } from "../opensearch-access";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
 import { KnowledgeOutputs } from "./knowledge";
@@ -545,13 +546,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
     // The agent counts its model's failures there, for the circuit check
     fo.costBudgetTable.grantWriteData(agentcoreExecutionRole);
-    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
-      agentcoreExecutionRole.addToPolicy(new iam.PolicyStatement({
-        sid: "OpenSearch",
-        actions: ["aoss:APIAccessAll"],
-        resources: [fo.openSearchCollectionArn],
-      }));
-    }
     // Document search is the only Lambda the container calls: its other tools
     // are behind the Gateway or an MCP server
     agentcoreExecutionRole.addToPolicy(invokeLambdasStatement(this, names, ["inbound-rag"]));
@@ -893,13 +887,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock:InvokeModel"],
       resources: bedrockModelResources(this, config),
     }));
-    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
-      ingestionFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "OpenSearch",
-        actions: ["aoss:APIAccessAll"],
-        resources: [fo.openSearchCollectionArn],
-      }));
-    }
     // S3 → SQS → Lambda (replaces direct S3→Lambda trigger). The queue and the
     // bucket notification live in Foundation; this stack only attaches the consumer.
     // SQS provides automatic retry (up to 3x) and a DLQ for permanently failed events,
@@ -1199,13 +1186,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     if (fo.s3VectorBucketArn) {
       documentsFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
     }
-    if (fo.openSearchCollectionArn) {
-      documentsFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "OpenSearch",
-        actions: ["aoss:APIAccessAll"],
-        resources: [fo.openSearchCollectionArn],
-      }));
-    }
 
     // ── Lambda: Use Case Deletion ────────────────────────────────────────────
     // Administrators permanently delete a deregistered use case and its data.
@@ -1250,13 +1230,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         sid: "S3VectorsDeleteIndex",
         actions: ["s3vectors:DeleteIndex"],
         resources: [`${fo.s3VectorBucketArn}/index/*`],
-      }));
-    }
-    if (fo.openSearchCollectionArn) {
-      useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "OpenSearch",
-        actions: ["aoss:APIAccessAll"],
-        resources: [fo.openSearchCollectionArn],
       }));
     }
     // Erases the AgentCore Memory of the use case's sessions
@@ -1321,13 +1294,6 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         resources: [fo.s3VectorBucketArn, `${fo.s3VectorBucketArn}/index/*`],
       }));
     }
-    if (fo.openSearchCollectionArn) {
-      knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "OpenSearch",
-        actions: ["aoss:APIAccessAll"],
-        resources: [fo.openSearchCollectionArn],
-      }));
-    }
     if (fo.bedrockKnowledgeBaseId) {
       knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "SyncKnowledgeBase",
@@ -1351,6 +1317,10 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         event: events.RuleTargetInput.fromObject({ checkOrphans: true }),
       })],
     });
+    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
+      grantOpenSearchAccess(this, names, fo.openSearchCollectionArn, "orch",
+        [ingestionFn.role!, documentsFn.role!, useCaseDeletionFn.role!, knowledgeIndexFn.role!]);
+    }
     // The registry starts a move when a use case's index or backend changes
     useCaseRegistryFn.addEnvironment("KNOWLEDGE_INDEX_FN", knowledgeIndexFn.functionName);
     knowledgeIndexFn.grantInvoke(useCaseRegistryFn);

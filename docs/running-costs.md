@@ -63,7 +63,7 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 | VPC interface endpoints | ~$44 | Fixed. None with `public` |
 | **Total** | **~$1,400–2,800/month** | Most of it is the answering model: a cheaper model, a higher cache hit rate or shorter answers lower it most |
 
-Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
+Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Its VPC endpoint adds about $15/month, and the Route 53 private hosted zone OpenSearch Serverless creates for it about $0.50/month. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
 
 ## Knowledge Base parsing
 

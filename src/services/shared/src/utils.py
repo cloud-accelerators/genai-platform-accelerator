@@ -29,6 +29,7 @@ Provides:
 
 import base64
 import hashlib
+import io
 import json
 import os
 import random
@@ -1687,6 +1688,19 @@ class VectorStore:
     def list_indexes(self) -> list[str]:
         raise NotImplementedError
 
+    def wait_until_counted(self, index_name: str, doc_id: str, expected: int) -> bool:
+        """Wait until searches see `expected` of the document's passages; True once they do.
+
+        A store whose searches see a change at once has nothing to wait for.
+        """
+        return True
+
+    def wait_until_deleted(self, index_name: str) -> None:
+        """Wait until a deleted index's name can be used again, before writing to it.
+
+        A store that deletes an index at once has nothing to wait for.
+        """
+
 
 def opensearch_index_body(dimension: int) -> dict:
     """The OpenSearch Serverless index settings and mapping for knowledge chunks."""
@@ -1699,6 +1713,7 @@ def opensearch_index_body(dimension: int) -> dict:
             "source":      {"type": "keyword"},
             "title":       {"type": "keyword"},
             "documentId":  {"type": "keyword"},
+            "chunkId":     {"type": "keyword"},
             "useCaseId":   {"type": "keyword"},
             "page":        {"type": "integer"},
             "ingestedAt":  {"type": "date"},
@@ -1708,59 +1723,145 @@ def opensearch_index_body(dimension: int) -> dict:
     }
 
 
+# The most hits one search returns (OpenSearch's default result window): far more
+# chunks than one document has
+OPENSEARCH_MAX_HITS = 10_000
+# Deletes sent in one _bulk request
+OPENSEARCH_BULK_SIZE = 500
+# How long to wait for the collection to show a change in searches, and how often to look
+OPENSEARCH_SETTLE_SECONDS = 60
+OPENSEARCH_SETTLE_POLL_SECONDS = 2
+# Statuses OpenSearch Serverless sends for a request worth trying again, and how often
+OPENSEARCH_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+OPENSEARCH_ATTEMPTS = 4
+# A deleted index goes in the background: one created again under its name
+# straight away goes with it (seen on dev), so a rebuild waits this long first
+OPENSEARCH_DELETE_SETTLE_SECONDS = 90
+
+
 class OpenSearchVectorStore(VectorStore):
-    """Amazon OpenSearch Serverless vector store."""
+    """Amazon OpenSearch Serverless vector store.
+
+    The collection is a VECTORSEARCH one, which chooses its own document IDs: a
+    chunk is written with POST and keeps its ID in `chunkId`, and a document's
+    chunks are deleted by searching for them, as the collection has no
+    _delete_by_query.
+
+    Searches see a write or a delete only after the index next refreshes, and
+    the collection can't be asked to refresh: writers wait for it with
+    wait_until_counted, so a document is searchable, and its passages can be
+    found to delete, once its ingestion is COMPLETE.
+    """
 
     def __init__(self) -> None:
-        self._endpoint = os.environ.get("OPENSEARCH_ENDPOINT", "")
+        # CloudFormation gives the collection's endpoint as a URL
+        self._endpoint = os.environ.get("OPENSEARCH_ENDPOINT", "").removeprefix("https://")
         self._region   = os.environ.get("AWS_REGION", "eu-west-1")
-        # Indexes this container has already created or found, so each is checked once
-        self._ready_indexes: set[str] = set()
 
-    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+    def _request(self, method: str, path: str, body: dict | None = None,
+                 *, ndjson: bytes | None = None) -> dict:
+        """Send a signed request: `body` as JSON, or `ndjson` as is (_bulk)."""
         session     = boto3.Session()
         found       = session.get_credentials()
         if found is None:
             raise RuntimeError("No AWS credentials to sign the OpenSearch Serverless request with")
         credentials = found.get_frozen_credentials()
         url         = urljoin(f"https://{self._endpoint}", path)
-        payload     = json.dumps(body).encode() if body else b""
-        aws_req = AWSRequest(method=method, url=url, data=payload,
-                             headers={"Content-Type": "application/json"})
-        SigV4Auth(credentials, "aoss", self._region).add_auth(aws_req)
-        req = Request(url, data=payload, headers=dict(aws_req.headers), method=method)
-        # url is hardcoded to https:// above
-        with urlopen(req, timeout=30) as resp:  # nosec B310
-            return json.loads(resp.read())
+        if ndjson is not None:
+            payload, content_type = ndjson, "application/x-ndjson"
+        else:
+            payload, content_type = (json.dumps(body).encode() if body else b""), "application/json"
+        for attempt in range(1, OPENSEARCH_ATTEMPTS + 1):
+            aws_req = AWSRequest(method=method, url=url, data=payload, headers={
+                "Content-Type": content_type,
+                # OpenSearch Serverless refuses a signed request without its payload's hash
+                "x-amz-content-sha256": hashlib.sha256(payload).hexdigest(),
+            })
+            SigV4Auth(credentials, "aoss", self._region).add_auth(aws_req)
+            req = Request(url, data=payload, headers=dict(aws_req.headers), method=method)
+            try:
+                # url is hardcoded to https:// above
+                with urlopen(req, timeout=30) as resp:  # nosec B310
+                    reply = resp.read()
+                    # A HEAD request's reply has no body
+                    return json.loads(reply) if reply else {}
+            except HTTPError as exc:
+                reply = exc.read()
+                if exc.code in OPENSEARCH_RETRY_STATUSES and attempt < OPENSEARCH_ATTEMPTS:
+                    logger.warning("opensearch_request_retried", extra=dict(
+                        method=method, path=path.split("?")[0], status=exc.code, attempt=attempt,
+                        reply=reply[:500].decode(errors="replace")))
+                    _time.sleep(2 ** (attempt - 1) + random.uniform(0, 0.5))
+                    continue
+                # OpenSearch's reply says why: keep it in the error, and readable for the caller
+                raise HTTPError(exc.url, exc.code, f"{exc.reason}: {reply[:500].decode(errors='replace')}",
+                                exc.headers, io.BytesIO(reply)) from exc
+        raise AssertionError("unreachable")
+
+    def _index_exists(self, index_name: str) -> bool:
+        try:
+            self._request("HEAD", f"/{index_name}")
+        except HTTPError as exc:
+            if exc.code == 404:
+                return False
+            raise
+        return True
 
     def _ensure_index(self, index_name: str, dimension: int) -> None:
-        """Create the index with a kNN mapping on first use.
+        """Create the index with a kNN mapping if it doesn't exist.
 
         Writing a document to a missing index would create it with a plain float
         array for `embedding`, which kNN search can't query. The dimension comes
         from the vector being written, so it always matches EMBEDDING_MODEL_ID.
+        Checked on every write, never remembered: another Lambda may have deleted
+        the index since (a rebuild or a move), as S3VectorStore also allows for.
         """
-        if index_name in self._ready_indexes:
+        if self._index_exists(index_name):
             return
         try:
             self._request("PUT", f"/{index_name}", opensearch_index_body(dimension))
             logger.info("opensearch_index_created", extra=dict(index=index_name))
         except HTTPError as exc:
-            # 400 resource_already_exists_exception: created earlier or by another writer
+            # 400 resource_already_exists_exception: another writer created it just now
             if exc.code != 400 or b"resource_already_exists" not in exc.read():
                 raise
-            # An index created before chunks were tagged with their embedding model
-            # needs the tag as a keyword, or dynamic mapping would make it text
-            try:
-                self._request("PUT", f"/{index_name}/_mapping",
-                              {"properties": {"embeddingModel": {"type": "keyword"}}})
-            except HTTPError:
-                logger.warning("opensearch_embedding_model_mapping_failed", extra=dict(index=index_name))
-        self._ready_indexes.add(index_name)
 
     def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
         self._ensure_index(index_name, len(doc["embedding"]))
-        self._request("PUT", f"/{index_name}/_doc/{chunk_id}", {**doc, "embeddingModel": embedding_model_id()})
+        self._request("POST", f"/{index_name}/_doc",
+                      {**doc, "chunkId": chunk_id, "embeddingModel": embedding_model_id()})
+
+    def count(self, index_name: str, doc_id: str) -> int:
+        """How many of the document's passages searches see; 0 if the index doesn't exist."""
+        try:
+            found = self._request("POST", f"/{index_name}/_count", {"query": {"term": {"documentId": doc_id}}})
+        except HTTPError as exc:
+            if exc.code == 404:
+                return 0
+            raise
+        return int(found.get("count", 0))
+
+    def wait_until_counted(self, index_name: str, doc_id: str, expected: int) -> bool:
+        deadline = _time.monotonic() + OPENSEARCH_SETTLE_SECONDS
+        while True:
+            seen = self.count(index_name, doc_id)
+            if seen == expected:
+                return True
+            if _time.monotonic() >= deadline:
+                if expected and not self._index_exists(index_name):
+                    # Deleted under the writer, by an earlier delete of the same name
+                    # finishing late: fail, so the write is tried again
+                    raise RuntimeError(f"Index {index_name} disappeared after the passages were written to it")
+                # Not an error: the change is stored, and searches will see it soon
+                logger.warning("opensearch_not_yet_searchable", extra=dict(
+                    index=index_name, document_id=doc_id, expected=expected, seen=seen))
+                return False
+            _time.sleep(OPENSEARCH_SETTLE_POLL_SECONDS)
+
+    def wait_until_deleted(self, index_name: str) -> None:
+        logger.info("opensearch_index_delete_settling", extra=dict(
+            index=index_name, seconds=OPENSEARCH_DELETE_SETTLE_SECONDS))
+        _time.sleep(OPENSEARCH_DELETE_SETTLE_SECONDS)
 
     def delete_index(self, index_name: str) -> bool:
         """Delete the whole index; False if it doesn't exist. Other errors raise."""
@@ -1770,7 +1871,6 @@ class OpenSearchVectorStore(VectorStore):
             if exc.code == 404:
                 return False
             raise
-        self._ready_indexes.discard(index_name)
         return True
 
     def list_indexes(self) -> list[str]:
@@ -1780,16 +1880,35 @@ class OpenSearchVectorStore(VectorStore):
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:
-        """Delete the document's chunks; 0 if the index doesn't exist yet. Other errors raise."""
+        """Delete the document's chunks; 0 if the index doesn't exist yet. Other errors raise.
+
+        Finds them with a search, so a chunk written since the index last
+        refreshed isn't found: writers wait until theirs are searchable.
+        """
         try:
-            resp = self._request("POST", f"/{index_name}/_delete_by_query", {
-                "query": {"term": {"documentId": doc_id}}
+            found = self._request("POST", f"/{index_name}/_search", {
+                "size": OPENSEARCH_MAX_HITS,
+                "_source": False,
+                "query": {"term": {"documentId": doc_id}},
             })
         except HTTPError as exc:
             if exc.code == 404:
                 return 0
             raise
-        return resp.get("deleted", 0)
+        ids = [hit["_id"] for hit in found.get("hits", {}).get("hits", [])]
+        deleted = 0
+        for start in range(0, len(ids), OPENSEARCH_BULK_SIZE):
+            actions = "".join(json.dumps({"delete": {"_id": chunk_id}}) + "\n"
+                              for chunk_id in ids[start:start + OPENSEARCH_BULK_SIZE])
+            resp = self._request("POST", f"/{index_name}/_bulk", ndjson=actions.encode())
+            for item in resp.get("items", []):
+                status = item.get("delete", {}).get("status")
+                if status == 200:
+                    deleted += 1
+                elif status != 404:   # 404: already gone
+                    raise RuntimeError(f"OpenSearch Serverless didn't delete a chunk of {doc_id} "
+                                       f"from {index_name}: {item}")
+        return deleted
 
     def query(self, index_name: str, query_vector: list[float],
               top_k: int) -> tuple[list[dict], list[str]]:

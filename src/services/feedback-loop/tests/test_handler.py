@@ -3,7 +3,7 @@
 import json
 import os
 from io import BytesIO
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from botocore.exceptions import ClientError
@@ -78,6 +78,31 @@ def test_indexes_correction_with_correct_doc_id():
     _, doc_id, document = mock_vs.return_value.index_chunk.call_args.args
     assert doc_id == "correction-rev-001"
     assert document["isCorrected"] is True
+
+
+def test_a_correction_written_again_replaces_its_earlier_copy():
+    # A retry, or rewriting the file to rename it: OpenSearch Serverless chooses
+    # document IDs, so writing without deleting first would add a second copy
+    import handler
+    s3 = MagicMock()
+    s3.get_object.return_value = {"Body": BytesIO(json.dumps(CORRECTION).encode())}
+    store = _store()
+    store.delete_by_document.return_value = 1
+    order = MagicMock()
+    order.attach_mock(store.delete_by_document, "delete")
+    order.attach_mock(store.wait_until_counted, "wait")
+    order.attach_mock(store.index_chunk, "index")
+    with patch("handler.get_s3_client", return_value=s3), \
+         patch("handler.get_dynamodb_resource", return_value=MagicMock()), \
+         patch("handler.get_embedding", return_value=[0.1] * 4), \
+         patch("handler.get_vector_store", return_value=store):
+        handler.handler(_s3_event("b", "corrections/rev-001.json"), _ctx())
+    # Each change is searchable before the next: OpenSearch Serverless shows writes late
+    assert [c[0] for c in order.mock_calls] == ["delete", "wait", "index", "wait"]
+    assert order.mock_calls[1].args[1:] == ("correction-rev-001", 0)
+    assert order.mock_calls[3].args[1:] == ("correction-rev-001", 1)
+    assert order.mock_calls[0].args[1:] == ("correction-rev-001",)
+    assert order.mock_calls[0].kwargs == {"chunk_keys": ["correction-rev-001"]}
 
 def test_a_correction_without_a_general_question_is_never_indexed_or_embedded():
     # Saved before general questions, so it can hold the asker's own. Its file is
@@ -365,7 +390,9 @@ def test_an_answer_its_review_doesnt_approve_is_never_added(approved, review):
 def test_an_answer_whose_review_changes_after_the_check_is_taken_out_again(approved):
     result, _, store, *_, metrics = _run_checked(approved, APPROVED, resolve_error="ConditionalCheckFailedException")
     store.index_chunk.assert_called_once()
-    store.delete_by_document.assert_called_once_with("hr", "correction-rev-001", chunk_keys=["correction-rev-001"])
+    # Once to replace any earlier copy, once to take it out again
+    assert store.delete_by_document.call_args_list == [
+        call("hr", "correction-rev-001", chunk_keys=["correction-rev-001"])] * 2
     assert "CorrectionReviewChanged" in metrics
 
 

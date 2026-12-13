@@ -227,6 +227,8 @@ describe('AcceleratorFoundationStack', () => {
       template.hasResourceProperties('AWS::SQS::Queue', {
         QueueName: 'accelerator-feedback-queue',
         RedrivePolicy: Match.objectLike({ maxReceiveCount: 3 }),
+        // At least the feedback loop's 2-minute timeout (knowledge.test.ts)
+        VisibilityTimeout: 180,
       });
       template.hasResourceProperties('AWS::SQS::Queue', {
         QueueName: 'accelerator-feedback-dlq',
@@ -263,6 +265,7 @@ describe('AcceleratorFoundationStack', () => {
 
     it('creates no aoss VPC endpoint', () => {
       expect(JSON.stringify(template.findResources('AWS::EC2::VPCEndpoint'))).not.toContain('.aoss');
+      template.resourceCountIs('AWS::OpenSearchServerless::VpcEndpoint', 0);
     });
   });
 
@@ -289,8 +292,20 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
-    it('creates the aoss VPC endpoint the network policy depends on', () => {
-      expect(JSON.stringify(osTemplate.findResources('AWS::EC2::VPCEndpoint'))).toContain('.aoss');
+    // A Classic collection's data plane is reached through OpenSearch Serverless's
+    // own endpoint; an EC2 one for com.amazonaws.<region>.aoss is the control plane's
+    it('creates an OpenSearch Serverless VPC endpoint, and lets only it reach the collection', () => {
+      osTemplate.hasResourceProperties('AWS::OpenSearchServerless::VpcEndpoint', {
+        Name: 'accelerator-kb-vpce',
+        SubnetIds: Match.anyValue(),
+        SecurityGroupIds: Match.anyValue(),
+      });
+      expect(JSON.stringify(osTemplate.findResources('AWS::EC2::VPCEndpoint'))).not.toContain('.aoss');
+      const [endpointId] = Object.keys(osTemplate.findResources('AWS::OpenSearchServerless::VpcEndpoint'));
+      const network = Object.values(osTemplate.findResources('AWS::OpenSearchServerless::SecurityPolicy'))
+        .find((r: any) => r.Properties.Type === 'network') as any;
+      expect(JSON.stringify(network.Properties.Policy)).toContain('"AllowFromPublic\\":false');
+      expect(network.Properties.Policy['Fn::Sub'][1]).toEqual({ AossVpceId: { 'Fn::GetAtt': [endpointId, 'Id'] } });
     });
   });
 

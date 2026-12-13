@@ -24,6 +24,7 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 
 **Operating it**
 - [Alarms and metrics](guides/alarms-and-metrics.md): every alarm, the metric and dimensions it watches, the other alert emails and the dashboard
+- [Running on OpenSearch Serverless](guides/opensearch-serverless.md): what the `opensearch` store creates, switching to it and back, checking it works, and looking after a collection reachable only from inside the VPC
 - [Runbooks](runbooks/README.md): what to do when something goes wrong in operation, from model failover and exhausted budgets to ingestion failures, guardrail false positives, security incidents, failed deploys and stalled teardowns
 - [Managing users](runbooks/managing-users.md): adding, resetting and removing users, roles, and what an erasure request deletes
 

@@ -298,14 +298,6 @@ cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 cd src/infra && npx cdk diff --context env=${ENV}
 ```
 
-**Seed knowledge base manually:**
-```bash
-python src/scripts/seed_knowledge_base.py \
-  --source-dir ./my-docs \
-  --endpoint {opensearch-endpoint} \
-  --index my-use-case
-```
-
 **Ask a question through the API:** sign in as the test user first, as in the README's step 6, which sets `API` and `TOKEN`. Always go through the API: invoking the router Lambda directly with a made-up `requestContext` skips sign-in, group checks and WAF.
 ```bash
 curl -X POST "${API}/query?useCaseId=policy-assistant" \

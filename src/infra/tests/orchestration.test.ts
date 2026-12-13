@@ -637,6 +637,20 @@ describe('AcceleratorOrchestrationStack', () => {
       expect(invokable(template, Object.keys(roles)[0])).toEqual(['accelerator-inbound-rag']);
     });
 
+    // OpenSearch Serverless refuses a role its data access policies don't name,
+    // whatever IAM allows. The container searches through inbound-rag, so it has neither.
+    it('names exactly the Lambdas that use the vector store in a data access policy', () => {
+      const policies = Object.values(template.findResources('AWS::OpenSearchServerless::AccessPolicy')) as any[];
+      expect(policies.map(p => [p.Properties.Name, p.Properties.Type])).toEqual([['accelerator-data-orch', 'data']]);
+      const principals = JSON.stringify(policies[0].Properties.Policy);
+      const named = ['ingestion', 'documents', 'use-case-deletion', 'knowledge-index'];
+      for (const fn of named) expect(principals).toContain(roleOf(template, `accelerator-${fn}`));
+      const aossRoles = Object.values(template.findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.PolicyDocument).includes('aoss:APIAccessAll'))
+        .flatMap(p => p.Properties.Roles.map((r: { Ref: string }) => r.Ref)).sort();
+      expect(aossRoles).toEqual(named.map(fn => roleOf(template, `accelerator-${fn}`)).sort());
+    });
+
     it('agent-dispatcher needs no document search without managed agents', () => {
       const t = build({ managedAgentRuntime: false });
       expect(invokable(t, roleOf(t, 'accelerator-agent-dispatcher'))).not.toContain('accelerator-inbound-rag');

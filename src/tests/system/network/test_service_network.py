@@ -34,7 +34,11 @@ def _leftover(deployment, filters: list[dict]) -> list[dict]:
 
 
 def _expected_endpoints(config: dict) -> set[str]:
-    """The VPC endpoints Foundation creates for these settings."""
+    """The EC2 VPC endpoints Foundation creates for these settings.
+
+    OpenSearch Serverless's endpoint is its own kind, not one of these: see
+    test_opensearch_is_reached_only_through_its_own_endpoint.
+    """
     if config.get("serviceNetwork", "public") == "public":
         return set()
     services = {"s3", "dynamodb", "bedrock-runtime", "textract"}
@@ -42,8 +46,6 @@ def _expected_endpoints(config: dict) -> set[str]:
         services.add("comprehend")
     if config.get("networkMode", "regional-waf") != "regional-waf":
         services.add("execute-api")
-    if config.get("vectorStoreBackend") == "opensearch":
-        services.add("aoss")
     return services
 
 
@@ -65,6 +67,21 @@ def test_vpc_endpoints_match_the_settings(deployment):
     endpoints = deployment.session.client("ec2").describe_vpc_endpoints(VpcEndpointIds=ids)["VpcEndpoints"] if ids else []
     services = {e["ServiceName"].rsplit(".", 1)[-1] for e in endpoints}
     assert services == _expected_endpoints(deployment.config)
+
+
+def test_opensearch_is_reached_only_through_its_own_endpoint(deployment):
+    # An EC2 endpoint for com.amazonaws.<region>.aoss is the control plane's: the
+    # collection's network policy can't let requests in through it
+    if deployment.config.get("vectorStoreBackend") != "opensearch":
+        pytest.skip("no OpenSearch Serverless collection")
+    ids = _stack_resources(deployment, "Foundation", "AWS::OpenSearchServerless::VpcEndpoint")
+    assert len(ids) == 1, ids
+    aoss = deployment.session.client("opensearchserverless")
+    endpoint = aoss.batch_get_vpc_endpoint(ids=ids)["vpcEndpointDetails"][0]
+    assert endpoint["status"] == "ACTIVE" and endpoint["vpcId"] == deployment.config["vpcId"], endpoint
+    policy = aoss.get_security_policy(name=f"{deployment.names.prefix}-net-policy", type="network")
+    rules = policy["securityPolicyDetail"]["policy"]
+    assert [(r["AllowFromPublic"], r["SourceVPCEs"]) for r in rules] == [(False, ids)], rules
 
 
 def test_no_leftover_lambda_security_group(deployment):

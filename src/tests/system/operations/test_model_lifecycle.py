@@ -36,11 +36,18 @@ def test_every_model_in_use_can_be_found(report):
     assert not missing, f"Bedrock can't find these models, so every call to them fails: {missing}"
 
 
-def test_each_model_is_checked_in_the_deployments_region(deployment, report):
+def _region_called_in(configured_id: str, deployment_region: str) -> str:
+    """Where the deployment calls a model: the Region in its ARN (the rerank model, in rerankRegion), else its own."""
+    parts = configured_id.split(":")
+    return parts[3] if configured_id.startswith("arn:") and len(parts) > 3 and parts[3] else deployment_region
+
+
+def test_each_model_is_checked_in_the_region_its_called_in(deployment, report):
     region = deployment.config["region"]
     unchecked = [entry["configuredId"] for entry in report["checked"] if not entry["skipped"]
-                 and not any(c["region"] == region and c["status"] != "UNCHECKED" for c in entry["checks"])]
-    assert not unchecked, f"not checked in {region}: {unchecked}"
+                 and not any(c["region"] == _region_called_in(entry["configuredId"], region)
+                             and c["status"] != "UNCHECKED" for c in entry["checks"])]
+    assert not unchecked, f"not checked in the Region each is called in: {unchecked}"
 
 
 def test_reports_without_emailing(report):

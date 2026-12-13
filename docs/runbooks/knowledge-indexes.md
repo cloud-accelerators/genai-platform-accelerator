@@ -52,6 +52,8 @@ aws s3vectors list-vectors --vector-bucket-name ${VECTORS} --index-name ${INDEX}
 
 `source` is each document's S3 key, such as `documents/hr-faq/leave.pdf`, so it also names the folder the documents came from.
 
+An OpenSearch Serverless collection accepts requests only through its VPC endpoint, so you can't look inside one of its indexes from your machine. List the folder of the same name instead: `aws s3 ls s3://${BUCKET}/documents/${INDEX}/`.
+
 ### 2. Work out why it's there, and act
 
 | Where it came from | How to tell | What to do |
@@ -71,14 +73,15 @@ An orphaned index's passages stay searchable by any use case set to that name la
 aws s3vectors delete-index --vector-bucket-name ${VECTORS} --index-name ${INDEX}
 ```
 
-**OpenSearch Serverless** has no CLI command for this; sign the request with curl. Your role needs `aoss:APIAccessAll` on the collection and a data access policy that lets it delete indexes. The endpoint is the Foundation stack's collection endpoint, without `https://`:
+**OpenSearch Serverless** accepts requests only through its VPC endpoint, so the `<appName>-knowledge-index` Lambda deletes the index from inside the VPC. It refuses an index a registered use case uses:
 
 ```bash
-ENDPOINT=abc123.eu-west-1.aoss.amazonaws.com
-eval "$(aws configure export-credentials --format env)"
-curl -sS -X DELETE "https://${ENDPOINT}/${INDEX}" --aws-sigv4 "aws:amz:${AWS_REGION}:aoss" \
-  --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" -H "x-amz-security-token: ${AWS_SESSION_TOKEN}"
+aws lambda invoke --function-name ${APP}-knowledge-index --cli-binary-format raw-in-base64-out \
+  --payload "{\"deleteIndex\": {\"index\": \"${INDEX}\", \"backend\": \"opensearch\"}}" deleted.json
+jq . deleted.json
 ```
+
+`"deleted": false` means the index was already gone.
 
 The daily check's listing of OpenSearch Serverless indexes hasn't yet been tried on a real collection. If the check fails on an OpenSearch Serverless deployment, the `knowledge-index-errors` alarm fires; its log (below) says why.
 
@@ -90,7 +93,7 @@ aws lambda invoke --function-name ${APP}-knowledge-index \
 jq '.orphans' orphans.json
 ```
 
-An empty list means nothing is left. The alarm returns to OK after the next daily check.
+An empty list means nothing is left. The alarm returns to OK after the next daily check. `jq '.indexes' orphans.json` lists every index the check found in each store, which is the way to see an OpenSearch Serverless collection's indexes from outside the VPC.
 
 ---
 
@@ -99,7 +102,7 @@ An empty list means nothing is left. The alarm returns to OK after the next dail
 Changing the deployment's `vectorStoreBackend` or `embeddingModelId` leaves the use cases affected finding nothing until their documents are ingested again. After the deploy, run `src/scripts/reingest_knowledge.py`: [after the switch](../guides/choosing-a-vector-store.md#after-the-switch) for a store, [changing the embedding model](bedrock-model-access.md#changing-the-embedding-model) for a model. The script asks the Lambda which jobs are needed, lists them and, with `--queue`, starts each in the background:
 
 - **A store change** starts a move for each use case with no `vectorStoreBackend` of its own, from the old store to the new one under the same index name. An old store the switch removed, as one to or from OpenSearch Serverless does, is skipped (`oldIndex` is `store removed`).
-- **A model change** starts a rebuild for each index in S3 Vectors or OpenSearch Serverless, once however many use cases share it. A rebuild logs `reindex_start`, deletes the index, then logs `reindex_queued` with `useCaseIds`, `documentsQueued` and `reviewedAnswersQueued`.
+- **A model change** starts a rebuild for each index in S3 Vectors or OpenSearch Serverless, once however many use cases share it. A rebuild logs `reindex_start`, deletes the index (on OpenSearch Serverless it then waits 90 seconds, logging `opensearch_index_delete_settling`, because the collection finishes a delete in the background), then logs `reindex_queued` with `useCaseIds`, `documentsQueued` and `reviewedAnswersQueued`.
 
 Follow the documents as in [see how far it got](#2-see-how-far-it-got). Running the script again is safe: documents are indexed again in place of themselves, and reviewed answers are written over themselves. A rebuild run again deletes the index again, so its use cases find nothing until ingestion finishes once more.
 

@@ -139,9 +139,11 @@ describe('AcceleratorKnowledgeStack', () => {
       });
     });
 
-    it('creates accelerator-feedback-loop', () => {
+    it('creates accelerator-feedback-loop, with time to wait for OpenSearch Serverless to show its write', () => {
       knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-feedback-loop',
+        // Within the feedback queue's 3-minute visibility timeout (foundation.test.ts)
+        Timeout: 120,
       });
     });
 
@@ -168,11 +170,29 @@ describe('AcceleratorKnowledgeStack', () => {
       });
     });
 
+    // OpenSearch Serverless refuses a role its data access policies don't name,
+    // whatever IAM allows
+    it('names inbound-rag and feedback-loop in a data access policy on the collection\'s indexes', () => {
+      const policies = knowledgeTemplate.findResources('AWS::OpenSearchServerless::AccessPolicy');
+      expect(Object.keys(policies)).toHaveLength(1);
+      const policy = Object.values(policies)[0] as any;
+      expect(policy.Properties.Name).toBe('accelerator-data-know');
+      expect(policy.Properties.Type).toBe('data');
+      const text = JSON.stringify(policy.Properties.Policy);
+      expect(text).toContain('index/accelerator-kb/*');
+      expect(text).toContain('aoss:WriteDocument');
+      const roles = Object.keys(knowledgeTemplate.findResources('AWS::IAM::Role'))
+        .filter(id => /^(InboundRagFn|FeedbackLoopFn)/.test(id));
+      expect(roles).toHaveLength(2);
+      for (const role of roles) expect(text).toContain(role);
+    });
+
     it('grants no aoss permission and leaves OPENSEARCH_ENDPOINT empty without a collection', () => {
       const { knowledgeTemplate: noOs } = build(false);
       const json = JSON.stringify(noOs.toJSON());
       expect(json).not.toContain('aoss:APIAccessAll');
       expect(json).not.toContain('mock.aoss.amazonaws.com');
+      noOs.resourceCountIs('AWS::OpenSearchServerless::AccessPolicy', 0);
     });
 
     it('inbound-rag and feedback-loop can use the S3 Vectors bucket and its indexes', () => {

@@ -7,7 +7,9 @@ cases named with --use-case instead, it deletes:
 
   - their documents under documents/<useCaseId>/, with any Knowledge Base
     metadata files and saved corrections
-  - their S3 Vectors indexes, unless another use case uses the same index
+  - their S3 Vectors and OpenSearch Serverless indexes, unless another use case
+    uses the same index; OpenSearch ones through the knowledge-index Lambda, since
+    the collection only answers inside the VPC, once the registry records are gone
   - human reviews, after stopping the workflow of any still pending (so the
     review workflow failure alarm isn't set off), and their
     correction files in the feedback bucket
@@ -94,6 +96,7 @@ class SystemTestCleanUp:
         self.s3  = session.client("s3")
         self.s3vectors = session.client("s3vectors")
         self.bedrock_agent = session.client("bedrock-agent")
+        self.lambda_ = session.client("lambda")
         self.sfn = session.client("stepfunctions")
         self.agentcore = session.client("bedrock-agentcore")
         self.agentcore_control = session.client("bedrock-agentcore-control")
@@ -129,8 +132,8 @@ class SystemTestCleanUp:
                 keys += [o["Key"] for o in page.get("Contents", [])]
         return keys
 
-    def find_vector_indexes(self, records: list[dict]) -> list[str]:
-        """S3 Vectors indexes the use cases used that no other use case uses.
+    def index_candidates(self, records: list[dict]) -> list[str]:
+        """Index names the use cases used that no other use case uses.
 
         Index names come from the registry records, or the use case ID when the
         record has gone; the test use cases name their index after the use case.
@@ -140,14 +143,41 @@ class SystemTestCleanUp:
         others = scan_all(self.registry, FilterExpression=~Attr("useCaseId").is_in(self.use_cases),
                           ProjectionExpression="knowledgeIndexName")
         in_use = {r.get("knowledgeIndexName") for r in others}
+        return sorted(candidates - in_use - {self.names.knowledge_base_index})
+
+    def find_vector_indexes(self, records: list[dict]) -> list[str]:
+        """S3 Vectors indexes the use cases used that no other use case uses."""
         found = []
-        for name in sorted(candidates - in_use - {self.names.knowledge_base_index}):
+        for name in self.index_candidates(records):
             try:
                 self.s3vectors.get_index(vectorBucketName=self.vector_bucket, indexName=name)
                 found.append(name)
             except ClientError:
                 pass
         return found
+
+    def invoke_knowledge_index(self, event: dict) -> dict:
+        """Run a knowledge-index Lambda job and return its result; errors raise RuntimeError."""
+        response = self.lambda_.invoke(FunctionName=self.names.knowledge_index_function,
+                                       Payload=json.dumps(event).encode())
+        payload = json.loads(response["Payload"].read() or b"{}")
+        if response.get("FunctionError"):
+            raise RuntimeError(payload.get("errorMessage") or json.dumps(payload))
+        return payload
+
+    def find_opensearch_indexes(self, records: list[dict]) -> list[str]:
+        """OpenSearch Serverless indexes the use cases used that no other use case uses.
+
+        The collection only answers inside the VPC, so the knowledge-index
+        Lambda lists them; a deployment without a collection lists none.
+        """
+        try:
+            listed = self.invoke_knowledge_index({"checkOrphans": True, "notify": False})["indexes"]
+        except (ClientError, RuntimeError, KeyError) as exc:
+            print(f"  OpenSearch Serverless indexes not listed: {exc}")
+            return []
+        existing = set(listed.get("opensearch", []))
+        return [name for name in self.index_candidates(records) if name in existing]
 
     def find_knowledge_base(self) -> tuple[str, str] | None:
         """(Knowledge Base ID, data source ID) to sync, or None if there's none."""
@@ -305,6 +335,7 @@ class SystemTestCleanUp:
         registry    = self.find_registry_records()
         documents   = self.find_documents()
         indexes     = self.find_vector_indexes(registry)
+        os_indexes  = self.find_opensearch_indexes(registry)
         # Only a deleted document needs a sync to leave the Knowledge Base
         kb          = self.find_knowledge_base() if documents else None
         reviews     = self.find_reviews()
@@ -321,6 +352,7 @@ class SystemTestCleanUp:
         print(f"\nLeftovers for {', '.join(self.use_cases)}:")
         print(f"  documents:            {len(documents)}")
         print(f"  S3 Vectors indexes:   {', '.join(indexes) or 'none'}")
+        print(f"  OpenSearch indexes:   {', '.join(os_indexes) or 'none'}")
         print(f"  Knowledge Base sync:  {kb[0] if kb else 'not needed'}")
         print(f"  human reviews:        {len(reviews)} ({len(pending)} pending, whose workflows will be stopped)")
         print(f"  correction files:     {len(corrections)}")
@@ -378,6 +410,12 @@ class SystemTestCleanUp:
                 batch.delete_item(Key={"cacheKey": key})
         for record in registry:
             self.registry.delete_item(Key={"useCaseId": record["useCaseId"]})
+        # Only now: the Lambda refuses to delete an index a registered use case uses
+        for name in os_indexes:
+            try:
+                self.invoke_knowledge_index({"deleteIndex": {"index": name, "backend": "opensearch"}})
+            except (ClientError, RuntimeError) as exc:
+                print(f"  OpenSearch index {name} not deleted: {exc}")
         if kb:
             self.sync_knowledge_base(*kb)
 

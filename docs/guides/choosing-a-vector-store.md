@@ -163,7 +163,11 @@ From then on, ingestion syncs it whenever a document is uploaded or deleted. The
 }
 ```
 
-Set both **before the first deploy**. The Foundation stack creates the collection and its VPC endpoint; synth refuses `opensearch` with `serviceNetwork: "public"` ([Choosing a network setup](choosing-a-network.md)). The collection bills at least 2 OCUs, about $350/month, even when idle, so choose it for the query volume or index size it handles, not for a dev deployment.
+Set both **before the first deploy**. The Foundation stack creates the collection and its VPC endpoint, and the collection accepts requests only through that endpoint. The Knowledge and Orchestration stacks each add a data access policy (`<appName>-data-know`, `<appName>-data-orch`) that names the roles of their Lambdas that use it. Synth refuses `opensearch` with `serviceNetwork: "public"` ([Choosing a network setup](choosing-a-network.md)). The collection bills at least 2 OCUs, about $350/month, even when idle, so choose it for the query volume or index size it handles, not for a dev deployment.
+
+Once it's deployed, [Running on OpenSearch Serverless](opensearch-serverless.md) covers checking it works, looking after it, and switching to it or back on a running deployment.
+
+One difference from S3 Vectors: the collection shows a new passage in searches only after it next refreshes its index, usually a few seconds after it's written. Ingestion waits up to a minute for that, so a document is usually searchable once its ingestion is `COMPLETE`. The first passages in a newly created index can take a couple of minutes, longer than the wait, so after creating or rebuilding an index, give questions a few minutes ([details](opensearch-serverless.md#when-something-goes-wrong)).
 
 ---
 
@@ -217,7 +221,7 @@ If you deploy the example stacks, add `${STACK}UseCases-${ENV}` to the first com
 
 **To or from OpenSearch Serverless.** This is disruptive, so the simplest route is a new deployment. On an existing one:
 
-- **Cross-stack references block a plain redeploy.** The Knowledge, Orchestration and UseCases stacks import the vector bucket or collection ARN from Foundation, and CloudFormation won't remove an export that's still in use. Destroy those stacks first (`cdk destroy`), then deploy everything again from Foundation.
+- **Cross-stack references can block a plain redeploy.** With `enableBedrockKnowledgeBase`, the S3 Vectors bucket stays either way, and [Running on OpenSearch Serverless](opensearch-serverless.md#switching-a-running-deployment-to-it) has the deploy order in both directions. Without it, the Knowledge, Orchestration and UseCases stacks import the vector bucket or collection ARN from Foundation, and CloudFormation won't remove an export that's still in use. Destroy those stacks first (`cdk destroy`), then deploy everything again from Foundation.
 - **The old store isn't cleaned up for you.** CloudFormation can only delete the S3 Vectors bucket once it's empty, and the platform's own indexes are created at runtime, not by CloudFormation. Delete them (`aws s3vectors list-indexes`, `delete-index`) before switching away from `s3vectors`.
 - **Everything has to be ingested again,** with the script below.
 

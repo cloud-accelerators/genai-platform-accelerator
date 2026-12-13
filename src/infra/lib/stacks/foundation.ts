@@ -21,6 +21,7 @@ import { MEMORY_EXPIRY_DAYS, PREFERENCES, USE_CASE_KEY, memoryNamespace } from "
 import { cdkHelperLogGroup } from "../log-groups";
 import { hasPromptRouters, modelArn, PromptRouters } from "../prompt-routers";
 import { acknowledge } from "../nag";
+import { openSearchCollectionName } from "../opensearch-access";
 
 /**
  * Deletes replaced and deleted files' old versions after 90 days, then the
@@ -200,16 +201,24 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     let openSearchCollectionArn: string | undefined;
     let openSearchCollectionEndpoint: string | undefined;
     if (props.config.vectorStoreBackend === "opensearch") {
-      // Interface endpoint for OpenSearch Serverless — required by the
-      // network policy below (AllowFromPublic: false + SourceVPCEs).
+      // The collection's data plane is reached only through this endpoint (the
+      // network policy below). It's OpenSearch Serverless's own kind: an EC2
+      // endpoint for com.amazonaws.<region>.aoss is the control plane's, and
+      // the collection refuses requests through it.
       if (!network) throw new Error("vectorStoreBackend opensearch needs serviceNetwork vpc");
-      const aossEndpoint = network.interfaceEndpoint("AossVpcEndpoint", "aoss");
+      const collection = openSearchCollectionName(names);
+      const aossEndpoint = new opensearch.CfnVpcEndpoint(this, "AossVpcEndpoint", {
+        name: names.name("kb-vpce"),
+        vpcId: network.vpc.vpcId,
+        subnetIds: network.vpc.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }).subnetIds,
+        securityGroupIds: [network.lambdaSg.securityGroupId],
+      });
 
       const encPolicy = new opensearch.CfnSecurityPolicy(this, "OsEncryptionPolicy", {
         name: names.name("enc-policy"),
         type: "encryption",
         policy: JSON.stringify({
-          Rules: [{ ResourceType: "collection", Resource: [`collection/${names.name("kb")}`] }],
+          Rules: [{ ResourceType: "collection", Resource: [`collection/${collection}`] }],
           AWSOwnedKey: true,
         }),
       });
@@ -220,22 +229,22 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         name: names.name("net-policy"),
         type: "network",
         policy: cdk.Fn.sub(
-          `[{"Rules":[{"ResourceType":"collection","Resource":["collection/${names.name("kb")}"]},{"ResourceType":"dashboard","Resource":["collection/${names.name("kb")}"]}],"AllowFromPublic":false,"SourceVPCEs":["\${AossVpceId}"]}]`,
-          { AossVpceId: aossEndpoint.vpcEndpointId }
+          `[{"Rules":[{"ResourceType":"collection","Resource":["collection/${collection}"]},{"ResourceType":"dashboard","Resource":["collection/${collection}"]}],"AllowFromPublic":false,"SourceVPCEs":["\${AossVpceId}"]}]`,
+          { AossVpceId: aossEndpoint.attrId }
         ),
       });
 
-      const collection = new opensearch.CfnCollection(this, "KnowledgeCollection", {
-        name: names.name("kb"),
+      const knowledgeCollection = new opensearch.CfnCollection(this, "KnowledgeCollection", {
+        name: collection,
         type: "VECTORSEARCH",
         description: "GenAI Accelerator knowledge base vector index",
       });
-      collection.addResourceDependency(encPolicy);
-      collection.addResourceDependency(netPolicy);
+      knowledgeCollection.addResourceDependency(encPolicy);
+      knowledgeCollection.addResourceDependency(netPolicy);
 
-      openSearchCollectionArn      = collection.attrArn;
-      openSearchCollectionEndpoint = collection.attrCollectionEndpoint;
-      new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: collection.attrCollectionEndpoint, exportName: names.name("opensearch-endpoint") });
+      openSearchCollectionArn      = knowledgeCollection.attrArn;
+      openSearchCollectionEndpoint = knowledgeCollection.attrCollectionEndpoint;
+      new cdk.CfnOutput(this, "OpenSearchEndpoint", { value: knowledgeCollection.attrCollectionEndpoint, exportName: names.name("opensearch-endpoint") });
     }
 
     // ── AgentCore Memory: long-term memory of each user ──────────────────────
@@ -380,8 +389,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     });
     const feedbackQueue = new sqs.Queue(this, "FeedbackQueue", {
       queueName: names.name("feedback-queue"),
-      // Must exceed the feedback-loop Lambda timeout (30 s).
-      visibilityTimeout: cdk.Duration.seconds(60),
+      // At least the feedback loop's 2-minute timeout, or a message is handed out twice
+      visibilityTimeout: cdk.Duration.minutes(3),
       deadLetterQueue: { queue: feedbackDlq, maxReceiveCount: 3 },
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
@@ -750,7 +759,6 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       vpc,
       lambdaSg,
       agentcoreSg,
-      interfaceEndpoint,
       executeApiVpcEndpointId: executeApiEndpoint?.vpcEndpointId,
     };
   }

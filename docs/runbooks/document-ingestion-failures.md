@@ -75,7 +75,7 @@ Common errors and what they mean:
 
 | Error | Cause | Fix |
 |---|---|---|
-| `AccessDeniedException` | The ingestion Lambda's role is missing a permission for the backend | Each Lambda has its own role. Check the `<appName>-ingestion` role has `s3vectors:*` on the vector bucket, `aoss:APIAccessAll` on the collection, or `bedrock:StartIngestionJob` on the Knowledge Base, as the backend needs; redeploy Orchestration if not |
+| `AccessDeniedException` | The ingestion Lambda's role is missing a permission for the backend | Each Lambda has its own role. Check the `<appName>-ingestion` role has `s3vectors:*` on the vector bucket, `aoss:APIAccessAll` on the collection (and is named in the `<appName>-data-orch` data access policy), or `bedrock:StartIngestionJob` on the Knowledge Base, as the backend needs; redeploy Orchestration if not |
 | `EmbeddingError` | Titan embedding model unavailable | Check model access; see [bedrock-model-access.md](bedrock-model-access.md) |
 | `InvalidJobIdException` from `GetDocumentTextDetection` | Textract didn't recognise the job it had just started, even after up to a minute of retries (`textract_job_not_recognised_yet` in the logs), or it stopped recognising the job later | Nothing to do at first: SQS retries the document, and Textract normally returns the same job. If it goes to the dead-letter queue, upload the file again |
 | `Knowledge Base sync <jobId> FAILED: <reasons>` | Bedrock's sync of the data source failed | See [Bedrock Knowledge Base use cases](#bedrock-knowledge-base-use-cases) |

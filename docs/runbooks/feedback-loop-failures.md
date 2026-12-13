@@ -87,8 +87,8 @@ The Lambda read and embedded the correction but failed to write it to the vector
 
 | Backend | Error | Cause | Fix |
 |---|---|---|---|
-| OpenSearch Serverless | `ConnectionError` / `TransportError` | Collection unreachable | Check VPC security groups allow Lambda → AOSS endpoint |
-| OpenSearch Serverless | `AuthorizationException` | Lambda role missing from the data access policy | Add the Lambda role ARN to the AOSS data access policy for the affected index |
+| OpenSearch Serverless | `URLError` or a timeout | Collection unreachable | The collection accepts requests only through the `<appName>-kb-vpce` endpoint, which its `<appName>-net-policy` network policy names. Check the Lambda runs in the VPC's private subnets and the endpoint's security group accepts HTTPS from it |
+| OpenSearch Serverless | `HTTP Error 403` | The Lambda's role isn't in the `<appName>-data-know` data access policy, or lacks `aoss:APIAccessAll` | Redeploy the Knowledge stack, which names `inbound-rag` and `feedback-loop` in that policy |
 | S3 Vectors | `AccessDeniedException` | Lambda role missing the `S3Vectors` statement | Redeploy the Knowledge stack; the statement is added when `vectorStoreBackend` is `s3vectors` |
 | S3 Vectors | `ValidationException` on dimension | The index was created with a different embedding model | Recreate the index, or set `embeddingModelId` back to the model that created it |
 
@@ -219,12 +219,17 @@ aws s3vectors get-vectors \
   --return-metadata
 ```
 
-**OpenSearch Serverless:**
+**OpenSearch Serverless** accepts requests only through its VPC endpoint, so check the feedback loop's log for the review instead:
 
 ```bash
-awscurl --service aoss -XGET \
-  "https://{opensearch-endpoint}/hr-policies/_doc/correction-${REVIEW_ID}"
+aws logs filter-log-events \
+  --log-group-name /aws/lambda/${APP}-feedback-loop \
+  --filter-pattern "\"${REVIEW_ID}\"" \
+  --start-time $(( ($(date +%s) - 86400) * 1000 )) \
+  | jq -r '.events[].message | fromjson | .message'
 ```
+
+`correction_indexed` means it was written; `correction_index_error` means it wasn't (see [vector store write failure](#vector-store-write-failure)).
 
 ---
 

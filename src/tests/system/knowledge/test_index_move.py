@@ -12,12 +12,15 @@ rebuild for the index both now share, and that rebuild is run: the index is
 deleted, created again by the document's re-ingestion, and still answers.
 Afterwards both use cases, their document and index are deleted, unless --keep.
 
-S3 Vectors only: the index checks read the deployment's vector bucket.
+Runs on S3 Vectors and OpenSearch Serverless, whichever the deployment uses.
+The index checks read what the orphan check lists, as an OpenSearch Serverless
+collection can't be listed from outside the VPC.
 """
 
 import hashlib
 import json
 import time
+import uuid
 
 import pytest
 from clean_up_system_test import SystemTestCleanUp
@@ -29,14 +32,17 @@ FACT = "Harbourline Logistics staff lockers are emptied every Friday at 18:30."
 
 
 @pytest.fixture(scope="module")
-def s3vectors(deployment):
-    if deployment.config.get("vectorStoreBackend", "s3vectors") != "s3vectors":
-        pytest.skip("the index checks read the S3 Vectors bucket")
-    return deployment.session.client("s3vectors")
+def backend(deployment) -> str:
+    """The deployment's vector store, which the test's use cases follow."""
+    backend = deployment.config.get("vectorStoreBackend", "s3vectors")
+    if backend not in ("s3vectors", "opensearch"):
+        pytest.skip("a Knowledge Base has no index of its own per use case")
+    return backend
 
 
-def _indexes(deployment, s3vectors) -> set[str]:
-    return {i["indexName"] for i in s3vectors.list_indexes(vectorBucketName=deployment.names.vector_bucket)["indexes"]}
+def _indexes(deployment, backend: str) -> set[str]:
+    """The indexes in the deployment's store, as the orphan check lists them."""
+    return set(_knowledge_index(deployment, {"checkOrphans": True, "notify": False})["indexes"].get(backend, []))
 
 
 def _register(api, use_case_id: str, index: str) -> None:
@@ -54,18 +60,18 @@ def _wait_for_index(deployment, index: str, timeout: int = 300, after: str = "")
     """Wait for the document to be ingested into the index, later than `after`; its ingestion record."""
     table = deployment.session.resource("dynamodb").Table(deployment.names.table("ingestion"))
     doc_id = hashlib.sha256(f"{deployment.outputs['KnowledgeBucketName']}/{KEY}".encode()).hexdigest()[:24]
-    deadline, record = time.monotonic() + timeout, {}
-    while time.monotonic() < deadline:
+    deadline = time.monotonic() + timeout
+    while True:
+        # Read at least once, so timeout=0 gives the record as it is now
         record = table.get_item(Key={"documentId": doc_id}).get("Item") or {}
         if (record.get("indexName") == index and record.get("status") == "COMPLETE"
-                and record.get("ingestedAt", "") > after):
+                and record.get("ingestedAt", "") > after) or time.monotonic() >= deadline:
             return record
         time.sleep(5)
-    return record
 
 
 @pytest.fixture(scope="module")
-def start(request, deployment, api, s3vectors, upload_and_ingest, tmp_path_factory, test_user_id):
+def start(request, deployment, api, backend, upload_and_ingest, tmp_path_factory, test_user_id):
     """The mover on its current index, with its document ingested there; yields that index.
 
     Afterwards deletes both use cases and what they left (document, index,
@@ -94,27 +100,29 @@ def test_a_use_case_sharing_an_index_is_named(api, start):
     assert reader.get("indexSharedWith") == [MOVER], reader
 
 
-def test_changing_the_index_moves_the_documents(deployment, api, s3vectors, start):
+def test_changing_the_index_moves_the_documents(deployment, api, backend, start):
     old, new = start, INDEXES[1] if start == INDEXES[0] else INDEXES[0]
     status, result = api.call("PUT", f"/registry/{MOVER}", {"knowledgeIndexName": new})
     assert status == 200 and result.get("indexMove", {}).get("toIndex") == new, result
 
     record = _wait_for_index(deployment, new)
     assert record.get("indexName") == new and record.get("status") == "COMPLETE", record
+    passages = _wait_until_searchable(deployment, new)
+    assert any("18:30" in t for t in passages), passages
     answer = api.ask(MOVER, "When are the staff lockers emptied?")
     assert answer["httpStatus"] == 200 and "18:30" in answer["answer"], answer
     # The reader still uses the old index, so it's kept
-    assert {old, new} <= _indexes(deployment, s3vectors)
+    assert {old, new} <= _indexes(deployment, backend)
 
     # Once the reader moves away too, no use case uses the old index, and it's deleted
     _register(api, READER, new)
     deadline = time.monotonic() + 120
-    while old in _indexes(deployment, s3vectors) and time.monotonic() < deadline:
+    while old in _indexes(deployment, backend) and time.monotonic() < deadline:
         time.sleep(5)
-    assert old not in _indexes(deployment, s3vectors), f"{old} was left behind"
+    assert old not in _indexes(deployment, backend), f"{old} was left behind"
 
 
-def test_the_orphan_check_reports_neither_index(deployment, api, s3vectors, start):
+def test_the_orphan_check_reports_neither_index(deployment, api, backend, start):
     response = deployment.session.client("lambda").invoke(
         FunctionName=deployment.names.knowledge_index_function,
         Payload=json.dumps({"checkOrphans": True, "notify": False}))
@@ -133,6 +141,27 @@ def _knowledge_index(deployment, event: dict) -> dict:
     return result
 
 
+def _wait_until_searchable(deployment, index: str, timeout: int = 240) -> list[str]:
+    """Search the index for the document's fact until it's found; the passages last found.
+
+    A COMPLETE ingestion record means the passage is stored. On OpenSearch
+    Serverless a new index's first passages can take a couple of minutes more
+    to show in searches, so this searches (no model call) before the test asks.
+    """
+    lam = deployment.session.client("lambda")
+    deadline, texts = time.monotonic() + timeout, []
+    while True:
+        response = lam.invoke(FunctionName=f"{deployment.names.prefix}-inbound-rag", Payload=json.dumps({
+            "query": "When are the staff lockers emptied?", "topK": 3, "indexName": index,
+            "requestId": str(uuid.uuid4()), "useCaseId": MOVER}))
+        result = json.loads(response["Payload"].read())
+        assert "FunctionError" not in response and not result.get("error"), result
+        texts = [c.get("text", "") for c in result.get("chunks", [])]
+        if any("18:30" in t for t in texts) or time.monotonic() >= deadline:
+            return texts
+        time.sleep(10)
+
+
 def _shared_index(api) -> str:
     status, mover = api.call("GET", f"/registry/{MOVER}")
     assert status == 200, mover
@@ -147,15 +176,17 @@ def test_an_embedding_model_change_plans_one_rebuild_of_a_shared_index(deploymen
     assert rebuilds[0]["useCaseIds"] == sorted([MOVER, READER]) and rebuilds[0]["documents"] == 1, rebuilds
 
 
-def test_rebuilding_an_index_ingests_its_documents_again(deployment, api, s3vectors, start):
+def test_rebuilding_an_index_ingests_its_documents_again(deployment, api, backend, start):
     index = _shared_index(api)
     before = _wait_for_index(deployment, index, timeout=0).get("ingestedAt", "")
     # As reingest_knowledge.py does, in the background
     deployment.session.client("lambda").invoke(
         FunctionName=deployment.names.knowledge_index_function, InvocationType="Event",
-        Payload=json.dumps({"reindex": {"index": index, "backend": "s3vectors"}}))
+        Payload=json.dumps({"reindex": {"index": index, "backend": backend}}))
     record = _wait_for_index(deployment, index, after=before)
     assert record.get("ingestedAt", "") > before and record.get("status") == "COMPLETE", record
-    assert index in _indexes(deployment, s3vectors)
+    assert index in _indexes(deployment, backend)
+    passages = _wait_until_searchable(deployment, index)
+    assert any("18:30" in t for t in passages), passages
     answer = api.ask(MOVER, "When are the staff lockers emptied?")
     assert answer["httpStatus"] == 200 and "18:30" in answer["answer"], answer
