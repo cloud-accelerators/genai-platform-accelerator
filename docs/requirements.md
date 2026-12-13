@@ -1046,8 +1046,10 @@ This document sets what's needed and how important it is, not the order the work
 - [x] Inference stays in EU Regions ([ADR-017])
 - [ ] The single-Region constraint is documented
 - [ ] S3 Object Lock in compliance mode on the knowledge bucket and on the bucket FR-64 exports audit records to
+- [ ] **(Low)** A rerank call never leaves the deployment's geography (US, Canada, the EU with the UK, Japan, Australia or the rest of Asia Pacific): synth stops when `rerankRegion` is in another geography
+- [ ] **(Low)** Synth stops when a deployment asks for reranking its geography can't provide: no Region in it offers a rerank model, an allowed rerank model isn't offered in `rerankRegion`, or the deployment's own Region offers none and `rerankRegion` isn't set, in which case the message names a Region in its geography that does. A Region the platform doesn't know also stops synth
 
-**Why:** EU and regulated deployments must show where data is processed and that records can't be altered.
+**Why:** EU and regulated deployments must show where data is processed and that records can't be altered. Reranking is the one call a deployment can send to a Region it names, because only a few Regions offer rerank models, so a mistaken `rerankRegion` could send questions and passages to another jurisdiction. A deployment that must keep data in one country, such as the UK only, sets no rerank model.
 
 ### FR-58 Customer-managed KMS keys
 
@@ -2277,7 +2279,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 **Acceptance criteria:**
 
 - [x] Inference stays in EU Regions by default ([ADR-017])
-- [x] Data stays in the deployment's Region
+- [x] Stored data stays in the deployment's Region; only model calls leave it: inference through cross-Region inference profiles, and reranking when `rerankRegion` names another Region
 - [ ] Object Lock and residency documentation (FR-57)
 
 **Why:** EU and regulated deployments must show where data is processed.
