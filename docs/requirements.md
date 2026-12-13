@@ -397,6 +397,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] Synth refuses any other embedding model
 - [x] Every stored vector and cached answer records its embedding model, and searches compare only the current model's
 - [x] The Bedrock Knowledge Bases backend passes the system tests on a deployment, with the Knowledge Base the platform creates and with one of the deployer's own
+- [x] The OpenSearch Serverless backend passes the system tests on a deployment
 - [x] After the deployment's backend or embedding model changes, one script ingests the documents and reviewed answers of every use case affected again
 
 **Why:** Needs differ: S3 Vectors is pay-per-use for small deployments, OpenSearch Serverless suits large indexes, and a Knowledge Base gives AWS-managed parsing and sync ([ADR-007], [ADR-019]). Either change leaves the new index empty until every document is ingested again, which by hand would mean re-uploading each one.
