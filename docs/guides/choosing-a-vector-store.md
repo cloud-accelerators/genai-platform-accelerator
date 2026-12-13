@@ -167,7 +167,7 @@ Set both **before the first deploy**. The Foundation stack creates the collectio
 
 Once it's deployed, [Running on OpenSearch Serverless](opensearch-serverless.md) covers checking it works, looking after it, and switching to it or back on a running deployment.
 
-One difference from S3 Vectors: the collection shows a new passage in searches only after it next refreshes its index, a few seconds after it's written. Ingestion waits for that, so a document is searchable once its ingestion is `COMPLETE`, which takes a few seconds longer than on S3 Vectors.
+One difference from S3 Vectors: the collection shows a new passage in searches only after it next refreshes its index, usually a few seconds after it's written. Ingestion waits up to a minute for that, so a document is usually searchable once its ingestion is `COMPLETE`. The first passages in a newly created index can take a couple of minutes, longer than the wait, so after creating or rebuilding an index, give questions a few minutes ([details](opensearch-serverless.md#when-something-goes-wrong)).
 
 ---
 

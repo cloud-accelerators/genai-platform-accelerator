@@ -212,7 +212,9 @@ access runbook, Changing the embedding model).
 - On OpenSearch Serverless, ingesting a document takes a few seconds longer:
   it waits until searches see the passages (above). A wait that runs out, logged
   as `opensearch_not_yet_searchable`, leaves a short window in which a question
-  misses the document or a delete misses its passages.
+  misses the document or a delete misses its passages. On dev the wait ran out
+  most often for the first passages in a newly created index, which took a
+  couple of minutes to show.
 
 ---
 

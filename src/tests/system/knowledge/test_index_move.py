@@ -20,6 +20,7 @@ collection can't be listed from outside the VPC.
 import hashlib
 import json
 import time
+import uuid
 
 import pytest
 from clean_up_system_test import SystemTestCleanUp
@@ -106,6 +107,8 @@ def test_changing_the_index_moves_the_documents(deployment, api, backend, start)
 
     record = _wait_for_index(deployment, new)
     assert record.get("indexName") == new and record.get("status") == "COMPLETE", record
+    passages = _wait_until_searchable(deployment, new)
+    assert any("18:30" in t for t in passages), passages
     answer = api.ask(MOVER, "When are the staff lockers emptied?")
     assert answer["httpStatus"] == 200 and "18:30" in answer["answer"], answer
     # The reader still uses the old index, so it's kept
@@ -138,6 +141,27 @@ def _knowledge_index(deployment, event: dict) -> dict:
     return result
 
 
+def _wait_until_searchable(deployment, index: str, timeout: int = 240) -> list[str]:
+    """Search the index for the document's fact until it's found; the passages last found.
+
+    A COMPLETE ingestion record means the passage is stored. On OpenSearch
+    Serverless a new index's first passages can take a couple of minutes more
+    to show in searches, so this searches (no model call) before the test asks.
+    """
+    lam = deployment.session.client("lambda")
+    deadline, texts = time.monotonic() + timeout, []
+    while True:
+        response = lam.invoke(FunctionName=f"{deployment.names.prefix}-inbound-rag", Payload=json.dumps({
+            "query": "When are the staff lockers emptied?", "topK": 3, "indexName": index,
+            "requestId": str(uuid.uuid4()), "useCaseId": MOVER}))
+        result = json.loads(response["Payload"].read())
+        assert "FunctionError" not in response and not result.get("error"), result
+        texts = [c.get("text", "") for c in result.get("chunks", [])]
+        if any("18:30" in t for t in texts) or time.monotonic() >= deadline:
+            return texts
+        time.sleep(10)
+
+
 def _shared_index(api) -> str:
     status, mover = api.call("GET", f"/registry/{MOVER}")
     assert status == 200, mover
@@ -162,5 +186,7 @@ def test_rebuilding_an_index_ingests_its_documents_again(deployment, api, backen
     record = _wait_for_index(deployment, index, after=before)
     assert record.get("ingestedAt", "") > before and record.get("status") == "COMPLETE", record
     assert index in _indexes(deployment, backend)
+    passages = _wait_until_searchable(deployment, index)
+    assert any("18:30" in t for t in passages), passages
     answer = api.ask(MOVER, "When are the staff lockers emptied?")
     assert answer["httpStatus"] == 200 and "18:30" in answer["answer"], answer
