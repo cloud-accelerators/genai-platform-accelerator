@@ -59,14 +59,14 @@ def _wait_for_index(deployment, index: str, timeout: int = 300, after: str = "")
     """Wait for the document to be ingested into the index, later than `after`; its ingestion record."""
     table = deployment.session.resource("dynamodb").Table(deployment.names.table("ingestion"))
     doc_id = hashlib.sha256(f"{deployment.outputs['KnowledgeBucketName']}/{KEY}".encode()).hexdigest()[:24]
-    deadline, record = time.monotonic() + timeout, {}
-    while time.monotonic() < deadline:
+    deadline = time.monotonic() + timeout
+    while True:
+        # Read at least once, so timeout=0 gives the record as it is now
         record = table.get_item(Key={"documentId": doc_id}).get("Item") or {}
         if (record.get("indexName") == index and record.get("status") == "COMPLETE"
-                and record.get("ingestedAt", "") > after):
+                and record.get("ingestedAt", "") > after) or time.monotonic() >= deadline:
             return record
         time.sleep(5)
-    return record
 
 
 @pytest.fixture(scope="module")
