@@ -80,7 +80,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;8](#fr-8-websocket-push) | WebSocket push | runtimes | Medium | Done |
 | [FR&#8209;9](#fr-9-document-ingestion) | Document ingestion | knowledge | Critical | Partial |
 | [FR&#8209;10](#fr-10-stale-chunk-clean-up) | Stale chunk clean-up | knowledge | High | Done |
-| [FR&#8209;11](#fr-11-pluggable-vector-stores) | Pluggable vector stores | knowledge | Critical | Partial |
+| [FR&#8209;11](#fr-11-pluggable-vector-stores) | Pluggable vector stores | knowledge | Critical | Done |
 | [FR&#8209;12](#fr-12-per-use-case-backend) | Per-use-case backend | knowledge | Medium | Done |
 | [FR&#8209;13](#fr-13-semantic-cache) | Semantic cache | runtimes | High | Done |
 | [FR&#8209;14](#fr-14-conversation-memory) | Conversation memory | runtimes | High | Done |
@@ -386,7 +386,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-11 Pluggable vector stores
 
-**Priority:** Critical · **Status:** Partial · **Area:** knowledge
+**Priority:** Critical · **Status:** Done · **Area:** knowledge
 
 **Description:** Must store and search documents in S3 Vectors, OpenSearch Serverless or a Bedrock Knowledge Base, chosen by configuration.
 
@@ -397,9 +397,9 @@ This document sets what's needed and how important it is, not the order the work
 - [x] Synth refuses any other embedding model
 - [x] Every stored vector and cached answer records its embedding model, and searches compare only the current model's
 - [x] The Bedrock Knowledge Bases backend passes the system tests on a deployment, with the Knowledge Base the platform creates and with one of the deployer's own
-- [ ] After the deployment's backend or embedding model changes, one script ingests the documents and reviewed answers of every use case affected again
+- [x] After the deployment's backend or embedding model changes, one script ingests the documents and reviewed answers of every use case affected again
 
-**Why:** Needs differ: S3 Vectors is pay-per-use for small deployments, OpenSearch Serverless suits large indexes, and a Knowledge Base gives AWS-managed parsing and sync ([ADR-007], [ADR-019]). Either change leaves the new index empty until every document is ingested again, which by hand means re-uploading each one.
+**Why:** Needs differ: S3 Vectors is pay-per-use for small deployments, OpenSearch Serverless suits large indexes, and a Knowledge Base gives AWS-managed parsing and sync ([ADR-007], [ADR-019]). Either change leaves the new index empty until every document is ingested again, which by hand would mean re-uploading each one.
 
 ### FR-12 Per-use-case backend
 

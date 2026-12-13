@@ -408,6 +408,7 @@ genai-platform-accelerator/
     │   ├── get_test_token.py        ← Signs in a test user (SRP + MFA) and prints an API token
     │   ├── hooks/pre-push           ← The verification gate, run before every push (see CONTRIBUTING)
     │   ├── pr_spec_check.py         ← Fails a PR that closes requirement work without changing the spec (run by CI)
+    │   ├── reingest_knowledge.py    ← Ingests every affected use case's documents again after a backend or embedding model change
     │   ├── requirements.py          ← Lists requirements by status, area or priority, writes the spec's summary, and checks it (part of the gate)
     │   ├── seed_knowledge_base.py   ← Manual KB seeding CLI
     │   ├── teardown_environment.py  ← Deletes a deployment completely, including resources kept on delete

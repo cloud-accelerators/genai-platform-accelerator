@@ -1278,8 +1278,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     }));
 
     // ── Lambda: Knowledge Index (moves a use case's documents; finds orphaned indexes) ─
-    // Started by the registry when a use case's index or backend changes, and daily
-    // to report indexes no use case uses. The alert topic is Observability's,
+    // Started by the registry when a use case's index or backend changes, by
+    // src/scripts/reingest_knowledge.py after the deployment's backend or embedding
+    // model changes, and daily to report indexes no use case uses. The alert topic is Observability's,
     // named rather than referenced, since Observability deploys after this stack.
     const alertTopicArn = `arn:${partitionOf(this)}:sns:${this.region}:${this.account}:${names.name("alerts")}`;
     const knowledgeIndexFn = new AcceleratorFunction(this, "KnowledgeIndexFn", {
@@ -1295,7 +1296,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         FEEDBACK_QUEUE_URL:  fo.feedbackQueue.queueUrl,
         ALERT_TOPIC_ARN:     alertTopicArn,
       },
-      description: "Moves a use case's documents when its index changes; reports indexes no use case uses",
+      description: "Moves or re-ingests use cases' documents when their index, store or embedding model changes; " +
+        "reports indexes no use case uses",
     });
     fo.useCaseRegistryTable.grantReadData(knowledgeIndexFn);
     fo.ingestionTable.grantReadData(knowledgeIndexFn);

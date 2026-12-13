@@ -552,7 +552,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
       evaluationPeriods: 1,
       alarmName: names.name("knowledge-index-errors"),
-      alarmDescription: "Moving a use case's documents to its new index, or the daily orphaned index check, failed. " +
+      alarmDescription: "Moving a use case's documents to its new index, rebuilding an index after an embedding " +
+        "model change, or the daily orphaned index check, failed. " +
         `See the ${names.name("knowledge-index")} Lambda's log group`,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });

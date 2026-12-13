@@ -104,6 +104,11 @@ class ResourceNames:
         return f"{self.prefix}-bedrock-kb"
 
     @property
+    def knowledge_index_function(self) -> str:
+        """The Lambda that moves and re-ingests use cases' documents, which the Orchestration stack creates."""
+        return f"{self.prefix}-knowledge-index"
+
+    @property
     def state_machines(self) -> list[str]:
         """The Step Functions state machines the Orchestration stack creates."""
         return [f"{self.prefix}-hitl-workflow", f"{self.prefix}-agent-execution"]

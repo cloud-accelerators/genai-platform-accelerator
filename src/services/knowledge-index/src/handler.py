@@ -1,7 +1,7 @@
 """
-Knowledge Index Lambda — moves a use case's documents when its index changes, and finds orphaned indexes.
+Knowledge Index Lambda — moves and re-ingests use cases' documents when their index changes, and finds orphaned indexes.
 
-Two jobs, neither behind an API route:
+Four jobs, none behind an API route:
 
 {"move": {"useCaseId", "fromIndex", "fromBackend", "toIndex", "toBackend"}}
     Invoked asynchronously by the registry after a use case's knowledgeIndexName
@@ -18,6 +18,21 @@ Two jobs, neither behind an API route:
        which indexes it where the use case now points
     3. replays the use case's reviewed answers (approved, and not taken out of
        use) through the feedback loop, which writes them to the new index
+
+{"plan": {"change": "backend", "fromBackend"}} or {"plan": {"change": "embeddingModel"}}
+    Invoked by src/scripts/reingest_knowledge.py after a deploy that changed the
+    deployment's vectorStoreBackend or embeddingModelId. Changes nothing: returns
+    the jobs that ingest every affected use case's documents and reviewed answers
+    again, which the script starts asynchronously, one invocation each.
+    A backend change moves each use case with no vectorStoreBackend of its own
+    from the old backend to the deployment's new one, keeping its index name.
+    An embedding model change reindexes every index not in a Knowledge Base, which
+    embeds documents itself.
+
+{"reindex": {"index", "backend"}}
+    Deletes the index, so its first new document creates it again at the new
+    embedding model's vector size, then sends the documents and replays the
+    reviewed answers of every use case on it, as a move does.
 
 {"checkOrphans": true}
     Run daily. Lists the indexes in the deployment's S3 Vectors bucket and
@@ -160,6 +175,9 @@ def clear_old_index(use_case_id: str, index: str, backend: str, new_backend: str
             # Re-ingestion rewrites each document's metadata file with the new label
             return {"oldIndex": "relabelled"}
         return _leave_knowledge_base(use_case_id)
+    if backend not in _stores():
+        # Switching the deployment to or from OpenSearch Serverless removes the old store with its indexes
+        return {"oldIndex": "store removed"}
     store = get_vector_store(backend)
     sharing = use_cases_on_index(registered_use_cases(), index, backend, exclude=use_case_id)
     if not sharing:
@@ -191,6 +209,26 @@ def _leave_knowledge_base(use_case_id: str) -> dict:
     return {"oldIndex": "left Knowledge Base", "filesDeleted": len(gone), "syncStarted": synced}
 
 
+def _documents(use_case_id: str, backend: str) -> list[str]:
+    """The keys of the use case's documents that ingestion indexes in this backend."""
+    # Saved reviewed answers are Knowledge Base documents: only re-ingested when it stays the backend
+    return [k for k in _objects(_folder(use_case_id)) if not k.endswith(BKB_METADATA_SUFFIX)
+            and (backend == BKB or not _is_saved_correction(use_case_id, k))]
+
+
+def _queue_documents(use_case_id: str, backend: str) -> int:
+    """Send each of the use case's documents to ingestion; returns how many were sent."""
+    bucket = os.environ["KNOWLEDGE_BUCKET"]
+    return _send(os.environ["INGESTION_QUEUE_URL"], [
+        _s3_event("ObjectCreated:Put", bucket, quote_plus(k, safe="/")) for k in _documents(use_case_id, backend)])
+
+
+def _replay(reviews: list[str]) -> int:
+    """Send each reviewed answer to the feedback loop, which indexes it; returns how many were sent."""
+    return _send(os.environ["FEEDBACK_QUEUE_URL"], [
+        _s3_event("ObjectCreated:Put", os.environ["FEEDBACK_BUCKET"], f"corrections/{r}.json") for r in reviews])
+
+
 @tracer.capture_method
 def move(job: dict) -> dict:
     use_case_id = job["useCaseId"]
@@ -202,21 +240,77 @@ def move(job: dict) -> dict:
     reviews = _reviewed_answers(use_case_id)
     result = clear_old_index(use_case_id, old_index, old_backend, new_backend, reviews)
 
-    # Saved reviewed answers are Knowledge Base documents: only re-ingested when it stays the backend
-    keys = [k for k in _objects(_folder(use_case_id)) if not k.endswith(BKB_METADATA_SUFFIX)
-            and (new_backend == BKB or not _is_saved_correction(use_case_id, k))]
-    knowledge_bucket = os.environ["KNOWLEDGE_BUCKET"]
-    result["documentsQueued"] = _send(os.environ["INGESTION_QUEUE_URL"], [
-        _s3_event("ObjectCreated:Put", knowledge_bucket, quote_plus(k, safe="/")) for k in keys])
-
+    result["documentsQueued"] = _queue_documents(use_case_id, new_backend)
     # Within the Knowledge Base the saved answers moved with the documents above
-    replay = [] if old_backend == BKB and new_backend == BKB else reviews
-    result["reviewedAnswersQueued"] = _send(os.environ["FEEDBACK_QUEUE_URL"], [
-        _s3_event("ObjectCreated:Put", os.environ["FEEDBACK_BUCKET"], f"corrections/{r}.json") for r in replay])
+    result["reviewedAnswersQueued"] = _replay([] if old_backend == BKB and new_backend == BKB else reviews)
 
     logger.info("move_queued", extra=result)
     metrics.add_metric("KnowledgeIndexMoved", MetricUnit.Count, 1)
     return {"useCaseId": use_case_id, **job, **result}
+
+
+# ── Re-ingesting after a deployment change ───────────────────────────────────
+
+BACKEND_CHANGE = "backend"
+EMBEDDING_MODEL_CHANGE = "embeddingModel"
+
+
+def _reingested(use_cases: list[dict]) -> list[dict]:
+    """The use cases whose documents are re-ingested: not those whose deletion for good has started."""
+    return sorted((u for u in use_cases if not u.get("deletionId")), key=lambda u: str(u["useCaseId"]))
+
+
+@tracer.capture_method
+def plan(request: dict) -> dict:
+    """The move or reindex jobs that ingest everything a deployment change affects again."""
+    change = request.get("change")
+    use_cases = _reingested(registered_use_cases())
+    jobs: list[dict] = []
+    if change == BACKEND_CHANGE:
+        old, new = request.get("fromBackend"), vector_store_backend()
+        if not old or old == new:
+            raise ValueError(f"fromBackend must name the deployment's backend before the change, not {new}")
+        for use_case in use_cases:
+            if use_case.get("vectorStoreBackend"):
+                continue
+            use_case_id, index = str(use_case["useCaseId"]), knowledge_index(use_case, use_case["useCaseId"])
+            jobs.append({"move": {"useCaseId": use_case_id, "fromIndex": index, "fromBackend": old,
+                                  "toIndex": index, "toBackend": new},
+                         "useCaseIds": [use_case_id],
+                         "documents": len(_documents(use_case_id, new))})
+    elif change == EMBEDDING_MODEL_CHANGE:
+        indexes: dict[tuple[str, str], list[str]] = {}
+        for use_case in use_cases:
+            backend = vector_store_backend(use_case)
+            if backend != BKB:
+                key = (knowledge_index(use_case, use_case["useCaseId"]), backend)
+                indexes.setdefault(key, []).append(str(use_case["useCaseId"]))
+        for (index, backend), ids in sorted(indexes.items()):
+            jobs.append({"reindex": {"index": index, "backend": backend},
+                         "useCaseIds": ids,
+                         "documents": sum(len(_documents(i, backend)) for i in ids)})
+    else:
+        raise ValueError(f"change must be {BACKEND_CHANGE!r} or {EMBEDDING_MODEL_CHANGE!r}")
+    logger.info("reingestion_planned", extra=dict(change=change, jobs=len(jobs)))
+    return {"change": change, "jobs": jobs}
+
+
+@tracer.capture_method
+def reindex(job: dict) -> dict:
+    """Delete the index, then ingest the documents and reviewed answers of every use case on it again."""
+    index, backend = job["index"], job["backend"]
+    if backend == BKB:
+        raise ValueError("A Knowledge Base embeds its documents itself: it has no index to rebuild here")
+    logger.info("reindex_start", extra=job)
+    use_case_ids = use_cases_on_index(registered_use_cases(), index, backend)
+    deleted = get_vector_store(backend).delete_index(index)
+    documents = sum(_queue_documents(i, backend) for i in use_case_ids)
+    answers = sum(_replay(_reviewed_answers(i)) for i in use_case_ids)
+    result = {**job, "useCaseIds": use_case_ids, "oldIndex": "deleted" if deleted else "not found",
+              "documentsQueued": documents, "reviewedAnswersQueued": answers}
+    logger.info("reindex_queued", extra=result)
+    metrics.add_metric("KnowledgeIndexRebuilt", MetricUnit.Count, 1)
+    return result
 
 
 # ── Orphaned indexes ─────────────────────────────────────────────────────────
@@ -339,6 +433,10 @@ def check_orphans(notify: bool) -> dict:
 def handler(event: dict, context: LambdaContext) -> dict:
     if "move" in event:
         return move(event["move"])
+    if "plan" in event:
+        return plan(event["plan"])
+    if "reindex" in event:
+        return reindex(event["reindex"])
     if event.get("checkOrphans"):
         return check_orphans(event.get("notify", True) is not False)
-    raise ValueError("expected {\"move\": {...}} or {\"checkOrphans\": true}")
+    raise ValueError("expected {\"move\": {...}}, {\"plan\": {...}}, {\"reindex\": {...}} or {\"checkOrphans\": true}")

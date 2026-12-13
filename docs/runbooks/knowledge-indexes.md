@@ -2,9 +2,10 @@
 
 ## What this is
 
-Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSearch Serverless (a Bedrock Knowledge Base use case's "index" is a label on its documents instead). Two use cases can share one. The `<appName>-knowledge-index` Lambda (Orchestration stack) looks after them in two ways:
+Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSearch Serverless (a Bedrock Knowledge Base use case's "index" is a label on its documents instead). Two use cases can share one. The `<appName>-knowledge-index` Lambda (Orchestration stack) looks after them in these ways:
 
 - **It moves a use case's documents** when its index name (`knowledgeIndexName`) or vector store (`vectorStoreBackend`) changes. The registry starts the move in the background; the Lambda clears the old index, sends the use case's own documents back to ingestion and writes its reviewed answers to the new index.
+- **It ingests everything again after a deployment change** to `vectorStoreBackend` or `embeddingModelId`, when `src/scripts/reingest_knowledge.py` starts it: it moves each use case that follows the deployment's store, or rebuilds each index at the new embedding model's vector size.
 - **It checks daily, at 07:30 UTC, for use cases whose index settings could show documents to the wrong people**: active ones sharing an index with one that other groups may ask. It emails the alert topic every day while any is left, saying what to do. There's no alarm for this. `{"checkOrphans": true}` returns them as `accessProblems`
 - **At the same time, it checks for orphaned indexes**: indexes no registered use case uses. It emails the alert topic about them, every day while any is left, and publishes `OrphanedIndexes`.
 
@@ -27,7 +28,7 @@ BUCKET=${APP}-knowledge-${ACCOUNT}-${REGION}
 
 | Alarm | Means | Section |
 |---|---|---|
-| `<appName>-knowledge-index-errors` | A move or the daily check failed | [A move failed or didn't finish](#a-move-failed-or-didnt-finish) |
+| `<appName>-knowledge-index-errors` | A move, a rebuild or the daily check failed | [A move failed or didn't finish](#a-move-failed-or-didnt-finish) |
 | `<appName>-orphaned-indexes` | The daily check found an index no registered use case uses | [Orphaned indexes](#orphaned-indexes) |
 
 Both return to OK on a day with nothing to report.
@@ -93,6 +94,17 @@ An empty list means nothing is left. The alarm returns to OK after the next dail
 
 ---
 
+## Re-ingesting after a deployment change
+
+Changing the deployment's `vectorStoreBackend` or `embeddingModelId` leaves the use cases affected finding nothing until their documents are ingested again. After the deploy, run `src/scripts/reingest_knowledge.py`: [after the switch](../guides/choosing-a-vector-store.md#after-the-switch) for a store, [changing the embedding model](bedrock-model-access.md#changing-the-embedding-model) for a model. The script asks the Lambda which jobs are needed, lists them and, with `--queue`, starts each in the background:
+
+- **A store change** starts a move for each use case with no `vectorStoreBackend` of its own, from the old store to the new one under the same index name. An old store the switch removed, as one to or from OpenSearch Serverless does, is skipped (`oldIndex` is `store removed`).
+- **A model change** starts a rebuild for each index in S3 Vectors or OpenSearch Serverless, once however many use cases share it. A rebuild logs `reindex_start`, deletes the index, then logs `reindex_queued` with `useCaseIds`, `documentsQueued` and `reviewedAnswersQueued`.
+
+Follow the documents as in [see how far it got](#2-see-how-far-it-got). Running the script again is safe: documents are indexed again in place of themselves, and reviewed answers are written over themselves. A rebuild run again deletes the index again, so its use cases find nothing until ingestion finishes once more.
+
+---
+
 ## A move failed or didn't finish
 
 A move starts when a registered use case's index name or vector store is saved with a new value. Saving the same value again doesn't start another: the registry only moves documents when the index or vector store actually changes. A move that fails is retried twice by Lambda, then trips `<appName>-knowledge-index-errors`.
@@ -103,7 +115,7 @@ In CloudWatch Logs Insights, on the `/aws/lambda/<appName>-knowledge-index` log 
 
 ```
 fields @timestamp, level, message, use_case_id, error
-| filter message like /move/ or level = "ERROR"
+| filter message like /move|reindex/ or level = "ERROR"
 | sort @timestamp desc
 | limit 50
 ```
