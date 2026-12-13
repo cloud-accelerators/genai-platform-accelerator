@@ -163,7 +163,7 @@ From then on, ingestion syncs it whenever a document is uploaded or deleted. The
 }
 ```
 
-Set both **before the first deploy**. The Foundation stack creates the collection and its VPC endpoint; synth refuses `opensearch` with `serviceNetwork: "public"` ([Choosing a network setup](choosing-a-network.md)). The collection bills at least 2 OCUs, about $350/month, even when idle, so choose it for the query volume or index size it handles, not for a dev deployment.
+Set both **before the first deploy**. The Foundation stack creates the collection and its VPC endpoint, and the collection accepts requests only through that endpoint. The Knowledge and Orchestration stacks each add a data access policy (`<appName>-data-know`, `<appName>-data-orch`) that names the roles of their Lambdas that use it. Synth refuses `opensearch` with `serviceNetwork: "public"` ([Choosing a network setup](choosing-a-network.md)). The collection bills at least 2 OCUs, about $350/month, even when idle, so choose it for the query volume or index size it handles, not for a dev deployment.
 
 ---
 

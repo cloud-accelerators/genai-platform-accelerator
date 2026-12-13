@@ -344,6 +344,53 @@ def test_the_email_says_how_to_delete_each_orphan(aws):
     assert "aws s3vectors delete-index --vector-bucket-name accelerator-vectors --index-name legal-old" in body
 
 
+def test_the_email_says_how_to_delete_an_opensearch_orphan_from_inside_the_vpc(aws, monkeypatch):
+    # The collection accepts requests only through its VPC endpoint, so the Lambda deletes it
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "accelerator-knowledge-index")
+    import handler
+    _, body = handler.orphan_email([{"index": "legal-old", "backend": "opensearch"}])
+    command = next(line.strip() for line in body.splitlines() if "aws lambda invoke" in line)
+    payload = command.split("--payload '")[1].split("'")[0]
+    assert "--function-name accelerator-knowledge-index" in command
+    assert json.loads(payload) == {"deleteIndex": {"index": "legal-old", "backend": "opensearch"}}
+
+
+def _delete(aws, monkeypatch, index, backend="opensearch"):
+    import handler
+    monkeypatch.setenv("OPENSEARCH_ENDPOINT", "abc.eu-west-1.aoss.amazonaws.com")
+    with patch("handler.get_vector_store") as factory:
+        factory.return_value.delete_index.return_value = True
+        result = handler.handler({"deleteIndex": {"index": index, "backend": backend}}, _ctx())
+        return result, factory
+
+
+def test_deletes_an_orphaned_index(aws, monkeypatch):
+    _register(aws, {"useCaseId": "legal"})
+    result, factory = _delete(aws, monkeypatch, "legal-old")
+    assert result == {"index": "legal-old", "backend": "opensearch", "deleted": True}
+    factory.assert_called_with("opensearch")
+    factory.return_value.delete_index.assert_called_once_with("legal-old")
+
+
+def test_an_index_in_the_same_name_on_another_store_is_still_an_orphan(aws, monkeypatch):
+    _register(aws, {"useCaseId": "legal"})   # follows the deployment's s3vectors
+    assert _delete(aws, monkeypatch, "legal")[0]["deleted"] is True
+
+
+@pytest.mark.parametrize("index", ["legal", "hr", "accelerator-bedrock-kb"])
+def test_refuses_an_index_in_use(aws, monkeypatch, index):
+    _register(aws, {"useCaseId": "legal", "vectorStoreBackend": "opensearch"},
+              {"useCaseId": "hr-quick", "knowledgeIndexName": "hr", "vectorStoreBackend": "opensearch"})
+    with pytest.raises(ValueError, match="not deleted"):
+        _delete(aws, monkeypatch, index)
+
+
+def test_refuses_a_store_the_deployment_doesnt_have(aws, monkeypatch):
+    monkeypatch.delenv("S3_VECTOR_BUCKET_NAME")
+    with pytest.raises(ValueError, match="no s3vectors store"):
+        _delete(aws, monkeypatch, "old", backend="s3vectors")
+
+
 def test_an_unknown_event_is_refused(aws):
     import handler
     with pytest.raises(ValueError):

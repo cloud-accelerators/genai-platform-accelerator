@@ -52,6 +52,8 @@ aws s3vectors list-vectors --vector-bucket-name ${VECTORS} --index-name ${INDEX}
 
 `source` is each document's S3 key, such as `documents/hr-faq/leave.pdf`, so it also names the folder the documents came from.
 
+An OpenSearch Serverless collection accepts requests only through its VPC endpoint, so you can't look inside one of its indexes from your machine. List the folder of the same name instead: `aws s3 ls s3://${BUCKET}/documents/${INDEX}/`.
+
 ### 2. Work out why it's there, and act
 
 | Where it came from | How to tell | What to do |
@@ -71,14 +73,15 @@ An orphaned index's passages stay searchable by any use case set to that name la
 aws s3vectors delete-index --vector-bucket-name ${VECTORS} --index-name ${INDEX}
 ```
 
-**OpenSearch Serverless** has no CLI command for this; sign the request with curl. Your role needs `aoss:APIAccessAll` on the collection and a data access policy that lets it delete indexes. The endpoint is the Foundation stack's collection endpoint, without `https://`:
+**OpenSearch Serverless** accepts requests only through its VPC endpoint, so the `<appName>-knowledge-index` Lambda deletes the index from inside the VPC. It refuses an index a registered use case uses:
 
 ```bash
-ENDPOINT=abc123.eu-west-1.aoss.amazonaws.com
-eval "$(aws configure export-credentials --format env)"
-curl -sS -X DELETE "https://${ENDPOINT}/${INDEX}" --aws-sigv4 "aws:amz:${AWS_REGION}:aoss" \
-  --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}" -H "x-amz-security-token: ${AWS_SESSION_TOKEN}"
+aws lambda invoke --function-name ${APP}-knowledge-index --cli-binary-format raw-in-base64-out \
+  --payload "{\"deleteIndex\": {\"index\": \"${INDEX}\", \"backend\": \"opensearch\"}}" deleted.json
+jq . deleted.json
 ```
+
+`"deleted": false` means the index was already gone.
 
 The daily check's listing of OpenSearch Serverless indexes hasn't yet been tried on a real collection. If the check fails on an OpenSearch Serverless deployment, the `knowledge-index-errors` alarm fires; its log (below) says why.
 

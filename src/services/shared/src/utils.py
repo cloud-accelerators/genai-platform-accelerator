@@ -1699,6 +1699,7 @@ def opensearch_index_body(dimension: int) -> dict:
             "source":      {"type": "keyword"},
             "title":       {"type": "keyword"},
             "documentId":  {"type": "keyword"},
+            "chunkId":     {"type": "keyword"},
             "useCaseId":   {"type": "keyword"},
             "page":        {"type": "integer"},
             "ingestedAt":  {"type": "date"},
@@ -1708,25 +1709,47 @@ def opensearch_index_body(dimension: int) -> dict:
     }
 
 
+# The most hits one search returns (OpenSearch's default result window): far more
+# chunks than one document has
+OPENSEARCH_MAX_HITS = 10_000
+# Deletes sent in one _bulk request
+OPENSEARCH_BULK_SIZE = 500
+
+
 class OpenSearchVectorStore(VectorStore):
-    """Amazon OpenSearch Serverless vector store."""
+    """Amazon OpenSearch Serverless vector store.
+
+    The collection is a VECTORSEARCH one, which chooses its own document IDs: a
+    chunk is written with POST and keeps its ID in `chunkId`, and a document's
+    chunks are deleted by searching for them, as the collection has no
+    _delete_by_query.
+    """
 
     def __init__(self) -> None:
-        self._endpoint = os.environ.get("OPENSEARCH_ENDPOINT", "")
+        # CloudFormation gives the collection's endpoint as a URL
+        self._endpoint = os.environ.get("OPENSEARCH_ENDPOINT", "").removeprefix("https://")
         self._region   = os.environ.get("AWS_REGION", "eu-west-1")
         # Indexes this container has already created or found, so each is checked once
         self._ready_indexes: set[str] = set()
 
-    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+    def _request(self, method: str, path: str, body: dict | None = None,
+                 *, ndjson: bytes | None = None) -> dict:
+        """Send a signed request: `body` as JSON, or `ndjson` as is (_bulk)."""
         session     = boto3.Session()
         found       = session.get_credentials()
         if found is None:
             raise RuntimeError("No AWS credentials to sign the OpenSearch Serverless request with")
         credentials = found.get_frozen_credentials()
         url         = urljoin(f"https://{self._endpoint}", path)
-        payload     = json.dumps(body).encode() if body else b""
-        aws_req = AWSRequest(method=method, url=url, data=payload,
-                             headers={"Content-Type": "application/json"})
+        if ndjson is not None:
+            payload, content_type = ndjson, "application/x-ndjson"
+        else:
+            payload, content_type = (json.dumps(body).encode() if body else b""), "application/json"
+        aws_req = AWSRequest(method=method, url=url, data=payload, headers={
+            "Content-Type": content_type,
+            # OpenSearch Serverless refuses a signed request without its payload's hash
+            "x-amz-content-sha256": hashlib.sha256(payload).hexdigest(),
+        })
         SigV4Auth(credentials, "aoss", self._region).add_auth(aws_req)
         req = Request(url, data=payload, headers=dict(aws_req.headers), method=method)
         # url is hardcoded to https:// above
@@ -1760,7 +1783,8 @@ class OpenSearchVectorStore(VectorStore):
 
     def index_chunk(self, index_name: str, chunk_id: str, doc: dict) -> None:
         self._ensure_index(index_name, len(doc["embedding"]))
-        self._request("PUT", f"/{index_name}/_doc/{chunk_id}", {**doc, "embeddingModel": embedding_model_id()})
+        self._request("POST", f"/{index_name}/_doc",
+                      {**doc, "chunkId": chunk_id, "embeddingModel": embedding_model_id()})
 
     def delete_index(self, index_name: str) -> bool:
         """Delete the whole index; False if it doesn't exist. Other errors raise."""
@@ -1780,16 +1804,35 @@ class OpenSearchVectorStore(VectorStore):
 
     def delete_by_document(self, index_name: str, doc_id: str,
                            chunk_keys: list[str] | None = None) -> int:
-        """Delete the document's chunks; 0 if the index doesn't exist yet. Other errors raise."""
+        """Delete the document's chunks; 0 if the index doesn't exist yet. Other errors raise.
+
+        Finds them with a search, so a chunk written in the last few seconds,
+        before the index refreshed, isn't found.
+        """
         try:
-            resp = self._request("POST", f"/{index_name}/_delete_by_query", {
-                "query": {"term": {"documentId": doc_id}}
+            found = self._request("POST", f"/{index_name}/_search", {
+                "size": OPENSEARCH_MAX_HITS,
+                "_source": False,
+                "query": {"term": {"documentId": doc_id}},
             })
         except HTTPError as exc:
             if exc.code == 404:
                 return 0
             raise
-        return resp.get("deleted", 0)
+        ids = [hit["_id"] for hit in found.get("hits", {}).get("hits", [])]
+        deleted = 0
+        for start in range(0, len(ids), OPENSEARCH_BULK_SIZE):
+            actions = "".join(json.dumps({"delete": {"_id": chunk_id}}) + "\n"
+                              for chunk_id in ids[start:start + OPENSEARCH_BULK_SIZE])
+            resp = self._request("POST", f"/{index_name}/_bulk", ndjson=actions.encode())
+            for item in resp.get("items", []):
+                status = item.get("delete", {}).get("status")
+                if status == 200:
+                    deleted += 1
+                elif status != 404:   # 404: already gone
+                    raise RuntimeError(f"OpenSearch Serverless didn't delete a chunk of {doc_id} "
+                                       f"from {index_name}: {item}")
+        return deleted
 
     def query(self, index_name: str, query_vector: list[float],
               top_k: int) -> tuple[list[dict], list[str]]:

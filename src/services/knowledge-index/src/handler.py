@@ -1,7 +1,7 @@
 """
 Knowledge Index Lambda — moves and re-ingests use cases' documents when their index changes, and finds orphaned indexes.
 
-Four jobs, none behind an API route:
+Five jobs, none behind an API route:
 
 {"move": {"useCaseId", "fromIndex", "fromBackend", "toIndex", "toBackend"}}
     Invoked asynchronously by the registry after a use case's knowledgeIndexName
@@ -42,6 +42,12 @@ Four jobs, none behind an API route:
     failed. The Knowledge Base's own index isn't reported.
     Publishes OrphanedIndexes and emails the alert topic, every day while any
     is left, naming each with the command to delete it.
+
+{"deleteIndex": {"index", "backend"}}
+    Deletes an orphaned index, from inside the VPC: an OpenSearch Serverless
+    collection accepts requests only through its VPC endpoint, so this is how an
+    operator deletes one of its indexes. Refuses an index a registered use case
+    uses, and the Knowledge Base's own.
 """
 
 import json
@@ -325,25 +331,48 @@ def _stores() -> dict:
     return stores
 
 
+def _kept_indexes() -> set[tuple[str, str]]:
+    """(index, backend) of every registered use case, and the Knowledge Base's own index in each store."""
+    # Every registered use case's index counts, one being deleted included: its deletion removes it
+    in_use = {(knowledge_index(u, u["useCaseId"]), vector_store_backend(u)) for u in registered_use_cases()}
+    kb_index = f"{os.environ['RESOURCE_PREFIX']}-bedrock-kb"
+    return in_use | {(kb_index, backend) for backend in ("s3vectors", "opensearch")}
+
+
 @tracer.capture_method
 def find_orphans() -> list[dict]:
     """Indexes no registered use case uses, in each store, leaving out the Knowledge Base's own."""
-    # Every registered use case's index counts, one being deleted included: its deletion removes it
-    in_use = {(knowledge_index(u, u["useCaseId"]), vector_store_backend(u)) for u in registered_use_cases()}
-    kept = {f"{os.environ['RESOURCE_PREFIX']}-bedrock-kb"}
+    kept = _kept_indexes()
     orphans = []
     for backend, store in _stores().items():
         for index in store.list_indexes():
-            if index not in kept and (index, backend) not in in_use:
+            if (index, backend) not in kept:
                 orphans.append({"index": index, "backend": backend})
     return orphans
+
+
+@tracer.capture_method
+def delete_orphan(job: dict) -> dict:
+    """Delete an index no registered use case uses."""
+    index, backend = job["index"], job["backend"]
+    stores = _stores()
+    if backend not in stores:
+        raise ValueError(f"This deployment has no {backend} store to delete {index} from")
+    if (index, backend) in _kept_indexes():
+        raise ValueError(f"{index} ({backend}) is used by a registered use case or the Knowledge Base: not deleted")
+    result = {**job, "deleted": stores[backend].delete_index(index)}
+    logger.info("orphaned_index_deleted", extra=result)
+    return result
 
 
 def _how_to_delete(orphan: dict) -> str:
     if orphan["backend"] == "s3vectors":
         return (f"aws s3vectors delete-index --vector-bucket-name {os.environ['S3_VECTOR_BUCKET_NAME']} "
                 f"--index-name {orphan['index']}")
-    return f"DELETE /{orphan['index']} on the OpenSearch Serverless collection"
+    # The collection accepts requests only through its VPC endpoint: this Lambda deletes it
+    payload = json.dumps({"deleteIndex": orphan})
+    return (f"aws lambda invoke --function-name {os.environ['AWS_LAMBDA_FUNCTION_NAME']} "
+            f"--cli-binary-format raw-in-base64-out --payload '{payload}' deleted.json")
 
 
 def orphan_email(orphans: list[dict]) -> tuple[str, str]:
@@ -439,4 +468,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return reindex(event["reindex"])
     if event.get("checkOrphans"):
         return check_orphans(event.get("notify", True) is not False)
-    raise ValueError("expected {\"move\": {...}}, {\"plan\": {...}}, {\"reindex\": {...}} or {\"checkOrphans\": true}")
+    if "deleteIndex" in event:
+        return delete_orphan(event["deleteIndex"])
+    raise ValueError("expected {\"move\": {...}}, {\"plan\": {...}}, {\"reindex\": {...}}, "
+                     "{\"checkOrphans\": true} or {\"deleteIndex\": {...}}")

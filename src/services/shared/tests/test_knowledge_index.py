@@ -1,6 +1,7 @@
 """Unit tests for choosing a use case's knowledge index and creating OpenSearch indexes."""
 
 import io
+import json
 import os
 from unittest.mock import MagicMock
 from urllib.error import HTTPError
@@ -67,7 +68,10 @@ def test_first_write_creates_the_index_with_a_knn_mapping(store):
     assert body["mappings"]["properties"]["embedding"]["dimension"] == 1024
     # Deletes use a term query on documentId, which needs a keyword field
     assert body["mappings"]["properties"]["documentId"]["type"] == "keyword"
-    assert request.call_args_list[1].args[:2] == ("PUT", "/hr-assistant/_doc/doc-0")
+    # A VECTORSEARCH collection chooses document IDs: the chunk's is kept as a field
+    method, path, body = request.call_args_list[1].args
+    assert (method, path) == ("POST", "/hr-assistant/_doc")
+    assert body["chunkId"] == "doc-0"
 
 
 def test_index_is_checked_once_per_container(store):
@@ -77,7 +81,7 @@ def test_index_is_checked_once_per_container(store):
     s.index_chunk("hr-assistant", "doc-1", {"embedding": [0.1] * 4})
 
     paths = [c.args[1] for c in request.call_args_list]
-    assert paths == ["/hr-assistant", "/hr-assistant/_doc/doc-0", "/hr-assistant/_doc/doc-1"]
+    assert paths == ["/hr-assistant", "/hr-assistant/_doc", "/hr-assistant/_doc"]
 
 
 def test_existing_index_is_fine(store):
@@ -89,7 +93,7 @@ def test_existing_index_is_fine(store):
     # An index created before chunks were tagged gets the tag's keyword mapping
     assert request.call_args_list[1].args[1:] == (
         "/hr-assistant/_mapping", {"properties": {"embeddingModel": {"type": "keyword"}}})
-    assert request.call_args_list[2].args[1] == "/hr-assistant/_doc/doc-0"
+    assert request.call_args_list[2].args[:2] == ("POST", "/hr-assistant/_doc")
 
 
 def test_other_create_errors_propagate(store):
@@ -102,13 +106,55 @@ def test_other_create_errors_propagate(store):
 
 # ── OpenSearchVectorStore deletes ─────────────────────────────────────────────
 
-def test_delete_by_document_returns_the_count_deleted(store):
-    s, request = store
-    request.return_value = {"deleted": 4}
+def _hits(*ids):
+    return {"hits": {"hits": [{"_id": i} for i in ids]}}
 
-    assert s.delete_by_document("hr-assistant", "doc") == 4
-    assert request.call_args.args == ("POST", "/hr-assistant/_delete_by_query",
-                                       {"query": {"term": {"documentId": "doc"}}})
+
+def _bulk(*statuses):
+    return {"items": [{"delete": {"status": st}} for st in statuses]}
+
+
+def test_delete_by_document_finds_the_chunks_then_deletes_them_in_bulk(store):
+    # OpenSearch Serverless has no _delete_by_query
+    s, request = store
+    request.side_effect = [_hits("a", "b", "c"), _bulk(200, 200, 404)]
+
+    assert s.delete_by_document("hr-assistant", "doc") == 2
+
+    search = request.call_args_list[0]
+    assert search.args[:2] == ("POST", "/hr-assistant/_search")
+    assert search.args[2]["query"] == {"term": {"documentId": "doc"}}
+    bulk = request.call_args_list[1]
+    assert bulk.args[:2] == ("POST", "/hr-assistant/_bulk")
+    lines = bulk.kwargs["ndjson"].decode().splitlines()
+    assert [json.loads(line) for line in lines] == [{"delete": {"_id": i}} for i in "abc"]
+
+
+def test_delete_sends_large_documents_in_batches(store, monkeypatch):
+    import utils
+    monkeypatch.setattr(utils, "OPENSEARCH_BULK_SIZE", 2)
+    s, request = store
+    request.side_effect = [_hits("a", "b", "c"), _bulk(200, 200), _bulk(200)]
+
+    assert s.delete_by_document("hr-assistant", "doc") == 3
+    assert len(request.call_args_list) == 3
+
+
+def test_a_document_with_no_chunks_sends_no_bulk_request(store):
+    s, request = store
+    request.return_value = _hits()
+
+    assert s.delete_by_document("hr-assistant", "doc") == 0
+    assert len(request.call_args_list) == 1
+
+
+def test_a_chunk_that_wasnt_deleted_raises(store):
+    # A delete that silently did nothing would leave a removed document searchable
+    s, request = store
+    request.side_effect = [_hits("a"), _bulk(429)]
+
+    with pytest.raises(RuntimeError, match="didn't delete"):
+        s.delete_by_document("hr-assistant", "doc")
 
 
 def test_delete_from_a_missing_index_returns_zero(store):
@@ -155,3 +201,56 @@ def test_a_request_without_aws_credentials_says_so(monkeypatch):
     monkeypatch.setattr(utils.boto3, "Session", lambda: session)
     with pytest.raises(RuntimeError, match="No AWS credentials"):
         utils.OpenSearchVectorStore()._request("GET", "/hr-assistant")
+
+
+# ── Signing ───────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def sent(monkeypatch):
+    """The store's requests, signed with fake credentials and caught before they leave."""
+    import utils
+    from botocore.credentials import Credentials
+    session = MagicMock()
+    session.get_credentials.return_value = Credentials("AKIDEXAMPLE", "secret", "token")
+    monkeypatch.setattr(utils.boto3, "Session", lambda: session)
+    requests = []
+
+    class _Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def urlopen(req, timeout):
+        requests.append(req)
+        return _Response(b"{}")
+
+    monkeypatch.setattr(utils, "urlopen", urlopen)
+    monkeypatch.setenv("OPENSEARCH_ENDPOINT", "https://abc123.eu-west-1.aoss.amazonaws.com")
+    return requests
+
+
+@pytest.mark.parametrize(("body", "ndjson", "payload", "content_type"), [
+    ({"a": 1}, None, b'{"a": 1}', "application/json"),
+    (None, None, b"", "application/json"),
+    (None, b'{"delete":{}}\n', b'{"delete":{}}\n', "application/x-ndjson"),
+])
+def test_each_request_carries_its_payload_hash(sent, body, ndjson, payload, content_type):
+    # OpenSearch Serverless refuses a signed request without x-amz-content-sha256
+    import hashlib
+
+    import utils
+    utils.OpenSearchVectorStore()._request("POST", "/hr-assistant/_bulk", body, ndjson=ndjson)
+
+    req = sent[0]
+    assert req.get_header("X-amz-content-sha256") == hashlib.sha256(payload).hexdigest()
+    assert req.get_header("Content-type") == content_type
+    assert req.data == payload
+    assert "x-amz-content-sha256" in req.get_header("Authorization")
+
+
+def test_the_endpoint_cloudformation_gives_as_a_url_is_used_as_is(sent):
+    import utils
+    utils.OpenSearchVectorStore()._request("GET", "/_cat/indices?format=json")
+    assert sent[0].full_url == "https://abc123.eu-west-1.aoss.amazonaws.com/_cat/indices?format=json"

@@ -10,6 +10,7 @@ import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
 import { s3VectorsAccessStatement } from "../s3vectors-iam";
+import { grantOpenSearchAccess } from "../opensearch-access";
 import { partitionOf } from "../partition";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
@@ -119,13 +120,6 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     if (fo.s3VectorBucketArn) {         // s3vectors, or bedrock-kb with a stack-created KB
       inboundRagFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
     }
-    if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
-      inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "OpenSearch",
-        actions: ["aoss:APIAccessAll"],
-        resources: [fo.openSearchCollectionArn],
-      }));
-    }
     // Reranking (ADR-027): the model is called in rerankRegion, which can differ from
     // this stack's. bedrock:Rerank itself takes no resource, so it's granted on *
     const rerank = rerankSettings(config);
@@ -211,11 +205,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       resources: bedrockModelResources(this, config),
     }));
     if (fo.openSearchCollectionArn) {   // only when vectorStoreBackend === "opensearch"
-      feedbackLoopFn.addToRolePolicy(new iam.PolicyStatement({
-        sid: "OpenSearch",
-        actions: ["aoss:APIAccessAll"],
-        resources: [fo.openSearchCollectionArn],
-      }));
+      grantOpenSearchAccess(this, names, fo.openSearchCollectionArn, "know", [inboundRagFn.role!, feedbackLoopFn.role!]);
     }
 
     // Trigger feedback loop when a correction is written to S3. The bucket → SQS
