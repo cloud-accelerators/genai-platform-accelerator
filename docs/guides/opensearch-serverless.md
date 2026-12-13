@@ -77,7 +77,7 @@ aws lambda invoke --function-name ${APP}-knowledge-index --cli-binary-format raw
 jq '.indexes, .orphans' orphans.json
 ```
 
-`indexes.opensearch` should name the index of every use case with documents, and `orphans` should be empty. After a switch, `indexes.s3vectors` should hold only the Knowledge Base's own index (`<appName>-bedrock-kb`): the moves deleted the rest. An orphan is an index no registered use case uses; [Orphaned indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) says what to do about one.
+`indexes.opensearch` should name one index for each use case with documents of its own (a use case that shares another's index uses that one), and `orphans` should be empty. After a switch to OpenSearch Serverless, `indexes.s3vectors` should hold only the Knowledge Base's own index (`<appName>-bedrock-kb`): the moves deleted the rest. An orphan is an index no registered use case uses; [Orphaned indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) says what to do about one.
 
 **3. Use cases answer from their documents.** Sign in as the test user, as in the README's [step 6](../../README.md#-getting-started), which sets `API` and `TOKEN`, and ask a use case something only its documents answer:
 
@@ -85,7 +85,7 @@ jq '.indexes, .orphans' orphans.json
 curl -s -X POST "${API}/query?useCaseId=hr-assistant" -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" -d '{"query": "How many days of annual leave do staff get?"}' | jq '{answer, sources}'
 ```
 
-The answer should say 25 days, and `sources` should list the use case's documents. An answer that says the documents don't cover it, with no sources, means its index is empty or missing: go back to step 1.
+The answer should say 25 days, and `sources` should list the use case's documents. An answer that says the documents don't cover it, with no sources, means its index is empty or missing: go back to step 1. If the command prints nothing at all, `API` or `TOKEN` isn't set in this terminal: sign in again.
 
 **4. The collection isn't struggling.** A request it answers with a 429 or a 5xx is tried again up to three times, and each retry is logged. A few are normal; many more mean it's short of capacity:
 
@@ -133,6 +133,8 @@ The runbooks have more: [Document Ingestion Failures](../runbooks/document-inges
 
 ## Switching back
 
+These steps are for a deployment with `enableBedrockKnowledgeBase: true`, whose S3 Vectors bucket stayed while it ran on OpenSearch Serverless. Without it, Foundation has to create the bucket again before the other stacks can use it, so this deploy order fails: follow [To or from OpenSearch Serverless](choosing-a-vector-store.md#changing-it-later) instead.
+
 Removing the collection removes the outputs the Knowledge, Orchestration and UseCases stacks import, so deploy those first, on their own, then Foundation:
 
 1. In `env.<env>.json`, set `"vectorStoreBackend": "s3vectors"`.
@@ -144,12 +146,18 @@ Removing the collection removes the outputs the Knowledge, Orchestration and Use
    cd ../..
    ```
    Leave out `${STACK}UseCases-${ENV}` if you don't deploy the example stacks.
-3. Move the documents back. The old indexes went with the collection, so each move shows `oldIndex` as `store removed` and only ingests:
+3. Move the documents back. The first command lists each use case's move and how many documents of its own it has; the second starts them:
    ```bash
    python src/scripts/reingest_knowledge.py ${ENV} backend --from opensearch
    python src/scripts/reingest_knowledge.py ${ENV} backend --from opensearch --queue
    ```
-4. Run [checking it works](#checking-it-works) steps 1–3 again; in step 2, the indexes are now under `s3vectors`.
+   The old indexes went with the collection, so each move only ingests. The `<appName>-knowledge-index` log shows it: each move's `move_queued` entry has `oldIndex` set to `store removed`.
+4. [Check it works](#checking-it-works), with these differences:
+   - **Step 1:** the same. A `FAILED` document shows S3 Vectors' error in `error`, not OpenSearch Serverless's reply.
+   - **Step 2:** `indexes.s3vectors` should name one index for each use case with documents of its own, plus the Knowledge Base's own (`<appName>-bedrock-kb`). `indexes.opensearch` shouldn't be there at all, and `orphans` should be empty.
+   - **Step 3:** the same.
+   - **Step 4:** skip it. It watches the collection, which has gone.
+   - **Step 5:** the same. The keyword search test is skipped, as only OpenSearch Serverless searches by keyword.
 5. Check the collection has gone, so it no longer bills. This should list nothing:
    ```bash
    aws opensearchserverless list-collections --query "collectionSummaries[?name=='${APP}-kb'].name" --output text
