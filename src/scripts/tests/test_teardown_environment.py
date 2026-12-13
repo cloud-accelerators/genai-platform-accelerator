@@ -51,6 +51,12 @@ def failed_event(logical_id: str, reason: str = "resource sg-0123 has a dependen
     return {"LogicalResourceId": logical_id, "ResourceStatus": "DELETE_FAILED", "ResourceStatusReason": reason}
 
 
+def permission_conflict(logical_id: str = "ApiDocumentsGETApiPermission1234") -> dict:
+    return {"LogicalResourceId": logical_id, "ResourceType": "AWS::Lambda::Permission", "ResourceStatus": "DELETE_FAILED",
+            "ResourceStatusReason": "Resource handler returned message: \"The function could not be updated due to a "
+                                    "concurrent update operation. (Service: Lambda, Status Code: 409)\""}
+
+
 def waiter_fails_then_succeeds(teardown: Teardown, failures: int, status: str = "DELETE_FAILED") -> MagicMock:
     """Make the delete waiter fail `failures` times, leaving the stack in `status`, then succeed."""
     attempts = {"n": 0}
@@ -172,6 +178,49 @@ class TestDeleteFoundationWithHeldSecurityGroup:
         teardown.ec2.describe_network_interfaces.return_value = {"NetworkInterfaces": [agentcore_eni("eni-1")]}
         teardown.delete_stack("Foundation")
         assert teardown.cfn.delete_stack.call_args_list[-1].kwargs["RetainResources"] == ["LambdaSecurityGroup0BD9FC99"]
+
+
+class TestLambdaPermissionConflicts:
+    @pytest.fixture(autouse=True)
+    def no_pause(self, monkeypatch):
+        monkeypatch.setattr("teardown_environment.time.sleep", lambda _: None)
+
+    def setup_events(self, teardown, *events):
+        teardown.cfn.describe_stack_events.return_value = {"StackEvents": list(events)}
+
+    def test_deletes_the_stack_again_until_it_goes(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=2)
+        self.setup_events(teardown, permission_conflict())
+        teardown.delete_stack("Orchestration")
+        assert teardown.cfn.delete_stack.call_count == 3
+
+    def test_stops_after_three_retries(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=4)
+        self.setup_events(teardown, permission_conflict())
+        with pytest.raises(SystemExit, match="concurrent update operation"):
+            teardown.delete_stack("Orchestration")
+        assert teardown.cfn.delete_stack.call_count == 4
+
+    def test_retries_when_several_permissions_conflict(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        self.setup_events(teardown, permission_conflict("PermA"), permission_conflict("PermB"))
+        teardown.delete_stack("Orchestration")
+        assert teardown.cfn.delete_stack.call_count == 2
+
+    def test_does_not_retry_when_anything_else_failed_too(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        self.setup_events(teardown, permission_conflict(), failed_event("KnowledgeBucketD7C8B00D", "bucket not empty"))
+        with pytest.raises(SystemExit):
+            teardown.delete_stack("Orchestration")
+        assert teardown.cfn.delete_stack.call_count == 1
+
+    def test_does_not_retry_another_permission_failure(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        other = {**permission_conflict(), "ResourceStatusReason": "AccessDenied"}
+        self.setup_events(teardown, other)
+        with pytest.raises(SystemExit, match="AccessDenied"):
+            teardown.delete_stack("Orchestration")
+        assert teardown.cfn.delete_stack.call_count == 1
 
 
 class TestLeftoverSecurityGroup:
