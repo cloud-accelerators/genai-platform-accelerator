@@ -418,3 +418,67 @@ def test_other_stores_have_nothing_to_wait_for():
     from utils import S3VectorStore
     assert S3VectorStore.wait_until_counted is __import__("utils").VectorStore.wait_until_counted
     assert S3VectorStore.wait_until_deleted is __import__("utils").VectorStore.wait_until_deleted
+
+
+# ── OpenSearchVectorStore searches ────────────────────────────────────────────
+
+def _found(*hits):
+    """A _search reply: (id, text) pairs, best first."""
+    return {"hits": {"hits": [{"_id": i, "_score": 1.0, "_source": {"text": t, "source": f"documents/hr/{i}.txt"}}
+                              for i, t in hits]}}
+
+
+def test_query_searches_by_meaning_only(store):
+    s, request = store
+    request.return_value = _found(("a", "Leave is 25 days."))
+
+    chunks, sources = s.query("hr", [0.1, 0.2], 3)
+
+    body = request.call_args.args[2]
+    assert set(body["query"]) == {"knn"} and body["size"] == 3
+    assert chunks[0]["text"] == "Leave is 25 days." and sources == ["documents/hr/a.txt"]
+
+
+def test_hybrid_query_merges_the_meaning_and_keyword_searches(store):
+    s, request = store
+    request.side_effect = [_found(("a", "A"), ("b", "B"), ("c", "C")),   # by meaning
+                           _found(("x", "X"), ("b", "B"))]               # by keyword
+
+    chunks, sources = s.hybrid_query("hr", "policy PX-48213", [0.1, 0.2], 3)
+
+    meaning, keyword = (c.args[2] for c in request.call_args_list)
+    assert set(meaning["query"]) == {"knn"}
+    assert keyword["query"]["bool"]["must"] == {"match": {"text": "policy PX-48213"}}
+    # The same embedding model filter as the vector search, so a keyword never
+    # finds a passage of another model's
+    assert keyword["query"]["bool"]["filter"] == meaning["query"]["knn"]["embedding"]["filter"]
+    # b is in both lists, so it comes first; a beats x on the tie, as the meaning list comes first
+    assert [c["text"] for c in chunks] == ["B", "A", "X"]
+    assert sources == ["documents/hr/b.txt", "documents/hr/a.txt", "documents/hr/x.txt"]
+
+
+def test_a_keyword_search_that_finds_nothing_leaves_the_meaning_order(store):
+    s, request = store
+    request.side_effect = [_found(("a", "A"), ("b", "B")), _found()]
+
+    chunks, _ = s.hybrid_query("hr", "nothing matches", [0.1], 2)
+
+    assert [c["text"] for c in chunks] == ["A", "B"]
+
+
+def test_reciprocal_rank_fusion_scores_by_rank_alone():
+    from utils import RRF_K, reciprocal_rank_fusion
+    by_meaning = [("a", {"text": "A", "score": 0.99}), ("b", {"text": "B", "score": 0.98})]
+    by_keyword = [("b", {"text": "B", "score": 42.0}), ("c", {"text": "C", "score": 7.0})]
+
+    fused = reciprocal_rank_fusion([by_meaning, by_keyword], 2)
+
+    assert [c["text"] for c in fused] == ["B", "A"]
+    assert fused[0]["score"] == pytest.approx(1 / (RRF_K + 2) + 1 / (RRF_K + 1))
+    assert fused[1]["score"] == pytest.approx(1 / (RRF_K + 1))
+
+
+def test_a_store_without_keyword_search_says_so():
+    from utils import OpenSearchVectorStore, S3VectorStore
+    assert OpenSearchVectorStore.supports_keyword_search is True
+    assert S3VectorStore.supports_keyword_search is False

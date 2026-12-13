@@ -116,14 +116,22 @@ export const FIELDS: FieldSpec[] = [
     hint: 'Where documents are kept and searched. Own index holds only this use case\'s own documents; another '
       + 'use case\'s index answers from that use case\'s documents too.' },
   { key: 'vectorStoreBackend', label: 'Vector store', kind: 'select', section: 'Knowledge Base', runtimes: ANSWERING,
-    hint: 'One of the backends this deployment created',
-    options: [['s3vectors', 'S3 Vectors'], ['bedrock-kb', 'Bedrock Knowledge Base']] },
+    hint: 'One of the backends this deployment created. Only OpenSearch Serverless also searches by keyword, '
+      + 'which finds exact names, codes and IDs.',
+    options: [['s3vectors', 'S3 Vectors'], ['opensearch', 'OpenSearch Serverless'],
+      ['bedrock-kb', 'Bedrock Knowledge Base']] },
   // A Knowledge Base splits documents its own way
   { key: 'chunkStrategy', label: 'Chunking strategy', kind: 'select', section: 'Knowledge Base', runtimes: ANSWERING,
     options: [['semantic', 'By sentence (semantic)'], ['fixed', 'Fixed size'], ['hierarchical', 'Hierarchical']],
     shownWhen: (values, defaults) => (values.vectorStoreBackend || defaults?.vectorStoreBackend) !== 'bedrock-kb' },
   { key: 'ragTopK', label: 'Passages per search', kind: 'number', section: 'Knowledge Base', runtimes: ANSWERING,
     hint: 'How many passages each search of the documents returns', min: 1, max: 50, step: 1 },
+  // Only OpenSearch Serverless searches by keyword, so a use case on it can only turn it off
+  { key: 'enableKeywordSearch', label: 'Keyword search', kind: 'checkbox', section: 'Knowledge Base',
+    runtimes: ANSWERING, defaultOn: true,
+    shownWhen: (values, defaults) => (values.vectorStoreBackend || defaults?.vectorStoreBackend) === 'opensearch',
+    hint: 'Each search also looks for the question\'s words, so a passage with an exact name, code or ID is found. '
+      + 'Turn off for questions in everyday words, where the words alone find the wrong passages.' },
   // Only a deployment with a rerank model reranks, so a use case can only turn it off
   { key: 'enableReranking', label: 'Reranking', kind: 'checkbox', section: 'Knowledge Base', runtimes: ANSWERING,
     defaultOn: true, shownWhen: (_values, defaults) => defaults?.enableReranking === true,

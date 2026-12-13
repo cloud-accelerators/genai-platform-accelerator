@@ -191,6 +191,7 @@ Only administrators may register, change or deregister a use case. Administrator
 | `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
 | `enableConversationMemory` | boolean | `enableConversationMemory` | Keep the conversation, so follow-up questions make sense |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
+| `enableKeywordSearch` | boolean | on when the use case's store is OpenSearch Serverless | Search by keyword as well as by meaning; has no effect on the other stores ([keyword search](guides/building-use-cases.md#keyword-search)) |
 | `enableLlmJudge` | boolean | `true` | Have the judge score each answer ([which settings to use](guides/building-use-cases.md#which-settings-to-use)) |
 | `enableReranking` | boolean | on when the deployment has `rerankModelId` | Rerank each search's passages before the model reads them ([reranking search results](guides/building-use-cases.md#reranking-search-results)) |
 | `enableSemanticCache` | boolean | `true` | Answer repeat questions from the semantic cache |
@@ -215,9 +216,9 @@ Only administrators may register, change or deregister a use case. Administrator
 | `systemPrompt` | string | — | The model's instructions, written inline, up to 20,000 characters |
 | `useCaseId` | string | — | The use case's ID, such as `policy-assistant`: 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. Used in requests, as its documents' folder and, by default, as its knowledge index. Can't be changed |
 | `userFacing` | boolean | `true` | `false` for a use case people don't ask directly, such as a pipeline step that needs the previous step's answer, or one only another system calls. Apps that let people choose an assistant leave it out; it can still be called by its ID. It doesn't restrict access |
-| `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([letting use cases choose](guides/choosing-a-vector-store.md#letting-use-cases-choose)) |
+| `vectorStoreBackend` | `s3vectors` \| `opensearch` \| `bedrock-kb` | the deployment's | A different backend for this use case, one the deployment created ([letting use cases choose](guides/choosing-a-vector-store.md#letting-use-cases-choose)) |
 
-`enableLlmJudge`, `enableHitlEscalation`, `enableReranking` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, or for `enableReranking` has no `rerankModelId`, it's off for every use case.
+`enableKeywordSearch`, `enableLlmJudge`, `enableHitlEscalation`, `enableReranking` and `enableSemanticCache` can only turn a feature off for the use case: when the deployment has it off, or for `enableReranking` has no `rerankModelId`, it's off for every use case, and `enableKeywordSearch` is off for any use case whose store isn't OpenSearch Serverless.
 
 **Which runtimes use each setting.** `allowedGroups`, the judge, human review, cache, conversation and budget settings, `suggestedQuestions` and `userFacing` work the same for every runtime. The rest depend on the runtime:
 
@@ -225,7 +226,7 @@ Only administrators may register, change or deregister a use case. Administrator
 |---|---|---|---|---|---|
 | `allowedTools` | No | Yes | No: its tools are in its code | Yes, `gateway:` entries and `["*"]` only | No: each step uses its own |
 | `enableStreaming` | Yes | No: answers arrive whole | No | No | No |
-| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy`, `enableReranking`, `rerankModelId` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
+| `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy`, `enableKeywordSearch`, `enableReranking`, `rerankModelId` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
 | `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
 | `systemPrompt`, `promptId`, `promptVersion` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |
 

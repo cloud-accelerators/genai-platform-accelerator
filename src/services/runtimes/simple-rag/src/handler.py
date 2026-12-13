@@ -125,6 +125,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
                                   # Left out, inbound-rag follows the deployment's reranking
                                   "enableReranking": use_case_cfg.get("enableReranking"),
                                   "rerankModelId": use_case_cfg.get("rerankModelId"),
+                                  # Left out, inbound-rag searches by keyword where the backend can
+                                  "enableKeywordSearch": use_case_cfg.get("enableKeywordSearch"),
                                   "requestId": request_id, "useCaseId": use_case_id})
 
         chunks  = rag_result.get("chunks", [])

@@ -27,6 +27,13 @@ _MOCK_CHUNKS = [
 _MOCK_SOURCES = ["s3://bucket/policy.pdf"]
 
 
+def _store(keyword: bool = False) -> MagicMock:
+    """A vector store; a plain MagicMock would claim to search by keyword."""
+    store = MagicMock()
+    store.supports_keyword_search = keyword
+    return store
+
+
 # ── Empty query ───────────────────────────────────────────────────────────────
 
 def test_empty_query_returns_empty_results():
@@ -43,7 +50,7 @@ def test_missing_query_returns_empty_results():
 
 def test_a_request_without_an_index_finds_nothing(monkeypatch):
     import handler
-    store = MagicMock()
+    store = _store()
     monkeypatch.setattr("handler.get_vector_store", lambda backend=None: store)
     result = handler.handler({"query": "parental leave"}, _ctx())
     assert result == {"chunks": [], "sources": [], "error": "indexName is required"}
@@ -54,7 +61,7 @@ def test_a_request_without_an_index_finds_nothing(monkeypatch):
 
 def test_s3vectors_backend_returns_chunks(monkeypatch):
     import handler
-    mock_store = MagicMock()
+    mock_store = _store()
     mock_store.query.return_value = (_MOCK_CHUNKS, _MOCK_SOURCES)
     monkeypatch.setattr("handler.get_embedding", lambda q: [0.1] * 256)
     monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
@@ -66,22 +73,48 @@ def test_s3vectors_backend_returns_chunks(monkeypatch):
     mock_store.query.assert_called_once_with("hr-assistant", [0.1] * 256, 5)
 
 
-def test_opensearch_backend_returns_chunks(monkeypatch):
+def test_opensearch_backend_searches_by_meaning_and_keyword(monkeypatch):
     import handler
-    mock_store = MagicMock()
-    mock_store.query.return_value = (_MOCK_CHUNKS, _MOCK_SOURCES)
+    mock_store = _store(keyword=True)
+    mock_store.hybrid_query.return_value = (_MOCK_CHUNKS, _MOCK_SOURCES)
     monkeypatch.setattr("handler.get_embedding", lambda q: [0.2] * 256)
     monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
     monkeypatch.setenv("VECTOR_STORE_BACKEND", "opensearch")
 
     result = handler.handler({"query": "parental leave", "topK": 3, "indexName": "hr-assistant"}, _ctx())
-    assert len(result["chunks"]) == len(_MOCK_CHUNKS)
-    mock_store.query.assert_called_once_with("hr-assistant", [0.2] * 256, 3)
+    assert result["chunks"] == _MOCK_CHUNKS
+    mock_store.hybrid_query.assert_called_once_with("hr-assistant", "parental leave", [0.2] * 256, 3)
+    mock_store.query.assert_not_called()
+
+
+def test_a_use_case_with_keyword_search_off_searches_by_meaning_only(monkeypatch):
+    import handler
+    mock_store = _store(keyword=True)
+    mock_store.query.return_value = (_MOCK_CHUNKS, _MOCK_SOURCES)
+    monkeypatch.setattr("handler.get_embedding", lambda q: [0.2] * 256)
+    monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
+    monkeypatch.setenv("VECTOR_STORE_BACKEND", "opensearch")
+
+    handler.handler({"query": "leave", "topK": 3, "indexName": "hr", "enableKeywordSearch": False}, _ctx())
+    mock_store.query.assert_called_once_with("hr", [0.2] * 256, 3)
+    mock_store.hybrid_query.assert_not_called()
+
+
+def test_a_backend_without_keyword_search_ignores_the_switch(monkeypatch):
+    import handler
+    mock_store = _store()
+    mock_store.query.return_value = ([], [])
+    monkeypatch.setattr("handler.get_embedding", lambda q: [0.2] * 256)
+    monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
+
+    handler.handler({"query": "leave", "indexName": "hr", "enableKeywordSearch": True}, _ctx())
+    mock_store.query.assert_called_once()
+    mock_store.hybrid_query.assert_not_called()
 
 
 def test_custom_index_name_is_passed_through(monkeypatch):
     import handler
-    mock_store = MagicMock()
+    mock_store = _store()
     mock_store.query.return_value = ([], [])
     monkeypatch.setattr("handler.get_embedding", lambda q: [0.0] * 256)
     monkeypatch.setattr("handler.get_vector_store", lambda backend=None: mock_store)
@@ -128,7 +161,7 @@ def test_event_backend_overrides_the_deployment_default(monkeypatch):
     mock_client = MagicMock()
     mock_client.retrieve.return_value = {"retrievalResults": []}
     monkeypatch.setattr("handler._get_bedrock_agent_runtime", lambda: mock_client)
-    store = MagicMock()
+    store = _store()
     monkeypatch.setattr("handler.get_vector_store", store)
 
     handler.handler({"query": "q", "indexName": "hr-index", "vectorStoreBackend": "bedrock-kb"}, _ctx())
@@ -190,7 +223,7 @@ def _with_reranking(monkeypatch, store_chunks: list[dict]):
     # rerank_model() in utils reads them from the environment
     monkeypatch.setenv("RERANK_MODEL_ID", "amazon.rerank-v1:0")
     monkeypatch.setenv("ALLOWED_RERANK_MODEL_IDS", "[]")
-    store = MagicMock()
+    store = _store()
     store.query.side_effect = lambda index, vector, k: (store_chunks[:k], [])
     monkeypatch.setattr(handler, "get_embedding", lambda q: [0.1] * 256)
     monkeypatch.setattr(handler, "get_vector_store", lambda backend=None: store)
@@ -313,3 +346,14 @@ def test_a_stalled_rerank_call_gives_up_well_before_the_lambda_times_out(monkeyp
     assert attempts * (config.connect_timeout + config.read_timeout) < 20
     monkeypatch.setattr(handler, "_rerank_client", None)
 
+
+def test_reranking_ranks_the_merged_list(monkeypatch):
+    handler, store, client = _with_reranking(monkeypatch, _passages(20))
+    store.supports_keyword_search = True
+    store.hybrid_query.side_effect = lambda index, text, vector, k: (_passages(20)[:k], [])
+    client.rerank.return_value = {"results": [{"index": 2, "relevanceScore": 0.9}]}
+
+    result = handler.handler({"query": "leave", "topK": 1, "indexName": "hr"}, _ctx())
+
+    store.hybrid_query.assert_called_once_with("hr", "leave", [0.1] * 256, 4)
+    assert [c["text"] for c in result["chunks"]] == ["passage 2"]

@@ -117,11 +117,19 @@ aws lambda invoke --function-name ${APP}-knowledge-index \
 
 **Documents outside a use case's folder** aren't indexed. A file uploaded straight into `documents/` belongs to no use case, so no one could be allowed to read it: ingestion records it as `SKIPPED`, with a message saying to upload it to `documents/<useCaseId>/`.
 
+### Keyword search
+
+A search finds passages by meaning, so a question about an exact product code, policy number or name can miss the passage that holds it: to a search by meaning, one policy number looks much like another. On OpenSearch Serverless, each search also looks for the question's words in the passages (BM25), and the two lists are merged by how high each passage comes in each, so a passage that holds the exact term comes near the top. It's on for every use case whose store is OpenSearch Serverless, with nothing to set, and works for every runtime's searches and the nightly evaluation's. Each passage's `score` in the answer's chunks is then its merged score, a small number that only says which passage ranked higher, unless reranking replaces it ([how keyword search and reranking work together](#how-keyword-search-and-reranking-work-together)).
+
+S3 Vectors and the Knowledge Base the platform creates search by meaning only: they store vectors and nothing a keyword search could read. If a use case's questions depend on exact names, codes or IDs, put the deployment on OpenSearch Serverless ([choosing a vector store](choosing-a-vector-store.md)).
+
+**Turning it off for a use case.** Untick **Keyword search** in the admin console's Knowledge Base section, or save `"enableKeywordSearch": false`. The checkbox shows only for a use case on OpenSearch Serverless. Turn it off when questions come in everyday words and the documents use the same words for different things, so matching words finds the wrong passages, or to compare a use case's evaluation scores with it on and off.
+
 ### Reranking search results
 
 A search finds the passages whose meaning is closest to the question, and the closest aren't always the most useful. With `rerankModelId` set for the deployment, each search fetches four times the use case's `ragTopK` passages, a Bedrock rerank model reorders them by how well each answers the question, and only the best `ragTopK` reach the model. Every runtime's searches are reranked, on every backend, and so are the nightly evaluation's. Each passage's `score` in the answer's chunks is then the rerank model's score, from 0 to 1, not the search's.
 
-Reranking can't find a passage the search didn't return: on S3 Vectors and the Knowledge Base the platform creates, a search by an exact code or name can still miss ([choosing a vector store](choosing-a-vector-store.md)).
+Reranking can't find a passage the search didn't return: on S3 Vectors and the Knowledge Base the platform creates, a search by an exact code or name can still miss ([keyword search](#keyword-search)). On OpenSearch Serverless, it reranks the passages the searches by meaning and by keyword found together.
 
 **Choosing a use case's rerank model.** Choose one in **Rerank model** in the admin console's Knowledge Base section, or save `"rerankModelId": "cohere.rerank-v3-5:0"`. Left empty, the use case uses the deployment's `rerankModelId`. The drop-down offers only the rerank models the deployment allows, `allowedRerankModelIds`, or either model the platform knows when that's unset, and the registry refuses any other. Every use case calls its model in the deployment's `rerankRegion`. Cohere Rerank 3.5 needs enabling once for the account by an admin before it works ([first-time model access](../runbooks/bedrock-model-access.md#first-time-model-access)). If a use case's model is later taken off the list, its searches are reranked with the deployment's model instead, and the daily model check emails its name. Choose another model when the use case's documents are in a language one model ranks better, or to pay less per question ([running costs](../running-costs.md)).
 
@@ -132,6 +140,27 @@ Reranking can't find a passage the search didn't return: on S3 Vectors and the K
 - the use case's data mustn't leave the deployment's Region, and `rerankRegion` is another one
 
 If a rerank call fails, that search's passages keep their search order and the question is still answered; `<appName>-rerank-failures` alarms when it keeps happening ([Reranking failed](../runbooks/alarm-triage.md#reranking-failed)).
+
+### How keyword search and reranking work together
+
+What a search does depends on the use case's store and its two settings. Reranking works the same way on every store; keyword search runs only on OpenSearch Serverless. Passages are always put in an order, and what changes is what decides it:
+
+| Store | Keyword search | Reranking | What each search does | Suits |
+|---|---|---|---|---|
+| Bedrock Knowledge Base | Not available (1) | Off | Asks the Knowledge Base for `ragTopK` passages, by meaning, and keeps them in its order | Short answers, such as an FAQ, that the search already ranks well, where every answer must be fast |
+| Bedrock Knowledge Base | Not available (1) | On | Asks the Knowledge Base for four times `ragTopK` passages (at most 100), then the rerank model reorders them and keeps the best `ragTopK` | Most use cases on a Knowledge Base |
+| OpenSearch Serverless | Off | Off | Searches by meaning only, and keeps the best `ragTopK` in the order the search found them | Short answers that the search already ranks well, where every answer must be fast |
+| OpenSearch Serverless | Off | On | Searches by meaning for four times `ragTopK` passages (at most 100), then the rerank model reorders them by how well each answers the question and keeps the best `ragTopK`, each scored by the rerank model from 0 to 1. Reranking can only reorder what the search found: a passage holding an exact code that the search by meaning missed stays missed | Questions in everyday words over documents that use the same words for different things, where matching words would find the wrong passages |
+| OpenSearch Serverless | On | Off | Searches by meaning and by keyword, `ragTopK` passages each, and merges the two lists by rank: a passage near the top of both comes first. The best `ragTopK` of the merged list are kept | Questions about exact names, codes or IDs, where no data may leave the deployment's Region or every answer must be fast |
+| OpenSearch Serverless | On | On | Searches by meaning and by keyword, four times `ragTopK` passages each (at most 100), merges the two lists, then the rerank model reorders the merged list and keeps the best `ragTopK` | Most use cases on OpenSearch Serverless, and any whose questions name exact names, codes or IDs |
+| S3 Vectors | Not available | Off | Searches by meaning only, and keeps the best `ragTopK` in the order the search found them | Short answers that the search already ranks well, where every answer must be fast |
+| S3 Vectors | Not available | On | Searches by meaning for four times `ragTopK` passages (at most 100), then the rerank model reorders them and keeps the best `ragTopK`. A passage holding an exact code that the search missed stays missed | Most use cases on S3 Vectors |
+
+1. The Knowledge Base the platform creates keeps its vectors in S3 Vectors, so it searches by meaning only. A Knowledge Base of your own, passed in with `bedrockKnowledgeBaseId`, searches however Bedrock chooses for its vector store: one in OpenSearch Serverless with a filterable text field may search by keyword too, but the platform doesn't ask it to, and `enableKeywordSearch` doesn't change it.
+
+If a rerank call fails, the question is still answered with the first `ragTopK` passages in their search order: the store's own order, or the merged order when keyword search is on.
+
+The merge uses only each passage's place in each list, so it costs nothing and adds no model call, but it doesn't read the passages. The rerank model reads each passage against the question, so it orders them better, at the cost of a call to `rerankRegion`. Reranking is available only when the deployment has a `rerankModelId`; without one, every row with reranking on behaves as its row with reranking off.
 
 ---
 

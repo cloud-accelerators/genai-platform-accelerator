@@ -43,7 +43,7 @@ Use-case schema stored in DynamoDB:
     "allowedTools":             ["gateway:hr-records"],  # required for an agent in the shared Strands container:
                                                          # "gateway:<target>", "mcp:<server>"; ["*"] = every tool
     "knowledgeIndexName":       "hr-knowledge",          # optional: defaults to useCaseId
-    "vectorStoreBackend":       "bedrock-kb",            # optional: s3vectors | bedrock-kb,
+    "vectorStoreBackend":       "bedrock-kb",            # optional: s3vectors | opensearch | bedrock-kb,
                                                          # if the deployment created it
     "promptId":                 "XXXXXXXXXX",            # Bedrock Prompt Management ID
     "promptVersion":            "1",                     # Bedrock prompt version (default "1")
@@ -72,6 +72,7 @@ Use-case schema stored in DynamoDB:
     "enableConversationMemory": true,
     "enableReranking":          false,   # off: passages keep their search order; left out, the deployment's
     "rerankModelId":            "cohere.rerank-v3-5:0",  # one the deployment allows; left out, the deployment's
+    "enableKeywordSearch":      false,   # off: search by meaning only; left out, on for OpenSearch Serverless
     "fallbackModelId":          "...",   # model tried when this use case's model fails
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
     "suggestedQuestions":       ["How many days of annual leave do I get?"],  # up to 4, shown by chat UIs
@@ -281,6 +282,7 @@ OPTIONAL_SETTINGS = {
     "enableConversationMemory": _boolean,
     "enableReranking":          _boolean,   # left out, on when the deployment has a rerank model
     "rerankModelId":            _rerank_model,  # left out, the deployment's rerank model
+    "enableKeywordSearch":      _boolean,   # left out, on where the backend searches by keyword
     "fallbackModelId":          _text,
     "chunkStrategy":            _chunk_strategy,
     "suggestedQuestions":       _suggested_questions,

@@ -1,7 +1,7 @@
 # ADR-027: Hybrid Search and Reranking
 
 **Date:** 10-12-2026  
-**Status:** Accepted (reranking built 12-12-2026, with a use case's own rerank model; keyword search on OpenSearch Serverless not built yet)  
+**Status:** Accepted (reranking built 12-12-2026, with a use case's own rerank model; keyword search on OpenSearch Serverless built 13-12-2026, with a per-use-case switch)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-49 in the [requirements](../../requirements.md)
 
@@ -85,6 +85,24 @@ Two of the questions left open above are settled:
 Point 2 is now built in full. A use case chooses its own model with `rerankModelId` in the registry, and the deployment can list the ones it may choose with `allowedRerankModelIds`. The registry refuses any other, IAM grants only those in `rerankRegion`, and a use case whose model is later taken off the list is reranked with the deployment's model. The daily model lifecycle check covers every use case's rerank model and the listed ones, in `rerankRegion`.
 
 **With no list, "any rerank model offered in the rerank Region" means the two the platform knows,** Amazon Rerank 1.0 and Cohere Rerank 3.5, plus the deployment's own. Granting `bedrock:InvokeModel` on every foundation model in `rerankRegion` would let `inbound-rag` call any model there, not only rerank models, and the registry couldn't tell a rerank model from any other ID. A new rerank model is chosen by listing it in `allowedRerankModelIds`. The platform can't tell which of the two are offered in `rerankRegion` (Amazon Rerank 1.0 isn't in us-east-1): a use case on one that isn't fails to rerank and keeps its search order, the rerank failures alarm fires, and the daily check reports it. A deployer who wants to rule that out lists only the models offered there.
+
+---
+
+## Update (13-12-2026): keyword search is built, with a switch
+
+Point 5 is built, with one change: **a use case can turn keyword search off,** with `enableKeywordSearch: false` in the registry, named like `enableReranking`. Point 5 said it would always be on, with no setting. It's still on by default for every use case on OpenSearch Serverless, but:
+
+- A use case whose questions come in everyday words, over documents that use the same words for different things, can get passages that match the words but not the question. It needs a way out that doesn't mean moving to another store
+- The nightly evaluation can then compare a use case with keyword search on and off, which is the only way to tell whether it helps that use case's documents
+
+The setting has no effect on the other stores, and the admin console shows its checkbox only for a use case on OpenSearch Serverless.
+
+How it's built:
+
+- **The two searches are separate requests,** one after the other. OpenSearch Serverless doesn't offer `_msearch`, and running them in parallel threads would lose the X-Ray tracing of each
+- **The merge is in the vector store code** (`hybrid_query` on the OpenSearch store), which `inbound-rag` calls, so the store's request signing and hit IDs stay in one place. Each passage's `score` becomes its reciprocal rank fusion score (k = 60), unless reranking replaces it
+- **Both searches fetch as many passages as are wanted:** `topK`, or four times `topK` when reranking, so reranking sees both lists merged
+- `inbound-rag` logs whether a search used keywords (`keyword_search` on `rag_retrieval_complete`), and the store logs how many passages only the keyword search found (`opensearch_hybrid_search`)
 
 ---
 

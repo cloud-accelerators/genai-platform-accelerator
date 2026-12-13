@@ -424,6 +424,8 @@ def _search_tool(use_case_cfg: dict, use_case_id: str, retrieved: list[dict], to
         # Left out (None), inbound-rag follows the deployment's reranking
         payload["enableReranking"] = use_case_cfg.get("enableReranking")
         payload["rerankModelId"] = use_case_cfg.get("rerankModelId")
+        # Left out (None), inbound-rag searches by keyword where the backend can
+        payload["enableKeywordSearch"] = use_case_cfg.get("enableKeywordSearch")
         resp = _lambda_client.invoke(
             FunctionName=os.environ["INBOUND_RAG_FN"],
             Payload=json.dumps(payload).encode(),

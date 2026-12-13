@@ -543,7 +543,7 @@ class TestInvocations:
         sent = json.loads(handler_mod._lambda_client.invoke.call_args.kwargs["Payload"])
         assert sent == {"query": "leave", "topK": 3, "indexName": "hr-index",
                         "vectorStoreBackend": "s3vectors", "enableReranking": None, "rerankModelId": None,
-                        "requestId": "req-1", "useCaseId": "hr"}
+                        "enableKeywordSearch": None, "requestId": "req-1", "useCaseId": "hr"}
         body = resp.json()
         assert body["chunks"] == [chunk]
         assert body["sources"] == ["documents/hr/policy.txt"]

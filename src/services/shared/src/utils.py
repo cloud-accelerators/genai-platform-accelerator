@@ -1663,6 +1663,9 @@ class VectorStore:
                                                        the index doesn't exist,
                                                        other errors raise)
       query(index_name, query_vector, top_k)         → (chunks, sources)
+      hybrid_query(index_name, query_text, query_vector, top_k)
+                                                     → (chunks, sources), only where
+                                                       supports_keyword_search is True
       delete_index(index_name)                       → bool (False when it doesn't exist)
       list_indexes()                                 → list[str], every index in the store
 
@@ -1678,8 +1681,16 @@ class VectorStore:
                            chunk_keys: list[str] | None = None) -> int:
         raise NotImplementedError
 
+    # Whether the store can also search by keyword (hybrid_query)
+    supports_keyword_search = False
+
     def query(self, index_name: str, query_vector: list[float],
               top_k: int) -> tuple[list[dict], list[str]]:
+        raise NotImplementedError
+
+    def hybrid_query(self, index_name: str, query_text: str, query_vector: list[float],
+                     top_k: int) -> tuple[list[dict], list[str]]:
+        """Passages found by meaning or by keyword, merged; only where supports_keyword_search."""
         raise NotImplementedError
 
     def delete_index(self, index_name: str) -> bool:
@@ -1734,6 +1745,10 @@ OPENSEARCH_SETTLE_POLL_SECONDS = 2
 # Statuses OpenSearch Serverless sends for a request worth trying again, and how often
 OPENSEARCH_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 OPENSEARCH_ATTEMPTS = 4
+# Reciprocal rank fusion's constant: a passage scores 1 / (RRF_K + rank) in each
+# list it's in, so a passage near the top of both lists comes first, and only
+# the order of each list counts, never how its search scores are spread
+RRF_K = 60
 # A deleted index goes in the background: one created again under its name
 # straight away goes with it (seen on dev), so a rebuild waits this long first
 OPENSEARCH_DELETE_SETTLE_SECONDS = 90
@@ -1910,35 +1925,86 @@ class OpenSearchVectorStore(VectorStore):
                                        f"from {index_name}: {item}")
         return deleted
 
-    def query(self, index_name: str, query_vector: list[float],
-              top_k: int) -> tuple[list[dict], list[str]]:
+    supports_keyword_search = True
+
+    def _search(self, index_name: str, query: dict, size: int) -> list[tuple[str, dict]]:
+        """Each hit's ID and passage, best first."""
         response = self._request("POST", f"/{index_name}/_search", {
-            "size": top_k,
-            "query": {"knn": {"embedding": {
-                "vector": query_vector, "k": top_k,
-                # Never compare with another embedding model's vectors; chunks
-                # indexed before they were tagged count as the current model's
-                "filter": {"bool": {"should": [
-                    {"term": {"embeddingModel": embedding_model_id()}},
-                    {"bool": {"must_not": {"exists": {"field": "embeddingModel"}}}},
-                ]}},
-            }}},
-            "_source": ["text", "source", "title", "page"],
-        })
-        chunks, sources = [], []
+            "size": size, "query": query, "_source": ["text", "source", "title", "page"]})
+        hits = []
         for hit in response.get("hits", {}).get("hits", []):
             src = hit["_source"]
-            chunks.append({
+            hits.append((hit["_id"], {
                 "text":   src.get("text", ""),
                 "source": src.get("source", "unknown"),
                 "title":  src.get("title", ""),
                 "page":   src.get("page"),
                 "score":  hit.get("_score", 0),
-            })
-            ref = src.get("source", "")
-            if ref and ref not in sources:
-                sources.append(ref)
-        return chunks, sources
+            }))
+        return hits
+
+    def query(self, index_name: str, query_vector: list[float],
+              top_k: int) -> tuple[list[dict], list[str]]:
+        hits = self._search(index_name, {"knn": {"embedding": {
+            "vector": query_vector, "k": top_k, "filter": _embedding_model_filter()}}}, top_k)
+        chunks = [chunk for _, chunk in hits]
+        return chunks, _chunk_sources(chunks)
+
+    def hybrid_query(self, index_name: str, query_text: str, query_vector: list[float],
+                     top_k: int) -> tuple[list[dict], list[str]]:
+        """The best `top_k` passages by meaning (kNN) and by keyword (BM25 on `text`), merged.
+
+        The two searches are separate requests, as the collection has no _msearch,
+        and are merged with reciprocal rank fusion, so each passage's `score` is its
+        fused score (ADR-027). Both keep to the current embedding model's passages,
+        so a keyword never finds a passage the vector search would leave out.
+        """
+        by_meaning = self._search(index_name, {"knn": {"embedding": {
+            "vector": query_vector, "k": top_k, "filter": _embedding_model_filter()}}}, top_k)
+        by_keyword = self._search(index_name, {"bool": {
+            "must":   {"match": {"text": query_text}},
+            "filter": _embedding_model_filter()}}, top_k)
+        chunks = reciprocal_rank_fusion([by_meaning, by_keyword], top_k)
+        meaning_ids = {hit_id for hit_id, _ in by_meaning}
+        logger.info("opensearch_hybrid_search", extra=dict(
+            index=index_name, by_meaning=len(by_meaning), by_keyword=len(by_keyword),
+            keyword_only=sum(1 for hit_id, _ in by_keyword if hit_id not in meaning_ids),
+            kept=len(chunks)))
+        return chunks, _chunk_sources(chunks)
+
+
+def _embedding_model_filter() -> dict:
+    """An OpenSearch filter for passages embedded with the current embedding model.
+
+    Never compare with another embedding model's vectors; chunks indexed before
+    they were tagged count as the current model's.
+    """
+    return {"bool": {"should": [
+        {"term": {"embeddingModel": embedding_model_id()}},
+        {"bool": {"must_not": {"exists": {"field": "embeddingModel"}}}},
+    ]}}
+
+
+def _chunk_sources(chunks: list[dict]) -> list[str]:
+    """Each chunk's source once, in the chunks' order, leaving out chunks stored without one."""
+    return list(dict.fromkeys(c["source"] for c in chunks if c.get("source") not in ("", "unknown")))
+
+
+def reciprocal_rank_fusion(ranked: list[list[tuple[str, dict]]], top_k: int) -> list[dict]:
+    """The best `top_k` items of several ranked lists of (ID, item), merged by reciprocal rank fusion.
+
+    An item scores 1 / (RRF_K + rank) in each list it's in, ranks counted from 1,
+    and the sum becomes its `score`. Ties keep the order in which items were
+    first seen, so the first list wins them.
+    """
+    fused: dict[str, float] = {}
+    items: dict[str, dict] = {}
+    for hits in ranked:
+        for rank, (item_id, item) in enumerate(hits, start=1):
+            fused[item_id] = fused.get(item_id, 0.0) + 1.0 / (RRF_K + rank)
+            items.setdefault(item_id, item)
+    best = sorted(fused, key=lambda item_id: fused[item_id], reverse=True)[:top_k]
+    return [{**items[item_id], "score": fused[item_id]} for item_id in best]
 
 
 class S3VectorStore(VectorStore):
@@ -2986,7 +3052,9 @@ def deployment_defaults(global_flags: dict) -> dict:
     are the deployment's master switches: off there, they're off for every use
     case. enableReranking is on only when the deployment has a rerank model, and
     a use case can only turn it off; rerankModelId is the deployment's rerank
-    model, empty when it has none. dailyTokenBudget 0 means no cap.
+    model, empty when it has none. enableKeywordSearch is on only when the
+    deployment's backend is OpenSearch Serverless, the one backend that searches
+    by keyword, and a use case can only turn it off. dailyTokenBudget 0 means no cap.
     """
     return {
         "modelId":                  global_flags.get("activeModel") or os.environ["BEDROCK_MODEL_ID"],
@@ -3009,6 +3077,7 @@ def deployment_defaults(global_flags: dict) -> dict:
         "enableHitlEscalation":     global_flags.get("enableHitlEscalation", True) is not False,
         "enableReranking":          bool(os.environ.get("RERANK_MODEL_ID")),
         "rerankModelId":            os.environ.get("RERANK_MODEL_ID", ""),
+        "enableKeywordSearch":      os.environ.get("VECTOR_STORE_BACKEND", "s3vectors") == "opensearch",
     }
 
 

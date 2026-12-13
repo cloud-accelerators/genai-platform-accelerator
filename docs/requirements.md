@@ -961,7 +961,7 @@ This document sets what's needed and how important it is, not the order the work
 
 **Acceptance criteria:**
 
-- [ ] Keyword (BM25) search alongside vector search, on the backends that offer it (OpenSearch Serverless)
+- [x] Keyword (BM25) search alongside vector search, on the backends that offer it (OpenSearch Serverless)
 - [x] Results reranked with Bedrock Rerank, on every backend
 - [x] A use case can choose its own rerank model from those the deployment allows, or turn reranking off
 - [ ] Each request's audit record says whether its passages were reranked, kept their search order because reranking failed, or weren't reranked

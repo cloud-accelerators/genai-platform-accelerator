@@ -4,6 +4,12 @@ Inbound RAG Lambda — kNN semantic search via the configured vector store backe
 Supports: s3vectors (default) | opensearch | bedrock-kb — the event's vectorStoreBackend
 (the use case's, sent by simple-rag) or else the deployment's VECTOR_STORE_BACKEND.
 
+On opensearch, a keyword (BM25) search runs beside the vector search, so a question
+about an exact name, code or ID finds the passage that holds it, and the two lists
+are merged by reciprocal rank fusion (ADR-027). A use case turns this off with
+enableKeywordSearch: false, which its runtime sends in the event. The other
+backends search by meaning only.
+
 bedrock-kb mode delegates retrieval entirely to Amazon Bedrock Knowledge Bases via
 the bedrock-agent-runtime:Retrieve API. BKB handles its own embedding and kNN search;
 no local embedding call is made. One Knowledge Base serves every use case, so
@@ -151,7 +157,8 @@ def _retrieve_from_bkb(query: str, top_k: int, kb_id: str,
 
 @tracer.capture_method
 def retrieve_chunks(query: str, top_k: int, index_name: str,
-                    backend: str | None = None) -> tuple[list[dict], list[str]]:
+                    backend: str | None = None, keyword: bool = True) -> tuple[list[dict], list[str]]:
+    """The best `top_k` passages for `query`; by keyword too where the backend can and `keyword` is on."""
     backend = backend or os.environ.get("VECTOR_STORE_BACKEND", "s3vectors")
 
     if backend == "bedrock-kb":
@@ -162,10 +169,14 @@ def retrieve_chunks(query: str, top_k: int, index_name: str,
 
     query_vector    = get_embedding(query)
     store           = get_vector_store(backend)
-    chunks, sources = store.query(index_name, query_vector, top_k)
+    keyword         = keyword and store.supports_keyword_search
+    if keyword:
+        chunks, sources = store.hybrid_query(index_name, query, query_vector, top_k)
+    else:
+        chunks, sources = store.query(index_name, query_vector, top_k)
 
     logger.info("rag_retrieval_complete",
-                extra=dict(chunks_found=len(chunks), top_k=top_k, backend=backend))
+                extra=dict(chunks_found=len(chunks), top_k=top_k, backend=backend, keyword_search=keyword))
     metrics.add_metric("RAGChunksRetrieved", MetricUnit.Count, len(chunks))
     return chunks, sources
 
@@ -181,6 +192,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     backend    = event.get("vectorStoreBackend")
     # A use case's runtime sends its rerank setting; one without it follows the deployment
     rerank     = bool(RERANK_MODEL_ID) and event.get("enableReranking") is not False
+    # Left out, a use case on a backend that searches by keyword does
+    keyword    = event.get("enableKeywordSearch") is not False
 
     if not query:
         return {"chunks": [], "sources": []}
@@ -191,10 +204,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
 
     try:
         if not rerank:
-            chunks, sources = retrieve_chunks(query, top_k, index_name, backend)
+            chunks, sources = retrieve_chunks(query, top_k, index_name, backend, keyword)
             return {"chunks": chunks, "sources": sources}
         candidates = min(max(top_k * RERANK_CANDIDATES_PER_RESULT, top_k), RERANK_MAX_CANDIDATES)
-        chunks, _  = retrieve_chunks(query, candidates, index_name, backend)
+        chunks, _  = retrieve_chunks(query, candidates, index_name, backend, keyword)
         chunks     = rerank_chunks(query, chunks, top_k, rerank_model(event.get("rerankModelId")))
         return {"chunks": chunks, "sources": _sources(chunks)}
     except Exception:

@@ -231,6 +231,7 @@ def test_tool_round_trip_returns_passages(ma, monkeypatch):
     assert ma.searches == [("accelerator-inbound-rag", {"query": "leave", "topK": 3, "indexName": "hr-idx",
                                                          "vectorStoreBackend": "s3vectors",
                                                          "enableReranking": None, "rerankModelId": None,
+                                                         "enableKeywordSearch": None,
                                                          "requestId": "req-0001", "useCaseId": "hr-agent"})]
     # Second call on the same session sends only the tool result
     assert fake.invokes[1]["runtimeSessionId"] == fake.invokes[0]["runtimeSessionId"]
