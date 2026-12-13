@@ -216,23 +216,15 @@ The Accelerator uses `amazon.titan-embed-text-v2:0` for semantic cache and inges
 Plan a window: from the deploy until each document is re-ingested, retrieval doesn't find it.
 
 1. Change `embeddingModelId` in `env.<env>.json` (it's granted in IAM whatever `allowedModelIds` says, so it needn't be listed there) and deploy the Knowledge, Orchestration and Observability stacks, and Foundation too if the stack created your Knowledge Base.
-2. **Delete each vector index**, so it's created again at the new model's vector size with its first document. An index's vector size is fixed, so this is needed when the size changes, and it also removes vectors stored before they were tagged, which would otherwise count as the new model's. For S3 Vectors (use your `appName` if it isn't the default; leave out `<appName>-bedrock-kb`, the Knowledge Base's index):
+2. **Ingest everything again** with the re-ingestion script. It rebuilds each index in S3 Vectors or OpenSearch Serverless: it deletes the index, so the first new document creates it again at the new model's vector size, then ingests the documents and reviewed answers of every use case on it. Use cases on a Knowledge Base are left out, as it embeds its documents itself. Without `--queue`, it only lists the indexes and how many documents each has:
 
    ```bash
-   B=$(aws s3vectors list-vector-buckets --query "vectorBuckets[?starts_with(vectorBucketName,'${APP}-vectors')].vectorBucketName | [0]" --output text)
-   aws s3vectors list-indexes --vector-bucket-name $B --query "indexes[].indexName" --output text
-   aws s3vectors delete-index --vector-bucket-name $B --index-name policy-assistant
+   python src/scripts/reingest_knowledge.py ${ENV} embedding-model
+   python src/scripts/reingest_knowledge.py ${ENV} embedding-model --queue
    ```
 
-   Run the last command for each index listed. For OpenSearch Serverless, delete each index from the collection's dashboard or with `DELETE /<index>`.
-3. **Re-ingest the documents** by copying them onto themselves, which starts ingestion for each:
-
-   ```bash
-   aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/ s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/ --recursive --metadata-directive REPLACE
-   ```
-
-4. **Re-index the reviewed answers** the same way ([feedback loop](feedback-loop-failures.md#verifying-a-correction-was-indexed)).
-5. **Cached answers** need nothing: those stored with the old model never match, and they expire within `semanticCacheTtlSeconds`.
+   Ingestion runs in the background; follow it as in [re-ingesting after a deployment change](knowledge-indexes.md#re-ingesting-after-a-deployment-change).
+3. **Cached answers** need nothing: those stored with the old model never match, and they expire within `semanticCacheTtlSeconds`.
 
 For the Knowledge Base the stack creates, a model with a different vector size also needs a new index: add the model to `EMBEDDING_DIMENSIONS` in `src/infra/lib/config.ts` if it isn't there, and redeploy Foundation.
 

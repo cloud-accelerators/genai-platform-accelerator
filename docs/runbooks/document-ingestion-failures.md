@@ -228,7 +228,7 @@ Removal events and uploads go through the same queue and can be handled out of o
 
 ## Embedding model changed
 
-If `embeddingModelId` was changed in config since documents were last ingested, searches don't find them: each vector records the model that made it, and searches only compare with the current model's, so a document's old chunks are skipped until it's re-ingested. Writes to an index can also fail with a dimension error when the new model's vectors are a different size. Follow [Changing the embedding model](bedrock-model-access.md#changing-the-embedding-model): delete the indexes, then re-ingest the documents and the reviewed answers.
+If `embeddingModelId` was changed in config since documents were last ingested, searches don't find them: each vector records the model that made it, and searches only compare with the current model's, so a document's old chunks are skipped until it's re-ingested. Writes to an index can also fail with a dimension error when the new model's vectors are a different size. Follow [Changing the embedding model](bedrock-model-access.md#changing-the-embedding-model): the re-ingestion script rebuilds the indexes and ingests the documents and reviewed answers again.
 
 > **Warning:** do not change `embeddingModelId` in production without planning a full re-ingestion window. All retrieval will be degraded until it completes.
 

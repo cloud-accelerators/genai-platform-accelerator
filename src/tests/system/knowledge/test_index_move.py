@@ -5,8 +5,11 @@ document, and system-test-move-reader, with none, pointed at the mover's index
 so the two share it. The run moves the mover between two indexes
 (system-test-move-a and system-test-move-b), starting from wherever a run kept
 with --keep left it. While the reader shares the old index, the move keeps it;
-once the reader moves away too, the old index is deleted. Finally the daily
+once the reader moves away too, the old index is deleted. Then the daily
 orphaned index check runs without emailing and mustn't report either index.
+Finally the re-ingestion after an embedding model change is planned, with one
+rebuild for the index both now share, and that rebuild is run: the index is
+deleted, created again by the document's re-ingestion, and still answers.
 Afterwards both use cases, their document and index are deleted, unless --keep.
 
 S3 Vectors only: the index checks read the deployment's vector bucket.
@@ -47,14 +50,15 @@ def _register(api, use_case_id: str, index: str) -> None:
     assert status in (200, 201), result
 
 
-def _wait_for_index(deployment, index: str, timeout: int = 300) -> dict:
-    """Wait for the document to be ingested into the index; its ingestion record."""
+def _wait_for_index(deployment, index: str, timeout: int = 300, after: str = "") -> dict:
+    """Wait for the document to be ingested into the index, later than `after`; its ingestion record."""
     table = deployment.session.resource("dynamodb").Table(deployment.names.table("ingestion"))
     doc_id = hashlib.sha256(f"{deployment.outputs['KnowledgeBucketName']}/{KEY}".encode()).hexdigest()[:24]
     deadline, record = time.monotonic() + timeout, {}
     while time.monotonic() < deadline:
         record = table.get_item(Key={"documentId": doc_id}).get("Item") or {}
-        if record.get("indexName") == index and record.get("status") == "COMPLETE":
+        if (record.get("indexName") == index and record.get("status") == "COMPLETE"
+                and record.get("ingestedAt", "") > after):
             return record
         time.sleep(5)
     return record
@@ -112,9 +116,46 @@ def test_changing_the_index_moves_the_documents(deployment, api, s3vectors, star
 
 def test_the_orphan_check_reports_neither_index(deployment, api, s3vectors, start):
     response = deployment.session.client("lambda").invoke(
-        FunctionName=f"{deployment.names.prefix}-knowledge-index",
+        FunctionName=deployment.names.knowledge_index_function,
         Payload=json.dumps({"checkOrphans": True, "notify": False}))
     report = json.loads(response["Payload"].read())
     assert "FunctionError" not in response, report
     orphaned = {o["index"] for o in report["orphans"]}
     assert not orphaned & set(INDEXES), f"reported as orphans: {orphaned & set(INDEXES)}"
+
+
+def _knowledge_index(deployment, event: dict) -> dict:
+    """Invoke the knowledge-index Lambda and wait for its result."""
+    response = deployment.session.client("lambda").invoke(
+        FunctionName=deployment.names.knowledge_index_function, Payload=json.dumps(event))
+    result = json.loads(response["Payload"].read())
+    assert "FunctionError" not in response, result
+    return result
+
+
+def _shared_index(api) -> str:
+    status, mover = api.call("GET", f"/registry/{MOVER}")
+    assert status == 200, mover
+    return mover["knowledgeIndexName"]
+
+
+def test_an_embedding_model_change_plans_one_rebuild_of_a_shared_index(deployment, api, start):
+    index = _shared_index(api)
+    plan = _knowledge_index(deployment, {"plan": {"change": "embeddingModel"}})
+    rebuilds = [j for j in plan["jobs"] if j["reindex"]["index"] == index]
+    assert len(rebuilds) == 1, plan
+    assert rebuilds[0]["useCaseIds"] == sorted([MOVER, READER]) and rebuilds[0]["documents"] == 1, rebuilds
+
+
+def test_rebuilding_an_index_ingests_its_documents_again(deployment, api, s3vectors, start):
+    index = _shared_index(api)
+    before = _wait_for_index(deployment, index, timeout=0).get("ingestedAt", "")
+    # As reingest_knowledge.py does, in the background
+    deployment.session.client("lambda").invoke(
+        FunctionName=deployment.names.knowledge_index_function, InvocationType="Event",
+        Payload=json.dumps({"reindex": {"index": index, "backend": "s3vectors"}}))
+    record = _wait_for_index(deployment, index, after=before)
+    assert record.get("ingestedAt", "") > before and record.get("status") == "COMPLETE", record
+    assert index in _indexes(deployment, s3vectors)
+    answer = api.ask(MOVER, "When are the staff lockers emptied?")
+    assert answer["httpStatus"] == 200 and "18:30" in answer["answer"], answer

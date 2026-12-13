@@ -197,7 +197,7 @@ OpenSearch Serverless can only be the deployment's store, because the collection
 
 ## Changing it later
 
-Changing the deployment's store leaves the new one empty: every document has to be ingested again, by uploading it again under `documents/<useCaseId>/`. Reviewers' corrections are documents under `corrections/`, so with a Knowledge Base they come back with the rest. Set these once per terminal, from the repository root in the virtual environment (`dev` is the environment; use yours):
+Changing the deployment's store leaves the new one empty: every document has to be ingested again. Once the deploy has finished, the re-ingestion script does it for every use case that follows the deployment's store, those with no `vectorStoreBackend` of their own ([after the switch](#after-the-switch)). Set these once per terminal, from the repository root in the virtual environment (`dev` is the environment; use yours):
 
 ```bash
 export AWS_PAGER=""
@@ -219,9 +219,20 @@ If you deploy the example stacks, add `${STACK}UseCases-${ENV}` to the first com
 
 - **Cross-stack references block a plain redeploy.** The Knowledge, Orchestration and UseCases stacks import the vector bucket or collection ARN from Foundation, and CloudFormation won't remove an export that's still in use. Destroy those stacks first (`cdk destroy`), then deploy everything again from Foundation.
 - **The old store isn't cleaned up for you.** CloudFormation can only delete the S3 Vectors bucket once it's empty, and the platform's own indexes are created at runtime, not by CloudFormation. Delete them (`aws s3vectors list-indexes`, `delete-index`) before switching away from `s3vectors`.
-- **Everything has to be ingested again.** Upload the documents again to fill the new store.
+- **Everything has to be ingested again,** with the script below.
 
 **To a Knowledge Base of your own** from one the platform created: see [the deploy order above](#a-knowledge-base-of-your-own).
+
+### After the switch
+
+Run the re-ingestion script with the store the deployment used before, as `--from`. For each use case that follows the deployment's store, it takes the use case's passages out of the old store, if it's still there, then ingests its documents and reviewed answers into the new one. Without `--queue`, it only lists the use cases and how many documents each has:
+
+```bash
+python src/scripts/reingest_knowledge.py ${ENV} backend --from s3vectors
+python src/scripts/reingest_knowledge.py ${ENV} backend --from s3vectors --queue
+```
+
+Ingestion runs in the background; follow it as in [re-ingesting after a deployment change](../runbooks/knowledge-indexes.md#re-ingesting-after-a-deployment-change).
 
 ---
 

@@ -149,6 +149,16 @@ def test_a_use_case_being_deleted_doesnt_keep_the_old_index(aws):
     store.delete_index.assert_called_once_with("legal-old")
 
 
+def test_a_move_from_a_store_the_deployment_no_longer_has_still_ingests(aws):
+    # Switching the deployment to S3 Vectors from OpenSearch Serverless removes the collection
+    _register(aws, {"useCaseId": "legal"})
+    _upload(aws, "documents/legal/a.pdf")
+    result, store = _move(fromIndex="legal", fromBackend="opensearch")
+    store.delete_index.assert_not_called()
+    assert result["oldIndex"] == "store removed"
+    assert _messages(aws, "ingestion") == ["documents/legal/a.pdf"]
+
+
 def test_moving_out_of_the_knowledge_base_removes_its_labels_and_saved_answers(aws, monkeypatch):
     monkeypatch.setenv("BEDROCK_KB_ID", "kb-1")
     monkeypatch.setattr("handler.kb_data_source_id", lambda: "ds-1")
@@ -180,6 +190,86 @@ def test_moving_within_the_knowledge_base_reingests_saved_answers_as_documents(a
     assert _messages(aws, "feedback") == []
     assert result["oldIndex"] == "relabelled"
     store.delete_index.assert_not_called()
+
+
+# ── Re-ingesting after a deployment change ───────────────────────────────────
+
+def _plan(**request):
+    import handler
+    return handler.handler({"plan": request}, _ctx())
+
+
+def test_a_backend_change_moves_each_use_case_that_follows_the_deployment(aws):
+    _register(aws, {"useCaseId": "legal"}, {"useCaseId": "hr", "knowledgeIndexName": "people"},
+              {"useCaseId": "own", "vectorStoreBackend": "opensearch"},
+              {"useCaseId": "going", "deletionId": "deletion#going#1"})
+    _upload(aws, "documents/legal/a.pdf", "documents/legal/b.pdf", "documents/legal/corrections/correction-r1.txt")
+    result = _plan(change="backend", fromBackend="bedrock-kb")
+    assert [j["move"] for j in result["jobs"]] == [
+        {"useCaseId": "hr", "fromIndex": "people", "fromBackend": "bedrock-kb",
+         "toIndex": "people", "toBackend": "s3vectors"},
+        {"useCaseId": "legal", "fromIndex": "legal", "fromBackend": "bedrock-kb",
+         "toIndex": "legal", "toBackend": "s3vectors"},
+    ]
+    # A saved Knowledge Base answer is replayed as a reviewed answer, not ingested as a document
+    assert [j["documents"] for j in result["jobs"]] == [0, 2]
+
+
+def test_a_backend_change_needs_the_old_backend(aws):
+    import handler
+    for request in ({"change": "backend"}, {"change": "backend", "fromBackend": "s3vectors"}):
+        with pytest.raises(ValueError, match="fromBackend"):
+            handler.handler({"plan": request}, _ctx())
+
+
+def test_an_embedding_model_change_reindexes_each_index_once(aws):
+    _register(aws, {"useCaseId": "legal"}, {"useCaseId": "contracts", "knowledgeIndexName": "legal"},
+              {"useCaseId": "hr"}, {"useCaseId": "kb", "vectorStoreBackend": "bedrock-kb"},
+              {"useCaseId": "going", "deletionId": "deletion#going#1"})
+    _upload(aws, "documents/legal/a.pdf", "documents/contracts/b.pdf", "documents/hr/c.pdf")
+    result = _plan(change="embeddingModel")
+    assert [(j["reindex"], j["useCaseIds"], j["documents"]) for j in result["jobs"]] == [
+        ({"index": "hr", "backend": "s3vectors"}, ["hr"], 1),
+        ({"index": "legal", "backend": "s3vectors"}, ["contracts", "legal"], 2),
+    ]
+
+
+def test_a_plan_needs_a_known_change(aws):
+    import handler
+    with pytest.raises(ValueError, match="change must be"):
+        handler.handler({"plan": {"change": "region"}}, _ctx())
+
+
+def _reindex(**job):
+    import handler
+    with patch("handler.get_vector_store") as factory:
+        store = factory.return_value
+        store.delete_index.return_value = True
+        result = handler.handler({"reindex": {"index": "legal", "backend": "s3vectors", **job}}, _ctx())
+    return result, store
+
+
+def test_a_reindex_deletes_the_index_and_ingests_every_use_case_on_it_again(aws):
+    _register(aws, {"useCaseId": "legal"}, {"useCaseId": "contracts", "knowledgeIndexName": "legal"},
+              {"useCaseId": "hr"})
+    _upload(aws, "documents/legal/a.pdf", "documents/legal/a.pdf.metadata.json",
+            "documents/contracts/b.pdf", "documents/hr/c.pdf")
+    _review(aws, "r1", "legal")
+    _review(aws, "r2", "contracts")
+    _review(aws, "r3", "hr")
+    result, store = _reindex()
+    # Deleted, not emptied: its first new document creates it at the new model's vector size
+    store.delete_index.assert_called_once_with("legal")
+    store.delete_by_document.assert_not_called()
+    assert sorted(_messages(aws, "ingestion")) == ["documents/contracts/b.pdf", "documents/legal/a.pdf"]
+    assert sorted(_messages(aws, "feedback")) == ["corrections/r1.json", "corrections/r2.json"]
+    assert result["useCaseIds"] == ["contracts", "legal"]
+    assert result["documentsQueued"] == 2 and result["reviewedAnswersQueued"] == 2
+
+
+def test_a_reindex_refuses_the_knowledge_base(aws):
+    with pytest.raises(ValueError, match="Knowledge Base"):
+        _reindex(backend="bedrock-kb")
 
 
 # ── Orphaned indexes ─────────────────────────────────────────────────────────
