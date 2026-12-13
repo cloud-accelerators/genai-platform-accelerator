@@ -134,7 +134,7 @@ A metric listed under `unscored` (logged as `evaluation_metrics_unscored`) means
 
 ### Then: did the documents or index change?
 
-`ContextPrecision` and `ContextRecall` follow retrieval. A drop to near 0 usually means nothing relevant is being found: check the use case's documents were ingested ([Document ingestion failures](document-ingestion-failures.md)), that its `knowledgeIndexName` and `vectorStoreBackend` are right (after a change of index, the golden dataset can ask about documents the use case no longer searches, such as another use case's it used to share: see [changing a use case's index](../guides/building-use-cases.md#knowledge-indexes)), and that `embeddingModelId` hasn't changed since the documents were indexed. A smaller drop after documents were replaced may mean the dataset's correct answers are now out of date.
+`ContextPrecision` and `ContextRecall` follow retrieval. A drop to near 0 usually means nothing relevant is being found: check the use case's documents were ingested ([Document ingestion failures](document-ingestion-failures.md)), that its `knowledgeIndexName` and `vectorStoreBackend` are right (after a change of index, the golden dataset can ask about documents the use case no longer searches, such as another use case's it used to share: see [changing a use case's index](../guides/documents-and-knowledge-indexes.md#knowledge-indexes)), and that `embeddingModelId` hasn't changed since the documents were indexed. A smaller drop after documents were replaced may mean the dataset's correct answers are now out of date.
 
 ### Then: did the dataset change?
 

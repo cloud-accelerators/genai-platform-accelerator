@@ -13,7 +13,7 @@ Small example use cases, at least one for each of the four runtimes, that answer
 | `hr-assistant` | `simple-rag` | Answers from the HR policy, with sources, the judge's score and the semantic cache. Its prompt is kept in Bedrock Prompt Management | |
 | `hr-policy-agent` | `managed-agent` | An agent defined only by settings, on the AgentCore Harness, searching the HR policy | The managed-agent runtime (on unless `managedAgentRuntime` is `false`) |
 | `hr-policy-with-summary` | `pipeline` | `hr-assistant`, then `hr-summarizer`, in one request | |
-| `hr-quick-answers` | `simple-rag` | Answers from the HR policy through a prompt router, which picks the cheaper of two models when it can. It turns [reranking](../guides/building-use-cases.md#reranking-search-results) off, as its short policy answers don't need it; the other examples rerank when the deployment has `rerankModelId` | `promptRouters` ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
+| `hr-quick-answers` | `simple-rag` | Answers from the HR policy through a prompt router, which picks the cheaper of two models when it can. It turns [reranking](../guides/documents-and-knowledge-indexes.md#reranking-search-results) off, as its short policy answers don't need it; the other examples rerank when the deployment has `rerankModelId` | `promptRouters` ([Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md)) |
 | `hr-summarizer` | `simple-rag` | Rewrites a draft answer for an employee. It's the pipeline's second step, so the chat app doesn't offer it | |
 | `it-service-desk` | `managed-agent` | Answers from the IT service desk guide, and gets the desk's opening hours from a Gateway tool | The managed-agent runtime; the [example Gateway](example-tools.md#the-example-gateway) for the hours |
 | `research-assistant` | `strands` | An agent in its own Lambda, with its own code ([handler](../../src/services/use-cases/research-assistant/src/handler.py)), that decides what to search | |
@@ -72,7 +72,7 @@ The documents are in [`sample-documents/`](sample-documents/). The stack uploads
 
 `general-assistant` and `hr-summarizer` use no documents. A folder gets its document only when its use case is registered.
 
-Each use case's **Documents** page in the admin console shows its documents and whether they're indexed, and you can add your own there, as PDF, Word, HTML, CSV, text or Markdown files ([document types](../guides/building-use-cases.md#document-types)). Deploying the stack again never deletes them, and uploads a sample again only when it has changed. Deleting the stack leaves the documents where they are.
+Each use case's **Documents** page in the admin console shows its documents and whether they're indexed, and you can add your own there, as PDF, Word, HTML, CSV, text or Markdown files ([document types](../guides/documents-and-knowledge-indexes.md#document-types)). Deploying the stack again never deletes them, and uploads a sample again only when it has changed. Deleting the stack leaves the documents where they are.
 
 ---
 
@@ -264,5 +264,5 @@ Ask them with the `ask` function, as in [from the command line](#from-the-comman
 ## Next steps
 
 - [Choosing a runtime](../guides/choosing-a-runtime.md): the four runtimes compared, and when to use each
-- [Building use cases](../guides/building-use-cases.md): every setting, the CDK constructs, the judge and pipelines
+- [Building use cases](../guides/building-use-cases.md): registering, updating and removing a use case, with links to the guides for agents, pipelines, documents, the judge and the CDK constructs
 - Register your own use cases through the API or the admin console, with no redeploy, and upload their documents on their **Documents** page

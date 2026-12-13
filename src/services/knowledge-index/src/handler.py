@@ -390,7 +390,7 @@ def orphan_email(orphans: list[dict]) -> tuple[str, str]:
         lines,
         "What to do: if a use case should use one, set it as that use case's index name (knowledgeIndexName). "
         "If documents were uploaded to a folder no use case is registered for, register the use case or delete "
-        "the folder. Otherwise delete the index with the command shown. See docs/guides/building-use-cases.md "
+        "the folder. Otherwise delete the index with the command shown. See docs/guides/documents-and-knowledge-indexes.md "
         "(Knowledge indexes).",
     ])
     return f"[{prefix}] Knowledge indexes no use case uses"[:100], body
@@ -426,7 +426,7 @@ def index_access_email(problems: list[dict]) -> tuple[str, str]:
         "refuses these settings, but these were made by a CDK stack, or before the rule.",
         lines,
         "What to do: give each use case an index of its own (knowledgeIndexName), which moves its documents, "
-        "or give the ones that share an index the same allowedGroups. See docs/guides/building-use-cases.md "
+        "or give the ones that share an index the same allowedGroups. See docs/guides/documents-and-knowledge-indexes.md "
         "(Knowledge indexes).",
     ])
     return f"[{prefix}] Use cases sharing documents with other groups"[:100], body

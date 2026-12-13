@@ -19,9 +19,9 @@ To add it:
 - Async: add it to `ASYNC_RUNTIMES` in the router **and** add a branch in `src/services/agent-dispatcher/src/handler.py`
 - Add the CDK Lambda definition to `src/infra/lib/stacks/orchestration.ts` and pass its name as an env var to the router (sync) or agent-dispatcher (async). The router may invoke only the Lambdas named in its `invokeLambdasStatement(this, names, [...])` list: add `"runtime-{name}"` there, and to the list `src/infra/tests/orchestration.test.ts` pins (its "runtime-router can invoke only the Lambdas it calls" test)
 - Add it to the admin console: `RUNTIMES` in `src/frontend/hitl-review/src/types.ts`, and the settings each runtime shows in `useCaseFields.ts`
-- Add it to the `runtime` row and "Which runtimes use each setting" in `docs/api-reference.md`, and its judge and cache settings to "Which settings to use" in `docs/guides/building-use-cases.md`
+- Add it to the `runtime` row and "Which runtimes use each setting" in `docs/api-reference.md`, and its judge and cache settings to "Which settings to use" in `docs/guides/judge-and-human-review.md`
 - Add a system test, `src/tests/system/runtimes/test_{name}.py`, and an example use case for it in the UseCases stack (`src/infra/lib/stacks/use-cases.ts`), which has one per runtime
-- Update `README.md`, `CLAUDE.md`, `docs/guides/choosing-a-runtime.md` (comparison table and decision guide) and `docs/guides/building-use-cases.md`, and the `add-use-case` skill's runtime list
+- Update `README.md`, `CLAUDE.md`, `docs/guides/choosing-a-runtime.md` (comparison table and decision guide) and the guide that builds it (`docs/guides/building-agents.md` for an agent, or `building-use-cases.md`), and the `add-use-case` skill's runtime list
 - A new runtime is an architecture decision — write an ADR in `docs/architecture/adr/`
 
 ## Standard contract — every runtime MUST follow this
