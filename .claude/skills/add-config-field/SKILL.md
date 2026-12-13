@@ -52,7 +52,7 @@ A `Global → per-use-case` field is a config field and a registry field. The co
 - the use case registry Lambda (`src/services/use-case-registry/src/handler.py`): its validation, the record it saves, and `MAXIMUMS` if the setting has one (`SETTING_MAXIMUMS` in `config.ts` must match, and a test checks)
 - where the deployment's value is the fallback for the use case's, in `src/services/shared/src/utils.py`
 - the admin console's use case form (`src/frontend/hitl-review/src/useCaseFields.ts`) and its tests
-- the use case registry table in `docs/api-reference.md`, and the "Changing answer settings" notes in `docs/configuration.md` where they apply
+- the use case fields table in `docs/use-case-fields.md`, and the "Changing answer settings" notes in `docs/configuration.md` where they apply
 
 ## Checks
 

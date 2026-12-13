@@ -10,7 +10,7 @@ Every option has been deployed to an AWS account and checked by the [system test
 
 **Scope legend:**
 - **Global** — deploy-time only, all use cases share the value
-- **Global → per-use-case** — global default that each use case can override in its registry record ([use case registry](api-reference.md#use-case-registry))
+- **Global → per-use-case** — global default that each use case can override in its registry record ([use case fields](use-case-fields.md))
 - **Global switch → per-use-case off** — on only when it's on for the deployment and for the use case. Turning it off for the deployment, in `env.<env>.json` or in AppConfig, turns it off for every use case at once; a use case can turn it off for itself, but not back on
 - **Global only (infra)** — cannot be per-use-case (infrastructure or auth wiring)
 
@@ -145,7 +145,7 @@ Daily token budgets at global, per-user, and per-use-case level. A day is a UTC 
 | `maxTokens` | Max answer length (tokens) | Model |
 | `ragTopK` | Passages per search | Knowledge Base |
 
-A pipeline's steps use their own `ragTopK` and `maxTokens`, but the pipeline's `maxConversationTurns`. An agent in its own Lambda uses `ragTopK` and `maxTokens` only if its code does ([which runtimes use each setting](api-reference.md#use-case-registry)).
+A pipeline's steps use their own `ragTopK` and `maxTokens`, but the pipeline's `maxConversationTurns`. An agent in its own Lambda uses `ragTopK` and `maxTokens` only if its code does ([which runtimes use each setting](use-case-fields.md#which-runtimes-use-each-setting)).
 
 <a id="maximums"></a>**Maximums.** `ragTopK` can be at most 50, `maxTokens` 8,192 for each model call, and `maxConversationTurns` 50, so one question can't use far more tokens than expected. They're fixed limits, not settings, and apply to the deployment and to each use case. They don't limit an agent's total tokens, as it can call the model several times.
 

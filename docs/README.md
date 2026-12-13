@@ -16,9 +16,11 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 - [Deployment guide](guides/deployment.md): what to set up first, what `cdk deploy` does for you, the first deploy and what to do after it, your users, updating, cleaning up and removing a deployment
 - [Configuration reference](configuration.md): every `env.<env>.json` field, with network, auth and vector store options compared
 - [Testing guide](guides/testing.md): unit, system and load tests, and what a change needs
+- [What the system tests check](guides/what-the-system-tests-check.md): every system test folder and what its tests check
 
 **Using it, and trying the examples**
-- [API reference](api-reference.md): every endpoint's request and response, async answers, conversations, human review, and every field a use case can have
+- [API reference](api-reference.md): every endpoint's request and response, async answers, conversations and human review
+- [Use case fields](use-case-fields.md): every field a use case can have, its default and which runtimes use it
 - [Example use cases](examples/README.md): at least one per runtime, answering from sample HR, IT service desk, travel and expenses, and airline documents, with [the airline example](examples/airline-assistant.md) and [the example tools](examples/example-tools.md), a Gateway and a mock MCP server
 - [Example frontends](guides/example-frontends.md): the example chat app and admin console, and running them against a deployment
 

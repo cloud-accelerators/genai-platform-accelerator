@@ -8,6 +8,7 @@ How to deploy and test the platform, build on it and run it. Each guide explains
 |---|---|
 | [Deploying the Accelerator](deployment.md) | Deploying for the first time, updating a deployment, or cleaning up or removing one. The README's [Getting started](../../README.md#-getting-started) is the short version |
 | [Testing](testing.md) | Running the unit, system or load tests, or working out what tests a change needs |
+| [What the system tests check](what-the-system-tests-check.md) | Finding which system tests cover an area of the platform, and what each folder's tests check |
 
 **Choosing the deployment's setup**
 
