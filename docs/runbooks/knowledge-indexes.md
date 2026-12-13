@@ -93,7 +93,7 @@ aws lambda invoke --function-name ${APP}-knowledge-index \
 jq '.orphans' orphans.json
 ```
 
-An empty list means nothing is left. The alarm returns to OK after the next daily check.
+An empty list means nothing is left. The alarm returns to OK after the next daily check. `jq '.indexes' orphans.json` lists every index the check found in each store, which is the way to see an OpenSearch Serverless collection's indexes from outside the VPC.
 
 ---
 

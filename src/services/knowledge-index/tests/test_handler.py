@@ -304,7 +304,16 @@ def test_an_index_in_another_backend_than_its_use_case_is_an_orphan(aws):
 def test_nothing_to_report_without_orphans(aws):
     _register(aws, {"useCaseId": "legal"})
     result = _check(aws, ["legal"])
-    assert result == {"orphans": [], "emailed": False, "accessProblems": []}
+    assert result == {"orphans": [], "emailed": False, "accessProblems": [],
+                      "indexes": {"s3vectors": ["legal"]}}
+
+
+def test_lists_every_index_in_each_store(aws, monkeypatch):
+    # An OpenSearch Serverless collection can't be listed from outside the VPC
+    monkeypatch.setenv("OPENSEARCH_ENDPOINT", "abc.eu-west-1.aoss.amazonaws.com")
+    _register(aws, {"useCaseId": "legal"})
+    assert _check(aws, ["old", "legal"], notify=False)["indexes"] == {
+        "s3vectors": ["legal", "old"], "opensearch": ["legal", "old"]}
 
 
 def test_reports_use_cases_that_share_an_index_with_other_groups(aws):

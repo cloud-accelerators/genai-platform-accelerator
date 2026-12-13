@@ -41,7 +41,9 @@ Five jobs, none behind an API route:
     uploaded to a folder no use case is registered for, or by a deletion that
     failed. The Knowledge Base's own index isn't reported.
     Publishes OrphanedIndexes and emails the alert topic, every day while any
-    is left, naming each with the command to delete it.
+    is left, naming each with the command to delete it. Returns every index it
+    found in each store too, as an OpenSearch Serverless collection can't be
+    listed from outside the VPC.
 
 {"deleteIndex": {"index", "backend"}}
     Deletes an orphaned index, from inside the VPC: an OpenSearch Serverless
@@ -340,15 +342,16 @@ def _kept_indexes() -> set[tuple[str, str]]:
 
 
 @tracer.capture_method
-def find_orphans() -> list[dict]:
+def list_indexes() -> dict[str, list[str]]:
+    """Every index in each of the deployment's stores, by backend."""
+    return {backend: sorted(store.list_indexes()) for backend, store in _stores().items()}
+
+
+def find_orphans(indexes: dict[str, list[str]]) -> list[dict]:
     """Indexes no registered use case uses, in each store, leaving out the Knowledge Base's own."""
     kept = _kept_indexes()
-    orphans = []
-    for backend, store in _stores().items():
-        for index in store.list_indexes():
-            if (index, backend) not in kept:
-                orphans.append({"index": index, "backend": backend})
-    return orphans
+    return [{"index": index, "backend": backend}
+            for backend, names in indexes.items() for index in names if (index, backend) not in kept]
 
 
 @tracer.capture_method
@@ -441,7 +444,8 @@ def check_index_access(notify: bool) -> list[dict]:
 def check_orphans(notify: bool) -> dict:
     # First, so a vector store that can't be listed doesn't stop it
     access_problems = check_index_access(notify)
-    orphans = find_orphans()
+    indexes = list_indexes()
+    orphans = find_orphans(indexes)
     with single_metric("OrphanedIndexes", MetricUnit.Count, len(orphans),
                        namespace=os.environ.get("POWERTOOLS_METRICS_NAMESPACE", "GenAIAccelerator")):
         pass
@@ -451,7 +455,8 @@ def check_orphans(notify: bool) -> dict:
         get_sns_client().publish(TopicArn=os.environ["ALERT_TOPIC_ARN"], Subject=subject, Message=body)
         emailed = True
     logger.info("orphan_check_done", extra=dict(orphans=orphans, emailed=emailed))
-    return {"orphans": orphans, "emailed": emailed, "accessProblems": access_problems}
+    # Every index found too: an OpenSearch Serverless collection can't be listed from outside the VPC
+    return {"orphans": orphans, "emailed": emailed, "accessProblems": access_problems, "indexes": indexes}
 
 
 # ── Handler ──────────────────────────────────────────────────────────────────
