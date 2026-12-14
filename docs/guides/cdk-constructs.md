@@ -104,7 +104,37 @@ Registers a `managed-agent` use case. It creates no AWS resources of its own, an
 
 ## `MultiAgentPipeline`
 
-Registers a pipeline: a list of use cases that run one after another, each step's answer feeding the next. It creates no AWS resources of its own. Its props and an example are in [building a `pipeline` use case](building-pipelines.md#cdk-construct-multiagentpipeline), above.
+Registers a pipeline: a list of use cases that run one after another, each step's answer feeding the next. It creates no AWS resources of its own. Each step must already be registered, and how pipelines run is in [Building use cases — pipelines](building-pipelines.md).
+
+```typescript
+new MultiAgentPipeline(this, "ResearchPipeline", {
+  useCaseId:     "research-pipeline",
+  displayName:   "Research Pipeline",
+  description:   "Researches, analyses, and summarises complex topics across three agents",
+  allowedGroups: ["*"],
+  category:      "Research",
+
+  pipeline: [
+    { stepId: "research",     useCaseId: "research-agent",   description: "Find relevant information in the knowledge base" },
+    { stepId: "policy-check", useCaseId: "policy-checker",   description: "Identify any policy constraints relevant to the findings" },
+    { stepId: "summarise",    useCaseId: "policy-assistant", description: "Write a concise executive summary for the user" },
+  ],
+
+  judgeGroundingMode:       "grounded",
+  judgeConfidenceThreshold: 3,
+  registryTable: fo.useCaseRegistryTable,
+});
+```
+
+The judge, human review and cache props are the same as on the other constructs ([judge, human review and cache props](#judge-human-review-and-cache-props)), and apply to the pipeline as a whole ([how a pipeline is judged](building-pipelines.md#how-a-pipeline-is-judged)).
+
+`PipelineStep` props:
+
+| Prop | Type | Description |
+|---|---|---|
+| `description` | string | Injected as `Your task for this step:` |
+| `stepId` | string | Unique step identifier (shown in context headers to later steps) |
+| `useCaseId` | string | Must be an already-registered non-pipeline use case |
 
 ---
 

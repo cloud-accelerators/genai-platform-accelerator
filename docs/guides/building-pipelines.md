@@ -48,40 +48,6 @@ So in `grounded` mode the judge asks: *is the last answer supported by the docum
 - A `strands` step runs where its use case does: in its own agent Lambda when it has `strandsAgentFunctionName`, otherwise in the shared AgentCore container
 - Pipelines always run asynchronously via Step Functions
 
-## CDK construct: `MultiAgentPipeline`
-
-```typescript
-import { MultiAgentPipeline } from "../constructs";
-
-new MultiAgentPipeline(this, "ResearchPipeline", {
-  useCaseId:     "research-pipeline",
-  displayName:   "Research Pipeline",
-  description:   "Researches, analyses, and summarises complex topics across three agents",
-  allowedGroups: ["*"],
-  category:      "Research",
-
-  pipeline: [
-    { stepId: "research",     useCaseId: "research-agent",   description: "Find relevant information in the knowledge base" },
-    { stepId: "policy-check", useCaseId: "policy-checker",   description: "Identify any policy constraints relevant to the findings" },
-    { stepId: "summarise",    useCaseId: "policy-assistant", description: "Write a concise executive summary for the user" },
-  ],
-
-  judgeGroundingMode:       "grounded",
-  judgeConfidenceThreshold: 3,
-  registryTable: fo.useCaseRegistryTable,
-});
-```
-
-The judge, human review and cache props are the same as on the other constructs ([judge, human review and cache props](cdk-constructs.md#judge-human-review-and-cache-props)), and apply to the pipeline as a whole ([how a pipeline is judged](#how-a-pipeline-is-judged)).
-
-`PipelineStep` props:
-
-| Prop | Type | Description |
-|---|---|---|
-| `description` | string | Injected as `Your task for this step:` |
-| `stepId` | string | Unique step identifier (shown in context headers to later steps) |
-| `useCaseId` | string | Must be an already-registered non-pipeline use case |
-
 ## REST API registration
 
 Register it with an administrator's token: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. Each step names a use case that's already registered, in the order they run:
@@ -101,7 +67,7 @@ curl -X POST "${API}/registry" \
   }'
 ```
 
-**For example,** the three-step pipeline above:
+**For example,** a pipeline that researches a question, checks the findings against policy and writes a summary:
 
 ```bash
 curl -X POST "${API}/registry" \
@@ -121,6 +87,8 @@ curl -X POST "${API}/registry" \
     "judgeConfidenceThreshold": 3
   }'
 ```
+
+To define a pipeline in CDK instead, beside the platform's stacks, use the `MultiAgentPipeline` construct ([CDK constructs](cdk-constructs.md#multiagentpipeline)).
 
 ---
 
