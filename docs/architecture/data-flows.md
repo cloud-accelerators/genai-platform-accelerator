@@ -11,7 +11,7 @@ flowchart LR
     Upload(["S3 upload\ns3://{appName}-knowledge-{acct}-{region}\n/documents/{useCaseId}/file.pdf"])
 
     subgraph ingestion ["ingestion Lambda"]
-        Extract["Extract text\n(PDF with pypdf or Textract,\nWord, HTML, CSV, text)"]
+        Extract["Extract text\n(PDF text, or Textract for scans;\nWord, HTML, CSV, text)"]
         Chunk["Sentence-boundary chunking\n(semantic coherence preserved)"]
         Embed["Embed each chunk\n(embeddingModelId)"]
     end
