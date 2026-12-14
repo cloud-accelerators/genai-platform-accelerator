@@ -7,18 +7,18 @@ The examples in these guides, like the admin console below, show how to use the 
 **How to build one:**
 
 1. Choose its runtime by what the assistant has to do ([Choosing a Runtime](choosing-a-runtime.md)).
-2. Build it on the runtime's own page:
+2. Follow the guide for that runtime:
 
-   | Runtime | Page |
+   | Runtime | Guide |
    |---|---|
    | `managed-agent` | [Building use cases — agents](building-agents.md#building-a-managed-agent-use-case) |
    | `pipeline` | [Building use cases — pipelines](building-pipelines.md) |
    | `simple-rag` | [Building use cases — RAG](building-rag-use-cases.md) |
    | `strands` | [Building use cases — agents](building-agents.md#building-a-strands-use-case) |
 
-3. Then shape it with the pages that apply to any use case. Each one ends with a link to the next, in this order: documents and indexes, the judge, prompts, budgets, real-time results, then CDK:
+3. Then shape it with the guides that apply to any use case. Each one ends with a link to the next, in this order: documents and indexes, the judge, prompts, budgets, real-time results, then CDK:
 
-   | Page | Covers |
+   | Guide | Covers |
    |---|---|
    | [CDK constructs](cdk-constructs.md) | Defining use cases in CDK, beside the platform's stacks |
    | [Cost budgets](cost-budgets.md) | Daily token budgets for the deployment, each user and each use case, and sizing them |
