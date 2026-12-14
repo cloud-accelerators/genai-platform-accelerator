@@ -2,6 +2,8 @@
 
 This guide picks up once the platform is deployed ([Getting started](../../README.md#-getting-started)). A use case is one assistant: its runtime, instructions, documents and settings, registered in the platform's registry. This page covers what every use case has in common: the ways to register one, choosing its model, naming it, choosing who can ask it, and updating or removing it. For the settings it refers to, see the [configuration reference](../configuration.md); every field a use case can have is in [Use case fields](../use-case-fields.md).
 
+In these guides, commands use your own values, such as `my-use-case`, and are then shown filled in **for example**. The examples, like the admin console below, show how to use the platform; they aren't part of it.
+
 **How to build one:**
 
 1. Choose its runtime by what the assistant has to do ([Choosing a Runtime](choosing-a-runtime.md)).
@@ -37,7 +39,7 @@ This guide picks up once the platform is deployed ([Getting started](../../READM
 
 All three write to the same DynamoDB registry table and are interchangeable.
 
-**The admin console is an example, not part of the platform.** It's a small React app that shows one way to build a UI on the registry API: it runs on your machine, isn't deployed by the platform stacks and isn't built for production. Every button it has is an API call any client can make, so you can build your own admin UI, or add use case management to a portal you already have. Sign the administrator in with the deployment's auth mode, then call `GET`, `POST` and `PUT /registry` for the use cases, `POST /registry/{useCaseId}/documents` for an upload address, and the other endpoints in the [API reference](../api-reference.md#endpoints); the API checks the caller's groups on every request, whatever the UI shows. Where this guide says "in the admin console", your own UI does the same through those endpoints. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
+**Building your own UI.** The admin console is a small React app that shows one way to build a UI on the registry API. It runs on your machine and isn't deployed by the platform stacks. Every button it has is an API call any client can make, so you can build your own admin UI, or add use case management to a portal you already have. Sign the administrator in with the deployment's auth mode, then call `GET`, `POST` and `PUT /registry` for the use cases, `POST /registry/{useCaseId}/documents` for an upload address, and the other endpoints in the [API reference](../api-reference.md#endpoints); the API checks the caller's groups on every request, whatever the UI shows. Where this guide says "in the admin console", your own UI does the same through those endpoints. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
 
 ---
 

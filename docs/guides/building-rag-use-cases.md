@@ -11,7 +11,7 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 
 Registering a use case needs an administrator's token: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. The token lasts an hour.
 
-In the commands, replace `my-use-case` with your use case's ID and `./your-docs/` with the folder that holds your documents. Each step then shows the same command filled in **for example**, for an assistant that answers from a company's HR policies. The example isn't part of the platform.
+In the commands, replace `my-use-case` with your use case's ID and `./your-docs/` with the folder that holds your documents. Each step then shows the same command filled in **for example**, for an assistant that answers from a company's HR policies.
 
 ---
 

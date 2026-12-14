@@ -1,6 +1,6 @@
 # Prompt management
 
-This guide picks up once you've written a use case's instructions ([Building use cases — RAG](building-rag-use-cases.md#1-write-its-instructions)), and covers keeping them in Bedrock Prompt Management instead of in the registry's `systemPrompt`. The examples use a use case called `policy-assistant`; they aren't part of the platform.
+This guide picks up once you've written a use case's instructions ([Building use cases — RAG](building-rag-use-cases.md#1-write-its-instructions)), and covers keeping them in Bedrock Prompt Management instead of in the registry's `systemPrompt`. The examples use a use case called `policy-assistant`.
 
 | Approach | Best for |
 |---|---|
