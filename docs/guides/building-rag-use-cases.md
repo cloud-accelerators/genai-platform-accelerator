@@ -85,6 +85,8 @@ curl -X POST "${API}/registry" \
 
 Only members of `hr-staff` can ask this one, and administrators aren't let in by their role, so add yourself to `hr-staff` before step 4 ([who can ask it](building-use-cases.md#who-can-ask-it)).
 
+To define it in CDK instead, beside the platform's stacks, use the `SimpleRagUseCase` construct ([CDK constructs](cdk-constructs.md#simpleragusecase)).
+
 ## 3. Upload its documents
 
 ```bash

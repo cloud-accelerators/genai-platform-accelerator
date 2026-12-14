@@ -88,7 +88,7 @@ curl -X POST "${API}/registry" \
   }'
 ```
 
-To define a pipeline in CDK instead, beside the platform's stacks, use the `MultiAgentPipeline` construct ([CDK constructs](cdk-constructs.md#multiagentpipeline)).
+To define it in CDK instead, beside the platform's stacks, use the `MultiAgentPipeline` construct ([CDK constructs](cdk-constructs.md#multiagentpipeline)).
 
 ---
 

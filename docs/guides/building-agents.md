@@ -105,6 +105,8 @@ curl -X POST "${API}/registry" \
   }'
 ```
 
+To define it in CDK instead, beside the platform's stacks, use the `StrandsUseCase` construct ([CDK constructs](cdk-constructs.md#strandsusecase)).
+
 ---
 
 ## Building a `managed-agent` use case
@@ -144,7 +146,7 @@ The harness calls a Gateway tool itself, signed in with its own role, so the Gat
 
 Upload its documents to `documents/<useCaseId>/` as for any use case ([uploading documents](building-rag-use-cases.md#3-upload-its-documents)), or point `knowledgeIndexName` at another use case's index, as the example does ([sharing an index](documents-and-knowledge-indexes.md#knowledge-indexes)). Answers come back asynchronously (`202`, then WebSocket push or polling), with the passages its search returned as `sources`. In the admin console, choose **managed-agent** as the runtime in the Use cases tab.
 
-In CDK, use the `ManagedAgentUseCase` construct ([CDK constructs](cdk-constructs.md#managedagentusecase)).
+To define it in CDK instead, beside the platform's stacks, use the `ManagedAgentUseCase` construct ([CDK constructs](cdk-constructs.md#managedagentusecase)).
 
 ---
 
