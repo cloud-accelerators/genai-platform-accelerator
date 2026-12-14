@@ -67,7 +67,7 @@ Leave FR blank for work that doesn't deliver or test a requirement, such as a pu
 |---|---|---|
 | `audit` | Mondays at 06:00 UTC, or a manual run | Audits `main`'s dependencies for known vulnerabilities (see [Weekly audit](#weekly-audit)) |
 | `ci` | PR opened, pushed to, reopened or marked ready for review; not drafts | Runs the verification gate (see [CI](#ci)) |
-| `pr-title` | PR opened, title edited, or reopened | Fails if the title isn't `type(scope): subject` with an allowed type and a lowercase subject |
+| `pr-title` | PR opened, pushed to, title edited, or reopened | Fails if the title isn't `type(scope): subject` with an allowed type and a lowercase subject |
 | `release-please` | Every push to `main`, or a manual run | Opens or updates the release PR; tags and publishes a GitHub Release when it's merged (see [Releases](#releases)) |
 
 Deploys aren't automated: maintainers deploy from their own machine ([Deploying](#deploying)).

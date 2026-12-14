@@ -3,11 +3,13 @@
 # next version. Types match "Branch naming" in CONTRIBUTING.md.
 # pull_request_target is safe here: the action reads the title only and
 # never checks out the PR's code.
+# It also runs on every push (synchronize): a required check must report on
+# the PR's latest commit, or the PR can't be merged.
 name: pr-title
 
 on:
   pull_request_target:
-    types: [opened, edited, reopened]
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   pull-requests: read
