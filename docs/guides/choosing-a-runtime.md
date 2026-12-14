@@ -2,8 +2,6 @@
 
 This guide picks up once you know what a use case's assistant has to do ([Building use cases](building-use-cases.md)). The Accelerator supports four runtimes, selected per use case via the `runtime` field in the use-case registry. The router does not care which runtime runs — it applies the same circuit-breaker, cost-enforcer, pre-validation, and semantic cache checks before handing off.
 
-> There's no runtime for Amazon Bedrock Agents, as Bedrock Agents Classic is in maintenance mode ([ADR-020](../architecture/adr/ADR-020-bedrock-agent-runtime-legacy.md)). Build agents as `managed-agent` use cases, defined only by settings, or as `strands` use cases when they need code or tools of their own.
-
 ---
 
 ## At a glance
