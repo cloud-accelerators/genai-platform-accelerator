@@ -68,7 +68,7 @@ See [Access Amazon Bedrock foundation models](https://docs.aws.amazon.com/bedroc
 
 ## Cross-Region inference profiles
 
-Current Claude models can't be called by their bare model ID from most Regions. They must be called through an inference profile, which is what the `eu.` prefix on the default IDs is:
+Current Claude models can't be called by their bare model ID from most Regions. They must be called through an inference profile, which is what the prefix on the model IDs is, for example `eu.`:
 
 | Profile prefix | Where requests are processed | Example |
 |---|---|---|
