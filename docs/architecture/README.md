@@ -94,10 +94,13 @@ graph TD
     FO --> SEC
     FO --> KN
     FO --> ORC
+    FO --> OBS
+    FO --> UC
     FO --> ET
     SEC --> KN
     SEC --> EF
     SEC --> ORC
+    SEC --> OBS
     KN --> ORC
     ORC --> OBS
     ORC --> UC

@@ -145,8 +145,8 @@ sequenceDiagram
     participant SFN as Agent Execution SFN
     participant AD as agent-dispatcher
     participant PE as pipeline-executor
-    participant S1 as Step 1 runtime Lambda
-    participant SN as Step N runtime Lambda
+    participant S1 as Step 1 runtime
+    participant SN as Step N runtime
     participant AP as async-postprocessor
     participant LJ as llm-judge
     participant DDB as DynamoDB (async-results)
@@ -161,10 +161,10 @@ sequenceDiagram
 
     SFN->>AD: DispatchAgent task
     AD->>PE: invoke (runtime = "pipeline")
-    PE->>S1: invoke(query, context={})
+    PE->>S1: invoke(query, earlier turns)
     S1-->>PE: {answer, sources, chunks}
-    Note over PE: prior step output becomes next step context
-    PE->>SN: invoke(query, context={priorOutput})
+    Note over PE: every earlier step's answer goes to the next step, with its task
+    PE->>SN: invoke(query, earlier turns, earlier steps' answers)
     SN-->>PE: {answer, sources, chunks}
     PE-->>AD: {finalAnswer, every step's sources and chunks}
     AD-->>SFN: task success
